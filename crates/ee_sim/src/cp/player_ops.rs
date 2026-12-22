@@ -28,7 +28,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: u64) {
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player: player.raw_u64(), unit }.apply_in(world);
+    Stranded { player: player, unit }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }
@@ -884,7 +884,7 @@ mod tests {
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
-        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
+        let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
         assert_eq!(cursor.next_in(&mut w, player, 7), Some(TurnAction::Regroup));
@@ -915,7 +915,7 @@ mod tests {
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
         let (_, unit) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
-        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
+        let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
         w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().kill.extend([1, 2]);
@@ -1019,7 +1019,7 @@ mod tests {
         lists.list_center(crate::cp::lists::new_center(), false);
         let first = lists.handle_at(0);
         cp.computer_mut().unwrap().fields.mLists = Some(lists);
-        let player = crate::ids::PlayerHandle::from_u64(w.register_unplaced_player(cp)).unwrap();
+        let player = w.register_unplaced_player(cp);
         let mut remaining = 0..pairs.len();
         assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((a, vec![first])));
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
@@ -1049,7 +1049,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
         p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle as usize);
-        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
+        let player = world.register_unplaced_player(p);
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
         #[derive(Clone, Default)]
         struct Sink(Arc<std::sync::Mutex<Vec<u8>>>);
@@ -1094,7 +1094,7 @@ mod tests {
         placement.town = [1, 2];
         let snapshot = Arc::new(placement);
         cp.objects.placement = Some(snapshot.clone());
-        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
+        let player = world.register_unplaced_player(p);
         ClearAfterCenters { player, recording: &Arc::default() }.apply_in(&mut world);
         let cp = world.player_by_handle(player).unwrap().computer().unwrap();
         assert!(!cp.fields.mIsStarted);

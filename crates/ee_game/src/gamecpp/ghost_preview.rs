@@ -3,6 +3,7 @@
 
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::ghosts::{GhostPreview, MediaStep};
+use ee_sim::ids::PlayerHandle;
 use ee_sim::units::ghost_body::{fill_square, Class, GhostHost, Placement};
 #[cfg(not(test))]
 use ee_sim::units::ghost_body::{preview_gate, preview_placement};
@@ -70,7 +71,7 @@ impl GhostHost for Preview<'_> {
         if class.handle.is_none() {
             return 0;
         }
-        let step = MediaStep::Create { kind: class.kind as u32 as usize, player };
+        let step = MediaStep::Create { kind: class.kind as u32 as usize, player: PlayerHandle::from_u64(player) };
         self.edit_ghosts(|world| step.prepare(world), sim_world)
             .expect("newly registered placement")
             .load(self.owner, class, player, no_media, sim_world)

@@ -7,7 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -1622,9 +1622,9 @@ impl RecordQuery for FemaleCitizen {
 }
 
 #[cfg(not(test))]
-fn producer(world: &crate::World, handle: u64) -> (u64, i32) {
-    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (0, 0) };
-    (super::rec::player_handle_in(world, unit.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
+fn producer(world: &crate::World, handle: u64) -> (Option<PlayerHandle>, i32) {
+    let Some((unit, class)) = super::rec::unit_and_class_in(world, handle) else { return (None, 0) };
+    (unit.rts.mPlayer.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.mUnitType as i32))
 }
 
 #[cfg(not(test))]
@@ -1648,7 +1648,8 @@ impl ProductionRecords for super::step::UnitStep<'_> {
     }
     fn admit(&mut self, front: &Front) -> Option<Product> {
         let (player, kind) = producer(self.world, self.handle);
-        if !super::player_kind::can_produce_in(self.world, player, (front.tech as i32, kind, 1), false, 2, None) {
+        let order = (front.tech as i32, kind, 1);
+        if !player.is_some_and(|player| super::player_kind::can_produce_in(self.world, player, order, false, 2, None)) {
             return None;
         }
         let target = super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world);
@@ -1849,7 +1850,7 @@ enum PartPhase {
     Clear,
     Inspect,
     Build(u64),
-    Notify(u64),
+    Notify(Option<PlayerHandle>),
     Completed,
     Pay,
     Finished,
@@ -1863,7 +1864,7 @@ enum PartAction {
         source: (super::sight_host::PreparedSight, [u32; 2]),
     },
     Notify {
-        player: u64,
+        player: Option<PlayerHandle>,
         #[cfg(not(test))]
         computer: Option<crate::cp::place_game::EeCpPlaceCtx>,
     },
@@ -1926,7 +1927,7 @@ impl Completion {
                 }
                 PartPhase::Build(player) => {
                     step.change(Change::Field(Field::Built(true)));
-                    self.phase = PartPhase::Notify(player);
+                    self.phase = PartPhase::Notify(PlayerHandle::from_u64(player));
                     if self.update_sight {
                         if let Some(action) = Self::sight(&step, true) {
                             return action;
@@ -1935,23 +1936,22 @@ impl Completion {
                     continue;
                 }
                 PartPhase::Notify(player) => {
-                    if player != 0 {
+                    if let Some(player) = player {
                         self.phase = PartPhase::Completed;
                         #[cfg(not(test))]
                         let computer = {
                             let traffic = Query::Class(ClassField::AirTrafficType).get(step.world, self.part);
                             if traffic != 0 {
                                 let airport = step.world.units().id_of_handle(self.part);
-                                let control = super::uc_view::player_atc(step.world, player, traffic);
+                                let control = super::uc_view::player_atc(step.world, player.raw_u64(), traffic);
                                 if let Some((control, airport)) = control.zip(airport) {
                                     super::atc::add_airport_in(step.world, control, airport);
                                 }
                             }
-                            crate::ids::PlayerHandle::from_u64(player)
-                                .and_then(|p| crate::cp::player_game::computer_context(step.world, p))
+                            crate::cp::player_game::computer_context(step.world, player)
                         };
                         return PartAction::Notify {
-                            player,
+                            player: Some(player),
                             #[cfg(not(test))]
                             computer,
                         };
@@ -2010,7 +2010,9 @@ impl Completion {
     ) -> PartAction {
         let step = super::step::UnitStep::for_tick(world, self.part);
         if let Some((player, target_type)) = media {
-            super::player_rest::media_check(step.world, player, target_type, true);
+            if let Some(player) = PlayerHandle::from_u64(player) {
+                super::player_rest::media_check(step.world, player, target_type, true);
+            }
         }
         // The last payment and site inspection share a borrow.
         // A wall callback or queued cue returns to Finished without
@@ -2048,7 +2050,11 @@ impl Completion {
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
                 PartAction::Notify { player, computer } => match computer {
                     Some(ctx) => crate::cp::player_game::unit_completed_in(owner, ctx, self.part, sim_world),
-                    None => super::player_kind::own_unit_completed(owner, player, self.part, sim_world),
+                    None => {
+                        if let Some(player) = player {
+                            super::player_kind::own_unit_completed(owner, player, self.part, sim_world);
+                        }
+                    }
                 },
                 PartAction::Refresh => {
                     if self.load_buttons {
@@ -2679,9 +2685,11 @@ struct RefundBalances(u64);
 impl RecordQuery for RefundBalances {
     type Value = Balances;
     fn resolve(self, w: &crate::World, _: u64) -> Balances {
-        super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(self.0), |p| Balances {
-            totals: p.saved.mInsuranceRefunds,
-            resources: std::array::from_fn(|i| p.saved.mResourceCaps[i + 2]),
+        super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(self.0)), |p| {
+            Balances {
+                totals: p.saved.mInsuranceRefunds,
+                resources: std::array::from_fn(|i| p.saved.mResourceCaps[i + 2]),
+            }
         })
         .unwrap_or_default()
     }
@@ -2699,11 +2707,15 @@ impl Balances {
         current.wrapping_sub(self.resources[i])
     }
     fn credit(&self, w: &mut crate::World, player: u64) {
-        super::player::with_player_mut_in(w, super::player::PlayerLookup::SlotOf(player), |p| {
-            for (i, total) in p.saved.mInsuranceRefunds.iter_mut().enumerate() {
-                *total = total.wrapping_add(self.resource_gain(i, p.saved.mResourceCaps[i + 2]));
-            }
-        });
+        super::player::with_player_mut_in(
+            w,
+            super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            |p| {
+                for (i, total) in p.saved.mInsuranceRefunds.iter_mut().enumerate() {
+                    *total = total.wrapping_add(self.resource_gain(i, p.saved.mResourceCaps[i + 2]));
+                }
+            },
+        );
     }
 }
 /// Stop at the next notice. Its audio and chat can reenter and change the
@@ -2759,9 +2771,11 @@ impl RefundNotice {
 impl RecordQuery for NextNotice {
     type Value = Option<RefundNotice>;
     fn resolve(self, w: &crate::World, _: u64) -> Self::Value {
-        let totals = super::player::with_player_in(w, super::player::PlayerLookup::SlotOf(self.player), |p| {
-            p.saved.mInsuranceRefunds
-        })
+        let totals = super::player::with_player_in(
+            w,
+            super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(self.player)),
+            |p| p.saved.mInsuranceRefunds,
+        )
         .unwrap_or_default();
         let (index, shown) = self.find(|i| totals[i])?;
         let colour = w.player_by_handle(self.player).map(|p| crate::world::PlayerView::from_player(p).color());
@@ -2789,7 +2803,8 @@ impl RecordQuery for InsuranceQuote {
         use super::player::PlayerQuery;
         let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
         let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
-        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32).read(world, player)?;
+        let node = crate::tech::nodes::PlayerTechnology(class?.fields.mTechnology as i32)
+            .read(world, PlayerHandle::from_u64(player))?;
         Some((player, node.to_raw(), RefundBalances(player).resolve(world, handle)))
     }
     #[cfg(test)]

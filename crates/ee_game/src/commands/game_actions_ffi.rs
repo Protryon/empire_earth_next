@@ -176,7 +176,11 @@ impl OrderHost for CommandContext<'_> {
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(&world.shared) as u64;
         let time = records::PhysicsStatus::of(world).game_ms as u32;
-        crate::gamecpp::world_stats::record_context(world).saved_group_reset(world, player, time);
+        crate::gamecpp::world_stats::record_context(world).saved_group_reset(
+            world,
+            PlayerHandle::from_u64(player),
+            time,
+        );
     }
     fn click_effect(
         &mut self,
@@ -303,8 +307,15 @@ impl OrderHost for CommandContext<'_> {
     }
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = records::current_player_in(&world.shared) as u64;
-        self.owner
-            .is_some_and(|owner| ee_sim::combat::cg_query::is_seen_by_for(owner, unit.raw_u64(), player, true, world))
+        self.owner.is_some_and(|owner| {
+            ee_sim::combat::cg_query::is_seen_by_for(
+                owner,
+                UnitHandle::from_u64(unit.raw_u64()),
+                PlayerHandle::from_u64(player),
+                true,
+                world,
+            )
+        })
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
@@ -428,7 +439,9 @@ impl OrderHost for CommandContext<'_> {
 
 impl CalamityHost for CommandContext<'_> {
     fn can_produce(&mut self, technology: i32, world: &mut World) -> bool {
-        let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
+        let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
+            return false;
+        };
         let order = (technology, 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
@@ -618,8 +631,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed) as u32,
-            tick: physics.map_or(0, |physics| physics.mCurrentTick) as u32,
+            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            tick: physics.map_or(0, |physics| physics.mCurrentTick),
             selection: session_objs::with_current_client(|client| client.mFastSelectionID),
         }
     }
@@ -734,7 +747,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn detected_count(&mut self) -> u32 {
         // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0) as u32
+        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
     }
     fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
         let game = net::global().client?.detected_game(index).ok()?;
@@ -745,7 +758,6 @@ impl SessionHost for CommandContext<'_> {
     }
 
     fn begin_migration(&mut self) {
-        self.action_owner().physics().run_owed_ticks();
         session_objs::with_current_client(|client| client.mIsMigrating = true);
     }
     fn has_left_game(&mut self) -> bool {
@@ -917,7 +929,7 @@ impl EditorHost for CommandContext<'_> {
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit.raw(), world).expect("live unit class");
-        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player as u64) {
+        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
         let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as i64);

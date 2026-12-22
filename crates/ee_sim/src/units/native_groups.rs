@@ -31,8 +31,8 @@ impl super::NativePlayerState {
 /// active selection only after the player's event pass. The local selection
 /// keeps its own formation.
 fn copy_selection(world: &mut World, seat: PlayerId) -> Result<(), &'static str> {
-    let player = world.player_handle(seat);
-    let selected = world.selection_pair(player).selected;
+    let player = world.player_key(seat).ok_or("missing native selection player")?;
+    let selected = world.selection_pair(player.raw_u64()).selected;
     if selected.and_then(|id| world.groups().get(id)).is_none_or(|g| !g.units.is_empty()) {
         return Err("expected empty native local selection");
     }
@@ -81,8 +81,10 @@ fn install(
             if !seen.insert(id) || (kind == GroupKind::Saved && owner != seat) {
                 return Err("invalid native group membership");
             }
-            let unit =
-                player_unit_in(world, world.player_handle(owner), id.raw()).ok_or("missing native group member")?;
+            let unit = world
+                .player_key(owner)
+                .and_then(|owner| player_unit_in(world, owner, id.raw()))
+                .ok_or("missing native group member")?;
             if unit.rts.mPlayer != Some(owner)
                 || world.units().get_by_saved(id).map(|u| u.as_handle()) != Some(unit.as_handle())
             {
@@ -195,9 +197,9 @@ mod tests {
         let pending = go::SavedGroup { units: vec![(a.raw() as i32, true)], ..Default::default() };
         let mut groups = go::GroupRestore::new(vec![vec![], vec![], vec![running], vec![pending]]);
         assert!(groups.advance(&mut world).is_none());
-        let player = world.player_handle(seat);
-        let running = world.player_groups(player, go::GroupList::Running)[0];
-        let pending = world.player_groups(player, go::GroupList::Pending)[0];
+        let player = world.player_key(seat).unwrap();
+        let running = world.player_groups(player.raw_u64(), go::GroupList::Running)[0];
+        let pending = world.player_groups(player.raw_u64(), go::GroupList::Pending)[0];
         assert_eq!(world.groups().get(running).unwrap().units, [second, first]);
         assert_eq!(world.groups().get(pending).unwrap().units, [first]);
         assert_eq!(world.snapshot(first).active_group, Some(pending));

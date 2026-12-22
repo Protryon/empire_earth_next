@@ -19,7 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::combat::goal_attack::Sidestep;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -275,7 +275,7 @@ impl<'a> Route<'a> {
 /// and the path goal can both have changed in the meantime.
 pub(super) fn retarget_candidate(world: &crate::World, attack: Option<GoalId>, goal: Option<GoalId>) -> Option<u64> {
     let target = match world.goals().kind_state(attack) {
-        Some(crate::world::GoalKind::AttackUnit(a)) => a.target,
+        Some(crate::world::GoalKind::AttackUnit(a)) => UnitHandle::opt_u64(a.target),
         _ => 0,
     };
     let target = super::rec::complex_handle_in(world, target);

@@ -110,8 +110,9 @@ impl super::build::Foundation {
             Self::AfterSelection(unit) => (unit, unit, true),
         };
         let kind = rec::unit_and_class_in(world, target).and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType as i32);
-        let player = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
-        super::player_rest::media_check(world, player, kind, false);
+        if let Some(player) = rec::unit_in(world, unit).and_then(|u| world.player_key(u.rts.mPlayer?)) {
+            super::player_rest::media_check(world, player, kind, false);
+        }
         FoundationEffect::Load { unit, child }
     }
 }

@@ -114,7 +114,10 @@ fn sas_bomb_blinks_only_a_complex_attack_target_after_the_half_second() {
     let (key, target) = world.units_mut().insert(victim, false);
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(target),
+            ..Default::default()
+        });
     let mut bomb = Box::new(Unit::new(true));
     bomb.unit.mUnitClass = Some(id);
     bomb.complex.mGoalState = Some(goal);

@@ -127,7 +127,7 @@ impl ReplantPass {
 #[cfg(not(test))]
 impl ReplantOrders {
     pub(super) fn approve(&self, world: &mut World, plot: FarmPlot) -> Option<FarmPlot> {
-        plot.approved(world, PlayerHandle::opt_u64(self.player)).then_some(plot)
+        self.player.is_some_and(|player| plot.approved(world, player)).then_some(plot)
     }
 
     pub(super) fn plant(

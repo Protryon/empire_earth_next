@@ -1,6 +1,7 @@
 //! Unit bookkeeping and player roster snapshots.
 
 use super::player::PlayerQuery;
+use crate::ids::PlayerHandle;
 use crate::units::player_units::EeUnitsPlayerUnit;
 use crate::world::{ClassView, UnitView, WorldView};
 
@@ -61,12 +62,12 @@ pub(crate) struct TotalPopulation {
 
 impl PlayerQuery for TotalPopulation {
     type Output = i32;
-    fn read(self, w: &crate::World, p: u64) -> i32 {
+    fn read(self, w: &crate::World, p: Option<crate::ids::PlayerHandle>) -> i32 {
         let player = w.player_by_handle(p).expect("player_units: player handle not in World");
         let mut total = player.saved.mPopulationCount;
         let view = crate::world::PlayerView::from_player(player);
         // Pending placements count only after the player occupies its slot.
-        if self.pending && w.players().any(|(_, installed)| installed.as_handle() == p) {
+        if self.pending && w.players().any(|(_, installed)| installed.as_handle() == PlayerHandle::opt_u64(p)) {
             for &unit in view.list(super::player_lists::PlayerList::Pending) {
                 if let Some(class) = UnitView::from_world_handle(w, unit).and_then(|u| u.class_in(w)) {
                     total = total.wrapping_add(population(&class));
@@ -94,7 +95,7 @@ impl PlayerQuery for TotalPopulation {
 pub(super) struct Players;
 impl PlayerQuery for Players {
     type Output = u32;
-    fn read(self, w: &crate::World, _: u64) -> u32 {
+    fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> u32 {
         if w.standalone_match() {
             return crate::app::active::player_limit(w) as u32;
         }
@@ -103,21 +104,21 @@ impl PlayerQuery for Players {
 }
 pub(super) struct PlayerAt(pub u32);
 impl PlayerQuery for PlayerAt {
-    type Output = u64;
-    fn read(self, w: &crate::World, _: u64) -> u64 {
+    type Output = Option<crate::ids::PlayerHandle>;
+    fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> Self::Output {
         if w.standalone_match() {
-            return crate::app::active::player_at(w, self.0 as usize).unwrap_or(0);
+            return crate::app::active::player_at(w, self.0 as usize);
         }
         WorldView::from_world(w)
             .filter(|v| u64::from(self.0) < v.num_players())
             .and_then(|v| v.player(self.0 as usize))
-            .map_or(0, |p| p.handle())
+            .map(|p| p.key())
     }
 }
 pub(super) struct InSet(pub i32, pub u32);
 impl PlayerQuery for InSet {
     type Output = bool;
-    fn read(self, w: &crate::World, _: u64) -> bool {
+    fn read(self, w: &crate::World, _: Option<crate::ids::PlayerHandle>) -> bool {
         crate::app::unit_sets::contains_in(w, self.0 as u32 as usize, self.1)
     }
 }

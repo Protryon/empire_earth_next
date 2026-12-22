@@ -242,15 +242,10 @@ impl SelectionStep {
                         true,
                         sim_world,
                     ),
-                    Edit::Clear => {
-                        player_body::unselect_all_units(&mut groups, PlayerHandle::opt_u64(player), sim_world)
+                    Edit::Clear => player_body::unselect_all_units(&mut groups, player?, sim_world),
+                    Edit::ClearSaved(index) => {
+                        player_body::clear_saved_group(&mut groups, player?, i32::from(index), sim_world)
                     }
-                    Edit::ClearSaved(index) => player_body::clear_saved_group(
-                        &mut groups,
-                        PlayerHandle::opt_u64(player),
-                        i32::from(index),
-                        sim_world,
-                    ),
                     Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active?, saved?, true, sim_world),
                     Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved?, active?, sim_world),
                     Edit::Patrol(_) => {
@@ -370,7 +365,7 @@ mod tests {
             bucket.count = 1;
             assert_eq!(
                 input.prepare(&w),
-                Some(Selection { player: PlayerHandle::from_u64(player), unit, passes: 2, ..Default::default() })
+                Some(Selection { player: Some(player), unit, passes: 2, ..Default::default() })
             );
         });
         let payload =

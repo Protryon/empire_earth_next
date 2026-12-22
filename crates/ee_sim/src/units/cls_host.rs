@@ -530,7 +530,12 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
-        crate::combat::cg_query::can_reach_unit(self.owner, unit, target, sim_world)
+        crate::combat::cg_query::can_reach_unit(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
     }
     fn condition_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
         crate::units::cu_world::condition_target(
@@ -546,10 +551,16 @@ impl CondHost for ClsGame<'_> {
         crate::units::uc_host_fwd::conversion_cost_and_trace(self.owner, unit, sim_world).0
     }
     fn hit_distance(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> f32 {
-        crate::combat::cg_query::hit_distance_squared_for(self.owner, unit, target, (-10000.0, -10000.0), sim_world)
+        crate::combat::cg_query::hit_distance_squared_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
+            (-10000.0, -10000.0),
+            sim_world,
+        )
     }
     fn enemy_in_range(&mut self, unit: u64, sim_world: &crate::World) -> bool {
-        crate::combat::cg_query::enemy_within_range_for(self.owner, unit, sim_world)
+        crate::combat::cg_query::enemy_within_range_for(self.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)
     }
     fn can_convert(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {
         crate::units::ucp_people::game::conversion(self.owner, unit, target, sim_world).0
@@ -616,7 +627,13 @@ pub fn ee_units_cls_condition(
     };
     crate::combat::cg_goal::game::condition_for_owner(
         owner,
-        crate::combat::cg_goal::game::GoalConditionCall { kind, unit, event, goal: None, class },
+        crate::combat::cg_goal::game::GoalConditionCall {
+            kind,
+            unit: crate::ids::UnitHandle::from_u64(unit),
+            event,
+            goal: None,
+            class,
+        },
         sim_world,
     )
 }

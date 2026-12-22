@@ -37,7 +37,7 @@ pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
     } else {
         world.player(crate::ids::SavedUnitId::new(id).player()?)?.handle()
     };
-    crate::units::player_units::UnitQuery::ById { player: player.raw_u64(), id }
+    crate::units::player_units::UnitQuery::ById { player: Some(player), id }
         .resolve(world)
         .filter(|&handle| handle != 0)
 }
@@ -105,7 +105,7 @@ impl AcceptedCommand {
             }
             Order::Report { first, second } => {
                 let sender = sender(world, self.slot)?.handle();
-                crate::units::player_stats::report(world, sender.raw_u64(), first, second);
+                crate::units::player_stats::report(world, Some(sender), first, second);
             }
             Order::ProposeEdict(edict) => world.propose_edict(edict),
             Order::Local(order) => {
@@ -137,10 +137,10 @@ impl AcceptedCommand {
                     DecisionKind::AddRemove,
                     &[i64::from(add), i64::from(amount), have, decision as i64],
                 );
-                match decision {
-                    AddRemove::Add => add_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
-                    AddRemove::Take => take_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
-                    AddRemove::Nothing => {}
+                match (decision, player) {
+                    (AddRemove::Add, Some(player)) => add_resource_in(world, player, resource, amount as i32),
+                    (AddRemove::Take, Some(player)) => take_resource_in(world, player, resource, amount as i32),
+                    _ => {}
                 }
             }
         }
@@ -170,7 +170,9 @@ impl Sender {
             let mut view = View(world);
             let member = view.group_unit(self.group, i);
             if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member) != 0 {
-                order.cancel_next(world, PlayerHandle::opt_u64(self.player));
+                if let Some(player) = self.player {
+                    order.cancel_next(world, player);
+                }
             }
         }
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use std::collections::HashMap;
 
 /// A player (0x100) whose towns are objects with fields; the calls made.
@@ -34,14 +35,14 @@ impl FilePrims for NoFile {
 }
 
 impl TownSplitHost for &mut World {
-    fn player(&self, index: u32) -> u64 {
-        if self.context_player != 0 {
+    fn player(&self, index: u32) -> Option<PlayerHandle> {
+        PlayerHandle::from_u64(if self.context_player != 0 {
             self.context_player
         } else if index < 2 {
             0x100
         } else {
             0
-        }
+        })
     }
     fn players(&self) -> u32 {
         2
@@ -53,15 +54,15 @@ impl TownSplitHost for &mut World {
         Vec::new()
     }
     fn debug(&mut self, _: &str) {}
-    fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
-        assert_eq!(owner, 0x100);
+    fn snapshot(&self, owner: PlayerHandle, index: usize) -> SavedTown {
+        assert_eq!(owner.raw(), 0x100);
         saved_town(&self.fields[&self.towns[index]], vec![(5, 6)])
     }
     fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
         edit(self.fields.get_mut(&town).unwrap());
     }
-    fn create(&mut self, player: u64, id: i32) -> u64 {
-        assert_eq!(player, 0x100);
+    fn create(&mut self, player: PlayerHandle, id: i32) -> u64 {
+        assert_eq!(player.raw(), 0x100);
         self.next += 1;
         let town = self.next;
         self.fields.insert(town, EeTownFields { mTownID: id, ..Default::default() });
@@ -80,12 +81,12 @@ impl TownSplitHost for &mut World {
     fn file(&mut self) -> impl FilePrims + SaveIo {
         NoFile
     }
-    fn read_towns<R>(&self, p: u64, read: impl FnOnce(&[u64]) -> R) -> R {
-        assert_eq!(p, 0x100);
+    fn read_towns<R>(&self, p: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R {
+        assert_eq!(p.raw(), 0x100);
         read(&self.towns)
     }
-    fn edit_towns(&mut self, p: u64, edit: impl FnOnce(&mut Vec<u64>)) {
-        assert_eq!(p, 0x100);
+    fn edit_towns(&mut self, p: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>)) {
+        assert_eq!(p.raw(), 0x100);
         edit(&mut self.towns)
     }
 }
@@ -186,7 +187,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let (owner, herd) = install(&mut source);
     let (_, town) = source.towns_mut().alloc_town(owner);
     source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
-    slots_mut(&mut source, owner).push(town.raw_u64());
+    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(town.raw_u64());
     let mut record = EeAStarCmRecord::new();
     record.last_serial = 101;
     for (handle, serial) in [(crate::ids::AreaRef::Town(town), 43), (crate::ids::AreaRef::Herd(herd), 22)] {
@@ -204,11 +205,14 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let mut restored = EeAStarCmRecord::new();
     let unmatched = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(!unmatched.all_player_areas_matched());
-    stage_native(&mut dst, owner, &[saved]).unwrap();
+    stage_native(&mut dst, PlayerHandle::from_u64(owner).unwrap(), &[saved]).unwrap();
     let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(status.all_player_areas_matched());
     restored.finish_region_restore(status);
-    assert_eq!(restored.tables().area(43).map(crate::ids::AreaRef::raw_u64), Some(slots(&dst, owner)[0]));
+    assert_eq!(
+        restored.tables().area(43).map(crate::ids::AreaRef::raw_u64),
+        Some(slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0])
+    );
     assert_eq!(restored.tables().area(22), Some(herd.into()));
     assert_eq!(restored.last_serial, 101);
 }
