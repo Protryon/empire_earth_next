@@ -58,7 +58,8 @@ def play(exe, stage, seed, args, out):
     if process.returncode:
         sys.exit(f"{exe} seed {seed}: exit code {process.returncode}\n{err[-2000:]}")
     r = json.loads(report.read_text(encoding="utf-8"))
-    return dict(cpu=processor_seconds(process), game=r["wall_phases"]["game"], run=run), (r["pt"], r["samples"])
+    samples = [{k: v for k, v in sample.items() if k != "wall"} for sample in r["samples"]]
+    return dict(cpu=processor_seconds(process), game=r["wall_phases"]["game"], run=run), (r["pt"], samples)
 
 
 def main():
