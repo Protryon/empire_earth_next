@@ -735,10 +735,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::TPmSetLocation,
             unit,
-            std::ptr::from_ref(m) as usize as u64,
             0,
             0,
-            &mut [0.0; 4],
+            0,
+            &mut [m[0][3], m[1][3], m[2][3], 0.0],
             sim_world,
         );
         true
@@ -753,9 +753,9 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
             crate::units::cu_records::Trace::UnitSetTransformation,
             unit,
             target,
-            std::ptr::from_ref(m) as usize as i64,
             0,
-            &mut [0.0; 4],
+            0,
+            &mut [m[0][3], m[1][3], m[2][3], 0.0],
             sim_world,
         );
     }
@@ -767,14 +767,13 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn ballistic_pitch(&mut self, unit: u64, to: [f32; 3], sim_world: &mut crate::World) -> bool {
         let mut from = [0.; 4];
         self.record(crate::units::cu_records::Trace::GetPosition, unit, 0, 0, 0, &mut from, sim_world);
-        let points = [[from[0], from[1], from[2]], to];
         self.record(
             crate::units::cu_records::Trace::BallisticPitch,
             unit,
             0,
             0,
-            points.as_ptr() as usize as i64,
-            &mut [0.0; 4],
+            0,
+            &mut [to[0], to[1], to[2], 0.0],
             sim_world,
         ) != 0
     }
@@ -784,16 +783,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn line_blocked(&mut self, unit: u64, x: i64, y: i64, sim_world: &crate::World) -> bool;
     #[cfg(test)]
     fn line_blocked(&mut self, unit: u64, x: i64, y: i64, sim_world: &mut crate::World) -> bool {
-        let mut out = [0u64; 2];
-        self.record(
-            crate::units::cu_records::Trace::LineBlocked,
-            unit,
-            out.as_mut_ptr() as usize as u64,
-            x,
-            y,
-            &mut [0.0; 4],
-            sim_world,
-        ) != 0
+        self.record(crate::units::cu_records::Trace::LineBlocked, unit, 0, x, y, &mut [0.0; 4], sim_world) != 0
     }
 
     /// `unit->UnloadCargoAt(index, *location)`.
@@ -811,10 +801,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAt,
             unit,
-            std::ptr::from_ref(location) as usize as u64,
+            0,
             index,
             0,
-            &mut [0.0; 4],
+            &mut [location[0][3], location[1][3], location[2][3], 0.0],
             sim_world,
         ) as u64
     }
@@ -831,10 +821,10 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         self.record(
             crate::units::cu_records::Trace::UnloadCargoAtIndex,
             unit,
-            std::ptr::from_ref(location) as usize as u64,
+            0,
             index,
             0,
-            &mut [0.0; 4],
+            &mut [location[0][3], location[1][3], location[2][3], 0.0],
             sim_world,
         ) as u64
     }
@@ -844,12 +834,11 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     fn line_from_blocked(&mut self, units: [u64; 2], sim_world: &crate::World) -> bool;
     #[cfg(test)]
     fn line_from_blocked(&mut self, units: [u64; 2], sim_world: &mut crate::World) -> bool {
-        let mut out = [0u64; 2];
         self.record(
             crate::units::cu_records::Trace::LineFromBlocked,
             units[0],
             units[1],
-            out.as_mut_ptr() as usize as i64,
+            0,
             0,
             &mut [0.0; 4],
             sim_world,
@@ -862,7 +851,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         &mut self,
         unit: u64,
         corners: bool,
-        out: &mut Vec<crate::units::uu_tiles::Tile>,
+        _out: &mut Vec<crate::units::uu_tiles::Tile>,
         sim_world: &mut crate::World,
     ) {
         let op = if corners {
@@ -870,7 +859,7 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
         } else {
             crate::units::cu_records::Trace::ScratchSquareRing
         };
-        self.record(op, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4], sim_world);
+        self.record(op, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
 }
 

@@ -176,7 +176,7 @@ pub struct GraphicRequest {
 
 impl std::fmt::Debug for GraphicRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GraphicRequest").field("load", &self.load).field("row", &Arc::as_ptr(&self.row)).finish()
+        f.debug_struct("GraphicRequest").field("load", &self.load).finish_non_exhaustive()
     }
 }
 

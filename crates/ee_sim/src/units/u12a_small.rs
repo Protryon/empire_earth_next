@@ -374,7 +374,7 @@ mod tests {
             r.log,
             [
                 (Trace::MoveToLocation, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
-                (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
+                (Trace::TPmSetLocation, 1, 0, 0, 0, [7.0, 8.0, 0.0])
             ]
         );
         let mut r = Rec::default();

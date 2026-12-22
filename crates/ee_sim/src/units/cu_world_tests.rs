@@ -307,7 +307,7 @@ fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
         .answer(Trace::Read(Query::SelectedClass(0, ClassField::Category)), 80, 0, CATEGORY_BOMB)
         .answer(Trace::BallisticPitch, 0, 0, 1);
     assert!(can_reach_tile(&mut h, U, 4, 4, sim_world));
-    assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.1 != 0 && e.2 == 4));
+    assert!(h.log.iter().any(|e| e.0 == Trace::LineBlocked && e.2 == 4 && e.3 == 4));
 }
 
 #[test]
