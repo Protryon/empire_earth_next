@@ -1,0 +1,2 @@
+seed,seat,policy,first_sample_ms,last_sample_ms,redirected,first_ms,selected,old_goal,new_goal,followed_ms,control_dead_30s,control_dead,control_carriers,control_delivered,control_later_selections,dead_30s,dead,carriers,delivered,later_selections
+496,2,shortexit,56,6600032,80,3231923,11,"71,69","36,65",300000,0,11,3,45,15,0,7,7,135,0

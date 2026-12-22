@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pilots.recovery import recalls, refuges, retreats
+from pilots.recovery import recalls, refuges, retreats, savings
 
 
 def order(ms, *workers):
@@ -13,6 +13,34 @@ def order(ms, *workers):
 
 
 class RetreatsTests(unittest.TestCase):
+    def test_empty_crew_reserve_release_and_first_metal_afterward(self):
+        lines = [
+            "EE-AI 1 p1 next next.print classic_lua supply.mines kind=iron sites=80:3,4:1:full/81:4,4:0:recent",
+            "EE-AI 10 p1 - next.print classic_lua reserve.empty source=militia gold=1/0 iron=6/0 "
+            "pending=1 | f=1700 g=300 i=550",
+            "EE-AI 12 p2 next next.print classic_lua reserve.release kind=gold share=1000 gold=0 iron=0",
+            "EE-AI 14 p1 next next.cmd train a=1074 result=ok",
+            "EE-AI 14 p1 next next.print classic_lua reserve.release kind=iron share=1000 gold=0 iron=0",
+            "EE-AI 14 p1 next next.cmd train a=3011 result=refused",
+            "EE-AI 14 p1 next next.cmd train a=2024 result=ok",
+            "EE-AI 15 p1 next next.cmd train a=2024 result=ok",
+            "EE-AI 16 p1 next next.cmd gather a=80 result=refused",
+            "EE-AI 18 p1 next next.cmd gather a=81 result=ok",
+            "EE-AI 20 p1 next next.cmd gather a=80 result=ok",
+            "EE-AI 24 p1 - deposit res=6 amount=0",
+            "EE-AI 26 p1 - deposit res=6 amount=15",
+            "EE-AI 20010 p1 next next.print classic_lua reserve.release kind=gold share=1000 gold=0 iron=0",
+        ]
+        gold, iron = savings.observe(lines, 1)
+        self.assertEqual((gold["metal"], gold["miners"], gold["orders"]), ("gold", 1, 0))
+        self.assertIsNone(gold["release_ms"])
+        self.assertEqual((iron["metal"], iron["miners"], iron["orders"]), ("iron", 6, 1))
+        self.assertEqual((iron["release_ms"], iron["gather_ms"], iron["deposit_ms"]), (14, 18, 26))
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            savings.observe([line.replace("gold=0 iron=0", "gold=0 iron=1") for line in lines], 1)
+        with self.assertRaisesRegex(ValueError, "changed resource"):
+            savings.observe(lines + [lines[0].replace("kind=iron", "kind=gold")], 1)
+
     def test_exit_requires_identical_members_and_a_different_confirmed_goal(self):
         control = dict(evacuations=[order(20, 2, 3)])
         new = dict(order(20, 3, 2), x=12)

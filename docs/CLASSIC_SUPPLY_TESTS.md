@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 124 reconstructions matched the original script
+All 128 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -760,10 +760,14 @@ recall_trials() {
     while read -r src seed seat at end tags
     do
         sim=$sim292
-        if [[ "$src" == farmcheck ]]; then sim=$sim293; fi
+        case "$src" in
+            farmcheck|reservestarts|splitreserve|nearbank) sim=$sim293 ;;
+        esac
         common=(--incumbent "$danger/current")
         if [[ "$seed" == 1323416794 ]]; then
             common=(--incumbent "$danger/old" --control "$danger/current")
+        elif [[ "$src" == splitreserve ]]; then
+            common+=(--control "$danger/move-policies/latefour/classic_lua")
         fi
         for tag in $tags
         do
@@ -772,9 +776,10 @@ recall_trials() {
                 --exe "$sim" "${common[@]}" --candidate-seat "$seat" \
                 --candidate "$danger/move-policies/$tag/classic_lua" \
                 --at-ms "${at}000" --until-seconds "$end" || return 1
-            if [[ "$tag" == watchzone || "$tag" == watchguard || "$tag" == watchfire || "$tag" == watchrefuge ]]; then
-                cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1
-            fi
+            case "$tag" in
+                watchzone|watchguard|watchfire|watchrefuge|watchcash)
+                    cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1 ;;
+            esac
             args+=(--trial "$tag" "$out")
         done
     done < "$schedule"
@@ -990,4 +995,108 @@ to check whether the rule changes orders.
 root="$danger/openings"
 opening_jobs "$root/exit.csv" shortexit || exit 1
 cmp docs/classic_exit_openings.csv "$root/exit.csv"
+```
+
+Use the four [later starts](CLASSIC_GUARD.md#four-more-maps)
+for the second check.
+
+```bash
+root="$danger/holdout"
+first_opening=496 last_opening=499 opening_sim="$sim293" \
+    opening_jobs "$root/exit.csv" shortexit || exit 1
+cmp docs/classic_exit_holdout.csv "$root/exit.csv"
+python3 -I "$recipes/retreats.py" --exits --bank shortexit "$root/bank-shortexit" \
+    --swap shortexit "$root/swap-shortexit" --seeds {496..499} > "$root/exit-groups.csv"
+cmp docs/classic_exit_groups.csv "$root/exit-groups.csv"
+```
+
+## Tracking the cost of losing a mine crew
+
+Use the same [source and scoring setup](#shortages-during-a-siege-and-departures-during-an-advance)
+and 0.293 for each new game. In the [first schedule](../tools/classic_ai/pilots/recovery/reserves.txt)
+only 496 uses the [home watch](CLASSIC_GUARD.md) in seat two of
+the original game. Pass that same overlay as `--control` on
+reload. The other seven sources use the current scripts for both
+sides. Use the updated `recall_trials` above to select the right
+engine, set the control and compare observer ticks.
+
+```bash
+savings_sources() {
+    local src seed seat at end tags
+    local -a extra
+    while read -r src seed seat at end tags
+    do
+        extra=()
+        if [[ "$src" == splitreserve ]]; then
+            extra=(--candidate "$danger/move-policies/latefour/classic_lua" --candidate-seat "$seat")
+        fi
+        python3 -I "$runner/local_duel.py" "$danger/$src/$seed" --exe "$sim293" \
+            --incumbent "$danger/current" --random-civ --seed "$seed" \
+            --seconds "$end" --verify-save-at-ms "${at}000" "${extra[@]}" || return 1
+    done < "$1"
+}
+savings_sources "$recipes/reserves.txt" || exit 1
+cmp "$danger/splitreserve/496/ticks" "$danger/holdout/swap-latefour/496/ticks"
+recall_trials "$recipes/reserves.txt" "$danger/reserves" || exit 1
+cmp docs/classic_reserves.csv "$danger/reserves/positions.csv"
+python3 -I "$recipes/savings.py" "$danger/reserves" > "$danger/reserves/orders.csv"
+cmp docs/classic_savings_orders.csv "$danger/reserves/orders.csv"
+```
+
+The [single delivery check](CLASSIC_RESERVES.md) starts from
+the same eight saves. Compare the full 494 replay to the longer
+delay and each other replay to the unchanged game.
+
+```bash
+lua "$recipes/savings_tests.lua" "$danger/move-policies/oneload/classic_lua"
+recall_trials "$recipes/oneload.txt" "$danger/delivery" || exit 1
+cmp docs/classic_oneload.csv "$danger/delivery/positions.csv"
+while read -r src seed seat at end tag
+do
+    key="$seed.$seat.$at"
+    base="$danger/$src/$seed/resume-${at}000"
+    if [[ "$seed" == 494 ]]; then base="$danger/reserves/cashminute/$key"; fi
+    cmp "$base/ticks" "$danger/delivery/$tag/$key/ticks" || exit 1
+done < "$recipes/oneload.txt"
+```
+
+The [additional positions](../tools/classic_ai/pilots/recovery/nearbank.txt)
+start from six new saves. The 478 source is later than its first
+test. Keep the earlier results in a separate directory.
+
+```bash
+savings_sources "$recipes/nearbank.txt" || exit 1
+recall_trials "$recipes/nearbank.txt" "$danger/near" || exit 1
+cmp docs/classic_nearbank.csv "$danger/near/positions.csv"
+python3 -I "$recipes/savings.py" "$danger/near" --schedule "$recipes/nearbank.txt" \
+    > "$danger/near/orders.csv"
+cmp docs/classic_near_orders.csv "$danger/near/orders.csv"
+```
+
+## Following the two longer games
+
+Use the [original openings](#starting-the-retreat-tests-from-prehistoric),
+the [later starts](CLASSIC_GUARD.md#four-more-maps) and the
+[Bronze reserve tests](#tracking-the-cost-of-losing-a-mine-crew).
+Rerun both sides from Prehistoric on 0.293 with at most 150
+minutes on the clock. Check the original 494 unchanged opening,
+the replay with the minute delay, and both 110-minute openings
+on 496. The [reader](../tools/classic_ai/pilots/recovery/longer.py)
+uses one cutoff for each pair, keeps each actual ending separately
+and counts withdrawals including repeats in the specified attack
+windows. The columns for the opponent use the same cutoff.
+
+```bash
+root="$danger/coverlong"
+for pair in '494 cashminute' '496 shortexit'
+do
+    read -r seed tag <<< "$pair"
+    common=(--exe "$sim293" --incumbent "$danger/current" --random-civ --seconds 9000 --seed "$seed")
+    python3 -I "$runner/local_duel.py" "$root/base-0/$seed" "${common[@]}" || exit 1
+    python3 -I "$runner/local_duel.py" "$root/$tag-2/$seed" "${common[@]}" \
+        --candidate "$danger/move-policies/$tag/classic_lua" --candidate-seat 2 || exit 1
+done
+python3 -I "$recipes/longer.py" "$root" "$danger/openings/base/494" "$danger/holdout" \
+    "$danger/reserves/cashminute/494.2.4320" > "$root/late.csv"
+cmp docs/classic_late_games.csv "$root/late.csv"
 ```

@@ -175,8 +175,8 @@ control had 1,136 iron and reached Bronze at 84:11.855.
 The split game was still in Copper at the end. It spent another
 1,175 iron and 1,305 gold on military production in the interval
 ending at 101:20, after losing its Town Center. The Capitol fell
-at 103:55. The timing suggests a reason to check how the AI
-treats a brief mining interruption while reserving for an epoch.
+at 103:55. A [decision trace](CLASSIC_RESERVES.md) confirmed that taking
+the last iron worker off the job released the Bronze savings.
 It does not establish how much of the defeat the purchases caused.
 
 | Second seat on 496 at 110 minutes | Control | Split |

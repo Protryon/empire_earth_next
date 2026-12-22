@@ -52,6 +52,17 @@ follows workers from the move order through first contact and
 death. Most of the linked deaths happened near the original
 attack, even for orders to settlements far away.
 
+[The last miner leaving](CLASSIC_RESERVES.md) can unlock Bronze
+savings before the next production pass. On 494 that paid for
+52 units in a single update. Delaying purchases for a minute
+advanced Bronze by 19:28 there but cost 70 additional land
+workers across seven selected positions. A narrower check changed
+only that one game across 14 windows. In the [longer games](classic_late_games.csv)
+the faster advance on 494 ended with 8,928 less collected by
+minute 150. On 496 the short evacuation route left 94 more
+land workers alive at minute 110, then lost 7:34 earlier.
+Keep the current spending and retreat rules.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete

@@ -122,3 +122,7 @@ shipjob shipreach +
 safetree - resource@6d348ef447 +
 watchrefuge - militia@6d348ef447 +
 shortexit - militia@6d348ef447 +
+watchcash - militia@6d348ef447 units@6d348ef447 +
+cashpause - militia@6d348ef447 units@6d348ef447 +
+cashminute cashpause +
+oneload cashminute +

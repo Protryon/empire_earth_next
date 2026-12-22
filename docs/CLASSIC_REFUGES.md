@@ -145,3 +145,54 @@ Three maps reached the 110-minute limit. On 495 the first seat
 won in 55 minutes. This set tells us little about the effects
 of a new destination once an enemy reaches town.
 [Repeat the tests](CLASSIC_SUPPLY_TESTS.md#following-the-retreat-to-its-destination).
+
+On the [next four starts](classic_exit_holdout.csv) the 12
+games covered 92,844 ticks. Seven of eight trials matched their
+control. Only the second seat on 496 changed. Its eight exits
+redirected 80 workers counting repeats. On the [first changed
+order](classic_exit_groups.csv), none of the eleven died within
+30 seconds either way. Seven of them delivered resources in the
+next five minutes, up from three. They delivered 135 instead of
+45. By the cutoff seven had died in combat instead of eleven.
+
+| Second seat on 496, 110 minutes | Control | Short exit |
+| --- | ---: | ---: |
+| Bronze | 84:12 | 85:15 |
+| Land workers lost | 181 | 114 |
+| Fishing boats lost | 1 | 4 |
+| Soldiers lost | 62 | 77 |
+| Buildings lost | 91 | 81 |
+| Land workers left | 66 | 160 |
+| Soldiers left | 6 | 1 |
+| Army strength | 87,540 | 0 |
+| Resources gathered | 48,717 | 53,653 |
+| Military exchange | +7,640 | +790 |
+| Net advantage | −49,802 | −50,222 |
+
+The side with 94 more workers had three fewer gatherers active
+and no measured army strength. The opponent collected 2,156
+more in this game too. Extending the game matters because a
+larger population alone does not show that the economy recovered.
+
+## Following the attack beyond 110 minutes
+
+**Keep the existing destination rule.** On 496 the short exit lost
+at 124:46.781. The control lost at 132:20.786, 7:34.005 later.
+Both [longer runs](classic_late_games.csv) reproduced all 7,737
+earlier ticks and all 44,204 and 46,282 recorded decisions and
+game events respectively, in control then trial order.
+
+Between 110 and 116 minutes the control lost 12 land workers in
+combat. The trial lost **152**, including 102 to Pikemen and 45 to
+Barbarians. The last orders before contact for 58 of the dead
+sent them to (50,77), and another 38 to (27,70). Those counts
+describe orders, not arrival at a safe tile. The two towns
+gathered 2,446 and 706 respectively. At minute 116 only two
+gatherers remained active in the trial, compared with 49.
+
+At the last common sample, 124:30, the early saving of 67 land
+workers had reversed to 24 extra losses. The opponent had 141
+soldiers and the trial had none. The death count on a worker's
+first move can show a local gain without settling whether the
+evacuation helps the town survive.
+[Repeat the extension](CLASSIC_SUPPLY_TESTS.md#following-the-two-longer-games).
