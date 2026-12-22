@@ -221,7 +221,6 @@ impl FormationScan {
 /// The formation and its source geometry after contained aircraft have left.
 /// Assignment and angle captures use these values without borrowing the group.
 pub struct Arrangement {
-    pub recording: std::sync::Arc<crate::app::capture::Recording>,
     pub slots: Vec<Slot>,
     pub members: Vec<FormationMember>,
     pub speed: f32,
@@ -1539,7 +1538,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         _ => FormationFacing::Current,
     };
     let mut scan = FormationScan::default();
-    let Arrangement { recording, mut slots, members, speed, moves_together } = loop {
+    let Arrangement { mut slots, members, speed, moves_together } = loop {
         let Some(step) = h.arrange(g, location, facing, &mut scan, sim_world) else { return };
         let (u, has_goal) = match step {
             FormationStep::Ready(formation) => break formation,
@@ -1600,7 +1599,7 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         if !bounds.contains(target[0], target[1]) && distance > size * size {
             assign_across(&members, &mut slots, [slot_x, slot_y], [center_x, center_y]);
         } else {
-            assign_nearest(&recording, &members, &mut slots, location);
+            assign_nearest(sim_world, &members, &mut slots, location);
         }
     }
     if kind == GOAL_LOCATION {
@@ -1652,12 +1651,7 @@ fn assign_across(members: &[FormationMember], slots: &mut [Slot], slot_mean: [f3
 
 /// Near the units: each unit (slower first, then larger, then by index, ascending when most units are ahead)
 /// takes the nearest free slot.
-fn assign_nearest(
-    recording: &crate::app::capture::Recording,
-    members: &[FormationMember],
-    slots: &mut [Slot],
-    location: [f32; 3],
-) {
+fn assign_nearest(world: &crate::World, members: &[FormationMember], slots: &mut [Slot], location: [f32; 3]) {
     let n = members.len();
     // (index, unit, class max velocity, inner sphere)
     let mut order: Vec<(u32, u64, f32, f32)> = vec![(0, 0, 0.0, 0.0); n];
@@ -1666,7 +1660,7 @@ fn assign_nearest(
         let s = &members[k];
         order[k] = (k as u32, s.unit, s.max_velocity, s.inner_sphere);
         let p = s.position;
-        if super::uu_note::angle_from_north(recording, p, location) <= QUARTER_TURN {
+        if super::uu_note::angle_from_north(world, p, location) <= QUARTER_TURN {
             near += 1;
         }
     }

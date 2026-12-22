@@ -188,7 +188,7 @@ impl tr::TransportMap for TransportView<'_> {
             false,
             sim_world,
         )
-        .finish()
+        .finish(sim_world)
         .0
     }
     fn tile_line(&mut self, capture: &crate::units::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
@@ -206,7 +206,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn tiles_in_radius(&mut self, at: Tile) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        crate::units::uu_ffi::tiles_in_radius(&self.world.shared.recording, at[0], at[1], 2, true, &mut tiles);
+        crate::units::uu_ffi::tiles_in_radius(self.world, at[0], at[1], 2, true, &mut tiles);
         tiles
     }
     fn line_tiles(&mut self, from: Tile, to: Tile) -> Vec<Tile> {
@@ -319,12 +319,7 @@ impl air::HeightMap for super::uu_cases::View<'_> {
     }
     fn tiles_near_point(&mut self, point: Ge3DPoint, distance: f32) -> Vec<Tile> {
         let mut tiles = Vec::new();
-        super::uu_ffi::tiles_near_point_recorded(
-            &self.0.shared.recording,
-            [point.x, point.y, point.z],
-            distance,
-            &mut tiles,
-        );
+        super::uu_ffi::tiles_near_point_recorded(self.0, [point.x, point.y, point.z], distance, &mut tiles);
         tiles
     }
 }

@@ -697,7 +697,7 @@ impl StepInputs {
 pub trait PmHost {
     /// the capture runs (the USST notes)
     fn noting(&mut self) -> bool;
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]);
+    fn note(&mut self, kind: u32, id: u32, words: &[u32], sim_world: &crate::World);
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit;
     fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields), sim_world: &crate::World);
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields), sim_world: &mut crate::World);
@@ -1040,7 +1040,7 @@ impl Ctx<'_> {
     pub(crate) fn note(&mut self, kind: u32, u: EeUnitsPmUnit, words: &[u32], sim_world: &crate::World) {
         if self.h.noting() {
             let id = unit_id(self, u, sim_world);
-            self.h.note(kind, id, words);
+            self.h.note(kind, id, words, sim_world);
         }
     }
 

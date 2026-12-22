@@ -414,7 +414,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
                         .is_some_and(|(a, b)| a.is_allied_with(b) && a.saved.mSharedLOS && b.saved.mSharedLOS));
             let mut tiles = Vec::new();
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point_recorded(&w.shared.recording, [x, y, 0.], radius, &mut tiles);
+            crate::units::uu_ffi::tiles_near_point_recorded(w, [x, y, 0.], radius, &mut tiles);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(x, y, radius, &mut tiles);
             Some((visible, tiles))

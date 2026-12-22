@@ -850,7 +850,7 @@ pub(super) fn capture_five_minutes(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    ee_sim::formations::units::capture_sweep(&ee_sim::world::WorldRead::borrowed(sim_world));
+    ee_sim::formations::units::capture_sweep(sim_world);
     if let Some(view) = token.view() {
         combat_capture_sweep(owner, view, shared, sim_world);
     }

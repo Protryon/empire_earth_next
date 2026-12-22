@@ -88,9 +88,6 @@ impl Records for Mock {
         self.record(TileVisibility, unit, 0) as u32
     }
 
-    fn utility_stream(&self) -> Option<crate::units::notes::NoteStream<128>> {
-        None
-    }
     fn unit_id(&mut self, unit: u64) -> i32 {
         self.record(UnitId, unit, 0) as i32
     }
@@ -241,7 +238,7 @@ impl UuOps for Mock {
             self.record(SetPaid, unit, 0);
         }
     }
-    fn note_event(&mut self, _stream: Option<crate::units::notes::NoteStream<128>>, [a, b, c]: [i32; 3]) {
+    fn note_event(&mut self, [a, b, c]: [i32; 3], _: &crate::World) {
         self.notes.push((a, b, c));
     }
     fn shape_new_wall(&mut self, piece: u64, [x, _]: [i32; 2], corner: i32, _sim_world: &mut crate::World) -> u64 {
@@ -264,8 +261,8 @@ fn notes_come_before_their_statements() {
     let mut m = Mock::default();
     m.world.insert((UnitId, 5), 50);
     m.world.insert((UnitId, 6), 60);
-    let (stream, words) = build_target_note(&mut m, 5, 6);
-    m.note_event(stream, words);
+    let words = build_target_note(&mut m, 5, 6);
+    m.note_event(words, sim_world);
     m.add_build_target(5, 6, sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 60, 1)]);
@@ -282,7 +279,7 @@ fn notes_come_before_their_statements() {
         force: true,
         id: 50,
     };
-    step_aside(&mut m, movement, None, sim_world);
+    step_aside(&mut m, movement, sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 3, 4)]);
     assert_eq!(*m.which().last().unwrap(), StepAside);

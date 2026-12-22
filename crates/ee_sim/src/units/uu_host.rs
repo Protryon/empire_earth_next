@@ -304,17 +304,15 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         rec::MapSource::Order.select(self.0).is_some_and(|m| m.terrain.is_valid_tile(x as u32, y as u32))
     }
     fn wall_crew(&mut self, group: u64, pieces: &[u64]) -> super::uu_world::WallCrew {
-        use super::uu_note::{Note, Session as Capture};
         let count = self.0.groups().get_raw(group).map_or(0, |g| g.units.len() as i32);
-        let capture = Capture::from_world(self.0);
-        let ids = capture.unit_ids(self.0, pieces);
-        let note = Note::for_session(73, Some(capture));
+        let ids = super::uu_note::noted_units(self.0, pieces);
+        let note = super::uu_note::Note::begin(self.0, 73);
         note.i(count.into()).ids(ids.into_iter());
-        super::uu_world::WallCrew { group, count, _note: Some(note) }
+        super::uu_world::WallCrew { group, count, note: note.pause() }
     }
     fn record_assignment(&mut self, builder: u64, piece: u64) {
-        let (stream, words) = uu_world_ops::build_target_note(self, builder, piece);
-        super::uu_note::event(stream, words);
+        let words = uu_world_ops::build_target_note(self, builder, piece);
+        super::uu_note::event(self.0, words);
     }
     fn group_unit(&mut self, group: u64, index: i32) -> u64 {
         self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0)

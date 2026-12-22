@@ -657,7 +657,7 @@ mod sweep {
                         None => {
                             let id = *id;
                             self.class = None;
-                            self.commit_unit(id)?
+                            self.commit_unit(id, sim_world)?
                         }
                     }
                 }
@@ -675,18 +675,18 @@ mod sweep {
                 self.class = Some((id, sequence));
                 return Some(Resume::Sequence(Read::Begin));
             }
-            self.commit_unit(id)
+            self.commit_unit(id, sim_world)
         }
 
-        fn commit_unit(&self, id: u32) -> Option<Resume> {
-            notes::ee_units_note_update_commit(id, self.recording);
+        fn commit_unit(&self, id: u32, sim_world: &crate::World) -> Option<Resume> {
+            notes::ee_units_note_update_commit(id, sim_world);
             (!self.units.finished()).then_some(Resume::NextUnit)
         }
 
         /// Sample the admitted tick after the final unit callback. A staged
         /// session may have saved ticks even before publishing its clock.
-        pub fn finish(self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
-            notes::ee_units_note_step_commit(ticks, self.recording);
+        pub fn finish(self, ticks: u32, sim_world: &crate::World) -> Result<(), crate::app::capture::Divergence> {
+            notes::ee_units_note_step_commit(ticks, sim_world);
             Ok(())
         }
     }

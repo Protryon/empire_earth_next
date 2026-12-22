@@ -35,7 +35,7 @@ impl Event {
         match self {
             #[cfg(not(test))]
             Self::Search(search) => {
-                search.record();
+                search.record(sim_world);
             }
             Self::Order(member, order) => {
                 order.finish(owner, sim_world);
