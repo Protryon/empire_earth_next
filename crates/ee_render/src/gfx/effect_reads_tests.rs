@@ -157,7 +157,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         GraphicAllocation { record: graphic, parts, names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())) },
         &ee_sim::world::game_hooks::test_shared().collision,
     );
-    let graphic = *table.indices().keys().next().unwrap();
+    let graphic = table.handles().next().unwrap();
     let effect_object = table.push(
         graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }),
         &ee_sim::world::game_hooks::test_shared().collision,

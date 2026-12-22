@@ -491,12 +491,11 @@ mod sweep {
         rec::UnitRef,
         tick::{UnitSweep, UnitTurn},
         uck_kinds,
-        update::Read,
-        update_steps::{ClassAction, Sequence},
     };
     use crate::world::game_hooks::GameWorld;
     use std::ops::ControlFlow;
 
+    /// A unit's AI between two effects.
     struct ActiveAi {
         id: u32,
         unit: UnitRef,
@@ -508,10 +507,19 @@ mod sweep {
             Self { id, unit, step: ai::AiStep::new() }
         }
 
-        fn advance(&mut self, world: &mut crate::World, answer: Option<ai::Answer>) -> Work {
-            match self.step.tick(world, self.unit, answer) {
-                ControlFlow::Continue(effect) => Work::Effect(effect),
-                ControlFlow::Break(class) => Work::Class(self.id, class),
+        /// Deliver the pending effect and each one after it, thinking on with its answer, until the class update.
+        fn finish(
+            mut self,
+            owner: &dyn GameWorld,
+            mut effect: Option<ai::Effect>,
+            sim_world: &mut crate::World,
+        ) -> Option<uck_kinds::ClassUpdate> {
+            loop {
+                let answer = effect.and_then(|effect| effect.deliver(owner, self.unit.handle, sim_world));
+                match self.step.tick(sim_world, self.unit, answer) {
+                    ControlFlow::Continue(next) => effect = Some(next),
+                    ControlFlow::Break(class) => return class,
+                }
             }
         }
     }
@@ -520,15 +528,12 @@ mod sweep {
         Begin,
         Player(u64, Box<PlayerAction>),
         Unit(u32, UnitRef, UnitTurn),
-        Effect(ai::Effect),
+        Ai(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
-        Sequence(ClassAction),
     }
 
     enum Resume {
         Player(PlayerResume),
-        Ai(Option<ai::Answer>),
-        Sequence(Read),
         NextUnit,
     }
 
@@ -536,10 +541,6 @@ mod sweep {
         roster: Option<crate::world::WorldView<'a>>,
         players: Option<PlayerSweep<'a>>,
         units: UnitSweep,
-        /// The unit whose AI is running. It stays here between the phases.
-        ai: Option<ActiveAi>,
-        /// The unit whose class update is running, kept the same way.
-        class: Option<(u32, Sequence)>,
         recording: &'a Recording,
         /// The unit the draws before this sweep were for.
         outer_label: Option<u32>,
@@ -547,8 +548,8 @@ mod sweep {
         resume: Resume,
     }
 
-    /// The driver supplies one exclusive world borrow per phase. The only
-    /// values retained between phases are the sweep cursors and pending work.
+    /// The step between two units or player actions. Only the sweep cursors
+    /// and the pending work are kept across it.
     #[must_use]
     pub struct UnitPhase<'s, 'a> {
         sweep: &'s mut UnitUpdates<'a>,
@@ -561,29 +562,16 @@ mod sweep {
             if matches!(sweep.resume, Resume::Player(PlayerResume::Start)) {
                 sweep.outer_label = Some(world.draw_label());
             }
-            match std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
-                Resume::Player(state) => {
-                    // Sample timing and the roster in the first edit, after any
-                    // shift notification. Keep both through later player callbacks.
-                    let players = sweep.players.get_or_insert_with(|| {
-                        PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take())
-                    });
-                    if let Some((player, action)) = players.advance(world, state) {
-                        sweep.work = Some(Work::Player(player, Box::new(action)));
-                        return;
-                    }
-                }
-                Resume::Ai(answer) => {
-                    let active = sweep.ai.as_mut().expect("a unit thinking");
-                    sweep.work = Some(active.advance(world, answer));
+            if let Resume::Player(state) = std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
+                // Sample timing and the roster in the first edit, after any
+                // shift notification. Keep both through later player callbacks.
+                let players = sweep
+                    .players
+                    .get_or_insert_with(|| PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take()));
+                if let Some((player, action)) = players.advance(world, state) {
+                    sweep.work = Some(Work::Player(player, Box::new(action)));
                     return;
                 }
-                Resume::Sequence(read) => {
-                    let (_, sequence) = sweep.class.as_ref().expect("a unit updating");
-                    sweep.work = Some(Work::Sequence(sequence.prepare(world, read)));
-                    return;
-                }
-                Resume::NextUnit => {}
             }
             let Some((id, unit, turn)) = sweep.units.next(world) else { return };
             // A pending player notification can replace this registration.
@@ -592,7 +580,11 @@ mod sweep {
             sweep.work = Some(match turn {
                 UnitTurn::Ai if !world.has_outputs() => {
                     world.label_draws(id);
-                    sweep.ai.insert(ActiveAi::begin(id, unit)).advance(world, None)
+                    let mut active = ActiveAi::begin(id, unit);
+                    match active.step.tick(world, unit, None) {
+                        ControlFlow::Continue(effect) => Work::Ai(active, effect),
+                        ControlFlow::Break(class) => Work::Class(id, class),
+                    }
                 }
                 _ => Work::Unit(id, unit, turn),
             });
@@ -605,8 +597,6 @@ mod sweep {
                 roster,
                 players: None,
                 units: UnitSweep::default(),
-                ai: None,
-                class: None,
                 resume: Resume::NextUnit,
                 recording,
                 outer_label: None,
@@ -614,73 +604,46 @@ mod sweep {
             }
         }
 
-        /// Release the arena before every callback, including between a
-        /// condition and the next evaluation of the live script.
+        /// Carry out the pending work: a player action, or all that is left of one unit's turn.
         pub fn run(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitPhase<'_, 'a>> {
-            let Some(resume) = self.next_resume(owner, sim_world) else {
-                // A callback can run a sweep of its own inside another unit's turn.
-                if let Some(label) = self.outer_label.take() {
-                    sim_world.label_draws(label);
-                }
-                return None;
-            };
-            self.resume = resume;
-            Some(UnitPhase { sweep: self })
+            if self.finish_work(owner, sim_world) {
+                return Some(UnitPhase { sweep: self });
+            }
+            // A callback can run a sweep of its own inside another unit's turn.
+            if let Some(label) = self.outer_label.take() {
+                sim_world.label_draws(label);
+            }
+            None
         }
 
-        fn next_resume(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Resume> {
-            Some(match self.work.take()? {
-                Work::Begin => Resume::Player(PlayerResume::Start),
+        /// Whether the sweep goes on after the pending work.
+        fn finish_work(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> bool {
+            let Some(work) = self.work.take() else { return false };
+            let (id, class) = match work {
+                Work::Begin => {
+                    self.resume = Resume::Player(PlayerResume::Start);
+                    return true;
+                }
                 Work::Player(player, action) => {
                     let tick = self.players.as_ref().expect("a started sweep").tick;
-                    Resume::Player(tick.run_action(owner, player, *action, sim_world))
+                    self.resume = Resume::Player(tick.run_action(owner, player, *action, sim_world));
+                    return true;
                 }
                 Work::Unit(id, unit, turn) => {
                     sim_world.label_draws(if unit.handle == 0 { 0 } else { id });
                     match turn {
-                        UnitTurn::Ai => {
-                            self.ai = Some(ActiveAi::begin(id, unit));
-                            Resume::Ai(None)
-                        }
-                        UnitTurn::Class(class) => self.start_class(owner, id, class, sim_world)?,
+                        UnitTurn::Ai => (id, ActiveAi::begin(id, unit).finish(owner, None, sim_world)),
+                        UnitTurn::Class(class) => (id, class),
                     }
                 }
-                Work::Effect(effect) => {
-                    let unit = self.ai.as_ref().expect("a unit thinking").unit.handle;
-                    Resume::Ai(effect.deliver(owner, unit, sim_world))
-                }
-                Work::Class(id, class) => self.start_class(owner, id, class, sim_world)?,
-                Work::Sequence(action) => {
-                    let (id, sequence) = self.class.as_ref().expect("a unit updating");
-                    match sequence.run(owner, action, sim_world) {
-                        Some(read) => Resume::Sequence(read),
-                        None => {
-                            let id = *id;
-                            self.class = None;
-                            self.commit_unit(id)?
-                        }
-                    }
-                }
-            })
-        }
-
-        fn start_class(
-            &mut self,
-            owner: &dyn GameWorld,
-            id: u32,
-            class: Option<uck_kinds::ClassUpdate>,
-            sim_world: &mut crate::World,
-        ) -> Option<Resume> {
+                Work::Ai(active, effect) => (active.id, active.finish(owner, Some(effect), sim_world)),
+                Work::Class(id, class) => (id, class),
+            };
             if let Some(sequence) = class.and_then(|update| uck_kinds::game::run_update(owner, update, sim_world)) {
-                self.class = Some((id, sequence));
-                return Some(Resume::Sequence(Read::Begin));
+                sequence.run(owner, sim_world);
             }
-            self.commit_unit(id)
-        }
-
-        fn commit_unit(&self, id: u32) -> Option<Resume> {
             notes::ee_units_note_update_commit(id, self.recording);
-            (!self.units.finished()).then_some(Resume::NextUnit)
+            !self.units.finished()
         }
 
         /// Sample the admitted tick after the final unit callback. A staged
