@@ -670,30 +670,21 @@ mod tests {
     }
 
     #[test]
-    fn scripted_placements_share_the_live_tools_and_reject_retired_tabs() {
-        use crate::input::mouse_modes::{EeScreensSeUnitParts as Parts, UnitPartsOwner};
-        use std::sync::Arc;
-        assert!(Parts::lookup(0).is_none());
-        let mut active = Arc::new(UnitPartsOwner::take(Parts::register()));
-        let retained = Arc::clone(&active);
-        let id = active.id();
-        let tools = Parts::lookup(id).unwrap();
-        assert_eq!(tools.wall.editor_tab(), Some(id));
-        assert_eq!(tools.gate.editor_tab(), Some(id));
-        tools.wall.set(|w| w.start.x = 17.5);
-        tools.gate.set(|g| g.direction = 3);
-        let call = Parts::lookup(id).unwrap();
-        active = Arc::new(UnitPartsOwner::take(Parts::register()));
-        assert!(Parts::lookup(id).is_some());
-        drop(retained);
-        assert!(Parts::lookup(id).is_none());
-        assert_eq!(call.wall.snapshot().start.x, 17.5);
-        assert_eq!(call.gate.snapshot().direction, 3);
-        let next = active.id();
-        assert_ne!(next, id);
-        assert_eq!(Parts::lookup(next).unwrap().wall.snapshot().start.x, -99.0);
+    fn scripted_placements_share_the_live_tools_of_their_own_tab() {
+        use crate::input::mouse_modes::UnitTools;
+        let active = UnitTools::new();
+        assert!(active.wall.get(|w| w.editor) && active.gate.get(|g| g.editor));
+        let call = active.clone();
+        active.wall.set(|w| w.start.x = 17.5);
+        call.gate.set(|g| g.direction = 3);
+        assert_eq!(active.gate.snapshot().direction, 3);
+        assert!(call.wall.is(&active.wall) && call.gate.is(&active.gate));
+        // the tab is replaced while the call goes on
         drop(active);
-        assert!(Parts::lookup(next).is_none());
+        let next = UnitTools::new();
+        assert_eq!(call.wall.snapshot().start.x, 17.5);
+        assert!(!call.wall.is(&next.wall) && !call.gate.is(&next.gate));
+        assert_eq!(next.wall.snapshot().start.x, -99.0);
     }
 
     #[test]

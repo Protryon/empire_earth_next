@@ -59,6 +59,29 @@ assert(not buy(gold, "spear"))
 view.army_strength = view.threat_strength
 assert(not buy(iron, "spear"))
 
+for _, tag in ipairs({"lightguard", "lastguard"}) do
+    load_rule(tag)
+    assert(buy(gold, "spear") == (tag == "lightguard"))
+    view.army_count, view.army_strength = 0, 0
+    assert(buy(gold, "spear"))
+    assert(not buy(gold, "spear", 2))
+    assert(not buy(gold, "priest"))
+    view.threat_strength = 0
+    assert(not buy(gold, "spear"))
+end
+
+load_rule("savepriests")
+assert(not buy(gold, "priest"))
+assert(not buy(gold, "prophet"))
+assert(buy(iron, "spear"))
+assert(buy(gold, "spear"))
+view.stock.gold = 1445
+view.stock.iron, memory.rm.lists.iron = 100, {}
+assert(buy(gold, "priest"))
+assert(not buy(gold, "priest", 2))
+memory.civ.advancing = false
+assert(buy(gold, "priest", 2))
+
 for _, tag in ipairs({"minutebar", "armedbar"}) do
     load_rule(tag)
     assert(not buy(gold))

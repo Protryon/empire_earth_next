@@ -13,7 +13,6 @@ use crate::msg::{At, Part};
 use crate::node::{Kind, Node};
 use crate::spec::table;
 use crate::text::{self, node_bool, node_float, node_int, node_scalar, parse_yaml, Res};
-use std::os::raw::c_int;
 
 /// A number that is a constant or one of dbworld's values (`EERuleNumber`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,71 +61,6 @@ impl RuleNumber {
             2 => e.mLongValue as u32 as f32,
             _ => e.mLongValue2 as f32,
         }
-    }
-}
-
-// ------------------------------------------------------------------------------------------------ the C++ mirror
-// The C++ structs (rules_gen.rs's `#[repr(C)]` records, emitted by cbindgen: rust/data/generated.h) are written by
-// Rust in place (`mirror`, rules_gen.rs), the lists
-// and texts views into a `MirrorStore` the rules own until the next mirror.
-
-/// `EERuleNumber` (ee/EERules.h): float, long, long, int.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RuleNumberC {
-    pub float: f32,
-    pub long: i32,
-    pub world_row: i32,
-    pub world_value: c_int,
-}
-
-impl RuleNumberC {
-    pub fn of(n: &RuleNumber) -> RuleNumberC {
-        RuleNumberC { float: n.float, long: n.long, world_row: n.world_row, world_value: n.world_value }
-    }
-}
-
-/// A view of a mirrored rules list.
-pub struct RuleListC<T> {
-    pub data: Vec<T>,
-    pub size: usize,
-}
-
-/// A NUL-terminated mirrored rules text and its length without the NUL.
-pub struct RuleTextC {
-    pub data: Vec<u8>,
-    pub size: usize,
-}
-
-impl<T> RuleListC<T> {
-    /// A list of nothing.
-    pub const fn empty() -> RuleListC<T> {
-        RuleListC { data: Vec::new(), size: 0 }
-    }
-}
-
-/// The media of an epoch the rules do not hold (the C++ `EERules::Epoch` over no epochs): the defaults, no songs
-/// and no removal effects.
-pub fn epoch_none() -> EEEpochMedia {
-    let mut media = EpochMedia::default().mirror(&mut MirrorStore);
-    media.mMusic = RuleListC::empty();
-    media.mRemovalEffects = RuleListC::empty();
-    media
-}
-
-/// Builder passed to generated `mirror()` methods.
-#[derive(Default)]
-pub struct MirrorStore;
-
-impl MirrorStore {
-    pub fn list<T>(&mut self, v: Vec<T>) -> RuleListC<T> {
-        let size = v.len();
-        RuleListC { data: v, size }
-    }
-    pub fn text(&mut self, v: &[u8]) -> RuleTextC {
-        let mut bytes = v.to_vec();
-        bytes.push(0);
-        RuleTextC { data: bytes, size: v.len() }
     }
 }
 
@@ -928,11 +862,6 @@ impl Rules {
         }
     }
 
-    /// The C++ `EERulesData` of these rules, its lists and texts in `store`.
-    pub fn mirror(&self, store: &mut MirrorStore) -> EERulesData {
-        mirror_top(self, store)
-    }
-
     /// The content dump of the rules (`"rules.<doc>":{...}` lines, values resolved).
     pub fn dump(&self) -> Vec<u8> {
         let mut s: Vec<u8> = Vec::new();
@@ -1440,39 +1369,13 @@ mod tests {
         assert!(lines[5].ends_with("\"assign\":[0]}"));
     }
 
+    /// The constants the code tests and the documents' names are the same lists.
     #[test]
-    fn mirror_writes_every_section() {
-        let r = Rules::default();
-        let mut s = MirrorStore;
-        let m = r.mirror(&mut s);
-        assert_eq!(m.mCombat.mMinimumDamage, r.combat.minimum_damage);
-        assert_eq!(m.mCombat.mFanaticFactor, RuleNumberC::of(&r.combat.fanatic_factor));
-        assert_eq!(m.mEpochs.size, r.epochs.len());
-        let e = &m.mEpochs.data[m.mEpochs.size - 1];
-        assert_eq!(e.mHighTechTools, r.epochs.last().unwrap().high_tech_tools);
-        assert_eq!(e.mRemovalEffects.size, r.epochs.last().unwrap().removal_effects.len());
-        let g = &m.mGameOptions;
-        assert_eq!(g.mMapSizes.size, r.game_options.map_sizes.len());
-        let first = &g.mMapSizes.data[0];
-        let id = &first.mID.data;
-        assert_eq!(&id[..first.mID.size], &r.game_options.map_sizes[0].id[..]);
-        assert_eq!(id[first.mID.size], 0);
-        assert_eq!(first.mTiles, r.game_options.map_sizes[0].tiles);
-        let p = &m.mAIPersonalities;
-        assert_eq!(p.mPersonalities.size, r.ai_personalities.personalities.len());
-        let p0 = &p.mPersonalities.data[0];
-        assert_eq!(p0.mFloor, r.ai_personalities.personalities[0].floor);
-        assert_eq!(m.mCivBuilder.mPowersID.size, r.civ_builder.powers_id.len());
-        // the C++ enums are the name tables' positions
-        assert_eq!(EECivStat::kCivStatCount as usize, STAT_NAMES.len());
-        assert_eq!(EECivMode::kCivModeCount as usize, MODE_NAMES.len());
-        assert_eq!(EECivPowerAction::kPowerActionCount as usize, ACTION_NAMES.len());
-        assert_eq!(EEAICheat::kAICheatAll as usize, (1 << AI_CHEAT_NAMES.len()) - 1);
-        // an epoch the rules do not hold: the defaults without lists
-        let none = epoch_none();
-        assert_eq!((none.mMusic.size, none.mRemovalEffects.size), (0, 0));
-        assert_eq!((none.mRemovalSound, none.mRemovalThunder, none.mRemovalThunderEvery), (374, 442, 0));
-        assert!(!none.mHighTechTools && none.mRemovalPitchOffset == 0.0);
+    fn the_names_and_the_constants_agree() {
+        assert_eq!(K_CIV_STAT_COUNT, STAT_NAMES.len());
+        assert_eq!(K_CIV_MODE_COUNT, MODE_NAMES.len());
+        assert_eq!(K_POWER_ACTION_COUNT, ACTION_NAMES.len());
+        assert_eq!(K_AI_CHEAT_RETIRE, 1 << (AI_CHEAT_NAMES.len() - 1));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use ee_base::lle_enums::ModifierState;
 
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, IntroFlag};
 use crate::ui_runtime::ui_ids::EEFormID;
 
 /// `sscanf(text, "%lu")` on a 32-bit `unsigned long`: white space, a sign, digits (saturating); `None` without a digit.
@@ -67,14 +67,14 @@ pub(crate) fn display_scenario_intro<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut
     if c.uh_has_scenario(sim_world) {
         c.uh_intro_media_copy(sim_world);
         if c.uh_is_campaign(sim_world) {
-            c.uh_intro_media_prefix();
+            c.intro_prefix_media();
         }
     }
     if !c.uh_intro_has_media() {
         return;
     }
-    c.uh_intro_set_loading_from_game(false);
-    c.uh_intro_set_in_game(true);
+    c.intro_set_flag(IntroFlag::LoadingFromGame, false);
+    c.intro_set_flag(IntroFlag::InGame, true);
     let server = c.server_dynamic();
     c.server_pause(server);
     let intro = EEFormID::kFormScenarioIntro as u32;
@@ -198,8 +198,8 @@ mod tests {
         assert_eq!(
             f.calls(),
             "gv_is_server()\nuh_comms_started()\nuh_comms_multiplayer()\nuh_has_scenario()\n\
-             uh_intro_media_copy()\nuh_is_campaign()\nuh_intro_media_prefix()\nuh_intro_has_media()\n\
-             uh_intro_set_loading_from_game(false)\nuh_intro_set_in_game(true)\nserver_dynamic()\nserver_pause(77)\n\
+             uh_intro_media_copy()\nuh_is_campaign()\nintro_prefix_media()\nuh_intro_has_media()\n\
+             intro_set_flag(LoadingFromGame, false)\nintro_set_flag(InGame, true)\nserver_dynamic()\nserver_pause(77)\n\
              uh_current_form_is(28)\nuh_open_form(19)\npost_pause_information(true)"
         );
         // no scenario manager, media kept from before, another form current: switched to

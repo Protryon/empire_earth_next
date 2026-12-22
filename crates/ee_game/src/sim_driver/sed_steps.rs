@@ -27,7 +27,7 @@ use crate::gamecpp::editor_actions_host::sea_new;
 #[cfg(not(test))]
 use crate::hud::hud_ctl::EeScreensPoint;
 #[cfg(not(test))]
-use crate::input::{mouse_modes::EeScreensSeUnitParts, placement_ffi};
+use crate::input::placement_ffi;
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
 static ROTATE: AtomicUsize = AtomicUsize::new(0);
@@ -1581,7 +1581,7 @@ fn with_command(
             #[cfg(not(test))]
             {
                 let Some(tab) = x::unit_tab() else { return };
-                let Some(tools) = EeScreensSeUnitParts::lookup(tab.shell) else { return };
+                let tools = &tab.tools;
                 match w1 {
                     "wall" => {
                         let start = EeScreensPoint { x: f(2), y: f(3) };

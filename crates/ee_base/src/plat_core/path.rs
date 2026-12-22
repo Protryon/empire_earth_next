@@ -253,21 +253,6 @@ pub fn enter_data_root() -> io::Result<()> {
     std::env::set_current_dir(native_data_root()?)
 }
 
-/// The executable's file name, without its directory.
-pub fn executable_name() -> io::Result<Vec<u8>> {
-    let exe = std::env::current_exe()?;
-    let name = exe.file_name().ok_or_else(|| io::Error::other("no executable name"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        Ok(name.as_bytes().to_vec())
-    }
-    #[cfg(windows)]
-    {
-        Ok(name.to_string_lossy().into_owned().into_bytes())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -443,12 +428,5 @@ mod tests {
         crate::plat_core::test_set_env("EE_DATA_ROOT", "");
         std::env::set_current_dir(before).unwrap();
         crate::plat_core::test_remove_dir(dir);
-    }
-
-    #[test]
-    fn executable_name_has_no_directory() {
-        let name = executable_name().unwrap();
-        let exe = std::env::current_exe().unwrap();
-        assert_eq!(name, exe.file_name().unwrap().to_str().unwrap().as_bytes());
     }
 }

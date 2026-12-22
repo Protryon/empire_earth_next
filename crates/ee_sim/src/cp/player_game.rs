@@ -127,7 +127,7 @@ pub(crate) fn recipient<'a, R>(
         ctx.capture = ctx.session.recording.active();
         (Cp { owner, ctx }, values)
     });
-    Some(Recipient { player: player, computer })
+    Some(Recipient { player, computer })
 }
 
 impl<'a> Cp<'a> {

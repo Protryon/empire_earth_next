@@ -17,7 +17,7 @@ use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::{ui_objects, world_form};
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, ResultCode as _};
-use ee_base::input::bindings::CachedBinding;
+use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeRectangle, GeTransformation};
@@ -160,9 +160,11 @@ impl EditorFormHost for Host {
         });
     }
     fn key(&mut self, key: EditorKey) -> KeyState {
-        let binding = CachedBinding::empty();
-        let _ = binding.bind_key(ScanCode(key_code(key)));
-        KeyState { just_pressed: binding.test(HotKeyEvent::JustPressed), held: binding.value() != 0 }
+        let key = Entity::key(ScanCode(key_code(key))).ok().flatten();
+        KeyState {
+            just_pressed: key.is_some_and(|key| key.test(HotKeyEvent::JustPressed)),
+            held: key.is_some_and(|key| key.value() != 0),
+        }
     }
     fn step_grid(&mut self, back: bool) {
         render_objects::step_grid_mode(back);
@@ -230,9 +232,7 @@ impl EditorFormHost for Host {
         match request {
             EditorHandle::Tab { shell, group, index } => {
                 crate::gamecpp::startup::select_editor_font(group >= TAB_UNITS);
-                let parts =
-                    if group == TAB_UNITS { crate::input::mouse_modes::EeScreensSeUnitParts::register() } else { 0 };
-                editor_groups_ffi::create(group, shell, parts, index, sim_world)
+                editor_groups_ffi::create(group, shell, index, sim_world)
             }
             EditorHandle::QuickAction => crate::editor::editor_more_direct::editor_quick_action(false),
             EditorHandle::ScreenEvent(code) => Ffi.screen_event_new(code).map_or(0, EventKey::raw),

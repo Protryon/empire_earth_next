@@ -88,21 +88,6 @@ pub(crate) fn set_locale_all(name: EeScreensShimText) {
     crate::native_runtime::set_startup_locale(name.bytes());
 }
 
-/// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = 0x10000;
-pub(crate) fn fpu_set_precision_53() {
-    ee_base::util::fp::set_precision(FP_PRECISION_53);
-}
-pub(crate) fn fpu_precision_is_53() -> bool {
-    ee_base::util::fp::precision() == FP_PRECISION_53
-}
-pub(crate) fn fpu_rounding_mode() -> u32 {
-    ee_base::util::fp::rounding() as u32
-}
-pub(crate) fn fpu_round_to_nearest() {
-    ee_base::util::fp::round_to_nearest();
-}
-
 pub(crate) fn ui_minimize() {
     let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
     if let Some(window) = GameWindow::from_raw(window) {

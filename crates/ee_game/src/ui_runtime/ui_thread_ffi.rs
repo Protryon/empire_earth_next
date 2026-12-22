@@ -13,9 +13,6 @@ pub(crate) fn update_lobby(update: LobbyUpdate, sim_world: &mut ee_sim::World) {
     match update {
         LobbyUpdate::Player { slot, flags } => lobby::ee_screens_lobby_update_player(slot, flags, sim_world),
         LobbyUpdate::Options => lobby::ee_screens_lobby_update_game_options(sim_world),
-        LobbyUpdate::TransferProgress { slot, progress } => {
-            lobby::ee_screens_lobby_show_transfer_progress(slot, progress, sim_world)
-        }
         LobbyUpdate::Form => lobby::ee_screens_lobby_update_form(sim_world),
     }
 }
@@ -36,11 +33,9 @@ pub(super) fn ee_screens_ui_message(
     );
 }
 
-static WINDOW_STATE: WindowState = WindowState::new();
-
 /// Iced receives characters and preedit text in the window pump. Only window
 /// state changes need the game thread handler.
-pub fn ee_screens_ui_event(event: &ee_base::plat_ui::event::Event) {
+pub(crate) fn window_event(state: &WindowState, event: &ee_base::plat_ui::event::Event) {
     let c = &mut Ffi;
-    handle_event(&mut crate::ui_runtime::window_events_calls::Host(c), &WINDOW_STATE, event);
+    handle_event(&mut crate::ui_runtime::window_events_calls::Host(c), state, event);
 }

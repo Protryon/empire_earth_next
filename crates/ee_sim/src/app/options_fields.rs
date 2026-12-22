@@ -17,8 +17,6 @@ pub struct EeAppOptionsPlayerFields {
     pub mColor: u32,
     pub mTeam: u32,
     pub mStartingCitizens: u32,
-    /// a transfer in progress when > 0
-    pub mTransferID: u32,
     pub mIsLocal: bool,
     pub mIsReady: bool,
     pub mB36: bool,

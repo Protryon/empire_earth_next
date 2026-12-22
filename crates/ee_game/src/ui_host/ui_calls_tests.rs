@@ -64,18 +64,6 @@ fn updates_the_interface() {
 }
 
 #[test]
-fn the_fpu_is_put_back_only_when_it_changed() {
-    let mut f = Fake::default();
-    f.answer("fpu_rounding_mode", &[1]);
-    restore_fpu(&mut f);
-    assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_set_precision_53()\nfpu_rounding_mode()\nfpu_round_to_nearest()");
-    let mut f = Fake::default();
-    f.answer("fpu_precision_is_53", &[1]);
-    restore_fpu(&mut f);
-    assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_rounding_mode()");
-}
-
-#[test]
 fn an_action_runs_under_both_locks() {
     let mut f = Fake::default();
     with_action_batch(&mut f, || {});

@@ -526,7 +526,7 @@ fn submitted_work(gpu: &Gpu) -> Arc<AtomicBool> {
 /// wgpu retains the window for the lifetime of the surface. Win32 and AppKit
 /// require the window thread to acquire the native handle.
 fn create_swap_surface(instance: &wgpu::Instance, window: SurfaceWindow) -> Option<wgpu::Surface<'static>> {
-    let dispatch = surface_on_window_thread(window.native().kind())?;
+    let dispatch = surface_on_window_thread(window.kind());
     let target = window.into_window();
     if dispatch {
         let instance = instance.clone();
@@ -535,11 +535,10 @@ fn create_swap_surface(instance: &wgpu::Instance, window: SurfaceWindow) -> Opti
     instance.create_surface(target).ok()
 }
 
-fn surface_on_window_thread(kind: NativeKind) -> Option<bool> {
+fn surface_on_window_thread(kind: NativeKind) -> bool {
     match kind {
-        NativeKind::Absent => None,
-        NativeKind::Win32 | NativeKind::AppKit => Some(true),
-        NativeKind::Wayland | NativeKind::X11 => Some(false),
+        NativeKind::Win32 | NativeKind::AppKit => true,
+        NativeKind::Wayland | NativeKind::X11 => false,
     }
 }
 
@@ -648,16 +647,11 @@ mod tests {
     }
 
     #[test]
-    fn a_window_without_handles_has_no_surface() {
-        assert_eq!(surface_on_window_thread(NativeKind::Absent), None);
-    }
-
-    #[test]
     fn surface_creation_obeys_window_thread_requirements() {
-        assert_eq!(surface_on_window_thread(NativeKind::Win32), Some(true));
-        assert_eq!(surface_on_window_thread(NativeKind::AppKit), Some(true));
-        assert_eq!(surface_on_window_thread(NativeKind::X11), Some(false));
-        assert_eq!(surface_on_window_thread(NativeKind::Wayland), Some(false));
+        assert!(surface_on_window_thread(NativeKind::Win32));
+        assert!(surface_on_window_thread(NativeKind::AppKit));
+        assert!(!surface_on_window_thread(NativeKind::X11));
+        assert!(!surface_on_window_thread(NativeKind::Wayland));
     }
 
     /// Frames nobody is shown (a minimized window) must not let the CPU run away from the GPU.

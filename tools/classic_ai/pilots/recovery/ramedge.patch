@@ -1,0 +1,24 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4448,12 +4448,17 @@
+         local n = math.min(o.max, #ids - keep)
+         if n >= o.min then
+-            local cols = ai.get(ids, {"hp", "attack"})
+-            local ready = 0
++            local cols = ai.get(ids, {"hp", "attack", "type"})
++            local ready, support = 0, 0
+             for k = 1, n do
++                local name = cols.type[k]
++                local kind = name and cls(name).ai_kind
++                if kind == KIND_SIEGE or kind == KIND_ARTILLERY then support = support + 1 end
+                 ready = ready + (cols.hp[k] or 0) * (cols.attack[k] or 0)
+             end
+-            if ready * 100 >= (army_foe + 2 * top) * o.ratio then
++            local guns = support > 0 and 1 or 2
++            if ready * 100 >= (army_foe + guns * top) * o.ratio then
+                 ahead = true
+-                print(string.format("classic_lua push.edge ready=%d top=%d all=%d", ready, top, tower_foe))
++                print(string.format("classic_lua push.edge ready=%d top=%d all=%d support=%d cost=%d",
++                    ready, top, tower_foe, support, guns))
+             end
+         end

@@ -19,16 +19,6 @@ pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {
     c.gfx_post_resume();
 }
 
-/// The FPU's 53 bits of precision and its rounding to nearest, put back when something changed them.
-pub(crate) fn restore_fpu<C: Cpp + ?Sized>(c: &mut C) {
-    if !c.fpu_precision_is_53() {
-        c.fpu_set_precision_53();
-    }
-    if c.fpu_rounding_mode() != 0 {
-        c.fpu_round_to_nearest();
-    }
-}
-
 /// `EEUserInterface::ResizeGameScreen`: the game screen resized (unless the size is unchanged and not forced), the
 /// forms laid out again and the mini map redrawn.
 pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(

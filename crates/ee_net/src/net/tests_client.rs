@@ -2,7 +2,8 @@
 //! traces equal the original C++ unit's): each recorded call is made again on a fresh Rust client whose host answers
 //! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main and
 //! receive threads are real threads here too, handed the baton where the record's `sw` lines say; the client's state
-//! after each step must be the recorded one.
+//! after each step must be the recorded one. The file transfers were taken out of the record with their code; where a
+//! transfer's bytes woke the receive thread it now has a failed wait (-2), which leaves the same silence timing.
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
@@ -53,12 +54,9 @@ struct Shared {
     failed: AtomicBool,
     /// the client (the virtual ProcessLocalUserInput is its own)
     client: Mutex<Option<Weak<Client<Replay>>>>,
-    /// what the original's receive thread kept in its uninitialized `length` and `received`: the record prints them
-    /// as the receives' in-values
+    /// what the original's receive thread kept in its uninitialized `length`: the record prints it as the receive's
+    /// in-value
     length: AtomicUsize,
-    received: AtomicUsize,
-    /// the original's transfer connection variable, printed the same way
-    transfer: AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -134,10 +132,7 @@ impl QHost for Replay {
     fn verify(&self, unit: u32, line: u32) {
         self.num(format!("1 {unit} {line}"));
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {
@@ -241,7 +236,6 @@ fn status(code: i64) -> Result<(), ProtocolError> {
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,
-        13 => ProtocolError::BadTransfer,
         // (9; the receive thread looks at no code, and the driver's own 17 is only recorded there)
         _ => ProtocolError::Unavailable,
     })
@@ -286,15 +280,7 @@ impl ClientHost for Replay {
         let before = self.client().connection().unwrap_or(0);
         opened(&self.op(format!("c6 e{event} c{before} {timeout}")))
     }
-    fn connect_for_xfer(&self, connection: usize, event: &usize) -> Result<usize, ProtocolError> {
-        let before = self.0.transfer.load(Ordering::SeqCst);
-        let new = opened(&self.op(format!("c7 c{connection} e{event} c{before}")))?;
-        self.0.transfer.store(new, Ordering::SeqCst);
-        Ok(new)
-    }
     fn conn_close(&self, connection: usize) -> Result<(), ProtocolError> {
-        // (a closed transfer connection is forgotten)
-        let _ = self.0.transfer.compare_exchange(connection, 0, Ordering::SeqCst, Ordering::SeqCst);
         status(self.num(format!("c8 c{connection}")))
     }
     fn conn_receive(&self, connection: usize, buf: &mut [u8]) -> Result<usize, ProtocolError> {
@@ -312,12 +298,6 @@ impl ClientHost for Replay {
     }
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
         status(self.num(format!("c13 {}", start as u32)))
-    }
-    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError> {
-        self.receive("c14".into(), &self.0.received, buf)
-    }
-    fn xfer_export_size(&self) -> u32 {
-        self.num("c15".into()) as u32
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.num(format!("c16 m{m}")) as u8
@@ -342,9 +322,6 @@ impl ClientHost for Replay {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
         id(&self.op(format!("c21 {message_type}{v}")))
     }
-    fn msg_import(&self, data: &[u8]) -> Msg {
-        id(&self.op(format!("c42 {}", hex(&data[..40.min(data.len())]))))
-    }
     fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
         self.num(format!("c22 m{response} m{input}")) == 0
     }
@@ -356,40 +333,11 @@ impl ClientHost for Replay {
     fn bytes_free(&self) {
         self.num("c24".into());
     }
-    fn msg_xfer_data(&self, m: Msg) -> Vec<u8> {
-        let block = self.op(format!("c20 m{m} 2"));
-        unhex(block.strip_prefix('x').expect("transfer data field"))
-    }
-    fn fsfile_write(&self, f: File, data: &[u8]) -> fs::Result<usize> {
-        // (the original counted the written bytes in the receive's variable)
-        let kept = &self.0.received;
-        let a = self.op(format!("c25 f{f} {} {}", hex(data), kept.load(Ordering::SeqCst)));
-        let (r, w) = a.split_once(' ').unwrap();
-        let written = w.parse().unwrap();
-        kept.store(written, Ordering::SeqCst);
-        fs::Error::check(r.parse().unwrap()).map(|()| written)
-    }
-    fn fsfile_close(&self, f: File) {
-        self.num(format!("c26 f{f}"));
-    }
-    fn fsfile_delete(&self, f: File) {
-        self.num(format!("c27 f{f}"));
-    }
-    fn fsfile_free(&self, f: File) {
-        self.num(format!("c28 f{f}"));
-    }
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<File> {
-        let name = String::from_utf8_lossy(name);
-        Some(id(&self.op(format!("c29 {name} {size}")))).filter(|&f| f != 0)
-    }
     fn is_playback_recording_session(&self) -> bool {
         self.num("c30".into()) != 0
     }
     fn connect_timeout(&self) -> u32 {
         self.num("c31".into()) as u32
-    }
-    fn client_slot(&self) -> u8 {
-        self.num("c32".into()) as u8
     }
     fn ignore_connection_timeout(&self) -> bool {
         self.num("c33".into()) != 0
@@ -463,8 +411,6 @@ fn replay(lines: Vec<String>) {
         failed: AtomicBool::new(false),
         client: Mutex::new(None),
         length: AtomicUsize::new(0),
-        received: AtomicUsize::new(0),
-        transfer: AtomicUsize::new(0),
     }));
     ME.with(|m| m.set(0));
     let mut client: Option<Arc<Client<Replay>>> = None;
@@ -522,7 +468,7 @@ fn replay(lines: Vec<String>) {
                 drop(c);
                 expect_ret(&host, 0);
             }
-            "run" | "pass" | "packets" | "xfer" => {}
+            "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the last tick received, paused, multiplayer, the average, the CTs processed
                 let f = [
@@ -610,25 +556,6 @@ fn the_client_golden_replays() {
     }
 }
 
-/// The first recorded sequence, with a transfer read that brings nothing (an error, and the peer gone) put between the
-/// two reads of one record: the read before must not be counted again, and the record still completes.
-#[test]
-fn a_failed_transfer_read_counts_no_bytes() {
-    let partial = |l: &String| l.starts_with("= 0 27 04af805d");
-    let mut s = sequences().into_iter().find(|s| s.iter().any(partial)).expect("a record read in two parts");
-    let read = s.iter().position(partial).unwrap();
-    let wait = read + s[read..].iter().position(|l| l == "op c0 e7,e10,e8 10000").unwrap();
-    let time = s[wait - 1].clone();
-    let mut extra = Vec::new();
-    for result in [1, 9] {
-        extra.extend(["= 2", "op 7 e8", "= 0", "op c15", "= 40", "op c14 13 27"].map(String::from));
-        extra.push(format!("= {result} 27 -"));
-        extra.extend(["op 3", "= 0", "op 0", &time, "op c0 e7,e10,e8 10000"].map(String::from));
-    }
-    s.splice(wait + 1..wait + 1, extra);
-    assert!(std::thread::spawn(move || replay(s)).join().is_ok());
-}
-
 // ---- unit tests without the record: the throttle and the tick replies' rules through a scripted host
 
 #[test]
@@ -639,5 +566,4 @@ fn the_tick_rules_and_the_throttle_are_the_originals() {
     assert!(s.iter().any(|l| l.as_str() == "ret 7"), "no input was dropped in the record");
     assert!(s.iter().any(|l| l.starts_with("op c21 39 ")), "no tick was answered in the record");
     assert!(s.iter().any(|l| l.starts_with("op c37")), "no connection was lost in the record");
-    assert!(s.iter().any(|l| l.starts_with("op c25 ")), "no transfer was written in the record");
 }

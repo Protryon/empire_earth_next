@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::menu::menus_ffi::{ControlCall, Form};
+use crate::menu::menus_ffi::Form;
 use crate::menu::splash::*;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, texts_calls};
 
@@ -30,7 +30,7 @@ impl SplashHost for Form {
         }
     }
     fn show(&mut self, control: u32, _: &mut ee_sim::World) {
-        self.on_top(control, ControlCall::DisplayMode(1));
+        self.on_top(|m| m.set_display_mode(control, 1));
     }
     fn init_bar(&mut self, bar: u32, player_slot: Option<u32>, sim_world: &mut ee_sim::World) {
         let colour = player_slot.map_or([1.0; 3], |slot| game_view::slot_colour(&mut Ffi, slot, sim_world));

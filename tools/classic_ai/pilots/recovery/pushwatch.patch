@@ -1,0 +1,50 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4431,4 +4431,47 @@
+     local tower_foe = foe_strength(towers, o.tower_k)
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
++    if view.era >= ERA.copper then
++        local held, engines, hammers, guns, ready, outside = 0, 0, 0, 0, 0, 0
++        local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++        local n = math.min(o.max, #ids - keep)
++        -- The Lua API reports DB category 5 as soldier, including
++        -- rams and guns. Match the same AI kinds as counter_siege.
++        local function siege(name)
++            local kind = name and cls(name).ai_kind
++            return kind == KIND_SIEGE or kind == KIND_ARTILLERY
++        end
++        local who = ai.get(ids, {"type", "hp", "attack"})
++        for k = 1, #ids do
++            if who.hp[k] then
++                if k <= n then
++                    ready = ready + who.hp[k] * (who.attack[k] or 0)
++                    if who.type[k] == "inf02_sampson" then hammers = hammers + 1 end
++                    if TAC.SIEGE[who.type[k]] then guns = guns + 1 end
++                    if siege(who.type[k]) then engines = engines + 1 end
++                end
++            end
++        end
++        local all = ai.units{category = "soldier"}
++        local types = ai.get(all, {"type"})
++        for k, id in ipairs(all) do
++            local unit = siege(types.type[k]) and ai.unit(id)
++            if unit and not unit.inside then
++                if unit.held == "engine" then outside = outside + 1 else held = held + 1 end
++            end
++        end
++        local m, top = 0, 0
++        for _, tower in ipairs(towers) do
++            local x = foe_strength({tower}, o.tower_k)
++            if x > 0 then
++                m = m+1
++                top = math.max(x, top)
++            end
++        end
++        print(string.format("classic_lua push.check n=%d select=%d own=%d go=%d army=%d towers=%d count=%d top=%d"
++            .. " ahead=%d raid=%d epoch=%d enemy=%d sampson=%d guns=%d engines=%d held=%d free=%d threat=%d",
++            #ids, n, own, ready, army_foe, tower_foe, m, top, ahead and 1 or 0,
++            G.role(a, "raid") and 1 or 0, view.epoch, e.epoch or 0, hammers, guns, engines,
++            held, outside, view.threat_strength))
++    end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",
