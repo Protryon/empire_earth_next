@@ -69,7 +69,7 @@ pub struct SharedWorld {
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
-/// keep the original catalogs and collision registry alive, but only observe
+/// keep the original catalogs alive, but only observe
 /// the clock and never retain the session or an editable physics record.
 #[derive(Debug)]
 pub struct EffectResources {
@@ -80,7 +80,6 @@ pub struct EffectResources {
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
-    pub collision: crate::geom::collision::CollisionStore,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
 }
@@ -106,7 +105,6 @@ impl SharedWorld {
                 effect_random: self.effect_random.clone(),
                 graphic_effects: self.graphic_effects.clone(),
                 graphics: self.graphics.clone(),
-                collision: self.collision.shared(),
                 environment: self.environment.clone(),
                 camera: self.camera.clone(),
             })
