@@ -499,11 +499,12 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     let shared = sim_world.shared.clone();
     super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
-    verify(crate::rts::graphics::GraphicsId::current().is_some(), 2018);
+    let graphics = crate::rts::graphics::GraphicsId::current();
+    verify(graphics.is_some(), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
     verify(shared.preload.current().is_some(), 2022);
     let timer = owner.game_timer.lock().unwrap().clone();
-    let physics = crate::physics::new_physics(owner, crate::ui_host::gfx_direct::graphics(), timer, sim_world);
+    let physics = crate::physics::new_physics(owner, graphics.map_or(0, |id| id.raw()), timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
