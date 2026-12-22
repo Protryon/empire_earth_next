@@ -99,7 +99,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             if let Some(mut note) = scope {
                 note.word(first as u32);
                 note.word(count as u32);
-                note.finish_placement(None);
+                note.finish_placement(w);
             }
             if count <= 0 {
                 continue;

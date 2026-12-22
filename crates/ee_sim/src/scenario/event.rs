@@ -596,8 +596,8 @@ pub trait EventEffects {
     fn set_flight(&mut self, unit: u64, value: i32, sim_world: &mut crate::World);
     fn set_hit_points(&mut self, unit: u64, value: i32, sim_world: &mut crate::World);
     fn class_media(&mut self, upgrade: StatsHandle, slot: MediaSlot, value: NonZeroUsize, sim_world: &mut crate::World);
-    fn refresh_group(&mut self, group: usize);
-    fn background(&mut self);
+    fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World);
+    fn background(&mut self, sim_world: &mut crate::World);
     fn swap_graphic(
         &mut self,
         progress: AnimationProgress,
@@ -1129,9 +1129,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
             EventAction::UnitModel(media) => self.unit_model(p, media, sim_world),
             EventAction::RefreshBackground => {
-                self.h.background();
+                self.h.background(sim_world);
                 if p == self.h.current_player() {
-                    self.h.background();
+                    self.h.background(sim_world);
                 }
                 0
             }
@@ -1169,7 +1169,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 while let Some(index) =
                     self.h.read_targets(|targets| targets.next_group(&mut groups, target), sim_world)
                 {
-                    self.h.refresh_group(index + 1);
+                    self.h.refresh_group(index + 1, sim_world);
                 }
             }
         }
@@ -1940,7 +1940,6 @@ pub struct EeScenarioEvGame<'a> {
     pub(super) scene: super::world_views::ScenarioContext<'a>,
     // Keep the original world's registration alive, but look up the active
     // UI for each dispatch: earlier effects can replace it.
-    pub(super) ui: crate::world::ui_posts::UiTarget,
     recording: std::sync::Arc<crate::app::capture::Recording>,
     unit_steps: crate::tech::capture_rec::UnitSteps,
 }
@@ -2002,7 +2001,6 @@ pub(crate) struct PendingEvent {
     key: EventKey,
     actor: EventActor,
     first: (usize, Option<PreparedStep>),
-    ui: crate::world::ui_posts::UiTarget,
     recording: Arc<crate::app::capture::Recording>,
     publication: crate::world::view::WorldPublication,
 }
@@ -2022,7 +2020,6 @@ impl PendingEvent {
             key,
             actor,
             first,
-            ui: world.shared.ui.target(),
             recording: world.shared.recording.clone(),
             #[cfg(not(test))]
             native_restore: world.native_restore,
@@ -2032,12 +2029,11 @@ impl PendingEvent {
 
     #[cfg(not(test))]
     pub(crate) fn dispatch(self, arena: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> i32 {
-        let Self { key, actor, first, ui, recording, publication, native_restore } = self;
+        let Self { key, actor, first, recording, publication, native_restore } = self;
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
             native_restore,
             scene: super::world_views::ScenarioContext { owner: Some(arena), view: read.view(), ..Default::default() },
-            ui,
             recording,
             unit_steps: Default::default(),
         };

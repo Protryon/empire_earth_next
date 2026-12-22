@@ -212,7 +212,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_ZOOM_STYLE => {
-            mg_zoom_style(c, sim_world);
+            mg_zoom_style(c, world_cell);
             0
         }
         EE_SCREENS_GAME_PGS_SET_PAGE => {

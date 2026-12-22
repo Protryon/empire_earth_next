@@ -1877,7 +1877,6 @@ pub(crate) struct ScenarioContext<'w> {
     pub(super) shared: Option<&'w crate::world::game_hooks::SharedWorld>,
     pub view: Option<WorldView<'w>>,
     pub recording: Option<&'w crate::app::capture::Recording>,
-    pub(super) calamities: Option<&'w crate::tech::calamity_record::Calamities>,
     pub(super) capture_scope: super::sm_capture::CaptureScope,
 }
 impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
@@ -1908,7 +1907,6 @@ impl<'w> ScenarioContext<'w> {
             shared: Some(shared),
             view: Some(view),
             recording: Some(&shared.recording),
-            calamities: Some(&shared.environment.calamities),
             ..Default::default()
         }
     }

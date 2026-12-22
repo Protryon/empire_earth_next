@@ -471,12 +471,21 @@ impl MatchRun {
         let step = self.advance(bytes)?;
         let Self { driver, state } = self;
         use ee_sim::world::outputs::{
-            Output::ScenarioNotice as Notice,
+            Output::{Preload as Loader, ScenarioNotice as Notice, Ui as Interface},
             ScenarioNotice::{LocalPlayerOut, SeatOut},
         };
+        use ee_sim::world::ui_posts::UiPost;
+        // What the player is shown, apart from the requests to the media loader and the interface's own queue.
+        let (requests, shown): (Vec<_>, Vec<_>) =
+            step.outputs.iter().partition(|output| matches!(output, Loader(_) | Interface(_)));
+        match tick {
+            1 => assert!(matches!(requests[..], [Loader(_)]), "a technology's media: {requests:?}"),
+            9 => assert_eq!(requests, [&Interface(UiPost::SavedGroup(4)); 2]),
+            _ => assert!(requests.is_empty(), "unexpected requests at {tick}: {requests:?}"),
+        }
         let posted = match tick {
             1 | 9 => {
-                let [ee_sim::world::outputs::Output::ScenarioDialog { id, message }] = step.outputs.as_slice() else {
+                let [ee_sim::world::outputs::Output::ScenarioDialog { id, message }] = shown.as_slice() else {
                     panic!("expected one dialog at tick {tick}")
                 };
                 let expected: &[u8] = if tick == 1 { b"Scout the river" } else { b"Return to camp" };
@@ -484,11 +493,11 @@ impl MatchRun {
                 Some(*id)
             }
             END => {
-                assert_eq!(step.outputs, [Notice(SeatOut(1)), Notice(LocalPlayerOut)]);
+                assert_eq!(shown, [&Notice(SeatOut(1)), &Notice(LocalPlayerOut)]);
                 None
             }
             _ => {
-                assert!(step.outputs.is_empty(), "unexpected outputs at {tick}: {:?}", step.outputs);
+                assert!(shown.is_empty(), "unexpected outputs at {tick}: {shown:?}");
                 None
             }
         };

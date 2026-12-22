@@ -38,9 +38,9 @@ pub(crate) fn portrait_unit_alive(unit: usize, sim_world: &ee_sim::World) -> boo
     .unwrap_or(false)
 }
 
-pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {
+pub(crate) fn um_set_in_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     if let Some(fields) = crate::ui_runtime::ui_objects::manager_for(manager) {
-        fields.set_in_editor(true);
+        fields.set_in_editor(true, sim_world);
     }
 }
 pub(crate) fn um_clear_editor(manager: crate::ui_runtime::ui_objects::ManagerKey) {

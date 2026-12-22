@@ -596,7 +596,7 @@ impl BuildingCheck {
         let mut parts = FinishParts { outer, goal, current: Some(outer) };
         while let Some(next) = (&mut parts).commit_for(host.world_owner(), sim_world) {
             match next {
-                PartCallback::Selected(ui) => ui.deliver(),
+                PartCallback::Selected(ui) => ui.deliver(sim_world),
                 PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE, sim_world),
             }
         }
@@ -1447,7 +1447,7 @@ impl WorkPause {
         let receipt = self.receipt;
         let next = match self.effect {
             WorkEffect::Selection(ui, next) => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 next
             }
             #[cfg(not(test))]

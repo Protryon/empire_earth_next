@@ -4,6 +4,7 @@
 use crate::ids::{StatsHandle, TechNodeId, UnitClassHandle};
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
+use crate::world::ui_posts::UiPost;
 use std::num::NonZeroUsize;
 
 impl super::unit_change::UnitMutation for crate::units::cu_life::GraphicSwap {
@@ -51,15 +52,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
     ) {
         crate::units::upgrade_media::game::set_slot(self.scene.owner(), upgrade, slot, value.get() as u64, sim_world);
     }
-    fn refresh_group(&mut self, group: usize) {
-        if let Some(ui) = self.ui.current() {
-            ui.saved_group(group as i64);
-        }
+    fn refresh_group(&mut self, group: usize, sim_world: &mut crate::World) {
+        UiPost::SavedGroup(group as i64).queue(sim_world);
     }
-    fn background(&mut self) {
-        if let Some(ui) = self.ui.current() {
-            ui.background_media();
-        }
+    fn background(&mut self, sim_world: &mut crate::World) {
+        UiPost::BackgroundMedia.queue(sim_world);
     }
     fn swap_graphic(
         &mut self,

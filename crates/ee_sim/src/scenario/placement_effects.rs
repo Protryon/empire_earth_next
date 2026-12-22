@@ -418,8 +418,8 @@ impl Departure {
                 return Some(DepartureAction::Remove(airport, mobile));
             }
         }
-        if let Some(owner) = crate::units::player_units::selected_panel_in(world, complex, 0) {
-            return Some(DepartureAction::Refresh(owner.icon_refresh(), mobile));
+        if let Some(notice) = crate::units::player_units::selected_panel_in(world, complex, 0) {
+            return Some(DepartureAction::Refresh(notice, mobile));
         }
         mobile.then_some(DepartureAction::TakeOff(complex))
     }
@@ -634,7 +634,7 @@ impl DepartureAction {
                 Some(Departure::Detached { mobile })
             }
             Self::Refresh(notice, mobile) => {
-                notice.deliver();
+                notice.deliver(sim_world);
                 mobile.then_some(Departure::Refreshed)
             }
             Self::TakeOff(unit) => {

@@ -15,7 +15,7 @@ use crate::units::player::PlayerMutation;
 use crate::units::save_prim::SaveIo;
 use crate::world::group::{Group, GroupKind};
 use crate::world::state::World;
-use crate::world::ui_posts::UiTarget;
+use crate::world::ui_posts::UiPost;
 use std::collections::BTreeMap;
 
 use crate::ids::{GoalId, GroupId, UnitClassHandle};
@@ -450,7 +450,7 @@ impl MemberBatch {
         if let Self::Copy { source, end, .. } = self {
             match end {
                 CopyEnd::Plain => (),
-                CopyEnd::Assign => return AddedMember::Saved(world.shared.ui.target(), group_in(world, group).index),
+                CopyEnd::Assign => return AddedMember::Saved(group_in(world, group).index),
                 CopyEnd::Select { remember } => {
                     let saved = if *remember { source.to_raw() } else { 0 };
                     SelectionChange { group, saved: Some(saved), stamp: true }.apply_in(world);
@@ -468,8 +468,8 @@ impl MemberBatch {
 /// Only effects that can reenter the group need to leave the edit.
 pub enum AddedMember {
     Done,
-    Saved(UiTarget, i32),
-    Selected { unit: u64, owner: UiTarget },
+    Saved(i32),
+    Selected { unit: u64 },
     Admit { unit: u64, departure: Departure },
     RemoveForFill { unit: u64, old: GroupId },
     FillAfterRelease { unit: u64, old: Option<GroupId> },
@@ -479,9 +479,9 @@ impl AddedMember {
     pub(crate) fn finish(self, h: &mut impl GroupHost, g: GroupId, sim_world: &mut crate::World) {
         match self {
             Self::Done => {}
-            Self::Saved(owner, index) => h.post_saved_group(&owner, index, sim_world),
-            Self::Selected { unit, owner } => {
-                h.post_selection(&owner);
+            Self::Saved(index) => h.post_saved_group(index, sim_world),
+            Self::Selected { unit } => {
+                h.post_selection(sim_world);
                 h.refresh_outlines(g, SelectionRefresh::Added(unit), sim_world);
             }
             Self::Admit { unit, departure } => finish_admission(h, g, unit, Some(departure), sim_world),
@@ -579,7 +579,7 @@ impl MemberSource {
                     return Err(Done);
                 }
                 if group.units.is_empty() || group.units.first() == Some(&unit) {
-                    add.after = AddedMember::Saved(world.shared.ui.target(), group.index);
+                    add.after = AddedMember::Saved(group.index);
                 }
             }
             GroupKind::Selected => {
@@ -589,7 +589,7 @@ impl MemberSource {
                 let current = records.current_selection().map_or(0, |(player, _)| player);
                 add.mode = Append::Selection { sort: true };
                 if group.player == current {
-                    add.after = AddedMember::Selected { unit, owner: world.shared.ui.target() };
+                    add.after = AddedMember::Selected { unit };
                 }
             }
             GroupKind::Active => {
@@ -769,8 +769,12 @@ pub trait GroupHost: super::group_host::GroupWorld {
     /// the unit's `SetGroupPathGoals(points)`
     fn set_group_path(&mut self, unit: u64, points: &[[f32; 3]], sim_world: &mut crate::World);
     /// `gUserInterface->PostMessage424Once()`
-    fn post_selection(&mut self, owner: &UiTarget);
-    fn post_saved_group(&mut self, owner: &UiTarget, index: i32, sim_world: &mut crate::World);
+    fn post_selection(&mut self, sim_world: &mut crate::World) {
+        UiPost::IconBar.queue(sim_world);
+    }
+    fn post_saved_group(&mut self, index: i32, sim_world: &mut crate::World) {
+        UiPost::SavedGroup(i64::from(index)).queue(sim_world);
+    }
 
     fn resolve_group(&self, world: &World, source: GroupSource) -> Option<GroupId> {
         source.resolve(world)
@@ -804,12 +808,8 @@ pub trait GroupHost: super::group_host::GroupWorld {
     /// the goal is a location goal using group movement (`SetGoal`)
     fn goal_moves_together(world: &World, goal: Option<GoalId>) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
-    fn refresh_outlines(
-        &mut self,
-        group: GroupId,
-        update: SelectionRefresh,
-        sim_world: &mut crate::World,
-    ) -> Option<UiTarget> {
+    /// Returns whether a removal changed the local player's selection.
+    fn refresh_outlines(&mut self, group: GroupId, update: SelectionRefresh, sim_world: &mut crate::World) -> bool {
         apply_group_mutation(self, RefreshSelection { group, update }, sim_world)
     }
 }
@@ -1292,16 +1292,12 @@ fn clear_with_notice(
     button: Option<i32>,
     sim_world: &mut crate::World,
 ) -> Option<GroupId> {
-    let (clear, notice) = {
-        let world = &mut *sim_world;
-        let g = h.resolve_group(world, source)?;
-        let notice = button.map(|button| (world.shared.ui.target(), button));
-        (ClearGroup::begin(world, g), notice)
-    };
+    let g = h.resolve_group(sim_world, source)?;
+    let clear = ClearGroup::begin(sim_world, g);
     let group = clear.group;
     clear.finish(h, sim_world);
-    if let Some((owner, index)) = notice {
-        h.post_saved_group(&owner, index, sim_world);
+    if let Some(index) = button {
+        h.post_saved_group(index, sim_world);
     }
     Some(group)
 }
@@ -1371,8 +1367,8 @@ impl RemoveMember {
     }
 }
 
-pub(super) fn selection_owner(world: &World, records: &impl GroupRecords, player: u64) -> Option<UiTarget> {
-    (player == records.current_selection().map_or(0, |(local, _)| local)).then(|| world.shared.ui.target())
+pub(super) fn owns_selection(records: &impl GroupRecords, player: u64) -> bool {
+    player == records.current_selection().map_or(0, |(local, _)| local)
 }
 
 /// The active selection is fixed before replacing complex units. Hot keys
@@ -1384,7 +1380,7 @@ pub struct GroupSwap {
     replace: Option<bool>,
     hotkeys: std::ops::Range<i64>,
     current: (GroupId, bool),
-    notice: Option<UiTarget>,
+    notice: bool,
 }
 
 impl GroupSwap {
@@ -1405,7 +1401,7 @@ impl GroupSwap {
                 return Some(saved);
             }
         }
-        self.notice = selection_owner(world, records, self.player);
+        self.notice = owns_selection(records, self.player);
         None
     }
 }
@@ -1417,7 +1413,8 @@ pub(super) fn swap_selection(
     (old, new): (u64, u64),
     sim_world: &mut crate::World,
 ) {
-    let mut swap = GroupSwap { player, old, new, replace: None, hotkeys: 0..20, current: (active, true), notice: None };
+    let mut swap =
+        GroupSwap { player, old, new, replace: None, hotkeys: 0..20, current: (active, true), notice: false };
     while h.remove_member(active, RemovalSource::Swap(&mut swap), sim_world).is_some() {
         let (group, selected) = swap.current;
         if swap.replace == Some(true) {
@@ -1427,8 +1424,8 @@ pub(super) fn swap_selection(
             copy_player_selection(h, player, sim_world);
         }
     }
-    if let Some(owner) = swap.notice {
-        h.post_selection(&owner);
+    if swap.notice {
+        h.post_selection(sim_world);
     }
 }
 
@@ -1440,7 +1437,7 @@ pub enum RemovalSource<'a> {
 }
 
 pub enum Removal {
-    Notify { group: GroupId, owner: UiTarget, index: i32, unit: u64 },
+    Notify { group: GroupId, index: i32, unit: u64 },
     Member { removal: RemoveMember, selection: Option<u64> },
 }
 
@@ -1467,7 +1464,7 @@ impl RemovalSource<'_> {
         };
         let gr = group_in(world, group);
         let plan = if gr.kind == GroupKind::Saved && unit == gr.units.first().copied().unwrap_or(0) {
-            Removal::Notify { group, owner: world.shared.ui.target(), index: gr.index, unit }
+            Removal::Notify { group, index: gr.index, unit }
         } else {
             Removal::Member {
                 removal: RemoveMember::prepare(world, records, group, unit, gr.kind == GroupKind::Active),
@@ -1499,11 +1496,11 @@ enum RemovePhase<'a> {
 }
 
 enum RemoveCall {
-    Saved(UiTarget, i32),
+    Saved(i32),
     Release(super::cu_records::FinalRelease),
     Destroy(ClearGroup),
     Cancel(u64),
-    Selection(UiTarget),
+    Selection,
     Publish,
 }
 
@@ -1549,10 +1546,10 @@ impl<'a> RemovePass<'a> {
                     let (index, plan) = source.prepare(world, world, self.group)?;
                     self.index.get_or_insert(index);
                     match plan {
-                        Removal::Notify { group, owner, index, unit } => {
+                        Removal::Notify { group, index, unit } => {
                             self.group = group;
                             self.phase = Locate(RemovalSource::Notified(unit));
-                            return Some(RemoveCall::Saved(owner, index));
+                            return Some(RemoveCall::Saved(index));
                         }
                         Removal::Member { removal, selection } => {
                             self.group = removal.group;
@@ -1599,8 +1596,8 @@ impl<'a> RemovePass<'a> {
                 DropHold(unit) => return FinalRelease::take(world, unit).map(RemoveCall::Release),
                 Refresh(unit, player) => {
                     self.phase = Stamp;
-                    if let Some(owner) = (SelectionRefresh::Removed { unit, player }).apply_in(world, self.group) {
-                        return Some(RemoveCall::Selection(owner));
+                    if (SelectionRefresh::Removed { unit, player }).apply_in(world, self.group) {
+                        return Some(RemoveCall::Selection);
                     }
                 }
                 Stamp => {
@@ -1642,7 +1639,7 @@ impl RemovePass<'_> {
     ) -> Option<usize> {
         while let Some(call) = self.advance(sim_world) {
             match call {
-                RemoveCall::Saved(owner, index) => h.post_saved_group(&owner, index, sim_world),
+                RemoveCall::Saved(index) => h.post_saved_group(index, sim_world),
                 RemoveCall::Release(last) => {
                     #[cfg(not(test))]
                     last.finish(super::group_host::GroupWorld::world_owner(h), sim_world);
@@ -1651,7 +1648,7 @@ impl RemovePass<'_> {
                 }
                 RemoveCall::Destroy(clear) => destroy(h, clear, sim_world),
                 RemoveCall::Cancel(path) => h.cancel_and_release(path, sim_world),
-                RemoveCall::Selection(owner) => h.post_selection(&owner),
+                RemoveCall::Selection => h.post_selection(sim_world),
                 RemoveCall::Publish => {}
             }
             if matches!(self.phase, RemovePhase::Done) {
@@ -1692,7 +1689,7 @@ fn saved_removal_resolves_the_slot_after_notice_and_erases_after_final_release()
     gr.units = vec![victim, first];
     gr.type_counts.insert(kind, 2);
     let mut pass = RemovePass::new(saved, RemovalSource::Unit(victim));
-    assert!(matches!(pass.advance(&mut world), Some(RemoveCall::Saved(_, 10))));
+    assert!(matches!(pass.advance(&mut world), Some(RemoveCall::Saved(10))));
     assert_eq!(world.units().holders(key), Some(1));
     live_group(&mut world, saved).units.swap(0, 1);
     let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
@@ -2609,7 +2606,7 @@ pub(super) struct GroupValidation {
     fixed: Option<std::vec::IntoIter<GroupId>>,
     running: std::vec::IntoIter<GroupId>,
     retry: Option<(GroupId, usize)>,
-    button: Option<(UiTarget, i32)>,
+    button: Option<i32>,
     moved: Option<GroupId>,
 }
 
@@ -2617,7 +2614,7 @@ pub(super) enum GroupAction {
     Remove { group: GroupId, unit: u64 },
     Move(GroupId),
     Finish { group: GroupId, goal: Option<GoalId> },
-    Button(UiTarget, i32),
+    Button(i32),
 }
 
 impl GroupAction {
@@ -2626,7 +2623,7 @@ impl GroupAction {
             Self::Remove { group, unit } => remove_unit(host, group, unit, sim_world),
             Self::Move(group) => move_along_found_paths(host, group, sim_world),
             Self::Finish { group, goal } => host.end_order(group, OrderEnd::Validated(goal), sim_world),
-            Self::Button(owner, index) => host.post_saved_group(&owner, index, sim_world),
+            Self::Button(index) => host.post_saved_group(index, sim_world),
         }
     }
 }
@@ -2661,8 +2658,8 @@ impl GroupValidation {
             let (group, start) = if let Some(retry) = self.retry.take() {
                 retry
             } else {
-                if let Some((owner, index)) = self.button.take() {
-                    return Some(GroupAction::Button(owner, index));
+                if let Some(index) = self.button.take() {
+                    return Some(GroupAction::Button(index));
                 }
                 (self.fixed.as_mut().and_then(Iterator::next).or_else(|| self.running.next())?, 0)
             };
@@ -2672,7 +2669,7 @@ impl GroupValidation {
                 Validation::Remove { index, unit, refresh } => {
                     self.retry = Some((group, index));
                     if let Some(button) = refresh {
-                        self.button.get_or_insert_with(|| (world.shared.ui.target(), button));
+                        self.button.get_or_insert(button);
                     }
                     return Some(GroupAction::Remove { group, unit });
                 }
@@ -2869,24 +2866,24 @@ struct RefreshSelection {
 }
 
 impl PlayerMutation for RefreshSelection {
-    type Output = Option<UiTarget>;
+    type Output = bool;
     fn apply_in(self, world: &mut World) -> Self::Output {
         self.update.apply_in(world, self.group)
     }
 }
 
 impl SelectionRefresh {
-    fn apply_in(self, world: &mut World, group: GroupId) -> Option<UiTarget> {
+    fn apply_in(self, world: &mut World, group: GroupId) -> bool {
         if let Self::Restore = self {
-            let saved = saved_selection(world, world, group)?;
+            let Some(saved) = saved_selection(world, world, group) else { return false };
             live_group(world, group).saved_group = saved;
         }
         super::group_host::refresh_outlines_in(world, group, self.changed());
         self.stamp(world, group);
         if let Self::Removed { player, .. } = self {
-            return selection_owner(world, world, player);
+            return owns_selection(world, player);
         }
-        None
+        false
     }
 
     pub(super) fn changed(self) -> Option<u64> {

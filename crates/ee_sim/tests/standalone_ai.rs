@@ -2447,7 +2447,7 @@ fn install_sight_spell(world: &mut World, player: u64, worker: u64, installed: b
         // A global sight spell permits both forms of the order.
         let fields =
             EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
-        world.shared.environment.calamities.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
 }

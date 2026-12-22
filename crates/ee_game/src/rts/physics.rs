@@ -11,6 +11,7 @@ use ee_net::net::ffi_server::ServerId;
 use ee_base::seam::Out;
 
 use crate::physics::{EePhysicsObject, Physics};
+use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
@@ -279,7 +280,7 @@ pub trait PhysicsPlat {
     fn sleep(&mut self, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
-    fn sim_after_tick(&mut self, physics: &EePhysicsObject);
+    fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -602,6 +603,11 @@ trait TickDriver: PhysicsCpp {
     }
     fn tick(&mut self, physics: &Physics, scope: &WorldScope);
     fn signal_render_now(&mut self, physics: &EePhysicsObject);
+    /// Draw what the simulation changed on the minimap, holding the frame gate.
+    fn draw_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
+    /// The same between games, in a pause and in the editor, where other threads change the World. Leave it for the
+    /// next pass when one of them has the gate: it may be waiting for this thread to stop.
+    fn draw_idle_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
     fn ticks_to_process(&self, physics: &EePhysicsObject) -> u32 {
         physics.shared.clock.saved().mTicksToProcess
     }
@@ -614,6 +620,17 @@ impl TickDriver for Ffi {
     }
     fn signal_render_now(&mut self, physics: &EePhysicsObject) {
         crate::rts::graphics::signal_render_now(physics.rts.mGraphics.load(Ordering::Relaxed));
+    }
+    fn draw_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
+        let owner = physics.owner;
+        owner.update(std::panic::Location::caller(), |world| map.draw(&owner.minimap, world));
+    }
+    fn draw_idle_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
+        if physics.owner.minimap.pending() {
+            if let Some(_gate) = WorldScope::try_write_guard() {
+                self.draw_minimap(physics, map);
+            }
+        }
     }
 }
 
@@ -629,6 +646,8 @@ fn tick_once<C: TickDriver>(c: &mut C, receiver: &Physics, scope: &WorldScope) {
 fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Physics) -> u32 {
     let physics = receiver.worker();
     let f = &physics.rts;
+    // The minimap belongs to this thread. Everyone else sees what it publishes.
+    let mut map = WorkingMap::default();
     let mut last_time: u32 = 0;
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
     let stop = || f.mStopThread.load(Ordering::Acquire);
@@ -655,6 +674,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
             loop {
                 let scope = c.tick_scope(physics);
                 tick_once(c, receiver, &scope);
+                c.draw_minimap(physics, &mut map);
                 if let Some(hook) = c.after_tick_hook() {
                     if let Some(owner) = scope.owner {
                         owner.command(|world| hook(owner, world));
@@ -662,7 +682,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 }
                 let more = c.ticks_to_process(physics) > 0 && running() && !stop();
                 if !more {
-                    p.sim_after_tick(physics);
+                    p.sim_after_tick(physics, &mut map);
                 }
                 drop(scope);
                 if !more {
@@ -713,10 +733,15 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                     f.finish_tick();
                 }
             }
+            c.draw_minimap(physics, &mut map);
             c.signal_render_now(physics);
             drop(scope);
         } else {
             receiver.idle();
+            // The headless game draws after its ticks only, so that its capture is the same in every run.
+            if !p.sim_mode() {
+                c.draw_idle_minimap(physics, &mut map);
+            }
             c.signal_render_now(physics);
             p.sleep(1);
         }
@@ -853,12 +878,12 @@ impl PhysicsPlat for Plat {
     fn sim_run(&mut self) -> bool {
         ee_base::plat_core::sim::SIM_RUN.get() != 0
     }
-    fn sim_after_tick(&mut self, physics: &EePhysicsObject) {
+    fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {
             let owner = physics.owner;
             let shared = &physics.shared;
             owner.update(std::panic::Location::caller(), |sim_world| {
-                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, shared, sim_world)
+                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, shared, map, sim_world)
             });
         }
     }
@@ -1013,7 +1038,7 @@ mod tests {
         fn sim_run(&mut self) -> bool {
             true
         }
-        fn sim_after_tick(&mut self, _: &EePhysicsObject) {
+        fn sim_after_tick(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {
             self.note("sim_after_tick".into());
         }
         fn verify(&mut self, ok: bool, line: u32, _e: &'static [u8]) {

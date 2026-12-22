@@ -265,7 +265,7 @@ fn calamity_media(
     };
 
     let catalog = &environment.areas;
-    if let Some(class) = environment.calamities.class(ClassKey::Index(id)) {
+    if let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(id)) {
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {

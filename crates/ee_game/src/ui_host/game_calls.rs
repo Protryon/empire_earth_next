@@ -161,17 +161,16 @@ pub(crate) fn new_local_server<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static 
     c.server_set_load_responses(false);
 }
 
-/// A newly selected unit replaces camera following after the minimap refresh.
+/// A newly selected unit replaces camera following.
 pub(crate) fn center<C: Cpp + ?Sized>(
     c: &mut C,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     [x, y, z]: [f32; 3],
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    c.camera_set_changed(sim_world);
+    c.camera_set_changed(world_cell);
     c.camera_set_location(x, y, z, false, true, sim_world, world_cell);
-    c.mini_map_refresh(sim_world);
     camera.set_following(false);
 }
 
@@ -497,7 +496,7 @@ pub(crate) fn mg_follow_lead<C: Cpp + ?Sized>(
     let unit = c.world_unit(lead, sim_world);
     c.camera_follow(unit, follow, sim_world, world_cell);
     if !follow {
-        c.camera_set_changed(sim_world);
+        c.camera_set_changed(world_cell);
     }
 }
 
@@ -625,8 +624,8 @@ pub(crate) fn mg_set_camera_mode<C: Cpp + ?Sized>(
     c.sc_mg_set_camera_mode(mode, sim_world, world_cell);
 }
 
-pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.sc_mg_zoom_style(sim_world);
+pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
+    c.sc_mg_zoom_style(world_cell);
 }
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {

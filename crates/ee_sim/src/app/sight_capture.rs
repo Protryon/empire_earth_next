@@ -1,15 +1,12 @@
-//! Record the outermost sight operation on each thread after the visibility
-//! and terrain updates. MAPS is independent and always precedes TSGT.
-//! Only the active thread set lives in the writer. Arguments and the
+//! Record the outermost sight operation after the visibility and terrain
+//! updates. MAPS is independent and always precedes TSGT.
+//! The World knows whether an operation is open. Arguments and the
 //! recording owner stay with the operation, including through reentry.
 
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
 use crate::world::{ArenaView, MapView, TileView, WorldRead, WorldView};
-use std::collections::HashSet;
-use std::sync::Mutex;
-use std::thread::{current, ThreadId};
 
 /// The replay wire format uses these numbers for the original sight operations.
 #[repr(u32)]
@@ -36,29 +33,6 @@ pub enum Sight {
 }
 
 use Sight::*;
-
-#[derive(Default)]
-pub(super) struct Scopes(Mutex<HashSet<ThreadId>>);
-
-struct Outer<'a>(&'a Scopes, ThreadId);
-
-impl Scopes {
-    fn enter(&self) -> Option<Outer<'_>> {
-        let id = current().id();
-        if self.0.lock().unwrap().insert(id) {
-            Some(Outer(self, id))
-        } else {
-            None
-        }
-    }
-}
-
-impl Drop for Outer<'_> {
-    fn drop(&mut self) {
-        let Self(scopes, id) = self;
-        scopes.0.lock().unwrap().remove(id);
-    }
-}
 
 /// The tiles from floor(c) - reach to floor(c) + reach on both axes (left, right, bottom, top): `Around`
 fn around(x: f32, y: f32, radius: f32, clamp: i64) -> [i64; 4] {
@@ -148,8 +122,8 @@ pub(crate) struct Scope {
 
 /// Clone only the live writer. A sight operation can reenter map code.
 pub fn map_recording(view: Option<ArenaView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
-    let display = view?.map()?.as_map().sight_display.as_ref()?;
-    display.recording.active().then(|| display.recording.clone())
+    let recording = view?.map()?.as_map().recording_owner()?;
+    recording.active().then(|| recording.clone())
 }
 
 pub fn whole(
@@ -167,10 +141,9 @@ pub fn whole(
 /// operation still suppresses the nested TSGT exactly as for a circle.
 pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kind: Sight, player: u64) {
     let Some(owner) = map_recording(view.map(|v| v.in_arena(world))) else { return };
-    if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) {
+    if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) || world.capture_scopes.sight.get() {
         return;
     }
-    let Some(_outer) = owner.sight.enter() else { return };
     let Some(map) = world.map().and_then(|map| published_map(view, map)) else { return };
     let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.mPlayerID);
     let record = Scope::circle(kind, player, [0.; 5]).capture_sight(map, id);
@@ -202,10 +175,14 @@ impl Scope {
         run: impl FnOnce(&mut crate::World),
     ) {
         let Some(owner) = owner.filter(|r| r.active()) else { return run(world) };
-        let outer = owner.sight.enter();
+        // Another session's operation leaves this World's scopes alone.
+        let outer = std::ptr::eq(owner, world.shared.recording.as_ref()) && !world.capture_scopes.sight.replace(true);
         run(world);
+        if outer {
+            world.capture_scopes.sight.set(false);
+        }
         let maps = matches!(self.kind, MapAdd | MapRemove);
-        if outer.is_none() && !maps {
+        if !outer && !maps {
             return;
         }
         // Resolve the initiating publication again after any nested map edits.
@@ -216,7 +193,7 @@ impl Scope {
         let Some(map) = world.map().and_then(|map| published_map(token.view(), map)) else { return };
         let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
         let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
-        let sight = outer.is_some().then(|| self.capture_sight(map, player));
+        let sight = outer.then(|| self.capture_sight(map, player));
         if let Some(r) = map_record {
             owner.commit(tag(b"MAPS"), &r.0);
         }
@@ -294,14 +271,16 @@ mod tests {
     #[test]
     fn unpublished_sight_still_runs_nested_updates_without_emitting_records() {
         let mut updates = 0;
-        let data = capture::tests::recorded(|recording| {
+        let mut world = crate::World::new();
+        let data = capture::tests::recorded_on("sight", world.shared.recording.clone(), |recording| {
             let token = WorldRead::unpublished();
-            whole(&token, Some(recording), Snapshot, 0, &mut crate::World::new(), |world| {
+            whole(&token, Some(recording), Snapshot, 0, &mut world, |world| {
                 updates += 1;
+                assert!(world.capture_scopes.sight.get());
                 Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), world, |_| updates += 1);
             });
-            assert!(recording.sight.enter().is_some());
         });
+        assert!(!world.capture_scopes.sight.get());
         assert_eq!(updates, 2);
         assert!(data.is_empty());
     }
@@ -364,14 +343,9 @@ mod tests {
     }
 
     #[test]
-    fn the_scopes_nest_and_only_the_outermost_is_outer() {
-        let scopes = Scopes::default();
-        let first = scopes.enter().unwrap();
-        assert!(scopes.enter().is_none());
+    fn a_scope_keeps_its_operations_arguments() {
         let tile = Scope::tile(TileAdd, 0, 0, [2, 3]);
         assert_eq!((tile.kind, tile.at), (TileAdd, [2, 3]));
-        drop(first);
-        assert!(scopes.enter().is_some());
         let add = Scope::near(4, [1., 2.], 3., true, true);
         assert_eq!((add.kind, add.player, add.args, add.value), (MapAdd, 4, [1., 2., 0., 0., 3.], 1));
         let remove = Scope::near(4, [1., 2.], 3., false, false);
@@ -392,22 +366,5 @@ mod tests {
         // a radius out of range reaches one tile; a centre out of range is at 0
         assert_eq!(around(1e9, -1e9, -1.0, 32), [-1, 1, -1, 1]);
         assert_eq!(around(f32::NAN, 2.0, f32::NAN, -1), [-1, 1, 1, 3]);
-    }
-
-    #[test]
-    fn concurrent_scopes_do_not_suppress_other_threads() {
-        let scopes = Scopes::default();
-        let first = scopes.enter().unwrap();
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                let _other = scopes.enter().unwrap();
-                assert!(scopes.enter().is_none());
-            })
-            .join()
-            .unwrap()
-        });
-        assert!(scopes.enter().is_none());
-        drop(first);
-        assert!(scopes.enter().is_some());
     }
 }

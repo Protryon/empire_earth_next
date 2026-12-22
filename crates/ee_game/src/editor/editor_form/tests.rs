@@ -201,7 +201,7 @@ impl EditorFormHost for Rec {
     fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
         self.number(819, action, 1);
     }
-    fn delete_tab_group(&mut self, group: usize) {
+    fn delete_tab_group(&mut self, group: usize, _: &mut ee_sim::World) {
         self.number(820, group, 1);
     }
     fn player_changed(&mut self, _sim_world: &mut ee_sim::World) {

@@ -383,7 +383,7 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_current_server(|t| t.mLoadState = 1);
         if let Some(manager) = crate::ui_runtime::ui_objects::manager() {
-            manager.set_in_editor(false);
+            manager.set_in_editor(false, sim_world);
         }
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::current_time())].map(super::mrecord::EeGamecppMrValue::integer);

@@ -714,7 +714,7 @@ mod match_effects {
             );
             world.area_templates.resize(0x2f, None);
             world.area_templates[0x2e] = Some(template);
-            world.shared.environment.calamities.replace_classes(vec![
+            world.calamity_classes.replace_classes(vec![
                 morale(1, true, 1500, 5000.),
                 morale(2, false, 2500, 7000.),
                 Some(ClassSnapshot::read(3, &plague)),

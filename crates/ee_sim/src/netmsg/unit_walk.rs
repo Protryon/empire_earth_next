@@ -303,7 +303,7 @@ impl Members {
         match action {
             #[cfg(not(test))]
             Action::Fanatic { unit, notice: Some(ui) } => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 orders.pending = Some(Pending::Tint(unit));
             }
             #[cfg(not(test))]

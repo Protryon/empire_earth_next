@@ -80,14 +80,14 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_seed(ui.seed()));
     list.push(ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)));
     list.push(super::persistent::new_camera(
-        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.session.camera).location(),
+        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.owner.camera).location(),
     ));
     let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
     list.push(super::persist_parts::new_players(Some(ui.owner)));
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera, sim_world))));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.owner.camera, sim_world))));
     list.push(super::persistent::new_multiplayer(owner.try_physics()));
     list.push(super::persist_parts::save_calamities(ui.owner));
     list
@@ -571,8 +571,9 @@ fn reload_saved_game(
         if crate::ui_runtime::ui_objects::editor_form().is_some() {
             super::ui_editor_clear_selection(sim_world);
         }
-        let queue = owner.shared().preload.clone();
-        crate::preload::ee_preload_wait_for_queue(&queue);
+        // What this edit has asked of the loader goes ahead of the barrier.
+        (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
+        crate::preload::ee_preload_wait_for_queue(&owner.preload);
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
         super::state::reset(state);

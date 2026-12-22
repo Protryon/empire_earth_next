@@ -261,7 +261,7 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
 
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
-pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
+pub(crate) fn publish_projection(camera: &ee_render::camera::GameCamera, viewport: &GeViewport) {
     camera.set_projection(*viewport, super::orthographic());
 }
 

@@ -62,8 +62,8 @@ impl Removal {
     /// The recording fixture owns synthetic references and links outside the arena.
     fn replay(self, h: &mut World, sim_world: &mut crate::World) {
         match self {
-            Self::Notify { group, owner, index, unit } => {
-                h.post_saved_group(&owner, index, sim_world);
+            Self::Notify { group, index, unit } => {
+                h.post_saved_group(index, sim_world);
                 h.remove_member(group, RemovalSource::Notified(unit), sim_world).expect("explicit member");
             }
             Self::Member { removal, selection } => {
@@ -93,10 +93,8 @@ impl Removal {
                     h.dereference_unit(unit, sim_world);
                 }
                 if let Some(player) = selection {
-                    if let Some(owner) =
-                        h.refresh_outlines(group, SelectionRefresh::Removed { unit, player }, sim_world)
-                    {
-                        h.post_selection(&owner);
+                    if h.refresh_outlines(group, SelectionRefresh::Removed { unit, player }, sim_world) {
+                        h.post_selection(sim_world);
                     }
                     (|world: &mut crate::World| stamp_membership_change(world, group))(sim_world);
                 }
@@ -436,10 +434,10 @@ impl GroupHost for World {
             remove_unit(self, group, member, sim_world);
         }
     }
-    fn post_selection(&mut self, _: &crate::world::ui_posts::UiTarget) {
+    fn post_selection(&mut self, _: &mut crate::World) {
         self.log.push("post selection".into());
     }
-    fn post_saved_group(&mut self, _: &crate::world::ui_posts::UiTarget, index: i32, sim_world: &mut crate::World) {
+    fn post_saved_group(&mut self, index: i32, sim_world: &mut crate::World) {
         self.log.push(format!("post saved {index}"));
         if let Some((slot, group)) = self.switch_on_notice.take() {
             self.hot_keys[slot] = group;
@@ -514,15 +512,9 @@ impl GroupHost for World {
     fn goal_moves_together(_: &crate::World, goal: Option<GoalId>) -> bool {
         goal == Some(GoalId::fixture(0xaa))
     }
-    fn refresh_outlines(
-        &mut self,
-        group: GroupId,
-        update: SelectionRefresh,
-        sim_world: &mut crate::World,
-    ) -> Option<crate::world::ui_posts::UiTarget> {
+    fn refresh_outlines(&mut self, group: GroupId, update: SelectionRefresh, sim_world: &mut crate::World) -> bool {
         if let SelectionRefresh::Restore = update {
-            let saved =
-                (|world: &crate::World, records: &World| saved_selection(world, records, group))(sim_world, self)?;
+            let Some(saved) = saved_selection(sim_world, self, group) else { return false };
             set_saved_group_in(self, group, saved, sim_world);
         }
         let changed = update.changed();
@@ -542,9 +534,9 @@ impl GroupHost for World {
         }
         (|world: &mut crate::World| update.stamp(world, group))(sim_world);
         if let SelectionRefresh::Removed { player, .. } = update {
-            return (|world: &crate::World, records: &World| selection_owner(world, records, player))(sim_world, self);
+            return owns_selection(self, player);
         }
-        None
+        false
     }
 }
 
@@ -2706,7 +2698,7 @@ fn validation_refreshes_a_saved_button_once_after_rechecking_the_shifted_member(
         assert!(matches!(validation.advance(&mut world), Some(GroupAction::Remove { unit, .. }) if unit == member));
         world.groups_mut().get_mut(group).unwrap().units.remove(0);
     }
-    assert!(matches!(validation.advance(&mut world), Some(GroupAction::Button(_, 7))));
+    assert!(matches!(validation.advance(&mut world), Some(GroupAction::Button(7))));
     assert!(validation.advance(&mut world).is_none());
 }
 

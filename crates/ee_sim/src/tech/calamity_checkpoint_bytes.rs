@@ -249,7 +249,7 @@ impl CalamityCheckpoint {
         use crate::tech::calamity_class::ClassKey;
         let mut stream = Stream::Read(bytes);
         let mut checkpoint = Self::default();
-        let db = &world.shared.environment.calamities;
+        let classes = &world.calamity_classes;
         let live = |id: SavedUnitId| {
             let Some(player) = id.player() else {
                 return false;
@@ -273,7 +273,7 @@ impl CalamityCheckpoint {
             let mut fields = Default::default();
             record::load_fields(&mut file, &mut fields).map_err(|_| Error::InvalidBytes)?;
             let mut row = file.row;
-            let class = db.class(ClassKey::Index(row.class_index)).ok_or(Error::MissingClass)?;
+            let class = classes.class(ClassKey::Index(row.class_index)).ok_or(Error::MissingClass)?;
             row.kind = class.kind;
             row.fields = fields;
             row.target = fields.mHasTargetUnit.then(|| SavedUnitId::new(fields.mTargetUnitID));

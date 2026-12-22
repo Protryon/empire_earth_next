@@ -695,7 +695,7 @@ fn with_command(
             }
             drop(guard);
             if let Some(tab) = x::unit_tab() {
-                tab.set_under_mouse(-1);
+                tab.set_under_mouse(-1, sim_world);
             }
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
@@ -782,7 +782,7 @@ fn with_command(
             let word = if c == "drop" { 1 } else { 2 };
             let under = if w.len() > word { unit_ref(target().0, &w[word], sim_world) as i32 } else { -1 };
             if let Some(tab) = &tab {
-                tab.set_under_mouse(under);
+                tab.set_under_mouse(under, sim_world);
             }
             let mut placed = true;
             if c == "drop" {
@@ -802,7 +802,7 @@ fn with_command(
                 }
             }
             if let Some(tab) = &tab {
-                tab.set_under_mouse(-1);
+                tab.set_under_mouse(-1, sim_world);
             }
             clear_ghosts(target().0, sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
