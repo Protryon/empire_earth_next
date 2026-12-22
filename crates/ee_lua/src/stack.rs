@@ -146,7 +146,7 @@ impl<'a> Context<'a> {
         /// values it pushed. It raises nothing, and grows the Lua stack as that walk does (4 slots a table).
         fn is_plain_data(idx: i32, max_depth: usize) -> bool [self.index(idx);] => |l| {
             let base = lua_gettop(l);
-            let mut open: Vec<(*const c_void, i32)> = Vec::new(); // the tables on the path and their slots
+            let mut open = Vec::new(); // the tables on the path and their slots
             let mut value = lua_absindex(l, idx);
             let plain = loop {
                 match lua_type(l, value) {
@@ -155,7 +155,7 @@ impl<'a> Context<'a> {
                     LUA_TTABLE => {
                         let table = lua_topointer(l, value);
                         if open.len() >= max_depth
-                            || open.iter().any(|&(outer, _)| outer == table)
+                            || open.iter().any(|&(outer, _)| table == outer)
                             || lua_checkstack(l, 4) == 0
                             || lua_getmetatable(l, value) != 0
                         {
