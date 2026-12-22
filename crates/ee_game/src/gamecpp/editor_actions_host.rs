@@ -25,14 +25,6 @@ fn kept_long(index: usize) -> i32 {
     SEAX.with(|s| s.borrow().longs[index])
 }
 
-#[cfg(not(test))]
-fn sep_unit(owner: Option<&crate::sim_world::WorldCell>, id: i32, sim_world: &ee_sim::World) -> usize {
-    owner.map_or(0, |_owner| {
-        let w = &*sim_world;
-        ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id as u32)
-    })
-}
-
 use crate::editor::editor_whole::SewKind;
 
 /// Allocate the action and transfer the initial reference to the caller.
@@ -80,7 +72,6 @@ pub(crate) fn seax(
     sim_world: &mut ee_sim::World,
 ) -> isize {
     use crate::editor::editor_actions::*;
-    use crate::editor::editor_place::*;
     use crate::editor::editor_seax::*;
     use crate::editor::editor_whole::*;
     let iv = |idx: usize| i[idx];
@@ -134,63 +125,6 @@ pub(crate) fn seax(
                     ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
                     sim_world,
                 );
-            }
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_LOAD_MEDIA => {
-            #[cfg(not(test))]
-            {
-                let pl = rec::player_at(&sim_world.shared, iv(0) as usize);
-                crate::gamecpp::player_class_media(
-                    match owner {
-                        Some(owner) => owner,
-                        None => return 0,
-                    },
-                    pl,
-                    iv(1) as i32,
-                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                    sim_world,
-                );
-            }
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_LIFT => {
-            #[cfg(not(test))]
-            {
-                let u = sep_unit(owner, iv(0), sim_world);
-                ee_sim::units::eu_body::game::move_to_in(
-                    match owner {
-                        Some(owner) => owner,
-                        None => return 0,
-                    },
-                    u as u64,
-                    (-10000, -10000),
-                    true,
-                    sim_world,
-                );
-            }
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
-            let unit = ee_sim::units::uc_body::EditTarget::EditorUnit(iv(0) as u32);
-            let val = *t.expect("placement transformation");
-            unit.set_transform_in(
-                match owner {
-                    Some(owner) => owner,
-                    None => return 0,
-                },
-                val.m,
-                sim_world,
-            )
-            .expect("live editor unit");
-            0
-        }
-        x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE => {
-            #[cfg(not(test))]
-            {
-                // Begin either posted its own reference or declined a stale unit.
-                let action = sea_new(SewKind::delete_unit(iv(0) as u32), sim_world);
-                super::game_actions_cpp_host::release(action, sim_world);
             }
             0
         }
@@ -304,7 +238,7 @@ pub(crate) fn seax(
             SEAX.with(|s| s.borrow_mut().longs = l);
             0
         }
-        EE_SCREENS_SEAX_UNIT_REFERENCE | EE_SCREENS_SEAX_COMPLEX_REFERENCE => {
+        EE_SCREENS_SEAX_UNIT_REFERENCE => {
             crate::gamecpp::unit_reference(
                 owner.expect("editor unit operation requires a world"),
                 p as usize,
@@ -312,7 +246,7 @@ pub(crate) fn seax(
             );
             0
         }
-        EE_SCREENS_SEAX_UNIT_DEREFERENCE | EE_SCREENS_SEAX_COMPLEX_DEREFERENCE => {
+        EE_SCREENS_SEAX_UNIT_DEREFERENCE => {
             crate::gamecpp::unit_dereference(
                 owner.expect("editor unit operation requires a world"),
                 p as usize,
@@ -376,56 +310,6 @@ pub(crate) fn seax(
                 );
                 SEAX.with(|s| s.borrow_mut().walls = walls);
             }
-            0
-        }
-        EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA => {
-            #[cfg(not(test))]
-            crate::gamecpp::player_class_media(
-                match owner {
-                    Some(owner) => owner,
-                    None => return 0,
-                },
-                p as usize,
-                iv(0) as i32,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                sim_world,
-            );
-            0
-        }
-        EE_SCREENS_SEAX_UNIT_SET_POWER => {
-            rec::edit_unit_in(p as usize, power_target, |target, power| target.complex.mPower = power, sim_world);
-            0
-        }
-        EE_SCREENS_SEAX_PLAYER_ADD_PENDING => {
-            crate::gamecpp::app_direct_ops::pl_add_pending_units(
-                match owner {
-                    Some(owner) => owner,
-                    None => return 0,
-                },
-                p as usize,
-                false,
-                true,
-                sim_world,
-            );
-            0
-        }
-        EE_SCREENS_SEAX_COMPLEX_LOCATION => {
-            *t.expect("placement transformation") =
-                rec::with_unit_in(p as usize, |unit| unit.physical_model.location, sim_world);
-            0
-        }
-        EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
-            #[cfg(not(test))]
-            ee_sim::units::eu_body::game::move_to_in(
-                match owner {
-                    Some(owner) => owner,
-                    None => return 0,
-                },
-                p as usize as u64,
-                (iv(0) as i64, iv(1) as i64),
-                true,
-                sim_world,
-            );
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {
@@ -521,29 +405,4 @@ pub(crate) fn seax(
         }
         _ => 0,
     }
-}
-
-/// A linked part can carry its own stats. Restore the power on the complex
-/// unit from the selected part's stats, even when the two units differ.
-fn power_target(world: &ee_sim::World, source: ee_sim::ids::UnitId) -> Option<(ee_sim::ids::UnitId, i32)> {
-    let unit = &world.units().get(source)?.unit;
-    let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.mStats))?;
-    Some((unit.mComplexUnit?, stats.fields.mPower))
-}
-
-#[test]
-fn power_comes_from_the_selected_part_and_goes_to_its_complex_unit() {
-    use ee_sim::world::{unit::Unit, UnitClassUpgrade};
-    let mut world = ee_sim::World::new();
-    let mut stats = UnitClassUpgrade::new(None);
-    stats.fields.mPower = 37;
-    let handle = world.register_upgrade(stats);
-    let (target, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-    let mut part = Box::new(Unit::new(false));
-    part.unit.mComplexUnit = Some(target);
-    part.unit.mStats = ee_sim::ids::StatsHandle::from_u64(handle);
-    let (source, _) = world.units_mut().insert(part, false);
-    assert_eq!(power_target(&world, source), Some((target, 37)));
-    world.remove_upgrade(handle);
-    assert_eq!(power_target(&world, source), None);
 }

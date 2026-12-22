@@ -22,9 +22,10 @@
 
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
+use ee_sim::ids::{PlayerId, SavedUnitId};
 
 use crate::editor::editor_actions::{area_rectangle, SeuDelete};
-use crate::editor::editor_place::{SepHost, SepMove, SepPlace};
+use crate::editor::editor_place::{PlacementHost, SepMove, SepPlace};
 use crate::menu::save_load::{EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO};
 
 // ---- the host's ops (`ee_screenscpp_sew`: `p` a pointer, `i` up to 8 integers, `f` up to 4 floats, in and out)
@@ -118,8 +119,6 @@ pub const EE_SCREENS_SEW_OP_LOAD_MEDIA: u32 = 44;
 pub const EE_SCREENS_SEW_OP_UNLOAD_MEDIA: u32 = 45;
 /// `EEPlanWall` from (f0, f1) to (f2, f3) of the player i0's class of the technology i1.
 pub const EE_SCREENS_SEW_OP_PLAN_WALL: u32 = 46;
-/// -> whether every ghost can be placed (true without any).
-pub const EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE: u32 = 48;
 /// `EEBuildGate` on the tile (i0, i1) for the player i2, the technology i3, the direction i4.
 pub const EE_SCREENS_SEW_OP_BUILD_GATE: u32 = 49;
 /// The unit tab places its selected unit class again (`SelectUnitType`).
@@ -143,8 +142,8 @@ pub struct SewElevation {
     pub land_cutoff: i32,
 }
 
-/// The world, the screens and the files (the placements' world calls: [`SepHost`]).
-pub trait SewHost: SepHost {
+/// The world, the screens and the files (the placements' world calls: [`PlacementHost`]).
+pub trait SewHost: PlacementHost {
     fn localize(&mut self, job: &Localization, sim_world: &mut ee_sim::World);
     /// Build the map for the active slots and return the camera location.
     fn random_map(
@@ -440,7 +439,8 @@ impl SewAction {
             return false;
         }
         h.with_placement(|h| {
-            let placed = op(h, EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE, &[], sim_world) != 0;
+            let placed =
+                (0..h.ghost_count(sim_world)).all(|k| h.ghost(k, sim_world).is_some_and(|ghost| ghost.can_place));
             if placed {
                 op(h, EE_SCREENS_SEW_OP_LOAD_MEDIA, &[gate.player, gate.technology], sim_world);
                 if let SewKind::PlaceGate { gates } = &mut self.kind {
@@ -523,7 +523,12 @@ impl SewAction {
     }
 
     /// `EESEAPlaceUnit::Place(player)`.
-    pub fn place_unit<H: SewHost + ?Sized>(&mut self, h: &mut H, player: i32, sim_world: &mut ee_sim::World) -> bool {
+    pub fn place_unit<H: SewHost + ?Sized>(
+        &mut self,
+        h: &mut H,
+        player: PlayerId,
+        sim_world: &mut ee_sim::World,
+    ) -> bool {
         let owner = self.owner;
         match &mut self.kind {
             SewKind::PlaceUnit(place) => place.place(h, owner, player, sim_world),
@@ -539,7 +544,7 @@ impl SewAction {
     }
 
     /// `EESEAMoveUnit::PickUp(id)`.
-    pub fn pick_up<H: SewHost + ?Sized>(&mut self, h: &mut H, id: u32, sim_world: &mut ee_sim::World) {
+    pub fn pick_up<H: SewHost + ?Sized>(&mut self, h: &mut H, id: SavedUnitId, sim_world: &mut ee_sim::World) {
         let owner = self.owner;
         if let SewKind::MoveUnit(moving) = &mut self.kind {
             moving.pick_up(h, owner, id, sim_world);
@@ -799,6 +804,87 @@ fn random_map<H: SewHost + ?Sized>(h: &mut H, size: u32, style: u32, sim_world: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::editor_place::{Boarding, Ghost, MovedUnit, SepPlaced};
+    use ee_sim::ids::ClassId;
+    use ee_sim::World;
+
+    /// The placement half of a host whose actions place no units: one ghost, and the lock and the posts noted.
+    trait NoUnits {
+        fn note(&mut self, line: &str);
+        fn first_ghost(&self) -> Ghost;
+    }
+
+    impl<T: NoUnits> PlacementHost for T {
+        fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
+            self.note("enter");
+            let result = work(self);
+            self.note("leave");
+            result
+        }
+        fn post_placement(&mut self, _: usize) {
+            unreachable!()
+        }
+        fn ghost_count(&self, _: &World) -> usize {
+            1
+        }
+        fn ghost(&self, _: usize, _: &World) -> Option<Ghost> {
+            Some(self.first_ghost())
+        }
+        fn clear_ghosts(&mut self, _: &mut World) {
+            unreachable!()
+        }
+        fn show_ghost(&mut self, _: SavedUnitId, _: f32, _: &mut World) {
+            unreachable!()
+        }
+        fn tile_height(&self, _: [i32; 2], _: &World) -> Option<f32> {
+            unreachable!()
+        }
+        fn class_pitches(&self, _: ClassId, _: &World) -> bool {
+            unreachable!()
+        }
+        fn terrain_pitch(&self, _: &GeTransformation, _: &World) -> f32 {
+            unreachable!()
+        }
+        fn board(&mut self, _: Boarding, _: ClassId, _: &mut World) -> Option<SavedUnitId> {
+            unreachable!()
+        }
+        fn load_class_media(&mut self, _: PlayerId, _: ClassId, _: &mut World) {
+            unreachable!()
+        }
+        fn create(&mut self, _: SepPlaced, _: &mut World) {
+            unreachable!()
+        }
+        fn hold_parts(&mut self, _: SavedUnitId, _: &mut World) -> Vec<SavedUnitId> {
+            unreachable!()
+        }
+        fn release(&mut self, _: SavedUnitId, _: &mut World) {
+            unreachable!()
+        }
+        fn lift(&mut self, _: SavedUnitId, _: &mut World) {
+            unreachable!()
+        }
+        fn moved_unit(&self, _: SavedUnitId, _: &World) -> Option<MovedUnit> {
+            unreachable!()
+        }
+        fn load_into(&mut self, _: SavedUnitId, _: SavedUnitId, _: &mut World) {
+            unreachable!()
+        }
+        fn move_to(&mut self, _: SavedUnitId, _: [i32; 2], _: &mut World) {
+            unreachable!()
+        }
+        fn set_location(&mut self, _: SavedUnitId, _: &GeTransformation, _: &mut World) {
+            unreachable!()
+        }
+        fn align_airport(&mut self, _: SavedUnitId, _: f32, _: &mut World) -> f32 {
+            unreachable!()
+        }
+        fn level_ground(&mut self, _: SavedUnitId, _: [i32; 2], _: f32, _: &mut World) -> f32 {
+            unreachable!()
+        }
+        fn delete_unit(&mut self, _: SavedUnitId, _: &mut World) {
+            unreachable!()
+        }
+    }
 
     /// A recording host over a square mesh of `size` points (heights kept), with an optional elevation file.
     struct Rec {
@@ -819,28 +905,12 @@ mod tests {
         }
     }
 
-    impl SepHost for Rec {
-        fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-            self.log.push("enter".into());
-            let result = work(self);
-            self.log.push("leave".into());
-            result
+    impl NoUnits for Rec {
+        fn note(&mut self, line: &str) {
+            self.log.push(line.into());
         }
-
-        fn parts(&mut self, _: i32, _: &mut [i32], _sim_world: &mut ee_sim::World) -> usize {
-            panic!("unexpected unit pickup")
-        }
-        fn sep(
-            &mut self,
-            op: u32,
-            _: usize,
-            _: &mut GeTransformation,
-            _: &mut [i32; 8],
-            _: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            self.log.push(format!("sep {op}"));
-            0
+        fn first_ghost(&self) -> Ghost {
+            Ghost { can_place: self.ghosts_ok, ..Ghost::default() }
         }
     }
 
@@ -874,7 +944,6 @@ mod tests {
                     self.log.push(format!("z {} {} {}", i[0], i[1], f[0]));
                     return 0;
                 }
-                EE_SCREENS_SEW_OP_GHOSTS_PLACEABLE => return i32::from(self.ghosts_ok),
                 EE_SCREENS_SEW_OP_MAX_PLAYERS => return self.players.len() as i32,
                 EE_SCREENS_SEW_OP_PLAYER => {
                     let (obs, human, epoch) = self.players[i[0] as usize];
@@ -925,27 +994,12 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         // the unit 7 exists (player 3): posted, run with that player; the unit 8 does not: not posted
         struct Units(Rec);
-        impl SepHost for Units {
-            fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-                self.0.log.push("enter".into());
-                let result = work(self);
-                self.0.log.push("leave".into());
-                result
+        impl NoUnits for Units {
+            fn note(&mut self, line: &str) {
+                self.0.note(line);
             }
-
-            fn parts(&mut self, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize {
-                self.0.parts(id, out, sim_world)
-            }
-            fn sep(
-                &mut self,
-                op: u32,
-                p: usize,
-                t: &mut GeTransformation,
-                i: &mut [i32; 8],
-                f: &mut [f32; 4],
-                sim_world: &mut ee_sim::World,
-            ) -> i32 {
-                self.0.sep(op, p, t, i, f, sim_world)
+            fn first_ghost(&self) -> Ghost {
+                self.0.first_ghost()
             }
         }
         impl SewHost for Units {

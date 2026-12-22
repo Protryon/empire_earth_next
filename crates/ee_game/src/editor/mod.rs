@@ -46,6 +46,8 @@ pub mod editor_object;
 mod editor_object_ffi;
 pub(crate) mod editor_paint;
 pub mod editor_place;
+#[cfg(not(test))]
+mod editor_place_host;
 pub mod editor_players;
 #[cfg(not(test))]
 pub(crate) mod editor_players_ffi;

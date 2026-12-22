@@ -10,6 +10,7 @@ use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 use ee_base::math::types::Ge2DPoint;
+use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -215,6 +216,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn place_unit(&mut self, action: usize, player: i32, sim_world: &mut ee_sim::World) {
+        let player = PlayerId::from_index(player as usize).expect("a player slot");
         payload(action, |payload| payload.place_unit(player, self.placement(), sim_world));
     }
 
@@ -223,7 +225,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn pick_up(&mut self, action: usize, unit: i32, sim_world: &mut ee_sim::World) {
-        payload(action, |payload| payload.pick_up(unit as u32, self.placement(), sim_world));
+        payload(action, |payload| payload.pick_up(SavedUnitId::new(unit as u32), self.placement(), sim_world));
     }
 
     fn put_down(&mut self, action: usize, sim_world: &mut ee_sim::World) {
@@ -614,6 +616,24 @@ pub(crate) enum UnitEvent {
     ShowUnit(usize),
     CancelGate(usize),
     CancelWall(usize),
+}
+
+/// The units tab of the open editor.
+fn open_tab() -> Option<Arc<UnitTab>> {
+    use crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
+    let group = crate::editor::editor_form::EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32;
+    unit_tab(crate::editor::editor_calls::segr_tab(crate::editor::editor_form_ffi::active_handle(group)))
+}
+
+pub(super) fn send_to_unit_tab(event: UnitEvent, sim_world: &mut ee_sim::World) {
+    if let Some(tab) = open_tab() {
+        dispatch_unit(&tab, event, sim_world);
+    }
+}
+
+pub(super) fn unit_under_mouse() -> Option<SavedUnitId> {
+    let unit = open_tab()?.under_mouse();
+    (unit != -1).then(|| SavedUnitId::new(unit as u32))
 }
 
 pub(crate) fn send_unit_event(group: usize, event: UnitEvent, sim_world: &mut ee_sim::World) {

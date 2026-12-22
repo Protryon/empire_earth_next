@@ -2,7 +2,6 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
-use ee_base::math::types::GeTransformation;
 
 use crate::editor::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::editor::editor_seax::*;
@@ -10,9 +9,7 @@ use crate::editor::editor_whole::{
     EE_SCREENS_SEW_OP_IN_EDITOR, EE_SCREENS_SEW_OP_MAP_SIZE, EE_SCREENS_SEW_OP_MAX_PLAYERS,
     EE_SCREENS_SEW_OP_SET_MAX_PLAYERS,
 };
-use crate::gamecpp::records::{
-    complex_of_in, try_with_class_in, try_with_unit_in, unit_handle_opt_in, with_unit_mut_in,
-};
+use crate::gamecpp::records::{complex_of_in, try_with_unit_in, unit_handle_opt_in};
 
 /// cbindgen:ignore
 mod sys {
@@ -27,7 +24,6 @@ pub(crate) fn host(
     op: u32,
     p: usize,
     q: usize,
-    mut t: Option<&mut GeTransformation>,
     i: &[i32],
     f: &mut [f32],
     sim_world: &mut ee_sim::World,
@@ -38,20 +34,13 @@ pub(crate) fn host(
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::editor::editor_seax_native::native(owner, op, p, q, t.as_deref_mut(), i, f, sim_world) {
+    if let Some(r) = crate::editor::editor_seax_native::native(owner, op, p, q, i, f, sim_world) {
         return r;
     }
     if let Some(r) = crate::editor::editor_tech::seax(owner, op, p, sim_world) {
         return r;
     }
-    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, t, i, f, sim_world)
-}
-
-/// Resolve class handles through the registered class table. An expired ghost
-/// or class has no attributes.
-fn class_value(sim_world: &ee_sim::World, op: u32, handle: u64) -> isize {
-    let read = |class: &ee_sim::world::UnitClass| class_member(op, class);
-    try_with_class_in(sim_world, handle as usize, read).flatten().unwrap_or(0)
+    sys::ee_screenscpp_seax(owner, op, p as *mut c_void, q as *mut c_void, None, i, f, sim_world)
 }
 
 /// Record statements use unit handles and do not keep borrows across callbacks.
@@ -106,10 +95,8 @@ fn record(
             crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mMaxPlayers = i0 as i32);
             0
         }
-        IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => {
-            read_u(p, |u| Some(u.rts.mIsEditorSelected as isize), sim_world).unwrap_or(0)
-        }
-        NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => linked(read_part(p, |u| u.complex.mNextPart, sim_world), sim_world),
+        IS_SELECTED => read_u(p, |u| Some(u.rts.mIsEditorSelected as isize), sim_world).unwrap_or(0),
+        NEXT_PART => linked(read_part(p, |u| u.complex.mNextPart, sim_world), sim_world),
         CONTAINER => linked(read_part(p, |u| u.complex.mContainer, sim_world), sim_world),
         EE_SCREENS_SEAX_UNIT_PREVIOUS_PART => {
             let complex = complex_handle(p, sim_world);
@@ -133,15 +120,6 @@ fn record(
             }
             0
         }
-        EE_SCREENS_SEAX_UNIT_COMPLEX => complex_handle(p, sim_world) as isize,
-        EE_SCREENS_SEAX_COMPLEX_ID | EE_SCREENS_SEAX_UNIT_ID | EE_SCREENS_SEAX_FACING => {
-            try_with_unit_in(p, |u| unit_member(op, u), sim_world).flatten().unwrap_or(0)
-        }
-        EE_SCREENS_SEAX_CLASS_TYPE | EE_SCREENS_SEAX_CLASS_PITCHES => class_value(sim_world, op, p as u64),
-        EE_SCREENS_SEAX_SET_FACING => {
-            with_unit_mut_in(p, |u| set_facing(u, i0), sim_world);
-            0
-        }
         _ => return None,
     })
 }
@@ -163,15 +141,6 @@ impl SeaxHost for Seax<'_> {
             ee_sim::units::player_units::EditorPending { player: player as u64, index }.queue_in(world)
         });
     }
-    fn place_camera(&mut self, unit: usize, t: &GeTransformation, sim_world: &mut ee_sim::World) {
-        let point = ee_base::math::types::Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-        let map = crate::gamecpp::records::world_rts(&sim_world.shared).mMap as u64;
-        ({
-            let world = &mut *sim_world;
-            ee_sim::units::player_units::place_editor_camera(world, unit as u64, map, point)
-        });
-    }
-
     fn snapshot_units(&mut self, x: i32, y: i32, world: &ee_sim::World) -> Vec<u64> {
         let map = crate::gamecpp::map::map_in(world);
         world
@@ -214,8 +183,6 @@ impl SeaxHost for Seax<'_> {
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs, sim_world: &mut ee_sim::World) -> isize {
-        use ee_sim::app::ghosts;
-
         match op {
             #[cfg(not(test))]
             EE_SCREENS_SEAX_BUILD_GATE => {
@@ -235,44 +202,8 @@ impl SeaxHost for Seax<'_> {
                 crate::gamecpp::world::reset(owner, sim_world);
                 return 0;
             }
-            EE_SCREENS_SEAX_GHOST_COUNT => return self.0.map_or(0, |_p| ghosts::count_in(sim_world) as u32 as isize),
-            EE_SCREENS_SEAX_GHOST => {
-                return self
-                    .0
-                    .and_then(|_p| {
-                        let w = &*sim_world;
-                        ghosts::at_in(w, a.i[0] as usize)
-                    })
-                    .map_or(0, |id| id.to_raw() as isize)
-            }
-            EE_SCREENS_SEAX_GHOST_TYPE
-            | EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE
-            | EE_SCREENS_SEAX_GHOST_TILE_X
-            | EE_SCREENS_SEAX_GHOST_TILE_Y
-            | EE_SCREENS_SEAX_GHOST_ANIMATION
-            | EE_SCREENS_SEAX_GHOST_CAN_PLACE
-            | EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
-                let Some(ghost) = self.0.and_then(|_p| {
-                    let w = &*sim_world;
-                    ee_sim::units::obj_fields::GhostKey::Handle(a.p as u64).snapshot_in(w)
-                }) else {
-                    return 0;
-                };
-                return match op {
-                    EE_SCREENS_SEAX_GHOST_TYPE => ghost.class.kind as u32 as isize,
-                    EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => ghost.class.size as isize,
-                    EE_SCREENS_SEAX_GHOST_TILE_X => ghost.fields.mTileX as isize,
-                    EE_SCREENS_SEAX_GHOST_TILE_Y => ghost.fields.mTileY as isize,
-                    EE_SCREENS_SEAX_GHOST_ANIMATION => ghost.fields.mAnimation as i32 as isize,
-                    EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost.fields.mCanPlace as isize,
-                    _ => {
-                        a.t = ghost.transformation;
-                        0
-                    }
-                };
-            }
             _ => {}
         }
-        host(self.0, op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f, sim_world)
+        host(self.0, op, a.p, a.q, &a.i, &mut a.f, sim_world)
     }
 }

@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_render::gx::cformat::{atof, strtoul_0};
+#[cfg(not(test))]
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId};
 
 use super::editor::Step;
 use super::options::c_atol;
@@ -582,10 +584,10 @@ fn with_command(
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
                 action.place_push(crate::editor::editor_place::SepPlaced {
-                    container: -1,
+                    container: None,
                     t,
-                    player: l(1),
-                    unit_type: l(2),
+                    player: PlayerId::from_index(l(1) as usize).expect("a player slot"),
+                    class: ClassId::new(l(2) as u16),
                     animation,
                 });
             }
@@ -672,7 +674,7 @@ fn with_command(
             let a = kept(&MOVE, SewKind::MoveUnit(Default::default()), sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.pick_up(unit_ref(target().0, w1, sim_world) as u32, placement(), sim_world);
+                action.pick_up(SavedUnitId::new(unit_ref(target().0, w1, sim_world)), placement(), sim_world);
             }
         }),
         "putdown" => Box::new(|_, sim_world| {
@@ -803,7 +805,8 @@ fn with_command(
                 let a = kept(&PLACE, SewKind::PlaceUnit(Default::default()), sim_world);
                 #[cfg(not(test))]
                 {
-                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(l(1), placement(), sim_world));
+                    let player = PlayerId::from_index(l(1) as usize).expect("a player slot");
+                    placed = x::action_ref(a).is_some_and(|action| action.place_unit(player, placement(), sim_world));
                 }
             }
             if let Some(tab) = &tab {

@@ -1,81 +1,22 @@
 //! Live world and placement callbacks for shared scenario editor actions.
 
-use ee_base::math::types::GeTransformation;
+use ee_sim::ids::{PlayerId, SavedUnitId};
 
-use crate::editor::editor_place::SepHost;
 use crate::editor::editor_seax;
 use crate::editor::editor_seax_ffi::Seax;
 use crate::editor::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
 #[derive(Default)]
-struct Host<'a>(Option<crate::gamecpp::ghost_preview::PlacementOwner>, Option<&'a crate::sim_world::WorldCell>);
+pub(super) struct Host<'a>(
+    pub(super) Option<crate::gamecpp::ghost_preview::PlacementOwner>,
+    pub(super) Option<&'a crate::sim_world::WorldCell>,
+);
 
 impl Host<'_> {
-    fn world(&self) -> Option<&crate::sim_world::WorldCell> {
-        self.0.as_ref().map(|placement| placement.world).or(self.1)
-    }
-}
-
-impl SepHost for Host<'_> {
-    fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
-        let Some(preview) = &self.0 else { return R::default() };
-        let _placement = preview.preview.section.clone().lock_arc();
-        work(self)
-    }
-
-    fn parts(&mut self, id: i32, out: &mut [i32], sim_world: &mut ee_sim::World) -> usize {
-        editor_seax::parts(&mut Seax(self.world()), id, out, sim_world)
-    }
-    fn sep(
-        &mut self,
-        op: u32,
-        p: usize,
-        t: &mut GeTransformation,
-        i: &mut [i32; 8],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        if op == crate::editor::editor_place::EE_SCREENS_SEP_GHOST_COUNT {
-            return self.0.as_ref().map_or(0, |_placement| ee_sim::app::ghosts::count_in(sim_world) as i32);
-        }
-        if op == crate::editor::editor_place::EE_SCREENS_SEP_CLEAR_GHOSTS {
-            if let Some(placement) = &self.0 {
-                crate::gamecpp::world::clear_ghosts(placement.world, sim_world);
-            }
-            return 0;
-        }
-        if op == crate::editor::editor_place::EE_SCREENS_SEP_GHOST_FOR {
-            let Some(preview) = &self.0 else { return 0 };
-            let source = (|w: &ee_sim::World| {
-                let unit = ee_sim::units::ffi::resolve_unit_in(w, i[0] as u32)?;
-                let player = unit.rts.mPlayer.map_or(0, |id| w.player_handle(id));
-                Some((player, w.class(unit.unit.mUnitClass?)?.fields.mUnitType))
-            })(sim_world);
-            if let Some((player, kind)) = source {
-                ee_sim::units::ghost_make::create(
-                    &mut crate::gamecpp::ghost_preview::footprint(preview.world, &preview.preview),
-                    i64::from(kind),
-                    player,
-                    f[0],
-                    true,
-                    sim_world,
-                );
-            }
-            return 0;
-        }
-        if let Some(r) = editor_seax::sep(&mut Seax(self.world()), op, t, i, f, sim_world) {
-            return r;
-        }
-        crate::editor::editor_seax_ffi::host(
-            self.world(),
-            editor_seax::EE_SCREENS_SEAX_SEP + op,
-            p,
-            0,
-            Some(t),
-            i,
-            f,
-            sim_world,
-        ) as i32
+    /// The world of the placement, else of the running action, else of the open editor.
+    pub(super) fn world(&self) -> Option<&crate::sim_world::WorldCell> {
+        let own = self.0.as_ref().map(|placement| placement.world).or(self.1);
+        own.or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
     }
 }
 
@@ -109,16 +50,8 @@ impl SewHost for Host<'_> {
         if let Some(r) = editor_seax::sew(&mut Seax(self.world()), op, p, i, f, sim_world) {
             return r;
         }
-        crate::editor::editor_seax_ffi::host(
-            self.world(),
-            editor_seax::EE_SCREENS_SEAX_SEW + op,
-            p,
-            0,
-            None,
-            i,
-            f,
-            sim_world,
-        ) as i32
+        crate::editor::editor_seax_ffi::host(self.world(), editor_seax::EE_SCREENS_SEAX_SEW + op, p, 0, i, f, sim_world)
+            as i32
     }
     fn delete(&mut self, what: crate::editor::editor_actions::SeuDelete, sim_world: &mut ee_sim::World) {
         crate::editor::editor_actions::delete_units(
@@ -167,11 +100,11 @@ impl SewActionRef {
     pub(crate) fn place_gate(&self, gate: SewGate, placement: PlacementOwner, world: &mut ee_sim::World) -> bool {
         self.with(|a| a.place_gate(&mut Host(Some(placement), None), gate, world)).unwrap_or(false)
     }
-    pub(crate) fn place_unit(&self, player: i32, placement: PlacementOwner, world: &mut ee_sim::World) -> bool {
+    pub(crate) fn place_unit(&self, player: PlayerId, placement: PlacementOwner, world: &mut ee_sim::World) -> bool {
         self.with(|a| a.place_unit(&mut Host(Some(placement), None), player, world)).unwrap_or(false)
     }
     /// Keep the same preview section available when the queued move runs later.
-    pub(crate) fn pick_up(&self, id: u32, placement: PlacementOwner, world: &mut ee_sim::World) {
+    pub(crate) fn pick_up(&self, id: SavedUnitId, placement: PlacementOwner, world: &mut ee_sim::World) {
         self.with(|a| {
             self.retain_placement(&placement);
             a.pick_up(&mut Host(Some(placement), None), id, world);

@@ -6,32 +6,20 @@
 use crate::editor::editor_actions as a;
 use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::*;
-use crate::editor::editor_place as pl;
 use crate::editor::editor_seax::*;
 use crate::editor::editor_whole as w;
 
-/// The editor's unit tab (`GetUnitTab()`).
-fn unit_tab() -> usize {
-    use crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
-    calls::segr_tab(crate::editor::editor_form_ffi::active_handle(
-        EE_SCREENS_SEFM_GROUP + EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-    ))
-}
-
 /// The statements answered here; None for the C++ host's.
 pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
-    use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
+    use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
     use crate::input::input_direct::{world_write_lock, world_write_unlock};
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
-    const SEP: u32 = EE_SCREENS_SEAX_SEP;
     const SEU: u32 = EE_SCREENS_SEAX_SEU;
     const SEW_POST: u32 = SEW + w::EE_SCREENS_SEW_OP_POST;
     const EXIT_EDITOR: u32 = SEW + w::EE_SCREENS_SEW_OP_EXIT_EDITOR;
     const REFRESH_GROUP: u32 = SEW + w::EE_SCREENS_SEW_OP_REFRESH_GROUP;
     const TERRAIN_AMBIENT: u32 = SEW + w::EE_SCREENS_SEW_OP_TERRAIN_AMBIENT;
     const SELECT_UNIT_TYPE: u32 = SEW + w::EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE;
-    const UNDER_MOUSE: u32 = SEP + pl::EE_SCREENS_SEP_UNDER_MOUSE;
-    const SEP_POST: u32 = SEP + pl::EE_SCREENS_SEP_POST;
     const SELECTED_COUNT: u32 = SEU + a::EE_SCREENS_SEU_SELECTED_COUNT;
     const SELECTED: u32 = SEU + a::EE_SCREENS_SEU_SELECTED;
     const FIRST_SELECTED: u32 = SEU + a::EE_SCREENS_SEU_FIRST_SELECTED;
@@ -48,7 +36,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
     };
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
-        SEW_POST | SEP_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
+        SEW_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
             crate::commands::runtime::post(p);
             0
         }
@@ -75,11 +63,8 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             0
         }
         SELECT_UNIT_TYPE => {
-            send_unit_event(unit_tab(), UnitEvent::Select, sim_world);
+            send_to_unit_tab(UnitEvent::Select, sim_world);
             0
-        }
-        UNDER_MOUSE => {
-            crate::editor::editor_groups_ffi::unit_tab(unit_tab()).map_or(0, |tab| tab.under_mouse() as isize)
         }
         SELECTED_COUNT => calls::sefm_selected_count() as isize,
         SELECTED => selected(q as u32, sim_world),
@@ -98,7 +83,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             calls::run_form_command(FormCommand::DeselectFirst, sim_world);
             0
         }
-        SELECT | EE_SCREENS_SEAX_EDITOR_SELECT_COMPLEX => {
+        SELECT => {
             calls::run_form_command(FormCommand::Select(p), sim_world);
             0
         }
@@ -106,8 +91,8 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             calls::run_form_command(FormCommand::Deselect(p), sim_world);
             0
         }
-        UPDATE_SELECTION | EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION => {
-            send_unit_event(unit_tab(), UnitEvent::UpdateSelection, sim_world);
+        UPDATE_SELECTION => {
+            send_to_unit_tab(UnitEvent::UpdateSelection, sim_world);
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {
