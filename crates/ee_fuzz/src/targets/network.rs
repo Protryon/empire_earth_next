@@ -4,8 +4,9 @@
 use ee_net::lobby::discovery::wire::Message;
 use ee_net::net::client::{Client, ClientHost, DetectedGame, MsgFlag};
 use ee_net::net::comms::Comms;
-use ee_net::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny};
+use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
 use ee_net::net::recplay::RecPlay;
+use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError};
 use ee_net_tcp::plugin::ProtocolError;
@@ -322,7 +323,7 @@ impl QHost for Engine {
     fn event_wait(&self, (): &(), _: u32) -> Wait {
         Wait::Set
     }
-    fn thread_new(&self, _: u32, _: usize) -> Option<()> {
+    fn thread_new(&self, _: u32, _: ThreadBody) -> Option<()> {
         None
     }
     fn thread_name(&self, (): &(), _: &str) {}
@@ -338,8 +339,9 @@ impl QHost for Engine {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         data.map_or(0, |d| usize::from(d.len() > 3) * 2)
     }
-    fn deliver(&self, _: u32, _: Msg) -> i32 {
-        0
+    fn deliver(&self, _: Delivery, _: Msg) {}
+    fn send(&self, _: Msg) -> Result<(), NetError> {
+        Ok(())
     }
     fn file_create(&self, (): ()) -> ee_base::fs::Result<()> {
         Ok(())
@@ -498,8 +500,8 @@ impl ClientHost for Engine {
     }
     fn handle_stop_game(&self) {}
     fn handle_connection_timeout_warning(&self, _: u32) {}
-    fn process_local_user_input(&self, _: Msg, _: u8) -> i32 {
-        0
+    fn process_local_user_input(&self, _: Msg, _: u8) -> Result<(), NetError> {
+        Ok(())
     }
 }
 
@@ -519,7 +521,7 @@ pub fn client_receive(mut data: &[u8]) {
 
 /// A recorded session's file: a start time, then `[time][size][message]` until its end.
 pub fn recording(data: &[u8]) {
-    let recorder = RecPlay::new(Engine::new(VecDeque::new(), data));
-    recorder.playback_mode_file(0, ());
+    let recorder = Arc::new(RecPlay::new(Engine::new(VecDeque::new(), data)));
+    recorder.playback_mode_file(());
     recorder.playback_thread();
 }

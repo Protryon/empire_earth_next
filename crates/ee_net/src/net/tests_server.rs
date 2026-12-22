@@ -7,13 +7,14 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use ee_base::fs;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
+use crate::net::handles::NetError;
 use crate::net::msgmgr::BLOCK;
 use crate::net::qhost::*;
 use crate::net::server::*;
@@ -51,7 +52,6 @@ struct Shared {
     turn: Condvar,
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     failed: AtomicBool,
-    server: Mutex<Option<Weak<Server<Replay>>>>,
     /// the published server the record names (0: none)
     published: AtomicUsize,
 }
@@ -116,9 +116,6 @@ impl Replay {
     fn num(&self, args: String) -> i64 {
         self.op(args).parse().unwrap()
     }
-    fn server(&self) -> Arc<Server<Replay>> {
-        self.0.server.lock().unwrap().as_ref().unwrap().upgrade().unwrap()
-    }
 }
 
 impl QHost for Replay {
@@ -152,7 +149,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -160,13 +157,7 @@ impl QHost for Replay {
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
             host.wait_for(k);
-            let s = host.server();
-            match kind {
-                THREAD_SV_MAIN => s.main_thread(),
-                THREAD_SV_SEND => s.send_thread(),
-                THREAD_SV_XFER => s.xfer_thread(),
-                _ => host.fail(format!("thread kind {kind}")),
-            };
+            body();
             let end = host.pop();
             if end != "end" {
                 host.fail(format!("`{end}` where the thread ended"));
@@ -204,7 +195,10 @@ impl QHost for Replay {
         let Some(data) = data else { self.fail("no bytes".into()) };
         id(&self.op(format!("16 {}", hex(&data[..4]))))
     }
-    fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
+    fn deliver(&self, _from: Delivery, _m: Msg) {
+        self.fail("the recorder delivers to the server".into())
+    }
+    fn send(&self, _m: Msg) -> Result<(), NetError> {
         self.fail("the recorder delivers to the server".into())
     }
     fn file_create(&self, _f: File) -> fs::Result<()> {
@@ -492,7 +486,6 @@ fn replay(lines: Vec<String>) {
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
-        server: Mutex::new(None),
         published: AtomicUsize::new(0),
     }));
     ME.with(|m| m.set(0));
@@ -563,7 +556,6 @@ fn replay(lines: Vec<String>) {
                 c.set(BaseField::NumHumanPlayers, 1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
-                *host.0.server.lock().unwrap() = Some(Arc::downgrade(&s));
                 server = Some(s);
             }
             "free" => {
@@ -586,16 +578,16 @@ fn replay(lines: Vec<String>) {
             _ => {
                 let s = server.as_ref().unwrap();
                 match w[0] {
-                    "startthreads" => s.start_threads(&**s as *const Server<Replay> as usize),
+                    "startthreads" => s.start_threads(),
                     "stopthreads" => s.stop_threads(),
-                    "input" => r = s.process_local_user_input(id(w[1]), n(2) as u8) as i64,
+                    "input" => s.process_local_user_input(id(w[1]), n(2) as u8),
                     "start" => s.set_event(SvEvent::StartGame),
                     "stop" => s.set_event(SvEvent::StopGame),
                     "pause" => s.pause_game(true),
                     "unpause" => s.pause_game(false),
                     "s2aw" => {
                         // The send thread can wait for the world inside a tick, and the caller can hold the world.
-                        r = s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64);
+                        s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)));
                     }
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),

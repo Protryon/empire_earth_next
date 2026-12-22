@@ -423,7 +423,7 @@ pub(crate) mod session {
             sim_world,
         );
         let net = crate::gamecpp::net::global();
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.start_threads().ok();
         }
         if net.sv_get(EeNetSvGet::GameWasPublished) == 0 {
@@ -490,7 +490,7 @@ pub(crate) mod session {
         let lock = options_lock(sim_world);
         lock.read_lock();
         let net = crate::gamecpp::net::global();
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
         }
         net.sv_set(EeNetSvSet::GameState, 2);
@@ -501,11 +501,11 @@ pub(crate) mod session {
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.reset_xfer().ok();
         }
         crate::editor::es_direct::server_set_load_state(true);
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
         }
         crate::native_runtime::seed_ui_random_from_clock();

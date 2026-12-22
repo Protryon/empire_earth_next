@@ -1,18 +1,18 @@
 //! The lock-step client's handle and the game's services (`client.rs`, `NESynchronousClient` whole in Rust).
 
-use std::num::NonZeroUsize;
+use std::fmt;
 use std::sync::{Arc, Weak};
 
 use ee_base::fs::{self, FileHandle};
 use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
+use crate::net::comms::Comms;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
-use crate::net::ffi_comms::CommsId;
-use crate::net::handles::{NetError, Table};
+use crate::net::handles::{NetError, Slot};
 use crate::net::native;
 use crate::net::protocol::Plugin;
-use crate::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny};
+use crate::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -114,8 +114,8 @@ impl QHost for ClFfiHost {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
-        self.q.thread_new(kind, obj)
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<native::Thread> {
+        self.q.thread_new(kind, body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
@@ -138,8 +138,11 @@ impl QHost for ClFfiHost {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.q.msg_from_bytes(data)
     }
-    fn deliver(&self, kind: u32, m: Msg) -> i32 {
-        self.q.deliver(kind, m)
+    fn deliver(&self, from: Delivery, m: Msg) {
+        self.q.deliver(from, m);
+    }
+    fn send(&self, m: Msg) -> Result<(), NetError> {
+        self.q.send(m)
     }
     fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_create(f)
@@ -299,22 +302,26 @@ impl ClientHost for ClFfiHost {
         self.services.handle_connection_timeout_warning(remaining)
     }
     /// Never reached: the game's client makes its local inputs itself ([`ClientHost::native`]).
-    fn process_local_user_input(&self, _m: Msg, _player: u8) -> i32 {
-        0
+    fn process_local_user_input(&self, _m: Msg, _player: u8) -> Result<(), NetError> {
+        Ok(())
     }
     fn native(&self) -> bool {
         true
     }
 }
 
-/// A handle to the lock-step client (`NESynchronousClient`): never null, never reused. A freed client's calls do
+/// A handle to the lock-step client (`NESynchronousClient`): shared by its copies. A freed client's calls do
 /// nothing: its reads answer `None` and its operations [`NetError::Gone`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClientId(NonZeroUsize);
+#[derive(Clone)]
+pub struct ClientHandle(Slot<Client<ClFfiHost>>);
 
-static CLIENTS: Table<Client<ClFfiHost>> = Table::new();
+impl fmt::Debug for ClientHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.live().is_some() { "ClientHandle(live)" } else { "ClientHandle(freed)" })
+    }
+}
 
-impl ClientId {
+impl ClientHandle {
     /// The constructor (the events, the lag simulator, the recorder): the client connects through its session's
     /// `plugin` ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
@@ -322,125 +329,107 @@ impl ClientId {
         services: Box<dyn ClientServices>,
         queue: Box<dyn QueueServices>,
         io: MessageIo,
-        comms: CommsId,
+        comms: Arc<Comms>,
     ) -> Self {
         let q = QueueAdapter { services: queue, io };
         let h = ClFfiHost { services, q, plugin };
-        let client = Client::new(h, comms.state());
-        let id = Self(CLIENTS.insert(client.clone()));
-        client.set_handle(id.raw());
-        id
+        let client = Client::new(h, comms);
+        Self(Slot::new(client))
     }
 
-    /// The handle a thread entry was given (`QHost::thread_new`'s object).
-    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
-        NonZeroUsize::new(raw).map(Self)
+    #[cfg(test)]
+    pub(crate) fn closed() -> Self {
+        Self(Slot::closed())
     }
 
-    fn raw(self) -> usize {
+    fn live(&self) -> Option<Arc<Client<ClFfiHost>>> {
         self.0.get()
     }
 
-    fn live(self) -> Option<Arc<Client<ClFfiHost>>> {
-        CLIENTS.get(self.0)
-    }
-
     /// An operation on the live client: [`NetError::Gone`] (nothing done) when there is none.
-    fn op(self, f: impl FnOnce(&Client<ClFfiHost>)) -> Result<(), NetError> {
+    fn op(&self, f: impl FnOnce(&Arc<Client<ClFfiHost>>)) -> Result<(), NetError> {
         self.live().map(|client| f(&client)).ok_or(NetError::Gone)
     }
 
     /// Bind to this exact transport: a later client never receives local input meant for this one.
-    pub fn downgrade(self) -> Weak<Client<ClFfiHost>> {
+    pub fn downgrade(&self) -> Weak<Client<ClFfiHost>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
 
     /// The destructor's work, then the object freed.
-    pub fn free(self) {
-        if let Some(client) = CLIENTS.take(self.0) {
+    pub fn free(&self) {
+        if let Some(client) = self.0.take() {
             client.release();
         }
     }
 
-    pub fn main_thread(self) -> Option<u32> {
-        self.live().map(|client| client.main_thread())
+    pub fn start_threads(&self) -> Result<(), NetError> {
+        self.op(|client| client.start_threads())
     }
-    pub fn receive_thread(self) -> Option<u32> {
-        self.live().map(|client| client.receive_thread())
-    }
-    pub fn lag_thread(self) -> Option<u32> {
-        self.live().map(|client| client.lag_thread())
-    }
-    pub fn playback_thread(self) -> Option<u32> {
-        self.live().map(|client| client.playback_thread())
-    }
-    pub fn start_threads(self) -> Result<(), NetError> {
-        self.op(|client| client.start_threads(self.raw()))
-    }
-    pub fn stop_threads(self) -> Result<(), NetError> {
+    pub fn stop_threads(&self) -> Result<(), NetError> {
         self.op(|client| client.stop_threads())
     }
-    pub fn send_start_connect_message(self, msg: usize) -> Result<(), NetError> {
+    pub fn send_start_connect_message(&self, msg: usize) -> Result<(), NetError> {
         self.op(|client| client.send_start_connect_message(msg))
     }
-    /// `Connect`: the plug-in's status as [`NetError::Engine`] when it failed.
-    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
+    /// `Connect`: the plug-in's status as [`NetError::Protocol`] when it failed.
+    pub fn connect_text(&self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.connect(name, host, address)?)
     }
     /// `Disconnect`: [`NetError::NotConnected`] with no connection open, else the close's status.
-    pub fn disconnect(self) -> Result<(), NetError> {
+    pub fn disconnect(&self) -> Result<(), NetError> {
         self.live().ok_or(NetError::Gone)?.disconnect()
     }
     /// `GetDetectedGame(index)`: the game, or the plug-in's status (past the last).
-    pub fn detected_game(self, index: u32) -> Result<DetectedGame, NetError> {
+    pub fn detected_game(&self, index: u32) -> Result<DetectedGame, NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.detected_game(index)?)
     }
-    pub fn detected_game_count(self) -> Option<u32> {
+    pub fn detected_game_count(&self) -> Option<u32> {
         self.live().map(|client| client.detected_game_count())
     }
-    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
-    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
+    /// `SearchForGame`: the plug-in's status as [`NetError::Protocol`] when it failed.
+    pub fn search_for_game(&self, start: bool) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
-    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed))
+    pub fn process_user_input(&self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed)
     }
     /// Whether a connection to a server is open (`GetConnection() != NULL`).
-    pub fn is_connected(self) -> bool {
+    pub fn is_connected(&self) -> bool {
         self.live().is_some_and(|client| client.connection().is_some())
     }
-    pub fn current_communications_tick(self) -> Option<u32> {
+    pub fn current_communications_tick(&self) -> Option<u32> {
         self.live().map(|client| client.current_communications_tick())
     }
-    pub fn set_current_communications_tick(self, tick: u32) -> Result<(), NetError> {
+    pub fn set_current_communications_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_communications_tick(tick))
     }
-    pub fn current_physics_tick(self) -> Option<u32> {
+    pub fn current_physics_tick(&self) -> Option<u32> {
         self.live().map(|client| client.current_physics_tick())
     }
-    pub fn set_current_physics_tick(self, tick: u32) -> Result<(), NetError> {
+    pub fn set_current_physics_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_physics_tick(tick))
     }
-    pub fn my_send_to_slot(self) -> Option<u8> {
+    pub fn my_send_to_slot(&self) -> Option<u8> {
         self.live().map(|client| client.my_send_to_slot())
     }
-    pub fn set_my_send_to_slot(self, slot: u8) -> Result<(), NetError> {
+    pub fn set_my_send_to_slot(&self, slot: u8) -> Result<(), NetError> {
         self.op(|client| client.set_my_send_to_slot(slot))
     }
-    pub fn num_connection_trys(self) -> Option<u32> {
+    pub fn num_connection_trys(&self) -> Option<u32> {
         self.live().map(|client| client.num_connection_trys())
     }
-    pub fn set_max_num_connection_trys(self, max: u32) -> Result<(), NetError> {
+    pub fn set_max_num_connection_trys(&self, max: u32) -> Result<(), NetError> {
         self.op(|client| client.set_max_num_connection_trys(max))
     }
-    pub fn record_playback_mode(self) -> Option<u8> {
+    pub fn record_playback_mode(&self) -> Option<u8> {
         self.live().map(|client| client.record_playback_mode())
     }
-    pub fn set_slow_playback(self) -> Result<(), NetError> {
+    pub fn set_slow_playback(&self) -> Result<(), NetError> {
         self.op(|client| client.rec().set_slow_playback())
     }
-    pub fn set_normal_playback(self) -> Result<(), NetError> {
+    pub fn set_normal_playback(&self) -> Result<(), NetError> {
         self.op(|client| client.rec().set_normal_playback())
     }
 }
@@ -567,14 +556,10 @@ mod tests {
         (ClFfiHost { services: Box::new(log.clone()), q, plugin: unused_plugin() }, log, queue)
     }
 
-    /// A handle that names no client (never made; a freed entry reads the same, `handles.rs`): reads `None`,
-    /// operations [`NetError::Gone`], nothing done.
+    /// A freed client's handle: reads `None`, operations [`NetError::Gone`], nothing done.
     #[test]
-    fn a_never_made_client_is_gone() {
-        assert!(ClientId::from_raw(0).is_none());
-        let gone = ClientId::from_raw(usize::MAX).unwrap();
-        assert_eq!(gone.main_thread(), None);
-        assert_eq!(gone.receive_thread(), None);
+    fn a_freed_client_is_gone() {
+        let gone = ClientHandle::closed();
         assert_eq!(gone.connect_text(b"n", b"EEService", b""), Err(NetError::Gone));
         assert_eq!(gone.disconnect(), Err(NetError::Gone));
         assert_eq!(gone.detected_game(0), Err(NetError::Gone));
@@ -671,7 +656,7 @@ mod tests {
     fn engine_calls_stay_with_the_engine() {
         let (h, log, _) = host();
         assert!(h.native());
-        assert_eq!(h.process_local_user_input(5, 1), 0);
+        assert_eq!(h.process_local_user_input(5, 1), Ok(()));
         assert_eq!(h.msg_export_bytes(5), [5, 5, 5]);
         let two = crate::net::ffi::tests::file();
         assert_eq!(h.fsfile_write(two, b"abcd"), Ok(4));

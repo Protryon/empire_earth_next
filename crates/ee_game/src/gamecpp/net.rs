@@ -1,23 +1,23 @@
-//! The network engine's Rust objects behind the game's communications objects (`NESynchronousCommunications` and
-//! its `NESynchronousServer` / `NESynchronousClient`, include/lle): those classes keep only the three handles their
-//! one-line members forward to (ee_net ffi_comms.rs, ffi_server.rs, ffi_client.rs), so the game's hosts call the
-//! engine here by path instead of through a C++ case per member.
+//! The network engine's objects of the game's network session: the state both roles share (ee_net comms.rs), and its
+//! server or its client (ffi_server.rs, ffi_client.rs).
 //!
 //! The members here are the game's view of its current network session, which may be absent or already closed. Both read as no network session: the getters answer 0 and the setters do nothing, the
 //! answers these members have always given without one.
 
 use super::session_objs::{self, SessionId};
-use ee_net::net::ffi_client::ClientId;
-use ee_net::net::ffi_comms::{CommsId, EeNetCommsField};
-use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerId};
+use ee_net::net::comms::Comms;
+use ee_net::net::ffi_client::ClientHandle;
+use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerHandle};
 use ee_net::net::NetError;
+use std::sync::Arc;
 
-/// The handles of a communications object: its fields, and its server or client (never both).
-#[derive(Clone, Copy, Default)]
+/// A session's network objects: its shared state, and its server or client (never both).
+#[derive(Clone, Default)]
 pub struct Net {
-    pub comms: Option<CommsId>,
-    pub server: Option<ServerId>,
-    pub client: Option<ClientId>,
+    pub comms: Option<Arc<Comms>>,
+    pub server: Option<ServerHandle>,
+    pub client: Option<ClientHandle>,
 }
 
 // Sending to the local recorder synchronously calls back into the session.
@@ -52,9 +52,9 @@ enum Input {
     #[cfg(test)]
     Probe(Box<dyn FnOnce()>),
     Local(Net, PendingMessage, u8, bool),
-    Response(ServerId, PendingMessage, u8, bool),
-    LagStatus(ServerId, PendingMessage),
-    Pause(ServerId, bool),
+    Response(ServerHandle, PendingMessage, u8, bool),
+    LagStatus(ServerHandle, PendingMessage),
+    Pause(ServerHandle, bool),
 }
 
 fn enqueue(input: Input) -> Result<(), Input> {
@@ -66,13 +66,13 @@ fn enqueue(input: Input) -> Result<(), Input> {
     })
 }
 
-pub(super) fn connection_response(server: ServerId, message: usize, slot: u8, unregister: bool) {
+pub(super) fn connection_response(server: ServerHandle, message: usize, slot: u8, unregister: bool) {
     if let Err(input) = enqueue(Input::Response(server, PendingMessage::owned(message), slot, unregister)) {
         input.deliver().ok();
     }
 }
 
-pub(super) fn lag_status(server: ServerId, message: usize) {
+pub(super) fn lag_status(server: ServerHandle, message: usize) {
     if let Err(input) = enqueue(Input::LagStatus(server, PendingMessage::owned(message))) {
         input.deliver().ok();
     }
@@ -80,7 +80,7 @@ pub(super) fn lag_status(server: ServerId, message: usize) {
 
 /// The server can be delivering a tick under its send lock and waiting for
 /// the UI's world writer. Send pause changes after the UI drops that writer.
-pub(crate) fn pause_game(server: ServerId, pause: bool) {
+pub(crate) fn pause_game(server: ServerHandle, pause: bool) {
     if let Err(input) = enqueue(Input::Pause(server, pause)) {
         input.deliver().ok();
     }
@@ -95,7 +95,7 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, player, guaranteed) => {
-                let result = match (net.server, net.client) {
+                let result = match (&net.server, &net.client) {
                     (Some(s), _) => s.process_local_user_input(message.0, player),
                     (None, Some(c)) => c.process_user_input(message.0, player, guaranteed),
                     (None, None) => Err(NetError::Gone),
@@ -151,8 +151,8 @@ pub(crate) fn before_local_delivery<R>(edit: impl FnOnce() -> R) -> R {
     result
 }
 
-/// The engine handles of session `key` (none for 0 or a closed session). They are copies: no session guard is held
-/// across callbacks.
+/// The network objects of session `key` (none for 0 or a closed session), held apart from the session: no session
+/// guard is held across callbacks.
 pub(crate) fn for_session(key: usize) -> Net {
     SessionId::from_raw(key).map(session_objs::handles).unwrap_or_default()
 }
@@ -162,55 +162,53 @@ pub fn present() -> bool {
     session_objs::current().is_some()
 }
 
-/// The current session's handles (none when there is none).
+/// The current session's network objects (none when there is none).
 pub fn global() -> Net {
     session_objs::current().map(session_objs::handles).unwrap_or_default()
 }
 
 impl Net {
     /// `IsClient`.
-    pub fn is_client(self) -> bool {
+    pub fn is_client(&self) -> bool {
         self.client.is_some()
     }
     /// `IsServer`.
-    pub fn is_server(self) -> bool {
+    pub fn is_server(&self) -> bool {
         self.server.is_some()
     }
     /// `NESynchronousCommunications`'s field getters (GetPlayerNumber, GetNumHumanPlayers, ...).
-    pub fn get(self, f: EeNetCommsField) -> u32 {
-        // No communications state (or a freed one): every field reads 0.
-        self.comms.and_then(|c| c.get(f)).unwrap_or(0)
+    pub fn get(&self, f: EeNetCommsField) -> u32 {
+        // No session: every field reads 0.
+        self.comms.as_ref().map_or(0, |c| c.get(f))
     }
     /// The field setters (SetNumHumanPlayers, SetIsMultiplayerSession, ...); nothing without communications.
-    pub fn set(self, f: EeNetCommsField, value: u32) {
-        if let Some(c) = self.comms {
-            // A freed state has no field left to set.
-            c.set(f, value).ok();
+    pub fn set(&self, f: EeNetCommsField, value: u32) {
+        if let Some(c) = &self.comms {
+            c.set(f, value);
         }
     }
     /// `IncrementNumberOfCTsProcessedInPhysics`; nothing without communications.
-    pub fn increment_cts(self) {
-        if let Some(c) = self.comms {
-            // A freed state has no count left to increment.
-            c.increment_cts().ok();
+    pub fn increment_cts(&self) {
+        if let Some(c) = &self.comms {
+            c.increment_cts_processed();
         }
     }
     /// `NESynchronousServer`'s field getters (GetGameState, GetCurrentPhysicsTick, ...).
-    pub fn sv_get(self, f: EeNetSvGet) -> u32 {
+    pub fn sv_get(&self, f: EeNetSvGet) -> u32 {
         // No server (a client, no session, or a freed server): every field reads 0.
-        self.server.and_then(|s| s.get(f)).unwrap_or(0)
+        self.server.as_ref().and_then(|s| s.get(f)).unwrap_or(0)
     }
     /// The server's field setters (SetGameState, StartPing, StopPing, SetCurrentPhysicsTick, ...); nothing
     /// without a server.
-    pub fn sv_set(self, f: EeNetSvSet, value: u32) {
-        if let Some(s) = self.server {
+    pub fn sv_set(&self, f: EeNetSvSet, value: u32) {
+        if let Some(s) = &self.server {
             // A freed server has no field left to set.
             s.set(f, value).ok();
         }
     }
     /// `GetCurrentCommunicationsTick`: the server's or the client's.
-    pub fn current_ct(self) -> u32 {
-        let tick = match (self.server, self.client) {
+    pub fn current_ct(&self) -> u32 {
+        let tick = match (&self.server, &self.client) {
             (Some(s), _) => s.get(EeNetSvGet::CurrentCommunicationsTick),
             (None, Some(c)) => c.current_communications_tick(),
             (None, None) => None,
@@ -219,8 +217,8 @@ impl Net {
         tick.unwrap_or(0)
     }
     /// `SetCurrentCommunicationsTick`: the server's or the client's; nothing without either.
-    pub fn set_current_ct(self, tick: u32) {
-        let set = match (self.server, self.client) {
+    pub fn set_current_ct(&self, tick: u32) {
+        let set = match (&self.server, &self.client) {
             (Some(s), _) => s.set(EeNetSvSet::CurrentCommunicationsTick, tick),
             (None, Some(c)) => c.set_current_communications_tick(tick),
             (None, None) => return,
@@ -230,19 +228,19 @@ impl Net {
     }
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed);
     /// [`NetError::Gone`] with no session to send through (the input dropped).
-    pub fn local_input(self, message: usize, player: u8) -> Result<(), NetError> {
+    pub fn local_input(&self, message: usize, player: u8) -> Result<(), NetError> {
         self.send_input(message, player, false)
     }
     /// `ProcessGuaranteedLocalUserInput(message, player)`: the server's (its local input) or the client's.
-    pub fn guaranteed_local_input(self, message: usize, player: u8) -> Result<(), NetError> {
+    pub fn guaranteed_local_input(&self, message: usize, player: u8) -> Result<(), NetError> {
         self.send_input(message, player, true)
     }
 
-    fn send_input(self, message: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+    fn send_input(&self, message: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
         if self.server.is_none() && self.client.is_none() {
             return Err(NetError::Gone);
         }
-        match enqueue(Input::Local(self, PendingMessage::owned(message), player, guaranteed)) {
+        match enqueue(Input::Local(self.clone(), PendingMessage::owned(message), player, guaranteed)) {
             Ok(()) => Ok(()),
             Err(input) => input.deliver(),
         }

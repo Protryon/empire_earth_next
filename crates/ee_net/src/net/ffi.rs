@@ -4,7 +4,8 @@ use crate::net::msgmgr::Msg;
 use crate::net::native;
 use ee_base::fs::{self, FileHandle};
 
-use crate::net::qhost::{FileAccess, Msg as QMsg, QHost, Wait};
+use crate::net::handles::NetError;
+use crate::net::qhost::{Delivery, FileAccess, Msg as QMsg, QHost, ThreadBody, Wait};
 
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
@@ -92,8 +93,8 @@ impl QHost for QueueAdapter {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
-        native::thread_new(kind, obj)
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<native::Thread> {
+        native::thread_new(body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         native::thread_name(t, name)
@@ -120,8 +121,9 @@ impl QHost for QueueAdapter {
         data.map_or(0, &self.io.import)
     }
     /// The client (`ClientQ`) and the server (`Back`) answer their queues' callbacks themselves; nothing reaches here.
-    fn deliver(&self, _kind: u32, _m: QMsg) -> i32 {
-        0
+    fn deliver(&self, _from: Delivery, _m: QMsg) {}
+    fn send(&self, _m: QMsg) -> Result<(), NetError> {
+        Ok(())
     }
     fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.services.file_create(f)
@@ -294,7 +296,8 @@ pub(crate) mod tests {
         q.msg_dereference(6);
         assert_eq!(q.msg_from_bytes(Some(&[1, 2])), 2);
         assert_eq!(q.msg_from_bytes(None), 0);
-        assert_eq!(q.deliver(1, 6), 0);
+        q.deliver(Delivery::Received, 6);
+        assert_eq!(q.send(6), Ok(()));
         assert_eq!(
             *log.calls.lock().unwrap(),
             [Call::Reference(6), Call::ExportSize(6), Call::WriteU32(two, 1), Call::Dereference(6)]

@@ -6,6 +6,8 @@ use std::sync::{Mutex, PoisonError};
 
 use ee_base::fs;
 
+use crate::net::handles::NetError;
+
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
 
@@ -156,14 +158,22 @@ impl FileAccess {
     }
 }
 
-/// The thread a `thread_new` starts: its body is `LagLoss::lag_thread` / `RecPlay::playback_thread` of `obj`.
+/// What a started thread runs; it holds the object it works on.
+pub type ThreadBody = Box<dyn FnOnce() + Send>;
+
+/// Which thread a `thread_new` starts (the recorded runs tell them apart by it): `LagLoss::lag_thread` and
+/// `RecPlay::playback_thread`.
 pub const THREAD_LAG: u32 = 0;
 pub const THREAD_PLAYBACK: u32 = 1;
 
-/// The owner's callbacks (`deliver`'s kind).
-pub const DELIVER_LAG_RECEIVE: u32 = 0;
-pub const DELIVER_LAG_SEND: u32 = 1;
-pub const DELIVER_RECORD_PLAYBACK: u32 = 2;
+/// Which queue hands its owner a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// The lag simulator, a received message
+    Received,
+    /// The recorder, a message to process
+    Played,
+}
 
 pub trait QHost {
     /// The engine's event (`TSEvent`) as this host makes it.
@@ -189,8 +199,8 @@ pub trait QHost {
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
     fn event_wait(&self, e: &Self::Event, timeout: u32) -> Wait;
-    /// `TSScheduler::CreateThread` over the body of `kind` on `obj`: None when it could not start
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<Self::Thread>;
+    /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<Self::Thread>;
     fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
@@ -201,8 +211,10 @@ pub trait QHost {
     fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32;
     /// `NEMessage::ConvertMemoryToMessage` (None: the original's NULL buffer)
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
-    /// The owner's callback of `kind` (`DELIVER_*`): the send callback's result, 0 for the others
-    fn deliver(&self, kind: u32, m: Msg) -> i32;
+    /// A message on to the queue's owner
+    fn deliver(&self, from: Delivery, m: Msg);
+    /// The lag simulator's message sent by its owner
+    fn send(&self, m: Msg) -> Result<(), NetError>;
     fn file_create(&self, f: Self::File) -> fs::Result<()>;
     fn file_delete(&self, f: Self::File) -> fs::Result<()>;
     fn file_open(&self, f: Self::File, access: FileAccess) -> fs::Result<()>;

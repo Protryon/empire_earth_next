@@ -26,9 +26,9 @@ use super::wstr;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use crate::lle::nemsg;
-use ee_net::net::ffi_client::ClientId;
-use ee_net::net::ffi_comms::CommsId;
-use ee_net::net::ffi_server::ServerId;
+use ee_net::net::comms::Comms;
+use ee_net::net::ffi_client::ClientHandle;
+use ee_net::net::ffi_server::ServerHandle;
 
 /// `kConnectionRemovedByHost` (rust/net/msgid.h; EEServer.cpp asserts it).
 const CONNECTION_REMOVED_BY_HOST: i64 = 5;
@@ -269,7 +269,7 @@ fn sessions() -> MutexGuard<'static, Sessions> {
 
 fn create_session(
     owner: &'static crate::sim_world::WorldCell,
-    comms: CommsId,
+    comms: Arc<Comms>,
     role: Role,
 ) -> (SessionId, Arc<ee_sim::app::capture::Recording>) {
     let shared = owner.shared();
@@ -279,7 +279,7 @@ fn create_session(
 impl Sessions {
     fn insert(
         &mut self,
-        comms: CommsId,
+        comms: Arc<Comms>,
         role: Role,
         shared: &Arc<SharedWorld>,
         owner: Option<&'static crate::sim_world::WorldCell>,
@@ -301,7 +301,7 @@ impl Sessions {
 }
 
 pub(crate) fn handles(id: SessionId) -> Net {
-    sessions().live.get(&id).map(|s| s.net).unwrap_or_default()
+    sessions().live.get(&id).map(|s| s.net.clone()).unwrap_or_default()
 }
 
 // Read and update plain fields only. Do not invoke network callbacks here.
@@ -472,11 +472,11 @@ pub fn server_new(
 ) {
     // an Internet game's relay, chosen at its launch (or the LAN's sockets back after one)
     let plugin = network_session();
-    let comms = CommsId::new(ct);
+    let comms = Arc::new(Comms::new(ct));
     let owner = world_cell;
     let (id, recording) = create_session(
         owner,
-        comms,
+        comms.clone(),
         Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
     );
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_settings(|p| {
@@ -490,7 +490,7 @@ pub fn server_new(
         )
     });
     let name_bytes = ee_base::ustring::until_nul(name);
-    let server = ServerId::new_game(
+    let server = ServerHandle::new_game(
         plugin,
         Box::new(GameServer(id, owner)),
         Box::new(nemsg::GameQueue),
@@ -512,9 +512,10 @@ pub fn server_new(
         announce,
         network_adapter as u32,
     );
+    let farms = FarmTransport::Server(server.downgrade());
     sessions().live.get_mut(&id).expect("new session").net.server = Some(server);
     server_init(id);
-    publish(owner, id, FarmTransport::Server(server.downgrade()));
+    publish(owner, id, farms);
 }
 
 /// Allocates and constructs an `EEClient` (`new EEClient`).
@@ -523,19 +524,20 @@ pub fn server_new(
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new(world_cell: &'static crate::sim_world::WorldCell) {
     let plugin = network_session();
-    let comms = CommsId::new(0);
+    let comms = Arc::new(Comms::new(0));
     let owner = world_cell;
-    let (id, recording) = create_session(owner, comms, Role::Client(client_record()));
-    let client = ClientId::new(
+    let (id, recording) = create_session(owner, comms.clone(), Role::Client(client_record()));
+    let client = ClientHandle::new(
         plugin,
         Box::new(GameClient(id, owner)),
         Box::new(nemsg::GameQueue),
         nemsg::message_io(owner, recording),
         comms,
     );
+    let farms = FarmTransport::Client(client.downgrade());
     sessions().live.get_mut(&id).expect("new session").net.client = Some(client);
     client_init(id);
-    publish(owner, id, FarmTransport::Client(client.downgrade()));
+    publish(owner, id, farms);
 }
 
 fn begin_close(id: SessionId) -> Option<(Net, bool)> {
@@ -545,7 +547,7 @@ fn begin_close(id: SessionId) -> Option<(Net, bool)> {
         return None;
     }
     session.closing = true;
-    Some((session.net, matches!(session.role, Role::Server(..))))
+    Some((session.net.clone(), matches!(session.role, Role::Server(..))))
 }
 
 /// Stop workers without holding the session table. A nested delete during
@@ -565,9 +567,6 @@ pub(crate) fn comms_delete(id: SessionId) {
         }
     }
     sessions().live.remove(&id);
-    if let Some(comms) = net.comms {
-        comms.free();
-    }
 }
 
 /// EEClient::ResetFastSelection.
@@ -997,10 +996,14 @@ mod tests {
     use super::super::server::SS_SLOT_SERVER;
     use super::*;
 
+    fn new_comms() -> Arc<Comms> {
+        Arc::new(Comms::new(0))
+    }
+
     #[test]
     fn selection_locks_are_recursive_and_scoped_to_one_session() {
         let [first, second] = [(), ()].map(|()| {
-            let (key, _) = create_session(crate::sim_world::cell(), CommsId::new(0), Role::Client(client_record()));
+            let (key, _) = create_session(crate::sim_world::cell(), new_comms(), Role::Client(client_record()));
             install_locks(key, &[SessionLock::Fast]);
             key
         });
@@ -1061,17 +1064,17 @@ mod tests {
 
     #[test]
     fn communications_callbacks_start_with_only_the_comms_handle() {
-        let (server_comms, client_comms) = (CommsId::new(0), CommsId::new(0));
+        let (server_comms, client_comms) = (new_comms(), new_comms());
         let (server, _) = create_session(
             crate::sim_world::cell(),
-            server_comms,
+            server_comms.clone(),
             Role::Server(Box::new(server_record()), LoadingReplies::default(), Seats::default()),
         );
-        let (client, _) = create_session(crate::sim_world::cell(), client_comms, Role::Client(client_record()));
+        let (client, _) = create_session(crate::sim_world::cell(), client_comms.clone(), Role::Client(client_record()));
         for (id, expected) in [(server, server_comms), (client, client_comms)] {
             let net = handles(id);
-            assert_eq!(net.comms, Some(expected));
-            assert_eq!((net.server, net.client), (None, None));
+            assert!(Arc::ptr_eq(&net.comms.unwrap(), &expected));
+            assert!(net.server.is_none() && net.client.is_none());
         }
         with_client_tail(client, |t| {
             assert_eq!(t.mUISlotNumber, 0);
@@ -1092,8 +1095,8 @@ mod tests {
     fn start_draw_releases_session_table_and_ignores_retired_transports() {
         let owner = Arc::new(crate::sim_world::WorldCell::isolated());
         let shared = owner.shared();
-        let comms = CommsId::new(0);
-        let session = sessions().insert(comms, Role::Client(client_record()), &shared, None);
+        let comms = new_comms();
+        let session = sessions().insert(comms.clone(), Role::Client(client_record()), &shared, None);
         let frame = Frame::new(session, false);
         let seed = |cell: &crate::sim_world::WorldCell| {
             (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())
@@ -1108,7 +1111,7 @@ mod tests {
 
         (owner.as_ref() as &dyn ee_sim::world::game_hooks::GameWorld).update(|world| {
             world.observe_draws(move |seed, world| {
-                assert_eq!(handles(session).comms, Some(comms));
+                assert!(Arc::ptr_eq(&handles(session).comms.unwrap(), &comms));
                 assert_eq!(world.gameplay_seed(), seed);
                 world.ignore_draws();
                 sessions().live.remove(&session);
@@ -1156,8 +1159,8 @@ mod tests {
     fn an_in_flight_message_keeps_its_world_across_transport_replacement() {
         let first = Arc::new(SharedWorld::default());
         let weak = Arc::downgrade(&first);
-        let comms = CommsId::new(0);
-        let id = sessions().insert(comms, Role::Client(client_record()), &first, None);
+        let comms = new_comms();
+        let id = sessions().insert(comms.clone(), Role::Client(client_record()), &first, None);
         let frame = Frame::new(id, false);
         let second = Arc::new(SharedWorld::default());
         assert!(frame.message_world(&second).is_none());
@@ -1166,7 +1169,7 @@ mod tests {
         sessions().live.remove(&id);
         drop(first);
 
-        let replacement = sessions().insert(comms, Role::Client(client_record()), &second, None);
+        let replacement = sessions().insert(comms.clone(), Role::Client(client_record()), &second, None);
         assert!(frame.message_world(&live).is_none());
         assert!(Arc::ptr_eq(&second, &Frame::new(replacement, false).message_world(&second).unwrap()));
         assert!(Arc::ptr_eq(&live, &weak.upgrade().unwrap()));
@@ -1177,17 +1180,17 @@ mod tests {
 
     #[test]
     fn closing_sessions_stay_visible_during_callbacks_and_cannot_close_twice() {
-        let comms = CommsId::new(0);
-        let (first, _) = create_session(crate::sim_world::cell(), comms, Role::Client(client_record()));
-        assert_eq!(begin_close(first).map(|(net, _)| net.comms), Some(Some(comms)));
+        let comms = new_comms();
+        let (first, _) = create_session(crate::sim_world::cell(), comms.clone(), Role::Client(client_record()));
+        assert!(Arc::ptr_eq(&begin_close(first).unwrap().0.comms.unwrap(), &comms));
         assert!(begin_close(first).is_none());
         std::thread::spawn(move || with_client_tail(first, |t| t.mHasLeftGame = true)).join().unwrap();
         assert!(with_client_tail(first, |t| t.mHasLeftGame));
         sessions().live.remove(&first);
-        let (next, _) = create_session(crate::sim_world::cell(), comms, Role::Client(client_record()));
+        let (next, _) = create_session(crate::sim_world::cell(), comms.clone(), Role::Client(client_record()));
         assert_ne!(first, next);
         assert!(begin_close(first).is_none());
-        assert_eq!(handles(first).comms, None);
+        assert!(handles(first).comms.is_none());
         assert!(!with_client_tail(next, |t| t.mHasLeftGame));
         sessions().live.remove(&next);
     }
@@ -1195,14 +1198,14 @@ mod tests {
     #[test]
     fn a_closed_session_stays_current_until_cleared_and_finds_nothing() {
         let mut table = Sessions { next: NonZeroUsize::MIN, current: None, live: BTreeMap::new() };
-        let comms = CommsId::new(0);
+        let comms = new_comms();
         let shared = Arc::new(SharedWorld::default());
-        let first = table.insert(comms, Role::Client(client_record()), &shared, None);
+        let first = table.insert(comms.clone(), Role::Client(client_record()), &shared, None);
         table.current = Some(first);
         table.live.remove(&first);
         assert_eq!(table.current, Some(first));
         assert!(!table.live.contains_key(&first));
-        let second = table.insert(comms, Role::Client(client_record()), &shared, None);
+        let second = table.insert(comms.clone(), Role::Client(client_record()), &shared, None);
         assert_ne!(first, second);
         assert!(!table.live.contains_key(&first) && table.live.contains_key(&second));
         assert_eq!(SessionId::from_raw(first.raw()), Some(first));

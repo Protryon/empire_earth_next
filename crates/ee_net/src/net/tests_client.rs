@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::net::client::*;
+use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use ee_base::fs;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
@@ -154,7 +155,7 @@ impl QHost for Replay {
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
         Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -162,12 +163,7 @@ impl QHost for Replay {
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
             host.wait_for(k);
-            let c = host.client();
-            match kind {
-                THREAD_CL_MAIN => c.main_thread(),
-                THREAD_CL_RECEIVE => c.receive_thread(),
-                _ => host.fail(format!("thread kind {kind}")),
-            };
+            body();
             let end = host.pop();
             if end != "end" {
                 host.fail(format!("`{end}` where the thread ended"));
@@ -205,7 +201,10 @@ impl QHost for Replay {
         let Some(data) = data else { self.fail("no bytes".into()) };
         id(&self.op(format!("16 {}", hex(&data[..4]))))
     }
-    fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
+    fn deliver(&self, _from: Delivery, _m: Msg) {
+        self.fail("the client's queues deliver to the client".into())
+    }
+    fn send(&self, _m: Msg) -> Result<(), NetError> {
         self.fail("the client's queues deliver to the client".into())
     }
     fn file_create(&self, _f: File) -> fs::Result<()> {
@@ -426,7 +425,7 @@ impl ClientHost for Replay {
     fn handle_connection_timeout_warning(&self, remaining: u32) {
         self.num(format!("c40 {remaining}"));
     }
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32 {
+    fn process_local_user_input(&self, m: Msg, player: u8) -> Result<(), NetError> {
         let want = format!("op c41 m{m} {player}");
         let line = self.pop();
         if line != want {
@@ -435,8 +434,8 @@ impl ClientHost for Replay {
         // the virtual is the client's own: its ops are the record's next ones, then the answer
         let r = self.client().process_user_input(m, player, false);
         let a = self.answer();
-        if a != r.to_string() {
-            self.fail(format!("ProcessLocalUserInput answered {r}, the record {a}"));
+        if a != crate::net::status_code(r).to_string() {
+            self.fail(format!("ProcessLocalUserInput answered {r:?}, the record {a}"));
         }
         r
     }
@@ -505,7 +504,7 @@ fn replay(lines: Vec<String>) {
             }
             "start" => {
                 let c = client.as_ref().unwrap();
-                c.start_threads(0);
+                c.start_threads();
                 expect_ret(&host, 0);
             }
             "stop" => {
@@ -533,7 +532,7 @@ fn replay(lines: Vec<String>) {
             "input" => {
                 let c = client.as_ref().unwrap();
                 let r = c.process_user_input(id(w[1]), w[3].parse().unwrap(), w[2] == "1");
-                expect_ret(&host, r as i64);
+                expect_ret(&host, crate::net::status_code(r).into());
             }
             "connect" => {
                 let r = client.as_ref().unwrap().connect(b"", b"", b"");

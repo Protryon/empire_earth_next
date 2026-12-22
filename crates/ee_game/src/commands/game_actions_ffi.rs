@@ -580,7 +580,7 @@ fn connect_to(address: &[u8]) -> bool {
     // (the search's status is not reported)
     if let Some(server) = session.server {
         server.search_for_game(false).ok();
-    } else if let Some(client) = session.client {
+    } else if let Some(client) = &session.client {
         client.search_for_game(false).ok();
     }
     let address = address.split(|&b| b == 0).next().unwrap_or_default();
@@ -807,7 +807,7 @@ impl SessionHost for CommandContext<'_> {
     fn request_reconnection(&mut self, world: &World) {
         let session = net::global();
         session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
-        if let Some(client) = session.client {
+        if let Some(client) = &session.client {
             client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
         }
         let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));

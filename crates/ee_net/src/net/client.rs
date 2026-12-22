@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use ee_base::fs;
-use ee_net_tcp::plugin::{status_code, ProtocolError};
+use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
 use crate::net::lagloss::LagLoss;
@@ -99,7 +99,7 @@ pub struct DetectedGame {
 
 /// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
 /// the received file and the C++ class's virtual members.
-pub trait ClientHost: QHost {
+pub trait ClientHost: QHost + Send + Sync + 'static {
     /// An open connection to the server (`NEConnection`).
     type Connection: Copy + Send + Sync + 'static;
     /// `TSEvent::WaitAny`
@@ -189,7 +189,7 @@ pub trait ClientHost: QHost {
     fn handle_stop_game(&self);
     fn handle_connection_timeout_warning(&self, remaining: u32);
     /// the virtual `ProcessLocalUserInput(message, player)` (this class's own unless the game overrides it)
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32;
+    fn process_local_user_input(&self, m: Msg, player: u8) -> Result<(), NetError>;
     /// The game's client (LLE/UI round 2): `ProcessLocalUserInput` is the C++ base class's own, non-virtual since LLE
     /// round 13, so the client makes it itself ([`Client::process_user_input`]); the goldens' hosts answer it.
     fn native(&self) -> bool {
@@ -199,7 +199,7 @@ pub trait ClientHost: QHost {
 
 /// The queues' host: the client's, except that their callbacks are the client's methods and their threads the
 /// client's kinds.
-pub struct ClientQ<H: ClientHost + 'static> {
+pub struct ClientQ<H: ClientHost> {
     client: Weak<Client<H>>,
 }
 
@@ -240,11 +240,18 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<H::Thread> {
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<H::Thread> {
         let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
         let c = self.c();
-        let h = c.self_handle.load(SeqCst);
-        c.host.thread_new(kind, if h != 0 { h } else { obj })
+        // the queue calls its client through a weak reference: the thread keeps the client until its body has ended
+        let client = Arc::clone(&c);
+        c.host.thread_new(
+            kind,
+            Box::new(move || {
+                body();
+                drop(client);
+            }),
+        )
     }
     fn thread_name(&self, t: &H::Thread, name: &str) {
         self.c().host.thread_name(t, name)
@@ -267,19 +274,15 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.c().host.msg_from_bytes(data)
     }
-    fn deliver(&self, kind: u32, m: Msg) -> i32 {
+    fn deliver(&self, from: Delivery, m: Msg) {
         let c = self.c();
-        match kind {
-            DELIVER_LAG_RECEIVE => {
-                c.lag_receive_loss_callback(m);
-                0
-            }
-            DELIVER_LAG_SEND => c.lag_send_loss_callback(m),
-            _ => {
-                c.record_playback_callback(m);
-                0
-            }
+        match from {
+            Delivery::Received => c.lag_receive_loss_callback(m),
+            Delivery::Played => c.record_playback_callback(m),
         }
+    }
+    fn send(&self, m: Msg) -> Result<(), NetError> {
+        self.c().lag_send_loss_callback(m)
     }
     fn file_create(&self, f: H::File) -> fs::Result<()> {
         self.c().host.file_create(f)
@@ -333,11 +336,10 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub struct Client<H: ClientHost + 'static> {
+pub struct Client<H: ClientHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    self_handle: AtomicUsize,
     lag: OnceLock<LagLoss<ClientQ<H>>>,
     rec: OnceLock<RecPlay<ClientQ<H>>>,
     incoming_lock: ReentrantMutex<()>,
@@ -370,7 +372,6 @@ impl<H: ClientHost> Client<H> {
         let c = Arc::new(Client {
             host,
             comms,
-            self_handle: AtomicUsize::new(0),
             lag: OnceLock::new(),
             rec: OnceLock::new(),
             incoming_lock: ReentrantMutex::new(()),
@@ -507,13 +508,14 @@ impl<H: ClientHost> Client<H> {
         self.host.event_wait(self.ev(EV_MAIN_FINISHED), WAIT_INFINITE);
     }
 
-    /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named. `me` is
-    /// this object as the thread bodies' argument.
-    pub fn start_threads(&self, me: usize) {
-        let t = self.host.thread_new(THREAD_CL_MAIN, me);
+    /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named.
+    pub fn start_threads(self: &Arc<Self>) {
+        let me = Arc::clone(self);
+        let t = self.host.thread_new(THREAD_CL_MAIN, Box::new(move || me.main_thread()));
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, me);
+        let me = Arc::clone(self);
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, Box::new(move || me.receive_thread()));
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
         self.main_thread.with(|t| self.host.thread_priority(t));
@@ -522,18 +524,6 @@ impl<H: ClientHost> Client<H> {
         self.host.event_wait(self.ev(EV_RECEIVE_STARTED), WAIT_INFINITE);
         self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
         self.receive_thread.with(|t| self.host.thread_name(t, "CommRecv"));
-    }
-
-    pub fn set_handle(&self, h: usize) {
-        self.self_handle.store(h, SeqCst);
-    }
-
-    pub fn lag_thread(&self) -> u32 {
-        self.lag().lag_thread()
-    }
-
-    pub fn playback_thread(&self) -> u32 {
-        self.rec().playback_thread()
     }
 
     // ---- the connections
@@ -587,15 +577,15 @@ impl<H: ClientHost> Client<H> {
 
     /// `LagSendLossCallback`: a message exported and sent on the connection unless a recording plays back; given
     /// back either way.
-    fn lag_send_loss_callback(&self, m: Msg) -> i32 {
+    fn lag_send_loss_callback(&self, m: Msg) -> Result<(), NetError> {
         let result = if self.rec().mode() == MODE_PLAYING {
-            ERROR_OK
+            Ok(())
         } else {
             let mut data = self.host.msg_export_bytes(m);
             self.verify(!data.is_empty(), 296);
             let sent = self.connection().map_or(Ok(()), |c| self.host.conn_send(c, &mut data));
             self.host.bytes_free();
-            status_code(sent)
+            sent.map_err(NetError::from)
         };
         self.host.msg_dereference(m);
         result
@@ -619,7 +609,7 @@ impl<H: ClientHost> Client<H> {
 
     /// `Main`: the received messages handed to the lag simulator (given back when not connected), the exit, and the
     /// connect request's timing: 10 s after its start, then a retry every 5 s while tries are left, else it fails.
-    pub fn main_thread(&self) -> u32 {
+    pub fn main_thread(&self) {
         let mut timeout = WAIT_INFINITE;
         self.host.event_set(self.ev(EV_MAIN_STARTED));
         self.host.fpu_start();
@@ -649,7 +639,7 @@ impl<H: ClientHost> Client<H> {
                 WaitAny::Set(1) => {
                     self.host.event_clear(events[1]);
                     self.host.event_set(self.ev(EV_MAIN_FINISHED));
-                    return 0;
+                    return;
                 }
                 WaitAny::Set(2) => {
                     self.host.event_clear(events[2]);
@@ -687,7 +677,7 @@ impl<H: ClientHost> Client<H> {
     /// main thread lets the next go), the transfer connection's records assembled and written to the received
     /// file, and the connection's silence: a warning every 10 s, after 75 s the connection lost (when connected,
     /// in a game, and the game does not ignore it).
-    pub fn receive_thread(&self) -> u32 {
+    pub fn receive_thread(&self) {
         let mut exit = false;
         let mut timed_out = false;
         let mut xfer_buffer: Vec<u8> = Vec::new();
@@ -846,25 +836,26 @@ impl<H: ClientHost> Client<H> {
             }
         }
         self.host.event_set(self.ev(EV_RECEIVE_FINISHED));
-        0
     }
 
     // ---- the game's inputs
 
     /// `ProcessLocalUserInput(m, player)`: the game's client makes it itself (`H::native`), else the host answers.
-    fn local_user_input(&self, m: Msg, player: u8) -> i32 {
-        if self.host.native() {
-            return self.process_user_input(m, player, false);
-        }
-        self.host.process_local_user_input(m, player)
+    /// One that is dropped has been given back; its sender does not wait for it.
+    fn local_user_input(&self, m: Msg, player: u8) {
+        let _ = if self.host.native() {
+            self.process_user_input(m, player, false)
+        } else {
+            self.host.process_local_user_input(m, player)
+        };
     }
 
     /// `ProcessGuaranteedLocalUserInput` / `ProcessLocalUserInput` (`guaranteed` false): `ProcessUserInputMessage`.
     /// At most 10 inputs a second that count towards the throttle; an accepted input is sent (or queued for the
     /// next tick's reply when guaranteed) unless a recording plays back or the game is paused (some messages go
-    /// anyway) or the message is not available to send. Dropped inputs are given back and answer 7.
-    pub fn process_user_input(&self, m: Msg, player: u8, guaranteed: bool) -> i32 {
-        let mut result = 7;
+    /// anyway) or the message is not available to send. Dropped inputs are given back ([`NetError::Dropped`]).
+    pub fn process_user_input(&self, m: Msg, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        let mut result = Err(NetError::Dropped);
         let mut accepted = true;
         let time = self.host.time();
         if time.wrapping_sub(self.last_user_input_time.load(SeqCst)) > 1000 {
@@ -896,7 +887,7 @@ impl<H: ClientHost> Client<H> {
                 } else {
                     let _g = self.outgoing_lock.lock();
                     self.with_outgoing(|q| q.push_back(m));
-                    result = ERROR_OK;
+                    result = Ok(());
                 }
             } else {
                 self.host.msg_dereference(m);
@@ -908,8 +899,13 @@ impl<H: ClientHost> Client<H> {
     }
 
     /// `SendAMessage`: through the lag simulator.
-    fn send_a_message(&self, m: Msg) -> i32 {
+    fn send_a_message(&self, m: Msg) -> Result<(), NetError> {
         self.lag().send(m)
+    }
+
+    /// An answer to the server. One that is lost is asked for again: the server repeats what has no answer.
+    fn answer(&self, m: Msg) {
+        let _ = self.send_a_message(m);
     }
 
     fn new_tick_response(&self, tick: u32) -> Msg {
@@ -958,7 +954,7 @@ impl<H: ClientHost> Client<H> {
                 self.host.msg_reference(response);
             }
             self.host.msg_set_slot(response, true, self.my_send_to_slot.load(SeqCst));
-            self.send_a_message(response);
+            self.answer(response);
         }
         self.host.msg_dereference(m);
     }
@@ -969,13 +965,13 @@ impl<H: ClientHost> Client<H> {
             MSG_STOP_GAME => {
                 self.host.handle_stop_game();
                 let r = self.host.msg_new(MSG_STOP_GAME_RESPONSE, &[]);
-                self.send_a_message(r);
+                self.answer(r);
             }
             MSG_START_GAME => {
                 let offset = self.host.msg_get(m, START_GAME_OFFSET) as u32;
                 let time = self.host.handle_start_game(offset);
                 let r = self.host.msg_new(MSG_START_GAME_RESPONSE, &[time]);
-                self.send_a_message(r);
+                self.answer(r);
                 self.host.handle_message(m);
             }
             MSG_COMMUNICATIONS_TICK => self.process_communications_tick_message(m),
@@ -1008,14 +1004,14 @@ impl<H: ClientHost> Client<H> {
                 let id = self.host.msg_get(m, PAUSE_UNIQUE_ID) as u32;
                 let r = self.host.msg_new(MSG_UNPAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_slot(r, true, self.my_send_to_slot.load(SeqCst));
-                self.send_a_message(r);
+                self.answer(r);
                 self.comms.set(BaseField::IsGamePaused, 0);
             }
             MSG_PAUSE_GAME => {
                 let id = self.host.msg_get(m, PAUSE_UNIQUE_ID) as u32;
                 let r = self.host.msg_new(MSG_PAUSE_GAME_RESPONSE, &[id]);
                 self.host.msg_set_slot(r, true, self.my_send_to_slot.load(SeqCst));
-                self.send_a_message(r);
+                self.answer(r);
                 self.comms.set(BaseField::IsGamePaused, 1);
             }
             _ => self.host.handle_message(m),
