@@ -1015,6 +1015,21 @@ mod tests {
     }
 
     #[test]
+    fn a_resolved_reference_stops_finding_a_removed_unit() {
+        let mut units = Units::default();
+        let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
+        let (_, other) = units.insert(Box::new(Unit::new(true)), false);
+        let resolved = UnitRef { handle, id: Some(id) };
+        assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
+        units.remove(id);
+        units.insert(Box::new(Unit::new(true)), false);
+        assert!(resolved.get_in(&units).is_none());
+        // The id decides, even when the handle names a live unit.
+        assert!(UnitRef { handle: other, id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef::from(other).get_in(&units).is_some());
+    }
+
+    #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
         use crate::units::obj_fields::DoppelgangerObj;
         use crate::units::player_objects::UnitPtrHandle;

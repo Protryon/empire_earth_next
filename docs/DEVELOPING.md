@@ -235,8 +235,10 @@ seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
 **What a tick costs** (`tools/sim_perf.py`, Linux perf). `cost` compares the user-mode instructions a tick takes in
-two or more builds, over the same seeded games. The count holds still (0.01%) while other work loads the machine,
-where a time does not; confirm a speedup with a timed run on an idle one. `profile` samples one game.
+two or more builds, over the same seeded games. The count moves far less than a time does while other work loads
+the machine, but it is not exact: four runs of one build spread by up to 2% (2026-12-22). Repeat the command and
+compare means before judging a change under about 1%, and confirm a speedup with a timed run on an idle machine.
+`profile` samples one game.
 
 ```
 python -I tools/sim_perf.py cost BASE/ee-sim build/game/ee-sim --sudo
