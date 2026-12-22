@@ -730,7 +730,7 @@ impl Query {
                 // of this technology continues off map.
                 !world.goals().get(id).is_some_and(|g| {
                     g.kind == crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity as u8
-                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() as i32 == ee_data::known::tech::TELEPORT)
+                        && matches!(&g.state,crate::world::GoalKind::Calamity(c) if c.technology() == ee_data::known::tech::TELEPORT)
                 })
             })),
             Self::Disabled => i64::from(cx.mIsDisabled),

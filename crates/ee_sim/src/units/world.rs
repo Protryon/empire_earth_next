@@ -148,7 +148,7 @@ pub(super) fn footprint_clear(
     unit_type: i32,
     sim_world: &crate::World,
 ) -> bool {
-    if unit_type as i32 == ee_data::known::unit::B_FARM || unit_type as i32 == ee_data::known::unit::B_ROBOTIC_FARM {
+    if unit_type == ee_data::known::unit::B_FARM || unit_type == ee_data::known::unit::B_ROBOTIC_FARM {
         return true;
     }
     let linked = gate_parts(h, target, sim_world);
@@ -159,7 +159,7 @@ pub(super) fn footprint_clear(
         if units.is_empty()
             || (alone && units[0] == target)
             || (alone
-                && unit_type as i32 == ee_data::known::unit::B_AIRPORT
+                && unit_type == ee_data::known::unit::B_AIRPORT
                 && h.site_unit(units[0], sim_world).unit_type == UNIT_TYPE_AIRPORT_RUNWAY)
         {
             units = h.movable_units(player, unit_type, x, y);
