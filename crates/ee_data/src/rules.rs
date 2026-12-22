@@ -1109,20 +1109,20 @@ fn with_overrides<R>(f: impl FnOnce(&mut Vec<RuleOverride>) -> R) -> R {
     OVERRIDES.with(|o| f(&mut o.borrow_mut()))
 }
 
-/// "doc.key.key=value"; false with the reason when the spec is malformed.
-pub fn add_override(spec: &[u8]) -> Result<(), Vec<u8>> {
+/// "doc.key.key=value"; the reason when the spec is malformed.
+pub fn add_override(spec: &[u8]) -> Res<()> {
     let eq = spec.iter().position(|&c| c == b'=');
     let eq = match eq {
         Some(e) if e != 0 => e,
-        _ => return Err(msg!("'", spec, "': expected doc.key...=value")),
+        _ => fail!("'", spec, "': expected doc.key...=value"),
     };
     let value = spec[eq + 1..].to_vec();
     let parts: Vec<Vec<u8>> = spec[..eq].split(|&c| c == b'.').map(<[u8]>::to_vec).collect();
     if parts.iter().any(Vec::is_empty) {
-        return Err(msg!("'", spec, "': an empty key"));
+        fail!("'", spec, "': an empty key");
     }
     if parts.len() < 2 {
-        return Err(msg!("'", spec, "': expected doc.key...=value"));
+        fail!("'", spec, "': expected doc.key...=value");
     }
     with_overrides(|o| {
         o.push(RuleOverride {
@@ -1521,8 +1521,8 @@ mod tests {
     #[test]
     fn overrides_apply_and_report() {
         clear_overrides();
-        assert_eq!(add_override(b"combat").unwrap_err(), b"'combat': expected doc.key...=value".to_vec());
-        assert_eq!(add_override(b"combat.=1").unwrap_err(), b"'combat.=1': an empty key".to_vec());
+        assert_eq!(add_override(b"combat").unwrap_err().text, b"'combat': expected doc.key...=value".to_vec());
+        assert_eq!(add_override(b"combat.=1").unwrap_err().text, b"'combat.=1': an empty key".to_vec());
         add_override(b"combat.damage.minimum=8").unwrap();
         add_override(b"combat.damage.nosuch=8").unwrap();
         add_override(b"gameoptions.easy.ai_cheats=[cost]").unwrap();
