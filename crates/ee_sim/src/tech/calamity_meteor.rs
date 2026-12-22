@@ -102,7 +102,7 @@ mod tests {
         use crate::{
             ids::{ClassId, UnitId},
             world::{
-                game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+                game_hooks::{Access, GameWorld, LocalHost, WorldStore},
                 unit_class_fields::GraphicEffectHandle,
                 Unit, UnitClass,
             },
@@ -118,15 +118,15 @@ mod tests {
         impl GameWorld for Probe {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
                 self.edits.fetch_add(1, Ordering::SeqCst);
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Probe {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Probe {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                assert_eq!(batch.into_records().len(), 1);
+            fn deliver_in(&self, batch: Vec<crate::world::outputs::Output>, sim_world: &mut crate::World) {
+                assert_eq!(batch.len(), 1);
                 {
                     let world = &mut *sim_world;
                     {

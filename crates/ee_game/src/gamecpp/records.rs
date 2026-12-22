@@ -529,7 +529,7 @@ pub fn gate_is_side_part_in(world: &ee_sim::World, gate: &Unit) -> bool {
 
 /// Driver, UI and log fields from one read. These callers can run during
 /// setup or shutdown, when a worker exists but its clock is unpublished.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct PhysicsStatus {
     pub game_ms: i32,
     pub ticks: u32,
@@ -539,8 +539,8 @@ pub(crate) struct PhysicsStatus {
 }
 
 impl PhysicsStatus {
-    pub(crate) fn sample(clock: &ee_sim::units::physics_save::SessionClock) -> Self {
-        let saved = clock.saved();
+    pub(crate) fn of(world: &ee_sim::World) -> Self {
+        let saved = world.saved_physics();
         Self {
             game_ms: saved.mGameTime,
             ticks: saved.mNumTicksDone,
@@ -627,12 +627,12 @@ mod tests {
             ..Default::default()
         });
         assert!(clock.snapshot().is_none());
-        let status = PhysicsStatus::sample(&clock);
+        let status = PhysicsStatus::of(&world);
         world.install_legacy_physics(Default::default());
         assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));
         assert!(status.game_over);
         assert_eq!(status.average_ms, 7);
-        assert_eq!(PhysicsStatus::sample(&clock).game_ms, 0);
+        assert_eq!(PhysicsStatus::of(&world).game_ms, 0);
     }
 
     #[test]
@@ -693,9 +693,9 @@ mod tests {
         let a = ee_sim::World::new();
         let b = ee_sim::World::new();
         assert_ne!(world_handle(&a.shared), world_handle(&b.shared));
-        with_world_rts_mut(&a.shared, |r| r.mNumPlayers = 3);
+        with_world_rts_mut(&a.shared, |r| r.mPopulationLimit = 3);
         with_world_fields_mut(&a.shared, |r| r.mCurrentPlayer = 2);
-        assert_eq!(world_rts(&b.shared).mNumPlayers, 0);
+        assert_eq!(world_rts(&b.shared).mPopulationLimit, 0);
         assert_eq!(world_fields(&b.shared).mCurrentPlayer, 0);
         assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
     }

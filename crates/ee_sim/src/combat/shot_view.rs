@@ -921,11 +921,10 @@ mod tests {
     fn ignition_draw_releases_the_shot_and_rechecks_the_live_goal() {
         use crate::app::unit_sets::{load_record_in, DbUnitSet};
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
         for installed in [false, true] {
             let (cell, ids) = build_world(0, false);
-            let owner: Arc<dyn GameWorld + Send> =
-                if installed { Arc::new(WorldStore::new(cell.0.into_inner().unwrap())) } else { Arc::new(cell) };
+            let owner: Box<dyn GameWorld> =
+                if installed { Box::new(WorldStore::new(cell.0.into_inner().unwrap())) } else { Box::new(cell) };
             let world: &dyn GameWorld = owner.as_ref();
             let key = ids.shot_id;
             world.update(|w| {

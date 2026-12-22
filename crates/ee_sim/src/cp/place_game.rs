@@ -636,6 +636,22 @@ fn game_in<'a>(world: &'a mut crate::World, ctx: &'a EeCpPlaceCtx) -> Game<'a> {
     Game { world, ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
+/// The first search for a dock or a space dock collects the shore tiles, as the original's build manager did in its first
+/// turn. A load collects them again.
+fn collect_sites(world: &mut crate::World, ctx: &EeCpPlaceCtx, request: &pl::SiteRequest<'_>) {
+    let wanted = request.mode == pl::PlacementMode::Classic && pl::uses_collected_sites(request.class);
+    if !wanted || search_terrain(world).is_none() {
+        return;
+    }
+    let placement = world.player_by_handle(ctx.player).and_then(|p| p.computer()?.objects.placement.as_ref());
+    let Some(town) = placement.filter(|p| !p.rust.site_tiles_collected).map(|p| p.town_tile()) else { return };
+    let sites = restored_sites(world, ctx, town);
+    let player = world.player_by_handle_mut(ctx.player).expect("registered player");
+    if let Some(placement) = &mut player.computer_mut().expect("computer player").objects.placement {
+        std::sync::Arc::make_mut(placement).restore_sites(sites);
+    }
+}
+
 /// Build replacement site lists without retaining a player borrow during
 /// ring capture. Install both lists together after the final callback.
 pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: Tile) -> EeCpPlacement {
@@ -710,6 +726,8 @@ pub(crate) fn search_site(world: &mut crate::World, me: PlayerHandle, request: p
     const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
     let player = world.player_by_handle(me).expect("registered player");
     let mut ctx = super::player_game::controller(world, player).expect("computer player");
+    collect_sites(world, &ctx, &request);
+    let player = world.player_by_handle(me).expect("registered player");
     let mut scope = pc::placement_in(world, &ctx.session.recording, me, PLCE_NEXT_PLACE_SEARCH);
     let search = SiteSearch::read(world, player, &request);
     ctx.capture = ctx.session.recording.active();

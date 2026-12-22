@@ -7,6 +7,8 @@
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE] [--play N]
+  python -I tools/sim_oracle.py reload NAME [--exe EXE] [--seeds 2-7] [--engines classic_lua,boom,ageofai]
+                                       [--game-seconds 2700] [--jobs 3] [--data open]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
@@ -41,6 +43,10 @@ the saves, AI traces and reports once compared (the checksum lines, logs and sav
 
 Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads each of its 47 saves for 60 game seconds.
 
+`reload` finds what the computer players' scripts keep outside their memory, without a save: per engine and seed it
+plays the game twice, the second time with EE_AI_RELOAD=1 (a new script host at every turn, restored from the memory a
+save would hold), and compares the checksum lines. The two must be identical.
+
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
 equal ticks, or not END where END was expected) and names saves that did better (tools/saveload_expect.txt: the merge
@@ -48,6 +54,7 @@ chain's expectations).
 """
 import argparse
 import concurrent.futures
+import hashlib
 import io
 import os
 import pathlib
@@ -99,10 +106,10 @@ def save_times(text):
 
 
 def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
-        game_seconds=GAME_SECONDS, out=None, input_tape=False):
+        game_seconds=GAME_SECONDS, out=None, input_tape=False, env=None):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
     are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
-    OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
+    OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700); env adds variables."""
     d = pathlib.Path(out) if out else OUT / name
     d.mkdir(parents=True, exist_ok=True)
     tag = f"{seed}{suffix}"
@@ -119,7 +126,8 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", data, "--slot",
                         slot, "--exe", str(exe), "--", "--seed", str(seed), "--difficulty", "Hard",
                         "--game-seconds", str(game_seconds), "--cheats", "none", *settings, "--report", str(report), "--ai-trace",
-                        "--trace", str(trace), *extra], cwd=ROOT, capture_output=True, text=True)
+                        "--trace", str(trace), *extra], cwd=ROOT, capture_output=True, text=True,
+                       env={**os.environ, **(env or {})})
     (d / f"log-{tag}.txt").write_text(r.stdout + r.stderr)
     if unstage:
         shutil.rmtree(STAGES / slot, ignore_errors=True)
@@ -354,6 +362,13 @@ def selftest():
         a, b = pathlib.Path(tmp, "a"), pathlib.Path(tmp, "b")
         a.mkdir()
         b.mkdir()
+        script = pathlib.Path(tmp, "data", "ai", "main.lua")
+        script.parent.mkdir(parents=True)
+        digests = []
+        for text in ("return 1", "return 2", "return 1"):
+            script.write_text(text)
+            digests.append(data_digest(pathlib.Path(tmp, "data")))
+        checks.append(("changed data", digests[0] == digests[2] != digests[1]))
         rows = [line.format(k, 14 * k, 14 * k, 350 * k, "00000000") for k in range(1, 6)]
         trace, full_run, reload = (a / name for name in ("native", "full", "reload"))
         full_run.write_text("".join(rows))
@@ -542,6 +557,59 @@ def saveload(a):
     return 1 if any(results.values()) else 0
 
 
+def reload(a):
+    """reload: each engine's games with the script host kept and with a new one every turn. -> the exit code."""
+    return compare_kinds(a, {"kept": {"EE_AI_RELOAD": "0"}, "new": {"EE_AI_RELOAD": "1"}})
+
+
+def scripts(a):
+    """scripts: each engine's games with the scripts of the first folder and with those of each other. -> the exit
+    code."""
+    return compare_kinds(a, {folder.name: {"EE_AI_SCRIPTS": str(folder.resolve())} for folder in a.folders})
+
+
+def data_digest(data=ROOT / "data"):
+    """The tables and scripts that tools/sim.py copies from the checkout into every game's stage."""
+    digest = hashlib.sha256()
+    for path in sorted(p for part in ("ai", "db") for p in (data / part).rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(data)).encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def with_steady_data(play, a):
+    """The command's exit code; a failure if the data changed between its first game and its last (a merge, an edit)."""
+    before = data_digest()
+    code = play(a)
+    if data_digest() == before:
+        return code
+    print(f"{a.cmd}: FAIL: data/ai or data/db changed during the run, so its games played different data")
+    return 1
+
+
+def compare_kinds(a, kinds):
+    """Each engine's games once per kind (its environment); every kind must equal the first. -> the exit code."""
+    engines, seed_list = [e for e in a.engines.split(",") if e], seeds(a.seeds)
+    first, *others = kinds
+
+    def play(job):
+        engine, kind, seed = job
+        return engine, kind, *one(f"{a.name}-{engine}-{kind}", a.exe, seed, a.data, True, settings=["--engine", engine],
+                                  unstage=True, game_seconds=a.game_seconds, env=kinds[kind])
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+        for engine, kind, seed, code, _ in ex.map(play, [(e, k, s) for e in engines for s in seed_list for k in kinds]):
+            if code != 0:
+                print(f"{engine} seed {seed} ({kind}): exit {code}", flush=True)
+                failed += 1
+    for engine in engines:
+        for kind in others:
+            print(f"== {engine}: {first} and {kind}")
+            failed += compare_ticks(*(OUT / f"{a.name}-{engine}-{k}" for k in (first, kind)), seed_list)
+    print(f"{a.cmd}: {'FAIL' if failed else 'PASS'}")
+    return 1 if failed else 0
+
+
 def expect_check(path, outcomes, out=sys.stdout):
     """A saveload run's outcomes against an expectation file (SETTING SEED T TICKS|END per line, # comments): a save
     that ran fewer equal ticks than expected, or that was expected to END and did not, fails. -> the failure count."""
@@ -716,6 +784,19 @@ def main():
     s.add_argument("--write-expect", help="write this run's outcomes to that file")
     s.add_argument("--clean", action="store_true",
                    help="after the comparison delete the saves, AI traces and reports (the checksum lines stay)")
+    for cmd, text in [("reload", "play with a new script host every turn; must equal the usual game"),
+                      ("scripts", "play one program with the scripts of several folders (each a data/ai)")]:
+        e = sub.add_parser(cmd, help=text)
+        e.add_argument("name")
+        if cmd == "scripts":
+            e.add_argument("folders", type=pathlib.Path, nargs="+", help="the first is the one to compare with")
+        e.add_argument("--exe", default=r.get_default("exe"))
+        e.add_argument("--seeds", default="2-7")
+        e.add_argument("--engines", default="classic_lua,boom,ageofai",
+                       help="the computer players' AI ids, one matrix each")
+        e.add_argument("--game-seconds", type=int, default=GAME_SECONDS)
+        e.add_argument("--jobs", type=int, default=3)
+        e.add_argument("--data", default="open")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -729,8 +810,12 @@ def main():
         return 0
     if a.cmd == "native":
         return native(a)
+    if a.cmd == "reload":
+        return with_steady_data(reload, a)
+    if a.cmd == "scripts":
+        return with_steady_data(scripts, a)
     if a.cmd == "saveload":
-        return saveload(a)
+        return with_steady_data(saveload, a)
     if a.cmd == "run":
         bad = 0
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:

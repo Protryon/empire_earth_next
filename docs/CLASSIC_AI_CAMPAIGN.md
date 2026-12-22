@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Obsolete orders and blocked sites
+
+Classic now [releases unpaid costs](CLASSIC_QUEUE_ACCOUNTING.md)
+when an advance removes an order. A replacement for a blocked
+building counts once, after a successful cancellation. In four
+saved games the AI removed 135 units from its queues without
+previously removing them from the waiting count. Clearing those
+entries preserved the simulation ticks.
+
 ## Hospitals between raids
 
 Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
