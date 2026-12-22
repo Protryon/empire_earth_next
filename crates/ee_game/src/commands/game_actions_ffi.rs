@@ -67,7 +67,7 @@ impl CommandContext<'_> {
 }
 
 fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
-    let m = owner.minimap.pixel_to_map().m;
+    let m = owner.minimap.layout().pixel_to_map.m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 

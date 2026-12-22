@@ -227,6 +227,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
             let Some(target) = hud_target(
                 &mut crate::ui_host::game_cpp::Ffi,
                 map.as_ref().map(|map| &map.pixel_to_map),
+                &manager.owner.minimap.layout().bounds,
                 event,
                 size_fraction,
                 border,

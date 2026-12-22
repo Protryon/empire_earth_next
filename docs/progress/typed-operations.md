@@ -200,7 +200,7 @@ The game's `EE_*` number constants in `menu`, `hud`, `ui_runtime`, `commands`, `
 
 ## Sixth round: the menus and what the screens read
 
-December 22, on `rust-ops2`. No live host in `menu`, `hud`, `ui_runtime` or `input` takes an operation number any more. One lookup by number is left, `mm_bounds_edge(0..3)` in `hud/mini_map_calls.rs`; it goes with the static it reads.
+December 22, on `rust-ops2`. No live host in `menu`, `hud`, `ui_runtime` or `input` takes an operation number any more.
 
 | Now | What |
 | --- | --- |
@@ -228,6 +228,13 @@ The reads of the game got tests of their own (`game_view_tests.rs`, `game_view_g
 ### Screenshots without the interface
 
 Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it.
+
+### Statics
+
+- The form states of the menus, the settings, the load and save screens, the options menu, the scenario screens and the camera's grab scroll were process-wide locks. Every caller was traced to the UI thread, so they are thread locals now, borrowed for one read or write.
+- The mini map's edges belong to its layout (`rts::minimap::Layout`), with the transformation of the same layout. They had a static of their own and were read one edge at a time, by number.
+
+`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 4, `input` from 4 to 3, `hud` from 1 to 0.
 
 ### Counts
 

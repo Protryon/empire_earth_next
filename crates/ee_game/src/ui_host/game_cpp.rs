@@ -554,8 +554,6 @@ use crate::editor::editor_more_direct;
 #[cfg(not(test))]
 use crate::editor::es_direct;
 #[cfg(not(test))]
-use crate::hud::mm_direct;
-#[cfg(not(test))]
 use crate::iced_ui::hud_model;
 #[cfg(not(test))]
 #[cfg(not(test))]
@@ -1225,7 +1223,6 @@ shims! {
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;
-    fn mm_bounds_edge(edge: u32) -> f32 = mm_direct::mm_bounds_edge;
     @sim_world: &ee_sim::World; fn mm_tile_exists(x: i64, y: i64) -> bool = ui14a_direct::mm_tile_exists;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
