@@ -245,27 +245,6 @@ pub(crate) fn ui_message(
     })
 }
 
-/// The window events' ops (`ee_screenscpp_ui_event`, `EE_SCREENS_UI_EV_*`) on the UI object and the manager;
-/// None for the C++'s.
-pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
-    use crate::ui_runtime::ui_thread::*;
-    Some(match op {
-        EE_SCREENS_UI_EV_HAS if a == EE_SCREENS_UI_GLOBAL_USER_INTERFACE => ui_objects::ui().is_some() as i64,
-        EE_SCREENS_UI_EV_QUITTING => ui_objects::ui().is_some_and(|u| u.mIsQuitting.load(Ordering::Acquire)) as i64,
-        EE_SCREENS_UI_EV_POST_QUIT => {
-            if let Some(u) = ui_objects::ui() {
-                UiSignal::ThreadQuit.post_to(&u);
-            }
-            0
-        }
-        EE_SCREENS_UI_EV_SLEEP => {
-            ee_base::plat_core::time::sleep(1);
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// Model-backed screens enqueue a request before waking the UI. World forms
 /// still use the form registry. Switching replaces the current screen.
 pub(crate) fn switch_to(id: u32) {

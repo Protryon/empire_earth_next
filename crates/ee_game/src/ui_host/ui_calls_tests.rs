@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::ui_host::game_cpp::Fake;
-use crate::ui_runtime::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 
 #[test]
 fn graphics_start_requests_redraw_before_resuming() {
@@ -143,7 +142,7 @@ fn the_builder_music_and_choice() {
 }
 
 #[test]
-fn the_messages_events_and_actions() {
+fn the_messages_and_actions() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 1, sim_world, crate::sim_world::cell());
@@ -156,12 +155,6 @@ fn the_messages_events_and_actions() {
     let mut f = Fake::default();
     ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "chat_log_dialog(8)");
-    let mut f = Fake::default();
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(0));
-    assert_eq!(f.calls(), "conductor()");
-    let mut f = Fake::default();
-    f.answer("conductor", &[1]).answer("conductor_volume", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MUSIC_VOLUME, 0), Some(1.0f32.to_bits() as i64));
     let mut f = Fake::default();
     with_action_batch(&mut f, || {});
     assert_eq!(
@@ -181,38 +174,6 @@ fn unwinding_an_action_releases_both_locks_in_reverse_order() {
         f.calls(),
         "manager_lock_for_copy()\nworld_write_lock()\nworld_write_unlock()\nmanager_unlock_for_copy()"
     );
-}
-
-#[test]
-fn window_events_one_call_ops() {
-    use crate::ui_runtime::ui_thread::{
-        EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, EE_SCREENS_UI_GLOBAL_CONDUCTOR,
-        EE_SCREENS_UI_GLOBAL_WINDOW,
-    };
-    let mut f = Fake::default();
-    f.answer("conductor", &[5]).answer("ui_has_window", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_CONDUCTOR), Some(1));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_WINDOW), Some(1));
-    let bits = 0.5f32.to_bits() as i64;
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, bits), Some(0));
-    assert_eq!(f.calls(), "conductor()\nui_has_window()\nui_set_master_volume(0.5)");
-}
-
-/// The master volume and the sound question ask for the sound manager: no manager reads 0.0 and false.
-#[test]
-fn master_volume_and_sound_question_need_the_sound_manager() {
-    use crate::ui_runtime::ui_thread::{
-        EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_GLOBAL_SOUND,
-    };
-    let mut f = Fake::default();
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(0));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(0));
-    assert_eq!(f.calls(), "sound_manager()\nsound_manager()");
-    let mut f = Fake::default();
-    f.answer("sound_manager", &[3, 3]).answer("master_volume", &[1]);
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_MASTER_VOLUME, 0), Some(1.0f32.to_bits() as i64));
-    assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_GLOBAL_SOUND), Some(1));
-    assert_eq!(f.calls(), "sound_manager()\nmaster_volume()\nsound_manager()");
 }
 
 #[test]

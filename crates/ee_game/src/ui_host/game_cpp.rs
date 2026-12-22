@@ -937,7 +937,7 @@ shims! {
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
     fn master_volume() -> f32 = uit_sound::master_volume;
-    // the window events' one-call ops (ui_calls.rs ui_event; the C++ switch until UI lane round 16)
+    // the window events' (window_events_calls.rs)
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
