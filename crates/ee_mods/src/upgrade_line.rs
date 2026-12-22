@@ -7,7 +7,7 @@ use crate::kinds::KindId;
 use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN, PREREQUISITES};
 
-const BUTTONS: &str = "dbbuttons";
+pub const BUTTONS: &str = "dbbuttons";
 const EFFECTS: &str = "dbeffects";
 const EVENTS: &str = "dbevents";
 /// dbtechtree's costs, by the names scripts give them.
@@ -316,7 +316,7 @@ impl Things {
         row
     }
 
-    fn add_button(&mut self, from: i64, slot: i64, key: i64, name: &str) -> Done<i64> {
+    pub fn add_button(&mut self, from: i64, slot: i64, key: i64, name: &str) -> Done<i64> {
         let buttons = self.table_mut(BUTTONS);
         let from = usize::try_from(from).ok().filter(|b| *b < buttons.rows.len()).ok_or("it has no button")?;
         let row = buttons.add_row(from);
@@ -332,7 +332,7 @@ fn technologies(tree: &ModTable) -> impl Iterator<Item = usize> + '_ {
 }
 
 /// The technology of an id: no epoch.
-fn technology(tree: &ModTable, id: i64) -> Option<usize> {
+pub fn technology(tree: &ModTable, id: i64) -> Option<usize> {
     let row = technologies(tree).find(|&i| id > 0 && tree.number(i, "mID") == id);
     row.filter(|_| epoch_row(tree, id).is_none())
 }

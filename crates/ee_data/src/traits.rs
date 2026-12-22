@@ -9,6 +9,9 @@ pub struct CivilizationMods {
     /// The tags mods gave premade civilizations: the premade's key (`tag_key` of its file's name) and the tag's.
     pub tags: Vec<(String, String)>,
     pub declared: Vec<DeclaredCivilization>,
+    /// Each premade civilization's file name and its upgrades' numbers, sorted: by them the game knows which one a
+    /// player has. The game reads them from the files, when a mod says something of civilizations.
+    pub premades: Vec<(String, Vec<u32>)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,6 +29,10 @@ pub struct Trait {
 pub struct Replacement {
     pub old: i32,
     pub new: i32,
+    /// The row of dbbuttons with the new unit's picture at the old one's place; None when one of them has no button.
+    pub button: Option<i32>,
+    /// The string that names an upgrade into the new unit.
+    pub upgrade_name: Option<i32>,
 }
 
 /// A unit drawn as something else.
@@ -35,6 +42,8 @@ pub struct Look {
     pub model: LookModel,
     /// The epochs it is drawn so in, by their places, in order.
     pub epochs: Vec<i32>,
+    /// The row of dbbuttons with the other unit's picture at this one's place.
+    pub button: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +79,13 @@ impl CivilizationMods {
     pub fn file(&self, name: &[u8]) -> Option<&[u8]> {
         let declared = self.declared.iter().find(|d| d.file.as_bytes().eq_ignore_ascii_case(name));
         declared.map(|d| d.text.as_slice())
+    }
+
+    /// The file name of the premade civilization with exactly these upgrades, in any order.
+    pub fn premade_of(&self, upgrades: &[u32]) -> Option<&str> {
+        let mut sorted = upgrades.to_vec();
+        sorted.sort_unstable();
+        self.premades.iter().find(|(_, own)| *own == sorted).map(|(file, _)| file.as_str())
     }
 
     /// The tags of a premade civilization, by its file's name: that name, and what mods gave it.

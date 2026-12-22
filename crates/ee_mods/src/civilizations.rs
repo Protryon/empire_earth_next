@@ -7,8 +7,10 @@ use crate::kinds::KindId;
 use crate::manifest::{find_file, Mod};
 use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
+use crate::upgrade_line::{technology, BUTTONS};
 use ee_data::node::{Kind, Node};
 use ee_data::traits::{tag_key, CivilizationMods, DeclaredCivilization, Look, LookModel, Replacement, Trait};
+use std::collections::BTreeMap;
 use std::fs;
 
 pub const PREMADES: &str = "dbpremadecivs";
@@ -407,9 +409,10 @@ impl Things {
     /// Finds the added civilizations' upgrades in the tables as the mods left them, and gives their rows the sums by
     /// which the game knows a premade civilization -> each one's upgrades, for `resolve`.
     pub fn resolve_civilizations(&mut self, log: &mut Vec<String>) -> Done<Resolved> {
+        let shown = self.show_traits()?;
         let civilizations = self.declared.civilizations.clone();
         if civilizations.is_empty() {
-            return Ok(Resolved::default());
+            return Ok(Resolved { shown, ..Resolved::default() });
         }
         let rules = self.db.civilization_rules()?;
         let mut resolved = Vec::new();
@@ -468,7 +471,62 @@ impl Things {
             }
             resolved.push((c, upgrades));
         }
-        Ok(Resolved { civilizations: resolved, powers_id: rules.powers_id })
+        Ok(Resolved { civilizations: resolved, powers_id: rules.powers_id, shown })
+    }
+
+    /// The buttons and the names that the traits' units need in the game -> for each trait, those of its replacements
+    /// and of its looks.
+    fn show_traits(&mut self) -> Done<Vec<Shown>> {
+        let traits = self.declared.traits.clone();
+        if traits.is_empty() {
+            return Ok(Vec::new());
+        }
+        for name in [UNITS, TECH_TREE, BUTTONS] {
+            self.db.open(name)?;
+        }
+        let mut made = BTreeMap::new();
+        let mut shown = Vec::new();
+        for t in traits {
+            let mut of = Shown::default();
+            for (old, new) in t.replacements {
+                let units = &self.db.tables[UNITS];
+                let new_unit = units.find_serial(new.serial);
+                let name = new_unit.map(|u| (units.number(u, "mNameStringID"), units.number(u, "mUnitType")));
+                let name = name.and_then(|(name, class)| self.strings.upgrade_name(name, class));
+                of.replacements.push((self.button_in_place(new, old, &mut made)?, name));
+            }
+            for look in t.looks {
+                let is_unit = look.model.kind == units();
+                of.looks.push(if is_unit { self.button_in_place(look.model, look.unit, &mut made)? } else { None });
+            }
+            shown.push(of);
+        }
+        Ok(shown)
+    }
+
+    /// A button with one unit's picture at the place and with the hot key of another's, one for the two.
+    fn button_in_place(
+        &mut self,
+        picture: RowRef,
+        place: RowRef,
+        made: &mut BTreeMap<(Serial, Serial), i64>,
+    ) -> Done<Option<i64>> {
+        if let Some(button) = made.get(&(picture.serial, place.serial)) {
+            return Ok(Some(*button));
+        }
+        let (units, tree) = (&self.db.tables[UNITS], &self.db.tables[TECH_TREE]);
+        let buttons = &self.db.tables[BUTTONS];
+        let of = |unit: RowRef| {
+            let button =
+                tree.number(technology(tree, units.number(units.find_serial(unit.serial)?, "mTechnology"))?, "mButton");
+            (button > 0 && button < buttons.rows.len() as i64).then_some(button)
+        };
+        let Some((picture_button, place_button)) = of(picture).zip(of(place)) else { return Ok(None) };
+        let at = |field: &str| buttons.number(place_button as usize, field);
+        let (slot, key, name) = (at("mPosition"), at("mHotKey"), buttons.row_name(picture_button as usize));
+        let button = self.add_button(picture_button, slot, key, &name)?;
+        made.insert((picture.serial, place.serial), button);
+        Ok(Some(button))
     }
 }
 
@@ -477,6 +535,16 @@ impl Things {
 pub struct Resolved {
     civilizations: Vec<(Civilization, Vec<Upgrade>)>,
     powers_id: String,
+    shown: Vec<Shown>,
+}
+
+/// The rows a trait's units are shown with.
+#[derive(Default)]
+struct Shown {
+    /// The button and the name of an upgrade into the unit, for each replacement.
+    replacements: Vec<(Option<i64>, Option<i64>)>,
+    /// The button for each look.
+    looks: Vec<Option<i64>>,
 }
 
 /// What the declarations say in the numbers of the tables as they were written: the epochs in their order, the rows
@@ -498,16 +566,22 @@ pub fn resolve(
         log.push(format!("{}: its trait \"{}\": {what} is not there any more, left out", of.owner, of.name));
     };
     let mut traits = Vec::new();
-    for t in &declared.traits {
+    for (t, shown) in declared.traits.iter().zip(&civilizations.shown) {
         let mut made =
             Trait { name: format!("{}/{}", t.owner, tag_key(&t.name)), tags: t.tags.clone(), ..Trait::default() };
-        for (old, new) in &t.replacements {
+        for ((old, new), (button, name)) in t.replacements.iter().zip(&shown.replacements) {
             match unit(*old).zip(unit(*new)) {
-                Some((old, new)) => made.replacements.push(Replacement { old, new }),
+                Some((old, new)) => made.replacements.push(Replacement {
+                    old,
+                    new,
+                    button: button.map(|n| n as i32),
+                    upgrade_name: name.map(|n| n as i32),
+                }),
                 None => lost(t, "a unit it replaces"),
             }
         }
-        for look in &t.looks {
+        for (look, button) in t.looks.iter().zip(&shown.looks) {
+            let button = button.map(|n| n as i32);
             let model = if look.model.kind == units() {
                 unit(look.model).map(LookModel::Unit)
             } else {
@@ -526,7 +600,7 @@ pub fn resolve(
                 }
             };
             match unit(look.unit).zip(model) {
-                Some((unit, model)) => made.looks.push(Look { unit, model, epochs }),
+                Some((unit, model)) => made.looks.push(Look { unit, model, epochs, button }),
                 None => lost(t, "a unit it draws"),
             }
         }
@@ -549,7 +623,7 @@ pub fn resolve(
         }
     });
     let declared_civilizations = added.collect();
-    CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations }
+    CivilizationMods { traits, tags: declared.tags.clone(), declared: declared_civilizations, premades: Vec::new() }
 }
 
 /// The sum by which the game knows a premade civilization's file: its upgrades' count and numbers and its letters.

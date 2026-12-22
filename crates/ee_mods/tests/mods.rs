@@ -445,7 +445,7 @@ fn an_added_civilization_is_a_premade_one() {
 
 #[test]
 fn traits_name_units_and_epochs_as_the_game_numbers_them() {
-    use ee_data::traits::{LookModel, Replacement};
+    use ee_data::traits::LookModel;
     let loaded = run_one(
         "traits",
         r#"
@@ -487,7 +487,14 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
     };
     // (the epoch's change writes dbobjects too: its numbers are the places)
     let new = place("x04_royal_guard");
-    assert_eq!(guard.replacements[0], Replacement { old: place("inf04_short_sword"), new });
+    let first = guard.replacements[0];
+    assert_eq!((first.old, first.new), (place("inf04_short_sword"), new));
+    // the new unit's picture at the old one's place, and the name of an upgrade into it
+    let buttons = text(&loaded, "dbbuttons");
+    assert!(buttons.lines().any(|l| l.starts_with(&format!("{},", first.button.unwrap()))));
+    let named = loaded.strings.iter().find(|s| Some(s.id as i32) == first.upgrade_name).unwrap();
+    assert!(named.text.starts_with("Upgrade to"), "{}", named.text);
+    assert!(guard.looks[0].button.is_some() && guard.looks[1].button.is_none());
     assert_eq!(
         (guard.looks[0].model, &guard.looks[0].epochs[..]),
         (LookModel::Unit(place("x_house_asian")), &[15][..])
