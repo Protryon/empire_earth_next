@@ -853,10 +853,8 @@ fn out_of_synch_checksum(
 /// `GetTimeString`: the game speed and the elapsed game time ("<speed> hh:mm:ss"; three digits of hours past 99).
 #[cfg(not(test))]
 pub(crate) fn physics_time_string(p: &EePhysicsObject) -> String {
-    format_game_clock(
-        p.shared.clock.saved().mGameClock,
-        WorldScope::session(p.owner).view().expect("the world's layout").game_speed(),
-    )
+    let status = p.owner.status.latest();
+    format_game_clock(status.physics.game_clock, status.game_speed)
 }
 
 fn format_game_clock(time: f32, speed: f32) -> String {

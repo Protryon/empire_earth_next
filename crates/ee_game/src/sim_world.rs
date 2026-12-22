@@ -169,6 +169,8 @@ pub struct WorldCell {
     pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
     /// What the minimap shows, for graphics and the UI.
     pub(crate) minimap: crate::rts::minimap::Published,
+    /// The clock and what else the HUD and the headless driver show.
+    pub(crate) status: crate::gamecpp::status::Published,
     /// The slots that hold a player, for the network's threads.
     pub(crate) present: crate::rts::roster::Present,
     // Written once, by the network's start; the UI and network threads read it.
@@ -288,6 +290,7 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            status: Default::default(),
             present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
@@ -328,6 +331,7 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            status: Default::default(),
             present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
@@ -752,6 +756,7 @@ impl WorldCell {
                 let result = f(world);
                 crate::gamecpp::game_actions_cpp_host::finish_releases(world);
                 self.minimap.note(world);
+                self.status.note(world);
                 debug_assert!(
                     self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
                     "the roster changed without its mask at {caller}"

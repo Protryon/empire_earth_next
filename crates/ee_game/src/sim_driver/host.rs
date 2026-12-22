@@ -48,8 +48,11 @@ pub trait Game: Send + Sync {
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
-    fn physics(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics;
-    fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool;
+    /// The clock of `sim_world`, for the samples and the end of the run.
+    fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics;
+    /// The same for the driver's own thread, which has no World: as of the last finished edit.
+    fn physics_seen(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics;
+    fn editor_up(&self, owner: &crate::sim_world::WorldCell) -> bool;
     fn prepare_local_ai(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -179,11 +182,14 @@ impl Game for CppGame {
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32 {
         super::sim_host::control_with_event(form, code, sim_world)
     }
-    fn physics(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
-        super::sim_host::physics(owner)
+    fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics {
+        super::sim_host::physics(owner, crate::gamecpp::records::PhysicsStatus::of(sim_world))
     }
-    fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
-        super::sim_host::editor_up(shared)
+    fn physics_seen(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
+        super::sim_host::physics(owner, owner.status.latest().physics)
+    }
+    fn editor_up(&self, owner: &crate::sim_world::WorldCell) -> bool {
+        super::sim_host::editor_up(owner)
     }
     fn prepare_local_ai(
         &self,

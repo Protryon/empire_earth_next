@@ -67,7 +67,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
 
 impl<C: Cpp> StatusHost for Host<'_, '_, C> {
     fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
-        self.rec.owner.map(|owner| crate::civilization::wonder_countdowns(owner, world)).unwrap_or_default()
+        self.rec.owner.map(|_| crate::civilization::wonder_countdowns(world)).unwrap_or_default()
     }
 }
 

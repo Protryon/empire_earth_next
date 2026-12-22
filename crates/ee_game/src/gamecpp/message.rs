@@ -791,7 +791,7 @@ pub fn msg_world_act(
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(
-                shared,
+                sim_world,
                 super::records::player_rts(sender, sim_world).mPlayerID as u32,
                 &text,
             );

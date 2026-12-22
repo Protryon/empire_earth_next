@@ -114,6 +114,7 @@ pub mod weather;
 pub mod saved_games;
 /// cbindgen:ignore
 pub mod start_screen;
+pub(crate) mod status;
 /// cbindgen:ignore
 pub mod world_stats;
 //
