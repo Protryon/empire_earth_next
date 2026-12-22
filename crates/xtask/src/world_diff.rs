@@ -520,7 +520,7 @@ impl Diff<'_> {
         let units = |dump: &Dump| {
             let mut out: BTreeMap<u32, Vec<Id>> = BTreeMap::new();
             for &(table, record) in &dump.tables {
-                if let Some(unit) = Some(record).filter(|_| table == "UnitId").and_then(|record| dump.unit_id(record)) {
+                if let Some(unit) = (table == "UnitId").then_some(record).and_then(|record| dump.unit_id(record)) {
                     out.entry(unit).or_default().push(record);
                 }
             }
