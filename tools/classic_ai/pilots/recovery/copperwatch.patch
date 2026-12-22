@@ -1,0 +1,44 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -691,4 +691,32 @@
+     end
+     return n
++end
++
++-- Trace pending land troops that could start immediately if we spent
++-- some of an epoch reserve. Check the current queues and live price.
++local function reinforcement(view, memory, tech, q, cost)
++    if view.era ~= ERA.copper or memory.t.deathmatch or memory.t.island or memory.t.planets
++        or view.army_count >= 8 or view.threat_strength <= view.army_strength
++        or not memory.civ or not memory.civ.advancing or M.workers(view, memory) < RECOVERY then return end
++    if R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then return end
++    local share, reserve = M.reserve_share(view, memory)
++    if not reserve or share ~= 1000 then return end
++    local draw = draws_on(view.stock, cost, 1, reserve, share)
++    if not draw then return end
++    local free = 0
++    for _, u in ipairs(M.producers(view, q.class, true)) do
++        if u.queue == 0 then free = free + 1 end
++    end
++    if free == 0 then return end
++    local current = ai.techs{id = tech.id}[1]
++    if not current or not current.affordable then return end
++    local function fmt(t)
++        return string.format("%d/%d/%d/%d/%d", t.food or 0, t.wood or 0, t.stone or 0, t.gold or 0, t.iron or 0)
++    end
++    R.memo("reserve.defense:" .. q.class, function()
++        print(string.format("classic_lua reserve.defense class=%s req=%d free=%d army=%d threat=%d draw=%s cost=%s income=%s goal=%s",
++            q.class, q.n, free, view.army_count, view.threat_strength, draw, fmt(cost), fmt(view.income), fmt(reserve)))
++        return true
++    end)
+ end
+
+@@ -762,5 +790,7 @@
+                     k = k + 1
+                 elseif not M.can_afford(view, memory, cost, q.n, q.class) then
+-                    if M.can_afford(view, memory, cost, 1, q.class) then
++                    local normal = M.can_afford(view, memory, cost, 1, q.class)
++                    local extra = not normal and reinforcement(view, memory, t, q, cost)
++                    if normal or extra then
+                         local skip = false
+                         if q.class ~= C.citizen and q.class ~= C.female_citizen then

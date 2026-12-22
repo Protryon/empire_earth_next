@@ -352,7 +352,7 @@ impl EeGfxRaster {
     }
 }
 
-/// The tests have no graphics system (`renderer::system` is not in `cargo test`): a stand-in a test lends with
+/// The recorders' tests draw with no display: a stand-in graphics system a test lends with
 /// [`no_system::held`] (a bare renderer), and the lock's way in, which fails a test that reaches it: inside a lent
 /// system as the game's lock would (a lock taken again), else as the tests' missing system.
 #[cfg(test)]

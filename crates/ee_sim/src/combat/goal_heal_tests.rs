@@ -400,7 +400,7 @@ fn repair_finds_the_complex_unit_or_answers_three() {
         put(
             w.session.as_ref(),
             goal,
-            EeCombatHealGoal { target: UnitHandle::from_raw(0x41), elapsed: 5, ..Default::default() },
+            EeCombatHealGoal { saved: NonZeroU32::new(0x41), elapsed: 5, ..Default::default() },
             sim_world,
         )
     });
@@ -423,7 +423,7 @@ fn repair_finds_the_complex_unit_or_answers_three() {
         put(
             w.session.as_ref(),
             goal,
-            EeCombatHealGoal { target: UnitHandle::from_raw(0x42), ..Default::default() },
+            EeCombatHealGoal { saved: NonZeroU32::new(0x42), ..Default::default() },
             sim_world,
         )
     });
@@ -443,7 +443,7 @@ fn repair_finds_the_complex_unit_or_answers_three() {
         put(
             w.session.as_ref(),
             goal,
-            EeCombatHealGoal { target: UnitHandle::from_raw(0x43), ..Default::default() },
+            EeCombatHealGoal { saved: NonZeroU32::new(0x43), ..Default::default() },
             sim_world,
         )
     });
@@ -827,7 +827,8 @@ fn the_heal_goal_through_the_dispatch() {
             w.session.as_ref(),
             Some(copy),
             EeCombatHealGoal {
-                target: UnitHandle::from_raw(0x77),
+                target: None,
+                saved: NonZeroU32::new(0x77),
                 ..heal_of_for(w.session.as_ref(), Some(copy), sim_world)
             },
             sim_world,

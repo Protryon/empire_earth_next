@@ -137,7 +137,6 @@ mod recorded_calls {
     pub const EE_SCREENS_GAME_LE_FIND_GENERATOR: u32 = 0x1e0;
     pub const EE_SCREENS_GAME_LE_BOOT_FREE: u32 = 0x1e1;
     pub const EE_SCREENS_GAME_LE_BOOT_REFUSE: u32 = 0x1e2;
-    pub const EE_SCREENS_GAME_LE_XFER: u32 = 0x1e3;
     pub const EE_SCREENS_GAME_LE_APPLY_SAVED: u32 = 0x1e5;
     pub const EE_SCREENS_GAME_LE_RANDOM_MAP_OPTIONS: u32 = 0x1e6;
 }
@@ -265,7 +264,6 @@ const LE_COLOUR_LABEL: u32 = 110;
 const LE_CITIZENS: u32 = 126;
 const LE_CITIZENS_LABEL: u32 = 142;
 const LE_READY_BITMAP: u32 = 233;
-const LE_TRANSFER: u32 = 256;
 const LE_GAME_TYPE: u32 = 175;
 const LE_GAME_TYPE_LABEL: u32 = 194;
 const LE_MAP_SIZE_LABEL0: u32 = 176;
@@ -332,7 +330,7 @@ const LE_IDS_OFF: u32 = 30280;
 /// The game type box's lines (random map, saved game, scenario) and the start check's messages in
 /// `EE_SCREENS_START_*`'s order.
 const LE_IDS_GAME_TYPES: [u32; 3] = [31258, 31260, 31259];
-const LE_IDS_START: [u32; 7] = [10058, 10009, 10063, 10016, 30411, 10041, 10052];
+const LE_IDS_START: [u32; 6] = [10058, 10009, 10063, 10016, 30411, 10041];
 /// `EEMPlayerInformation`'s fields; `LobbyShowPlayer`'s flags.
 const LE_INFO_TYPE: u32 = 0;
 const LE_INFO_COLOUR: u32 = 2;
@@ -360,7 +358,6 @@ pub struct EeScreensLobbyPlayerRecord {
     pub color: u32,
     pub team: u32,
     pub citizens: u32,
-    pub transfer: u32,
     pub is_local: bool,
     pub is_ready: bool,
     pub b36: bool,
@@ -440,7 +437,6 @@ pub enum LobbyCall {
     Checkbox(u32),
     RemoveFirstLine(u32),
     FormListSelected { list_form: u32, control: u32 },
-    Xfer { slot: u32, transfer: u32 },
     SetOption { option: u32, value: u32 },
     OpenEvent { form: u32, event: u32 },
     Pop,
@@ -510,7 +506,6 @@ impl LobbyCall {
             Self::Rule { table, index } => (EE_SCREENS_GAME_LE_RULE, [table, index, 0, 0]),
             Self::PlayerInfo { field, slot, value } => (EE_SCREENS_GAME_LE_PLAYER_INFO, [field, slot, value, 0]),
             Self::FindGenerator(value) => (EE_SCREENS_GAME_LE_FIND_GENERATOR, [value, 0, 0, 0]),
-            Self::Xfer { slot, transfer } => (EE_SCREENS_GAME_LE_XFER, [slot, transfer, 0, 0]),
             Self::SetOption { option, value } => (EE_SCREENS_GAME_LE_SET_OPTION, [option, value, 0, 0]),
             Self::ApplySaved => (EE_SCREENS_GAME_LE_APPLY_SAVED, [0, 0, 0, 0]),
             Self::FullPlayer(value) => (EE_SCREENS_GAME_LE_FULL_PLAYER, [value, 0, 0, 0]),
@@ -1330,35 +1325,6 @@ fn set_game_option_events<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_s
     }
 }
 
-/// `LobbyShowTransferProgress`: a client's file transfer percentage on its row; 0 or 100 hide it, and at 100 the
-/// host clears the slot's transfer.
-pub fn show_transfer_progress<H: LobbyHost + ?Sized>(h: &mut H, slot: u8, progress: u8, sim_world: &mut ee_sim::World) {
-    const F: u32 = LE_FORM_LOBBY;
-    if h.call(F, LobbyCall::FormVisible(F), sim_world) == 0 || slot == 0 || slot >= 16 {
-        return;
-    }
-    let control = slot as u32 + LE_TRANSFER;
-    if progress != 100 && progress != 0 {
-        if h.call(F, LobbyCall::CurrentFormIs(F), sim_world) != 0 {
-            label(h, F, control, &number(progress as i64), sim_world);
-            show(h, F, control, LE_SHOWN, sim_world);
-        }
-    } else {
-        show(h, F, control, LE_HIDDEN, sim_world);
-        if progress == 100 && is_server(h, sim_world) {
-            write_options(
-                h,
-                |h, sim_world| {
-                    let mut p = lobby_player(h, slot as u32, sim_world);
-                    p.r.transfer = 0;
-                    put_lobby_player(h, slot as u32, &p, sim_world);
-                },
-                sim_world,
-            );
-        }
-    }
-}
-
 /// `LobbyOpen`: the boxes filled (citizens, teams, map sizes and types, resources, epochs, unit limits, wonders,
 /// variants, difficulties, speeds, game types), the type menus forgotten, the engine column's header.
 fn lobby_open<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world: &mut ee_sim::World) {
@@ -1458,7 +1424,7 @@ fn activate<H: LobbyHost + ?Sized>(h: &mut H, s: &RefCell<LobbyForm>, sim_world:
 // ---- the start check, the loads
 
 /// `LobbyCheckStart`: whether the game may start (a loaded game's file opens and matches; the players, colours,
-/// teams, ready boxes and transfers), each reason shown.
+/// teams and ready boxes), each reason shown.
 fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> bool {
     let o = h.options(EE_SCREENS_LE_SOURCE_LOBBY, sim_world);
     let mut load_ok = true;
@@ -1473,23 +1439,12 @@ fn check_start<H: LobbyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) 
     let mut slots = [EeScreensLobbyStartSlot::default(); 16];
     for (i, slot) in slots.iter_mut().enumerate() {
         let p = lobby_player(h, i as u32, sim_world);
-        *slot = EeScreensLobbyStartSlot {
-            kind: p.r.kind,
-            color: p.r.color,
-            team: p.r.team,
-            ready: p.r.is_ready,
-            transfer: p.r.transfer,
-        };
+        *slot = EeScreensLobbyStartSlot { kind: p.r.kind, color: p.r.color, team: p.r.team, ready: p.r.is_ready };
     }
     let start = options::start_check(o.load_type, load_ok, o.multiplayer, &slots);
     for &m in &start.messages[..start.count as usize] {
         let text = h.string(LE_IDS_START[m as usize]);
         message(h, &text, sim_world);
-    }
-    if start.hide_rows {
-        for i in 257..272 {
-            show(h, LE_FORM_LOBBY, i, LE_HIDDEN, sim_world);
-        }
     }
     start.result
 }
@@ -1505,8 +1460,8 @@ fn load_problem<H: LobbyHost + ?Sized>(h: &mut H, outcome: u32, sim_world: &mut 
     message(h, &text, sim_world);
 }
 
-/// `LobbyFindFile`: the load screen's Load: the picked file's header checked against the lobby's options, the file
-/// sent to the joined humans, its options and players applied; the load screen closed. `kErrorOK` (0) with its name.
+/// `LobbyFindFile`: the load screen's Load: the picked file's header checked against the lobby's options, its
+/// options and players applied; the load screen closed. `kErrorOK` (0) with its name.
 fn find_file<H: LobbyHost + ?Sized>(
     h: &mut H,
     s: &RefCell<LobbyForm>,
@@ -1538,18 +1493,6 @@ fn find_file<H: LobbyHost + ?Sized>(
                 match outcome {
                     EE_SCREENS_LE_LOAD_OK => {
                         name = picked;
-                        for i in 1..16 {
-                            let mut p = lobby_player(h, i, sim_world);
-                            if p.r.kind != LE_HUMAN && p.r.kind != LE_OBSERVER {
-                                continue;
-                            }
-                            p.r.transfer = h.call(
-                                LE_FORM_LOBBY,
-                                LobbyCall::Xfer { slot: i as u32, transfer: p.r.transfer as u32 },
-                                sim_world,
-                            ) as u32;
-                            put_lobby_player(h, i, &p, sim_world);
-                        }
                         h.call(
                             LE_FORM_LOBBY,
                             LobbyCall::SetOption { option: LE_OPTION_LOAD_TYPE, value: load_type },

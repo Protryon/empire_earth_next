@@ -1,6 +1,5 @@
 //! Frame lifecycle on the wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): each frame begins
-//! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets
-//! (shared with GX's old-UI 2D back buffer until `iced` Phase 3 retires the old UI).
+//! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets.
 
 use ee_render::renderer::system::{log_line, System};
 use ee_render::renderer::Pass;
@@ -44,8 +43,8 @@ pub fn run_pass(g: &mut System, pass: Pass) {
 }
 
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
-/// pointer (GX's back buffer until R4); false when nothing was presented yet. `draw` must not call GX.
-pub fn overlay(g: &mut System, draw: &mut dyn FnMut(&ee_render::gx::gx::OverlayTarget<'_>)) -> bool {
+/// pointer; false when there is no frame.
+pub fn overlay(g: &mut System, draw: &mut dyn FnMut(&ee_render::renderer::system::OverlayTarget<'_>)) -> bool {
     g.draw_overlay(draw)
 }
 

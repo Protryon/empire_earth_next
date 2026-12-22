@@ -40,10 +40,10 @@ pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 pub(crate) mod save_load_ffi;
+pub(crate) mod scenario_intro;
 pub mod scenario_screens;
 #[cfg(not(test))]
 pub(crate) mod scenario_screens_ffi;
-pub(crate) mod sci_calls;
 pub mod settings;
 pub mod settings_form;
 #[cfg(not(test))]

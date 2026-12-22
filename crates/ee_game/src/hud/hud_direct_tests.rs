@@ -186,6 +186,5 @@ fn the_main_game_events_use_the_form_record() {
     set_current_group(0, 9);
     assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, 3)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
-    remove_objects(key);
     assert_eq!(ui_state(key), 0);
 }

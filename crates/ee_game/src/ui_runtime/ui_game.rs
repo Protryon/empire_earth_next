@@ -101,7 +101,7 @@ pub(crate) trait StartHost {
     fn stop_physics(&mut self);
     fn physics_running(&mut self) -> bool;
     /// The ticks the physics still owes run on this thread.
-    fn run_owed_ticks(&mut self);
+    fn run_owed_ticks(&mut self, world: &mut ReleasedWorld<'_>);
     /// Ask the physics to start over.
     fn post_physics_init(&mut self);
     /// Run the pending ticks, then start the physics over at once.
@@ -316,10 +316,8 @@ pub(crate) trait LoopHost: StartHost {
     fn create_render_object(&mut self) -> bool;
     /// Invalidate the first frame before resuming graphics.
     fn start_graphics(&mut self);
-    /// The FPU's 53 bits of precision.
-    fn set_fpu_precision(&mut self);
-    /// The FPU's precision and rounding put back when they changed.
-    fn restore_fpu(&mut self);
+    /// The thread's rounding mode put back to the nearest when a library changed it.
+    fn round_to_nearest(&mut self);
     /// Milliseconds.
     fn time(&mut self) -> u32;
     fn quitting(&mut self) -> bool;
@@ -337,7 +335,7 @@ pub(crate) trait LoopHost: StartHost {
     fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, world: &mut World);
-    fn update_interface(&mut self, world: &mut World);
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, world: &mut World);
 }
@@ -373,13 +371,12 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
         return 0;
     }
     owner.command(|_| h.start_graphics());
-    h.set_fpu_precision();
     let mut messages = Vec::new();
     while !h.quitting() {
         h.lock_queue();
         loop {
             let message = h.receive();
-            h.restore_fpu();
+            h.round_to_nearest();
             let Some(message) = message else { break };
             messages.push(message);
             h.sleep(1);
@@ -393,11 +390,11 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
                 dispatch_queued(h, message, &mut ReleasedWorld::new(owner));
             });
         }
-        h.restore_fpu();
+        h.round_to_nearest();
         if h.updating() && !h.quitting() {
             // Menu actions can also run while processing the interface update.
             crate::gamecpp::net::before_local_delivery(|| {
-                owner.command(|world| h.update_interface(world));
+                h.update_interface(&mut ReleasedWorld::new(owner));
             });
         }
         if !h.free_camera() {
@@ -421,7 +418,7 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
 pub(crate) fn enter_editor_request(h: &mut impl StartHost, load: bool, world: &mut ReleasedWorld<'_>) {
     if load {
         wait_for_physics_stop(h, world);
-        h.run_owed_ticks();
+        h.run_owed_ticks(world);
     }
     world.command(|world| enter_scenario_editor(h, load, world));
 }

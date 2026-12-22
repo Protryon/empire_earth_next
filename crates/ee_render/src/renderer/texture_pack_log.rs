@@ -108,7 +108,7 @@ pub fn packed(loader: &str, name: &[u8]) {
 fn emit(text: String) {
     static SEEN: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
     if SEEN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default).insert(text.clone()) {
-        crate::gx::plat::gx_log(&text);
+        crate::renderer::log::log_line(&text);
     }
 }
 

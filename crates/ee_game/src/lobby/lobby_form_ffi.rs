@@ -10,7 +10,7 @@ use crate::lobby::lobby_form::*;
 use crate::lobby::setup_model::{check_label, ControlOp, Fire, LobbyAct, LobbyPage};
 
 use crate::iced_ui::nav::Trigger;
-use crate::menu::menus_ffi::{control_call, model_backed, ControlCall, Form};
+use crate::menu::menus_ffi::{self, model_backed, Form};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view, texts_calls};
 
@@ -155,19 +155,19 @@ fn screen_call(request: LobbyCall, sim_world: &mut ee_sim::World) -> u32 {
         LobbyCall::FormListSelected { list_form, control } => {
             // (the form + 1, or 0: the screen pushed last)
             let form = list_form.checked_sub(1).or_else(crate::iced_ui::nav_event_form);
-            return form
-                .filter(|&form| model_backed(form))
-                .map_or(0, |form| control_call(form, control, ControlCall::ListSelected).value());
+            return form.filter(|&form| model_backed(form)).map_or(0, |form| {
+                menus_ffi::on_model(form, |m| m.list_selection_checked(control).unwrap_or(u32::MAX))
+            });
         }
-        LobbyCall::Show { control, mode } => Form::model().on_top(control, ControlCall::DisplayMode(mode)),
+        LobbyCall::Show { control, mode } => Form::model().on_top(|m| m.set_display_mode(control, mode)),
         LobbyCall::TriggerHere { control, trigger, event } => {
             if let Some(trigger) = Trigger::of(trigger.trigger()) {
-                Form::model().on_top(control, ControlCall::Trigger(trigger, event));
+                Form::model().on_top(|m| m.set_trigger(control, trigger, event));
             }
         }
         // (a button's press is the iced screen's)
         LobbyCall::Trigger { form, control, trigger: Fire::Selection, event } if model_backed(form) => {
-            control_call(form, control, ControlCall::SetSelectionEvent(event));
+            menus_ffi::on_model(form, |m| m.set_selection_event(control, event));
         }
         LobbyCall::OpenEvent { form, event } => crate::iced_ui::set_open_event(form, event),
         LobbyCall::Pop => crate::iced_ui::close_top(sim_world),
@@ -228,7 +228,7 @@ impl LobbyHost for LobbyFormHost {
             LobbyText::MapType => game_view::map_type(&mut Ffi, EE_SCREENS_LE_SOURCE_LOBBY, sim_world),
             LobbyText::MissingFiles => game_view::missing_files(&mut Ffi),
             LobbyText::SelectedFile(line) => crate::iced_ui::nav_event_form()
-                .map_or_else(Vec::new, |form| control_call(form, LE_LOAD_LIST, ControlCall::ListLine(line)).text()),
+                .map_or_else(Vec::new, |form| menus_ffi::on_model(form, |m| m.list_line(LE_LOAD_LIST, line))),
             LobbyText::SavedExtension => game_view::saved_game_extension(&mut Ffi),
             LobbyText::ScenarioExtension => game_view::scenario_extension(&mut Ffi),
             LobbyText::SavedName => game_view::last_saved_game(&mut Ffi),
@@ -320,11 +320,6 @@ pub fn ee_screens_lobby_update_game_options(sim_world: &mut ee_sim::World) {
 /// `LobbyUpdateForm`: the lobby's end epoch, its events and its controls enabled.
 pub fn ee_screens_lobby_update_form(sim_world: &mut ee_sim::World) {
     on_model(LobbyFormHost::new(0), |h, sim_world| with_form(|s| update_form(h, s, sim_world)), sim_world);
-}
-
-/// `LobbyShowTransferProgress`: a client's file transfer on its row.
-pub fn ee_screens_lobby_show_transfer_progress(slot: u8, progress: u8, sim_world: &mut ee_sim::World) {
-    on_model(LobbyFormHost::new(0), |h, sim_world| show_transfer_progress(h, slot, progress, sim_world), sim_world);
 }
 
 /// An option of the lobby's options (`EEMGameOptions`' numbers, `EE_SCREENS_OPTION_*`; 0 the load type, 17 the

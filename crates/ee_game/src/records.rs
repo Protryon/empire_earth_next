@@ -12,11 +12,10 @@ pub use crate::gamecpp::db_media::{
 };
 pub use crate::gamecpp::persist_parts::EeGameSaveHeaderFields;
 pub use crate::hud::hud_direct::EeScreensFormCallObjects;
-pub use crate::hud::hud_fields::{EeScreensSciFormFields, EeScreensStatusBoxCallObjects};
+pub use crate::hud::hud_fields::EeScreensStatusBoxCallObjects;
 pub use crate::hud::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
 };
-pub use crate::menu::form_managers::EeScreensSciForm;
 pub use crate::physics::{EePhysicsMembers, EePhysicsObject};
 pub use crate::rts::graphics::EeRtsGraphicsFields;
 pub use crate::rts::mouse::EeRtsMouseFields;

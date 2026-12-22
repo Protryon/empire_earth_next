@@ -1,15 +1,12 @@
-//! What arrives from another machine: the lockstep's messages, the TCP plug-in's datagrams, the LAN discovery, the
-//! client's transfer stream, and a recorded session (messages from a file).
+//! What arrives from another machine: the lockstep's messages, the TCP plug-in's datagrams, the LAN discovery, and a
+//! recorded session (messages from a file).
 
 use ee_net::lobby::discovery::wire::Message;
-use ee_net::net::client::{Client, ClientHost, ConnectionState, DetectedGame, MsgFlag};
-use ee_net::net::comms::Comms;
-use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
+use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait};
 use ee_net::net::recplay::RecPlay;
 use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketKind, SocketResult};
-use ee_net_tcp::plugin::{ProtocolError, Publication};
+use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult};
 use ee_net_tcp::{Connection, Server, Tcp};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
 use ee_sim::netmsg::classes::CLASSES;
@@ -71,7 +68,7 @@ pub fn netmsg(data: &[u8]) {
 pub fn packet_factory(data: &[u8]) {
     // the two factories `ee_game::lle::nemsg::convert_memory` picks from, by the same type byte
     let message = match data.get(1) {
-        Some(0x20..=0x3c) => ee_game::lle::netrecord::build(data, None),
+        Some(0x20..=0x3a) => ee_game::lle::netrecord::build(data, None),
         Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::ee_gamecpp_msg_build(data),
         _ => 0,
     };
@@ -147,7 +144,7 @@ impl Host for Wire {
     fn cleanup(&self) -> SocketResult {
         Ok(())
     }
-    fn open(&self, _: SocketKind) -> SocketResult<Sock> {
+    fn open(&self) -> SocketResult<Sock> {
         Ok(1)
     }
     fn close(&self, _: Sock) -> SocketResult {
@@ -155,13 +152,6 @@ impl Host for Wire {
     }
     fn bind(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
         Ok(())
-    }
-    fn listen(&self, _: Sock, _: i32) -> SocketResult {
-        Ok(())
-    }
-    fn accept(&self, _: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
-        let mut packets = self.0.lock().unwrap();
-        packets.pop_front().map(|(_, from)| (2, from)).ok_or(SocketError::WouldBlock)
     }
     fn connect(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
         Ok(())
@@ -175,15 +165,6 @@ impl Host for Wire {
     fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
         Ok(())
     }
-    fn send(&self, _: Sock, data: &[u8]) -> SocketResult<usize> {
-        Ok(data.len())
-    }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize> {
-        self.recv_from(socket, data).map(|(n, _)| n)
-    }
-    fn peek(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
-        Err(SocketError::WouldBlock)
-    }
     fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
         Ok(data.len())
     }
@@ -193,7 +174,7 @@ impl Host for Wire {
         data[..n].copy_from_slice(&packet[..n]);
         Ok((n, from))
     }
-    fn select_event(&self, _: Sock, _: &Event, _: u32) -> SocketResult {
+    fn select_event(&self, _: Sock, _: &Event) -> SocketResult {
         Ok(())
     }
     fn host_name(&self) -> Option<Vec<u8>> {
@@ -232,7 +213,7 @@ impl Host for Wire {
 pub fn tcp_datagrams(data: &[u8]) {
     let host = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 33334);
     let mut server = Server::new(b"game", b"10.0.0.9", false, true);
-    (server.stream, server.datagram, server.port) = (Some(1), Some(1), 33334);
+    server.datagram = Some(1);
     let mut buffer = [0u8; 0x200];
 
     let tcp = Tcp::new(Wire::new(data));
@@ -242,27 +223,8 @@ pub fn tcp_datagrams(data: &[u8]) {
             assert!(received == 0 || server.client(index).is_some());
         }
     }
-    // (the clients of above, their transfer connections taken by the listener a published game has)
     let tcp = Tcp::new(Wire::new(data));
-    let event = Event::new(ee_base::ts::Event::new(false));
-    let game = Publication {
-        name: b"game",
-        address: b"10.0.0.9",
-        listening: false,
-        xfer: true,
-        data_event: &event,
-        listen_event: &event,
-        accept_event: &event,
-        allow_duplicates: true,
-        announce: false,
-        adapter: 0,
-    };
-    tcp.publish(&game).expect("the wire's sockets open");
-    while !tcp.host.0.lock().unwrap().is_empty() {
-        let _ = tcp.accept_for_xfer(&server);
-    }
-    let tcp = Tcp::new(Wire::new(data));
-    let connection = Connection { socket: 1, address: host, kind: SocketKind::Datagram };
+    let connection = Connection { socket: 1, address: host };
     while !tcp.host.0.lock().unwrap().is_empty() {
         let _ = tcp.receive(&connection, &mut buffer);
     }
@@ -291,27 +253,8 @@ pub fn discovery(data: &[u8]) {
     }
 }
 
-/// The engine around the client's receive thread and the recorder's playback, over scripted bytes. Messages are
-/// 1: a transfer record, 2: any other; nothing keeps them.
-struct Engine {
-    /// The transfer socket is readable: these bytes (none: closed), or an error for None.
-    script: Mutex<VecDeque<Option<Vec<u8>>>>,
-    file: Mutex<VecDeque<u8>>,
-    transfer: Mutex<Vec<u8>>,
-}
-
-/// `NEMXferMessage`, the record the transfer stream is made of.
-pub const TRANSFER: u8 = 0x3b;
-
-impl Engine {
-    fn new(script: VecDeque<Option<Vec<u8>>>, file: &[u8]) -> Self {
-        Engine {
-            script: Mutex::new(script),
-            file: Mutex::new(file.iter().copied().collect()),
-            transfer: Mutex::default(),
-        }
-    }
-}
+/// The engine around the recorder's playback, over a file's bytes. Every message is 2; nothing keeps them.
+struct Engine(Mutex<VecDeque<u8>>);
 
 impl QHost for Engine {
     type Event = ();
@@ -325,8 +268,7 @@ impl QHost for Engine {
         // the game's `error_verify` ends the process here
         panic!("verify {unit}:{line} (the game ends the process)");
     }
-    fn fpu_start(&self) {}
-    fn fpu_check(&self) {}
+    fn round_to_nearest(&self) {}
     fn event_new(&self) {}
     fn event_free(&self, (): &()) {}
     fn event_set(&self, (): &()) {}
@@ -378,7 +320,7 @@ impl QHost for Engine {
         Ok(u32::from_le_bytes(bytes))
     }
     fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<usize> {
-        let mut file = self.file.lock().unwrap();
+        let mut file = self.0.lock().unwrap();
         let read = out.len().min(file.len());
         for (byte, value) in out.iter_mut().zip(file.drain(..read)) {
             *byte = value;
@@ -387,153 +329,9 @@ impl QHost for Engine {
     }
 }
 
-impl ClientHost for Engine {
-    type Connection = ();
-    fn wait_any(&self, _: &[&()], _: u32) -> WaitAny {
-        // the receive thread's events: 1 exit, 2 transfer data
-        WaitAny::Set(if self.script.lock().unwrap().is_empty() { 1 } else { 2 })
-    }
-    fn thread_priority(&self, (): &()) {}
-    fn connect(&self, _: &[u8], _: &[u8], _: &[u8], (): &(), _: u32) -> Result<(), ProtocolError> {
-        Ok(())
-    }
-    fn connect_for_xfer(&self, (): (), (): &()) -> Result<(), ProtocolError> {
-        Ok(())
-    }
-    fn conn_close(&self, (): ()) -> Result<(), ProtocolError> {
-        Ok(())
-    }
-    fn conn_receive(&self, (): (), _: &mut [u8]) -> Result<usize, ProtocolError> {
-        Err(ProtocolError::WouldBlock)
-    }
-    fn conn_send(&self, (): (), _: &mut [u8]) -> Result<(), ProtocolError> {
-        Ok(())
-    }
-    fn detected_game_count(&self) -> u32 {
-        0
-    }
-    fn detected_game(&self, _: u32) -> Result<DetectedGame, ProtocolError> {
-        Err(ProtocolError::BadIndex)
-    }
-    fn search_for_game(&self, _: bool) -> Result<(), ProtocolError> {
-        Ok(())
-    }
-    fn xfer_receive(&self, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
-        let mut script = self.script.lock().unwrap();
-        let Some(Some(mut bytes)) = script.pop_front() else {
-            return Err(ProtocolError::Socket(SocketError::ConnectionReset));
-        };
-        if bytes.is_empty() {
-            return Err(ProtocolError::Unavailable);
-        }
-        let n = bytes.len().min(buffer.len());
-        buffer[..n].copy_from_slice(&bytes[..n]);
-        bytes.drain(..n);
-        if !bytes.is_empty() {
-            script.push_front(Some(bytes));
-        }
-        Ok(n)
-    }
-    fn xfer_export_size(&self) -> u32 {
-        ffi::ee_netmsg_fixed_size(ffi::ee_netmsg_class_of_type(TRANSFER))
-    }
-    fn msg_type(&self, _: Msg) -> u8 {
-        TRANSFER
-    }
-    fn msg_flag(&self, _: Msg, _: MsgFlag) -> bool {
-        false
-    }
-    fn msg_set_slot(&self, _: Msg, _: bool, _: u8) {}
-    fn msg_s2aw_id(&self, _: Msg) -> Option<u32> {
-        None
-    }
-    fn msg_get(&self, _: Msg, i: u32) -> usize {
-        // the record's scalar members in order, as they lie on the wire
-        let data = self.transfer.lock().unwrap();
-        let class = ffi::ee_netmsg_class_of_type(TRANSFER);
-        let imported = ffi::try_import(class, data.as_slice()).expect("an imported record");
-        match imported.members.get(i as usize) {
-            Some(Incoming::Fixed(bytes)) if bytes.len() <= 8 => {
-                bytes.iter().rev().fold(0, |n, &b| n << 8 | usize::from(b))
-            }
-            _ => 0,
-        }
-    }
-    fn msg_new(&self, _: u8, _: &[u32]) -> Msg {
-        2
-    }
-    fn msg_import(&self, data: &[u8]) -> Msg {
-        *self.transfer.lock().unwrap() = data.to_vec();
-        usize::from(ffi::try_import(ffi::ee_netmsg_class_of_type(TRANSFER), data).is_ok())
-    }
-    fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
-        true
-    }
-    fn msg_export_bytes(&self, _: Msg) -> Vec<u8> {
-        Vec::new()
-    }
-    fn msg_xfer_data(&self, _: Msg) -> Vec<u8> {
-        let data = self.transfer.lock().unwrap();
-        let class = ffi::ee_netmsg_class_of_type(TRANSFER);
-        let imported = ffi::try_import(class, data.as_slice()).expect("an imported record");
-        let block = imported.members.iter().rev().find_map(|m| match m {
-            Incoming::Fixed(bytes) if bytes.len() > 8 => Some(bytes.to_vec()),
-            _ => None,
-        });
-        block.unwrap_or_default()
-    }
-    fn fsfile_write(&self, (): (), data: &[u8]) -> ee_base::fs::Result<usize> {
-        Ok(data.len())
-    }
-    fn fsfile_close(&self, (): ()) {}
-    fn fsfile_delete(&self, (): ()) {}
-    fn fsfile_free(&self, (): ()) {}
-    fn create_xfer_file(&self, _: &[u8], size: u32) -> Option<()> {
-        (size != 0).then_some(())
-    }
-    fn is_playback_recording_session(&self) -> bool {
-        false
-    }
-    fn connect_timeout(&self) -> u32 {
-        0
-    }
-    fn client_slot(&self) -> u8 {
-        1
-    }
-    fn ignore_connection_timeout(&self) -> bool {
-        false
-    }
-    fn set_connection_state(&self, _: ConnectionState) {}
-    fn handle_message(&self, _: Msg) {}
-    fn handle_user_input(&self, _: Msg) {}
-    fn handle_connection_lost(&self) {}
-    fn handle_start_game(&self, _: u32) -> u32 {
-        0
-    }
-    fn handle_stop_game(&self) {}
-    fn handle_connection_timeout_warning(&self, _: u32) {}
-    fn process_local_user_input(&self, _: Msg, _: u8) -> Result<(), NetError> {
-        Ok(())
-    }
-}
-
-/// The client's transfer stream as TCP delivers it, in pieces of any size: `[length, u16 little-endian][bytes]`,
-/// repeated. Length 0 is the peer closing the connection, 0xffff a socket error.
-pub fn client_receive(mut data: &[u8]) {
-    let mut script = VecDeque::new();
-    while let Some((&length, rest)) = data.split_first_chunk() {
-        let length = u16::from_le_bytes(length);
-        let (piece, tail) = rest.split_at(usize::from(length % 0xffff).min(rest.len()));
-        script.push_back((length != 0xffff).then(|| piece.to_vec()));
-        data = tail;
-    }
-    let client = Client::new(Engine::new(script, &[]), Arc::new(Comms::new(0)));
-    client.receive_thread();
-}
-
 /// A recorded session's file: a start time, then `[time][size][message]` until its end.
 pub fn recording(data: &[u8]) {
-    let recorder = Arc::new(RecPlay::new(Engine::new(VecDeque::new(), data)));
+    let recorder = Arc::new(RecPlay::new(Engine(Mutex::new(data.iter().copied().collect()))));
     recorder.playback_mode_file(());
     recorder.playback_thread();
 }
