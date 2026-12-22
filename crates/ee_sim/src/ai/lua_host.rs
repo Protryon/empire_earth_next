@@ -396,49 +396,6 @@ impl<'a> Converter<'a> {
             !fields.is_empty() && fields.iter().enumerate().all(|(i, (k, _))| *k == OwnedKey::Int(i as i64 + 1));
         Some(if array { Value::Array(fields.into_iter().map(|(_, v)| v).collect()) } else { Value::Map(fields) })
     }
-
-    /// `convert`'s walk without the value (no copies, no path, no sort): false exactly where `convert` fails, in the
-    /// same Lua calls. Run after every step under `check_memory`; a failure converts again for the message.
-    fn check(&mut self, index: i32) -> bool {
-        let l = self.l;
-        match l.type_of(index) {
-            LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => true,
-            LUA_TNUMBER => l.is_integer(index),
-            LUA_TTABLE => self.check_table(l.abs_index(index)),
-            _ => false,
-        }
-    }
-
-    fn check_table(&mut self, index: i32) -> bool {
-        let l = self.l;
-        let table = l.to_pointer(index);
-        if self.open.contains(&table) || self.open.len() >= MAX_DEPTH {
-            return false;
-        }
-        if l.get_metatable(index) {
-            l.pop(1);
-            return false;
-        }
-        if !l.check_stack(4) {
-            return false;
-        }
-        self.open.push(table);
-        let top = l.get_top();
-        let mut ok = true;
-        l.push_nil();
-        while ok && l.next(index) {
-            let key_type = l.type_of(-2);
-            if !(key_type == LUA_TNUMBER && l.is_integer(-2)) && key_type != LUA_TSTRING {
-                ok = false;
-                break;
-            }
-            ok = self.check(l.get_top());
-            l.pop(1);
-        }
-        l.set_top(top);
-        self.open.pop();
-        ok
-    }
 }
 
 // ---- the runtime's Lua functions (no value with a destructor in any of them)
@@ -1415,15 +1372,15 @@ impl LuaHost {
         v
     }
 
-    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value.
+    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value. Only a memory
+    /// that is not plain data is converted, for the message with its path.
     fn check_memory(&mut self) -> bool {
         if self.is_open() {
             let memory = self.host().memory;
             let ctx = self.ctx();
             let base = ctx.get_top();
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
-            let mut c = Converter::new(ctx, b"");
-            let ok = c.check(-1);
+            let ok = ctx.is_plain_data(-1, MAX_DEPTH);
             ctx.set_top(base);
             if ok {
                 self.error.clear();
@@ -1692,6 +1649,81 @@ mod tests {
         assert_eq!(script.status(), Status::NoState);
         assert_eq!(script.error(), b"closed Lua session");
         assert_eq!(script.rng_state(), rng);
+    }
+
+    /// Each step runs the next of `chunks` on the memory, as a personality's step would.
+    fn remembering(chunks: &[&str]) -> LuaHost {
+        let mut source = String::from("local steps = {\n");
+        for chunk in chunks {
+            source += &format!("function(memory) {chunk} end,\n");
+        }
+        source += "}\nlocal n = 0\n\
+                   return {step = function(view, memory) n = n + 1 steps[n](memory) return {{verb = 'x'}} end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.clone().into_bytes())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"remembering"), false), "{}", String::from_utf8_lossy(host.error()));
+        host
+    }
+
+    fn step(host: &mut LuaHost) -> bool {
+        let mut orders = Value::Nil;
+        host.entry(c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
+    }
+
+    #[test]
+    fn a_step_that_leaves_more_than_data_in_the_memory_fails_with_its_path() {
+        let only = "(only integers, strings, booleans and tables)";
+        let deep = |n: usize| format!("local t = memory for i = 1, {n} do t.a = {{}} t = t.a end");
+        for (chunk, error) in [
+            ("memory.plan = {next = print}", format!("memory.plan.next: a function {only}")),
+            ("memory.plan = {1, {x = 0.5}}", format!("memory.plan[2].x: a float {only}")),
+            ("memory.plan = 4 / 2", format!("memory.plan: a float {only}")),
+            ("memory.plan = {} memory.plan.back = memory", "memory.plan.back: a cycle".to_string()),
+            ("memory.plan = setmetatable({}, {})", "memory.plan: a table with a metatable".to_string()),
+            ("setmetatable(memory, {__index = {}})", "memory: a table with a metatable".to_string()),
+            ("memory[1.5] = 1", "memory: a float key".to_string()),
+            ("memory[true] = 1", "memory: a key that is not an integer or a string".to_string()),
+            (&deep(MAX_DEPTH), format!("memory{}: nested too deep", ".a".repeat(MAX_DEPTH))),
+        ] {
+            let mut host = remembering(&["memory.kept = 1", chunk, "", "memory.plan = nil"]);
+            let mut saved = Vec::new();
+            assert!(step(&mut host) && host.save_memory(&mut saved), "{chunk}");
+            // the step that stores it fails, each later one until it is gone, and no save holds it
+            for later in 0..2 {
+                assert!(!step(&mut host), "{chunk}, {later}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+                assert!(!host.save_memory(&mut saved) && saved.is_empty(), "{chunk}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+            }
+            if error.starts_with("memory.plan") {
+                assert!(step(&mut host) && host.error().is_empty(), "{chunk}");
+                assert_eq!(host.status(), Status::Ok);
+                assert_eq!(text(&host.get_memory().unwrap()), "{kept=1}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_check_accepts_what_a_save_holds() {
+        let deepest = format!("local t = memory for i = 1, {} do t.a = {{}} t = t.a end", MAX_DEPTH - 1);
+        for chunk in [
+            "",
+            "memory.a = {1, 2, {}, {b = {}}} memory[-3] = 's' memory.c = false memory[7] = math.mininteger",
+            // the same table twice, but not inside itself
+            "local t = {x = {1}} memory.a = {t, t} memory.b = t.x",
+            deepest.as_str(),
+        ] {
+            let mut host = remembering(&[chunk, ""]);
+            assert!(step(&mut host), "{chunk}: {}", c_text(host.error()));
+            let memory = host.get_memory().expect(chunk);
+            let mut saved = Vec::new();
+            assert!(host.save_memory(&mut saved));
+            let mut loaded = remembering(&["", ""]);
+            assert!(loaded.restore_memory(&saved) && step(&mut loaded), "{chunk}");
+            assert!(lua_value::equal(&memory, &loaded.get_memory().unwrap()), "{chunk}");
+        }
     }
 
     #[test]
