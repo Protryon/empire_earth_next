@@ -100,8 +100,9 @@ registrations, but not file contents. The new lobby's `Identity.mods` field is a
 **Saves.** They store integer ids, so a save made with other tables is not protected. Record the ordered mod list, and
 refuse or warn on a difference.
 
-**Media.** Convert at install time with `tools/eemodel` (`.cem` to glTF, `.sst` to PNG), so that the game still reads
-only open formats.
+**Media.** Mods for this game bring glTF and PNG. OpenEE64's bring `.cem` and `.sst`: the game imports those into its own
+glTF and PNG files at its start (`ee_mods::media`), because players have no Python for `tools/eemodel`. The readers for
+play still know only open formats.
 
 ## 5. Plan
 
@@ -112,7 +113,7 @@ Each stage is useful alone. Stop after any of them.
 | 1 (done) | `ee_mods`: `mod.ini`, order, table scripts, epochs, texts; a command-line tool, no game | Extended Ages, Extra Animals, NeoEE's tables (offline) | Merged tables compile; every table written again gives the same bytes |
 | 2a (done) | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
 | 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused (still to be played; the sum is tested) |
-| 3 | Media overlay and import | Extra Animals | The new animals appear in the editor and behave |
+| 3 (done) | Media overlay and import: glTF and PNG, and the original forms | Extra Animals | The new animals appear in the editor and behave |
 | 4 | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
 | 5 | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
 | 6 | The Mods screen in iced, mod settings | - | Parity rules do not apply: it is a new screen |

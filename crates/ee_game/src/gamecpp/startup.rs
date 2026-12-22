@@ -375,7 +375,6 @@ pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath
 }
 
 /// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
-#[cfg_attr(test, allow(dead_code))] // the game's archive additions (app_direct_ops) are not built in tests
 pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
     let path = data_path()?;
     let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -430,6 +429,13 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
     replace_data_path(Some(data.into_shared()));
+    // the mods read the game's own tables through the path; then their media go in front of it, the last mod's first
+    let media = crate::mods::start().media_directories();
+    with_data_path_mut(|path| {
+        for directory in &media {
+            path.add_startup_directory(directory, false);
+        }
+    });
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
@@ -1420,7 +1426,7 @@ mod tests {
             row.record.fields.mKind = 7;
             table.push(row, &session.shared.collision);
         }
-        let handles: Vec<_> = table.indices().keys().copied().collect();
+        let handles: Vec<_> = table.handles().collect();
         drop(session.shared.graphics.replace(table, |_| {}));
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);

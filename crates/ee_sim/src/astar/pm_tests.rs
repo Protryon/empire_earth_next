@@ -3575,9 +3575,9 @@ fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     });
     assert_eq!(services.held_unit(7), 0x1100);
     assert_eq!(owner.inspect(|world| crate::astar::pm_host::saved_unit(world, 7)), 0);
-    let seed = owner.inspect(|world| world.shared.random.seed());
+    let seed = owner.inspect(|world| world.gameplay_seed());
     assert!(services.begin_unit_path(PathWalker::Saved(7), PathOrigin::Pending { to: (2, 3) }, sim_world).is_none());
-    assert_eq!(owner.inspect(|world| world.shared.random.seed()), seed);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), seed);
     owner.update(|world| assert!(!world.unit_ids.unregister(7, 0x1100)));
     assert_eq!(services.held_unit(7), 0);
 }

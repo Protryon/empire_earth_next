@@ -260,8 +260,15 @@ impl ModelReader {
         self.finish_release(retired);
     }
 
-    /// The original releases first, even when both handles are equal.
+    /// The original releases first, even when both handles are equal: the last user's model is gone then. With other
+    /// users left, placing the same model again changes no count.
     pub fn set_placed_model(&self, slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
+        if let Some(placed) = model.filter(|_| *slot == model) {
+            let table = self.0.table.read().unwrap();
+            if let Some(node) = table.get(placed).filter(|node| node.references > 2) {
+                return node.collision_id();
+            }
+        }
         if let Some(old) = slot.take() {
             self.dereference(old);
         }
@@ -295,20 +302,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world_and_gameplay_stream() {
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
         let models = ModelLibrary::new();
         let mut world = crate::World::with_models(models.reader());
         assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
         let ai = world.ai_session().clone();
         let session = Arc::downgrade(&world.shared);
-        let stream = Arc::downgrade(&world.shared.random);
         let recording = Arc::downgrade(&world.shared.recording);
         let log = Arc::downgrade(&world.shared.log);
         world.clear();
         assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
         drop(world);
         assert!(session.upgrade().is_none());
-        assert!(stream.upgrade().is_none());
         assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
         assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
     }

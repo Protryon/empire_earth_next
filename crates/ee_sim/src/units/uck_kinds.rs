@@ -44,7 +44,7 @@ impl ActionChange {
             action,
             #[cfg(not(test))]
             shot: matches!(action, Action::Missile | Action::Projectile)
-                .then(|| crate::combat::shots::ShotAction::read(&target, entry.capture.is_some())),
+                .then(|| crate::combat::shots::ShotAction::read(&target, entry.capture)),
             #[cfg(not(test))]
             entry,
         }
@@ -491,7 +491,7 @@ pub mod game {
                     kind,
                     target: update.target,
                     class,
-                    capture: update.capture,
+                    capture: update.capture.is_some(),
                 });
             }
             Update::Priest => {

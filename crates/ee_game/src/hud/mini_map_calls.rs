@@ -80,7 +80,7 @@ pub(crate) mod ffi {
             return;
         }
         let map = crate::ui_runtime::uit_direct::map_dimensions(sim_world);
-        let extent = ee_render::gfx::minimap::MapExtent { height: map.height, width: map.width, size: map.size as i32 };
+        let extent = ee_render::gfx::minimap::MapExtent { height: map.height, width: map.width, size: map.size };
         let transforms = ee_render::gfx::minimap::transforms(extent);
         let [left, top, right, bottom] = super::update_bounds(map, &transforms.map_to_pixel);
         crate::hud::mm_direct::mm_set_bounds(left, top, right, bottom);

@@ -85,10 +85,9 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
         recording: record_context(sim_world),
     };
     let players = roster(count, sim_world);
-    let random = sim_world.shared.random.clone();
-    let sheet = ScoreSheet::capture(sim_world, &players, settings, &random);
+    let sheet = ScoreSheet::capture(sim_world, &players, settings);
     let end_time = sheet.end_time();
-    let scores = sheet.calculate();
+    let scores = sheet.calculate(sim_world);
     let players = roster(count, sim_world);
     let archive = ArchiveSettings {
         teams: std::array::from_fn(|i| {

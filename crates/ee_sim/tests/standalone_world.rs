@@ -141,8 +141,8 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
             saved.mGameTime += elapsed;
             world.install_legacy_physics(saved);
             let clock = world.shared.clock.snapshot().unwrap();
-            let draw = world.shared.random.generate_int(0, 1000);
-            (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.shared.random.seed())
+            let draw = world.draw_int(0, 1000);
+            (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.gameplay_seed())
         })
     }
 
@@ -154,7 +154,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
     let other = start(456);
     for (elapsed, expected_tick) in input.into_iter().zip(expected) {
         other.update(|world| {
-            world.shared.random.generate();
+            world.draw();
             assert_eq!(step(&replay, elapsed), expected_tick);
         });
         step(&other, elapsed * 2);
@@ -595,7 +595,7 @@ fn effects_and_volcanoes_advance_only_their_own_session() {
     let second = WorldStore::default();
     let a = first.shared();
     let b = second.shared();
-    let physics = a.random.seed();
+    let physics = first.inspect(|world| world.gameplay_seed());
     let mut reference = ee_base::random::URandom::new(1);
     let initial = reference.generate();
     assert_eq!(a.effect_random.random(), initial);
@@ -606,7 +606,7 @@ fn effects_and_volcanoes_advance_only_their_own_session() {
     assert_eq!(first.shared().effect_random.jitter_seed(), 7);
     assert_eq!(first.shared().effect_random.random(), reference.generate());
     assert_eq!(b.effect_random.random(), initial);
-    assert_eq!(a.random.seed(), physics);
+    assert_eq!(first.inspect(|world| world.gameplay_seed()), physics);
 }
 
 #[test]
@@ -727,11 +727,11 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
             saved.mCurrentTick += 1;
             w.install_legacy_physics(saved);
             w.request_replant(unit);
-            let draw = shared.random.generate_int(0, 1000);
+            let draw = w.draw_int(0, 1000);
             w.improvement_rejected(draw.to_le_bytes().to_vec());
         });
         support_session::update(owner, |w| w.request_replant(unit + 1));
-        (shared.clock.saved().mCurrentTick, shared.random.seed())
+        (shared.clock.saved().mCurrentTick, support_session::inspect(owner, |w| w.gameplay_seed()))
     }
 
     let live = Connected::default();
@@ -769,13 +769,13 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
             .update(|world| ee_sim::units::physics_tick::PhysicsTick::begin(world, start))
             .expect("live physics tick");
         let saved = shared.clock.saved();
-        let (angle, direction) = saved.advance_wind(yaw, &shared.random);
+        let (angle, direction) = saved.advance_wind(yaw, store.update(|world| world.draw()));
         store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));
         (
             tick.clock_ms.to_bits(),
             saved.mGameTime,
             saved.mTickRandom,
-            shared.random.seed(),
+            store.inspect(|world| world.gameplay_seed()),
             [angle, direction.x, direction.y, direction.z].map(f32::to_bits),
         )
     }
@@ -789,16 +789,16 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
             ..world.shared.clock.saved()
         })
     });
-    shared.random.set_seed(755);
+    live.update(|world| world.restore_gameplay_seed(755));
     let first = run(&live, 0.0, 5);
     assert_eq!(first.1, 62);
     let checkpoint = shared.clock.saved();
-    let seed = shared.random.seed();
+    let seed = live.inspect(|world| world.gameplay_seed());
     let replay = WorldStore::default();
     let mut yaw = f32::from_bits(first.4[0]);
     let expected = run(&live, yaw, 55);
     replay.update(|world| world.install_legacy_physics(checkpoint));
-    replay.shared().random.set_seed(seed);
+    replay.update(|world| world.restore_gameplay_seed(seed));
     assert_eq!(run(&replay, yaw, u32::MAX - 4), expected);
     assert_eq!(expected.1, 125);
     yaw = f32::from_bits(expected.4[0]);
@@ -809,7 +809,7 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     }
     assert_eq!(shared.clock.saved().mNumTicksDone, 9);
     assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
-    assert_eq!(shared.random.seed(), replay.shared().random.seed());
+    assert_eq!(live.inspect(|world| world.gameplay_seed()), replay.inspect(|world| world.gameplay_seed()));
 }
 
 #[test]

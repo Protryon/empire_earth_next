@@ -773,7 +773,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     tree.rts.mTileX = 2;
     tree.rts.mTileY = 2;
     let (id, tree) = world.units_mut().insert(tree, false);
-    world.shared.random.set_seed(1);
+    world.restore_gameplay_seed(1);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), forest);
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
@@ -781,7 +781,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
             ..world.shared.clock.saved()
         });
         assert_eq!(Regrowth::begin(&mut world, tree, 0).is_some(), time == 88);
-        assert_eq!(world.shared.random.seed() == 1, time == 87);
+        assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
     cm_passes::remove_player_forest_tile(&mut world, tree);
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);

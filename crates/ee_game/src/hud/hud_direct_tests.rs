@@ -94,52 +94,35 @@ fn nested_form_actions_own_independent_buffers() {
 }
 
 #[test]
-fn a_string_op_falls_through_for_a_missing_string() {
-    let sim_world = &mut ee_sim::World::new();
+fn a_missing_string_keeps_the_held_text() {
     let scope = crate::sim_world::WorldScope::read();
     let mut h = head(&scope, "kept");
-    let mut io = EeScreensMainFormIo::default();
     let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
-    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, missing as i64, 0, &mut io, sim_world), None);
+    hold_string(&mut h, missing.into());
     assert_eq!(h.text.bytes(), b"kept");
     let (id, text) = present(1);
-    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, id as i64, 0, &mut io, sim_world), Some(0));
+    hold_string(&mut h, id.into());
     assert_eq!(h.text.bytes(), text.as_bytes());
 }
 
 #[test]
-fn the_toolkit_ops_answer_zero_without_a_form() {
-    let sim_world = &mut ee_sim::World::new();
+fn the_controls_answer_nothing_without_a_form() {
+    let world = &mut ee_sim::World::new();
     let scope = crate::sim_world::WorldScope::read();
-    let mut h = head(&scope, "");
-    let mut io = EeScreensMainFormIo::default();
-    for op in [
-        EE_SCREENS_MF_OP_LABEL_INT,
-        EE_SCREENS_MF_OP_LABEL_DIFFERS,
-        EE_SCREENS_MF_OP_INFO_HAS_TEXT,
-        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT,
-        EE_SCREENS_MF_OP_MOUSE_CAPTURED,
-        crate::input::mouse_modes::EE_SCREENS_MF_OP_MD_CAPTURED,
-        EE_SCREENS_MF_OP_FORM_VISIBLE,
-        EE_SCREENS_MF_OP_BASE_COPY_DATA,
-        EE_SCREENS_MF_OP_ALL_DIRTY,
-    ] {
-        assert_eq!(main_form(&mut h, op, 1, 1, &mut io, sim_world), Some(0), "op {op}");
-    }
-    // an op the C++ answers
-    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_POPULATION, 0, 0, &mut io, sim_world), None);
-}
-
-#[test]
-fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
-    let sim_world = &mut ee_sim::World::new();
-    let scope = crate::sim_world::WorldScope::read();
-    let mut h = head(&scope, "");
-    let mut io = EeScreensMainFormIo::default();
-    io.f[..4].fill(9.0);
-    // SAFETY: h holds a live text record and no form is required for the viewport.
-    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, &mut io, sim_world), Some(0));
-    assert_eq!(io.f[..4], [0.0; 4]);
+    let mut call = head(&scope, "");
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    use crate::hud::main_form::FormHost;
+    use crate::input::mouse_modes::MouseHost;
+    let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
+    assert_eq!(h.label_number(1), 0);
+    assert!(!h.label_differs(1));
+    assert!(!h.has_message_text() && !h.has_message_portrait());
+    assert!(!h.mouse_captured() && !h.mode_captured());
+    assert!(!h.is_visible());
+    assert_eq!(h.base_copy_data(), 0);
+    h.redraw_controls();
+    assert!(!h.has_player(world));
+    assert!(fake.log.is_empty());
 }
 
 #[test]
@@ -182,9 +165,8 @@ fn the_status_box_keeps_its_two_counts() {
 }
 
 #[test]
-fn the_main_game_events_ops_on_the_form_record() {
+fn the_main_game_events_use_the_form_record() {
     use crate::hud::main_form_fields::*;
-    use crate::hud::main_game::*;
     let form = crate::ui_runtime::world_form::register_hud(
         crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
         crate::sim_world::cell(),
@@ -192,14 +174,18 @@ fn the_main_game_events_ops_on_the_form_record() {
     );
     let key = form.get();
     with_fields(key, |fields| fields.mUIState = 6);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), Some(6));
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1, &ee_sim::World::new()), Some(0));
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3, &ee_sim::World::new()), Some(0));
+    assert_eq!(ui_state(key), 6);
+    lock_cursor(key, true);
+    set_current_group(key, 3);
     assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
-    // no form: the C++'s (never asked so); (the dialog test reads the world's views: a live game only)
-    assert_eq!(main_game(0, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, &ee_sim::World::new()), None);
+    lock_cursor(key, false);
+    assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
+    // no form: nothing is read or written
+    assert_eq!(ui_state(0), 0);
+    lock_cursor(0, true);
+    set_current_group(0, 9);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, 3)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     remove_objects(key);
-    assert_eq!(main_game(key, EE_SCREENS_GAME_MG_UI_STATE, 0, &ee_sim::World::new()), None);
+    assert_eq!(ui_state(key), 0);
 }

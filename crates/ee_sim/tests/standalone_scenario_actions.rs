@@ -27,7 +27,7 @@ impl Session {
             player.rts.mPlayerID = u32::from(id);
             world.set_player(PlayerId::new(id).unwrap(), player);
         }
-        world.shared.random.set_seed(73);
+        world.restore_gameplay_seed(73);
         world.set_standalone_rate(16, 1.);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 900, ..world.shared.clock.saved() });
         let store = world.scenario_mut();
@@ -178,16 +178,16 @@ fn missing_candidate_tree_rejects_before_player_shuffle_or_research() {
     let mut s = Session::new();
     let a = s.install_tree(PlayerId::new(1).unwrap());
     let random_human = EeScenarioEffectFields { mPlayer: 1, ..technology(true) };
-    let seed = s.owner.shared().random.seed();
+    let seed = s.owner.inspect(|world| world.gameplay_seed());
     assert_eq!(s.execute(random_human), Err(EffectError::Unsupported { kind: 2, action: 5 }));
-    assert_eq!(s.owner.shared().random.seed(), seed);
+    assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), seed);
     assert!(s.pending().is_empty());
     assert!(!s.owner.inspect(|world| world.tech().fields(a).mIsResearched));
     let b = s.install_tree(PlayerId::new(2).unwrap());
     s.execute(random_human).unwrap();
     let mut rng = ee_base::random::URandom::new(seed);
     let first = rng.generate_int(0, 1) == 1;
-    assert_eq!(s.owner.shared().random.seed(), rng.seed);
+    assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), rng.seed);
     s.owner.inspect(|world| {
         assert_eq!(world.tech().fields(a).mIsResearched, first);
         assert_eq!(world.tech().fields(b).mIsResearched, !first);
@@ -234,7 +234,7 @@ fn ambient_weather_retires_only_installed_storms_and_can_be_reenabled() {
 #[test]
 fn retired_classic_ai_actions_are_inert_but_unknown_actions_still_fail() {
     let mut s = Session::new();
-    let seed = s.owner.shared().random.seed();
+    let seed = s.owner.inspect(|world| world.gameplay_seed());
     for action in 0..=3 {
         s.execute(EeScenarioEffectFields { mType: 6, mAIAction: action, mPlayer: 1, ..Default::default() }).unwrap();
     }
@@ -242,7 +242,7 @@ fn retired_classic_ai_actions_are_inert_but_unknown_actions_still_fail() {
         s.execute(EeScenarioEffectFields { mType: 6, mAIAction: 7, ..Default::default() }),
         Err(EffectError::Unsupported { kind: 6, action: 7 })
     );
-    assert_eq!(s.owner.shared().random.seed(), seed);
+    assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), seed);
     assert!(s.pending().is_empty());
 }
 

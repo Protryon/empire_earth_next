@@ -159,7 +159,6 @@ pub(super) fn controller(world: &crate::World, player: &crate::world::Player) ->
     player.computer()?;
     Some(EeCpPlaceCtx {
         data: world.data().clone(),
-        random: world.shared.random.clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -429,7 +428,7 @@ fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: boo
     let recording = &ctx.session.recording;
     let event = pc::event_in(world, recording, ctx.player, method);
     let player = world.player_by_handle(ctx.player).expect("registered player");
-    if let Some(resources) = pg::group_resources(world, player, recording, ctx.capture) {
+    if let Some(resources) = pg::group_resources(world, player, ctx.capture) {
         pg::apply_groups(world, ctx, resources, rebuild);
     }
     if let Some(scope) = event {
@@ -1246,10 +1245,9 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
     let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
-    let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
-        let note = crate::units::uu_note::Note::for_session(40, Some(session));
+        let note = crate::units::uu_note::Note::begin(world, 40);
         note.i(base.into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }
@@ -1605,7 +1603,7 @@ impl<'t> Update<'t> {
                 // Keep the normal random draw even when the lobby names
                 // a premade opponent for a playtest comparison.
                 let era = world.tech().era(map.epoch);
-                let draw = super::events::choose_civilization(&self.cp.ctx.random, era, map.waterless, map.space);
+                let draw = super::events::choose_civilization(world, era, map.waterless, map.space);
                 let file = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.computer_mut())
@@ -1852,7 +1850,7 @@ pub(crate) fn stage_managers(
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
     let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
     while let Some(lines) = (&mut pass).apply_in(world) {
-        pass.selected = Some(lines.draw(&ctx.random));
+        pass.selected = Some(lines.draw(world));
     }
     if pass.result != 0 {
         return Err("native manager restore failed");
@@ -1863,7 +1861,7 @@ pub(crate) fn stage_managers(
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: &mut crate::World) -> i32 {
     let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass, sim_world) {
-        pass.selected = Some(lines.draw(&cp.ctx.random));
+        pass.selected = Some(lines.draw(sim_world));
     }
     for unit in pass.retirements.into_iter().rev() {
         crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false, sim_world);

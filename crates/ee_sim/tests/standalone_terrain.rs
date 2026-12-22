@@ -28,7 +28,7 @@ fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
 #[test]
 fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let source = Arc::new(WorldStore::new(World::new()));
-    source.shared().random.set_seed(27);
+    source.update(|world| world.restore_gameplay_seed(27));
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 10,
@@ -44,7 +44,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
         world.set_standalone_rate(1, 1.);
         world.install_legacy_physics(source.shared().clock.saved());
     });
-    target.shared().random.set_seed(source.shared().random.seed());
+    target.update(|world| world.restore_gameplay_seed(source.inspect(|world| world.gameplay_seed())));
     let archive = TerrainArchive::decode(&terrain).unwrap();
     target.update(|world| archive.install(world)).unwrap();
     assert_eq!(target.inspect(TerrainArchive::save).unwrap(), terrain);
@@ -56,7 +56,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     assert_eq!(restored.save(&target).unwrap(), storms);
     for _ in 0..10 {
         assert_eq!(tick(&source, &mut weather), tick(&target, &mut restored));
-        assert_eq!(source.shared().random.seed(), target.shared().random.seed());
+        assert_eq!(source.inspect(|world| world.gameplay_seed()), target.inspect(|world| world.gameplay_seed()));
     }
 }
 
@@ -113,14 +113,7 @@ fn terrain_mesh_visibility_and_column_major_ai_data_survive_fresh_handles() {
     let target = WorldStore::new(world);
     for kind in [STORM_RAIN, STORM_SNOW] {
         let route = target.update(|sim_world| {
-            StormRoute::choose_standalone(
-                &target,
-                kind.into(),
-                &target.shared().random,
-                PlayerId::new(1).unwrap(),
-                &terrain,
-                sim_world,
-            )
+            StormRoute::choose_standalone(&target, kind.into(), PlayerId::new(1).unwrap(), &terrain, sim_world)
         });
         assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
     }

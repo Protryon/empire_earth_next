@@ -1563,15 +1563,13 @@ fn an_empty_group_does_not_consume_the_acknowledgement_delay() {
     w.arena.clone().edit(|sim_world| add(&mut w, group, unit, sim_world));
     w.log.clear();
     w.inspect(|world, _| world.shared.clock.set_presentation_ms(42));
-    let session = w.inspect(|world, _| world.shared.clone());
-    let random = session.random.as_ref();
-    random.set_seed(42);
+    w.arena.clone().edit(|world| world.restore_gameplay_seed(42));
     w.arena.clone().edit(|sim_world| acknowledge(&mut w, group, sim_world));
     w.arena.clone().edit(|sim_world| acknowledge(&mut w, group, sim_world));
     let mut expected = ee_base::random::URandom::new(42);
     expected.generate();
     expected.generate();
-    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(w.inspect(|world, _| world.gameplay_seed()), expected.seed);
     assert_eq!(w.log, ["sound Acknowledgement 0x10"]);
 }
 
@@ -1582,12 +1580,7 @@ fn group_acknowledgement_cancels_when_a_draw_observer_replaces_the_world() {
     let group = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Selected, PLAYER, 0, sim_world));
     w.arena.clone().edit(|sim_world| add(&mut w, group, unit, sim_world));
     let owner = w.arena;
-    let session = owner.0.lock().unwrap().shared.clone();
-
-    session.random.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
-        *world = crate::World::new();
-    });
+    owner.0.lock().unwrap().observe_draws(|_, world| *world = crate::World::new());
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::units::selection::acknowledgement_member(
             owner.as_ref(),

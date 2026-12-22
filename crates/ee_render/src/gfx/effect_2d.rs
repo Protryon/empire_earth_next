@@ -263,7 +263,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
         self.ask().spawn_point(kind, self.world)
     }
     fn object_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
     fn object_texture(&mut self, index: u32) -> EeGfxTexture {
         self.ask().texture_at(index)

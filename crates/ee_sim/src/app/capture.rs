@@ -128,8 +128,6 @@ pub struct Recording {
     #[cfg(test)]
     direct: OnceLock<std::sync::Mutex<Writer<Box<dyn Write + Send>>>>,
     pub(crate) unit_step: crate::units::physics_save::CaptureStep,
-    unit_notes: std::sync::Mutex<crate::units::notes::Notes>,
-    pub(crate) utilities: crate::units::uu_note::Utilities,
     astar_events: AtomicBool,
     pub(crate) continent_query: AtomicBool,
     decision_tables_done: AtomicBool,
@@ -175,12 +173,6 @@ impl Recording {
         if let Some(observer) = self.observer.get() {
             observer.lock().unwrap().write(&record_bytes(tag, payload), _world).unwrap();
         }
-    }
-
-    /// Lock only while folding words or checking a store read. A host callback
-    /// may start another action or note on the same recording.
-    pub(crate) fn unit_notes(&self) -> std::sync::MutexGuard<'_, crate::units::notes::Notes> {
-        self.unit_notes.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Include the individual A* queries in addition to their count and digest.

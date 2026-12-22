@@ -1623,7 +1623,7 @@ pub(super) fn next_to_tile(world: &crate::World, [x, y]: [i32; 2], size: i32, ti
         return true;
     }
     let matches = |p: &[i32; 2]| p.map(i64::from) == tile;
-    super::uu_direct::square_ring(&world.shared.recording, x, y, size, size, true).iter().any(matches)
+    super::uu_direct::square_ring(world, x, y, size, size, true).iter().any(matches)
         || super::uu_direct::corners_in(world, 0, [x, y], [size, size], true).iter().any(matches)
 }
 

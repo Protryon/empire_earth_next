@@ -710,12 +710,11 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let hit = Hit { source, target, player: 1, before: 6, amount: 1 };
     let strike = Strike { hit, react: true, hunt: None };
-    world.shared.random.set_seed(1);
+    world.restore_gameplay_seed(1);
+    world.observe_draws(|_, world| world.ignore_draws());
     let store = crate::world::game_hooks::WorldStore::new(world);
-    let session = store.shared();
-    session.random.set_trace(Some(std::sync::Arc::new(|stream, _| stream.set_trace(None))));
     let draw = store.update(|world| strike.settle(world, Some(attacker), None)).expect_err("observed draw");
-    assert_eq!(session.random.seed(), 1);
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), 1);
     let roll = (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| draw.finish(&store, world)).unwrap();
     store.update(|world| {
         // Reuse the same address before settlement. The attacker still sees
@@ -728,6 +727,6 @@ fn direct_damage_defers_settlement_until_after_the_recoil_observer() {
         assert!(matches!(strike.settle(world, Some(attacker), Some(roll)), Ok(true)));
         assert_eq!(world.units().get(next).unwrap().complex.mRoll, 0.);
         assert_eq!(world.units().get(attacker).unwrap().complex.mExperience, 1);
-        assert_eq!(world.shared.random.seed(), 1_210_316_419);
+        assert_eq!(world.gameplay_seed(), 1_210_316_419);
     });
 }

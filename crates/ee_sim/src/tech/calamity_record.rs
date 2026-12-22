@@ -1093,7 +1093,7 @@ impl<'a> CastBinding<'a> {
                     if let Some(CastLaunch::Infection(super::calamity_disease_fx::Launch::Scatter(scatter))) =
                         &mut ready.launch
                     {
-                        if let Some(beam) = scatter.next_beam(&shared.random) {
+                        if let Some(beam) = scatter.next_beam(sim_world) {
                             phase = Bind::Beam(ready, beam, shared);
                             continue;
                         }
@@ -1995,9 +1995,7 @@ impl CalamityTick {
     #[cfg(not(test))]
     pub fn advance(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use super::calamity_update::kind;
-        let session = owner.tick_session().expect("cast tick requires an installed session");
-        let random = session.random.as_ref();
-        while let Some(next) = self.sweep(owner, random, sim_world) {
+        while let Some(next) = self.sweep(owner, sim_world) {
             let snapshot = match next {
                 unit_tick::Next::Unit(completed) => {
                     self.finish_order(owner, completed, sim_world);
@@ -2021,9 +2019,9 @@ impl CalamityTick {
             let result = if disaster {
                 let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot);
                 let result = match kind {
-                    kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed, random, sim_world),
+                    kind::EARTHQUAKE => super::calamity_quake::update(&mut step, elapsed, sim_world),
                     kind::HURRICANE => super::calamity_hurricane::update(&mut step, elapsed, sim_world),
-                    _ => super::calamity_disaster::update(&mut step, elapsed, random, sim_world),
+                    _ => super::calamity_disaster::update(&mut step, elapsed, sim_world),
                 };
                 step.commit(sim_world);
                 fields = step.fields;

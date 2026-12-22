@@ -158,9 +158,6 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<EventKey>) {
 fn rec_form(rec: &FormCallHead) -> usize {
     rec.o.mForm
 }
-pub(crate) fn mf_tooltip_shadow(rec: &FormCallHead) -> bool {
-    crate::ui_runtime::world_form::get_by_key(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
-}
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     if let Some(form) = crate::ui_runtime::world_form::get_by_key(rec_form(rec)) {
         form.set_tooltip_shadow(value);

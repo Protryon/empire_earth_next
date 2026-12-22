@@ -142,6 +142,7 @@ impl ShimArg for crate::hud::main_form::HudUpdate {}
 impl ShimArg for &crate::sim_world::WorldCell {}
 
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
+use crate::hud::hud_sends::Msg as HudMessage;
 
 #[cfg(test)]
 impl fmt::Debug for FormCallHead<'_> {
@@ -197,6 +198,7 @@ macro_rules! plain_args {
 plain_args!(
     IntroFlag,
     PlayerInformation,
+    &HudMessage,
     [i32; 2],
     std::num::NonZeroI32,
     &ee_sim::formations::units::Formation,
@@ -981,7 +983,6 @@ shims! {
     @sim_world: &ee_sim::World; fn hack_place(rec: &FormCallHead, x: f32, y: f32) = ui14a_direct::hack_place;
     fn mf_mouse_x(rec: &FormCallHead) -> f32 = obj_direct::mf_mouse_x;
     fn mf_mouse_y(rec: &FormCallHead) -> f32 = obj_direct::mf_mouse_y;
-    fn mf_mouse_mode(rec: &FormCallHead) -> i64 = uit_direct::mf_mouse_mode;
     @sim_world: &ee_sim::World; fn cinematic_ending() -> bool = ui15a_direct::cinematic_ending;
     fn post_cinematic_screen_shot() = ui_make::post_cinematic_screen_shot;
     fn end_cinematic_event_new() -> Option<EventKey> = ui14a_direct::end_cinematic_event_new;
@@ -1582,10 +1583,7 @@ shims! {
     fn mf_gate_direction(rec: &FormCallHead) -> i64 = uit_direct::mf_gate_direction;
     fn mf_set_gate_direction(rec: &FormCallHead, value: i64) = uit_direct::mf_set_gate_direction;
     fn mf_wall_state(rec: &FormCallHead) -> i64 = uit_direct::mf_wall_state;
-    fn mf_set_wall_state(rec: &FormCallHead, value: i64) = uit_direct::mf_set_wall_state;
-    fn mf_tooltip_shadow(rec: &FormCallHead) -> bool = tk_direct::mf_tooltip_shadow;
     fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) = tk_direct::mf_set_tooltip_shadow;
-    fn mf_build_tech(rec: &FormCallHead) -> i64 = uit_direct::mf_build_tech;
     fn mf_set_build_tech(rec: &FormCallHead, value: i64) = ui14a_direct::mf_set_build_tech;
     fn mf_poll(rec: &FormCallHead) -> i64 = ui14a_direct::mf_poll;
     @sim_world: &mut ee_sim::World; fn mf_scroll(rec: &FormCallHead) = ui14a_direct::mf_scroll;
@@ -1634,7 +1632,8 @@ shims! {
     fn mf_fill_hack(rec: &FormCallHead) = ui14a_direct::mf_fill_hack;
     @sim_world: &ee_sim::World; fn mf_has_techs() -> bool = tech_direct::mf_has_techs;
     @sim_world: &ee_sim::World; fn mf_text_epoch_title(rec: &mut FormCallHead) = ui14a_direct::mf_text_epoch_title;
-    @sim_world: &mut ee_sim::World; fn mf_media_old_load(rec: &mut FormCallHead) = ui14a_direct::mf_media_old_load;
+    fn hud_send(message: &HudMessage) -> i64 = crate::hud::hud_sends::send;
+    fn mf_media_old_load(rec: &mut FormCallHead) = ui14a_direct::mf_media_old_load;
     fn mf_has_media_old(rec: &FormCallHead) -> bool = uit_direct::mf_has_media_old;
     @sim_world: &ee_sim::World; fn mf_player_media_id() -> i64 = tech_direct::mf_player_media_id;
     @sim_world: &ee_sim::World; fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;

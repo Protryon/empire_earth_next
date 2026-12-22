@@ -3,14 +3,14 @@ use crate::ids::UnitClassHandle;
 
 #[test]
 fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
-    let stream = NoteStream::default();
-    let mut outer = Note::begin(Some(&stream), 1);
-    let inner = Note::begin(Some(&stream), 9);
+    let notes = CallNotes::default();
+    let mut outer = Note::begin(Some(&notes), 1);
+    let inner = Note::begin(Some(&notes), 9);
     assert!(outer.is_on() && !inner.is_on());
-    assert!(inner.end(5).is_none());
+    assert!(inner.end(&notes, 5).is_none());
     outer.i(2);
-    assert!(outer.end(5).unwrap().record.is_none());
-    let output = Note::begin(Some(&stream), 3).end(6).unwrap();
+    assert!(outer.end(&notes, 5).unwrap().record.is_none());
+    let output = Note::begin(Some(&notes), 3).end(&notes, 6).unwrap();
     // the tick 5 record: one call of words 1, 2
     let mut digest = FNV_OFFSET;
     for word in [1u32, 2] {
@@ -26,7 +26,7 @@ fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
 fn nothing_records_without_the_capture() {
     let note = Note::begin(None, 1);
     assert!(!note.is_on());
-    assert!(note.end(0).is_none());
+    assert!(note.end(&CallNotes::default(), 0).is_none());
 }
 
 /// A world of three units (ids 100 + handle), class 7 of type 0x42, a two-waypoint path, a location goal.
@@ -65,7 +65,7 @@ impl NoteWorld for Notes {
 }
 
 fn on(kind: u32) -> Note {
-    Note::begin(Some(&NoteStream::default()), kind)
+    Note::begin(Some(&CallNotes::default()), kind)
 }
 
 fn bits(v: f32) -> u32 {
@@ -113,35 +113,33 @@ fn an_off_note_reads_nothing_and_keeps_no_words() {
 }
 
 #[test]
-fn note_finishes_on_its_original_step_source_and_stream() {
+fn a_note_belongs_to_one_world_and_takes_its_step() {
     use crate::app::capture::tests::recorded_on;
     use crate::combat::capture::records;
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    let bytes = recorded_on("class-body", first.shared.recording.clone(), |owner| {
-        let diagnostics = Default::default();
+    let bytes = recorded_on("class-body", first.shared.recording.clone(), |_| {
         first.publish_clock();
-        let pending = Note::for_session(1, &diagnostics, owner);
-        let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |other| {
-            let other_diagnostics = Default::default();
+        let pending = Note::of(&first, 1);
+        let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |_| {
             second.publish_clock();
             second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mNumTicksDone: 55,
                 ..second.shared.clock.saved()
             });
-            Note::for_session(7, &other_diagnostics, other).commit();
+            Note::of(&second, 7).commit(&second);
             first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
                 mNumTicksDone: 12,
                 ..first.shared.clock.saved()
             });
-            pending.commit();
+            pending.commit(&first);
         });
         assert!(nested.is_empty());
         first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: 13,
             ..first.shared.clock.saved()
         });
-        Note::for_session(2, &diagnostics, owner).commit();
+        Note::of(&first, 2).commit(&first);
     });
     let rows = records(&bytes).unwrap();
     assert_eq!(rows.len(), 1);

@@ -53,7 +53,6 @@ impl super::step::UnitStep<'_> {
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
 pub(super) struct AnimationSnapshot {
-    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     model: Option<u64>,
     fallback_model: u64,
     foundation: bool,
@@ -94,7 +93,6 @@ impl AnimationSnapshot {
             u.complex.mIsFoundation && object_kinds_of(u.rts.mObjectKind.mValue) & EE_OBJECT_KIND_COMPLEX_UNIT != 0
         });
         Self {
-            graphics: w.shared.graphics.clone(),
             model,
             fallback_model,
             foundation,
@@ -114,21 +112,22 @@ impl AnimationSnapshot {
         }
     }
 
-    fn for_tick(mut sample: impl FnMut() -> Self) -> EeUnitsAnimateIn {
+    fn for_tick(
+        graphics: &crate::geom::graphic_store::GraphicLibrary,
+        mut sample: impl FnMut() -> Self,
+    ) -> EeUnitsAnimateIn {
         let mut before = sample();
         if let Some(model) = before.model {
             // Freeze the clock before the first lookup. A missing graphic
             // retries against the live model, state and pause flag.
-            if let Some(graphic) = before.graphics.fields(model) {
-                return before.input(&graphic);
+            if let Some(input) = graphics.with_fields(model, |graphic| before.input(graphic)) {
+                return input;
             }
             before = sample();
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        if let Some(graphic) = before.graphics.fields(before.fallback_model) {
-            apply_animation_model(&mut input, &graphic);
-        }
+        graphics.with_fields(before.fallback_model, |graphic| apply_animation_model(&mut input, graphic));
         // Foundation and retry paths read the clock after graphics.
         sample().complete_late(&mut input);
         input
@@ -251,9 +250,7 @@ fn attack_model(
         sim_world,
     )?;
     let mut input = EeUnitsAnimateIn { state, ..Default::default() };
-    if let Some(graphic) = graphics.fields(model) {
-        apply_animation_model(&mut input, &graphic);
-    }
+    graphics.with_fields(model, |graphic| apply_animation_model(&mut input, graphic));
     Some((input, frame))
 }
 
@@ -286,20 +283,16 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     let unit = row.handle;
     #[cfg(not(test))]
     let (i, idle) = {
+        let world = &*sim_world;
         let mut idle = None;
-        let i = AnimationSnapshot::for_tick(|| {
-            h.map_records(
-                |world| {
-                    let sample = AnimationSnapshot::sample(world, class, row);
-                    // Only a paused idle loop can require a draw. The model
-                    // lookup may retry with a different animation.
-                    if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
-                        idle = Some(world.defer_gameplay_draw());
-                    }
-                    sample
-                },
-                sim_world,
-            )
+        let i = AnimationSnapshot::for_tick(&world.shared.graphics, || {
+            let sample = AnimationSnapshot::sample(world, class, row);
+            // Only a paused idle loop can require a draw. The model
+            // lookup may retry with a different animation.
+            if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
+                idle = Some(world.defer_gameplay_draw());
+            }
+            sample
         });
         (i, idle)
     };

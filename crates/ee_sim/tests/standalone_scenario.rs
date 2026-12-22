@@ -353,7 +353,7 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     use ee_sim::scenario::trigger_members::{OfflineTrigger, TriggerError, TriggerList};
 
     let mut world = World::new();
-    world.shared.random.set_seed(17);
+    world.restore_gameplay_seed(17);
     let store = world.scenario_mut();
     let manager = store.new_manager();
     let trigger = store.new_element(Triggers);
@@ -406,7 +406,7 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
         session.update(|sim_world| OfflineTrigger { cinematic: true, ..input }.evaluate(&session, 0, sim_world)),
         Ok(false)
     );
-    assert_eq!(session.shared().random.seed(), 17);
+    assert_eq!(session.inspect(|world| world.gameplay_seed()), 17);
     assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(true));
     assert_eq!(session.update(|sim_world| input.evaluate(&session, 0, sim_world)), Ok(false));
     assert!(fields().mHasFired);
@@ -414,7 +414,7 @@ fn headerless_trigger_uses_manager_time_and_reports_only_reached_external_condit
     assert_eq!(fields().mConditionStartTime, 0);
     let mut draws = ee_base::random::URandom::new(17);
     let chosen = draws.generate_int(0, 1) as u32;
-    assert_eq!(session.shared().random.seed(), draws.seed);
+    assert_eq!(session.inspect(|world| world.gameplay_seed()), draws.seed);
     session.inspect(|world| {
         let active = world.scenario().manager(manager).unwrap();
         assert_eq!(active.fields.mTime, 2000.);
@@ -805,10 +805,12 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         entries.set_condition(0, false, 0);
         entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
         let session = Arc::new(WorldStore::new(world));
-        session.shared().random.set_trace_in(move |_, _, world: &mut World| {
-            let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
-            assert_eq!(*slot, original);
-            *slot = replacement;
+        session.update(|world| {
+            world.observe_draws(move |_, world: &mut World| {
+                let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
+                assert_eq!(*slot, original);
+                *slot = replacement;
+            })
         });
         if whole_round {
             let victory = OfflineVictory {
@@ -854,7 +856,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     let mut world = World::new();
     world.set_standalone_rate(2, 1.);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.shared.clock.saved() });
-    world.shared.random.set_seed(17);
+    world.restore_gameplay_seed(17);
     let local = PlayerId::new(1).unwrap();
     let mut human = Box::new(Player::new());
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
@@ -909,15 +911,17 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         owner.update(|sim_world| apply_offline(owner.as_ref(), &mut victory, attack, false, &mut 0., sim_world)),
         Err(EffectError::Unsupported { kind: 6, action: 5 })
     );
-    assert_eq!(owner.shared().random.seed(), 17);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), 17);
     let slots = [PlayerId::new(2).unwrap(), PlayerId::new(5).unwrap()];
-    owner.shared().random.set_trace_in(move |_, _, w: &mut World| {
-        let mut clock = w.physics_snapshot(None);
-        let slot = if clock.mGameTime == 12_345 { slots[0] } else { slots[1] };
-        let f = &w.player(slot).unwrap().computer().unwrap().fields;
-        assert_eq!((f.mAttackFrequencyMin, f.mAttackFrequencyMax), (2, 5));
-        clock.mGameTime += 1_000;
-        w.install_legacy_physics(clock);
+    owner.update(|world| {
+        world.observe_draws(move |_, w: &mut World| {
+            let mut clock = w.physics_snapshot(None);
+            let slot = if clock.mGameTime == 12_345 { slots[0] } else { slots[1] };
+            let f = &w.player(slot).unwrap().computer().unwrap().fields;
+            assert_eq!((f.mAttackFrequencyMin, f.mAttackFrequencyMax), (2, 5));
+            clock.mGameTime += 1_000;
+            w.install_legacy_physics(clock);
+        })
     });
     let options = EeAppOptionsFields {
         mResources: 4,
@@ -942,10 +946,10 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         )),
         Err(EffectError::Unsupported { kind: 6, action: 5 })
     );
-    assert_eq!(owner.shared().random.seed(), 17);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), 17);
     let mut round = OfflineRound { victory, difficulty: 1, time_of_day: 0., speed: 1. };
     assert_eq!(owner.update(|sim_world| round.run(owner.as_ref(), sim_world)), Ok(0));
-    owner.shared().random.set_trace(None);
+    owner.update(|world| world.ignore_draws());
     let mut expected = ee_base::random::URandom::new(17);
     owner.inspect(|w| {
         for (slot, time) in slots.into_iter().zip([12_345, 13_345]) {
@@ -955,7 +959,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
             assert!(f.mAttackStarted && f.mCanAttack);
             assert_eq!((f.mUnitsPerBarracks, f.mBarracksMax), (5, 3));
         }
-        assert_eq!(w.shared.random.seed(), expected.seed);
+        assert_eq!(w.gameplay_seed(), expected.seed);
         assert_eq!(w.shared.clock.saved().mGameTime, 14_345);
         let store = w.scenario();
         let queue = store.manager(manager).unwrap().lists.list(Pending);
@@ -1005,9 +1009,9 @@ fn scenario_diplomacy_resolves_seats_and_reconciles_reciprocal_teams_without_a_h
         });
         owner.update(|sim_world| apply_offline(&owner, v, id, false, &mut 0., sim_world))
     };
-    let seed = owner.shared().random.seed();
+    let seed = owner.inspect(|world| world.gameplay_seed());
     assert_eq!(issue(&mut victory, 6, 6, 3), Err(EffectError::Unsupported { kind: 2, action: 3 }));
-    assert_eq!(owner.shared().random.seed(), seed);
+    assert_eq!(owner.inspect(|world| world.gameplay_seed()), seed);
     for (source, target, stance, teams) in [(7, 8, 0, 2), (8, 7, 0, 1), (7, 8, 2, 2)] {
         issue(&mut victory, source, target, stance).unwrap();
         use ee_sim::world::outputs::{Output, ScenarioNotice};

@@ -310,7 +310,7 @@ mod live {
                         let lists = state.lists();
                         let load = std::mem::take(&mut lists.load);
                         let rejected = std::mem::take(&mut lists.rejected);
-                        note.commit();
+                        note.commit(sim_world);
                         let lists = self.ctx.run_state_mut().expect("effect run").lists();
                         lists.load = load;
                         lists.rejected = rejected;

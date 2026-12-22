@@ -535,7 +535,7 @@ pub fn match_archive() -> Vec<Vec<u8>> {
     player.buckets[1].first = handle as usize;
     player.buckets[1].count = 1;
     world.set_standalone_rate(4, 1.);
-    world.shared.random.set_seed(741);
+    world.restore_gameplay_seed(741);
     world.start_offline_projectiles();
     drop(world.take_outputs());
     let mut server = Server { time_of_day: 0.25, yaw: 0.75, ..Default::default() };

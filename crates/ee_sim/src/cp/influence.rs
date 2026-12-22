@@ -252,7 +252,7 @@ impl crate::World {
     /// Start an empty table at game setup or after the editor changes maps.
     pub fn create_influence_table(&mut self) {
         self.live_influence = WorldView::from_world(self).and_then(|view| {
-            let map = self.map_by_handle(view.rts().get().mMap as u64)?;
+            let map = self.map_by_handle(view.map_handle()?)?;
             Some(EeCpInfluence::new(map.size() as u32, EeCpInfluence::INSTALLED_SIZE, view.num_players() as u32))
         });
     }

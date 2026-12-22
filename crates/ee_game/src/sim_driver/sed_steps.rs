@@ -327,7 +327,7 @@ fn put_ghosts(
             .contains(&(class.kind as i32))
             && multiple
         {
-            let slot = ee_sim::units::uu_ffi::slot_tile(&session.recording, [tx, ty], i as i32);
+            let slot = ee_sim::units::uu_ffi::slot_tile(sim_world, [tx, ty], i as i32);
             ({
                 let world = &mut *sim_world;
                 if let Some(ghost) = world.ghost_mut(id) {

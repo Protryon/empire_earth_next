@@ -430,8 +430,8 @@ impl PointDraw {
 
     /// Run outside the borrow. After sampling X, reread vertical bounds.
     /// After Y, check the current hull. After sixteen misses use sparse runs.
-    pub fn draw(self, random: &RandomStream) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
-        self.try_draw(|| Some(random.generate())).expect("infallible area source")
+    pub fn draw(self, world: &mut crate::World) -> ControlFlow<Option<EeHerdPoint>, AreaSample> {
+        self.try_draw(|| Some(world.draw())).expect("infallible area source")
     }
 
     /// A detached sample cannot consume draws from a newly installed game.
@@ -500,18 +500,10 @@ impl PointDraw {
 pub(super) fn sample_for_test(
     owner: &dyn crate::world::game_hooks::GameWorld,
     mut sample: AreaSample,
-    terrain: Option<&RandomStream>,
 ) -> Option<EeHerdPoint> {
-    let mut random = None;
     loop {
-        let draw = owner.inspect(|w| {
-            let draw = sample.read(w);
-            if draw.starts_point() {
-                random = Some(w.shared.random.clone());
-            }
-            draw
-        });
-        match draw.draw(random.as_deref().or(terrain).expect("area draw source")) {
+        let draw = owner.inspect(|w| sample.read(w));
+        match draw.try_draw(|| Some(owner.update(|w| w.draw()))).expect("infallible area source") {
             ControlFlow::Break(result) => return result,
             ControlFlow::Continue(next) => sample = next,
         }
@@ -520,7 +512,7 @@ pub(super) fn sample_for_test(
 
 #[cfg(test)]
 fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    sample_for_test(owner, AreaSample::at(area), None).unwrap()
+    sample_for_test(owner, AreaSample::at(area)).unwrap()
 }
 
 /// Resolve the map and area together. Only a failed first pick needs the
@@ -598,8 +590,8 @@ mod tests {
 
     #[test]
     fn hull_coordinates_use_signed_offsets() {
-        let random = ee_base::random::RandomStream::default();
-        let reference = ee_base::random::RandomStream::default();
+        let mut random = ee_base::random::RandomStream::default();
+        let mut reference = ee_base::random::RandomStream::default();
         assert_eq!(coordinate(random.generate(), -5, -3), -5 + reference.generate_int(0, 2));
         assert_eq!(coordinate(random.generate(), 3, 7), 3 + reference.generate_int(0, 4));
         assert_eq!(random.seed(), reference.seed());
@@ -613,7 +605,7 @@ mod tests {
         };
         let owner = Arc::new(crate::world::game_hooks::TestOwner::default());
         let session = RegionOwner(owner.as_ref());
-        let (town, random) = session.0.update(|world| {
+        let town = session.0.update(|world| {
             let mut map = Box::new(crate::world::Map::new(1.0));
             map.rts.mSize = 5;
             map.rts.mU19561C = 5;
@@ -624,32 +616,29 @@ mod tests {
             world.install_map(map);
             let (_, h) = world.towns_mut().alloc_town(0);
             world.towns_mut().get_mut(h).unwrap().area.area.set_hull(&[EeHullPoint::new(2, 1)]);
-            (h, world.shared.random.clone())
+            h
         });
         let draws = Arc::new(AtomicUsize::new(0));
         let observed = draws.clone();
-        let callback_owner = owner.clone();
-        random.set_trace(Some(Arc::new(move |_, _| {
+        let observer = move |_, w: &mut crate::World| {
             let draw = observed.fetch_add(1, Ordering::Relaxed) + 1;
             if draw == 1 || draw == 34 {
-                (callback_owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|w| {
-                    let area = &mut w.towns_mut().get_mut(town).unwrap().area;
-                    if draw == 1 {
-                        area.area.set_hull(&[EeHullPoint::new(2, 3)]);
-                    } else {
-                        // The fallback must see the last Y draw's mutation.
-                        area.tiles.set.create(&[TilePoint { x: 5, y: 6 }]);
-                    }
-                });
+                let area = &mut w.towns_mut().get_mut(town).unwrap().area;
+                if draw == 1 {
+                    area.area.set_hull(&[EeHullPoint::new(2, 3)]);
+                } else {
+                    // The fallback must see the last Y draw's mutation.
+                    area.tiles.set.create(&[TilePoint { x: 5, y: 6 }]);
+                }
             }
-        })));
+        };
+        session.0.update(|w| w.observe_draws(observer));
         assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(2, 3));
         assert_eq!(draws.load(Ordering::Relaxed), 2);
         session.0.update(|w| w.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(4, 1)]));
         assert_eq!(sample_point(owner.as_ref(), town), EeHerdPoint::new(5, 6));
         // Two initial draws, sixteen missed pairs, then sparse column, run and Y.
         assert_eq!(draws.load(Ordering::Relaxed), 2 + 2 * 16 + 3);
-        random.set_trace(None);
     }
 
     #[test]
@@ -658,16 +647,15 @@ mod tests {
         use crate::astar::cm_capture::{Kind, CNTQ};
         let mut world = crate::World::new();
         super::super::world_view::install_manager(&mut world);
-        let random = &world.shared.random;
-        let seed = random.seed();
+        let seed = world.gameplay_seed();
         let unrecorded = AreaSample::terrain(TerrainRegion::Hill).read(&world);
         assert!(matches!(unrecorded.resolved(), Some(AreaResult::Miss)));
         let bytes = recorded_on("empty hills", world.shared.recording.clone(), |_| {
             let choice = AreaSample::terrain(TerrainRegion::Hill).read(&world);
             assert!(choice.resolved().is_none());
-            assert!(matches!(choice.draw(random), ControlFlow::Break(None)));
+            assert!(matches!(choice.draw(&mut world), ControlFlow::Break(None)));
         });
-        assert_eq!(random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
         let payload: Vec<_> = [Kind::RandomArea as i32, 7, 0, -1, -1].into_iter().flat_map(i32::to_le_bytes).collect();
         assert_eq!(bytes, record_bytes(CNTQ, &payload));
     }
@@ -741,10 +729,9 @@ mod tests {
         let h = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
             crate::astar::objects::new_object(owner.as_ref(), EeAStarCmTable::RectangleAreas, sim_world)
         });
-        let random = RegionOwner(owner.as_ref()).0.update(|w| {
+        RegionOwner(owner.as_ref()).0.update(|w| {
             crate::astar::objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 2, y: 7 }]))
                 .unwrap();
-            w.shared.random.clone()
         });
         use std::sync::{
             atomic::{AtomicUsize, Ordering},
@@ -752,18 +739,18 @@ mod tests {
         };
         let draws = Arc::new(AtomicUsize::new(0));
         let observed = draws.clone();
-        let callback_owner = owner.clone();
-        random.set_trace(Some(Arc::new(move |_, _| {
-            if observed.fetch_add(1, Ordering::Relaxed) == 0 {
-                crate::astar::objects::free_object(callback_owner.as_ref(), h);
-            }
-        })));
+        RegionOwner(owner.as_ref()).0.update(|w| {
+            w.observe_draws(move |_, w| {
+                if observed.fetch_add(1, Ordering::Relaxed) == 0 {
+                    assert!(w.areas_mut().free_by_handle(h));
+                }
+            });
+        });
         let picked = sample_point(owner.as_ref(), h);
         assert_eq!((picked.mX, picked.mY), (2, 7));
         let before = draws.load(Ordering::Relaxed);
         assert!(before > 0);
         let missing = sample_point(owner.as_ref(), h);
-        random.set_trace(None);
         assert_eq!((missing.mX, missing.mY), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), before);
     }
@@ -819,7 +806,7 @@ mod tests {
             let cell = Arc::new(Owner(Mutex::new(crate::World::new())));
             let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
             let unit = owner.update(|w| {
-                w.shared.random.set_seed(seed);
+                w.restore_gameplay_seed(seed);
                 let a = w.areas_mut().insert_continent_for_test(H1, make_continent(1, t1));
                 let b = w.areas_mut().insert_continent_for_test(H2, make_continent(2, t2));
                 assert_eq!((a.index(), b.index()), (0, 1));
@@ -854,38 +841,38 @@ mod tests {
         let session = first.inspect(|w| w.shared.clone());
         assert_eq!(first.update(|sim_world| empty.point_for(first, &session, sim_world)), None);
         assert_eq!(first.update(|sim_world| gone.point_for(first, &session, sim_world)), Some((0, 0)));
-        assert_eq!(session.random.seed(), 77);
-        let second_seed_before = second.inspect(|w| w.shared.random.seed());
+        assert_eq!(first.inspect(|w| w.gameplay_seed()), 77);
+        let second_seed_before = second.inspect(|w| w.gameplay_seed());
 
         // Observer on first draw deletes H1 in `first`; `ContinentSample` already snapshotted its tiles.
-        let first_rng = first.inspect(|w| w.shared.random.clone());
         let draws = Arc::new(AtomicUsize::new(0));
         let trace_draws = draws.clone();
-        first_rng.set_trace_in(move |_, _, w: &mut crate::World| {
+        let observer = move |_, w: &mut crate::World| {
             if trace_draws.fetch_add(1, Ordering::Relaxed) == 0 {
                 assert!(w.areas_mut().free_by_handle(H1));
             }
-        });
+        };
+        first.update(|w| w.observe_draws(observer));
         let picked_first = first.update(|sim_world| continent_point_in(first, H1, sim_world));
         assert_eq!((picked_first.mX, picked_first.mY), (3, 9));
         let draw_count = draws.load(Ordering::Relaxed);
         assert!(draw_count > 0);
         let gone = first.update(|sim_world| continent_point_in(first, H1, sim_world));
-        first_rng.set_trace(None);
+        first.update(|w| w.ignore_draws());
         assert_eq!((gone.mX, gone.mY), (0, 0));
         assert_eq!(draws.load(Ordering::Relaxed), draw_count);
 
         // `second` uses the exact same continent handle H1 and keeps its own tiles and RNG state.
-        assert_eq!(second.inspect(|w| w.shared.random.seed()), second_seed_before);
+        assert_eq!(second.inspect(|w| w.gameplay_seed()), second_seed_before);
         let picked_second = second.update(|sim_world| continent_point_in(second, H1, sim_world));
         assert_eq!((picked_second.mX, picked_second.mY), (41, 42));
 
         // Restore H1 in `first` and verify exact random draw order against a reference stream.
         first.update(|w| {
-            w.shared.random.set_seed(77);
+            w.restore_gameplay_seed(77);
             w.areas_mut().insert_continent_for_test(H1, make_continent(1, TilePoint { x: 5, y: 6 }));
         });
-        let ref_rng = ee_base::random::RandomStream::default();
+        let mut ref_rng = ee_base::random::RandomStream::default();
         ref_rng.set_seed(77);
         let candidates = [H2, H1];
         let k = ee_base::random::float_to_long(ref_rng.generate() * 2.0).min(1) as usize;
@@ -895,41 +882,38 @@ mod tests {
             first.update(|sim_world| explore_continent_point_in(first, first_air, sim_world)),
             Some((expected_pt.x, expected_pt.y))
         );
-        assert_eq!(first.inspect(|w| w.shared.random.seed()), ref_rng.seed());
+        assert_eq!(first.inspect(|w| w.gameplay_seed()), ref_rng.seed());
 
         // Observer on draw #0 (the continent choice draw) mutates both continents BEFORE the tile snapshot.
         let choice_draws = Arc::new(AtomicUsize::new(0));
         let observed = choice_draws.clone();
-        first_rng.set_trace_in(move |_, _, w: &mut crate::World| {
+        let observer = move |_, w: &mut crate::World| {
             if observed.fetch_add(1, Ordering::Relaxed) == 0 {
-                {
-                    for h in [H1, H2] {
-                        w.areas_mut().continent_mut(h).unwrap().base.tiles.set.create(&[TilePoint { x: 71, y: 72 }]);
-                    }
+                for h in [H1, H2] {
+                    w.areas_mut().continent_mut(h).unwrap().base.tiles.set.create(&[TilePoint { x: 71, y: 72 }]);
                 }
             }
-        });
+        };
+        first.update(|w| w.observe_draws(observer));
         assert_eq!(first.update(|sim_world| explore_continent_point_in(first, first_air, sim_world)), Some((71, 72)));
-        first_rng.set_trace(None);
+        first.update(|w| w.ignore_draws());
         let second_explore = second.update(|sim_world| explore_continent_point_in(second, second_air, sim_world));
         assert!(matches!(second_explore, Some((41, 42) | (88, 89))));
 
         // Air selection re-reads the chosen continent even in a new arena.
         // Its tile draws belong to that arena, unlike an interrupted ground sample.
-        first_rng.set_trace_in(move |stream, _, w: &mut crate::World| {
-            stream.set_trace(None);
-            {
-                *w = crate::World::new();
-                for h in [H1, H2] {
-                    w.areas_mut().insert_continent_for_test(h, make_continent(1, TilePoint { x: 24, y: 25 }));
-                }
+        let observer = move |_, w: &mut crate::World| {
+            *w = crate::World::new();
+            for h in [H1, H2] {
+                w.areas_mut().insert_continent_for_test(h, make_continent(1, TilePoint { x: 24, y: 25 }));
             }
-        });
+        };
+        first.update(|w| w.observe_draws(observer));
         assert_eq!(first.update(|sim_world| explore_continent_point_in(first, first_air, sim_world)), Some((24, 25)));
         let mut expected = ee_base::random::LcgRandom::default();
         for _ in 0..3 {
             expected.generate();
         }
-        assert_eq!(first.inspect(|world| world.shared.random.seed()), expected.seed);
+        assert_eq!(first.inspect(|world| world.gameplay_seed()), expected.seed);
     }
 }

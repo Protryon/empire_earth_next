@@ -105,17 +105,9 @@ fn the_setters_write_the_difficulty_s_slot() {
 }
 
 #[test]
-fn the_next_attack_time_draws_once_and_clamps() {
+fn the_next_attack_time_clamps() {
     let mut p = player(EASY);
-    let stream = ee_base::random::RandomStream::default();
-    let expected = ee_base::random::RandomStream::default();
     assert_eq!(p.attack_interval(), (10, 20));
-    let minutes = expected.generate_int(10, 20);
-    let mut reference = player(EASY);
-    reference.apply_attack_time(1000, 3, false, minutes);
-    p.set_next_attack_time(1000, 3, false, &stream);
-    assert_eq!(stream.seed(), expected.seed());
-    assert_eq!(p.mNextAttackTime, reference.mNextAttackTime);
     // 15 + 2 * 3 epochs = 21, * 1.5 = 31.5 -> 32, clamped to 30
     p.apply_attack_time(1000, 3, false, 15);
     assert_eq!(p.mNextAttackTime, 30 * 60000 + 1000);

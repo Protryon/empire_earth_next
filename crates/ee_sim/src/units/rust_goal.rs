@@ -307,7 +307,7 @@ impl EeUnitsGoalHost {
     }
 }
 
-/// The base goal's action, flags, ID, times and number of attempted paths.
+/// The base goal's action, flags, ID, times, number of attempted paths and whether its path's end made it inactive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
     pub action: u32,
@@ -317,6 +317,7 @@ pub struct GoalBase {
     pub start_time: u32,
     pub creation_time: u32,
     pub path_attempts: i32,
+    pub inactive: bool,
 }
 
 /// `kGoalHealUnit`: its Save and Load write and read no base record (`EEUGHealUnit`'s own)
@@ -355,6 +356,9 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
         if result == 0 && has_attempts {
             result = h.read_i32(&mut f.path_attempts);
         }
+        if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+            result = h.read_bool(&mut f.inactive);
+        }
     }
     result
 }
@@ -379,6 +383,9 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &Go
     }
     if result == 0 && crate::save_versions::EESaveHasGoalPathAttempts(major, minor) {
         result = h.write_i32(f.path_attempts);
+    }
+    if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+        result = h.write_bool(f.inactive);
     }
     result
 }
@@ -516,6 +523,7 @@ impl GoalUpdate {
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
                 g.path_attempts = f.path_attempts;
+                g.is_active = !f.inactive;
                 return GoalEffect::Restored(BodySnapshot::from_state(&g.state));
             }
         }
@@ -533,6 +541,7 @@ impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
             start_time: g.start_time,
             creation_time: g.creation_time,
             path_attempts: g.path_attempts,
+            inactive: !g.is_active,
         }
     }
 }
@@ -1175,12 +1184,12 @@ impl ExploreHost for OpHost<'_> {
         search: &mut super::explore::Explore,
         sim_world: &mut crate::World,
     ) -> super::explore::RingOutcome {
-        let Some((rings, recording, shuffle)) = read_unit_for(
+        let Some((rings, shuffle)) = read_unit_for(
             self.owner,
             unit,
             |w, u| {
                 let rings = search.rings_in(w, u)?;
-                Some((rings, w.shared.recording.clone(), w.gameplay_shuffle()))
+                Some((rings, w.gameplay_shuffle()))
             },
             sim_world,
         ) else {
@@ -1193,7 +1202,7 @@ impl ExploreHost for OpHost<'_> {
             |host, (x, y), ring, sim_world| {
                 // Capture the ring before shuffling. Later rings retain the initial
                 // session even if a path check or draw observer reenters.
-                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
+                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, x, y, ring)
                     .into_iter()
                     .map(|t| (t[0], t[1]))
                     .collect();
@@ -1274,7 +1283,7 @@ impl ExploreHost for OpHost<'_> {
         )?;
         if let Some(lighthouse) = lighthouse {
             #[cfg(not(test))]
-            let lighthouse = lighthouse.record() > 0;
+            let lighthouse = lighthouse.record(sim_world) > 0;
             search.lighthouse(lighthouse);
         }
         Some(search)
@@ -2679,7 +2688,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn choose_farm(&mut self, search: super::gather_world::FarmChoice, sim_world: &mut crate::World) -> Option<u64> {
         use super::goal_obj::GoalMutation;
         let (target, notes) = search.commit_for(self.owner, sim_world);
-        notes.publish();
+        notes.publish(sim_world);
         target
     }
     fn find_mine(
@@ -2896,48 +2905,36 @@ mod work_site_tests {
         assert_eq!(host.owner.inspect(|w| super::super::explore::area_bounds(w, handle)), None);
         assert!(host.owner.inspect(|w| crate::units::explore::screened(w, handle, (3, 4), false)));
         let mut expected =
-            ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.shared.random.seed()), ..Default::default() };
+            ee_base::random::LcgRandom { seed: host.owner.inspect(|w| w.gameplay_seed()), ..Default::default() };
         expected.generate_int(0, -1);
         expected.generate_int(0, -1);
         assert_eq!(
             host.owner.update(|sim_world| host.fallback(handle, &mut Default::default(), sim_world)),
             Some((-2, 0))
         );
-        assert_eq!(host.owner.inspect(|w| w.shared.random.seed()), expected.seed);
+        assert_eq!(host.owner.inspect(|w| w.gameplay_seed()), expected.seed);
     }
 
     #[test]
-    fn installed_exploration_borrows_the_stream_through_both_draws() {
+    fn installed_exploration_draws_twice() {
         use std::sync::Arc;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
+        world.restore_gameplay_seed(27);
+        world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
         let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
-        let session = store.shared();
-        let before = Arc::strong_count(&session.random);
-
-        session.random.set_seed(27);
-        session.random.set_trace_in(move |_, _, world: &mut crate::World| {
-            {
-                let w = &mut *world;
-                {
-                    assert!(w.units().get(key).is_some());
-                    assert_eq!(Arc::strong_count(&w.shared.random), before);
-                }
-            };
-        });
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, store.as_ref());
         assert_eq!(
             host.owner.update(|sim_world| host.fallback(handle, &mut Default::default(), sim_world)),
             Some((-2, 0))
         );
-        session.random.set_trace(None);
         let mut expected = ee_base::random::URandom::new(27);
         expected.generate();
         expected.generate();
-        assert_eq!(session.random.seed(), expected.seed);
+        assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
     }
 
     #[test]
@@ -3092,11 +3089,10 @@ mod work_site_tests {
             crate::world::GoalKind::Load(crate::units::load::Load::empty(GOAL_LOAD_TRANSPORT).into()),
         );
         let (key, handle) = world.units_mut().insert(unit, true);
-        let random = world.shared.random.clone();
+        world.restore_gameplay_seed(8000);
         let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, session.as_ref());
-        random.set_seed(8000);
         assert!(host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)).is_none());
         {
             let mut world = session.0.try_lock().unwrap();
@@ -3108,22 +3104,23 @@ mod work_site_tests {
             host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)),
             Some(crate::units::load::LoadingAction::Animate(8))
         ));
-        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
-        random.set_seed(8000);
-
-        random.set_trace_in(move |_, _, world: &mut crate::World| {
-            assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
-            let mut stats = crate::world::UnitClassUpgrade::new(None);
-            stats.fields.mCanFireOverWalls = true;
-            let handle = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
-            world.units_mut().get_mut(key).unwrap().unit.mStats = handle;
+        let after_one = ee_base::random::URandom::new(8000).next_in_series();
+        host.owner.update(|world| {
+            assert_eq!(world.gameplay_seed(), after_one);
+            world.restore_gameplay_seed(8000);
+            world.observe_draws(move |_, world| {
+                assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 3);
+                let mut stats = crate::world::UnitClassUpgrade::new(None);
+                stats.fields.mCanFireOverWalls = true;
+                let handle = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+                world.units_mut().get_mut(key).unwrap().unit.mStats = handle;
+            });
         });
         assert!(matches!(
             host.owner.update(|sim_world| host.loading_action(goal, handle, sim_world)),
             Some(crate::units::load::LoadingAction::Animate(7))
         ));
-        random.set_trace(None);
-        assert_eq!(random.seed(), ee_base::random::URandom::new(8000).next_in_series());
+        assert_eq!(host.owner.inspect(|world| world.gameplay_seed()), after_one);
     }
 
     #[test]
@@ -3171,22 +3168,19 @@ mod work_site_tests {
         let (_, resource) = world.units_mut().insert(resource, false);
         let goal = world.goals_mut().alloc(crate::units::gather::GOAL_GATHER, false, 0);
         crate::units::gather::Edit::Resource(Held::Object(resource)).apply_in(world.goals_mut(), goal);
-        let random = world.shared.random.clone();
-        random.set_seed(8000);
-        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
-
-        random.set_trace_in(move |_, _, world: &mut crate::World| {
+        world.restore_gameplay_seed(8000);
+        world.observe_draws(move |_, world| {
             assert_eq!(world.units().get(key).unwrap().complex.mCurrentPhysicsAction, 4);
         });
+        let session = std::sync::Arc::new(crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world)));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, session.as_ref());
         let NavalAction::Wait(draw) = host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)) else {
             panic!("worker must wait")
         };
-        random.set_trace(None);
         let mut expected = ee_base::random::URandom::new(8000);
         assert_eq!(draw, expected.generate());
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(host.owner.inspect(|world| world.gameplay_seed()), expected.seed);
     }
 
     #[test]

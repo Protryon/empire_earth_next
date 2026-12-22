@@ -842,12 +842,13 @@ pub(crate) fn begin_improvement(
     game: bool,
     sim_world: &mut ee_sim::World,
 ) {
+    let unit = ee_sim::ids::UnitHandle::from_raw(unit as usize).expect("a unit to improve");
     let action =
         crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::commands::game_actions::ActionKind::Upgrade);
     crate::commands::game_actions_ffi::upgrade_begin(
         owner,
         &mut action.fields(),
-        unit as usize,
+        unit,
         attribute,
         buy,
         game,

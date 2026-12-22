@@ -7,7 +7,7 @@ compiles. ALLOWED lists the files that still have one, with the number of names 
 may contain. The numbers only go down: a file with fewer fails too, until its entry is
 lowered or removed (docs/progress/sim-no-locks.md has each lock and its replacement).
 
-A type of a lower crate can hold the lock instead, as ee_base's RandomStream does. The
+A type of a lower crate can hold the lock instead, as ee_base's RandomStream once did. The
 check reads those crates, finds every type with a lock inside, however deep, and fails
 where ee_sim names one that LOWER does not list. A process service that locks its own
 table (ee_base's open files and debug output) is not the simulation's state and passes.
@@ -40,13 +40,10 @@ LOCK = re.compile(
     r'|Condvar|Barrier|Semaphore|Spin[Ll]ock|ArcSwap\w*|arc_swap)\b')
 
 ALLOWED = {
-    'app/capture.rs': 1,
     'geom/collision.rs': 3,
     'geom/graphic_store.rs': 8,
     'geom/model_library.rs': 8,
-    'units/notes/stream.rs': 5,
     'units/physics_save.rs': 2,
-    "units/uu_note.rs": 2,
     "world/game_hooks.rs": 5,
     'world/view/header.rs': 4,
 }
@@ -55,11 +52,7 @@ ALLOWED = {
 # The crates below ee_sim, and their lock-holding types that ee_sim still names. A type
 # goes once ee_sim no longer names it. The sites are not counted.
 CRATES = ('ee_base', 'ee_data', 'ee_models', 'ee_lua')
-LOWER = {
-    'ee_base::DrawNotice',
-    'ee_base::RandomStream',
-    'ee_base::UnitTrace',
-}
+LOWER = set()
 
 ITEM = re.compile(r'\b(struct|enum|union|type)\s+(\w+)')
 PATH = re.compile(r'\b(' + '|'.join(CRATES) + r')\s*::\s*')

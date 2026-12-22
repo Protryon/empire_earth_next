@@ -265,6 +265,25 @@ pub fn png_to_texture(frames: &[&[u8]]) -> Result<PngTexture, Failure> {
     }
     Ok(out)
 }
+
+/// A frame as a PNG file; `surface` is the size the texture is drawn at when it is not the frame's (frame 0 only).
+pub fn frame_to_png(frame: &PngFrame, surface: Option<(u32, u32)>) -> Result<Vec<u8>, Failure> {
+    let write = || {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, frame.width, frame.height);
+        encoder.set_color(if frame.channels == 4 { ColorType::Rgba } else { ColorType::Rgb });
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Some((width, height)) = surface {
+            encoder.add_text_chunk("ee:surface".to_string(), format!("{width}x{height}"))?;
+        }
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&frame.pixels)?;
+        writer.finish()?;
+        Ok(out)
+    };
+    write().map_err(|e: png::EncodingError| Failure(format!("PNG cannot be written: {e}").into_bytes()))
+}
+
 /// One PNG -> its frame (RGB, or RGBA when it has alpha: a grey+alpha or RGBA colour type, or a tRNS chunk) and its
 /// "ee:surface" text: the one decoding path of the textures and the pictures.
 fn decode_frame(d: &[u8]) -> Result<(PngFrame, Vec<u8>), Failure> {

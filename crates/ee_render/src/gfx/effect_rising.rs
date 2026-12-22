@@ -529,7 +529,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
     fn model(&mut self) -> EeGfxModel {
         self.ask().model()
@@ -650,7 +650,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.unit.with_views(self.world, |v| effect_views::unit_class_scale(v.world, v.source()))
     }
     fn reload_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_reload_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_reload_media(self.unit.token, self.call, self.world)
     }
     fn unit_raised_position(&mut self) -> Ge3DPoint {
         self.ask().unit_raised_position(self.world)

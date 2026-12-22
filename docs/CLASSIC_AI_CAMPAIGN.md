@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## Buildings under attack
+
+From Copper onward, Classic skips threatened sites as it searches
+for a place for a military producer, Temple, hospital or university.
+In [16 new pairs](CLASSIC_BUILDING_PRESSURE.md#fresh-placement-check-on-617632)
+it lost 9 new foundations near recent losses against 30 previously.
+Military losses fell from 2,978 to 2,720 with flat deposits. Two
+towns missed Bronze. Both ordered several Prophets in a single pass
+after losing their iron crew. The tests separate the building choice,
+repair orders, and what happened to those towns' savings.
+
 ## Guard towers
 
 The [tower range tests](CLASSIC_TOWER_RANGE.md) separate the cost of
@@ -7,6 +18,15 @@ the improvement from the effect of spacing towers farther apart.
 Classic protects the first three sites, lifts that limit in Copper
 or at minute 30, and keeps the original placement distances. Its
 log records the purchase and the actual range after promotion.
+
+[Fishing boats under tower cover](CLASSIC_COASTAL_DEFENSE.md)
+traces the engine's empty naval responses and the Lua order that
+moves an attacked boat to an existing tower. On 16 new starts
+only three game pairs changed. Boat losses fell from 200 to 188,
+fishing food fell by 973 and land losses rose by 25. On the High
+playtest map the AI lost zero boats against 32 in control and
+reached Bronze 223 seconds earlier, with 13 more land losses.
+Both sides played Classic with tower range enabled.
 
 ## Third playtest
 

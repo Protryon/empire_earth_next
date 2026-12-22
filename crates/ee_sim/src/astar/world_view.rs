@@ -51,6 +51,7 @@ pub struct EeAStarWorldView {
     pub map: u64,
     pub quiet: bool,
     pub(crate) notes: search_note::Notes,
+    pub(super) draws: SearchDraws,
     #[cfg(test)]
     pub(crate) terrain_rows: Vec<Vec<u8>>,
     pub(crate) choke: Option<Box<crate::astar::choke::Grids>>,
@@ -63,8 +64,34 @@ impl Default for EeAStarWorldView {
             quiet: true,
             choke: None,
             notes: Default::default(),
+            draws: Default::default(),
             #[cfg(test)]
             terrain_rows: Vec::new(),
+        }
+    }
+}
+
+/// The gameplay draws of one expansion, which only reads the World. They come from a copy of its generator, and
+/// [`SearchDraws::commit`] makes the World draw as many.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct SearchDraws {
+    ahead: ee_base::random::RandomStream,
+    taken: u32,
+}
+
+impl SearchDraws {
+    pub(super) fn of(world: &crate::World) -> Self {
+        Self { ahead: world.gameplay_stream(), taken: 0 }
+    }
+
+    pub(super) fn draw(&mut self) -> f32 {
+        self.taken += 1;
+        self.ahead.generate()
+    }
+
+    pub(super) fn commit(self, world: &mut crate::World) {
+        for _ in 0..self.taken {
+            world.draw();
         }
     }
 }
@@ -289,7 +316,7 @@ fn note_bool(v: &mut EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg
 /// A search sees the map currently published by the RTS world, even when
 /// another map has been staged for loading. Validate it against the owner.
 pub(crate) fn published_map(world: &crate::World) -> Option<&Map> {
-    let handle = WorldView::from_world(world)?.rts().get().mMap as usize as u64;
+    let handle = WorldView::from_world(world)?.map_handle()?;
     world.map_by_handle(handle)
 }
 
@@ -724,7 +751,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn random_at_most(&mut self, chance: f32) -> bool {
-        self.world.shared.random.generate() <= chance
+        self.view.draws.draw() <= chance
     }
 }
 
@@ -772,7 +799,7 @@ impl PathView for SearchView<'_> {
     }
 
     fn can_enter(&mut self, modifier: modifier_obj::TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
-        let a = modifier.query(self.world).can_enter(x, y);
+        let a = modifier.query(self.world).can_enter(x, y, &mut self.view.draws);
         note_bool(self, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
     }
 

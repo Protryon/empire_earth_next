@@ -246,8 +246,15 @@ impl WorldCell {
         use crate::gamecpp::{global_objects, records};
         use ee_sim::world::view::{HeaderReaders, PublishedWorld};
         static READERS: HeaderReaders = HeaderReaders {
-            rts: global_objects::world_rts,
-            fields: global_objects::world_fields,
+            // The simulation reads these all the time. Only a record being written needs the ordered access.
+            rts: |owner, read| match owner.rts_record.try_read_recursive() {
+                Some(rts) => read(&rts),
+                None => global_objects::with_world_rts(owner, |rts| read(rts)),
+            },
+            fields: |owner, read| match owner.world_record.try_read_recursive() {
+                Some(fields) => read(&fields),
+                None => global_objects::with_world_fields(owner, |fields| read(fields)),
+            },
             game_options: |owner| records::world_options(records::world_handle(owner)),
             lobby_options: records::lobby_options,
         };
@@ -532,9 +539,6 @@ impl Drop for AccessMode {
 }
 
 impl WorldScope<'static> {
-    pub(crate) fn empty() -> Self {
-        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: None }
-    }
     /// Hold only the synchronization gate. No publication or arena is opened.
     pub(crate) fn write_guard() -> Self {
         let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {

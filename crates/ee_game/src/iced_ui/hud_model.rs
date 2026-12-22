@@ -286,7 +286,6 @@ pub(crate) fn owns_control(index: u32) -> bool {
 }
 
 /// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
-#[cfg(not(test))]
 pub(crate) fn clock_mode(set: Option<u32>) -> u32 {
     super::mailbox::mailbox(|m| {
         if let Some(mode) = set {

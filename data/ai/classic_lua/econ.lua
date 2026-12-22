@@ -935,8 +935,36 @@ local function assign_idle_gatherers(view, memory, idle)
     end
 end
 
+-- Let the forced move finish before AssignIdleBoats sends the boat
+-- back out. Lost towers and stalled moves must release the boat too.
+local function release_boats(view, memory)
+    if not memory.boat_escape then return end
+    local active = false
+    for _, id in ipairs(ai.keys(memory.boat_escape)) do
+        local escape = memory.boat_escape[id]
+        local tower, boat = ai.unit(escape.tower), ai.unit(id)
+        local protected = tower and tower.player == memory.me and (tower.attack or 0) > 0
+        local range = protected and tower.range or 0
+        local safe = boat and range > 0 and R.d2(tower.x, tower.y, boat.x, boat.y) * 10000 <= range^2
+        if not boat or range == 0 or safe or view.time >= escape.until_ms then
+            memory.boat_escape[id] = nil
+            if boat then
+                print(string.format("classic_lua sea.arrival boat=%d tower=%d pos=%d,%d under=%d action=%s"
+                    .. " center=%d,%d range=%d reason=%s",
+                    id, escape.tower, boat.x, boat.y, safe and 1 or 0, boat.action or "-",
+                    tower and tower.x or -1, tower and tower.y or -1, range,
+                    safe and "covered" or (range == 0 and "tower_lost" or "timeout")))
+            end
+        else
+            active = true
+        end
+    end
+    if not active then memory.boat_escape = nil end
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
+    release_boats(view, memory)
     local rm = R.state(memory)
     local ids = R.refresh_lists(memory)
     local records = {}
@@ -972,9 +1000,8 @@ local function assign_gatherers(view, memory)
                 table.remove(list, k)
                 R.add_gatherer(rm, u.id, kind)
             elseif u ~= nil and u.category == "boat" and key ~= "idle" and u.action ~= "gather" then
-                -- a boat off its fish (the engine's naval flight: EECPRMNavalFlee gives the classic's own lists
-                -- AddIdleGatherer, the script's lists are the port's): back to the idle list, where AssignIdleBoats
-                -- sends it to fish again
+                -- A boat off its fish rejoins the idle list. A retreating
+                -- boat stays there until it reaches cover or times out.
                 table.remove(list, k)
                 R.add_gatherer(rm, u.id, "idle")
             end
@@ -985,7 +1012,7 @@ local function assign_gatherers(view, memory)
             local u = records[id]
             if u ~= nil and u.inside == nil then
                 if u.category == "boat" then
-                    if key == "idle" then   -- (the classic: every boat of the idle list, whatever it does)
+                    if key == "idle" and not (memory.boat_escape and memory.boat_escape[id]) then
                         boats[#boats + 1] = u
                     end
                 elseif F().busy(memory, u.id) then

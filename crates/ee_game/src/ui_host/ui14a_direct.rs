@@ -970,16 +970,8 @@ pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     rec.o.mMedia = media
 }
 /// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
-pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) {
-    use crate::hud::main_form::{EE_SCREENS_MF_FIELD_MEDIA_ID, EE_SCREENS_MF_OP_FIELD};
-    let id = main_form_ffi::op(
-        rec,
-        EE_SCREENS_MF_OP_FIELD,
-        EE_SCREENS_MF_FIELD_MEDIA_ID,
-        0,
-        &mut Default::default(),
-        sim_world,
-    );
+pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
+    let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
@@ -1137,23 +1129,23 @@ pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_si
     rec.run_action(|o| &mut o.mBuild, |a| a.build(x, y, sim_world));
 }
 pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> i64 {
-    rec.run_action(|o| &mut o.mCalamity, |a| a.check((x, y), sim_world)).unwrap_or_default() as i64
+    rec.run_action(|o| &mut o.mCalamity, |a| a.check([x, y], sim_world)).unwrap_or_default() as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let at = crate::ui_runtime::uit_direct::sh_form_mouse(form(rec));
-    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at, sim_world));
+    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at.into(), sim_world));
 }
 /// `mScroll->Update(gMouse->mPosition)`, from CopyData on the graphics thread: the scroll is shared with the UI thread
 /// that makes it and sets its edges (a reference of its own, so neither waits on the other's slot).
-pub(crate) fn mf_scroll(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_scroll(rec: &FormCallHead, _sim_world: &mut ee_sim::World) {
     let p = crate::rts::mouse::position();
     let Some(scroll) = crate::hud::main_form_fields::with_scroll(form(rec), |slot| slot.share()) else { return };
     if scroll.handle() == 0 {
         return;
     }
     let mut world = CommandContext::new(rec.scope);
-    Ga::new(&mut scroll.fields(), &mut world).scroll_update((p.x, p.y), sim_world);
+    Ga::new(&mut scroll.fields(), &mut world).scroll_update([p.x, p.y]);
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
 /// gestures cannot overwrite the coordinates of a previously posted action.

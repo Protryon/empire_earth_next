@@ -71,6 +71,8 @@ pub struct World {
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
+    /// Its seed is the World's until a save, a start message or a checkpoint installs another.
+    pub(super) random: super::random::GameplayRandom,
     /// The capture's open scopes. They span games with the recording.
     pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
@@ -326,6 +328,7 @@ impl World {
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            random: Default::default(),
             capture_scopes: Default::default(),
             restorables: Default::default(),
             ghosts: Arena::new(),
@@ -504,8 +507,6 @@ impl World {
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
-        self.shared.recording.utilities.reset();
-        *self.shared.recording.unit_notes() = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
         self.voting = Default::default();
