@@ -617,13 +617,13 @@ end
 local RANGE = 11  -- ai.improve takes the numeric index for "range"
 local function improve_tower_range(view, civ)
     if view.time % 5000 >= 1000 then return end
-    local class = T.tower_class(view.epoch)
+    local class = T.tower_class(view.era)
     if not class then return end
     -- Low starts can pay for three towers or two towers and range.
     -- Protect the first three sites. Stop waiting in Copper or after
     -- 30 minutes so a town with few sites can improve the towers it has.
     -- Keep checking a purchase even if the player loses another tower.
-    local need = not civ.tower_class and view.epoch < 2 and view.time < 30 * 60000 and 3 or 1
+    local need = not civ.tower_class and view.era < ERA.copper and view.time < 30 * 60000 and 3 or 1
     local towers = ai.units{type = class, built = true, limit = need}
     if #towers < need then return end
     local id = towers[1]

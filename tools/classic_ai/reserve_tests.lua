@@ -1,4 +1,6 @@
 -- Run from the repository root with Lua 5.5. Exercise the live modules.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -26,10 +28,10 @@ ai = {
 
 local function start(count, kind)
     lines, people, share = {}, {}, 1000
-    view = {epoch=2, time=5000, town_x=32, town_y=33,
+    view = {epoch=2, era=ERA.copper, time=5000, town_x=32, town_y=33,
             stock={food=3553, wood=38, stone=70, gold=1306, iron=1221}}
     R.begin_step(view)
-    memory = {cp={epoch=2}, civ={advancing=true}, me=2, town_x=32, town_y=33,
+    memory = {cp={epoch=2, era=ERA.copper}, civ={advancing=true}, me=2, town_x=32, town_y=33,
               t={personality={claim_needed=true, militia=true}, cheats={}}}
     rm = R.state(memory)
     rm.danger, rm.mine_orders = {{x=9, y=11, t=view.time}}, {}
@@ -87,7 +89,10 @@ assert(table.concat(lines, "\n"):find("move 1,2\nclassic_lua reserve.empty sourc
 for _, reason in ipairs({"epoch", "share", "pending", "disabled"}) do
     start(2)
     view.stock.gold = 1320
-    if reason == "epoch" then memory.cp.epoch, view.epoch = 3, 3 end
+    if reason == "epoch" then
+        memory.cp.epoch, memory.cp.era = 3, ERA.bronze
+        view.epoch, view.era = 3, ERA.bronze
+    end
     if reason == "share" then share = 500 end
     if reason == "pending" then memory.civ.advancing = false end
     if reason == "disabled" then memory.t.personality.claim_needed = false end

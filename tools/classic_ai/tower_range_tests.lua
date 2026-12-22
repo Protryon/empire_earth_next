@@ -1,5 +1,6 @@
 -- From the repository root, check the tower purchase in the civilization update.
 package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local civ = require("classic_lua.civ")
 local R = require("classic_lua.resource")
 local check
@@ -9,7 +10,7 @@ for i = 1, math.huge do
     if name == "improve_tower_range" then check = value; break end
 end
 
-local view = {epoch=0, time=0, stock={food=0,wood=0,stone=174,gold=0,iron=0}}
+local view = {epoch=0, era=ERA.prehistoric, time=0, stock={food=0,wood=0,stone=174,gold=0,iron=0}}
 local state = {}
 local class, ready, range = "b_guard_tower_paleo", false, 400
 local quote = {level=1,max=1,food=0,wood=0,stone=175,gold=0,iron=0}
@@ -68,9 +69,10 @@ step(25000, 3)
 range = 500
 step(85000, 3)
 assert(state.tower_range == 500)
-class, view.epoch, completed = "b_guard_tower_copper", 2, 1
+-- A mod inserted an epoch before Copper. Look up the tower by era.
+class, view.epoch, view.era, completed = "b_guard_tower_copper", 3, ERA.copper, 1
 step(90000, 3)                         -- purchase came along to Copper
-class, view.epoch, range = "b_guard_tower_bronze", 3, 600
+class, view.epoch, view.era, range = "b_guard_tower_bronze", 4, ERA.bronze, 600
 step(95000, 3)
 assert(state.tower_class == class and state.tower_range == 600)
 quote = nil
@@ -81,7 +83,7 @@ step(105000, 3)                        -- all resources must be present
 view.stock.gold = 2
 step(110000, 4)                        -- first tower in a later epoch
 state, quote.level, view.stock.stone = {}, 1, 630
-class, view.epoch = "b_guard_tower_paleo", 1
+class, view.epoch, view.era = "b_guard_tower_paleo", 2, ERA.stone
 step(115000, 4)                        -- one tower, still building out
 completed = 2
 step(120000, 4)                        -- protect the third tower

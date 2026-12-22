@@ -1,5 +1,7 @@
 -- With no arguments, exercise the current queue and placement together.
 -- For archived pilots, pass the policy, build.lua and optionally econ.lua.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local policy = arg[1] or "crew_guard"
 local economy = arg[3] or (not arg[1] and root .. "econ.lua")
@@ -25,8 +27,8 @@ local function helper(fn, name)
     end
     return assert(search(fn),name)
 end
-local view = {epoch=2, time=42, town_x=10, town_y=20}
-local memory = {t={personality={},behavior={tower_spacing_k=1200}},rm={centres={{active=true,u={2}}}}}
+local view = {epoch=2, era=ERA.copper, time=42, town_x=10, town_y=20}
+local memory = {t={epoch_count=ERA.space + 1, personality={},behavior={tower_spacing_k=1200}},rm={centres={{active=true,u={2}}}}}
 local class = T.tower_class(2)
 local mine = {id=2,type="ore",kind="gold",amount=100,x=22,y=20}
 local tower = {id=1,type=class,attack=5,built=true,x=18,y=20,range=400}
@@ -102,7 +104,7 @@ allowed,connected=true,false
 assert(not site(fn))
 connected,memory.t.deathmatch=true,true
 assert(not site(fn))
-memory.t.deathmatch,view.epoch=false,1
+memory.t.deathmatch,view.epoch, view.era=false,1, ERA.stone
 assert(not site(fn))
 if policy == "crew_guard" and economy then
     package.loaded["classic_lua.build"] = B
@@ -117,7 +119,7 @@ if policy == "crew_guard" and economy then
     local function order(epoch, deathmatch)
         memory.bm, memory.rm.guard_last = nil, nil
         memory.rm.needs = {stone = 0}
-        view.epoch, memory.t.deathmatch = epoch, deathmatch
+        view.epoch, view.era, memory.t.deathmatch = epoch, epoch, deathmatch
         R.begin_step(view)
         request(view, memory)
         local q = B.state(memory).q[3]
