@@ -101,8 +101,7 @@ fn screen(_: bool) -> u32 {
     0
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
-    static EMPTY: std::sync::OnceLock<ee_sim::terrain::TerrainField> = std::sync::OnceLock::new();
-    EMPTY.get_or_init(ee_sim::terrain::TerrainField::default)
+    Box::leak(Box::default())
 }
 
 fn world_once() {

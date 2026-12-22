@@ -46,7 +46,6 @@ ALLOWED = {
     'geom/graphic_store.rs': 8,
     'geom/model_library.rs': 8,
     'tech/calamity_record.rs': 7,
-    'terrain/field.rs': 1,
     'units/audio.rs': 5,
     'units/notes/stream.rs': 5,
     'units/physics_save.rs': 2,
