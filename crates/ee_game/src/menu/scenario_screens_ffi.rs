@@ -5,7 +5,8 @@ use std::cell::RefCell;
 
 use ee_sim::World;
 
-use crate::menu::menus_ffi::{control_call, model_backdrop_file, model_set_backdrop, ControlAnswer, ControlCall, Form};
+use crate::iced_ui::nav::Model;
+use crate::menu::menus_ffi::{model_backdrop_file, model_set_backdrop, on_model, pick_on_model, Form};
 use crate::menu::scenario_screens::*;
 use crate::ui_host::{
     game_calls,
@@ -26,19 +27,14 @@ pub(crate) fn dispatch(_host: &mut Form, event: u32, world: &mut World) -> bool 
             .with(|state| crate::menu::scenario_screens::dispatch(&mut Form::model(), state, event, world))
 }
 
-/// A call on a control of the campaign scenario select screen's model.
-fn select(control: u32, call: ControlCall<'_>) -> ControlAnswer {
-    control_call(SC_FORM_SELECT, control, call)
+/// `f` on the campaign scenario select screen's model.
+fn select<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
+    on_model(SC_FORM_SELECT, f)
 }
 
-/// A call on a control of the scenario intro screen's model.
-fn intro(control: u32, call: ControlCall<'_>) -> ControlAnswer {
-    control_call(SC_FORM_INTRO, control, call)
-}
-
-/// The toolkit's display modes.
-fn mode(visible: bool) -> ControlCall<'static> {
-    ControlCall::DisplayMode(visible.into())
+/// `f` on the scenario intro screen's model.
+fn intro<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
+    on_model(SC_FORM_INTRO, f)
 }
 
 impl CampaignView for Form {
@@ -67,60 +63,59 @@ impl CampaignView for Form {
 
 impl CampaignHost for Form {
     fn show_difficulty(&mut self) {
-        select(SC_CS_DIFFICULTY, mode(true));
-        select(SC_CS_DIFFICULTY_LABEL, mode(true));
+        select(|m| m.set_display_mode(SC_CS_DIFFICULTY, 1));
+        select(|m| m.set_display_mode(SC_CS_DIFFICULTY_LABEL, 1));
     }
     fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32) {
         // (a button's press is the iced screen's)
         if trigger == CampaignTrigger::SelectionChanged {
-            select(control, ControlCall::SetSelectionEvent(event));
+            select(|m| m.set_selection_event(control, event));
         }
     }
     fn clear_scenarios(&mut self) {
-        select(SC_CS_SCENARIOS, ControlCall::ListClear);
+        select(|m| m.list_clear(SC_CS_SCENARIOS));
     }
     fn append_scenario(&mut self, text: &[u8]) {
-        select(SC_CS_SCENARIOS, ControlCall::ListAppend(text));
+        select(|m| m.list_append(SC_CS_SCENARIOS, text));
     }
     fn scenario_count(&mut self) -> u32 {
-        select(SC_CS_SCENARIOS, ControlCall::ListCount).value()
+        select(|m| m.list_count(SC_CS_SCENARIOS))
     }
     fn scenario_line(&mut self, line: u32) -> Vec<u8> {
-        select(SC_CS_SCENARIOS, ControlCall::ListLine(line)).text()
+        select(|m| m.list_line(SC_CS_SCENARIOS, line))
     }
     fn selected_line(&mut self) -> u32 {
-        select(SC_CS_SCENARIOS, ControlCall::ListSelection).value()
+        select(|m| m.list_selection(SC_CS_SCENARIOS))
     }
     fn select_line(&mut self, line: u32) {
-        select(SC_CS_SCENARIOS, ControlCall::ListSelect(line));
+        pick_on_model(SC_FORM_SELECT, |m| m.list_select(SC_CS_SCENARIOS, line, true));
     }
     fn selected_campaign(&mut self) -> Vec<u8> {
-        let line = select(SC_CS_CAMPAIGNS, ControlCall::ListSelection).value();
-        select(SC_CS_CAMPAIGNS, ControlCall::ListLine(line)).text()
+        select(|m| m.list_line(SC_CS_CAMPAIGNS, m.list_selection(SC_CS_CAMPAIGNS)))
     }
     fn clear_difficulties(&mut self) {
-        select(SC_CS_DIFFICULTY, ControlCall::ComboClear);
+        select(|m| m.combo_clear(SC_CS_DIFFICULTY));
     }
     fn append_difficulty(&mut self, text: &[u8]) {
-        select(SC_CS_DIFFICULTY, ControlCall::ComboAppend(text));
+        select(|m| m.combo_append(SC_CS_DIFFICULTY, text));
     }
     fn selected_difficulty(&mut self) -> u32 {
-        crate::iced_ui::with_nav_model(SC_FORM_SELECT, |model| model.combo_selection(SC_CS_DIFFICULTY)).unwrap_or(0)
+        select(|m| m.combo_selection(SC_CS_DIFFICULTY))
     }
     fn select_difficulty(&mut self, level: u32) {
-        select(SC_CS_DIFFICULTY, ControlCall::ComboSelect(level));
+        pick_on_model(SC_FORM_SELECT, |m| m.combo_select(SC_CS_DIFFICULTY, level));
     }
     fn set_description(&mut self, text: &[u8]) {
-        select(SC_CS_DESCRIPTION, ControlCall::SetLabel(text));
+        select(|m| m.set_label(SC_CS_DESCRIPTION, text));
     }
     fn show_progress(&mut self, text: Option<&[u8]>) {
-        select(SC_CS_PROGRESS, mode(text.is_some()));
+        select(|m| m.set_display_mode(SC_CS_PROGRESS, text.is_some().into()));
         if let Some(text) = text {
-            select(SC_CS_PROGRESS, ControlCall::SetLabel(text));
+            select(|m| m.set_label(SC_CS_PROGRESS, text));
         }
     }
     fn remove_map(&mut self) {
-        select(0, ControlCall::RemoveBackdrop);
+        select(|m| m.remove_backdrop());
     }
     fn show_map(&mut self) {
         game_calls::campaign_backdrop(&mut Ffi, |_, file| model_set_backdrop(SC_FORM_SELECT, file));
@@ -201,42 +196,42 @@ impl IntroView for Form {
 impl IntroHost for Form {
     fn show_title(&mut self, text: Option<&[u8]>) {
         if let Some(text) = text {
-            intro(SC_SI_TITLE, ControlCall::SetLabel(text));
+            intro(|m| m.set_label(SC_SI_TITLE, text));
         }
-        intro(SC_SI_TITLE, mode(text.is_some()));
+        intro(|m| m.set_display_mode(SC_SI_TITLE, text.is_some().into()));
     }
     fn show_button(&mut self, control: u32, visible: bool) {
-        intro(control, mode(visible));
+        intro(|m| m.set_display_mode(control, visible.into()));
     }
     fn enable_buttons(&mut self) {
-        intro(0, ControlCall::GroupEnabled(true));
+        intro(|m| m.set_group_enabled(0, true));
     }
     fn show_background(&mut self, id: u32, visible: bool) {
-        intro(id, ControlCall::BackgroundVisible(visible));
+        intro(|m| m.set_background_visible(id, visible));
     }
     fn set_tab_stop(&mut self, stop: u32) {
-        intro(0, ControlCall::TabStop(stop));
+        intro(|m| m.set_tab_stop(stop));
     }
     fn set_text(&mut self, text: &[u8]) {
-        intro(SC_SI_TEXT, ControlCall::SetLabel(text));
+        intro(|m| m.set_label(SC_SI_TEXT, text));
     }
     fn clear_text(&mut self) {
-        intro(SC_SI_TEXT, ControlCall::LabelClear);
+        intro(|m| m.label_clear(SC_SI_TEXT));
     }
     fn text_lines(&mut self) -> u32 {
-        intro(SC_SI_TEXT, ControlCall::LabelLineCount).value()
+        intro(|m| m.label_line_count(SC_SI_TEXT))
     }
     fn scroll_to(&mut self, line: u32) {
-        intro(SC_SI_TEXT, ControlCall::LabelStartLine(line));
+        intro(|m| m.set_label_start_line(SC_SI_TEXT, line));
     }
     fn remove_map(&mut self) {
-        intro(0, ControlCall::RemoveBackdrop);
+        intro(|m| m.remove_backdrop());
     }
     fn show_map(&mut self) {
         let mut c = Ffi;
         let file = game_calls::intro_map_file(&mut c);
         if model_backdrop_file(SC_FORM_INTRO).as_deref() != Some(file.as_slice()) {
-            intro(0, ControlCall::RemoveBackdrop);
+            intro(|m| m.remove_backdrop());
             if c.intro_open_map() {
                 model_set_backdrop(SC_FORM_INTRO, &file);
             }

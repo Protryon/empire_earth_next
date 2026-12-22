@@ -8,7 +8,7 @@ use ee_sim::World;
 use crate::hud::main_game::MainGameHost;
 use crate::iced_ui::nav::FileSource;
 use crate::menu::dialog::request::PendingSave;
-use crate::menu::menus_ffi::{control_call, ControlCall, Form};
+use crate::menu::menus_ffi::{on_model, pick_on_model, Form};
 use crate::menu::save_load::*;
 use crate::ui_host::{
     game_calls,
@@ -80,7 +80,10 @@ pub(crate) fn lines_of(names: Vec<Vec<u8>>, extension: &[u8]) -> Vec<Vec<u8>> {
 pub(crate) fn fill_files(form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
     let source = FileSource { directory: directory.to_vec(), extension: extension.to_vec() };
     let lines = file_lines(&source);
-    control_call(form, control, ControlCall::FillFiles { lines, source, select: name });
+    pick_on_model(form, |m| {
+        m.fill_files(control, lines, source);
+        m.list_find(control, name).and_then(|line| m.list_select(control, line, true))
+    });
 }
 
 /// Ask even if nothing is selected, as before. Only Yes on a valid selection carries a deletion.
@@ -137,12 +140,11 @@ impl SaveLoadHost for Form {
         crate::iced_ui::nav_edit_text(control)
     }
     fn set_box(&mut self, form: u32, control: u32, text: &[u8]) {
-        control_call(form, control, ControlCall::SetEdit(text));
+        on_model(form, |m| m.set_edit_text(control, text));
     }
     fn selected(&mut self, form: Option<u32>, control: u32) -> Option<Vec<u8>> {
         let form = form.or_else(crate::iced_ui::nav_event_form)?;
-        let line = control_call(form, control, ControlCall::ListSelected).value();
-        (line != u32::MAX).then(|| control_call(form, control, ControlCall::ListLine(line)).text())
+        on_model(form, |m| m.list_selection_checked(control).map(|line| m.list_line(control, line)))
     }
     fn fill(&mut self, form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]) {
         fill_files(form, control, directory, extension, name);
