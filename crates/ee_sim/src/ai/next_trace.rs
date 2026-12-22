@@ -81,11 +81,9 @@ fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> R) -> R {
 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
-/// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
-/// cool-downs (`EECPReflexesNewGame`)
+/// alone: the trace's counters and next sim hash time and the loss incidents (`EECPNextArmyNewGame`)
 pub fn ee_ai_new_game(world: &mut crate::World) {
     with_stats(world, Stats::reset);
-    world.reflexes = Default::default();
 }
 
 pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
@@ -896,9 +894,7 @@ mod tests {
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
         });
-        assert!(!world.reflexes.too_soon(5, true, 5000, 4000));
         ee_ai_new_game(&mut world);
-        assert!(!world.reflexes.too_soon(5, true, 5001, 4000));
         counters(&world, 5, |c| {
             assert_eq!(c.spend, [[0; 5]; 8]);
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));

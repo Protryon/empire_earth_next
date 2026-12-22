@@ -1774,6 +1774,7 @@ impl PlayerMutation for RestoreRoster {
                     ManagerLinks::Staged => world.map()?.tile(x, y).map(|t| i64::from(t.terrain_type())),
                 };
                 ops::stranded(
+                    self.version,
                     x as i32,
                     u.complex_unit_handle_in(world) != 0,
                     terrain,

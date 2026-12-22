@@ -1905,3 +1905,35 @@ fn warp_stop_uses_post_observation_complex_and_commits_dead_target_immediately()
     assert_eq!(calamity_warp::prepare_stop(&mut world, &mut step), None);
     assert_eq!(world.active_casts.order(0).unwrap().2.mIntPlaceHolder2, -1);
 }
+
+/// The live checksum counts the id: a loaded storm must not name the unit the running one does not name.
+#[test]
+fn a_loaded_storm_names_no_target_and_a_loaded_cast_at_a_unit_does() {
+    use crate::tech::calamity_update::kind;
+    use crate::world::{Player, Unit};
+    for (kind, named) in [(kind::HURRICANE, false), (kind::VOLCANO, false), (kind::TIME_WARP, true)] {
+        let mut w = crate::World::new();
+        let seat = crate::ids::PlayerId::new(1).unwrap();
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mPlayer = Some(seat);
+        unit.rts.mUnitID = 0x0100_0001;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        let mut player = Box::new(Player::new());
+        player.buckets[1].first = handle as usize;
+        player.buckets[1].count = 1;
+        w.set_player(seat, player);
+        let class = ClassSnapshot { kind, handle: 17, ..Default::default() };
+        let mut head = Box::new(CalamityHead::empty());
+        head.fields.mHasTargetUnit = true;
+        head.fields.mTargetUnitID = 0x0100_0001;
+        let media = CastMedia { target: TargetBinding::Saved, class: &class, player: Some(None), head };
+        let cast = media.bind_target(&mut w);
+        assert!(!cast.missing_link);
+        let head = w.active_casts.head(cast.handle);
+        assert_eq!((head.links.mTargetUnit as u64, w.units().holders(key)), (handle, Some(2)));
+        assert_eq!(
+            (head.fields.mHasTargetUnit, head.fields.mTargetUnitID),
+            (true, if named { 0x0100_0001 } else { u32::MAX })
+        );
+    }
+}

@@ -1128,9 +1128,8 @@ fn with_player_view<R>(
 ) -> Option<R> {
     let participant = world.player_by_handle(player)?;
     let records =
-        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(participant)))
-            .read();
-    Some(read(records.view()))
+        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(participant)));
+    Some(read(records.view_in(world)))
 }
 
 pub(super) struct CurrentPlayer;

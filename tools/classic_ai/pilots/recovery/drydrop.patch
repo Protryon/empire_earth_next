@@ -1,0 +1,14 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -927,3 +927,11 @@
+         end
+     end
++    local best, distance
++    for _, u in ipairs(R.drops(false)) do
++        local dd = R.d2(u.x, u.y, x, y)
++        if u.built and dd <= (2 * HOME_RANGE) ^ 2 and (not best or dd < distance) and safe(u) then
++            best, distance = u, dd
++        end
++    end
++    return best, "drop"
+ end

@@ -650,9 +650,9 @@ impl<'a, R: EventRoster> EventTargets<'a, R> {
 
 /// Effects read live records, post UI updates and mutate game objects through this host.
 pub trait EventEffects {
-    fn loading(&mut self) -> bool;
-    fn published_player(&self, index: i32) -> Option<Option<PlayerHandle>>;
-    fn current_player(&mut self) -> Option<PlayerHandle>;
+    fn loading(&mut self, world: &crate::World) -> bool;
+    fn published_player(&self, index: i32, world: &crate::World) -> Option<Option<PlayerHandle>>;
+    fn current_player(&mut self, world: &crate::World) -> Option<PlayerHandle>;
     fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32;
     fn make_area_effects(&mut self, complex: u64, sim_world: &mut crate::World);
     fn sight(&mut self, unit: u64, on: bool, sim_world: &mut crate::World);
@@ -1217,7 +1217,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             EventAction::UnitModel(player, media) => self.unit_model(player, media, sim_world),
             EventAction::RefreshBackground => {
                 self.h.background(sim_world);
-                if p == self.h.current_player() {
+                if p == self.h.current_player(sim_world) {
                     self.h.background(sim_world);
                 }
                 0
@@ -1250,7 +1250,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             if let Some(slot) = target.active {
                 self.h.class_media(slot, MediaSlot::Button, button, sim_world);
             }
-            if !self.h.loading() && Some(p) == self.h.current_player() {
+            if !self.h.loading(sim_world) && Some(p) == self.h.current_player(sim_world) {
                 let target = GroupClass { player: p, class };
                 let mut groups = 0..20;
                 while let Some(index) =
@@ -1315,7 +1315,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         actor: &EventActor,
         sim_world: &mut crate::World,
     ) -> i32 {
-        let published = self.h.published_player(actor.player_index);
+        let published = self.h.published_player(actor.player_index, sim_world);
         let (to, from) = self.h.edit_event(
             |edit| {
                 let player = edit.0.conversion_owner(actor.player_index, actor.player, published).flatten();
@@ -1346,7 +1346,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         sim_world: &mut crate::World,
     ) -> i32 {
         let EventActor { player_index: index, unit, .. } = *actor;
-        let published = self.h.published_player(index);
+        let published = self.h.published_player(index, sim_world);
         let to = e.mNewUnitClass as u32;
         let mut result = 0;
         // Source resolution and level copying form one edit. The queued
@@ -1523,14 +1523,15 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                             self.refresh_units(Some(p), unit_type, k, Refresh::Sight(true), sim_world);
                         }
                         UnitWork::Rescale { flight, old, new } => {
-                            if !self.h.loading() {
+                            if !self.h.loading(sim_world) {
                                 let change = Rescale { flight, unit_type: unit_type as i32, old, new };
                                 self.rescale_units(p, change, capture, k, sim_world);
                             }
                         }
                         UnitWork::Area => {
-                            if !self.h.loading() {
-                                let player = actor.player.or_else(|| self.h.published_player(index).flatten());
+                            if !self.h.loading(sim_world) {
+                                let player =
+                                    actor.player.or_else(|| self.h.published_player(index, sim_world).flatten());
                                 self.refresh_units(player, unit_type, k, Refresh::Area, sim_world);
                             }
                         }
@@ -2147,7 +2148,11 @@ impl PendingEvent {
         let read = publication.read_for(arena);
         let mut host = EeScenarioEvGame {
             native_restore,
-            scene: super::world_views::ScenarioContext { owner: Some(arena), view: read.view(), ..Default::default() },
+            scene: super::world_views::ScenarioContext {
+                owner: Some(arena),
+                header: read.header(),
+                ..Default::default()
+            },
             recording,
             unit_steps: Default::default(),
         };
@@ -2166,7 +2171,7 @@ fn trait_host<R>(
     let read = publication.read_for(owner);
     let mut host = EeScenarioEvGame {
         native_restore: sim_world.native_restore,
-        scene: super::world_views::ScenarioContext { owner: Some(owner), view: read.view(), ..Default::default() },
+        scene: super::world_views::ScenarioContext { owner: Some(owner), header: read.header(), ..Default::default() },
         recording: sim_world.shared.recording.clone(),
         unit_steps: Default::default(),
     };

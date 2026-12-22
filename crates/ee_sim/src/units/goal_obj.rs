@@ -753,9 +753,7 @@ impl GoalOrder {
     fn dispatch(self, action: GoalAction) -> Dispatch {
         use crate::units::rust_goal::BodySnapshot;
         let Some(record) = self.base else { return Dispatch::Kind(0) };
-        if matches!(action, GoalAction::Save | GoalAction::Load)
-            && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT
-        {
+        if matches!(action, GoalAction::Save | GoalAction::Load) {
             return Dispatch::Archive(record.kind, record.into());
         }
         match (record.kind, self.body) {
@@ -1909,7 +1907,7 @@ mod tests {
             assert!(base.b1c);
             assert!(matches!(
                 resolve_dispatch(goals.get(heal), action),
-                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+                Dispatch::Archive(crate::units::rust_goal::GOAL_HEAL_UNIT, _)
             ));
         }
     }

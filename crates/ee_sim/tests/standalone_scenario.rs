@@ -27,6 +27,11 @@ struct Header {
     lobby: EeAppOptionsFields,
 }
 
+/// The token of the header `owner`'s World is published with.
+fn published(owner: &WorldStore) -> ee_sim::world::Header {
+    owner.inspect(|world| world.published()).expect("published world")
+}
+
 fn publish(world: &mut World, header: &Header) -> PublishedWorld {
     let publication = PublishedWorld::new(
         WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
@@ -53,10 +58,8 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     let publication = publish(&mut world, &header);
     let owner = WorldStore::new(world);
     let shared = owner.shared();
-    let read = WorldRead::from_store(&owner, &publication);
-    let view = read.view().unwrap();
 
-    let mut round = begin_round(original, 1, view, &owner, &shared, 1., 0.1);
+    let mut round = begin_round(original, 1, published(&owner), &owner, &shared, 1., 0.1);
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = replacement.to_raw() as usize;
     header.fields.mInCinematic = false;
@@ -112,8 +115,8 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let shared = owner.shared();
 
     owner.update(|world| world.storms.install_manager(1));
-    let mut startup = Startup::new(view, &owner, &shared);
-    let mut release = startup.prepare_media();
+    let mut startup = Startup::new(published(&owner), &owner, &shared);
+    let mut release = owner.inspect(|world| startup.prepare_media(world));
     let first = owner.update(|world| {
         let store = world.scenario_mut();
         assert!(release.resume(store).is_none());
@@ -145,7 +148,8 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         assert_eq!(manager.fields.mTriggerTimer, TRIGGER_INTERVAL);
     });
 
-    let tick = || owner.update(|sim_world| run_offline_round(id, 1, view, &owner, &shared, 1., 0.1, sim_world));
+    let header = published(&owner);
+    let tick = || owner.update(|sim_world| run_offline_round(id, 1, header, &owner, &shared, 1., 0.1, sim_world));
     tick();
     assert_eq!(view.fields().get().mTimeOfDay, 0.25);
     let first = owner.inspect(|world| {
@@ -199,10 +203,9 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         }
         publication.records.replace_standalone_rts(header.rts);
         let owner = WorldStore::new(world);
-        let read = WorldRead::from_store(&owner, &publication);
-        let view = read.view().unwrap();
         let shared = owner.shared();
-        let tick = || owner.update(|sim_world| run_offline_round(id, 1, view, &owner, &shared, 1., 0.1, sim_world));
+        let header = published(&owner);
+        let tick = || owner.update(|sim_world| run_offline_round(id, 1, header, &owner, &shared, 1., 0.1, sim_world));
         assert_eq!(tick(), 0);
         assert!(!shared.clock.saved().mGameOver);
         owner.update(|world| {
@@ -1307,12 +1310,11 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
         effect
     });
     store.manager_mut(id).unwrap().fields.mTriggerTimer = TRIGGER_INTERVAL;
-    let publication = publish(&mut world, &header);
+    publish(&mut world, &header);
     let owner = Session { store: WorldStore::new(world), next };
-    let read = WorldRead::from_store(&owner.store, &publication);
     let shared = owner.store.shared();
     support_session::update(&owner, |sim_world| {
-        run_offline_round(id, 1, read.view().unwrap(), &owner, &shared, 1., 0.1, sim_world)
+        run_offline_round(id, 1, sim_world.published().unwrap(), &owner, &shared, 1., 0.1, sim_world)
     });
     assert!(shared.clock.saved().mTimeOfDayRuns);
     owner.store.inspect(|world| {

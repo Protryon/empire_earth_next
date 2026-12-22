@@ -44,13 +44,13 @@ impl Members<'_> {
         world: &mut crate::World,
         state: &mut EeScenarioRunState,
         index: usize,
-        view: Option<crate::world::WorldView<'_>>,
+        header: Option<crate::world::view::Header>,
     ) -> Option<u64> {
         use crate::unit_ids::EEUnitMovementFlag::kMovementAir;
         use crate::units::{rec, uu_cases::world_unit_in};
         use crate::world::group::GroupKind;
         let member = |world: &crate::World, id| {
-            if view.is_some() {
+            if header.is_some() {
                 world_unit_in(world, id)
             } else {
                 crate::units::uu_cases::scenario_unit_in(world, id)
@@ -59,6 +59,7 @@ impl Members<'_> {
         match *self {
             Self::Task { player, units, service_idle_aircraft } => {
                 if index == 0 {
+                    let view = header.map(|header| header.of(world));
                     let player =
                         super::world_views::roster_player(world, view, player as i32).expect("task source owner").key();
                     state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player.raw_u64(), 0));

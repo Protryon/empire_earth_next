@@ -183,7 +183,7 @@ impl CastQueries for Cast<'_> {
                 use crate::astar::{cm_queries::unit_facts_in, continent_grid::TilePoint};
                 let manager = world.continent_record.as_deref().expect("the continent manager's record is registered");
                 let tile = if c.op == Op::CasterContinent {
-                    let (_, x, y) = unit_facts_in(world, self.caster);
+                    let (_, x, y) = unit_facts_in(world, crate::ids::UnitHandle::from_u64(self.caster));
                     TilePoint { x, y }
                 } else {
                     TilePoint { x: c.index, y: c.index2 }

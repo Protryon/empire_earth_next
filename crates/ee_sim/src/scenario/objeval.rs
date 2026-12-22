@@ -31,11 +31,12 @@ impl ObjectEdit<'_> {
     pub(super) fn apply(
         self,
         world: &mut crate::World,
-        view: Option<crate::world::WorldView<'_>>,
+        header: Option<crate::world::view::Header>,
         id: crate::ids::ScenarioElementId,
         manager: Option<crate::ids::ScenarioManagerId>,
     ) {
         use crate::world::unit_arrays::VecMember;
+        let view = header.map(|header| header.of(world));
         let source = match self {
             Self::CopyParent(index) => {
                 let lists = super::store::ScenarioLists::new(

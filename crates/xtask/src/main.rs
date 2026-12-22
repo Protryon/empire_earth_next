@@ -1,7 +1,8 @@
 //! Repository tasks: `cargo run -p xtask -- capture-digest SEED=PATH ...` (tools/sim_capture.py's digests,
-//! [`capture_digest`]).
+//! [`capture_digest`]), `cargo run --release -p xtask -- world-diff A.world B.world` ([`world_diff`]).
 
 mod capture_digest;
+mod world_diff;
 
 use std::process::ExitCode;
 
@@ -16,8 +17,16 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("world-diff") => match world_diff::run(&refs[1..]) {
+            Ok(true) => ExitCode::SUCCESS,
+            Ok(false) => ExitCode::FAILURE,
+            Err(e) => {
+                eprintln!("xtask: {e}");
+                ExitCode::from(2)
+            }
+        },
         _ => {
-            eprintln!("usage: xtask capture-digest SEED=PATH ...");
+            eprintln!("usage: xtask capture-digest SEED=PATH ... | world-diff A.world B.world");
             ExitCode::from(2)
         }
     }

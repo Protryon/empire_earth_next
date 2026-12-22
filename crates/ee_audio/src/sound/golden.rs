@@ -32,7 +32,7 @@ fn u(t: &[&str], i: usize) -> u32 {
 impl Run {
     fn node_text(&self, n: Node) -> String {
         let d = self.h.node(n);
-        let s = d.sample().map_or("-".to_string(), Fake::label);
+        let s = d.sample.map_or("-".to_string(), Fake::label);
         format!(
             "{}.{}.{}.{}.{}.{}.{}.{}.{}.{}.{}",
             signed(d.instance_id),
@@ -135,7 +135,7 @@ impl Run {
             _ => {
                 let m = self.m.as_mut().unwrap();
                 match t[0] {
-                    "load" => signed(m.load(h, t[1].as_bytes(), u(t, 2), u(t, 3))).to_string(),
+                    "load" => signed(m.load(h, t[1].as_bytes(), u(t, 2), u(t, 3)).unwrap_or(NONE)).to_string(),
                     "play" => {
                         let n = m.play(h, u(t, 1), arg(t, 2), arg(t, 3), arg(t, 4), arg::<u8>(t, 5) != 0);
                         let id = n.map_or(NONE, |n| {

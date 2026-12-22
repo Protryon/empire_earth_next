@@ -74,6 +74,11 @@ local SOLDIERS = {soldier = true, siege = true, hero = true}
 -- the watch of the step under way (the AI's own: one Lua state per seat)
 local cur = nil
 
+-- a loaded game: the watch before its first step
+function M.bind(memory)
+    cur = memory.watch
+end
+
 local function say(fmt, ...)
     print("watch " .. string.format(fmt, ...))
 end

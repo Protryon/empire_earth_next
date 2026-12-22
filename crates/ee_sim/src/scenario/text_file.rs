@@ -4,6 +4,7 @@ use super::text::*;
 use super::{fields::EeScenarioEffectFields, lists::ScenarioElementKind, world_views};
 use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::wide_text::WideText;
+use crate::world::view::Header;
 use ee_base::fs::spec::FileSpec;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub enum ErrorArgs<'a> {
 /// State retained across localization. Neither the world nor its records
 /// are borrowed while the editor formats a validation error.
 pub struct Transfer<'a> {
-    view: Option<crate::world::WorldView<'a>>,
+    header: Option<Header>,
     manager: ScenarioManagerId,
     file: &'a mut FileSpec,
     action: Action,
@@ -29,7 +30,7 @@ pub enum Action {
 
 struct Document<'a> {
     world: &'a mut crate::World,
-    view: Option<crate::world::WorldView<'a>>,
+    header: Option<Header>,
     manager: ScenarioManagerId,
     file: &'a mut FileSpec,
     eof: bool,
@@ -37,19 +38,22 @@ struct Document<'a> {
 
 impl<'a> Transfer<'a> {
     pub fn new(
-        view: Option<crate::world::WorldView<'a>>,
+        world: &crate::World,
+        header: Option<Header>,
         manager: Option<ScenarioManagerId>,
         file: &'a mut FileSpec,
         action: Action,
     ) -> Self {
-        let manager = manager.or_else(|| world_views::published_manager(view)).expect("live text manager");
-        Self { view, manager, file, action, import: Import::default() }
+        let manager = manager
+            .or_else(|| world_views::published_manager(header.map(|header| header.of(world))))
+            .expect("live text manager");
+        Self { header, manager, file, action, import: Import::default() }
     }
 
     /// Run to completion or the next localization request. Publish the last
     /// localized message before looking up the next line in the live scenario.
     pub fn resume(&mut self, world: &mut crate::World, message: Option<Vec<u8>>) -> Result<i32, ValidationError> {
-        let mut doc = Document::resume(world, self.view, self.manager, self.file, message);
+        let mut doc = Document::resume(world, self.header, self.manager, self.file, message);
         match self.action {
             Action::Export => Ok(export(&mut doc)),
             Action::Import { kind, validate } => self.import.resume(&mut doc, kind, validate),
@@ -77,7 +81,7 @@ impl ValidationError {
 impl<'a> Document<'a> {
     fn resume(
         world: &'a mut crate::World,
-        view: Option<crate::world::WorldView<'a>>,
+        header: Option<Header>,
         manager: ScenarioManagerId,
         file: &'a mut FileSpec,
         message: Option<Vec<u8>>,
@@ -88,7 +92,7 @@ impl<'a> Document<'a> {
                 mgr.data.mImportErrors.push(&message);
             }
         }
-        Self { world, view, manager, file, eof: false }
+        Self { world, header, manager, file, eof: false }
     }
 
     fn element_text(&mut self, slot: TextSlot, id: ScenarioElementId) -> Option<&mut WideText> {
@@ -101,7 +105,7 @@ impl<'a> Document<'a> {
         })
     }
     fn player_handle(&self, index: u32) -> Option<crate::ids::PlayerHandle> {
-        self.view?.player_key(index as usize)
+        self.header?.of(self.world).player_key(index as usize)
     }
 }
 
@@ -136,7 +140,7 @@ impl Text for Document<'_> {
         }
     }
     fn players(&self) -> u32 {
-        self.view.map_or(0, |v| v.num_players() as u32)
+        self.header.map_or(0, |header| header.of(self.world).num_players() as u32)
     }
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>> {
         let handle = self.player_handle(player)?;
@@ -221,7 +225,7 @@ mod tests {
         let (mut file, path) = temporary_file("lines");
         let manager = sim.scenario_mut().new_manager();
         assert_eq!(file.0.fopen(c"wb"), Ok(()));
-        let mut doc = Document { world: &mut sim, view: None, file: &mut file.0, manager, eof: false };
+        let mut doc = Document { world: &mut sim, header: None, file: &mut file.0, manager, eof: false };
         assert!(doc.write(&[b'x'; 511]));
         assert!(doc.write(b"end\n\0ignored"));
         let extra = b"part\0tail\nlast";
@@ -262,7 +266,8 @@ mod tests {
         assert_eq!(file.0.write_stream(data.as_bytes()), data.len());
         assert_eq!(file.0.close(), Ok(()));
         assert_eq!(file.0.fopen(c"rb"), Ok(()));
-        let mut transfer = Transfer::new(None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
+        let mut transfer =
+            Transfer::new(&world, None, Some(id), &mut file.0, Action::Import { kind: 1, validate: true });
         let first = transfer.resume(&mut world, None).unwrap_err();
         assert_eq!(first.details(), (10027, ErrorArgs::Name(b"first", b"")));
         let store = world.scenario_mut();
@@ -299,17 +304,12 @@ mod tests {
         let manager = sim.scenario_mut().new_manager();
         let mut world = crate::world::view_tests::FakeWorld::default();
         world.rts.mNumPlayers = 4;
-        let mut doc = Document {
-            world: &mut sim,
-            view: Some(crate::world::WorldView::fixture(&world)),
-            file: &mut file.0,
-            manager,
-            eof: false,
-        };
+        let header = Some(world.publish_in(&mut sim));
+        let mut doc = Document { world: &mut sim, header, file: &mut file.0, manager, eof: false };
         assert_eq!(doc.players(), 4);
         doc.set_player_name(1, b"missing");
         assert_eq!(doc.player_name(1), None);
-        doc.view = None;
+        doc.header = None;
         assert_eq!(doc.players(), 0);
         sim.scenario_mut().remove_manager(manager);
     }

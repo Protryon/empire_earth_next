@@ -75,13 +75,13 @@ impl Fake {
     }
 }
 impl EventEffects for Fake {
-    fn loading(&mut self) -> bool {
+    fn loading(&mut self, _: &crate::World) -> bool {
         false
     }
-    fn published_player(&self, _index: i32) -> Option<Option<PlayerHandle>> {
+    fn published_player(&self, _index: i32, _: &crate::World) -> Option<Option<PlayerHandle>> {
         Some(Some(PLAYER))
     }
-    fn current_player(&mut self) -> Option<PlayerHandle> {
+    fn current_player(&mut self, _: &crate::World) -> Option<PlayerHandle> {
         Some(PLAYER)
     }
     fn research(&mut self, _target: TreeTarget<TechNodeId>, _sim_world: &mut crate::World) -> i32 {

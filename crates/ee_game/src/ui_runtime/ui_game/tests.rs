@@ -3,6 +3,8 @@ use ee_base::fs::FileHandle;
 
 // Operation 55 records elapsed seconds as the original float bits in UI replays.
 const UPDATE_CAMERA: u32 = 55;
+/// `take_capture`, not an op of the original's.
+const TAKE_CAPTURE: u32 = 1000;
 
 // Operation 37 is the original driver's PostLoadGame record.
 // The file ops are recorded as ops on the file's number.
@@ -56,8 +58,8 @@ fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
     ops
 }
 
-/// The loop takes the messages that stop the game itself. The recorded loop handed them on like any other message, so
-/// they are replayed as another one.
+/// The loop itself takes the messages that wait for another thread: those that stop the game and the screen capture.
+/// The recorded loop handed them on like any other message, so they are replayed as another one.
 fn plain_message(op: &mut [i64]) {
     const OTHER: i64 = 0x401;
     let message = match op[0] as u32 {
@@ -65,7 +67,7 @@ fn plain_message(op: &mut [i64]) {
         EE_SCREENS_UG_OP_HANDLE => &mut op[1],
         _ => return,
     };
-    if [0x408, 0x410, 0x411, 0x412, 0x428].contains(message) {
+    if [0x408, 0x410, 0x411, 0x412, 0x41b, 0x428].contains(message) {
         *message = OTHER;
     }
 }
@@ -103,6 +105,11 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
     }
     fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
+    }
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
+        // as the graphics thread does for the capture's frame: an outer borrow here would panic
+        crate::sim_world::cell().command(|_| ());
+        self.ops.push((TAKE_CAPTURE, capture as i64, i64::from(plain)));
     }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
@@ -192,6 +199,9 @@ impl UiQueue for Replay {
     fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
     }
+    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
+        unreachable!("no capture in the golden")
+    }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
     }
@@ -201,6 +211,23 @@ impl UiQueue for Replay {
         self.at += 1;
         (want[3] == 0).then(|| posted([want[4], want[5], want[6]]))
     }
+}
+
+/// F9 and the cinematic screenshot: the UI thread waits for the graphics thread, which needs the World to draw.
+#[test]
+fn a_capture_is_waited_for_outside_the_world() {
+    let mut passes = 0;
+    let mut h = Log {
+        ops: Vec::new(),
+        queue: [[0x41b, 7, 1], [0x401, 1, 2], [0x41b, 8, 0]].into(),
+        answer: move |op, _a, _b, _c| {
+            passes += i64::from(op == EE_SCREENS_UG_OP_QUITTING);
+            i64::from(op == EE_SCREENS_UG_OP_QUITTING && passes > 2)
+        },
+    };
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let handled: Vec<_> = h.ops.iter().filter(|o| matches!(o.0, TAKE_CAPTURE | EE_SCREENS_UG_OP_HANDLE)).collect();
+    assert_eq!(handled, [&(TAKE_CAPTURE, 7, 1), &(EE_SCREENS_UG_OP_HANDLE, 0x401, 1), &(TAKE_CAPTURE, 8, 0)]);
 }
 
 /// `build/sc25/ui/driver.cpp`: per call (T `TestScenario`, S `SaveAndTestScenario`, L `LoadSavedGame` of the recorded file,
@@ -512,6 +539,9 @@ impl UiQueue for RunningGame {
     fn receive(&mut self) -> Option<Posted> {
         None
     }
+    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
+        self.worker().join().unwrap(); // the graphics thread, which draws the World
+    }
     fn dispatch(&mut self, message: Posted, _: &mut ee_sim::World) {
         panic!("message {:#x} would stop the game inside a World edit", message.message);
     }
@@ -545,4 +575,19 @@ fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
         };
         assert_eq!(joined, session_and_loader, "message {message:#x}");
     }
+}
+
+/// F9 hung the game for good: the UI thread waited for the picture with the World held, and the graphics thread waited
+/// for the World to draw it.
+#[test]
+fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut h = RunningGame { owner, ticking, joined: Vec::new() };
+        dispatch_queued(&mut h, posted([0x41b, 1, 1]), &mut ReleasedWorld::new(owner));
+        done.send(()).unwrap();
+    });
+    finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture never finished");
 }

@@ -1,10 +1,10 @@
 //! Player and environment changes executed by scenario effects.
 use super::effect_types::TriggerChange;
 use super::fields::EeScenarioTriggerFields;
-use crate::world::WorldView;
+use crate::world::{view::Header, WorldView};
 
 pub trait PlayerEffects {
-    fn current_player(&mut self) -> i32;
+    fn current_player(&mut self, world: &crate::World) -> i32;
     fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool;
     fn player_result(&mut self, player: i32, won: bool, sim_world: &mut crate::World);
     fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World);
@@ -14,7 +14,7 @@ pub trait PlayerEffects {
     fn fade_screen(&mut self, visible: bool, sim_world: &mut crate::World);
     fn change_roster(&mut self, players: &[i32], change: RosterChange, sim_world: &mut crate::World);
     fn change_trigger(&mut self, trigger: u32, changes: &[TriggerChange], sim_world: &mut crate::World);
-    fn set_time_of_day(&mut self, hour: f32);
+    fn set_time_of_day(&mut self, hour: f32, sim_world: &mut crate::World);
     fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World);
     fn set_game_speed(&mut self, speed: f32, sim_world: &mut crate::World);
     fn set_ambient_weather(&mut self, enabled: bool, sim_world: &mut crate::World);
@@ -33,7 +33,7 @@ impl RosterChange {
     fn advance(
         self,
         mut edit: super::world_views::ScenarioEdit<'_, '_>,
-        view: Option<WorldView<'_>>,
+        header: Option<Header>,
         players: &mut &[i32],
     ) -> bool {
         while let Some((&player, rest)) = players.split_first() {
@@ -43,7 +43,8 @@ impl RosterChange {
             }
             match self {
                 Self::Visibility(enabled) => {
-                    edit.visibility(player, enabled, view.is_some_and(|view| is_current(view, player)));
+                    let current = header.is_some_and(|header| is_current(header.of(edit.world()), player));
+                    edit.visibility(player, enabled, current);
                     if edit.has_outputs() {
                         break;
                     }
@@ -126,28 +127,24 @@ fn daylight_keeps_opposite_directions_across_the_full_day() {
 }
 
 #[test]
-fn daylight_requires_the_original_scene_and_the_published_clock() {
+fn daylight_requires_the_scene_of_its_world_and_the_published_clock() {
     use super::world_views::ScenarioEdit;
-    use crate::world::view::{PublishedWorld, WorldRead};
     let mut world = crate::World::new();
     let mut other = crate::World::new();
     let session = world.shared.clone();
-    let header = crate::world::view_tests::FakeWorld::default();
-    let records = WorldView::fixture(&header).fixture_records().records;
-    let retained = WorldRead::records_only(&PublishedWorld::new(records.clone(), &session));
-    let replacement = WorldRead::records_only(&PublishedWorld::new(records, &other.shared));
-    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
+    let header = Some(crate::world::view_tests::FakeWorld::default().publish_in(&mut world));
+    ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
     assert!(!session.clock.saved().mTimeOfDayRuns);
     world.publish_clock();
     other.publish_clock();
-    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&other.shared, true);
-    ScenarioEdit::new(&mut world, replacement.view()).set_daylight_running(&session, true);
+    ScenarioEdit::new(&mut world, header).set_daylight_running(&other.shared, true);
+    ScenarioEdit::new(&mut world, None).set_daylight_running(&session, true);
     assert!(!session.clock.saved().mTimeOfDayRuns);
     assert!(!other.shared.clock.saved().mTimeOfDayRuns);
-    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, true);
+    ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
     assert!(session.clock.saved().mTimeOfDayRuns);
     world.retire_clock();
-    ScenarioEdit::new(&mut world, retained.view()).set_daylight_running(&session, false);
+    ScenarioEdit::new(&mut world, header).set_daylight_running(&session, false);
     assert!(session.clock.saved().mTimeOfDayRuns);
 }
 
@@ -175,16 +172,16 @@ impl super::world_views::ScenarioContext<'_> {
 
 #[cfg(not(test))]
 impl PlayerEffects for super::host::EeScenarioHost<'_> {
-    fn current_player(&mut self) -> i32 {
+    fn current_player(&mut self, world: &crate::World) -> i32 {
         if self.scene.offline.is_some() {
             return self.scene.offline_local.map_or(-1, |slot| i32::from(slot.raw()));
         }
-        self.scene.view.map_or(0, |view| view.fields().get().mCurrentPlayer)
+        self.scene.view(world).map_or(0, |view| view.fields().get().mCurrentPlayer)
     }
 
     fn player_observer(&mut self, player: i32, sim_world: &crate::World) -> bool {
         self.scene
-            .view
+            .view(sim_world)
             .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
             .is_some_and(|p| p.rts().get().mObserverMode)
     }
@@ -207,8 +204,8 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
             |handle| departure = Some(handle),
         );
         if let Some(handle) = departure {
-            super::cinematic::end_cinematic(&mut self.scene.round(), sim_world);
-            if self.scene.view.and_then(|view| view.current_player_key()) == Some(handle) {
+            super::cinematic::end_cinematic(&mut self.scene.round(sim_world), sim_world);
+            if self.scene.view(sim_world).and_then(|view| view.current_player_key()) == Some(handle) {
                 use crate::world::outputs::{MediaRequest, ScenarioNotice};
                 MediaRequest::scenario_notice(ScenarioNotice::LocalPlayerOut).submit(self.scene.owner(), sim_world);
             }
@@ -218,7 +215,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
     fn set_computer_active(&mut self, player: i32, active: bool, sim_world: &mut crate::World) {
         let computer = self
             .scene
-            .view
+            .view(sim_world)
             .and_then(|view| view.in_arena(sim_world).player(player as u32 as usize))
             .and_then(|p| p.computer_player_key())
             .expect("a computer player's seat");
@@ -236,7 +233,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         } else {
             let (players, map) = self
                 .scene
-                .view
+                .view(sim_world)
                 .map(|view| (ids.map(|id| view.player_handle(id as usize).unwrap_or(0)), view.map_handle().is_some()))
                 .unwrap_or_default();
             crate::units::player_diplomacy::WorldStance { ids, players, stance, map }
@@ -255,7 +252,7 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
 
     fn change_roster(&mut self, mut players: &[i32], change: RosterChange, sim_world: &mut crate::World) {
         while !players.is_empty() {
-            if self.scene.edit(|edit| change.advance(edit, self.scene.view, &mut players), sim_world) {
+            if self.scene.edit(|edit| change.advance(edit, self.scene.header, &mut players), sim_world) {
                 // Delivery of the blink can change the installed sound catalog.
                 super::media_effects::trumpets(self.scene.owner(), &self.scene.session().shared.sounds, sim_world);
             }
@@ -272,12 +269,12 @@ impl PlayerEffects for super::host::EeScenarioHost<'_> {
         );
     }
 
-    fn set_time_of_day(&mut self, hour: f32) {
-        self.scene.project_header(crate::world::game_hooks::ScenarioHeader::Daylight(hour));
+    fn set_time_of_day(&mut self, hour: f32, sim_world: &mut crate::World) {
+        sim_world.project_header(crate::world::game_hooks::ScenarioHeader::Daylight(hour));
     }
 
     fn set_time_of_day_running(&mut self, enabled: bool, sim_world: &mut crate::World) {
-        if self.scene.view.is_some() {
+        if self.scene.header.is_some() {
             self.scene.edit(|edit| edit.set_daylight_running(self.scene.session().shared, enabled), sim_world);
         }
     }
@@ -308,7 +305,7 @@ pub(super) fn finish_weather(
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> PlayerEffects for T {
-    fn current_player(&mut self) -> i32 {
+    fn current_player(&mut self, world: &crate::World) -> i32 {
         self.record(Trace::CurrentPlayer, &[]) as i32
     }
     fn player_observer(&mut self, player: i32, _world: &crate::World) -> bool {
@@ -354,7 +351,7 @@ impl<T: super::host::Host> PlayerEffects for T {
             self.record(Trace::TriggerSet, &[i64::from(trigger), field, value]);
         }
     }
-    fn set_time_of_day(&mut self, hour: f32) {
+    fn set_time_of_day(&mut self, hour: f32, _: &mut crate::World) {
         self.record(Trace::SetTimeOfDay, &[i64::from(hour.to_bits())]);
     }
     fn set_time_of_day_running(&mut self, enabled: bool, _sim_world: &mut crate::World) {

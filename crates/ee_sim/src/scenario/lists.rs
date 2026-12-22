@@ -997,7 +997,7 @@ impl EeScenarioUnitClassMedia {
         scene: super::world_views::ScenarioContext<'_>,
     ) -> Option<Option<crate::ids::PlayerHandle>> {
         world.unit_classes().at(usize::try_from(self.mUnitClass).ok()?)?;
-        Some(scene.roster_slot(self.mPlayer as u32 as usize).and_then(|slot| slot.resolve(world)))
+        Some(scene.roster_slot(self.mPlayer as u32 as usize, world).and_then(|slot| slot.resolve(world)))
     }
 }
 

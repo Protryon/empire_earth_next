@@ -41,6 +41,7 @@ pub struct CalamityHead {
 }
 
 /// Effect fields can be copied without extending a template's lifetime.
+#[derive(Debug)]
 pub struct AreaEffectHead {
     pub count: EeAreaEffectCount,
     pub fields: EeAreaEffectFields,
@@ -58,6 +59,7 @@ pub struct AreaEffectTemplateHead {
 
 /// The effect remains registered during owner and media callbacks. Its
 /// template can still be read if another effect or catalog holds it.
+#[derive(Debug)]
 pub enum TemplateLink {
     Held(AreaTemplate),
     Released(std::sync::Weak<AreaEffectTemplateHead>),
