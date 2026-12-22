@@ -150,12 +150,73 @@ def check_refills(before, after, seat):
         raise ValueError("different job counts on identical ticks")
 
 
-def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False):
+def check_retirements(before, after, seat):
+    """The same commands can have lower needs and fewer empty places in the changed seat."""
+    head = rf"EE-AI \d+ p{seat} next next\.print "
+    closed = re.compile(head + r"classic_lua army\.retire id=(\d+) held=(\d+) drop=([1-9]\d*) slots=(\d+)")
+    gone = re.compile(head + r"group gone id=(\d+) task=defend lost=0")
+    summary = re.compile(head + r"classic_lua t=\d+ .+? need=(-?\d+(?:/-?\d+){4}) ")
+    army = re.compile(head + r"classic_lua army groups=(\d+) units=(\d+) slots=(\d+) packages=(\d+) allowance=(-?\d+) ")
+    empty, retired = set(), 0
+    a, b = iter(before), iter(after)
+    old, new = next(a, None), next(b, None)
+    while old is not None or new is not None:
+        if old != new:
+            event = (new or "").partition(" |")[0].rstrip()
+            if m := closed.fullmatch(event):
+                retired += int(m[3])
+                if m[2] == m[4] == "0":
+                    empty.add(m[1])
+                new = next(b, None)
+                continue
+            # A completely empty group can disappear before the old deadline.
+            if (m := gone.fullmatch(event)) and m[1] in empty:
+                new = next(b, None)
+                continue
+            if (m := gone.fullmatch((old or "").partition(" |")[0].rstrip())) and m[1] in empty:
+                empty.remove(m[1])
+                old = next(a, None)
+                continue
+            left, right = summary.match(old or ""), summary.match(new or "")
+            if left and right:
+                costs = zip(map(int, left[1].split("/")), map(int, right[1].split("/")), strict=True)
+                if not all(x >= y for x, y in costs) or old != new[:right.start(1)] + left[1] + new[right.end(1):]:
+                    raise ValueError("unexpected needs or resource change on identical ticks")
+            else:
+                left, right = army.match(old or ""), army.match(new or "")
+                if not left or not right:
+                    raise ValueError(f"unexpected decision on identical ticks: {old!r} vs {new!r}")
+                slots = int(left[3]) - int(right[3])
+                expected = (new[:right.start(1)] + left[1] + new[right.end(1):right.start(3)] + left[3]
+                            + new[right.end(3):right.start(5)] + left[5] + new[right.end(5):])
+                if (not 0 <= int(left[1]) - int(right[1]) <= len(empty) or not 0 <= slots <= retired
+                        or int(right[5]) - int(left[5]) != slots or expected != old):
+                    raise ValueError("unexpected army change on identical ticks")
+        old, new = next(a, None), next(b, None)
+
+
+def without_assembly_reports(lines, seat):
+    """Only the changed player can log an assembly point covering a fishing group."""
+    report = re.compile(rf"EE-AI \d+ p{seat} next next\.print classic_lua sea\.assemble id=\d+ held=[1-9]\d*"
+                        r" boats=(?:[2-9]|1\d|2[0-4]) place=\d+,\d+ d=\d+")
+    return (line for line in lines if not report.fullmatch(line.partition(" |")[0].rstrip()))
+
+
+def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False, army_seat=None, audit_army=None):
     def decisions(root):
         return (line for line in checks.events(root) if " next.save " not in line)
     traces = [sim_oracle.tick_lines(root / "ticks") for root in (a, b)]
     change = sim_oracle.first_tick_difference(*traces)
     if change is None:
+        if audit_army is not None:
+            after = decisions(b)
+            if audit_army in ("assembly", "both"):
+                after = without_assembly_reports(after, army_seat)
+            if audit_army in ("retire", "both"):
+                check_retirements(decisions(a), after, army_seat)
+            else:
+                skipped_orders(decisions(a), after)
+            return None, None
         if refill_seat is not None:
             check_refills(decisions(a), decisions(b), refill_seat)
             return None, None
@@ -173,7 +234,7 @@ def check_modules(old, new, expected):
 
 
 def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False,
-            audit_refills=False, audit_blocked=False):
+            audit_refills=False, audit_blocked=False, audit_army=None):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -183,7 +244,7 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
     for folder in (a, b):
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
     change, skipped = first_change(a, b, seat if audit_skips or audit_blocked else None,
-                                   seat if audit_refills else None, audit_blocked)
+                                   seat if audit_refills else None, audit_blocked, seat, audit_army)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
@@ -245,6 +306,8 @@ if __name__ == "__main__":
                        help="on identical ticks check skipped blocked-plot requests and their cooldown reports")
     audit.add_argument("--audit-refills", action="store_true",
                        help="on identical ticks check commands and allow only the unpaid citizen ledger to differ")
+    audit.add_argument("--audit-army", choices=("retire", "assembly", "both"),
+                       help="on identical ticks check commands and allow the specified army reports")
     args = parser.parse_args()
     if not args.label or args.label == "control":
         parser.error("choose a distinct name for the changed policy")
@@ -252,7 +315,7 @@ if __name__ == "__main__":
     modules = args.module or ["build.lua"]
     results = [record for a, b in args.pair
                for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances,
-                                     args.audit_refills, args.audit_blocked)]
+                                     args.audit_refills, args.audit_blocked, args.audit_army)]
     positions = [row for row, _ in results]
     requests = [site for _, rows in results for site in rows]
     if len({(row["seed"], row["seat"], row["policy"]) for row in positions}) != len(positions):
