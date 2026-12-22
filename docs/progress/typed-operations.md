@@ -1,6 +1,6 @@
-# Typed operations in the civilization builder and the scenario editor
+# Typed operations in the civilization builder, the scenario editor and the HUD
 
-Round of December 21, 2026, on `rust-ops1` from `5ddfb5eebf`. The screens in `crates/ee_game/src/civilization` and `crates/ee_game/src/editor` called their hosts with an operation number, word handles and in/out arrays. The hosts in the table below now have named methods with typed arguments and return values. The model is [typed interfaces](typed-interfaces.md).
+Two rounds: December 21, 2026, on `rust-ops1` from `5ddfb5eebf` (the civilization builder and most of the editor), and December 22 on `rust-ops2` from `6fbcf56c75` (the queued editor actions and part of the HUD). The [second round](#second-round-queued-editor-actions-and-the-hud) has its own section, with what is left. The screens in `crates/ee_game/src/civilization` and `crates/ee_game/src/editor` called their hosts with an operation number, word handles and in/out arrays. The hosts in the table below now have named methods with typed arguments and return values. The model is [typed interfaces](typed-interfaces.md).
 
 ## What changed
 
@@ -47,26 +47,70 @@ Exporting or importing trigger text on the Instructions page crashed with `edito
 
 The matches left in `civilization` are a test helper and the answer to a file question, whose number the menu's `Question::Civilization` carries.
 
-## What remains
+## What the first round left
 
-One group is left, and it has to move together: the queued editor actions. They are the actions that build, move and delete units, paint terrain, make maps and place walls and gates.
-
-- `editor_whole.rs` (`SewHost::op`), `editor_place.rs` (`SepHost::sep`) and `editor_actions.rs` (`SeuHost::op`) are the numbered traits.
-- `editor_seax.rs`, `editor_seax_native.rs`, `editor_seax_more.rs`, `editor_seax_ffi.rs` and `editor_tech.rs::seax` answer them by composing a second list of statements, offset by `EE_SCREENS_SEAX_SEW`, `_SEP` and `_SEU`.
-- The last statements are answered in `gamecpp/editor_actions_host.rs`, outside the editor folder.
-
-About 5,800 lines. Start with `SepHost`: its ghosts, boarding and unit flags become small structs. Then `SeuHost`, then `SewHost`; delete the statement list with the last one. `tools/sim_editor/script.txt` runs placement, moves, walls, gates, deletion, painting and map creation, so it can check each step.
-
-Smaller leftovers in the editor:
+The queued editor actions; the second round typed them. Smaller leftovers in the editor:
 
 - `EditorForm::screen_event` still takes a screen code.
-- Units, players and classes are still word handles in the typed methods.
+- Units, players and classes are still word handles in some of the typed methods.
 - The load thread holds the world's write lock during its 1 ms sleep, as it did before.
 
-## Validation
+## Validation of the first round
 
 `tools/sim_editor.py` ran in a release `EE-SIM.exe` against the open data tree.
 
 - Against the committed `expected.txt` it fails, with or without this work. The save header is newer than the reference, so the digests of the saved chunks differ, and one slider's maximum is 5,000 instead of 1,200. The reference was not changed.
 - Against the output of a build without this work (`rust-docs1`, built at 21:39 on December 21), it passes: all 9,358 lines are equal. The comparison ran twice, on `23d00b41a0` and on `76194087f7`.
 - A script of its own that types a file name and presses Export Text panics in the build without this work and finishes on `76194087f7`. Import was not run in the game.
+
+## Second round: queued editor actions and the HUD
+
+| Host | Now |
+| --- | --- |
+| Unit placement, moves, boarding, walls and gates (`SepHost`) | `PlacementHost` |
+| Clicks, lassos, deletions and paints (`SeuHost`) | `SelectionHost`, the paint host |
+| Whole actions and new maps (`SewHost`) | `ActionHost`, `MapPlayer`, `RandomMapPlan` |
+| Status box (`BoxHost`) | `StatusBoxHost`, `BoxControl`, `BoxBar`, `BoxText`, `IconCount` |
+| Command buttons (`ButtonHost`) | named methods, `Trade`, `ButtonMessage`, `HelpText`, `ButtonLook` |
+| Command panel of the selected unit (`GroupHost`) | named methods, `PanelUnit`, `UnitTraits`, `Behavior`, `HotKeyStep`, `BuildQueue` |
+
+- The statement list `editor_seax*.rs` is deleted, and `gamecpp/editor_actions_host.rs` no longer answers numbers.
+- The golden files are unchanged. Each golden test has a private `Numbered` trait that turns the typed calls back into the numbers in its file.
+
+Behaviour, where it can differ:
+
+- Deleting a unit that is already gone does nothing. It used to stop the game.
+- The status box ignores an icon number past the ninth. It used to fall onto the labels' numbers. No shipped unit has that many icons.
+- The command panel looks up its group once, when a refresh starts, and does nothing without one. Before, each operation looked it up. Nothing a refresh calls replaces the group.
+
+### What remains
+
+These hosts still dispatch on a number. Take them in this order:
+
+1. `hud/main_game.rs` (`MainGameHost::call`): the events of the main game form. `MainGameActions` is already typed; the rest are reads of the screens' shared view, HUD model calls and messages. `hud_direct::main_game` and the main game's cases in `hud_sends::screens`, `ui_host/ui_direct.rs` and `ui_runtime/ui_objects_ffi.rs` go with it. The view's own numbers (`ui_host/game_view.rs`) also serve the menus and the world trace, so they stay until the menus are typed.
+2. `hud/main_form.rs` (`FormHost::op`): the largest one left, about 100 operations with in/out arrays (`EeScreensMainFormIo`). `main_form_calls.rs`, `main_form_ffi.rs`, `main_form_fields::op`, `hud_direct::main_form`, `hud_views::main_form`, `main_form_toolkit` and `mouse_mode` answer it. The mouse modes in `input/` and the chat (`iced_ui/hud_chat.rs`) use the same trait. The command buttons' live host calls it through one private function, `form` in `status_button_ffi.rs`.
+3. `hud_direct::cursor`, and `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
+4. `commands/game_actions.rs` (`GaHost::op`) with `game_actions_ffi.rs` and `game_actions_host.rs`. Not started. It answers in the simulation, so check it with a simulator run.
+
+The other matches in `hud` are the golden tests' own numbered hosts. They stay as long as the golden files do.
+
+### Counts
+
+`grep -rnE 'op: (u32|i32|usize)' FOLDER | wc -l` in `crates/ee_game/src`. The editor's 16 are test hosts and names such as `top:`.
+
+| Folder | Base | Now |
+| --- | ---: | ---: |
+| `editor` | 46 | 16 |
+| `gamecpp/editor*` | 1 | 0 |
+| `hud` | 92 | 75 |
+| `commands` | 12 | 12 |
+
+The census patterns, base `6fbcf56c75` to this branch:
+
+In the `ee_game` census, integer dispatch went from 381 to 326 and untyped functions from 258 to 228.
+
+### Validation
+
+- On `f63feef965`: clippy without warnings, the unsafe ratchet passes, and `tools/sim_editor.py` gives the base build's output byte for byte (9,358 lines).
+- On `7d750b1dc3`: all `ee_game` and `ee_sim` tests pass. They were not repeated after the last two small commits.
+- Not run on the branch: game builds, the gates, the oracle and the render comparison. The simulator script does not cover the HUD, so the selection panel, the command buttons and losing the selection need a live look.
