@@ -1200,7 +1200,7 @@ mod tests {
         table.current = Some(first);
         table.live.remove(&first);
         assert_eq!(table.current, Some(first));
-        assert!(table.live.get(&first).is_none());
+        assert!(!table.live.contains_key(&first));
         let second = table.insert(comms, Role::Client(client_record()), &shared, None);
         assert_ne!(first, second);
         assert!(!table.live.contains_key(&first) && table.live.contains_key(&second));
