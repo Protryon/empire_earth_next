@@ -14,20 +14,7 @@ pub const EE_SCREENS_CC_OK: u32 = 0x2204;
 pub const EE_SCREENS_CC_CANCEL: u32 = 0x2205;
 pub const EE_SCREENS_CC_NONE_FOUND: u32 = 0x2206;
 
-// ---- the host's ops (ee_screenscpp_call; menus.rs and settings_form.rs have the shared ones)
-
-pub const EE_SCREENS_OP_FORM_LIST_CLEAR: u32 = 0x160; // (form, control) DeleteAllEntries
-pub const EE_SCREENS_OP_FORM_LIST_COUNT: u32 = 0x161; // (form, control) -> GetLineCount
-pub const EE_SCREENS_OP_FORM_LIST_SELECT: u32 = 0x162; // (form, control, line) ChangeSelectionIndex(line, true, false)
-pub const EE_SCREENS_OP_FORM_LIST_SELECTION: u32 = 0x163; // (form, control) -> GetCurrentSelection's selection
-/// Texts (ee_screenscpp_text / _put_text).
-pub const EE_SCREENS_TEXT_FORM_LIST_DATA: u32 = 0x30; // (form << 24 | control << 16 | line) a list box's line
-pub const EE_SCREENS_TEXT_FORM_LIST_APPEND: u32 = 0x31; // put (form << 16 | control) a list box's AppendLine
-pub const EE_SCREENS_TEXT_CAMPAIGN_FILES: u32 = 0x32; // the files "*" + extension of data\Campaigns, each ended by 0
-pub const EE_SCREENS_TEXT_CAMPAIGN_EXTENSION: u32 = 0x33; // gCampaignExtension
-pub const EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN: u32 = 0x34; // put (a name) -> 1 for a built-in campaign
-pub const EE_SCREENS_TEXT_CAMPAIGN_ERROR: u32 = 0x35; // the last campaign load's error text
-pub const EE_SCREENS_TEXT_MESSAGE_NONE_FOUND: u32 = 0x36; // put: DisplayMessage(text, true, NULL, none found, true)
+// ---- texts of the screens' shared view
 
 // the forms, controls, triggers and strings (ee/EEUIManager.h, lle/UIControl.h, ee/EEStringIDs.h)
 pub const CC_DESCRIPTION: u32 = 1;
@@ -71,7 +58,7 @@ pub struct Campaign {
 /// model before doing file I/O or opening another screen.
 pub trait CustomCampaignHost {
     fn reset_list(&mut self);
-    fn files(&mut self, world: &mut ee_sim::World) -> Vec<u8>;
+    fn files(&mut self, world: &mut ee_sim::World) -> Vec<Vec<u8>>;
     fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8>;
     fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
     fn append(&mut self, name: &[u8]);
@@ -123,8 +110,7 @@ pub fn execute(host: &mut impl CustomCampaignHost, command: Command, world: &mut
             let files = host.files(world);
             let extension = host.extension(world);
             let mut found = false;
-            for entry in files.split_inclusive(|&byte| byte == 0) {
-                let Some(file) = entry.strip_suffix(&[0]) else { break };
+            for file in &files {
                 let name = campaign_name(file, &extension);
                 if !host.built_in(name, world) {
                     host.append(name);

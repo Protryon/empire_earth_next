@@ -9408,11 +9408,12 @@ and creates and destroys effects; drawn only: `Queue`, `PrepareQueue`, `DrawPass
   main goes on with the game); the exe started as `ee-sim` (the link `xbuild.py sim`/`game` makes) does the same.
   For a bench machine without display or GPU (2026-11-11, branch linux-sim; README "Benches on a Linux machine"):
   - Linux: the sim sets `SDL_VIDEO_DRIVER=dummy` (the hidden window needs no display; the primary surface has no
-    native window, so GX presents nothing) and `LP_NUM_THREADS=1` unless the environment sets them. macOS keeps
+    native window, so GX presents nothing) unless the environment sets it. macOS keeps
     Cocoa: its windows carry `SDL_WINDOW_METAL`, which the dummy driver refuses at window creation.
-  - The renderer still creates its wgpu device (GX has no device-less path; ~90 wgpu calls). On a machine without a
-    GPU that is Mesa's lavapipe (`mesa-vulkan-drivers`), the Linux counterpart of WARP. Lavapipe starts one
-    rasterizer thread per core per process by default: hence the one thread.
+  - Since 2026-12-22 the renderer's device is wgpu's empty (`noop`) backend, on every platform. Before, each headless
+    game made a real one (WARP, lavapipe): 380 of its 530 MB of committed memory, of which it touched 2 MB (wgpu
+    reserves 256 MB of device and 64 MB of upload memory at once), and about 0.1 s of processor time.
+    `EE_WGPU_BACKEND` still picks a real one.
   - Message boxes go to stderr in the sim (as on Windows), never to the window layer's box.
   - A fault prints `EE-SIM FAULT signal N` and the frames (`backtrace_symbols_fd`: `ee-sim(+0xOFFSET)`, for
     `addr2line`), then the default action; not in sanitizer builds, whose own report is better.

@@ -141,12 +141,6 @@ pub fn input_at(record: usize, index: usize) -> usize {
     RECORDS.with(record, |r| r.player_inputs[index])
 }
 
-/// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
-const OK: i32 = 0;
-/// (round 8 had 0x10 and 6, kErrorNotReadable and kErrorBusy: tests/net's ne_message_test golden has the original's)
-const BAD_PATH: i32 = ee_base::lle_enums::ErrorCode::BadPath as i32;
-const BEYOND_END: i32 = ee_base::lle_enums::ErrorCode::BeyondEnd as i32;
-
 /// The verifies' file (the original's `__FILE__`).
 #[cfg(not(test))]
 const NEMESSAGE_CPP: &core::ffi::CStr = c"C:\\EEX\\Low-Level Engine\\Network Engine\\NEMessage.cpp";
@@ -228,13 +222,9 @@ pub fn string(record: usize, index: u32) -> Vec<u8> {
 }
 
 /// `GetSendToAllAndWaitMessageID`: the type's id member, if it has one.
-pub fn s2aw_id(record: usize, out: &mut u32) -> bool {
+pub fn s2aw_id(record: usize) -> Option<u32> {
     let ty = ee_netmsg_ne_type(nemsg::message_type(record));
-    if ty.s2aw_field == EE_NETMSG_NE_NONE {
-        return false;
-    }
-    *out = get_u32(record, ty.s2aw_field as u32);
-    true
+    (ty.s2aw_field != EE_NETMSG_NE_NONE).then(|| get_u32(record, ty.s2aw_field as u32))
 }
 
 /// `SetSendToAllAndWaitMessageID`.
@@ -258,24 +248,20 @@ fn get_u32(record: usize, index: u32) -> u32 {
     integer(record, index, 4) as u32
 }
 
-pub fn add_player_input(record: usize, input: usize) -> i32 {
+/// `AddPlayerInput`: whether it had room.
+pub fn add_player_input(record: usize, input: usize) -> bool {
     RECORDS.with(record, |r| {
-        if r.player_inputs.len() >= 255 {
-            return BAD_PATH;
+        let room = r.player_inputs.len() < 255;
+        if room {
+            r.player_inputs.push(input);
         }
-        r.player_inputs.push(input);
-        OK
+        room
     })
 }
 
-pub fn player_input(record: usize, index: u32, out: &mut usize) -> i32 {
-    RECORDS.with(record, |r| match r.player_inputs.get(index as usize) {
-        Some(&input) => {
-            *out = input;
-            OK
-        }
-        None => BEYOND_END,
-    })
+/// `GetPlayerInput(index)`.
+pub fn player_input(record: usize, index: u32) -> Option<usize> {
+    RECORDS.with(record, |r| r.player_inputs.get(index as usize).copied())
 }
 
 /// Borrow the record and any nested exports only while the codec is running.
@@ -341,7 +327,7 @@ mod tests {
     fn tick_export_callback_can_release_the_tick_and_its_inputs() {
         let tick = new_filled(0x26, &[], &[]);
         let input = new_filled(0x22, &[0, 7], &[b"version", b"player"]);
-        assert_eq!(add_player_input(tick, input), OK);
+        assert!(add_player_input(tick, input));
         let wire = nemsg::export_msg_bytes(tick);
         with_outgoing(tick, true, |class, outgoing| {
             nemsg::release(tick);
@@ -357,8 +343,8 @@ mod tests {
         let outer = new_filled(0x26, &[], &[]);
         let inner = new_filled(0x26, &[], &[]);
         let request = new_filled(0x22, &[0, 7], &[b"1", b"A"]);
-        assert_eq!(add_player_input(inner, request), OK);
-        assert_eq!(add_player_input(outer, inner), OK);
+        assert!(add_player_input(inner, request));
+        assert!(add_player_input(outer, inner));
         let wire = nemsg::export_msg_bytes(outer);
         std::thread::scope(|scope| {
             for _ in 0..4 {
@@ -392,7 +378,7 @@ mod tests {
                 r.strings[1] = b"player".to_vec();
             });
             if carries_inputs(t) {
-                assert_eq!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])), OK);
+                assert!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])));
             }
             let wire = nemsg::export_msg_bytes(m);
             assert_eq!(wire.len(), export_size(m) as usize);
@@ -440,7 +426,7 @@ mod tests {
         for outer in [0x26, 0x27] {
             for inner in [0x26, 0x27] {
                 let (tick, input) = (new_filled(outer, &[], &[]), new_filled(inner, &[], &[]));
-                assert_eq!(add_player_input(tick, input), OK);
+                assert!(add_player_input(tick, input));
                 let wire = nemsg::export_msg_bytes(tick);
                 nemsg::release(tick);
                 assert_eq!(build(&wire, None), 0, "{inner:#x} in {outer:#x}");
@@ -489,13 +475,11 @@ mod tests {
         let input = new_filled(0x22, &[], &[]);
         for _ in 0..255 {
             nemsg::reference(input);
-            assert_eq!(add_player_input(parent, input), OK);
+            assert!(add_player_input(parent, input));
         }
-        assert_eq!(add_player_input(parent, input), BAD_PATH);
-        let mut out = 0;
-        assert_eq!(player_input(parent, 254, &mut out), OK);
-        assert_eq!(out, input);
-        assert_eq!(player_input(parent, 255, &mut out), BEYOND_END);
+        assert!(!add_player_input(parent, input));
+        assert_eq!(player_input(parent, 254), Some(input));
+        assert_eq!(player_input(parent, 255), None);
         nemsg::release(parent);
         assert_eq!(RECORDS.with(input, |r| r.header.reference_count), 1);
         nemsg::release(input);

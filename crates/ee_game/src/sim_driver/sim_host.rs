@@ -100,7 +100,7 @@ pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
     if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
         return false;
     }
-    let tick_over = net.server.and_then(|s| s.with_communications_tick(|| ())).is_some();
+    let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
     tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
 }
 

@@ -283,8 +283,8 @@ results = sim.play_games([dict(args=[...], err=...), ...], stage)          # a l
 
 **Benches on a Linux machine** (headless, many cores; Ubuntu 24.04 x86_64). `python3 -I tools/xbuild.py sim` builds
 the game and links `ee-sim` beside it (`build/xbuild/linux-x86_64/game/`): the same exe, started as the simulation by
-its name (`ee-aoc --sim` is the same). It needs no display or GPU, but a Vulkan
-adapter: Mesa's lavapipe (`mesa-vulkan-drivers`). The sim tools find it by default. On a fresh machine:
+its name (`ee-aoc --sim` is the same). It needs no display and no graphics
+adapter. The sim tools find it by default. On a fresh machine:
 
 ```
 sudo apt-get install -y git gh && gh auth login            # access to the private repository and its releases
