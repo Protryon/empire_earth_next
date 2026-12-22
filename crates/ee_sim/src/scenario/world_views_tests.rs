@@ -217,7 +217,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
 fn the_events_rounds_and_host_reads_from_the_views() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let published = Some(f.world.publish_installed());
+    let published = f.world.publish_installed();
     f.world.publish_in(sim_world);
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr as u64, f.soldier_addr as u64);
@@ -234,7 +234,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(second.complex, soldier);
     });
     let w = WorldView::fixture(&f.world);
-    let state = ScenarioContext::from(published.unwrap());
+    let state = ScenarioContext::from(published);
     read_world(|world| {
         assert!(state.manager(world).is_none());
         assert_eq!(state.time_of_day(world), w.fields().get().mTimeOfDay);
@@ -249,7 +249,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
-        published.unwrap().into(),
+        published.into(),
     );
     read_world(|world| {
         assert_eq!(round.view(world).game_speed(), 1.5);
