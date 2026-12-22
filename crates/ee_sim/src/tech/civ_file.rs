@@ -69,7 +69,7 @@ pub fn read_file(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: 
 /// A keyed text (`EEReadKeyedCivilization`): the name, then each key as an upgrade until one is not.
 fn read_keyed(tables: &civ::CivTables, rules: &ee_data::rules::Rules, bytes: &[u8], file: &[u8]) -> CivFile {
     let mut out = CivFile::default();
-    match ee_data::ffi::civ_read(bytes, file) {
+    match ee_data::civ_text::civ_read(bytes, file) {
         Ok((name, keys)) => {
             out.name = Some(ee_base::ustring::until_nul(&name).to_vec());
             for (key, line) in keys {
