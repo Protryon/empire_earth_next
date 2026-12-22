@@ -1,0 +1,16 @@
+seed,seat,policy,start_ms,end_ms,observer,decision_ms,repair,changed_ms
+655,2,shorecover,4080109,6120035,coverwatch,4311197,redirected,4311311
+655,2,standstore,4080109,6120035,coverwatch,4947317,redirected,4947431
+655,2,guardstore,4080109,6120035,coverwatch,4311197,redirected,4311311
+659,2,shorecover,4500266,6420026,coverwatch,4692869,withheld,4693496
+659,2,standstore,4500266,6420026,coverwatch,4692869,withheld,4693496
+659,2,guardstore,4500266,6420026,coverwatch,4692869,withheld,4693496
+660,1,shorecover,2760671,4800029,coverwatch,2980180,redirected,2980294
+660,1,standstore,2760671,4800029,coverwatch,,,
+660,1,guardstore,2760671,4800029,coverwatch,2980180,redirected,2980294
+663,2,shorecover,4680671,6180056,coverwatch,4883705,withheld,4884161
+663,2,standstore,4680671,6180056,coverwatch,,,
+663,2,guardstore,4680671,6180056,coverwatch,4883705,withheld,4884161
+664,1,shorecover,4380566,6360005,coverwatch,4596938,redirected,4599446
+664,1,standstore,4380566,6360005,coverwatch,4596938,redirected,4599446
+664,1,guardstore,4380566,6360005,coverwatch,4596938,redirected,4599446

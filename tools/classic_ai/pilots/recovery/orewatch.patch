@@ -1,0 +1,27 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -222,4 +222,12 @@
+     local align = B().patch_drop(memory, class)
+     local blocked = align and target.kind == "iron" and B().blocked_tiles(view, memory, class) or nil
++    local function inspect(x, y)
++        if align and target.kind == "gold" then
++            local bad = B().blocked_tiles(view, memory, class)
++            print(string.format("classic_lua storage.gold id=%d from=%d,%d class=%s site=%d,%d failed=%d",
++                target.id, target.x, target.y, class, x or -1, y or -1, bad and x and bad[x .. "," .. y] and 1 or 0))
++        end
++        return x, y
++    end
+     local function usable(x, y)
+         return x and not (blocked and blocked[x .. "," .. y])
+@@ -240,8 +248,9 @@
+             end
+             if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty, blocked) end
+-            if usable(x, y) then return x, y end
++            if usable(x, y) then return inspect(x, y) end
+         end
+     end
+     local x, y = R.find_site(class, target.x, target.y, {min = 2, max = radius, margin = true})
+-    if usable(x, y) then return x, y end
++    if usable(x, y) then return inspect(x, y) end
++    return inspect()
+ end
