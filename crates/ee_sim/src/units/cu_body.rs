@@ -2048,14 +2048,16 @@ impl Completion {
                     phase = next;
                 }
                 PartAction::Sight { on, source: (prepared, at) } => prepared.run(owner, at, on, sim_world),
-                PartAction::Notify { player, computer } => match computer {
-                    Some(ctx) => crate::cp::player_game::unit_completed_in(owner, ctx, self.part, sim_world),
-                    None => {
-                        if let Some(player) = player {
-                            super::player_kind::own_unit_completed(owner, player, self.part, sim_world);
+                PartAction::Notify { player, computer } => {
+                    match computer.zip(crate::ids::UnitHandle::from_u64(self.part)) {
+                        Some((ctx, part)) => crate::cp::player_game::unit_completed_in(owner, ctx, part, sim_world),
+                        None => {
+                            if let Some(player) = player {
+                                super::player_kind::own_unit_completed(owner, player, self.part, sim_world);
+                            }
                         }
                     }
-                },
+                }
                 PartAction::Refresh => {
                     if self.load_buttons {
                         super::upgrade_media::game::unit_class_media(

@@ -5,7 +5,7 @@
 //! Loaded centres keep their handles. Restore resolves saved IDs and
 //! retains the surviving units in the same world as the placement record.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use ee_base::random::float_to_long;
 
 use super::file::{SaveFile, OK};
@@ -29,29 +29,32 @@ pub const CP_ACTIVE_FLAG_VERSION: u32 = 0x8d;
 // ---- the centre operations of a saved game's file host (beyond the primitives; `index` 0)
 
 /// The centre's resource units' handles (`mUnits`, resolved in order).
-fn units<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> Vec<u64> {
+fn units<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Vec<Option<UnitHandle>> {
     let ids = h.center_units(c);
     ids.into_iter().map(|id| h.resolve(id)).collect()
 }
 
-/// `mUnit` resolved (0: none).
-fn main_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> u64 {
+/// `mUnit` resolved.
+fn main_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> Option<UnitHandle> {
     let id = h.center_unit(c);
     h.resolve(id)
 }
 
 /// `Contains`: the centre holds the unit.
-pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    units(h, c).contains(&unit)
+pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
+    units(h, c).contains(&Some(unit))
 }
 
 /// `AdoptDropSite`'s test: the player's drop site (not a granary) becomes the main building of a centre with none when
 /// it lies within the drop-off distance of one of its units (the C++ then takes the reference).
-pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
+pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
     let radius = h.layout().drop_off_distance;
     let area = radius.wrapping_mul(radius);
     let i = h.unit(unit);
-    if main_unit(h, c) != 0 || i.player != Some(h.player_handle()) || i.drop_site == 0 || i.unit_type == CP_TYPE_GRANARY
+    if main_unit(h, c).is_some()
+        || i.player != Some(h.player_handle())
+        || i.drop_site == 0
+        || i.unit_type == CP_TYPE_GRANARY
     {
         return false;
     }
@@ -72,12 +75,8 @@ pub fn min_effect_radius<H: PlaceHost + ?Sized>(h: &mut H, class: i32) -> i32 {
 
 /// `GetMoraleFill`: the main building's morale effect level plus the unfinished houses in its range, over its
 /// maximum level (1 without a main building or effect).
-pub fn morale_fill<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> f32 {
-    let unit = main_unit(h, c);
-    if unit == 0 {
-        return 1.0;
-    }
-    h.housing(unit, None).fill
+pub fn morale_fill<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> f32 {
+    main_unit(h, c).map_or(1.0, |unit| h.housing(unit, None).fill)
 }
 
 /// The placement radius is sampled before the recount. Unfinished houses
@@ -102,8 +101,8 @@ impl Housing {
         anchor: Option<(u16, Tile)>,
         placement_radius: f32,
         morale: Option<(i32, i32, f32)>,
-        mut houses: impl FnMut(Rect, RectFilter) -> Vec<u64>,
-        tile: impl FnMut(u64) -> Tile,
+        mut houses: impl FnMut(Rect, RectFilter) -> Vec<UnitHandle>,
+        tile: impl FnMut(UnitHandle) -> Tile,
     ) -> Self {
         let unit_size = main.tile_size;
         let [x, y] = main.tile.map(|v| v + unit_size / 2);
@@ -142,11 +141,11 @@ fn house_search_uses_the_original_radius_after_recounting_morale() {
         |rect, filter| {
             scans.push((filter, rect));
             match filter {
-                RectFilter::UnfinishedHouse => vec![2],
-                RectFilter::LiveHouse => vec![3, 2],
+                RectFilter::UnfinishedHouse => vec![UnitHandle::fixture(2)],
+                RectFilter::LiveHouse => vec![UnitHandle::fixture(3), UnitHandle::fixture(2)],
             }
         },
-        |handle| [handle as i32, 1],
+        |handle| [handle.raw() as i32, 1],
     );
     assert_eq!(
         scans,
@@ -163,7 +162,7 @@ fn house_search_uses_the_original_radius_after_recounting_morale() {
 
 /// `GetCenter`: the free tile nearest the middle of the resource units (or round the single unit or main building),
 /// else the first candidate tile; `out` unchanged when there is nothing to measure.
-pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, out: &mut Tile) {
+pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, out: &mut Tile) {
     if let Some(tile) = h.center_tile(c) {
         *out = tile;
     }
@@ -224,15 +223,15 @@ pub(super) fn center_radius(
     crate::units::uu_tiles::tiles_in_radius(x, y, radius, inclusive, tiles);
 }
 
-/// `FindResourceUnit`: the first unit of the resource type with some left (0: none).
-pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, resource: u32) -> u64 {
+/// `FindResourceUnit`: the first unit of the resource type with some left.
+pub fn find_resource_unit<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, resource: u32) -> Option<UnitHandle> {
     for u in units(h, c) {
         let i = h.unit(u);
         if i.resource_type as u32 == resource && i.resource_amount > 0 {
             return u;
         }
     }
-    0
+    None
 }
 
 /// `IsInAreaEffect`: a tile under the class's footprint at (x, y) has an area effect of the kind for the player.
@@ -242,7 +241,7 @@ pub fn is_in_area_effect<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, class: i32, 
 }
 
 /// `IsWithinRadius`: the unit's tile lies within the drop-off distance of the centre.
-pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
+pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, unit: UnitHandle) -> bool {
     let radius = h.layout().drop_off_distance;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
@@ -251,7 +250,7 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
 }
 
 /// The house's distance test of FindBuildSite: the site's centre at least the unit's size + 2 from every unit's.
-fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[u64], t: Tile, size: i32) -> bool {
+fn clear_of_units<H: PlaceHost + ?Sized>(h: &mut H, list: &[Option<UnitHandle>], t: Tile, size: i32) -> bool {
     let mut found = true;
     let mut j = 0;
     while j < list.len() && found {
@@ -285,7 +284,7 @@ fn is_production(class: i32) -> bool {
 /// `FindBuildSite`: towers by gold or iron (and a worked centre's food), houses in the main building's morale area,
 /// temples, universities and hospitals clear of their effects, settlements and production buildings in rings round
 /// the centre.
-pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out: &mut Tile) -> bool {
+pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, out: &mut Tile) -> bool {
     let layout = h.layout();
     let building = h.building(class);
     let range = layout.drop_off_distance;
@@ -294,7 +293,7 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
     let mut center: Tile = [0, 0];
     let era = layout.era;
     let main = main_unit(h, c);
-    if (class == tower_class(era) || class == CP_TYPE_PRIEST_TOWER) && main != 0 {
+    if let Some(main) = main.filter(|_| class == tower_class(era) || class == CP_TYPE_PRIEST_TOWER) {
         let radius = layout.tower_spacing * building.range;
         let squared = radius * radius;
         let main_info = h.unit(main);
@@ -352,9 +351,10 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
                 ring += 1;
             }
         }
-        CP_TYPE_HOUSE => found = find_house_site(h, c, main, size, out),
+        // Without a main building there is no area to search.
+        CP_TYPE_HOUSE => found = main.is_some_and(|main| find_house_site(h, c, main, size, out)),
         _ if is_production(class) => {
-            if main != 0 {
+            if main.is_some() {
                 if h.center_units(c).is_empty() {
                     center = h.layout().town();
                 } else {
@@ -387,10 +387,16 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
 
 /// FindBuildSite's houses: next to the player's houses in the main building's morale area (shuffled), else in the
 /// rings inside that area.
-fn find_house_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, main: u64, size: i32, out: &mut Tile) -> bool {
+fn find_house_site<H: PlaceHost + ?Sized>(
+    h: &mut H,
+    c: CenterHandle,
+    main: UnitHandle,
+    size: i32,
+    out: &mut Tile,
+) -> bool {
     let mut found = false;
     let list = units(h, c);
-    let anchor = list.first().copied().unwrap_or(main);
+    let anchor = list.first().copied().unwrap_or(Some(main));
     let HouseSite { continent, unit_tile, center: [x, y], unit_size, effect_radius, houses } =
         h.housing(main, Some(anchor)).site.expect("house search with anchor");
     let mut tiles: Vec<Tile> = Vec::new();
@@ -443,7 +449,7 @@ fn find_house_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, main: u64, size: i3
 /// FindBuildSite's temples, universities and hospitals: when none of the class (or the paired one) is being built
 /// in the effect's radius of the centre, square rings round its units (those in fewer effects of the kind first;
 /// the centre's units stay in that order), shuffled, clear of the kinds' effects.
-fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, size: i32, out: &mut Tile) -> bool {
+fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle, class: i32, size: i32, out: &mut Tile) -> bool {
     let mut found = false;
     let mut center: Tile = [0, 0];
     get_center(h, c, &mut center);
@@ -489,7 +495,7 @@ fn find_effect_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, size: 
     if sorted != ids {
         h.center_set_order(c, &sorted);
     }
-    let list: Vec<u64> = sorted.iter().map(|&id| h.resolve(id)).collect();
+    let list: Vec<_> = sorted.iter().map(|&id| h.resolve(id)).collect();
     let mut i = 0;
     while i < list.len() && !found {
         let other = h.unit(list[i]);
@@ -561,7 +567,7 @@ pub fn load_into(f: &mut SaveFile, minor: u32, c: &mut super::lists::CpCenter) -
 
 /// Resolve live IDs before writing to the save stream, including a
 /// potentially stale main building. The stream never holds a world borrow.
-pub(super) fn save_record<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> super::lists::CpCenter {
+pub(super) fn save_record<H: PlaceHost + ?Sized>(h: &mut H, c: CenterHandle) -> super::lists::CpCenter {
     let members = units(h, c)
         .into_iter()
         .filter_map(|u| {
@@ -569,17 +575,7 @@ pub(super) fn save_record<H: PlaceHost + ?Sized>(h: &mut H, c: u64) -> super::li
             (info.valid != 0).then_some(info.id)
         })
         .collect();
-    let main = main_unit(h, c);
-    let main = if main == 0 {
-        u32::MAX
-    } else {
-        let info = h.unit(main);
-        if info.valid != 0 {
-            info.id
-        } else {
-            u32::MAX
-        }
-    };
+    let main = main_unit(h, c).map(|u| h.unit(u)).filter(|info| info.valid != 0).map_or(u32::MAX, |info| info.id);
     super::lists::CpCenter { units: members, main, active: h.center_active(c) }
 }
 

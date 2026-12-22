@@ -631,7 +631,8 @@ pub mod game {
         fn report(&mut self, world: &mut crate::World, unit: u64) -> Option<Work> {
             if self.events.is_none() {
                 if self.defender.is_none() {
-                    self.defender = DamageTaken::begin_in(world, unit, (self.hit.player, self.damage));
+                    self.defender = crate::ids::UnitHandle::from_u64(unit)
+                        .and_then(|unit| DamageTaken::begin_in(world, unit, (self.hit.player, self.damage)));
                 }
                 if let Some(response) = self.defender.as_mut().and_then(|d| d.advance_in(world)) {
                     return Some(Work::React(response));

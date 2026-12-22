@@ -9,10 +9,14 @@ pub(super) fn building(category: u32) -> bool {
     crate::units::cls_dispatch::is_building(category as usize)
 }
 
-pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn clear_goals(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: UnitHandle,
+    sim_world: &mut crate::World,
+) {
     crate::units::cu_misc::clear_goal_queue(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        unit,
+        unit.raw_u64(),
         0,
         sim_world,
     );
@@ -21,24 +25,25 @@ pub(crate) fn clear_goals(owner: &dyn crate::world::game_hooks::GameWorld, unit:
 /// then release the read before notifying the class.
 pub(crate) fn start_action(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     action: i64,
     sim_world: &mut crate::World,
 ) {
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        unit,
+        unit.raw_u64(),
         action as i32 as i64,
         sim_world,
     );
-    crate::units::uck_kinds::game::current_action(owner, unit, false, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
 }
 
 use super::Owner;
 use crate::cp::Selection;
+use crate::ids::UnitHandle;
 
-pub(super) fn units(world: &crate::World, player: &crate::world::Player) -> Vec<u64> {
-    crate::world::PlayerView::from_player(player).units_in(world).map(|u| u.handle()).collect()
+pub(super) fn units(world: &crate::World, player: &crate::world::Player) -> Vec<UnitHandle> {
+    crate::world::PlayerView::from_player(player).units_in(world).map(|u| u.key()).collect()
 }
 
 pub(super) struct Upgrade(pub Owner, pub i32);
@@ -58,12 +63,12 @@ pub(super) fn tech_kind(world: &crate::World, player: &crate::world::Player, tec
 }
 
 /// Preserve the player's linked-list order for anti-air placement.
-pub(super) fn wonders(world: &crate::World, player: &crate::world::Player) -> Vec<u64> {
+pub(super) fn wonders(world: &crate::World, player: &crate::world::Player) -> Vec<UnitHandle> {
     crate::world::PlayerView::from_player(player)
         .units_in(world)
         .filter_map(|u| {
             let tech = u.class_in(world).map_or(0, |class| class.unit_class().fields.mTechnology);
-            (tech_kind(world, player, tech) == Some(super::placement::CP_NODE_WONDER)).then_some(u.handle())
+            (tech_kind(world, player, tech) == Some(super::placement::CP_NODE_WONDER)).then_some(u.key())
         })
         .collect()
 }

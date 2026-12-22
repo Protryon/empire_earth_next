@@ -16,7 +16,7 @@ use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, PlayerHandle};
+use crate::ids::{AreaHandle, CenterHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerMutation;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -57,7 +57,7 @@ struct Game<'a> {
     ctx: &'a EeCpPlaceCtx,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
     /// The centres under construction, by the key each will be listed under.
-    pending_centers: Vec<(crate::ids::CenterHandle, lists::CpCenter)>,
+    pending_centers: Vec<(CenterHandle, lists::CpCenter)>,
 }
 
 /// A region lookup is valid only during the matching world read.
@@ -72,15 +72,15 @@ impl Selection for Regions {
 
 struct RecountMorale {
     player: PlayerHandle,
-    main: u64,
-    anchor: Option<u64>,
+    main: UnitHandle,
+    anchor: Option<Option<UnitHandle>>,
 }
 
 impl crate::units::player::PlayerMutation for RecountMorale {
     type Output = super::resource_center::Housing;
     fn apply_in(self, world: &mut crate::World) -> Self::Output {
         let anchor = self.anchor.map(|unit| {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
             let cm = search_terrain(world).expect("live continent manager");
             let continent = cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass);
             let (tx, ty) = crate::world::UnitView::from_world_handle(world, unit).map_or((0, 0), |u| u.tile_xy());
@@ -204,7 +204,7 @@ impl PlaceHost for Game<'_> {
             })
             .expect("registered player")
     }
-    fn wonders(&mut self) -> Vec<u64> {
+    fn wonders(&mut self) -> Vec<UnitHandle> {
         Owner::Player(self.ctx.player).read_in(self.world, players::wonders).unwrap_or_default()
     }
     fn claim_range_on(&mut self) -> bool {
@@ -216,8 +216,11 @@ impl PlaceHost for Game<'_> {
     fn owned_placements(&mut self) -> Vec<super::place_host::OwnedPlacement> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
-    fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
-        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
+    fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<UnitHandle>) {
+        super::with_unit_numbers(units, |units| {
+            crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units)
+                .record(self.world)
+        });
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -230,11 +233,11 @@ impl PlaceHost for Game<'_> {
             DockInputs { nature, docks, size: dock.fields.mTileSize }
         })
     }
-    fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
+    fn runway_end(&mut self, airport: UnitHandle) -> (u32, Tile) {
         super::UnitKey::from(airport)
             .read_in(self.world, |world, id| {
                 super::place_host::runway(airport, |handle| {
-                    let view = if handle == airport {
+                    let view = if handle == Some(airport) {
                         crate::world::UnitView::from_world_id(world, id)
                     } else {
                         crate::world::UnitView::from_world_handle(world, handle)
@@ -263,33 +266,27 @@ impl PlaceHost for Game<'_> {
             })
             .flatten()
     }
-    fn centers(&mut self) -> Vec<u64> {
+    fn centers(&mut self) -> Vec<CenterHandle> {
         self.with_fields(|f| f.lists().handles().collect())
     }
-    fn center_units(&mut self, center: u64) -> Vec<u32> {
-        if center == 0 {
-            return Vec::new();
-        }
+    fn center_units(&mut self, center: CenterHandle) -> Vec<u32> {
         self.with_center(center, |c| c.units.clone())
     }
-    fn center_unit(&mut self, center: u64) -> u32 {
-        if center == 0 {
-            return u32::MAX;
-        }
+    fn center_unit(&mut self, center: CenterHandle) -> u32 {
         self.with_center(center, |c| c.main)
     }
-    fn center_active(&mut self, center: u64) -> bool {
+    fn center_active(&mut self, center: CenterHandle) -> bool {
         self.with_center(center, |c| c.active)
     }
-    fn center_set_order(&mut self, center: u64, ids: &[u32]) {
+    fn center_set_order(&mut self, center: CenterHandle, ids: &[u32]) {
         self.with_center(center, |c| {
             for (slot, &id) in c.units.iter_mut().zip(ids) {
                 *slot = id;
             }
         });
     }
-    fn with_center_mut(&mut self, center: u64, f: &mut dyn FnMut(&mut lists::CpCenter)) {
-        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| key.raw_u64() == center) {
+    fn with_center_mut(&mut self, center: CenterHandle, f: &mut dyn FnMut(&mut lists::CpCenter)) {
+        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| *key == center) {
             f(c);
             return;
         }
@@ -299,13 +296,13 @@ impl PlaceHost for Game<'_> {
             }
         });
     }
-    fn unit_reference(&mut self, unit: u64) {
+    fn unit_reference(&mut self, unit: UnitHandle) {
         crate::units::step::UnitStep::for_tick(self.world, unit).retain();
     }
-    fn unit_handle(&mut self, unit: u64) -> u32 {
+    fn unit_handle(&mut self, unit: UnitHandle) -> u32 {
         self.unit(unit).id
     }
-    fn scope_open(&mut self, method: u32, unit: Option<u64>) -> u64 {
+    fn scope_open(&mut self, method: u32, unit: Option<UnitHandle>) -> u64 {
         let Some(mut s) = pc::placement_in(self.world, &self.ctx.session.recording, self.ctx.player, method) else {
             return 0;
         };
@@ -329,19 +326,16 @@ impl PlaceHost for Game<'_> {
             s.finish_placement(self.world);
         }
     }
-    fn resolve(&mut self, id: u32) -> u64 {
+    fn resolve(&mut self, id: u32) -> Option<UnitHandle> {
         if id == crate::units::host::EE_UNIT_ID_NONE {
-            return 0;
+            return None;
         }
-        crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id) as u64
+        UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(self.world, id))
     }
-    fn unit(&mut self, unit: u64) -> EeCpUnitInfo {
-        if unit == 0 {
-            return EeCpUnitInfo::default();
-        }
-        super::read_unit_in(self.world, unit, pw::unit_info_in).unwrap_or_default()
+    fn unit(&mut self, unit: impl Into<Option<UnitHandle>>) -> EeCpUnitInfo {
+        unit.into().and_then(|unit| super::read_unit_in(self.world, unit, pw::unit_info_in)).unwrap_or_default()
     }
-    fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool {
+    fn within_drop_distance(&mut self, site: UnitHandle, ids: &[u32], area: f32) -> bool {
         use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
         super::UnitKey::from(site)
             .read_in(self.world, |world, id| {
@@ -358,16 +352,13 @@ impl PlaceHost for Game<'_> {
             .read_in(self.world, |_, grid| pl::border_passes(tiles, site, grid.walkable(builder)))
             .unwrap_or_default()
     }
-    fn center_tile(&mut self, center: u64) -> Option<Tile> {
-        if center == 0 {
-            return None;
-        }
+    fn center_tile(&mut self, center: CenterHandle) -> Option<Tile> {
         Owner::Player(self.ctx.player)
             .read_in(self.world, |world, player| {
                 let record = self
                     .pending_centers
                     .iter()
-                    .find(|(key, _)| key.raw_u64() == center)
+                    .find(|(key, _)| *key == center)
                     .map(|(_, c)| c)
                     .or_else(|| player.computer()?.fields.lists().center(center))
                     .expect("live resource centre");
@@ -416,10 +407,7 @@ impl PlaceHost for Game<'_> {
                 crate::world::PlayerView::from_player(player).units_in(world).any(|u| {
                     site.accepts(
                         pw::unit_info_in(world, u),
-                        |unit| {
-                            edge || cm.unit_area_at_in(world, CmArea::PathArea, crate::ids::UnitHandle::from_u64(unit))
-                                == area
-                        },
+                        |unit| edge || cm.unit_area_at_in(world, CmArea::PathArea, Some(unit)) == area,
                         |[x, y]| {
                             let coast = cm.continent_at_in(world, TilePoint { x, y });
                             if coast.is_none() {
@@ -437,7 +425,7 @@ impl PlaceHost for Game<'_> {
         &mut self,
         chokes: &mut CandidateAreas<Option<AreaHandle>>,
         class: i32,
-        units: &mut Vec<u64>,
+        units: &mut Vec<UnitHandle>,
     ) -> Option<Vec<Tile>> {
         if chokes.exhausted() {
             return None;
@@ -512,7 +500,7 @@ impl PlaceHost for Game<'_> {
         })
         .unwrap_or(false)
     }
-    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing {
+    fn housing(&mut self, main: UnitHandle, anchor: Option<Option<UnitHandle>>) -> super::resource_center::Housing {
         RecountMorale { player: self.ctx.player, main, anchor }.apply_in(self.world)
     }
     fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4] {
@@ -569,47 +557,47 @@ impl PlayerHost for Game<'_> {
         })
         .expect("registered player")
     }
-    fn center_create(&mut self, unit: u64) -> u64 {
+    fn center_create(&mut self, unit: Option<UnitHandle>) -> CenterHandle {
         let c = lists::create(self, unit);
         let key = self.with_fields(|r| r.lists_mut().centers.reserve());
         self.pending_centers.push((key, c));
-        key.raw_u64()
+        key
     }
-    fn center_list(&mut self, center: u64, front: bool) {
+    fn center_list(&mut self, center: CenterHandle, front: bool) {
         let idx = self
             .pending_centers
             .iter()
-            .position(|(key, _)| key.raw_u64() == center)
+            .position(|(key, _)| *key == center)
             .expect("ee_sim::cp: centre made by center_create");
         let (key, c) = self.pending_centers.remove(idx);
         self.with_fields(|r| r.lists_mut().centers.list(key, c, front));
     }
-    fn center_is_within(&mut self, center: u64, unit: u64) -> bool {
+    fn center_is_within(&mut self, center: CenterHandle, unit: UnitHandle) -> bool {
         lists::is_within_radius(self, center, unit)
     }
-    fn center_add(&mut self, center: u64, unit: u64) {
+    fn center_add(&mut self, center: CenterHandle, unit: UnitHandle) {
         lists::add_unit(self, center, unit);
     }
-    fn center_contains(&mut self, center: u64, unit: u64) -> bool {
+    fn center_contains(&mut self, center: CenterHandle, unit: UnitHandle) -> bool {
         lists::contains(self, center, unit)
     }
-    fn center_adopt(&mut self, center: u64, unit: u64) {
+    fn center_adopt(&mut self, center: CenterHandle, unit: UnitHandle) {
         lists::adopt_drop_site(self, center, unit);
     }
-    fn center_set_main(&mut self, center: u64, unit: u64) {
+    fn center_set_main(&mut self, center: CenterHandle, unit: UnitHandle) {
         lists::set_initial_unit(self, center, unit);
     }
-    fn center_get_center(&mut self, center: u64, tile: &mut Tile) {
+    fn center_get_center(&mut self, center: CenterHandle, tile: &mut Tile) {
         lists::get_center(self, center, tile);
     }
-    fn center_set_active(&mut self, center: u64, active: bool) {
+    fn center_set_active(&mut self, center: CenterHandle, active: bool) {
         lists::set_active(self, center, active, 0);
     }
     fn centers_sort(&mut self, from: Tile) {
         let centers = self.centers();
         // the original's std::sort by the centres' GetCenter (each with its PLCE record): MSVC's, the same order of ties
         let mut order = centers;
-        let mut key = |c: u64| {
+        let mut key = |c: CenterHandle| {
             let mut t = [0i32; 2];
             lists::get_center(self, c, &mut t);
             let (dx, dy) = ((from[0] as i32).wrapping_sub(t[0] as i32), (from[1] as i32).wrapping_sub(t[1] as i32));
@@ -617,14 +605,13 @@ impl PlayerHost for Game<'_> {
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
         // the sort only read the centres
-        let order = order.into_iter().filter_map(crate::ids::CenterHandle::from_u64).collect();
         self.with_fields(|r| r.lists_mut().centers.reorder(order));
     }
 }
 
 impl Game<'_> {
-    fn with_center<R>(&mut self, center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
-        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| key.raw_u64() == center) {
+    fn with_center<R>(&mut self, center: CenterHandle, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
+        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| *key == center) {
             return f(c);
         }
         self.with_fields(|r| f(r.lists_mut().center_mut(center).expect("live resource centre")))
@@ -772,7 +759,7 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
             while let Some(&id) = center.units.get(index) {
                 index += 1;
                 let unit = game.resolve(id);
-                if let Some(last) = crate::units::FinalRelease::take(game.world, unit) {
+                if let Some(last) = crate::units::FinalRelease::take(game.world, UnitHandle::opt_u64(unit)) {
                     return Some(last);
                 }
             }
@@ -788,19 +775,24 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
     }
 }
 
-pub(super) fn centers_adopt_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, centers: &[u64], unit: u64) {
+pub(super) fn centers_adopt_in(
+    world: &mut crate::World,
+    ctx: &EeCpPlaceCtx,
+    centers: &[CenterHandle],
+    unit: UnitHandle,
+) {
     lists::adopt_by_all(&mut game_in(world, ctx), centers, unit);
 }
 
 /// Release the main building while its link is still observable. If it
 /// was the last holder, close the PLCE record only after unit teardown.
 pub(super) struct CenterReleases {
-    remaining: std::vec::IntoIter<u64>,
-    pending: Option<(u64, Option<pc::EeCpPlaceScope>)>,
+    remaining: std::vec::IntoIter<CenterHandle>,
+    pending: Option<(CenterHandle, Option<pc::EeCpPlaceScope>)>,
 }
 
 impl CenterReleases {
-    pub(super) fn new(centers: Vec<u64>) -> Self {
+    pub(super) fn new(centers: Vec<CenterHandle>) -> Self {
         Self { remaining: centers.into_iter(), pending: None }
     }
 
@@ -808,7 +800,7 @@ impl CenterReleases {
         &mut self,
         world: &mut crate::World,
         ctx: &EeCpPlaceCtx,
-        unit: u64,
+        unit: UnitHandle,
     ) -> Option<crate::units::FinalRelease> {
         let mut game = game_in(world, ctx);
         loop {
@@ -826,9 +818,9 @@ impl CenterReleases {
                     s.word(super::LiveUnit(unit.into()).select_in(game.world).map_or(0xffff_fffe, |u| u.id()));
                 }
                 let id = game.center_unit(center);
-                let clear = game.resolve(id) == unit;
+                let clear = game.resolve(id) == Some(unit);
                 if clear {
-                    if let Some(last) = crate::units::FinalRelease::take(game.world, unit) {
+                    if let Some(last) = crate::units::FinalRelease::take(game.world, unit.raw_u64()) {
                         self.pending = Some((center, scope));
                         return Some(last);
                     }
@@ -916,10 +908,7 @@ fn center_tile(world: &crate::World, center: &lists::CpCenter, noted: bool) -> O
             if id == crate::units::host::EE_UNIT_ID_NONE {
                 return None;
             }
-            let handle = crate::units::ffi::UnitLookup::Live.resolve_in(world, id) as u64;
-            if handle == 0 {
-                return None;
-            }
+            let handle = UnitHandle::from_raw(crate::units::ffi::UnitLookup::Live.resolve_in(world, id))?;
             let unit = crate::world::UnitView::from_world_handle(world, handle)
                 .map(|u| pw::unit_info_in(world, u))
                 .unwrap_or_default();
@@ -963,7 +952,7 @@ pub(super) fn group_resources(
         .select_in(world)
         .into_iter()
         .flat_map(|gaia| crate::world::PlayerView::from_player(gaia).units_in(world))
-        .map(|u| (u.handle(), pw::unit_info_in(world, u)));
+        .map(|u| (u.key(), pw::unit_info_in(world, u)));
     ev::resources_near_town(layout, resources, |town, unit, [x, y]| {
         // Keep the town lookup per eligible object, before the ring note
         // and its PathAreaAt captures. Only different regions need connectivity.

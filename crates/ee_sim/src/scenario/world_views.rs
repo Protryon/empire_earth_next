@@ -151,7 +151,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             PopulationSeat::Installed { slot, rules: rules.expect("validated population condition") }
         } else {
             let Some(player) = self.view().and_then(|view| view.player_key(slot as usize)) else { return 0 };
-            PopulationSeat::Player(player.raw_u64())
+            PopulationSeat::Player(player)
         };
         seat.limit(self.world)
     }

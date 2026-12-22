@@ -82,7 +82,7 @@ impl Fake {
                 std::ops::ControlFlow::Break(PathEdit::Report { unit, remaining }) => {
                     {
                         let world = &mut *sim_world;
-                        crate::cp::player_ops::unit_stranded(world, unit.raw_u64())
+                        crate::cp::player_ops::unit_stranded(world, unit)
                     };
                     Resume::AfterStranded(remaining)
                 }

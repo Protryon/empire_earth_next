@@ -124,6 +124,12 @@ impl From<u64> for UnitRef {
     }
 }
 
+impl From<UnitHandle> for UnitRef {
+    fn from(handle: UnitHandle) -> Self {
+        Self::from(handle.raw_u64())
+    }
+}
+
 impl From<Option<UnitHandle>> for UnitRef {
     fn from(handle: Option<UnitHandle>) -> Self {
         Self::from(UnitHandle::opt_u64(handle))

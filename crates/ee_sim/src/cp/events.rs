@@ -11,7 +11,7 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::PlayerHandle;
+use crate::ids::{CenterHandle, PlayerHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -98,16 +98,16 @@ pub trait PlayerHost: PlaceHost {
     /// the computer player's record
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R;
     /// a new centre (`new EECPResourceCenter(player, unit)`, not listed yet); listed at the end or the front
-    fn center_create(&mut self, unit: u64) -> u64;
-    fn center_list(&mut self, center: u64, front: bool);
+    fn center_create(&mut self, unit: Option<UnitHandle>) -> CenterHandle;
+    fn center_list(&mut self, center: CenterHandle, front: bool);
     /// the C++ forwarders of a centre (their PLCE scopes)
-    fn center_is_within(&mut self, center: u64, unit: u64) -> bool;
-    fn center_add(&mut self, center: u64, unit: u64);
-    fn center_contains(&mut self, center: u64, unit: u64) -> bool;
-    fn center_adopt(&mut self, center: u64, unit: u64);
-    fn center_set_main(&mut self, center: u64, unit: u64);
-    fn center_get_center(&mut self, center: u64, tile: &mut Tile);
-    fn center_set_active(&mut self, center: u64, active: bool);
+    fn center_is_within(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
+    fn center_add(&mut self, center: CenterHandle, unit: UnitHandle);
+    fn center_contains(&mut self, center: CenterHandle, unit: UnitHandle) -> bool;
+    fn center_adopt(&mut self, center: CenterHandle, unit: UnitHandle);
+    fn center_set_main(&mut self, center: CenterHandle, unit: UnitHandle);
+    fn center_get_center(&mut self, center: CenterHandle, tile: &mut Tile);
+    fn center_set_active(&mut self, center: CenterHandle, active: bool);
     /// `std::sort(mResourceCenters, EECPCenterDistanceLess(tile))`
     fn centers_sort(&mut self, from: Tile);
 }
@@ -165,7 +165,7 @@ fn water_map(flags: u32) -> bool {
 /// Only the selected handles and layout cross the centre callbacks.
 pub struct Resources {
     pub layout: Layout,
-    pub units: Vec<u64>,
+    pub units: Vec<UnitHandle>,
     pub fish: i32,
 }
 
@@ -173,8 +173,8 @@ pub struct Resources {
 /// order. Water maps skip the path tests and their capture records entirely.
 pub(super) fn resources_near_town(
     layout: Layout,
-    resources: impl IntoIterator<Item = (u64, EeCpUnitInfo)>,
-    mut reachable: impl FnMut(Tile, u64, Tile) -> bool,
+    resources: impl IntoIterator<Item = (UnitHandle, EeCpUnitInfo)>,
+    mut reachable: impl FnMut(Tile, UnitHandle, Tile) -> bool,
 ) -> Option<Resources> {
     let town = layout.town();
     if town.contains(&CP_NO_TILE) {
@@ -224,24 +224,23 @@ pub fn regroup<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
             }
         }
         if !found {
-            let c = h.center_create(u);
+            let c = h.center_create(Some(u));
             h.center_list(c, false);
         }
     }
     h.centers_sort(town);
-    let capitol =
-        h.owned_placements().into_iter().find(|i| i.unit_type == CP_TYPE_CAPITOL && i.complex != 0 && i.hit_points > 0);
-    if let Some(i) = capitol {
-        let capitol = i.complex;
+    let mut placements = h.owned_placements().into_iter();
+    let capitol = placements.find_map(|i| i.complex.filter(|_| i.unit_type == CP_TYPE_CAPITOL && i.hit_points > 0));
+    if let Some(capitol) = capitol {
         let centers = h.centers();
         let mut new = centers.is_empty();
         if !new {
             h.center_adopt(centers[0], capitol);
             let main = h.center_unit(centers[0]);
-            new = h.resolve(main) != capitol;
+            new = h.resolve(main) != Some(capitol);
         }
         if new {
-            let c = h.center_create(0);
+            let c = h.center_create(None);
             h.center_set_main(c, capitol);
             h.center_list(c, true);
         }
@@ -297,7 +296,7 @@ pub fn update_groups<H: PlayerHost + ?Sized>(h: &mut H, resources: Resources) {
     units = kept;
     let mut created = false;
     while let Some(first) = units.pop() {
-        let c = h.center_create(first);
+        let c = h.center_create(Some(first));
         created = true;
         let n = h.centers().len();
         let mut kept = Vec::with_capacity(units.len());
@@ -472,7 +471,7 @@ pub fn choose_civilization(
 /// Select every living, obsolete target after the final favorite choice.
 /// A kill can change the roster, so the caller receives an owned list and
 /// executes the kills in reverse order after releasing the world.
-pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: u32) -> Vec<u64> {
+pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: u32) -> Vec<UnitHandle> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
@@ -495,19 +494,18 @@ pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, sea
         let tree = owner.objects.mTechnologies?;
         let class = complex.class_in(world)?;
         let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
-        (world.tech().is_obsolete(node) && complex.hit_points() > 0)
-            .then(|| (complex.handle(), class.unit_type() as i32))
+        (world.tech().is_obsolete(node) && complex.hit_points() > 0).then(|| (complex.key(), class.unit_type() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
-        crate::combat::leaves::seen_by_in(world, crate::ids::UnitHandle::from_u64(unit), Some(Some(viewer)), true)
+        crate::combat::leaves::seen_by_in(world, Some(unit), Some(Some(viewer)), true)
     })
 }
 
 pub(super) fn unseen_retirements(
     humans: &[PlayerHandle],
-    candidates: impl Iterator<Item = (u64, i32)>,
-    mut seen: impl FnMut(u64, PlayerHandle) -> bool,
-) -> Vec<u64> {
+    candidates: impl Iterator<Item = (UnitHandle, i32)>,
+    mut seen: impl FnMut(UnitHandle, PlayerHandle) -> bool,
+) -> Vec<UnitHandle> {
     if humans.is_empty() {
         return Vec::new();
     }
@@ -546,7 +544,7 @@ pub fn pending_epoch(world: &crate::World, player: &crate::world::Player) -> i32
 
 /// A citizen, or a loaded transport carrying only citizens. A stale or
 /// empty cargo slot fails the same test as a missing class.
-pub fn avoids_enemies(world: &crate::World, unit: u64) -> bool {
+pub fn avoids_enemies(world: &crate::World, unit: UnitHandle) -> bool {
     let citizen = |category: i32| matches!(category, CP_CATEGORY_LAND_CITIZEN | CP_CATEGORY_NAVAL_CITIZEN);
     let Some(view) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     let Some(class) = view.class_in(world) else { return false };

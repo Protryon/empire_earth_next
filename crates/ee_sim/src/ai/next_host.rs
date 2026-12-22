@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::goals::CombatOrder;
 
 use crate::astar::cm::EeAStarCmTable;
@@ -77,12 +77,13 @@ fn order_common(
     order: CombatOrder,
     sim_world: &mut crate::World,
 ) {
+    let Some(key) = UnitHandle::from_u64(unit) else { return };
     if reference {
         crate::units::cu_fwd_view::add_unit_ref_in(owner, unit, sim_world);
     }
-    pw::clear_goals(owner, unit, sim_world);
+    pw::clear_goals(owner, key, sim_world);
     order.assign(owner, unit, sim_world);
-    pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
+    pw::start_action(owner, key, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
         crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
     }
