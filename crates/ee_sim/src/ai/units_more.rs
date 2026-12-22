@@ -2010,7 +2010,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `ai.wall_route_result(handle)` -> nil while it runs, the tiles {{x, y}, ...} when done (empty: no way), false for
-/// a handle it does not hold (read already, or a loaded game)
+/// a handle it does not hold (already read, superseded, or from an older save)
 pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
@@ -2139,7 +2139,7 @@ fn route_request(
         return 0;
     }
     s.with_mut(|st| {
-        st.next_route += 1;
+        st.next_route = st.next_route.checked_add(1).unwrap_or(1);
         let handle = i64::from(st.next_route);
         st.routes.insert(handle, r);
         handle

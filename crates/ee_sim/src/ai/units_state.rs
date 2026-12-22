@@ -692,8 +692,8 @@ pub struct UnitsState {
     /// tiles as (x, y) (the continent and wall bindings: units_more.rs), the water sites (distance, y, x)
     pub tiles: Vec<(i32, i32)>,
     pub sites: Vec<(i32, i32, i32)>,
-    /// ai.wall_route's path requests by handle (ee_sim::astar request.rs; held until read, not saved: a loaded game
-    /// forgets them), the last handle given
+    /// ai.wall_route releases the previous request before submitting another.
+    /// The checkpoint stores the last handle and any result still owed to Lua.
     pub routes: BTreeMap<i64, u64>,
     pub next_route: i32,
 }

@@ -215,11 +215,16 @@ pub fn set_path(owner: &dyn GameWorld, h: u64, tiles: &[(i32, i32)], length: i32
 
 // ---- the owners waiting for their loaded requests
 
-/// The restored group holds a reference until the search resolves or fails.
+/// The restored owner holds a reference until the search resolves or fails.
 pub(crate) enum Attach {
     Group {
         group: crate::ids::GroupId,
         key: i64,
+    },
+    Wall {
+        state: crate::ai::units_state::UnitsStateId,
+        handle: i64,
+        placeholder: u64,
     },
     #[cfg(test)]
     Observe(Observer),
@@ -237,6 +242,23 @@ impl Attach {
         use crate::units::group_obj;
         match self {
             Self::Group { group, key } => group_obj::path_resolved(world, group, key, request),
+            Self::Wall { state, handle, placeholder } => {
+                // The script may have abandoned this plan, or the player
+                // may have gone away, while the manager was being restored.
+                let release = match world.ai_units_states_mut().get_mut(state) {
+                    Some(s) if s.routes.get(&handle) == Some(&placeholder) => {
+                        if request == 0 {
+                            s.routes.remove(&handle);
+                        } else {
+                            s.routes.insert(handle, request);
+                        }
+                        placeholder
+                    }
+                    _ => request,
+                };
+                release_in(world, release);
+                None
+            }
             #[cfg(test)]
             Self::Observe(observer) => Some(group_obj::RestorePause::Observe(observer, request)),
         }
@@ -268,6 +290,10 @@ impl std::fmt::Debug for Waits {
 /// pathfinding and must see the ID absent until registration resumes.
 pub(crate) fn displace(world: &mut crate::World, id: i64) -> Option<Attach> {
     world.path_waits.awaited.remove(&id)
+}
+
+pub(crate) fn has_waiter(world: &crate::World, id: i64) -> bool {
+    world.path_waits.awaited.contains_key(&id)
 }
 
 pub(crate) fn register(world: &mut crate::World, id: i64, owner: Attach) {
