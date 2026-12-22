@@ -76,6 +76,11 @@ impl SampleData {
         }))
     }
 
+    /// The sample without its audio, for a mixer that only advances: its length still ends its channel.
+    pub fn unheard(&self) -> Arc<SampleData> {
+        Arc::new(SampleData { pcm: Vec::new(), ..*self })
+    }
+
     #[cfg(test)]
     pub(crate) fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
         let pcm = (0..frames * channels).map(|i| (i64::from(i) * 7 % 200 - 100) as f32 / 128.0).collect::<Vec<f32>>();
@@ -827,7 +832,9 @@ mod tests {
                 let rate = [11025, 22050, 44100, 48000][c % 4];
                 let pitch = [1.0, 0.937, 1.063, 3.7, 0.01, 0.0, f32::NAN, 1000.0][c / 4];
                 let frames = [1, 7, 480, 4800, 9001][c % 5];
-                bind(m, c, SampleData::tone(frames, 1 + c as u32 % 2, rate), 1.0, 0.0, pitch, c % 3 == 0);
+                let tone = SampleData::tone(frames, 1 + c as u32 % 2, rate);
+                let data = if context == 0 { tone } else { tone.unheard() };
+                bind(m, c, data, 1.0, 0.0, pitch, c % 3 == 0);
             }
             m.state().channels[5].playing = false;
             m.state().channels[6].data = None;

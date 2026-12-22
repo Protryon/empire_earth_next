@@ -238,9 +238,12 @@ pub fn load_wave_data(file: &ee_base::fs::path_obj::FoundFile, sample: usize) ->
     let Some(d) = crate::mixer::device::decode(&bytes) else {
         return plugin::SPIM_FAILED;
     };
-    let Some(data) = SampleData::new(&bytes, &d.pcm, d.channels, d.rate) else {
+    let Some(mut data) = SampleData::new(&bytes, &d.pcm, d.channels, d.rate) else {
         return plugin::SPIM_FAILED;
     };
+    if crate::sound::managerobj::unheard() {
+        data = data.unheard();
+    }
     let (frames, rate, frame_bytes) = (data.frames, data.rate, data.frame_bytes);
     mixer_host::set_wave_meta(sample, &name, data, bytes.len() as u32, frame_bytes, frames, rate);
     plugin::SPIM_OK
