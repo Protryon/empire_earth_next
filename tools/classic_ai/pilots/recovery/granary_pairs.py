@@ -199,6 +199,30 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
         yield position, requests
 
 
+def check_change(first, tick, seed):
+    """Allow one logged tick between the order and its first effect."""
+    if ((first is None) != (not tick)
+            or (first is not None and not 0 <= int(tick) - first < 1000)):
+        raise ValueError(f"first order {first} and tick {tick} disagree on {seed}")
+
+
+def score_pairs(inputs):
+    """Read matched scores together with the respective game logs."""
+    seen = set()
+    for scores, baseline, changed in inputs:
+        with scores.open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        if not rows or len(rows) % 2:
+            raise ValueError(f"unpaired scores in {scores}")
+        for before, after in zip(rows[::2], rows[1::2], strict=True):
+            seed, seat, label = after["seed"], int(after["seat"]), after["policy"]
+            if (before["policy"] != "control" or label == "control" or (seed, seat, label) in seen
+                    or any(before[k] != after[k] for k in ("seed", "seat", "last_sample_ms", "first_changed_tick_ms"))):
+                raise ValueError(f"invalid score pair on {seed} in {scores}")
+            seen.add((seed, seat, label))
+            yield (before, baseline / seed / "game.log"), (after, changed / seed / "game.log")
+
+
 def write(path, rows):
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")

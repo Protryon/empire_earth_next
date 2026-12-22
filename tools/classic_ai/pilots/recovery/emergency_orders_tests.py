@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import emergency_orders as orders
+import granary_pairs
 
 
 class EmergencyOrders(unittest.TestCase):
@@ -35,12 +36,12 @@ class EmergencyOrders(unittest.TestCase):
             self.count(self.blocked.replace("free=1", "free=0"))
 
     def test_full_change_attribution(self):
-        orders.check_change(None, "", 12)
-        orders.check_change(50, "50", 12)
-        orders.check_change(50, "1049", 12)
+        granary_pairs.check_change(None, "", 12)
+        granary_pairs.check_change(50, "50", 12)
+        granary_pairs.check_change(50, "1049", 12)
         for first, tick in [(None, "50"), (50, ""), (50, "49"), (50, "1050")]:
             with self.assertRaisesRegex(ValueError, "disagree"):
-                orders.check_change(first, tick, 12)
+                granary_pairs.check_change(first, tick, 12)
 
     def test_same_seat_same_cutoff_and_empty_defense(self):
         with tempfile.TemporaryDirectory() as tmp:
