@@ -52,9 +52,10 @@ pub struct World {
     pub(super) last_alert_channel: u64,
     pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
-    /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
+    /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
     upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
+    upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
@@ -289,6 +290,7 @@ impl World {
             voices: Default::default(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
+            upgrade_keys: Default::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [0; PlayerId::MAX_SLOTS],
@@ -487,9 +489,11 @@ impl World {
         !self.teams.is_empty()
     }
 
-    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its stable handle address.
-    pub fn register_upgrade(&mut self, obj: Box<UnitClassUpgrade>) -> u64 {
-        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its handle.
+    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> u64 {
+        let key = self.upgrade_keys.issue();
+        obj.key = Some(key);
+        let handle = key.raw_u64();
         self.upgrades.insert(handle, obj);
         handle
     }

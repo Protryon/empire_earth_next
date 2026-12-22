@@ -1201,7 +1201,7 @@ impl<'t> StatsView<'t> {
         world.upgrade(handle).map(Self::from_upgrade)
     }
     pub fn handle(&self) -> u64 {
-        std::ptr::from_ref(self.upgrade) as u64
+        crate::ids::StatsHandle::opt_u64(self.upgrade.key)
     }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
