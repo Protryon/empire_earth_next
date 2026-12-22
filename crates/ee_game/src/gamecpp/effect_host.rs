@@ -11,7 +11,6 @@ use ee_sim::world::game_hooks::GameWorld;
 use ee_audio::sound::managerobj::Node;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
-use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{set_transformation_for, EeGfxEffectAsk, EeGfxEffectHead};
@@ -279,38 +278,14 @@ fn volcano_build(
     let area = record.volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
-    let mut description = SurfaceDescription {
-        mWidth: 19,
-        mHeight: 19,
-        mIs3DRenderable: false,
-        mIsTransparencyEnabled: false,
-        mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
-        mSurfaceVolatility: 0,
-        m14: 0,
-        mMipLevelCount: 0,
-        mType: ee_render::gestate::SurfaceType::SystemMemory,
-        mPixelDepth: 32,
-        mNoAlpha: false,
-    };
-    let (created, held) = super::gfxops_direct::create_surface(token.graphics, None, &mut description);
-    crate::gamecpp::gameops_direct::verify(created == 0, 233);
-    let loaded = super::gfxops_direct::load_texture(
-        token.graphics,
-        held.as_ref().map(|held| held.shell()),
-        c"textures\\Volcano.png",
-    );
-    crate::gamecpp::gameops_direct::verify(loaded.is_ok(), 238);
-    crate::gamecpp::gameops_direct::verify(loaded.is_ok(), 239);
-    // BuildModel historically returns the lookup status even when decoding fails.
-    let result = loaded.err().unwrap_or(0);
-    crate::gamecpp::gameops_direct::verify(result == 0, 241);
-    let pixels =
-        held.as_ref().and_then(|held| super::db_media::locked_pixels(token.graphics, held.shell())).unwrap_or_default();
     let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
+    let loaded = super::db_media::data_picture("textures\\Volcano.png", row);
+    // BuildModel returns the lookup's status, and none for a picture that does not decode (its volcano is black, flat)
+    let not_found = ee_base::fs::Error::NotFound.code();
+    let result = if loaded == Err(not_found) { not_found } else { 0 };
+    crate::gamecpp::gameops_direct::verify(result == 0, 238);
+    let pixels = loaded.unwrap_or_default();
     ee_render::gfx::volcano::image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
-    if let Some(held) = held {
-        super::release_surface(token.graphics, held);
-    }
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
     let model = x.create_model(
         ee_render::renderer::built_models::ModelCounts { polygons, vertices, sub_models: 0 },
@@ -915,11 +890,5 @@ mod tests {
             owner.update(|sim_world| gate_posts(source, sim_world)),
             Some((Ge3DPoint::new(4., 8., 2.), Ge3DPoint::new(5., 8., 2.)))
         );
-    }
-
-    #[test]
-    fn the_surface_description_is_the_cpp_one() {
-        let words = 8 * std::mem::size_of::<u32>();
-        assert_eq!(std::mem::size_of::<SurfaceDescription>(), words + std::mem::size_of::<u32>());
     }
 }

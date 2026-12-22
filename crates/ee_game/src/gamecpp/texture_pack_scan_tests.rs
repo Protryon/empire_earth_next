@@ -1,22 +1,21 @@
 //! The texture pack's ratchet (docs/DATA_FORMATS.md "Texture packs"): every picture the game draws from `textures\`
 //! comes from the pack's `textures-4x\` while the pack is on and has it. The loaders that can read a `textures\` file
-//! past the texture manager's decision are listed here, file by file, with why each one is right; a new one (a raw
+//! past `texture_files`' decision are listed here, file by file, with why each one is right; a new one (a raw
 //! `Data/Textures/` path, a PNG decode, a search-path read, a `textures\` literal handed to the renderer's name cache,
 //! a load that turns the pack off) fails this test until it goes through the pack (`theme::texture`,
-//! `preferences::pack_texture_png`, the texture manager's `texture_files`) or is added here with its reason. At run
+//! `preferences::pack_texture_png`, the library's `texture_files`) or is added here with its reason. At run
 //! time `EE_TEXTURE_PACK_LOG=1` logs the reads that still bypass the pack (`ee_render::renderer::texture_pack_log`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The source patterns of a texture read that can bypass the pack.
-const PATTERNS: [&str; 8] = [
+const PATTERNS: [&str; 7] = [
     "Data/Textures/",
     "find_texture_in_path(",
     "png_to_texture(",
     "texture_png(",
     "use_pack: false",
-    "use_texture_pack: false",
     "named(\"textures",
     "named_keyed(\"textures",
 ];
@@ -26,7 +25,6 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_base/src/png.rs", "png_to_texture(", 1, "the decoder itself"),
     ("ee_render/src/openformats/find.rs", "png_to_texture(", 1, "the search path's decode, under find_texture_in_path"),
     ("ee_render/src/openformats/find.rs", "find_texture_in_path(", 1, "the search path: every read is reported to EE_TEXTURE_PACK_LOG"),
-    ("ee_render/src/ge/texobj.rs", "find_texture_in_path(", 1, "GE's texture manager: the pack's name first (texobj load)"),
     ("ee_render/src/bin/eemodel_gate.rs", "png_to_texture(", 1, "the model gate tool hashes the media files, draws nothing"),
     ("ee_fuzz/src/targets/media.rs", "png_to_texture(", 1, "a fuzz target decodes the bytes it is given, draws nothing"),
     ("ee_render/src/renderer/textures.rs", "Data/Textures/", 1, "the name cache's fallback after its reader missed (reported)"),
