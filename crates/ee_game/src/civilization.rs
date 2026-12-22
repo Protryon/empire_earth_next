@@ -34,6 +34,7 @@ fn replay(
     sim_world: &mut ee_sim::World,
 ) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
+    let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) else { return false };
     let mut replay = Replay::new(kind, player);
     loop {
         match replay.advance(owner, sim_world) {
@@ -159,7 +160,9 @@ mod tests {
         staged.civilization.mAvailablePoints = 50;
         staged.civilization.mUnchanged = true;
         let player = owner.update(|world| world.register_unplaced_player(staged));
-        let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
+        let budget = owner
+            .inspect(|world| UpgradeBudget::snapshot_in(world, ee_sim::ids::PlayerHandle::from_u64(player).unwrap()))
+            .unwrap();
         // A second World lookup while the player is borrowed would panic.
         owner.inspect(|world| {
             world.player_by_handle(player).unwrap();
@@ -178,7 +181,9 @@ mod tests {
             assert!(!budget.commit(civ, 2, 7), "stale purchase list");
             assert_eq!(civ.mAvailablePoints, 50);
         });
-        let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
+        let budget = owner
+            .inspect(|world| UpgradeBudget::snapshot_in(world, ee_sim::ids::PlayerHandle::from_u64(player).unwrap()))
+            .unwrap();
         let mut player = owner.update(|world| world.take_player_by_addr(player as usize)).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");

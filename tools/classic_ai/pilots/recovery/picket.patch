@@ -1,0 +1,64 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2436,7 +2436,47 @@
+ end
+
++-- A waiting ship can protect the fishing grounds while it assembles.
++-- Keep the normal deadline and purchases. Only move once, on open
++-- water near the dock with several of our boats nearby.
++local function shore_gather(view, memory, g, dock, ship, area)
++    if view.era < ERA.copper or g.sub or g.spaceship or not U.hire_for_jobs(memory) then return end
++    local ids = ai.units{category = "boat", near = {ship.x, ship.y, 22}, limit = 24}
++    if #ids < 2 then return end
++    local boats = {}
++    for _, id in ipairs(ids) do
++        local boat = R.unit(id)
++        local body = boat and not boat.inside and ai.area(boat.x, boat.y)
++        if body and body.id == area.id then boats[#boats + 1] = boat end
++    end
++    local bx, by, best, distance
++    for _, u in ipairs(boats) do
++        local d = d2(ship.x, ship.y, u.x, u.y)
++        if d >= 16 and d <= 256 and d2(dock.x, dock.y, u.x, u.y) >= 64 and not R.tower_risk(memory, ship, u, true) then
++            local n = 0
++            for _, other in ipairs(boats) do
++                if d2(other.x, other.y, u.x, u.y) <= 49 then n = n + 1 end
++            end
++            if n >= 2 and (not best or n > best or n == best and d < distance) then
++                local open = true
++                local dx, dy = u.x - ship.x, u.y - ship.y
++                local steps = math.max(math.abs(dx), math.abs(dy))
++                for i = 1, steps - 1 do
++                    local t = ai.area(ship.x + (dx * i + steps // 2) // steps, ship.y + (dy * i + steps // 2) // steps)
++                    if not t or t.id ~= area.id or t.category ~= 2 then open = false break end
++                end
++                if open then bx, by, best, distance = u.x, u.y, n, d end
++            end
++        end
++    end
++    if not best then return end
++    set_place(g, "defend", bx, by, 9, 0)
++    print(string.format("classic_lua sea.assemble id=%d held=%d boats=%d place=%d,%d d=%d",
++        g.id, #g.units, best, bx, by, distance))
++    return true
++end
++
+ -- A ship waiting at a dock can block the only exit for the next hull.
+ -- Pick a nearby assembly point once, along an open ray in the same area.
+-local function clear_dock(g)
++local function clear_dock(view, memory, g)
+     local u = R.unit(g.units[1])
+     if not u or u.inside or u.action ~= "idle" then return end
+@@ -2447,4 +2487,5 @@
+             local area = ai.area(u.x, u.y)
+             if not area or area.category ~= (g.spaceship and 4 or 2) then return end
++            if shore_gather(view, memory, g, dock, u, area) then return end
+             local best, bx, by = 0
+             for _, dir in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
+@@ -2490,5 +2531,5 @@
+                     g.phase, g.phase_t = "gather", view.time
+                 elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
+-                    clear_dock(g)
++                    clear_dock(view, memory, g)
+                 end
+             elseif g.phase == "gather" then

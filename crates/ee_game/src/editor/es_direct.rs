@@ -529,50 +529,12 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
-pub fn lobby_file_clear() {
-    slots::LOBBY_FILE.set(FileHandle::NULL)
-}
-
-pub fn lobby_file() -> FileHandle {
-    slots::LOBBY_FILE.get()
-}
-
-pub fn lobby_header() -> usize {
-    slots::LOBBY_HEADER.get()
-}
-
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) != NULL`.
-pub fn gv_has_header() -> bool {
-    lobby_header() != 0
-}
-
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile)`.
-pub fn lobby_has_file() -> bool {
-    lobby_header() != 0 && !lobby_file().is_null()
-}
-
 pub fn lobby_copy() -> usize {
     slots::LOBBY_COPY.get()
 }
 
 pub fn lobby_copy_exists() -> bool {
     lobby_copy() != 0
-}
-
-pub fn cem_spec_clear() {
-    slots::CAMPAIGN_EDITOR_SPEC.set(FileHandle::NULL)
-}
-
-pub fn cem_file_clear() {
-    slots::CAMPAIGN_EDITOR_FILE.set(FileHandle::NULL)
-}
-
-pub fn ll_check_clear() {
-    slots::LL_CHECK.set(FileHandle::NULL)
-}
-
-pub fn ll_check_file() -> FileHandle {
-    slots::LL_CHECK.get()
 }
 
 pub fn sc_dsu_clear() {
@@ -585,43 +547,6 @@ pub fn sc_dsu_unit_clear() {
 
 pub fn sc_dsu_has_sound() -> bool {
     !slots::DEBUG_SOUND.get().is_null()
-}
-
-/// `EEScratch<unsigned char>(kScratchCEMByte)`.
-pub fn cem_file_byte() -> u32 {
-    u32::from(slots::CEM_BYTE.load(Ordering::Relaxed))
-}
-
-// ---- the chat log's colour
-
-/// Chat log serialization shares one RGB value, initially white like GEColor().
-fn colour() -> std::sync::MutexGuard<'static, [f32; 3]> {
-    static RGB: std::sync::Mutex<[f32; 3]> = std::sync::Mutex::new([1.0; 3]);
-    RGB.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn cl_red() -> f32 {
-    colour()[0]
-}
-
-pub fn cl_green() -> f32 {
-    colour()[1]
-}
-
-pub fn cl_blue() -> f32 {
-    colour()[2]
-}
-
-pub fn cl_set_red(v: f32) {
-    colour()[0] = v;
-}
-
-pub fn cl_set_green(v: f32) {
-    colour()[1] = v;
-}
-
-pub fn cl_set_blue(v: f32) {
-    colour()[2] = v;
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
@@ -648,10 +573,9 @@ pub fn settings_window_mode() -> u32 {
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
 pub fn civ_builder_points() -> i32 {
-    ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32,
-    )
-    .mLongValue
+    crate::gamecpp::database::data()
+        .entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
+        .mLongValue
 }
 
 /// Release the manager borrow before the file lookup.
@@ -721,7 +645,7 @@ pub fn gt_audio_device(out: EeScreensShimOut) {
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
 fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id as u32)
+    crate::gamecpp::database::data().entry(id as u32)
 }
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
@@ -737,10 +661,10 @@ pub fn gv_speed_low() -> f32 {
 /// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
 /// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    let speeds = &ee_data::ffi::game_rules().game_options.speeds;
-    speeds.last().map_or_else(
-        || world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2,
-        |s| s.factor.as_float(),
+    let data = crate::gamecpp::database::data();
+    data.rules.game_options.speeds.last().map_or_else(
+        || data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32).mFloatValue2,
+        |s| data.rule_float(&s.factor),
     )
 }
 
@@ -1177,7 +1101,7 @@ pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
-    let rgb = ee_data::tables::player_color(player as u32 as usize, 0);
+    let rgb = crate::gamecpp::database::data().player_color(player as u32 as usize, 0);
     rgb[k]
 }
 
@@ -1206,20 +1130,38 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
-/// `file.Read(*value)` (an `unsigned long`).
-pub fn cl_read_ulong(mut file: FileHandle, value: crate::ui_host::game_cpp::EeScreensShimULongOut) -> i32 {
+/// A number (an `unsigned long`); 0 after a failed read.
+pub fn cl_read_ulong(mut file: FileHandle) -> (i32, u32) {
     use ee_base::fs::FsFile;
-    file.read_u32().store_in(value.0)
+    let mut value = 0;
+    let result = file.read_u32().store_in(&mut value);
+    (result, value)
 }
 
-/// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
-pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    str_direct::read_chat_line(&mut file).code()
+/// A text as far as it was read: empty after a failed read.
+pub fn cl_read_string(file: &mut dyn ee_base::fs::FsFile) -> (i32, Vec<u8>) {
+    let mut text = Vec::new();
+    let result = ee_base::ustring::load_wide_text(file, &mut text).code();
+    (result, text)
 }
 
-/// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
-pub fn cl_read_colour(mut file: FileHandle) -> i32 {
-    ee_data::value_codecs::color_load(&mut file).map(|c| *colour() = [c.red, c.green, c.blue]).code()
+/// A colour; white after a failed read (which ends the log's load).
+pub fn cl_read_colour(mut file: FileHandle) -> (i32, [f32; 3]) {
+    match ee_data::value_codecs::color_load(&mut file) {
+        Ok(c) => (0, [c.red, c.green, c.blue]),
+        Err(error) => (error.code(), [1.0; 3]),
+    }
+}
+
+#[test]
+fn a_failed_chat_line_read_gives_no_text() {
+    use ee_base::fs::MemoryBuffer;
+    let bytes = vec![3, 0, 0, 0, b'h', b'i', 0, 2, 0, 0, 0, b'x'].into_boxed_slice();
+    let mut file = MemoryBuffer::over(bytes, 64, false);
+    assert_eq!(cl_read_string(&mut file), (0, b"hi".to_vec()));
+    let (result, text) = cl_read_string(&mut file);
+    assert_ne!(result, 0);
+    assert!(text.is_empty());
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
@@ -1227,14 +1169,13 @@ pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
     file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
 }
 
-/// `EEShimText(text).Save(file)`.
-pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
-    save_wide_text(&mut file, text.bytes()).code()
+/// `UWideString::Save`.
+pub fn cl_write_string(mut file: FileHandle, text: &[u8]) -> i32 {
+    save_wide_text(&mut file, text).code()
 }
 
-/// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
-pub fn cl_write_colour(mut file: FileHandle) -> i32 {
-    let [red, green, blue] = *colour();
+/// `GEColor::Save`.
+pub fn cl_write_colour(mut file: FileHandle, [red, green, blue]: [f32; 3]) -> i32 {
     ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, &mut file).code()
 }
 
@@ -1357,7 +1298,7 @@ pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(global: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global) == 0
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.

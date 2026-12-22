@@ -1088,7 +1088,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         world: &mut crate::World,
         live_scale: f32,
         staged_scale: f32,
-    ) -> (u64, TechTreeId, u64, TechTreeId) {
+    ) -> (crate::ids::PlayerHandle, TechTreeId, crate::ids::PlayerHandle, TechTreeId) {
         let mut building = UnitClass::new();
         building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
         building.fields.mDomains = 1;
@@ -1122,7 +1122,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         tf.mPlayerIndex = 1;
         tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle as usize);
 
-        (live_handle, live_tree, staged_handle, staged_tree)
+        let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
+        (key(live_handle), live_tree, key(staged_handle), staged_tree)
     }
 
     let first = TestOwner::new();

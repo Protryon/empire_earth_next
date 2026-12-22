@@ -134,10 +134,7 @@ pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
 fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
     let manager = super::rec::order_terrain(world)?;
     let id = manager.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
-    let continent = manager.continent_of_id(id);
-    if continent == 0 {
-        return None;
-    }
+    let continent = manager.continent_of_id(id)?;
     let c = crate::astar::objects::inspect_area_in(world, continent, |ar, _| ar.hull_center).unwrap_or_default();
     Some([c.x as i32, c.y as i32])
 }

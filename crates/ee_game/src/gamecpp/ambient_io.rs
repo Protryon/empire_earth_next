@@ -284,8 +284,7 @@ fn count_tree(_owner: &crate::sim_world::WorldCell, c: &mut EeAppAmbientCounts, 
                 c.mNumTrees += 1;
                 if c.mForestType == 0 {
                     let point = ee_sim::astar::continent_grid::TilePoint { x: unit.rts.mTileX, y: unit.rts.mTileY };
-                    let forest = ee_sim::astar::cm_queries::forest_at_in(world, point);
-                    if forest != 0 {
+                    if let Some(forest) = ee_sim::astar::cm_queries::forest_at_in(world, point) {
                         c.mForestType = ee_sim::astar::cm_io::forest_resource_kind_in(world, forest);
                     }
                 }

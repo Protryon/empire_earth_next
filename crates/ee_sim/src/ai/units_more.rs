@@ -566,7 +566,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     [false, true].map(|afford| {
                         crate::cp::player_game::can_produce_in(
                             edit.world,
-                            me_handle.0.raw_u64(),
+                            me_handle.0,
                             (did, first, 1),
                             afford,
                             3,
@@ -1583,7 +1583,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 site: site - 1,
                 units,
             };
-            Some(crate::cp::place_game::search_site(world, me_handle.0.raw_u64(), request))
+            Some(crate::cp::place_game::search_site(world, me_handle.0, request))
         })
     };
     if !admitted {

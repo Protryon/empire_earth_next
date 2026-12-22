@@ -1,0 +1,48 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3893,4 +3893,37 @@
+ end
+
++-- A fishing boat under fire can call the nearest waiting warships
++-- on its water. Use the last point of contact, not a hidden attacker.
++local function ship_help(view, memory, a, boat, enemy)
++    if view.era < ERA.copper or boat.player ~= memory.me or not enemy.player or enemy.player <= 0
++        or enemy.player == memory.me or (memory.allies or {})[enemy.player]
++        or view.time < (a.ship_call or 0) or not U.hire_for_jobs(memory) then return end
++    local body = ai.area(enemy.x, enemy.y)
++    if not body or body.category ~= 2 then return end
++    a.ship_call = view.time + 10000
++    local best, dist
++    for _, g in ipairs(G.all(a)) do
++        if g.sea and not g.sub and not g.spaceship and g.role == "army" and g.task == "defend"
++            and g.phase == "wait" and g.state == "arrived" then
++            for _, id in ipairs(g.units) do
++                local u = ai.unit(id)
++                if u and not u.inside and (u.attack or 0) > 0 and (u.hp or 0) > 0 then
++                    local d = d2(u.x, u.y, enemy.x, enemy.y)
++                    if d <= 900 and (not dist or d < dist) then
++                        local here = ai.area(u.x, u.y)
++                        if here and here.id == body.id then best, dist = g, d end
++                    end
++                end
++            end
++        end
++    end
++    if not best or dist <= 36 then return end
++    set_place(best, "defend", enemy.x, enemy.y, 6, 0)
++    best.dock_checked = true
++    a.ship_call = view.time + 45000
++    print(string.format("classic_lua sea.help id=%d n=%d at=%d,%d boat=%d enemy=%d d2=%d phase=%s",
++        best.id, #best.units, enemy.x, enemy.y, boat.id, enemy.id, dist, best.phase))
++end
++
+ -- NoteThreat: the own citizens lost per 9-tile region (where they were last hit); past 20 the nearest army group
+ -- not attacking goes there (CombatManager::Attack on the own tile)
+@@ -3904,4 +3937,7 @@
+             end
+             local by = e.attacker ~= nil and ai.unit(e.attacker) or nil
++            if by and by.category == "ship" and u and u.category == "boat" then
++                ship_help(view, memory, a, u, by)
++            end
+             if by ~= nil and by.player ~= nil and by.player ~= memory.me then
+                 a.damage[by.player] = (a.damage[by.player] or 0) + (e.damage or 0)

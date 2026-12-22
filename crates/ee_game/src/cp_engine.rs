@@ -274,7 +274,7 @@ impl EngineMenu {
 pub(crate) fn engine_menu() -> &'static EngineMenu {
     static MENU: OnceLock<EngineMenu> = OnceLock::new();
     MENU.get_or_init(|| {
-        if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
             EngineMenu::simulator(ais())
         } else {
             EngineMenu::new(ais())

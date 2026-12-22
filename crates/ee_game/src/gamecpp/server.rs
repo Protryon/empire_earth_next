@@ -44,7 +44,7 @@ fn display(text: i64, cancel: bool, flag: bool) {
 }
 
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
-fn set_header_versions(header: &super::persist_parts::Header) {
+pub(crate) fn set_header_versions(header: &super::persist_parts::Header) {
     let (major, minor) = (super::global_objects::kSaveGameMajorVersion, super::global_objects::kSaveGameMinorVersion);
     header.edit(|f| {
         f.mMajorVersion = major;

@@ -196,13 +196,7 @@ impl GameAction {
             .expect("action handles exhausted");
         let mut payload = Box::new(EeScreensGaFields::zeroed(kind));
         payload.data.owner = id;
-        payload.data.poll = TimePoll::new(
-            &ee_base::time::TIME,
-            &ee_base::time::SystemClock,
-            10,
-            ee_base::time::TimeUnit::Milliseconds,
-            false,
-        );
+        payload.data.poll = TimePoll::new(10);
         payload.set_defaults();
         let entry = Entry { references: 1, payload: Some(payload), thread: None };
         ACTIONS.lock().unwrap().insert(id, entry);

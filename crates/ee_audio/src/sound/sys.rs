@@ -90,7 +90,7 @@ mod platform {
     /// The game's one mixer. The headless simulation's mixes on the game's clock, so its sounds end at the same game
     /// time in every run.
     pub(crate) fn load_plugin(settings: &Arc<OutputSettings>) -> Arc<dyn MixerPlugin> {
-        let headless = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+        let headless = ee_base::plat_core::sim::SIM_MODE.get();
         let output = if headless { Output::GameClock } else { Output::Device };
         Arc::new(OutputMixer::new(Arc::clone(settings), output, crate::sound::managerobj::unheard()))
     }

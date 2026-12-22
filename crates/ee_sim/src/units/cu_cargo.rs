@@ -661,7 +661,9 @@ impl ProductionQueue {
         Change::Field(edit).apply(step.world, unit);
         let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
-        crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(offer.player) {
+            crate::cp::player_game::pay_in(step.world, player, offer.node, offer.kind, 1.);
+        }
         let node = super::tech_cases::nd(offer.node).expect("live node");
         finish_paid_research(step.world, node).then_some(notice)
     }

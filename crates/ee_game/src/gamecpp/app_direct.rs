@@ -86,7 +86,10 @@ pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: ee_base::fs
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
 pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
-    ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
+    super::database::data()
+        .starting_resources(level)
+        .and_then(|row| row.mAmounts.get(index).copied())
+        .map_or(0, i64::from)
 }
 
 /// `gPathManager.Call(what)`: Reset (2), Clear (3), FreePaths (4), RequestPendingPaths (5).

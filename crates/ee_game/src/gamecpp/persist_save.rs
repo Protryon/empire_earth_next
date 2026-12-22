@@ -172,7 +172,7 @@ fn trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32) {
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start).code() as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, volume, start).code() as i64;
     while r == PF_OK {
         files.push_back(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
@@ -582,35 +582,6 @@ fn reload_saved_game(
     PF_OK
 }
 
-/// The problems the lobby's last saved-game check found (the screens' `kScratchLLMissing`, a C++
-/// `std::vector<UWideString>` until player/tech round 12): their texts, in order.
-static MISSING: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
-
-fn missing() -> std::sync::MutexGuard<'static, Vec<Vec<u8>>> {
-    MISSING.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).clear()`.
-#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
-pub(crate) fn ll_missing_clear() {
-    missing().clear();
-}
-
-/// `EEScratch<std::vector<UWideString>>(kScratchLLMissing).size()`.
-#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
-pub(crate) fn ll_missing_count() -> u32 {
-    missing().len() as u32
-}
-
-/// `EEScratch<UWideString>(kScratchLobbyMissing) += missing[index] + "\n"`.
-#[cfg_attr(test, allow(dead_code))] // (the screens' tests answer them on their fake)
-pub(crate) fn lobby_missing_add(index: u32) {
-    let mut line = missing()[index as usize].clone();
-    line.push(b'\n');
-    let target = crate::ui_host::str_direct::scratch(crate::ui_host::scratch::WideSlot::kScratchLobbyMissing);
-    super::wstr::append(target as P, &line);
-}
-
 pub(crate) struct Roster {
     scenario: bool,
     slots: [PlayerSlot; 16],
@@ -636,14 +607,19 @@ impl Roster {
                 _ => PlayerSlot::Closed,
             }
         });
-        Self { scenario: crate::gamecpp::records::options(options).mLoadType == 1, slots }
+        let mut roster = Self { scenario: false, slots };
+        roster.set_load_type(crate::gamecpp::records::options(options).mLoadType);
+        roster
+    }
+
+    pub(crate) fn set_load_type(&mut self, load_type: u32) {
+        self.scenario = load_type == 1;
     }
 }
 
 /// `EECheckSavedGameOptions`: a save's players against the lobby (the scenario slots for a multiplayer scenario, else
-/// every lobby player a saved one and all saved humans present); the problems listed (the lobby's missing list);
-/// whether there are none.
-pub(crate) fn check_saved_options(saved: Roster, current: Roster, mut all_found: bool, count: i32) -> bool {
+/// every lobby player a saved one and all saved humans present): the problems' texts, in order.
+pub(crate) fn saved_options_problems(saved: Roster, current: Roster, mut all_found: bool, count: i32) -> Vec<Vec<u8>> {
     use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
     let string = |id: i64| crate::ui_host::game_calls::string(id as u32);
     let (mut humans, mut computers, mut lobby) = (Vec::new(), Vec::new(), Vec::new());
@@ -695,9 +671,7 @@ pub(crate) fn check_saved_options(saved: Roster, current: Roster, mut all_found:
     } else {
         out.push(string(PS_IDS_TOO_MANY_PLAYERS_IN_LOBBY));
     }
-    let none = out.is_empty();
-    *missing() = out;
-    none
+    out
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1205,9 +1179,7 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
     #[cfg(not(test))]
     if let Some(path) = path {
         let name = std::ffi::CStr::from_bytes_until_nul(&path).expect("text_twin_path appends NUL");
-        if let Err(error) = ee_base::plat_sys::game_file::delete_file(name.to_bytes()) {
-            ee_base::error::record_native_error(error.raw_os_error().unwrap_or(0) as u32);
-        }
+        let _ = ee_base::plat_sys::game_file::delete_file(name.to_bytes()); // most saves have no text twin
     }
     #[cfg(test)]
     let _ = path;

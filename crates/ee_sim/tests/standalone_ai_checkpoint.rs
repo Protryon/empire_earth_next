@@ -230,7 +230,7 @@ fn inactive_seat_keeps_unit_state_absent_until_activation() {
     AiCheckpoint::decode(&bytes).unwrap().restore(&restored, None).unwrap();
     assert_eq!(AiCheckpoint::save(&restored).unwrap(), bytes);
     restored.update(|world| {
-        let player = world.player_handle(id(3));
+        let player = world.player_key(id(3)).unwrap();
         assert!(world.computer_player(id(3)).unwrap().objects.mUnitsState.is_none());
         set_active_in(world, player, true);
     });
@@ -398,7 +398,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     restored.inspect(|world| {
         let cp = world.computer_player(id(2)).unwrap();
         let home = cp.objects.placement.as_ref().unwrap();
-        assert_eq!(home.player, world.player_handle(id(2)));
+        assert_eq!(home.player, ee_sim::ids::PlayerHandle::from_u64(world.player_handle(id(2))).unwrap());
         assert_eq!(home.town, [9, 4]);
         assert_eq!(home.rust.types_seen, [17, 31].into());
         assert!(home.rust.site_tiles_collected);

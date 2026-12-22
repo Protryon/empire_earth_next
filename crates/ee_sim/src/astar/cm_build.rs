@@ -17,6 +17,7 @@ use crate::astar::continent_grid::{ContinentGrid, TilePoint};
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
 use crate::astar::tile_values;
+use crate::ids::AreaHandle;
 
 const CATEGORY_LAND: u8 = 1;
 const CATEGORY_WATER: u8 = 2;
@@ -111,7 +112,7 @@ impl EeAStarCmRecord {
 
     /// `EEAIRectangleArea::UpdateContinents`: its tiles on the map counted by their continent's category, the
     /// continent with most of them (the lowest id on a tie, 0 for none) stored and returned.
-    pub(super) fn rect_update_continents_in(&self, w: &mut crate::World, area: u64) -> u16 {
+    pub(super) fn rect_update_continents_in(&self, w: &mut crate::World, area: AreaHandle) -> u16 {
         let Some(rect) = objects::with_rect_in(w, area, |rec| rec.rect) else { return 0 };
         let mut counts: std::collections::BTreeMap<u16, i32> = std::collections::BTreeMap::new();
         let (mut land, mut water, mut space) = (0i32, 0i32, 0i32);
@@ -122,7 +123,7 @@ impl EeAStarCmRecord {
                 let pt = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
                 if cm_host::terrain_in(w, pt) >= 0 {
                     let id = self.continent_id_at_in(w, pt);
-                    let c = if id != 0 { self.table_at(EeAStarCmTable::Continents, id as usize) } else { 0 };
+                    let c = self.continent_of_id(id);
                     if let Some((cat, cid)) = objects::inspect_continent_in(w, c, |cr| (cr.category, cr.id)) {
                         match cat {
                             CATEGORY_LAND => land += 1,

@@ -164,7 +164,7 @@ fn colour_ops() {
 fn texts_from_their_slots() {
     let sim_world = &mut ee_sim::World::new();
     let mut block = Vec::new();
-    for i in 0..19 {
+    for i in 0..18 {
         block.extend_from_slice(format!("s{i}").as_bytes());
         block.push(0);
     }
@@ -179,7 +179,7 @@ fn texts_from_their_slots() {
     assert_eq!(text(&mut h, EE_SCREENS_TEXT_RASTERIZER_SETTING, 1, sim_world).unwrap(), b"s1");
     assert_eq!(text(&mut h, EE_SCREENS_TEXT_AUDIO_DEVICE, 0, sim_world).unwrap(), b"s2");
     assert_eq!(text(&mut h, EE_SCREENS_TEXT_CAMPAIGN, 7, sim_world).unwrap(), b"s9");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_CE_TRANSLATED, 0, sim_world).unwrap(), b"s18");
+    assert_eq!(text(&mut h, EE_SCREENS_TEXT_LE_MISSING, 0, sim_world).unwrap(), b"s17");
     assert_eq!(text(&mut h, EE_SCREENS_TEXT_DS_CIVILIZATION, 4, sim_world).unwrap(), b"Rome");
     assert_eq!(text(&mut h, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world).unwrap(), b"hist");
     // a missing player's: empty

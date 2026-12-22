@@ -946,15 +946,15 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     let mut record = FakeWorld::default();
     let (_, h1) = owner.areas_mut().alloc_herd(1);
     let (_, h2) = owner.areas_mut().alloc_herd(1);
-    let (_, t1) = owner.towns_mut().alloc_town(0);
-    let (_, t2) = owner.towns_mut().alloc_town(0);
+    let (_, t1) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
+    let (_, t2) = owner.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
     let (_, h3) = owner.areas_mut().alloc_herd(1);
     let mut first = Box::new(crate::world::Player::new());
     let lists = first.lists.get_or_insert_with(Default::default);
-    lists[PlayerList::Herds] = vec![h1, 0, h2];
-    lists[PlayerList::Towns] = vec![t1, t2];
+    lists[PlayerList::Herds] = vec![h1.raw_u64(), 0, h2.raw_u64()];
+    lists[PlayerList::Towns] = vec![t1.raw_u64(), t2.raw_u64()];
     let mut second = Box::new(crate::world::Player::new());
-    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3];
+    second.lists.get_or_insert_with(Default::default)[PlayerList::Herds] = vec![h3.raw_u64()];
     record.rts.mPlayers[2] = owner.register_unplaced_player(second) as usize;
     record.rts.mPlayers[0] = owner.register_unplaced_player(first) as usize;
     record.rts.mNumPlayers = 3;
@@ -964,7 +964,10 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     assert!(manager.restore_loaded_in(&mut owner, &[0; 8]).is_none());
     manager.register_rebuilt_areas(&mut owner);
     assert_eq!(manager.last_serial, 55);
-    assert_eq!([51, 52, 53, 54, 55].map(|id| manager.tables().area(id)), [h2, h1, t2, t1, h3]);
+    assert_eq!(
+        [51, 52, 53, 54, 55].map(|id| manager.tables().area(id)),
+        [h2.into(), h1.into(), t2.into(), t1.into(), h3.into()].map(Some)
+    );
 }
 
 #[test]

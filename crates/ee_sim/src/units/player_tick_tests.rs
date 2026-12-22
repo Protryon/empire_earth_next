@@ -120,7 +120,7 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         let replacement = herd(0, true, after);
         world.unit_ids.register(17, 91);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] =
-            vec![due, ended, inactive, 0];
+            vec![due.raw_u64(), ended.raw_u64(), inactive.raw_u64(), 0];
         let mut sweep = PlayerSweep::new(TICK, None, &world);
         let Some((_, PlayerAction::KillHerd { index, members })) =
             sweep.advance(&mut world, PlayerResume::Validate(player))
@@ -136,12 +136,13 @@ fn herds_skip_missing_and_inactive_slots_and_recheck_after_update() {
         };
         assert_eq!(index, 0);
         let write = herd.tick(|handle, fields, _, _| {
-            assert_eq!(handle, due);
+            assert_eq!(handle, Some(due));
             fields.mBirthTimer = 4321;
             world.areas_mut().herd_fields_mut(due).unwrap().mNumYoung = 2;
         });
         assert_ne!(world.areas().herd_fields(due).unwrap().mBirthTimer, 4321);
-        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] = replacement;
+        world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds][0] =
+            replacement.raw_u64();
         let action = sweep.advance(&mut world, PlayerResume::HerdUpdated { player, index, write }).unwrap().1;
         let fields = world.areas().herd_fields(due).unwrap();
         assert_eq!((fields.mBirthTimer, fields.mNumYoung), (4321, 2));
@@ -436,7 +437,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     fields.mNumYoung = 2;
     fields.mAnimal = 1;
     fields.mLists.units = vec![7, 8];
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle.raw_u64()];
     let (parent, p) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (other, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let (child, a) = world.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -492,7 +493,7 @@ fn installed_herd_growth_waits_for_the_simulation_deadline() {
     fields.mNumYoung = 1;
     fields.mAnimal = 1;
     fields.mLists.units = vec![7];
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle];
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Herds] = vec![handle.raw_u64()];
     let (child, raw) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, raw)], false);
     let cx = &mut world.units_mut().get_mut(child).unwrap().complex;

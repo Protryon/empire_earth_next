@@ -214,8 +214,8 @@ pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
 pub(crate) fn chat_line(t: &[u8]) {
     crate::editor::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
-pub(crate) fn sbt_chat_add_string() {
-    chat_line(str_direct::status_string());
+pub(crate) fn sbt_chat_add_string(id: i64) {
+    chat_line(str_direct::status_string(id));
 }
 pub(crate) fn mf_chat_log_error(rec: &FormCallHead) {
     chat_line(rec.text.bytes());
@@ -224,8 +224,8 @@ pub(crate) fn mf_chat_log_error(rec: &FormCallHead) {
 pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
     rec.text.bytes().len() as i64
 }
-/// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
-pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead) {
-    let suffix = str_direct::status_suffix();
+/// The gate's lock state after its name.
+pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead, locked: bool) {
+    let suffix = str_direct::gate_suffix(locked);
     call.text.with_wide(|text| text.append_bytes(suffix));
 }

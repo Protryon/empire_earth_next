@@ -435,8 +435,8 @@ pub(crate) fn probe_exploration(
                 let first = sub_sector_at(w, (last[0], last[1]));
                 let second = sub_sector_at(w, to);
                 first == second
-                    || (first != 0
-                        && second != 0
+                    || (first.is_some()
+                        && second.is_some()
                         && w.areas().sub(first).is_some_and(|s| s.lists.neighbors.contains(&second))
                         && crate::astar::modifier_obj::sub_sector_links_blocked(w.areas(), first, second, &flags.flags))
             });

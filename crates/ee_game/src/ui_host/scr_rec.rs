@@ -310,27 +310,6 @@ pub(crate) fn sci_find_file(m: usize, name: crate::ui_host::game_cpp::EeScreensS
     Ok(())
 }
 
-// ---- a save header's record (player/tech round 10: gamecpp persist_parts.rs)
-
-/// `header->SetMajorVersion(kSaveGameMajorVersion)`.
-#[cfg(not(test))]
-pub(crate) fn header_set_major(header: usize) {
-    super::fs_direct::with_header(header, |h| h.edit(|f| f.mMajorVersion = global_objects::kSaveGameMajorVersion));
-}
-
-/// `header->SetMinorVersion(kSaveGameMinorVersion)`.
-#[cfg(not(test))]
-pub(crate) fn header_set_minor(header: usize) {
-    super::fs_direct::with_header(header, |h| h.edit(|f| f.mMinorVersion = global_objects::kSaveGameMinorVersion));
-}
-
-/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader)->mNumPlayers`.
-#[cfg(not(test))]
-pub(crate) fn gv_header_players() -> u32 {
-    let h = crate::editor::es_direct::lobby_header();
-    super::fs_direct::with_header(h, |h| h.read(|f| f.mNumPlayers))
-}
-
 #[test]
 fn option_and_player_shims_preserve_widths_and_null_defaults() {
     let o = global_objects::new_options();

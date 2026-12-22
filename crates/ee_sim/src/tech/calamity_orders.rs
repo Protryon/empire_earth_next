@@ -5,6 +5,7 @@ use super::{
     calamity_class::{ClassSnapshot, Phase},
     calamity_update::kind,
 };
+use crate::ids::PlayerHandle;
 use crate::units::rec;
 use crate::world::{
     effects::{EffectHandle, EffectPlace, EffectRequest},
@@ -241,7 +242,7 @@ enum Special {
 #[derive(Debug, PartialEq)]
 struct Spell {
     target: u64,
-    player: u64,
+    player: PlayerHandle,
     node: u64,
     unit_type: i32,
 }
@@ -253,12 +254,12 @@ impl Spell {
         {
             use crate::units::player_econ::game::Purchase;
             let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
-            Purchase { query, base: false }.read(world, self.player)
+            Purchase { query, base: false }.read(world, self.player.raw_u64())
         }
         #[cfg(test)]
         {
             crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
-                .read(world, self.player)
+                .read(world, self.player.raw_u64())
                 .1
         }
     }
@@ -270,7 +271,7 @@ impl Spell {
         }
         let (caster, class) = rec::unit_and_class_in(world, caster)?;
         let unit_type = class?.fields.mUnitType as i32;
-        let player = world.player_handle(caster.rts.mPlayer?);
+        let player = world.player_key(caster.rts.mPlayer?)?;
         let node = world
             .player_by_handle(player)?
             .objects
@@ -352,7 +353,7 @@ impl PreparedOrder {
         match self.0 {
             Order::Conscription(spell) => {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
-                    player_kind::pay(owner, player, node, unit_type, 1., sim_world);
+                    player_kind::pay(owner, player.raw_u64(), node, unit_type, 1., sim_world);
                     cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d, sim_world);
                     ucp_people::game::play_effect(owner, target, 0x138d, sim_world);
                 }
@@ -602,7 +603,7 @@ mod tests {
         world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
         assert_eq!(
             Spell::resolve(&world, caster, part),
-            Some(Spell { target, player: world.player_handle(seat), node: node.to_raw(), unit_type: 91 })
+            Some(Spell { target, player: world.player_key(seat).unwrap(), node: node.to_raw(), unit_type: 91 })
         );
         let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [caster, part], [0.; 3]).0;
         world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 14;

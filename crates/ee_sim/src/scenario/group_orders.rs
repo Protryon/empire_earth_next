@@ -33,7 +33,7 @@ pub(super) enum Members<'a> {
     Stance(u32),
 }
 
-fn queue_group(world: &mut crate::World, player: u64, group: crate::ids::GroupId) {
+fn queue_group(world: &mut crate::World, player: Option<crate::ids::PlayerHandle>, group: crate::ids::GroupId) {
     let player = world.player_by_handle_mut(player).expect("live group owner");
     player.group_lists.as_mut().expect("live player for group lists").pending.push(group);
 }
@@ -60,11 +60,10 @@ impl Members<'_> {
             Self::Task { player, units, service_idle_aircraft } => {
                 if index == 0 {
                     let view = header.map(|header| header.of(world));
-                    let player = super::world_views::roster_player(world, view, player as i32)
-                        .expect("task source owner")
-                        .handle();
-                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
-                    queue_group(world, player, state.task_group());
+                    let player =
+                        super::world_views::roster_player(world, view, player as i32).expect("task source owner").key();
+                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player.raw_u64(), 0));
+                    queue_group(world, Some(player), state.task_group());
                 }
                 let id = *units.get(index)? as u32;
                 let handle = member(world, id);
@@ -83,9 +82,10 @@ impl Members<'_> {
             }
             Self::Stance(id) => {
                 let unit = rec::complex_handle_in(world, member(world, id));
-                let player = rec::unit_in(world, unit).map_or(0, |u| rec::player_handle_in(world, u.rts.mPlayer));
+                let player = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id));
                 if index == 0 {
-                    state.mGroup = Some(group_obj::new_in(world, GroupKind::Active, player, 0));
+                    state.mGroup =
+                        Some(group_obj::new_in(world, GroupKind::Active, crate::ids::PlayerHandle::opt_u64(player), 0));
                     Some(unit)
                 } else {
                     queue_group(world, player, state.task_group());

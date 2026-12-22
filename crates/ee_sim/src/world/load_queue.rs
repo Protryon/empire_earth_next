@@ -202,14 +202,7 @@ impl WorldFixup {
 
 fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
     for (slot, disabled) in lists.iter().enumerate() {
-        let player = match crate::world::WorldView::from_world(world) {
-            Some(view) if slot < view.num_players() as usize => view
-                .player(slot)
-                .and_then(|p| world.player_id_of_addr(p.handle() as usize))
-                .and_then(|id| world.player(id)),
-            Some(_) => break,
-            None => crate::ids::PlayerId::from_index(slot).and_then(|id| world.player(id)),
-        };
+        let player = crate::units::world_save::player_at(world, slot).and_then(|id| world.player(id));
         let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
         let nodes: Vec<_> =
             world.tech().node_keys(tree, None).filter_map(|id| Some((id, world.tech().tree_get(tree, id)?))).collect();

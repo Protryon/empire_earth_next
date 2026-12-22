@@ -51,7 +51,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     let scope = crate::cp::place_capture::placement_in(
         world,
         &g.me.view(world).expect("registered player").player().ai_session().recording,
-        g.me_handle.0.raw_u64(),
+        g.me_handle.0,
         kind as u32,
     );
     let epoch = g

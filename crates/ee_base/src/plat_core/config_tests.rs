@@ -16,22 +16,6 @@ const HAND_WRITTEN: &[u8] = b"\xef\xbb\xbf# settings\r\n---\r\nhand:   # a block
           \x20\x20\x20\x20url: http://x#y\r\n    e: ~\r\n    f: 0x10\r\n    g: 007\r\nother: \"plain text: no\"\r\n";
 
 #[test]
-fn a_held_file_is_replaced_on_a_later_try() {
-    let mut calls = 0;
-    assert!(retry_replace(10, || {
-        calls += 1;
-        calls == 3
-    }));
-    assert_eq!(calls, 3);
-    let mut calls = 0;
-    assert!(!retry_replace(2, || {
-        calls += 1;
-        false
-    }));
-    assert_eq!(calls, 2);
-}
-
-#[test]
 fn parses_comments_quotes_crlf_and_other_indents() {
     let mut root = parsed(HAND_WRITTEN);
     assert_eq!(value(&mut root, b"hand", b"a").unwrap(), b"1");

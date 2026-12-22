@@ -336,8 +336,8 @@ fn relation_in(world: &crate::World, player: i32, other: i32) -> i32 {
     let at = |i: i32| super::area_manager::player_at(world, i as usize);
     let p = at(player);
     let q = at(other);
-    let a = p.map_or(0, |v| v.handle());
-    let b = q.map_or(0, |v| v.handle());
+    let a = p.map(|v| v.key());
+    let b = q.map(|v| v.key());
     let mut bits = if a == b { ae::EE_AREA_EFFECT_SAME | ae::EE_AREA_EFFECT_ALLIED } else { 0 };
     if a != b && world.player_by_handle(a).zip(world.player_by_handle(b)).is_some_and(|(p, q)| p.is_allied_with(q)) {
         bits |= ae::EE_AREA_EFFECT_ALLIED;
@@ -1239,8 +1239,8 @@ mod tests {
         terrain.height = 2;
         terrain.sub_sector_ids = Some(vec![1, 2, 0, 0].into());
         let tables = &mut terrain.tables_mut().tables;
-        tables[Table::PathAreas as usize] = vec![0];
-        tables[Table::PathSubSectors as usize] = vec![0];
+        tables[Table::PathAreas as usize] = vec![None];
+        tables[Table::PathSubSectors as usize] = vec![None];
         for y in 0..2 {
             let (index, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(0, y, Some(index));
@@ -1253,8 +1253,8 @@ mod tests {
             let record = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             record.is_stale = false;
             record.path_area_id = region;
-            tables[Table::PathAreas as usize].push(area);
-            tables[Table::PathSubSectors as usize].push(sub);
+            tables[Table::PathAreas as usize].push(Some(area));
+            tables[Table::PathSubSectors as usize].push(Some(sub));
         }
         world.install_map(map);
         crate::astar::pm::install_standalone(&mut world, terrain);
