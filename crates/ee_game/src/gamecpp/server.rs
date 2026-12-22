@@ -743,9 +743,7 @@ impl SessHost for session_objs::Frame {
         }
     }
     fn play_server_sound(&mut self, out_of_sync: bool) {
-        if sd::server_sound_load(out_of_sync) != u32::MAX {
-            sd::server_sound_play();
-        }
+        sd::play_server_sound(out_of_sync);
     }
     fn load_sound(&mut self, out_of_sync: bool) {
         sd::load_session_sound(out_of_sync);
