@@ -74,6 +74,21 @@ class BeforeDelivery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, key):
                 ap.before_delivery(lines, score | {key: -1})
 
+    def test_saved_workers_use_only_prior_loads_and_do_not_share_future_income(self):
+        source = ["EE-AI 90 p1 - deposit unit=1 amount=15",
+                  "EE-AI 95 p1 - deposit unit=2 amount=0",
+                  "EE-AI 96 p2 - deposit unit=2 amount=15",
+                  "EE-AI 100 p1 - deposit unit=3 amount=15",
+                  "EE-AI 101 p1 - deposit unit=2 amount=15"]
+        prior = ap.delivered_by(source, 1, 100)
+        self.assertEqual(prior, {1, 3})
+        deaths = [death(120, 1), death(125, 2) + " killer=2:spear:s", death(130, 3)]
+        score = dict(seat=1, last_sample_ms=130, deposited=0, lost_land=3, land_off_map=0, land_combat_deaths=1)
+        paid = ["EE-AI 110 p1 - deposit unit=2 amount=10", *deaths]
+        self.assertEqual(ap.before_delivery(paid, score | {"deposited": 10}, prior=prior)["without_delivery"], 0)
+        result = ap.before_delivery(deaths, score, prior=prior)
+        self.assertEqual((result["without_delivery"], result["combat_without_delivery"]), (1, 1))
+
     def test_repeated_worker_id(self):
         for event in (death(10, 1), "EE-AI 15 p1 - deposit unit=1 amount=15"):
             with self.assertRaisesRegex(ValueError, "death"):

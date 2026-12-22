@@ -18,10 +18,22 @@ def distance(a, b):
     return (x - u) ** 2 + (y - v) ** 2
 
 
-def before_delivery(lines, score):
-    """Count on-map losses without any earlier load in a game logged from the start."""
+def delivered_by(lines, seat, through_ms):
+    """Carry the worker history into a replay without crediting the old income again."""
+    delivered = set()
+    for line in lines:
+        event = worker_orders.EVENT.match(line)
+        if event and int(event[2]) == seat and event[4] == "deposit" and int(event[1]) <= through_ms:
+            fields = game_log.kv(event[5])
+            if int(fields["amount"]) > 0:
+                delivered.add(int(fields["unit"]))
+    return delivered
+
+
+def before_delivery(lines, score, *, prior=()):
+    """Count on-map losses without an earlier load, including any before the save."""
     seat, until = int(score["seat"]), int(score["last_sample_ms"])
-    loaded, lost = set(), set()
+    loaded, lost = set(prior), set()
     credited = off_map = combat = no_load = no_load_combat = 0
     for line in lines:
         event = worker_orders.EVENT.match(line)
