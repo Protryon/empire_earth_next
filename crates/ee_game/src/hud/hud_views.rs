@@ -15,7 +15,6 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_runtime::{world_form::FormKey, world_stack};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;

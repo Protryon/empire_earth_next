@@ -16,7 +16,6 @@ use iced_widget::{container, image, Space, Stack};
 use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::post_game::{
     EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
     EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, TIMELINE_GRAPH_IDS,
@@ -329,7 +328,7 @@ impl Texts {
         let current_result =
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
-        let page = host.page(sim_world);
+        let page = host.page();
         let initial_tab = Tab::from_page(history.summary_page(page));
 
         let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);

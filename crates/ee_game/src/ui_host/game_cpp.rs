@@ -573,6 +573,8 @@ use crate::ui_host::ui14a_direct;
 #[cfg(not(test))]
 use crate::ui_host::ui15a_direct;
 #[cfg(not(test))]
+use crate::ui_host::ui_direct;
+#[cfg(not(test))]
 use crate::ui_runtime::ui_make;
 #[cfg(not(test))]
 use crate::ui_runtime::uit_direct;

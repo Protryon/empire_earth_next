@@ -15,6 +15,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::menu::dialog::Display;
+
 /// `chatobserver`: the chat input opens as an observer's.
 static CHAT_OBSERVER: AtomicBool = AtomicBool::new(false);
 
