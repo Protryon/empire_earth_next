@@ -115,7 +115,7 @@ fn tick() -> u8 {
         let layout = crate::targets::network::classes().find(|c| c.0 == class);
         layout.is_some_and(|c| c.1.fields.iter().any(|f| matches!(f.kind, ee_sim::netmsg::schema::Kind::Inputs)))
     };
-    (0x20..=0x3c).find(nested).expect("a message with inputs")
+    (0x20..=0x3a).find(nested).expect("a message with inputs")
 }
 
 /// A tick with `count` nested messages, `inputs` their bytes; the members before them are zero.
