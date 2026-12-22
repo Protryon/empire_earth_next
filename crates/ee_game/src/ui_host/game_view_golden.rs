@@ -12,7 +12,8 @@ use super::*;
 use crate::hud::hud_views::with_test_world;
 use crate::ui_host::game_cpp::Fake;
 
-/// A group's record as the driver printed it (only the group's fields are filled, the rest are 0).
+/// A group's record as the driver printed it (only the group's fields are filled, the rest are 0), in its C layout.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Recorded {
     // 0: the sound objects
