@@ -1638,9 +1638,9 @@ pub(super) fn request_ghost(world: &mut crate::World, id: u32) -> GhostRequest {
     }
 }
 
-/// The dead unit that a saved cast still holds (0: the save has no record of it). A cast is repaired in a world that
-/// does not run yet, so a new unit has no action to end.
-pub(crate) fn cast_ghost(world: &mut crate::World, id: u32) -> u64 {
+/// The dead unit that a saved cast or citizen still holds (0: the save has no record of it). Their links are repaired in
+/// a world that does not run yet, so a new unit has no action to end.
+pub(crate) fn held_ghost(world: &mut crate::World, id: u32) -> u64 {
     match request_ghost(world, id) {
         GhostRequest::Ready(ghost) => ghost.unit,
         GhostRequest::Create(init) => {

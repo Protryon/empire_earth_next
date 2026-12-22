@@ -636,6 +636,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             if cx != 0 {
                 let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
                 add_held_ghost(super::records::unit_handle_opt(launcher, sim_world), &mut dead, &mut simple, sim_world);
+                // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
+                let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
+                add_held_ghost(super::records::unit_handle_opt(last, sim_world), &mut dead, &mut simple, sim_world);
             }
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
