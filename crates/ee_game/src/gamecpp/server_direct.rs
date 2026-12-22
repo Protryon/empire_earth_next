@@ -16,7 +16,7 @@ use crate::ui_runtime::{world_form::FormKey, world_stack};
 use ee_base::ustring::until_nul as text;
 
 pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(text(a), text(b)) == 0
+    ee_base::plat_core::utf8::compare_folded(text(a), text(b)).is_eq()
 }
 
 pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
@@ -269,7 +269,7 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
 
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false));
+    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false).clone());
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
@@ -278,7 +278,7 @@ pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
     d.extend_from_slice(folder);
     file.with(|f| {
         let dir = &mut f.spec_mut().directory;
-        *dir = startup_path(true);
+        *dir = startup_path(true).clone();
         dir.append_bytes(&d);
     });
 }

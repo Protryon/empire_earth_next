@@ -82,6 +82,7 @@ pub mod ro_views;
 //
 
 // ---- round 10, lane B: the Database, the Tech Tree's loads and copies, Persistent
+pub(crate) mod database;
 pub mod db_media;
 pub mod db_text;
 pub mod tech_capture;
@@ -345,7 +346,7 @@ pub(crate) fn is_foundation(u: P, sim_world: &ee_sim::World) -> bool {
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
 pub(crate) fn set_player_color(pl: P, color_index: usize, sim_world: &mut ee_sim::World) {
-    let c = ee_data::tables::player_color(color_index, 0);
+    let c = database::data().player_color(color_index, 0);
     records::with_player_mut(
         pl,
         |p| {

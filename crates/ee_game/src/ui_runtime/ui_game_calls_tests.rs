@@ -54,10 +54,9 @@ fn a_saved_games_header_and_options() {
             )
         );
     }
-    // the extension's place in the name; no place is past the name's end
-    for (at, scenario) in [(4, true), (8, false), (-1, false)] {
+    for scenario in [true, false] {
         let mut f = Fake::default();
-        f.answer("ug_file_name_length", &[8]).answer("ug_file_scenario_at", &[at]);
+        f.answer("ug_file_is_scenario", &[scenario.into()]);
         assert_eq!(asked(f, |h, _| h.file_is_scenario(file)).0, scenario);
     }
     assert_eq!(

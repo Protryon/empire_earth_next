@@ -79,7 +79,8 @@ pub(crate) fn record_statistics(w: P, sim_world: &mut ee_sim::World) {
     let settings = ScoreSettings {
         current: super::records::world_fields(&sim_world.shared).mCurrentPlayer,
         is_scenario: scenario,
-        starting_resources: ee_data::tables::starting_resources(fields.mResources as usize)
+        starting_resources: super::database::data()
+            .starting_resources(fields.mResources as usize)
             .map_or([0; 5], |row| row.mAmounts),
         default_name: default_text.as_ref().map(|text| text.as_bytes()),
         recording: record_context(sim_world),

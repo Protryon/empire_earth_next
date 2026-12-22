@@ -207,8 +207,8 @@ pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 /// One of the rules' values (EE_SCREENS_LE_RULE_*): gameoptions.yaml, db tables, generators, default colours, world constants.
 #[cfg(not(test))]
 pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
-    use ee_data::tables::{game_variant, starting_resources, world_entry_or_default, EeDataList};
-    let rules = crate::gamecpp::options::option_rules();
+    let data = crate::gamecpp::database::data();
+    let rules = &data.rules.game_options;
     match which {
         EE_SCREENS_LE_RULE_UNIT_MINIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_minimum) as u32,
         EE_SCREENS_LE_RULE_UNIT_MAXIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_maximum) as u32,
@@ -220,12 +220,14 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
         EE_SCREENS_LE_RULE_DIFFICULTY_NAME => rules.difficulties.get(arg as usize).map_or(0, |r| r.name_id as u32),
         EE_SCREENS_LE_RULE_SPEEDS => rules.speeds.len() as u32,
         EE_SCREENS_LE_RULE_SPEED_NAME => rules.speeds.get(arg as usize).map_or(0, |r| r.name_id as u32),
-        EE_SCREENS_LE_RULE_VARIANTS => EeDataList::GameVariants.count() as u32,
-        EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => game_variant(arg as usize).map_or(0, |row| row.mSelectable as u32),
-        EE_SCREENS_LE_RULE_VARIANT_NAME => game_variant(arg as usize).map_or(0, |row| row.mNameID as u32),
-        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => EeDataList::StartingResources.count() as u32,
+        EE_SCREENS_LE_RULE_VARIANTS => data.variants.len() as u32,
+        EE_SCREENS_LE_RULE_VARIANT_SELECTABLE => {
+            data.game_variant(arg as usize).map_or(0, |row| row.mSelectable as u32)
+        }
+        EE_SCREENS_LE_RULE_VARIANT_NAME => data.game_variant(arg as usize).map_or(0, |row| row.mNameID as u32),
+        EE_SCREENS_LE_RULE_RESOURCE_LEVELS => data.starting_resources.len() as u32,
         EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => {
-            starting_resources(arg as usize).map_or(0, |row| row.mNameID as u32)
+            data.starting_resources(arg as usize).map_or(0, |row| row.mNameID as u32)
         }
         EE_SCREENS_LE_RULE_GENERATORS => crate::ui_runtime::ui_objects::map_generators().count(),
         EE_SCREENS_LE_RULE_DEFAULT_COLOUR => {
@@ -236,8 +238,8 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
             }
         }
         EE_SCREENS_LE_RULE_STARTING_CITIZENS => {
-            world_entry_or_default(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32)
-                .mLongValue as u32
+            data.entry(ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32).mLongValue
+                as u32
         }
         _ => 0,
     }

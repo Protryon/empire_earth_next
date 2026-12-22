@@ -261,8 +261,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         ok
     }
     fn file_is_scenario(&mut self, file: FileHandle) -> bool {
-        let length = self.c.ug_file_name_length(file);
-        self.c.ug_file_scenario_at(file) < length
+        self.c.ug_file_is_scenario(file)
     }
     fn show_invalid_save(&mut self) {
         self.message(IDS_SAVE_GAME_ISNT_VALID);

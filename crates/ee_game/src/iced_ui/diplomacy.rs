@@ -226,7 +226,7 @@ impl Snapshot {
         let friendly_label = string(IDS_FRIENDLY, sim_world);
         let hostile_label = string(IDS_HOSTILE, sim_world);
         let name_ids: Vec<i32> =
-            ee_data::ffi::game_rules().game_options.difficulties.iter().map(|d| d.name_id).collect();
+            crate::gamecpp::database::data().rules.game_options.difficulties.iter().map(|d| d.name_id).collect();
         let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32, sim_world)).collect();
 
         let current_index = host.current_player(sim_world);

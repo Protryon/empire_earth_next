@@ -26,8 +26,8 @@ pub struct EeSimDriverSpot {
 /// The platform switches EE-SIM sets (platform/PlatSim.h).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverSwitches {
-    pub seed_set: i32,
-    pub seed: u32,
+    /// None: the loaded game's own.
+    pub seed: Option<u32>,
     /// -1: any free port (kPlatSimAnyPort)
     pub port_offset: i32,
     pub scenario_dialogs: bool,
@@ -220,7 +220,7 @@ impl Game for CppGame {
     }
     fn set_run(&self, run: bool) {
         #[cfg(not(test))]
-        ee_base::plat_core::sim::SIM_RUN.set(i32::from(run));
+        ee_base::plat_core::sim::SIM_RUN.set(run);
         #[cfg(test)]
         let _ = run;
     }
