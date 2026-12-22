@@ -241,7 +241,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 let result = create(&mut w);
                 w.out.push(format!("  result {result} table {}", w.table.len()));
                 for (n, k) in w.table.clone().iter().enumerate() {
-                    let l = k.map_or_else(|| format!("  {n} null"), |k| w.keys[k - 1].text(&n.to_string()));
+                    let l = k.map_or_else(|| format!("  {n} null"), |k| w.keys[k].text(&n.to_string()));
                     w.out.push(l);
                 }
             }
