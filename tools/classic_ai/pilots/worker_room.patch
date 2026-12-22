@@ -1,6 +1,15 @@
 --- a/classic_lua/army.lua
 +++ b/classic_lua/army.lua
-@@ -3948,5 +3948,12 @@
+@@ -3973,7 +3973,5 @@
+     a.next_kill = view.time + KILL_MS
+     local cap = view.population_cap
+-    -- The worker share reserves room for the army. With empty
+-    -- population slots there is no reason to delete a worker.
+-    if cap <= 0 or (memory.t.personality.demand_split and view.population < cap) then
++    if cap <= 0 then
+         return
+     end
+@@ -3987,5 +3985,12 @@
          asked = asked + (um.waiting[c] or 0)
      end
 -    local surplus = #ids + asked - (cap * memory.t.behavior.citizen_percentage_k + 999) // 1000
