@@ -1,26 +1,20 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start and end under the world lock of
 //! the frame lock mode, the game's graphics messages and the screenshot's file. The object's
-//! members are its record (rts graphics.rs `EeRtsGraphicsFields`, the class folded in LLE/UI round 8); the engine's
+//! members are the graphics thread's own value (rts graphics.rs `GraphicsWorker`); the engine's
 //! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
 //!
 //! Only a game with a window runs these (the tour, gates.sh): EE-SIM draws nothing.
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::rts::graphics::{signals, GraphicsId};
-use std::sync::atomic::Ordering;
+use crate::rts::graphics::GraphicsWorker;
 
 use super::P;
 use crate::rts::render_objects::RenderPass;
 use ee_render::renderer::system::System;
 
-/// The graphics thread reads only the shared frame lock mode.
-fn lock_mode(g: GraphicsId) -> i32 {
-    signals(g).map_or(0, |state| state.lock_mode.load(Ordering::Acquire))
-}
-
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting, FrameDone).
-fn engine_pass(system: &mut System, g: GraphicsId, which: RenderPass) {
+fn engine_pass(system: &mut System, g: &GraphicsWorker, which: RenderPass) {
     #[cfg(not(test))]
     crate::rts::graphics::objects_pass_direct(system, g, which);
     #[cfg(test)]
@@ -30,8 +24,8 @@ fn engine_pass(system: &mut System, g: GraphicsId, which: RenderPass) {
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 #[cfg(not(test))]
-pub fn try_lock_frame(g: GraphicsId) -> bool {
-    let mode = lock_mode(g);
+pub fn try_lock_frame(g: &GraphicsWorker) -> bool {
+    let mode = g.lock_mode;
     if mode == 0 || mode == 1 {
         // UI commands can own the writer while updating the frame. Never
         // wait here with the other lock held. Return to the message pump.
@@ -46,7 +40,11 @@ pub fn try_lock_frame(g: GraphicsId) -> bool {
     true
 }
 
-pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: GraphicsId) {
+pub fn ee_gamecpp_gfx_frame_starting(
+    owner: &'static crate::sim_world::WorldCell,
+    system: &mut System,
+    g: &GraphicsWorker,
+) {
     let camera = owner.shared().camera.clone();
     camera.set_scene_current(false);
     camera.set_lists_current(false);
@@ -57,7 +55,7 @@ pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell
         )
     });
     engine_pass(system, g, RenderPass::FrameStarting);
-    let mode = lock_mode(g);
+    let mode = g.lock_mode;
     if mode == 0 {
         super::world_read_lock(false);
         crate::frame::leave();
@@ -67,9 +65,9 @@ pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell
 }
 
 /// EEGraphics::FrameDone: the frame finished and the lock kept since FrameStarting released (modes 1 and 3).
-pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: GraphicsId) {
+pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: &GraphicsWorker) {
     engine_pass(system, g, RenderPass::FrameDone);
-    let mode = lock_mode(g);
+    let mode = g.lock_mode;
     if mode == 1 {
         super::world_read_lock(false);
         crate::frame::leave();
@@ -83,7 +81,7 @@ pub fn ee_gamecpp_gfx_frame_done(system: &mut System, g: GraphicsId) {
 pub fn ee_gamecpp_gfx_handle_message(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
-    g: GraphicsId,
+    g: &mut GraphicsWorker,
     message: u32,
     p1: P,
 ) {
@@ -113,22 +111,13 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x50b => crate::frame::request_redraw(),
         0x505 => screenshot(owner, g, p1, session),
         0x501 => {}
-        0x502 => {
-            if let Some(state) = signals(g) {
-                state.lock_mode.store(p1 as i32, Ordering::Release);
-            }
-        }
+        0x502 => g.lock_mode = p1 as i32,
         0x50a => {
-            if let Some(state) = signals(g) {
-                if let Some(done) = &state.queue_done {
-                    done.set();
-                }
+            if let Some(done) = &g.signals.queue_done {
+                done.set();
             }
         }
-        _ => {
-            #[cfg(not(test))]
-            crate::rts::graphics::handle_message_direct(g, message, p1);
-        }
+        _ => crate::rts::graphics::handle_message(g, message, p1),
     }
 }
 
@@ -137,7 +126,7 @@ pub fn ee_gamecpp_gfx_handle_message(
 /// frame's start reads it.
 fn screenshot(
     owner: &crate::sim_world::WorldCell,
-    g: GraphicsId,
+    g: &GraphicsWorker,
     id: usize,
     session: &ee_sim::world::game_hooks::SharedWorld,
 ) {

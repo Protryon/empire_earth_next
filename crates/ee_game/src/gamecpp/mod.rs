@@ -530,7 +530,6 @@ pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     {
         if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
             crate::rts::graphics::destruct_direct(graphics, sim_world);
-            crate::rts::graphics::release_record(graphics.raw());
         }
     }
 }

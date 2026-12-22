@@ -86,7 +86,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | `SENDER` | `rts/graphics.rs` | all | one post | stays until the renderer has an owner every caller can reach |
-| `RECORDS` | `rts/graphics.rs` | G, few reads by UI | nothing | next: the graphics thread owns its state, the UI's new surface comes by message. Waits for rust-dx1-land and rust-ops2's screenshot flag, which change the same functions |
+| (gone) `RECORDS` | `rts/graphics.rs` | - | - | done: the graphics thread owns its `GraphicsWorker`. The others post messages and share only its signals (pause, events). The frame lock mode is a field of the worker, no atomic |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
 | `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | stays: one flag from the editor to the renderer |
@@ -159,6 +159,6 @@ The first counts, on `d4fec742cd`: 143, 59, 25, 46 for all of ee_game, and 37, 2
 
 1. Done: `lobby_launch.rs`, no lock across network calls, the launch owned by the UI.
 2. Done: `protocol_live.rs`, `lan_protocol_live.rs`, `shell.rs`, no file read or second lock under theirs. `LAUNCHER` is gone.
-3. `rts/graphics.rs` `RECORDS`, after rust-ops2's change to the graphics thread is in. The mouse's two and `TILE_SIZE` are done.
+3. Done: `rts/graphics.rs` `RECORDS`, the mouse's two, `TILE_SIZE`.
 4. The UI-only ones: `ui_host/scratch`, `ui15a_direct.rs`, the scroll velocity.
 5. In `gamecpp`, once it is free: the record locks, the actions' table.

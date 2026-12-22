@@ -309,8 +309,7 @@ mod imp {
         owner: &'static crate::sim_world::WorldCell,
         shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) {
-        let obj = crate::rts::graphics::allocate();
-        crate::rts::graphics::construct_direct(owner, shared.clone(), obj, ee_base::ts::ThreadPriority::Normal);
+        crate::rts::graphics::construct_direct(owner, shared.clone(), ee_base::ts::ThreadPriority::Normal);
     }
 
     pub(crate) fn scenario_manager_new(
