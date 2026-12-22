@@ -58,6 +58,28 @@ class ArrivalRoutes(unittest.TestCase):
             list(routes.locations([birth(), sample(500, at="3,5")], 1, 0, 60100))
 
 
+class BeforeDelivery(unittest.TestCase):
+    def test_full_match_through_the_common_sample(self):
+        lines = ["EE-AI 90 p1 - deposit unit=1 amount=15",
+                 "EE-AI 100 p1 - deposit unit=2 amount=0",
+                 "EE-AI 120 p2 - deposit unit=2 amount=15",
+                 death(125, 1) + " killer=2:spear:s", death(130, 2) + " killer=2:spear:s",
+                 death(150, 3, "x=-10000 y=-10000") + " killer=2:spear:s",
+                 "EE-AI 165 p1 next next.death unit=boat id=4", death(180, 5), death(190, 6)]
+        totals = dict(lost_land=4, land_off_map=1, land_combat_deaths=2, deposited=15)
+        score = dict(seat="1", last_sample_ms="180", **totals)
+        self.assertEqual(ap.before_delivery(lines, score),
+                         dict(**totals, without_delivery=2, combat_without_delivery=1))
+        for key in totals:
+            with self.assertRaisesRegex(ValueError, key):
+                ap.before_delivery(lines, score | {key: -1})
+
+    def test_repeated_worker_id(self):
+        for event in (death(10, 1), "EE-AI 15 p1 - deposit unit=1 amount=15"):
+            with self.assertRaisesRegex(ValueError, "death"):
+                ap.before_delivery([death(5, 1), event], dict(seat=1, last_sample_ms=20))
+
+
 class ArrivalPaths(unittest.TestCase):
     def test_group_moves_before_observation_and_recalls_after_gather(self):
         r, = get([

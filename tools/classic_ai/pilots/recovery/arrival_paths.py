@@ -18,6 +18,44 @@ def distance(a, b):
     return (x - u) ** 2 + (y - v) ** 2
 
 
+def before_delivery(lines, score):
+    """Count on-map losses without any earlier load in a game logged from the start."""
+    seat, until = int(score["seat"]), int(score["last_sample_ms"])
+    loaded, lost = set(), set()
+    credited = off_map = combat = no_load = no_load_combat = 0
+    for line in lines:
+        event = worker_orders.EVENT.match(line)
+        if not event or int(event[2]) != seat or int(event[1]) > until:
+            continue
+        verb, body = event[4], event[5]
+        if verb == "deposit":
+            d = game_log.kv(body)
+            unit = int(d["unit"])
+            if unit in lost:
+                raise ValueError(f"deposit after death of citizen {unit}")
+            if int(d["amount"]) > 0:
+                loaded.add(unit)
+            credited += int(d["amount"])
+        elif verb == "next.death" and body.startswith("unit=citizen "):
+            unit = int(game_log.kv(body)["id"])
+            if unit in lost:
+                raise ValueError(f"duplicate death of citizen {unit}")
+            lost.add(unit)
+            if game_log.off_map_citizen(body):
+                off_map += 1
+                continue
+            killed = f" killer={3 - seat}:" in body
+            combat += killed
+            if unit not in loaded:
+                no_load += 1
+                no_load_combat += killed
+    totals = dict(lost_land=len(lost), land_off_map=off_map, land_combat_deaths=combat, deposited=credited)
+    for key, value in totals.items():
+        if int(score[key]) != value:
+            raise ValueError(f"{key} differs from the paired score at {until}")
+    return dict(**totals, without_delivery=no_load, combat_without_delivery=no_load_combat)
+
+
 def paths(lines, seat, start, end):
     """Read all receipts, including group orders before the script observes creation."""
     born, free, paid, deaths = {}, set(), {}, {}
