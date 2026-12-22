@@ -9,38 +9,37 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::sync::Mutex;
+use std::cell::Cell;
 
 #[cfg(not(test))]
 use crate::ai::CpHandle;
 #[cfg(not(test))]
 use crate::world::view::PlayerView;
 
-/// The owning world shares the trace session with registered players and Lua hosts.
-/// A new game clears statistics while keeping the session inputs.
+/// The diagnostics of one world's computer players. The simulation counts while it
+/// reads the world, so these are cells. A new game clears the statistics only.
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
-    manager: Mutex<Option<&'static str>>,
-    pub(super) flags: super::personality::TraceFlags,
+    manager: Cell<Option<&'static str>>,
     #[cfg(not(test))]
-    pub(super) stats: Mutex<super::next_game::trace::Stats>,
+    pub(super) stats: std::cell::RefCell<super::next_game::trace::Stats>,
 }
 
 impl Traces {
     fn enter(&self, name: &'static str) -> &'static str {
-        self.manager.lock().unwrap_or_else(|e| e.into_inner()).replace(name).unwrap_or("-")
+        self.manager.replace(Some(name)).unwrap_or("-")
     }
 
     fn manager(&self) -> &'static str {
-        self.manager.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or("-")
+        self.manager.get().unwrap_or("-")
     }
 }
 
 /// Set the current manager for a nested call. Restore the returned value
 /// when the call finishes.
 #[cfg(not(test))]
-pub(crate) fn scope(session: &super::Session, name: &'static str) -> &'static str {
-    session.traces.enter(name)
+pub(crate) fn scope(world: &crate::World, name: &'static str) -> &'static str {
+    world.ai_traces.enter(name)
 }
 
 /// The line (the C++'s `vsnprintf` into 640 bytes, then `snprintf` into 800).
@@ -84,10 +83,10 @@ impl TraceSample {
     pub(super) fn capture(world: &crate::World, player: CpHandle) -> Self {
         let player = PlayerView::from_world_handle(world, player.0);
         let time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
-        Self::from_player(time, player)
+        Self::from_player(world, time, player)
     }
 
-    pub(crate) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
+    pub(crate) fn from_player(world: &crate::World, time: u32, player: Option<PlayerView<'_>>) -> Self {
         let id = player.map_or(0, |p| p.id());
         let output = player.and_then(|p| {
             let session = p.player().ai_session();
@@ -96,7 +95,7 @@ impl TraceSample {
             }
             let all = p.player().saved.mResourceCaps;
             let caps = [all[2], all[3], all[4], all[5], all[6]];
-            Some(TraceOutput { caps, current: session.traces.manager(), log: session.log.clone() })
+            Some(TraceOutput { caps, current: world.ai_traces.manager(), log: session.log.clone() })
         });
         Self { time, id, output }
     }
@@ -162,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn sessions_do_not_share_nested_manager_scopes() {
+    fn worlds_do_not_share_nested_manager_scopes() {
         let a = Traces::default();
         let b = Traces::default();
         assert_eq!(a.enter("next"), "-");

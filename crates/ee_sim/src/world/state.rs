@@ -132,6 +132,7 @@ pub struct World {
     pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
+    pub(crate) ai_traces: crate::ai::trace_line::Traces,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Running town and herd sequences. Reset at game start, not during staged loads.
@@ -320,6 +321,7 @@ impl World {
             published_rts: None,
             live_influence: None,
             ai_session,
+            ai_traces: Default::default(),
             llm: Default::default(),
             ai_inbox: Default::default(),
             ai_game_seed: 0,

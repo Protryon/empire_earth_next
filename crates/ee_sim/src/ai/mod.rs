@@ -78,7 +78,7 @@ pub struct Session {
     switches: std::sync::OnceLock<switches::Switches>,
     pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
     pub(crate) log: std::sync::Arc<crate::world::game_log::GameLog>,
-    traces: trace_line::Traces,
+    trace: personality::TraceFlags,
     names: names_db::Tables,
 }
 

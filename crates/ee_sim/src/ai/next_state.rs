@@ -78,11 +78,12 @@ pub(crate) struct Capabilities {
     pub fills_garrison: bool,
 }
 
-/// A player owns its strategy. Operations that release the player borrow
-/// before using the strategy keep a short-lived clone of this owner.
-/// Never run or drop an interpreter while editing its strategy.
-#[derive(Clone, Default)]
-pub(crate) struct LiveNext(std::sync::Arc<std::sync::Mutex<NextState>>);
+/// A player owns its strategy. Saving and the site queries reach it through
+/// a shared World borrow, so it is a cell. Resolve it again after any Lua
+/// call: the script can replace the strategy. Never run or drop an
+/// interpreter while editing its strategy.
+#[derive(Default)]
+pub(crate) struct LiveNext(std::cell::RefCell<NextState>);
 
 impl std::fmt::Debug for LiveNext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -92,7 +93,30 @@ impl std::fmt::Debug for LiveNext {
 
 impl LiveNext {
     pub(super) fn apply<R>(&self, edit: impl FnOnce(&mut NextState) -> R) -> R {
-        edit(&mut self.0.lock().unwrap_or_else(|poison| poison.into_inner()))
+        edit(&mut self.0.borrow_mut())
+    }
+
+    /// The player's slot number and strategy, made when missing. The caller
+    /// can read the rest of the world while it edits the strategy.
+    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (u32, &Self, &crate::World) {
+        let player = world.player_by_handle_mut(me.0).expect("registered player");
+        let id = player.rts.mPlayerID as u32;
+        Self::ensure_in(&mut player.computer_mut().expect("computer player").objects);
+        let world = &*world;
+        (id, Self::existing_in(world, me).expect("strategy made above"), world)
+    }
+
+    pub(super) fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> &Self {
+        objects.strategy.get_or_insert_with(Self::default)
+    }
+
+    pub(super) fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<&Self> {
+        objects.strategy.as_ref()
+    }
+
+    pub(super) fn existing_in(world: &crate::World, me: super::CpHandle) -> Option<&Self> {
+        let (_, objects) = crate::cp::Selection::select_in(me, world).expect("registered computer player");
+        Self::existing(objects)
     }
 }
 

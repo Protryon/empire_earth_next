@@ -167,7 +167,7 @@ pub fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount
     });
     #[cfg(not(test))]
     if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
-        cp::record_income(pl, index, amount);
+        cp::record_income(world, pl, index, amount);
     }
 }
 

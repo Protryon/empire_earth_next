@@ -73,11 +73,10 @@ impl Stats {
     }
 }
 
-/// Borrow the current game's counters for local arithmetic only. Release the
-/// lock before calling any host, world or trace-output function.
-fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
-    let mut stats = session.traces.stats.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut stats)
+/// Borrow the current game's counters for local arithmetic only. A nested call
+/// would find them borrowed.
+fn with_stats<R>(world: &crate::World, f: impl FnOnce(&mut Stats) -> R) -> R {
+    f(&mut world.ai_traces.stats.borrow_mut())
 }
 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
@@ -85,12 +84,12 @@ fn with_stats<R>(session: &Session, f: impl FnOnce(&mut Stats) -> R) -> R {
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
 pub fn ee_ai_new_game(world: &mut crate::World) {
-    with_stats(world.ai_session(), Stats::reset);
+    with_stats(world, Stats::reset);
     world.reflexes = Default::default();
 }
 
-pub(super) fn with_losses<R>(session: &Session, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
-    with_stats(session, |stats| {
+pub(super) fn with_losses<R>(world: &crate::World, id: usize, now: i32, f: impl FnOnce(&mut Losses) -> R) -> R {
+    with_stats(world, |stats| {
         let all = &mut stats.losses;
         if all.len() < 64 {
             all.resize_with(64, Losses::default);
@@ -107,8 +106,8 @@ pub(super) fn with_losses<R>(session: &Session, id: usize, now: i32, f: impl FnO
     })
 }
 
-fn counters<R>(session: &Session, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
-    with_stats(session, |stats| f(&mut stats.players[id as usize]))
+fn counters<R>(world: &crate::World, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
+    with_stats(world, |stats| f(&mut stats.players[id as usize]))
 }
 
 /// `EECPIsBuildingCategory`
@@ -117,16 +116,16 @@ fn building_category(c: u64) -> bool {
 }
 
 /// `EECPTraceIncome`: a resource amount the player got (EEComputerPlayer::AddResource), for the next income line.
-pub(crate) fn ee_ai_trace_income(session: &Session, player: u32, resource: i32, amount: i32) {
+pub(crate) fn ee_ai_trace_income(world: &crate::World, player: u32, resource: i32, amount: i32) {
     if (player as usize) < MAX_TRACED && (0..=RESOURCE_IRON as i32).contains(&resource) && amount > 0 {
-        counters(session, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
+        counters(world, player, |c| c.income[resource as usize] = c.income[resource as usize].wrapping_add(amount));
     }
 }
 
 /// `EECPTraceSpend`'s count (TEST ONLY, EE_AI_EXP spending; the caller tests the trace and the experiment).
-pub(crate) fn trace_spend(session: &Session, player: u32, spend_kind: i32, cost: &[i32; 5]) {
+pub(crate) fn trace_spend(world: &crate::World, player: u32, spend_kind: i32, cost: &[i32; 5]) {
     if (player as usize) < MAX_TRACED && (0..8).contains(&spend_kind) {
-        counters(session, player, |c| {
+        counters(world, player, |c| {
             for (s, &v) in c.spend[spend_kind as usize].iter_mut().zip(cost) {
                 *s = s.wrapping_add(v);
             }
@@ -288,7 +287,7 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
                 2
             }
         });
-        counters(session, id, |n| {
+        counters(world, id, |n| {
             n.lost[0] += 1;
             n.lost_by[by] += 1;
             if let Some(k) = near {
@@ -299,13 +298,13 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
             let epoch = view.epoch_in(world).unwrap_or(-1);
             let text = citizen_death(world, roster, view, &u, &c, category == CAT_NAVAL_CITIZEN, epoch);
             return Some(DeathTrace {
-                sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+                sample: crate::ai::trace_line::TraceSample::from_player(world, time, Some(view)),
                 text,
                 kind: LossKind::Citizen,
             });
         }
     } else if building_category(category) {
-        counters(session, id, |n| n.lost[1] += 1);
+        counters(world, id, |n| n.lost[1] += 1);
         // A departure can also be a capture or a removal. Keep the last
         // attacker separate from evidence of damage in the combat log.
         let (x, y) = xy(&u);
@@ -323,18 +322,18 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
             u.resource_amount()
         );
         return Some(DeathTrace {
-            sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+            sample: crate::ai::trace_line::TraceSample::from_player(world, time, Some(view)),
             text,
             kind: LossKind::Building,
         });
     } else if category == CAT_PROJECTILE {
         return None;
     } else {
-        counters(session, id, |n| n.lost[2] += 1);
+        counters(world, id, |n| n.lost[2] += 1);
     }
     Some(DeathTrace {
         kind: LossKind::Unit,
-        sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+        sample: crate::ai::trace_line::TraceSample::from_player(world, time, Some(view)),
         text: soldier_lost(world, session, town, &u, &c, killer),
     })
 }
@@ -635,19 +634,14 @@ impl Activity {
 
 /// `EECPTraceStats`: the stats lines per player every 30 game s (trace on).
 impl Activity {
-    pub(super) fn sample(
-        world: &crate::World,
-        player: &crate::world::Player,
-        session: &Session,
-        time: u32,
-    ) -> Option<Self> {
+    pub(super) fn sample(world: &crate::World, player: &crate::world::Player, time: u32) -> Option<Self> {
         let player = PlayerView::from_player(player);
         crate::world::view::WorldPublication::for_player(Some(player)).read().view()?;
         let id = player.id();
         if id as usize >= MAX_TRACED {
             return None;
         }
-        let due = counters(session, id, |c| {
+        let due = counters(world, id, |c| {
             if c.next_stats > time.wrapping_add(30000) {
                 c.next_stats = 0; // a new game in the same process
             }
@@ -660,14 +654,16 @@ impl Activity {
         due.then(|| Self::read(world, player, CpHandle(player.handle())))
     }
 
-    pub(super) fn write_losses(&self, store: &WorldStore, session: &Session, me: CpHandle) {
+    pub(super) fn write_losses(&self, store: &WorldStore, me: CpHandle) {
         let id = self.id;
-        let (lost, lost_near, lost_by) = counters(session, id, |n| {
-            let v = (n.lost, n.lost_near, n.lost_by);
-            n.lost = [0; 3];
-            n.lost_near = [0; 3];
-            n.lost_by = [0; 3];
-            v
+        let (lost, lost_near, lost_by) = store.inspect(|world| {
+            counters(world, id, |n| {
+                let v = (n.lost, n.lost_near, n.lost_by);
+                n.lost = [0; 3];
+                n.lost_near = [0; 3];
+                n.lost_by = [0; 3];
+                v
+            })
         });
         trace_line(
             sample(store, me),
@@ -680,7 +676,7 @@ impl Activity {
             .as_bytes(),
         );
     }
-    pub(super) fn write(self, store: &WorldStore, session: &Session, me: CpHandle, population: i64) {
+    pub(super) fn write(self, store: &WorldStore, me: CpHandle, population: i64) {
         let Activity {
             trace_spending,
             id,
@@ -763,7 +759,7 @@ impl Activity {
             )
             .as_bytes(),
         );
-        let income = counters(session, id, |n| n.income);
+        let income = store.inspect(|world| counters(world, id, |n| n.income));
         trace_line(
             sample(store, me),
             None,
@@ -774,7 +770,7 @@ impl Activity {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
-            let spend = counters(session, id, |n| std::mem::take(&mut n.spend));
+            let spend = store.inspect(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
             let mut line = String::new();
             for k in 0..8 {
                 if line.len() >= 900 {
@@ -785,7 +781,7 @@ impl Activity {
             truncate(&mut line, 1023);
             trace_line(sample(store, me), None, "spend", line.as_bytes());
         }
-        counters(session, id, |n| n.income = [0; RESOURCE_IRON + 1]);
+        store.inspect(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
         trace_line(
             sample(store, me),
             None,
@@ -811,11 +807,11 @@ impl Activity {
 }
 
 /// `EECPTraceProfile`: the AI's real time per player: every 60 game s the sum and the largest single update.
-pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, microseconds: i64) {
-    if !trace_on(session) || player as usize >= MAX_TRACED {
+pub(crate) fn ee_ai_trace_profile(world: &crate::World, player: u32, time: u32, microseconds: i64) {
+    if !trace_on(&world.ai_session) || player as usize >= MAX_TRACED {
         return;
     }
-    let line = counters(session, player, |c| {
+    let line = counters(world, player, |c| {
         c.profile_sum = c.profile_sum.wrapping_add(microseconds);
         c.profile_count = c.profile_count.wrapping_add(1);
         if microseconds > c.profile_max {
@@ -846,7 +842,7 @@ pub(crate) fn ee_ai_trace_profile(session: &Session, player: u32, time: u32, mic
 /// Unit checksums precede physics counters and AI checksum. Only the
 /// formatted line crosses the borrow boundary to the debugger.
 pub(super) fn tick_line(world: &crate::World, time: u32, inputs: &i32) -> Option<String> {
-    if !trace_on(&world.ai_session) || !with_stats(&world.ai_session, |s| s.hash_due(time)) {
+    if !trace_on(&world.ai_session) || !with_stats(world, |s| s.hash_due(time)) {
         return None;
     }
     let (count, units) = crate::units::us_check::chain_hash(world);
@@ -886,15 +882,14 @@ mod tests {
     #[test]
     fn new_game_clears_the_per_game_statics() {
         let mut world = crate::World::new();
-        let session = world.ai_session();
-        counters(session, 5, |c| {
+        counters(&world, 5, |c| {
             c.lost[0] = 3;
             c.income[2] = 7;
             c.next_stats = 30000;
             c.profile_sum = 99;
         });
-        with_stats(session, |s| s.next_hash = 20000);
-        with_losses(session, 5, 1000, |l| {
+        with_stats(&world, |s| s.next_hash = 20000);
+        with_losses(&world, 5, 1000, |l| {
             l.next_id = 4;
             l.incidents.push(Incident::default());
             l.hits.insert(1, LossHit::default());
@@ -902,13 +897,12 @@ mod tests {
         assert!(!world.reflexes.too_soon(5, true, 5000, 4000));
         ee_ai_new_game(&mut world);
         assert!(!world.reflexes.too_soon(5, true, 5001, 4000));
-        let session = world.ai_session();
-        counters(session, 5, |c| {
+        counters(&world, 5, |c| {
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
-        assert_eq!(with_stats(session, |s| s.next_hash), 0);
+        assert_eq!(with_stats(&world, |s| s.next_hash), 0);
         // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
-        with_losses(session, 5, 2000, |l| {
+        with_losses(&world, 5, 2000, |l| {
             assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));
         });
     }
