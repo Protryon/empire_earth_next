@@ -4,12 +4,16 @@
 //!
 //! `mods` in config.yaml switches a mod on or off by its folder; without an entry its `mod.ini` says so.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
 use ee_base::plat_core::config;
 use ee_base::util::strings;
+
+/// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
+const IMPORTED: &str = ".imported";
 
 /// What the mods that run made of the game's data.
 #[derive(Debug, Default)]
@@ -17,16 +21,28 @@ pub struct ActiveMods {
     texts: BTreeMap<String, Vec<u8>>,
     /// The mods the simulation depends on, `Id Version` each, in the order they ran.
     pub simulation: Vec<String>,
-    /// Sums those mods and the tables they changed: every player of a game needs the same.
+    /// Sums those mods, the tables they changed and every mod's models (the simulation reads a model's size and tag
+    /// points): every player of a game needs the same.
     pub checksum: u32,
+    /// The folders with the mods' media, laid out as `Data`, in the order the mods ran: a later one's files win.
+    media: Vec<PathBuf>,
+    /// Their pictures' names (`textures\\amb_bear_00`): the game's texture pack does not stand in for them.
+    pub pictures: BTreeSet<Vec<u8>>,
     /// The mods that are on and did not run, with why; or why none could.
     pub problems: Vec<String>,
 }
 
-/// The mods of this run of the game, loaded on first use.
-pub fn active() -> &'static ActiveMods {
-    static ACTIVE: OnceLock<ActiveMods> = OnceLock::new();
+static ACTIVE: OnceLock<ActiveMods> = OnceLock::new();
+
+/// Runs the mods, the first time: when the game's data can be found, before any of its tables is read.
+pub fn start() -> &'static ActiveMods {
     ACTIVE.get_or_init(load)
+}
+
+/// The mods of this run of the game; none before [`start`].
+pub fn active() -> &'static ActiveMods {
+    static NONE: ActiveMods = ActiveMods::none();
+    ACTIVE.get().unwrap_or(&NONE)
 }
 
 /// A table's text as the mods left it (`None`: it is the game's own).
@@ -47,6 +63,7 @@ fn load() -> ActiveMods {
         order: found.iter().map(|m| (m.folder.clone(), switched_on(&m.folder).unwrap_or(m.default_on))).collect(),
         language: strings::resource_strings_language(),
         game_text: Rc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
+        media: Some(folder.join(IMPORTED)),
         skip_unsupported: false,
     };
     let base: ee_mods::Source = Rc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
@@ -75,6 +92,17 @@ fn switched_on(folder: &str) -> Option<bool> {
 }
 
 impl ActiveMods {
+    const fn none() -> Self {
+        Self {
+            texts: BTreeMap::new(),
+            simulation: Vec::new(),
+            checksum: 0,
+            media: Vec::new(),
+            pictures: BTreeSet::new(),
+            problems: Vec::new(),
+        }
+    }
+
     fn of(loaded: ee_mods::Loaded) -> Self {
         let simulation: Vec<String> = loaded
             .running
@@ -85,21 +113,62 @@ impl ActiveMods {
         let texts: BTreeMap<String, Vec<u8>> =
             loaded.texts.iter().map(|(name, text)| (name.to_string(), text.to_vec())).collect();
         let problems = loaded.left_out.iter().map(|(m, why)| format!("{}: {why}", m.folder)).collect();
-        Self { checksum: checksum(&simulation, &texts), texts, simulation, problems }
+        let media: Vec<_> = loaded.running.iter().filter_map(|m| m.media.as_ref()).collect();
+        let files = || media.iter().flat_map(|m| &m.files);
+        let models: Vec<_> = files().filter(|(name, _)| name.starts_with("models/")).collect();
+        let pictures = files().filter(|(name, _)| name.starts_with("textures/")).filter_map(|(name, _)| {
+            let (stem, _) = name.rsplit_once('.')?;
+            Some(stem.replace('/', "\\").into_bytes())
+        });
+        Self {
+            checksum: checksum(&simulation, &texts, &models),
+            pictures: pictures.collect(),
+            media: media.iter().map(|m| m.folder.clone()).collect(),
+            texts,
+            simulation,
+            problems,
+        }
+    }
+
+    /// The media folders as the search path takes them: from the game's folder on, each before the ones ahead of it.
+    pub fn media_directories(&self) -> Vec<Vec<u8>> {
+        let directory = |folder: &PathBuf| {
+            let mod_folder = folder.parent()?.file_name()?.to_str()?;
+            Some(format!("Mods\\{IMPORTED}\\{mod_folder}\\Data\\").into_bytes())
+        };
+        self.media.iter().filter_map(directory).collect()
+    }
+
+    /// The file of a picture a mod brings, for a reader that does not go through the search path.
+    pub fn picture_file(&self, name: &str) -> Option<PathBuf> {
+        let file = format!("textures/{}.png", name.to_ascii_lowercase());
+        self.media.iter().rev().map(|folder| folder.join(&file)).find(|file| file.is_file())
     }
 }
 
-/// FNV-1a over the mods and the tables; 0 without either, so that a game without mods is what it was.
-fn checksum(simulation: &[String], texts: &BTreeMap<String, Vec<u8>>) -> u32 {
-    if simulation.is_empty() && texts.is_empty() {
-        return 0;
-    }
-    let names = simulation.iter().map(|name| name.as_bytes());
-    let tables = texts.iter().flat_map(|(name, text)| [name.as_bytes(), &text[..]]);
-    names.chain(tables).fold(0x811c_9dc5, |hash, part| {
+/// FNV-1a over the mods, the tables and the models; 0 without any, so that a game without mods is what it was.
+fn checksum(simulation: &[String], texts: &BTreeMap<String, Vec<u8>>, models: &[(&String, &u64)]) -> u32 {
+    let mut hash: u32 = 0x811c_9dc5;
+    let mut any = false;
+    let mut add = |part: &[u8]| {
+        any = true;
         // (an end for each part: no byte of a text is 0xff)
-        part.iter().chain(&[0xff]).fold(hash, |h: u32, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
-    })
+        hash = part.iter().chain(&[0xff]).fold(hash, |h, &b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    };
+    simulation.iter().for_each(|name| add(name.as_bytes()));
+    for (name, text) in texts {
+        add(name.as_bytes());
+        add(text);
+    }
+    for (name, model) in models {
+        add(name.as_bytes());
+        add(&model.to_le_bytes());
+    }
+    if any {
+        hash
+    } else {
+        0
+    }
 }
 
 #[cfg(test)]
@@ -110,15 +179,25 @@ mod tests {
     fn the_checksum_tells_mods_versions_and_tables_apart() {
         let texts = |text: &str| BTreeMap::from([("dbobjects".to_string(), text.as_bytes().to_vec())]);
         let names = |name: &str| vec![name.to_string()];
-        assert_eq!(checksum(&[], &BTreeMap::new()), 0);
-        let one = checksum(&names("a 1"), &texts("x"));
-        assert_eq!(one, checksum(&names("a 1"), &texts("x")));
+        assert_eq!(checksum(&[], &BTreeMap::new(), &[]), 0);
+        let one = checksum(&names("a 1"), &texts("x"), &[]);
+        assert_eq!(one, checksum(&names("a 1"), &texts("x"), &[]));
         let others = [
-            checksum(&names("a 2"), &texts("x")),
-            checksum(&names("a 1"), &texts("y")),
-            checksum(&names("a 1"), &BTreeMap::new()),
-            checksum(&[], &texts("x")),
+            checksum(&names("a 2"), &texts("x"), &[]),
+            checksum(&names("a 1"), &texts("y"), &[]),
+            checksum(&names("a 1"), &BTreeMap::new(), &[]),
+            checksum(&[], &texts("x"), &[]),
+            checksum(&names("a 1"), &texts("x"), &[(&"models/a.cem".to_string(), &1)]),
+            checksum(&names("a 1"), &texts("x"), &[(&"models/a.cem".to_string(), &2)]),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
+    }
+
+    #[test]
+    fn a_later_mods_media_go_in_front() {
+        let folder = |name: &str| PathBuf::from("root").join("Mods").join(IMPORTED).join(name).join("Data");
+        let mods = ActiveMods { media: vec![folder("One"), folder("Extra Animals")], ..Default::default() };
+        let want = [&br"Mods\.imported\One\Data\"[..], br"Mods\.imported\Extra Animals\Data\"];
+        assert_eq!(mods.media_directories(), want);
     }
 }

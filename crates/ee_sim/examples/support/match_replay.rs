@@ -598,7 +598,7 @@ fn run_server(ticks: u32) -> io::Result<MatchRun> {
                 "tick {tick} {} archive byte {at}, restored {:?} ({} bytes) != reference {:?} ({} bytes), RNG {:08x} vs {:08x}",
                 match_section(&expected, at),
                 actual.get(at), actual.len(), expected.get(at), expected.len(),
-                replay.driver.store.shared().random.seed(), reference.driver.store.shared().random.seed()
+                replay.driver.store.inspect(|world| world.gameplay_seed()), reference.driver.store.inspect(|world| world.gameplay_seed())
             );
         }
         if matches!(tick, 8 | 12 | 24 | 1027 | 3072) {

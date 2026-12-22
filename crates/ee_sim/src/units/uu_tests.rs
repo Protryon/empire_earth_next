@@ -732,8 +732,8 @@ fn the_placement_turns_and_grounds_the_place_found() {
 
 #[test]
 fn the_random_turns_draw_as_the_cpp() {
-    let stream = ee_base::random::RandomStream::default();
-    let expected = ee_base::random::RandomStream::default();
+    let mut stream = ee_base::random::RandomStream::default();
+    let mut expected = ee_base::random::RandomStream::default();
     stream.set_seed(404);
     expected.set_seed(404);
     let turn = expected.generate_int(0, 3) + 3;

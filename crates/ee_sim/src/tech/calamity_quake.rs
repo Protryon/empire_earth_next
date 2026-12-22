@@ -120,17 +120,12 @@ impl Pulse {
 }
 
 #[cfg(not(test))]
-pub(super) fn update(
-    step: &mut DisasterStep<'_>,
-    elapsed: f32,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut crate::World,
-) -> i32 {
+pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
     let time_alive = step.fields.mTimeAlive + elapsed;
     let wave = Wave::advance(step.class, &step.fields, elapsed);
     let pulse = Pulse::Begin { elapsed, open_cracks: wave.open_cracks };
-    super::calamity_damage::earthquake(step, pulse, wave.radius, random, sim_world);
-    fx::camera(step, wave.seconds, random, sim_world);
+    super::calamity_damage::earthquake(step, pulse, wave.radius, sim_world);
+    fx::camera(step, wave.seconds, sim_world);
     step.commit(sim_world);
     let volume = volume(step.class, step.fields.mBoolPlaceHolder1);
     OrderMedia::QuakeSound { handle: step.handle, volume }.emit(step.owner, sim_world);
@@ -198,7 +193,6 @@ mod tests {
         use crate::world::{game_hooks::WorldStore, heads::CalamityHead};
         let owner = WorldStore::new(crate::World::new());
         let class = quake();
-        let stream = ee_base::random::RandomStream::default();
         let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
         let mut pulse = Pulse::Begin { elapsed: 201., open_cracks: true };
         owner.update(|world| {
@@ -206,7 +200,7 @@ mod tests {
             assert!(!step.fields.mBoolPlaceHolder1);
             assert_eq!(step.fields.mIntPlaceHolder1, 0);
         });
-        fx::cracks(&mut step, &stream, sim_world);
+        fx::cracks(&mut step, sim_world);
         owner.update(|world| {
             let mut data = SimulationData::default();
             data.variants.push(EeDataGameVariantFields { mEarthquakeDamageFactor: 3., ..Default::default() });

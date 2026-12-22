@@ -72,10 +72,6 @@ pub fn dd_enum_display_modes(mut f: impl FnMut(&GxSurfaceDesc)) {
 }
 
 /// `(total, free)` video memory, as the original reported it.
-pub fn dd_get_available_vid_mem() -> (u32, u32) {
-    (512 << 20, 448 << 20)
-}
-
 pub fn device_caps() -> GxDeviceDesc {
     GxDeviceDesc {
         dwDevCaps: GXDEVCAPS_HWRASTERIZATION | GXDEVCAPS_HWTRANSFORMANDLIGHT | GXDEVCAPS_FLOATTLVERTEX,
@@ -160,10 +156,6 @@ impl Display {
     }
 
     /// The adapter's description, vendor and device ids.
-    pub(crate) fn dd_get_device_identifier(&self) -> (String, u32, u32) {
-        (format!("wgpu {}", self.gx.adapter.name), self.gx.adapter.vendor_id, self.gx.adapter.device_id)
-    }
-
     pub(crate) fn dd_create_device(&mut self, target: SurfaceId) -> DeviceId {
         let device = directdraw::create_device(&mut self.gx, target);
         DeviceId::of_index(self.devices.insert(device))
@@ -201,12 +193,6 @@ impl Display {
     pub(crate) fn surface_unlock(&mut self, surface: SurfaceId) -> GxResult {
         self.gx.unlock(surface)
     }
-
-    pub(crate) fn surface_set_color_key(&mut self, surface: SurfaceId, color: Option<u32>) -> GxResult {
-        self.gx.set_color_key(surface, color)
-    }
-
-    // ---- devices
 
     pub(crate) fn device_release(&mut self, device: DeviceId) -> u32 {
         let object = &mut self.devices[device.index()];
@@ -261,7 +247,7 @@ impl System {
         left
     }
 
-    /// `Blt`: a copy from `source` (stretched, keyed by `flags`) or, with `GXBLT_COLORFILL`, a fill with `fill`.
+    /// `Blt`: a copy from `source` (stretched) or, with `GXBLT_COLORFILL`, a fill with `fill`.
     pub(crate) fn surface_blt(
         &mut self,
         surface: SurfaceId,

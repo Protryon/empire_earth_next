@@ -6,6 +6,8 @@ use super::MOVEMENT_SEA;
 #[cfg(not(test))]
 use super::{DeleteRefund, UnitCommand};
 #[cfg(not(test))]
+use crate::ids::PlayerHandle;
+#[cfg(not(test))]
 use crate::units::{cu_body::game::Game, cu_cargo, cu_life, cu_small, cu_world, goals, unit_calls};
 #[cfg(not(test))]
 use crate::world::game_hooks::GameWorld;
@@ -13,7 +15,7 @@ use crate::world::game_hooks::GameWorld;
 #[cfg(not(test))]
 impl DeleteRefund {
     pub(in crate::netmsg) fn credit(self, world: &mut crate::World) {
-        crate::units::player_econ::game::refund_in(world, self.player, Some(self.node), 0x20, self.factor);
+        crate::units::player_econ::game::refund_in(world, self.player.raw_u64(), Some(self.node), 0x20, self.factor);
     }
 }
 
@@ -29,16 +31,21 @@ impl Replaced {
     pub(in crate::netmsg) fn replace(
         owner: &dyn GameWorld,
         request: Replacement,
-        unpack_player: Option<u64>,
+        player: Option<PlayerHandle>,
+        packed: bool,
         sim_world: &mut crate::World,
     ) -> Self {
         let source = request.unit;
         let unit = crate::units::uu_body::game::replace_for_owner(owner, request, sim_world);
-        if let Some(player) = unpack_player {
-            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
+        if !packed {
+            let site = crate::units::uu_world::ClearanceSite::Unpack {
+                source,
+                replacement: unit,
+                player: PlayerHandle::opt_u64(player),
+            };
             crate::units::uu_ffi::step_aside_in(owner, site, sim_world);
         }
-        Self { unit, packed: unpack_player.is_none() }
+        Self { unit, packed }
     }
     pub(in crate::netmsg) fn finish(self, world: &mut crate::World) {
         world.units_mut().get_by_handle_mut(self.unit).expect("replacement unit").complex.mIsPacked = self.packed;
@@ -96,10 +103,13 @@ impl UnitCommand {
                     "live goal queue"
                 );
             }
-            Self::Pack { class, player_id } | Self::Unpack { class, player_id, .. } => {
+            Self::Pack { class, player_id } => {
                 let request = Replacement { unit, class, player: i64::from(player_id as u32) };
-                let player = if let Self::Unpack { owner: player, .. } = self { Some(player) } else { None };
-                return Some(Replaced::replace(owner, request, player, sim_world));
+                return Some(Replaced::replace(owner, request, None, true, sim_world));
+            }
+            Self::Unpack { class, player_id, owner: player } => {
+                let request = Replacement { unit, class, player: i64::from(player_id as u32) };
+                return Some(Replaced::replace(owner, request, player, false, sim_world));
             }
         }
         None
@@ -227,8 +237,8 @@ mod tests {
         assert_eq!(world.units().get_by_handle(other).unwrap().complex.mCollisionRadius, 42.0);
         use super::super::{DisbandSource, Simulation, View};
         world.class_mut(id).unwrap().fields.mCanDisband = false;
-        assert_eq!(View(&world).disband_source(0, selected), None);
+        assert_eq!(View(&world).disband_source(None, selected), None);
         world.class_mut(id).unwrap().fields.mCanDisband = true;
-        assert_eq!(View(&world).disband_source(0, selected), Some(DisbandSource { technology: None, kind: 71 }));
+        assert_eq!(View(&world).disband_source(None, selected), Some(DisbandSource { technology: None, kind: 71 }));
     }
 }

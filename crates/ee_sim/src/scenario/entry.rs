@@ -187,8 +187,8 @@ pub mod game {
         }
     }
     impl objeval::ObjectHost for EeScenarioHost<'_> {
-        fn shuffle(&mut self, items: &mut [u32]) {
-            crate::units::uu_direct::ai_random_shuffle(items, |low, high| self.scene.draw(low, high));
+        fn shuffle(&mut self, items: &mut [u32], sim_world: &mut crate::World) {
+            crate::units::uu_direct::ai_random_shuffle(items, |low, high| self.scene.draw(low, high, sim_world));
         }
     }
 
@@ -262,7 +262,7 @@ pub mod game {
             Resume(crate::ids::ScenarioElementId, Option<sm_capture::EeScenarioCapObjectBefore>, Scan, Resume, T),
             Finish(bool, T),
         }
-        let seed = scene.capturing().then(|| scene.seed());
+        let seed = scene.capturing().then(|| scene.seed(sim_world));
         let mut phase = Phase::Select(select);
         loop {
             let next = scene.edit(
@@ -316,7 +316,7 @@ pub mod game {
     /// `EESMObject::PickUnitType`.
     pub(crate) fn pick_object_type(scene: v::ScenarioContext<'_>, index: u32, sim_world: &mut crate::World) -> i32 {
         let pick = scene.records(|records| records.class_pick(&records.current_lists(), index, sim_world), sim_world);
-        scene.choose_class(pick)
+        scene.choose_class(pick, sim_world)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
@@ -341,7 +341,7 @@ pub mod game {
         random: bool,
         sim_world: &mut crate::World,
     ) -> bool {
-        let seed = scene.capturing().then(|| scene.seed());
+        let seed = scene.capturing().then(|| scene.seed(sim_world));
         let mut h = host(scene, None);
         let result = placement::find_placement(
             &mut h,
@@ -385,7 +385,7 @@ pub mod game {
         random: bool,
         sim_world: &mut crate::World,
     ) {
-        let seed = if scene.capturing() { scene.seed() } else { 0 };
+        let seed = if scene.capturing() { scene.seed(sim_world) } else { 0 };
         let mut h = crate::scenario::host_native::LiveChange::new(scene, target.handle);
         crate::scenario::unit_change::change_unit(&mut h, change, maximum, random, sim_world);
         capture_change(scene, target.id, change, maximum, random, seed, sim_world);
@@ -400,7 +400,7 @@ pub mod game {
         let mut walk = crate::scenario::unit_effects::AttributeWalk::new(targets, change);
         while !walk.finished() {
             let recording = scene.capturing();
-            let seed = if recording { scene.seed() } else { 0 };
+            let seed = if recording { scene.seed(sim_world) } else { 0 };
             let Some((target, next)) = scene.edit(|edit| edit.apply_attributes(&mut walk, recording), sim_world) else {
                 break;
             };
@@ -539,7 +539,7 @@ pub mod game {
                     Work::Dialog => return Boundary::Present(RoundAction::Dialog),
                     Work::Camera if offline => {}
                     Work::Camera => return Boundary::Present(RoundAction::Camera),
-                    Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene),
+                    Work::Trigger(trigger) => self.schedule.start_trigger(trigger, scene, sim_world),
                     Work::TriggerCall(call) => self.schedule.resume_trigger(scene, call, sim_world),
                     Work::Timed(effect, cinematic) => execute_effect(scene, effect, cinematic, sim_world),
                     Work::EndCinematic { manager, elapsed } => {
@@ -567,11 +567,11 @@ pub mod game {
     ) {
         use crate::scenario::player::{Plan, SetAttribute};
         let SetAttribute { attribute, mode, amount } = request;
-        let seed = scene.capturing().then(|| scene.seed());
+        let seed = scene.capturing().then(|| scene.seed(sim_world));
         let mut run = || match request.plan(sim_world, scene.view, player) {
             Plan::Skip => {}
             Plan::RandomResource => {
-                let attribute = scene.draw(2, 6) as u32;
+                let attribute = scene.draw(2, 6, sim_world) as u32;
                 set_player_attribute(scene, source, player, SetAttribute { attribute, ..request }, sim_world);
             }
             Plan::AllResources => {
@@ -604,7 +604,7 @@ pub mod game {
         cinematic: bool,
         sim_world: &mut crate::World,
     ) {
-        let seed = scene.capturing().then(|| scene.seed());
+        let seed = scene.capturing().then(|| scene.seed(sim_world));
         with_run(effect.id, scene, |h| crate::scenario::effect::execute(h, &effect.action, cinematic, sim_world));
         if let Some(s) = seed {
             cap::ee_scenario_cap_effect(scene, effect.id, cinematic, s, crate::save_versions::CURRENT, sim_world)
@@ -629,11 +629,11 @@ pub mod game {
         sim_world: &mut crate::World,
     ) {
         let capture = scene.capturing();
-        let s = if capture { scene.seed() } else { 0 };
+        let s = if capture { scene.seed(sim_world) } else { 0 };
         let expanded = crate::scenario::tokens::expand_tokens(&mut host(scene, Some(run.effect)), kept, sim_world);
         let result = std::ffi::CString::new(expanded).unwrap_or_default();
         if capture {
-            cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s);
+            cap::ee_scenario_cap_tokens(scene, kept, result.as_bytes(), s, sim_world);
         }
         run.text.assign_bytes(result.as_bytes());
     }

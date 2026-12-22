@@ -38,6 +38,18 @@ class TowerRangeTests(unittest.TestCase):
             self.read()
         self.assertEqual(self.read(False)["stone_reported"], 0)
 
+    def test_funding_can_change_before_purchase_but_both_towers_must_improve(self):
+        fields = dict(seat="2", seed="604", last_sample_ms="400000", first_changed_tick_ms="150000")
+        pair = [(dict(fields, policy=p), Path(p)) for p in ("control", "trial")]
+        with patch.object(tower_range.granary_pairs, "score_pairs", return_value=[pair]), \
+                patch.object(tower_range.game_log, "path_lines", return_value=self.lines) as lines:
+            records = list(tower_range.compare([], True, both_upgrade=True))
+            self.assertEqual([r["stone_reported"] for r in records], [148, 148])
+            for games in ([[], self.lines], [self.lines, []]):
+                lines.side_effect = games
+                with self.assertRaisesRegex(ValueError, "gain range"):
+                    list(tower_range.compare([], True, both_upgrade=True))
+
     def test_earlier_change_requires_a_matching_placement_run(self):
         pair = (({"seed": "596"}, Path("old/game.log")),
                 ({"first_changed_tick_ms": "1000"}, Path("new/game.log")))

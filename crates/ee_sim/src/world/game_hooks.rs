@@ -43,8 +43,6 @@ pub struct SharedWorld {
     pub world_record: parking_lot::RwLock<crate::records::EeWorldFields>,
     pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
-    /// The physics stream also supplies pathing, unit and scenario draws.
-    pub random: Arc<ee_base::random::RandomStream>,
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
@@ -116,12 +114,6 @@ impl SharedWorld {
         Self { recording, ..Default::default() }
     }
 
-    /// The diagnostic holds a weak clock reference and never keeps the session alive.
-    pub fn trace_draws(&self, path: std::path::PathBuf, after_ms: i32) {
-        let trace = ee_base::random::DrawTrace::new(path, after_ms, self.clock.published_time());
-        self.random.set_draw_trace(Some(trace));
-    }
-
     /// Signal the end of this session before running teardown callbacks.
     /// Clearing the current map for another game leaves this flag alone.
     pub fn begin_shutdown(&self) {
@@ -144,7 +136,6 @@ impl Default for SharedWorld {
             world_record: Default::default(),
             host_world: Default::default(),
             shutdown: Default::default(),
-            random: Default::default(),
             recording: environment.calamities.recording.clone(),
             clock: Arc::new(crate::units::physics_save::SessionClock::with_step_observer(
                 &environment.calamities.recording.unit_step,
@@ -200,7 +191,7 @@ impl PendingDraw {
     #[track_caller]
     fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<DeliveredDraw> {
         let session = self.0.upgrade()?;
-        let (value, _) = owner.commit_draw(&session, sim_world)?;
+        let value = owner.commit_draw(&session, sim_world)?;
         Some(DeliveredDraw { source: self, value })
     }
 
@@ -260,7 +251,10 @@ impl GameplayShuffle {
                     return (None, false);
                 }
                 while at < count {
-                    let Some(draw) = world.shared.random.try_unobserved_draw() else { break };
+                    if world.draws_observed() {
+                        break;
+                    }
+                    let draw = world.draw();
                     swap(at, index(draw, at));
                     at += 1;
                 }
@@ -310,17 +304,6 @@ impl crate::World {
         }
     }
 
-    /// Sample alongside the clock, checksums and other saved World fields.
-    pub fn gameplay_seed(&self) -> u32 {
-        self.shared.random.seed()
-    }
-
-    /// Only an exclusive simulation edit may install a validated save word.
-    /// A zero seed is valid and restoring it must leave draw observers intact.
-    pub(crate) fn restore_gameplay_seed(&mut self, seed: u32) {
-        self.shared.random.set_seed(seed);
-    }
-
     /// Construction, loading and the start message all install the raw
     /// protocol seed, including zero. A stale recipient cannot seed a new game.
     pub fn install_gameplay_seed(&mut self, recipient: &SharedWorld, seed: u32) -> bool {
@@ -332,17 +315,11 @@ impl crate::World {
     }
 
     /// The network start message discards its integer result, but still
-    /// advances the series exactly once. Deliver the trace before starting
-    /// the protocol, outside both the session table and World borrow.
-    pub fn advance_start_draw<'a>(&mut self, recipient: &'a SharedWorld) -> Option<ee_base::random::DrawNotice<'a>> {
-        self.begin_gameplay_draw(recipient).map(|(_, notice)| notice)
-    }
-
-    fn begin_gameplay_draw<'a>(
-        &mut self,
-        recipient: &'a SharedWorld,
-    ) -> Option<(f32, ee_base::random::DrawNotice<'a>)> {
-        std::ptr::eq(self.shared.as_ref(), recipient).then(|| recipient.random.begin_draw())
+    /// advances the series exactly once. A retired transport draws nothing.
+    pub fn advance_start_draw(&mut self, recipient: &SharedWorld) {
+        if std::ptr::eq(self.shared.as_ref(), recipient) {
+            self.draw();
+        }
     }
 
     pub(crate) fn gameplay_shuffle(&self) -> GameplayShuffle {
@@ -364,10 +341,7 @@ impl crate::World {
     /// reenter and consume or reset the stream. In that case, or when a
     /// draw itself has an observer, the driver draws only after release.
     pub(crate) fn draw_before_delivery(&mut self) -> Option<f32> {
-        if self.has_outputs() {
-            return None;
-        }
-        self.shared.random.try_unobserved_draw()
+        (!self.has_outputs() && !self.draws_observed()).then(|| self.draw())
     }
 }
 
@@ -584,28 +558,22 @@ impl dyn GameWorld + '_ {
     /// the receiving World, then release it before tracing the result.
     #[track_caller]
     pub(crate) fn draw_after_delivery(&self, recipient: &SharedWorld, sim_world: &mut crate::World) -> Option<f32> {
-        let (draw, reentrant) = self.commit_draw(recipient, sim_world)?;
-        if reentrant && !std::ptr::eq(sim_world.shared.as_ref(), recipient) {
-            return None;
-        }
-        Some(draw)
+        let draw = self.commit_draw(recipient, sim_world)?;
+        std::ptr::eq(sim_world.shared.as_ref(), recipient).then_some(draw)
     }
 
     /// A choice of area is followed by a fresh lookup. Its result may be
     /// used for that lookup even if the observer replaced the session.
     #[track_caller]
     pub(crate) fn draw_for_reselection(&self, recipient: &SharedWorld, sim_world: &mut crate::World) -> Option<f32> {
-        self.commit_draw(recipient, sim_world).map(|(draw, _)| draw)
+        self.commit_draw(recipient, sim_world)
     }
 
     #[track_caller]
-    fn commit_draw(&self, recipient: &SharedWorld, sim_world: &mut crate::World) -> Option<(f32, bool)> {
-        // This edit emits nothing. Leave any outputs queued by a preceding
-        // callback for its next normal dispatch boundary.
-        let (draw, notice) = sim_world.begin_gameplay_draw(recipient)?;
-        let reentrant = notice.may_reenter();
-        notice.deliver_in(sim_world);
-        Some((draw, reentrant))
+    fn commit_draw(&self, recipient: &SharedWorld, sim_world: &mut crate::World) -> Option<f32> {
+        // Leave any outputs queued by a preceding callback for its next normal
+        // dispatch boundary.
+        std::ptr::eq(sim_world.shared.as_ref(), recipient).then(|| sim_world.draw())
     }
 
     /// Present queued records before resuming an operation that depends on callbacks.
@@ -662,7 +630,7 @@ impl dyn GameWorld + '_ {
                     if !std::ptr::eq(wait.0.as_ptr(), session.as_ref()) {
                         return (Break(T::default()), publish);
                     }
-                    Some(session.random.begin_draw())
+                    Some(world.draw())
                 };
                 (Continue((state, wait, draw)), publish)
             })(sim_world);
@@ -673,8 +641,7 @@ impl dyn GameWorld + '_ {
                 Break(result) => return result,
                 Continue(next) => next,
             };
-            let delivered = if let Some((value, notice)) = draw {
-                notice.deliver_in(sim_world);
+            let delivered = if let Some(value) = draw {
                 DeliveredDraw { source: wait, value }
             } else {
                 let Some(draw) = wait.deliver(self, sim_world) else { return T::default() };
@@ -1112,21 +1079,16 @@ fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
 fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
     let store = Arc::new(WorldStore::default());
     let order = store.inspect(crate::World::gameplay_shuffle);
-    let shared = store.shared();
-
-    shared.random.set_trace_in(move |stream, seed, world: &mut crate::World| {
-        stream.set_trace(None);
-        {
-            let world = &mut *world;
-            {
-                assert_eq!(world.shared.random.seed(), seed);
-                world.shared.random.set_seed(72);
-            }
-        };
+    store.update(|world| {
+        world.observe_draws(|seed, world| {
+            world.ignore_draws();
+            assert_eq!(world.gameplay_seed(), seed);
+            world.restore_gameplay_seed(72);
+        });
     });
     let mut actual = [1, 2, 3, 4, 5, 6, 7, 8];
     let mut expected = actual;
-    let stream = ee_base::random::RandomStream::default();
+    let mut stream = ee_base::random::RandomStream::default();
     crate::units::uu_direct::ai_random_shuffle(&mut expected, |lo, hi| {
         let index = stream.generate_int(lo, hi);
         if hi == 1 {
@@ -1136,42 +1098,35 @@ fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
     });
     assert!(store.update(|world| order.apply(store.as_ref(), &mut actual, world)));
     assert_eq!(actual, expected);
-    assert_eq!(shared.random.seed(), stream.seed());
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), stream.seed());
 
     let other = WorldStore::default();
     assert!(!other.update(|world| order.apply(&other, &mut actual, world)));
     assert_eq!(actual, expected);
-    assert_eq!(other.shared().random.seed(), 1);
+    assert_eq!(other.inspect(|world| world.gameplay_seed()), 1);
 }
 
 #[test]
 fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
     let store = Arc::new(WorldStore::default());
     let other = WorldStore::default();
-    let first = store.shared();
+    let seed = || store.inspect(|world| world.gameplay_seed());
     let expected = ee_base::random::RandomStream::default();
     let wait = store.inspect(crate::World::defer_gameplay_draw);
     assert!(other.update(|world| wait.finish(&other, world)).is_none());
-    assert_eq!(first.random.seed(), expected.seed());
-    assert_eq!(other.shared().random.seed(), expected.seed());
+    assert_eq!(seed(), expected.seed());
+    assert_eq!(other.inspect(|world| world.gameplay_seed()), expected.seed());
 
-    first.random.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
-        {
-            let world = &mut *world;
-            *world = crate::World::new()
-        };
-    });
+    store.update(|world| world.observe_draws(|_, world| *world = crate::World::new()));
     let wait = store.update(|world| world.try_gameplay_draw().expect_err("observer requires delivery"));
-    assert_eq!(first.random.seed(), expected.seed());
+    assert_eq!(seed(), expected.seed());
     assert!(store.update(|world| wait.finish(store.as_ref(), world)).is_none());
-    assert_eq!(store.inspect(|world| world.shared.random.seed()), expected.seed());
-    expected.generate();
-    assert_eq!(first.random.seed(), expected.seed());
+    // The draw stepped the replaced World's generator, not the new one's.
+    assert_eq!(seed(), expected.seed());
 }
 
 #[test]
-fn traced_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
+fn observed_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Counted {
         owner: TestOwner,
@@ -1183,12 +1138,10 @@ fn traced_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
             self.owner.write(caller, edit);
         }
     }
-    let world = crate::World::new();
-    let stream = world.shared.random.clone();
-    let owner = Arc::new(Counted { owner: TestOwner(std::sync::Mutex::new(world)), edits: AtomicUsize::new(0) });
+    let owner = Arc::new(Counted { owner: TestOwner::default(), edits: AtomicUsize::new(0) });
     let observer = owner.clone();
-    stream.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
+    owner.owner.0.lock().unwrap().observe_draws(move |_, world| {
+        world.ignore_draws();
         assert_eq!(observer.edits.load(Ordering::Relaxed), 1);
         world.restore_gameplay_seed(73);
     });
@@ -1196,7 +1149,7 @@ fn traced_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
     let result = game.update(|w| {
         game.draw_phase(
             |world, resumed| match resumed {
-                None => DrawStep::Wait((), world.try_gameplay_draw().expect_err("traced draw")),
+                None => DrawStep::Wait((), world.try_gameplay_draw().expect_err("observed draw")),
                 Some(((), value)) => DrawStep::Done(Some((value, world.gameplay_seed()))),
             },
             w,
@@ -1209,10 +1162,10 @@ fn traced_draw_commits_in_the_requesting_edit_and_resumes_after_delivery() {
 #[test]
 fn delivered_draw_cannot_resume_after_replacement_even_if_the_old_session_survives() {
     let store = WorldStore::default();
-    let original = store.shared();
+    let _original = store.shared();
     let wait = store.inspect(crate::World::defer_gameplay_draw);
     let delivered = store.update(|world| wait.deliver(&store, world)).unwrap();
-    let seed = original.random.seed();
+    let seed = store.inspect(crate::World::gameplay_seed);
     store.update(|world| *world = crate::World::new());
     assert_eq!(store.inspect(|world| delivered.resume(world)), None);
     assert_ne!(seed, store.inspect(crate::World::gameplay_seed));
@@ -1224,7 +1177,7 @@ fn a_pending_draw_neither_retains_the_session_nor_redirects_to_another_owner() {
     assert!(wait.0.upgrade().is_none());
     let other = WorldStore::default();
     assert!(other.update(|world| wait.finish(&other, world)).is_none());
-    assert_eq!(other.shared().random.seed(), 1);
+    assert_eq!(other.inspect(|world| world.gameplay_seed()), 1);
 }
 
 #[test]

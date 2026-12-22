@@ -191,7 +191,7 @@ fn two_independent_worlds_isolate_identical_scenario_ids_and_reentrant_callbacks
         ) -> objeval::Boundary {
             scan.advance(self, resume)
         }
-        fn shuffle(&mut self, _: &mut [u32]) {
+        fn shuffle(&mut self, _: &mut [u32], _: &mut crate::World) {
             self.owner.update(|world| {
                 let obj = world.scenario_mut().element_mut(self.object).unwrap().as_object_mut().unwrap();
                 obj.mFields.mMaxCount = 1;

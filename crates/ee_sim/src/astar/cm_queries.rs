@@ -331,7 +331,7 @@ mod tests {
         use std::sync::Arc;
         let cell = Arc::new(crate::world::game_hooks::TestOwner::default());
         let owner: &dyn crate::world::game_hooks::GameWorld = cell.as_ref();
-        let (handle, random) = owner.update(|world| {
+        let handle = owner.update(|world| {
             let mut land = Box::<objects::EeAStarContinentObj>::default();
             land.rec.category = 3;
             land.base.area.area_type = 7;
@@ -342,33 +342,32 @@ mod tests {
                 manager.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
                 manager.tables_mut().add_area(1, handle);
             }
-            (handle, world.shared.random.clone())
+            handle
         });
-        // Terrain selection draws from the request. Its chosen point belongs
-        // to the live map and consumes the sparse column, run and tile draws.
-        let request = ee_base::random::RandomStream::default();
-        request.set_seed(123);
-        random.set_seed(91);
-        let sampled = sample_for_test(owner, AreaSample::terrain(TerrainRegion::Hill), Some(&request));
+        // One draw selects the terrain, then the sparse column, run and tile.
+        owner.update(|world| world.restore_gameplay_seed(91));
+        let sampled = sample_for_test(owner, AreaSample::terrain(TerrainRegion::Hill));
         assert_eq!(sampled, Some(EeHerdPoint::new(2, 4)));
-        assert_eq!(request.seed(), ee_base::random::URandom::new(123).next_in_series());
         let mut expected = ee_base::random::URandom::new(91);
-        for _ in 0..3 {
+        for _ in 0..4 {
             expected.next_in_series();
         }
-        assert_eq!(random.seed(), expected.seed);
-        let draw = |region| sample_for_test(owner, AreaSample::terrain(region), Some(&random));
+        assert_eq!(owner.inspect(|w| w.gameplay_seed()), expected.seed);
+        let draw = |region| sample_for_test(owner, AreaSample::terrain(region));
         assert_eq!(draw(TerrainRegion::Hill), Some(EeHerdPoint::new(2, 4)));
-        let other = cell.clone();
-        random.set_trace(Some(Arc::new(move |_, _| {
-            objects::free_object(other.as_ref(), handle);
-        })));
+        owner.update(|world| {
+            world.observe_draws(move |_, world| {
+                world.areas_mut().free_by_handle(handle);
+            });
+        });
         assert_eq!(draw(TerrainRegion::Cliff), Some(EeHerdPoint::new(0, 0)));
-        random.set_trace(None);
-        let before = random.seed();
+        let before = owner.update(|world| {
+            world.ignore_draws();
+            world.gameplay_seed()
+        });
         assert_eq!(draw(TerrainRegion::Cliff), None);
         assert_eq!(draw(TerrainRegion::Hill), None);
-        assert_eq!(random.seed(), before);
+        assert_eq!(owner.inspect(|w| w.gameplay_seed()), before);
     }
 
     #[test]

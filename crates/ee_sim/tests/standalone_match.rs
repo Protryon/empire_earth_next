@@ -48,7 +48,7 @@ fn source() -> (WorldStore, Server, OfflineRound) {
         mTicksToProcess: 1,
         ..world.shared.clock.saved()
     });
-    world.shared.random.set_seed(741);
+    world.restore_gameplay_seed(741);
     world.start_offline_projectiles();
     let manager = new_offline_manager(world.scenario_mut());
     let round = OfflineRound {
@@ -105,9 +105,9 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
         assert_eq!(fields.mPopulationLimitBonus, 12);
         fields.mPopulationLimitBonus += 12;
     });
-    let seed = destination.shared().random.seed();
+    let seed = destination.inspect(|world| world.gameplay_seed());
     assert_eq!(archive.restore_turn(&destination, None).err(), Some("restore the roster before the server turn"));
-    assert_eq!(destination.shared().random.seed(), seed);
+    assert_eq!(destination.inspect(|world| world.gameplay_seed()), seed);
     destination.update(|world| world.player_mut(human()).unwrap().fields.mPopulationLimitBonus = 12);
     let resumed = archive.restore_turn(&destination, None).unwrap();
     let scenario = destination.update(|world| {
@@ -117,7 +117,7 @@ fn restored_sections_rebind_before_turn_and_scenario_replay() {
         restored
     });
     assert_eq!(resumed.cursor.selection[1], 9);
-    assert_eq!(destination.shared().random.seed(), 741);
+    assert_eq!(destination.inspect(|world| world.gameplay_seed()), 741);
     assert_eq!(destination.shared().clock.saved().mTicksToProcess, 1);
     let sections =
         MatchSections { terrain: false, units: MatchUnits::Player(human()), round: Some(&scenario), ai: false };
@@ -270,12 +270,12 @@ fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advan
     let archive = MatchArchive::decode(&bytes).unwrap();
     let target = WorldStore::default();
     let shared = target.shared();
-    shared.random.set_seed(91);
+    target.update(|world| world.restore_gameplay_seed(91));
     let before = shared.clock.saved();
     let reject = || {
         assert!(archive.restore_turn(&target, None).is_err());
         assert_eq!(shared.clock.saved(), before);
-        assert_eq!(shared.random.seed(), 91);
+        assert_eq!(target.inspect(|world| world.gameplay_seed()), 91);
     };
     reject();
     target.update(|world| archive.roster.install(world).unwrap());
@@ -289,7 +289,7 @@ fn a_matching_off_map_seat_requires_its_saved_ledger_and_units_before_time_advan
     reject();
     target.update(|world| world.player_mut(human()).unwrap().saved.mResourceCaps[3] += 1);
     archive.restore_turn(&target, None).unwrap();
-    assert_eq!(shared.random.seed(), 741);
+    assert_eq!(target.inspect(|world| world.gameplay_seed()), 741);
 }
 
 #[test]

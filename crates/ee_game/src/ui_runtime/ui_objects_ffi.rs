@@ -299,8 +299,11 @@ pub(crate) fn open_main_game() {
     UiSignal::OpenForm(ui_objects::main_game_form()).post();
 }
 
+pub(crate) fn open_civ_builder() {
+    UiSignal::GameCivilizationBuilder.post();
+}
+
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::hud::main_game::*;
     use crate::menu::{chat::*, main_game_options::*, save_load::*, scenario_screens::*};
     use crate::menu::{settings_form::*, splash::*};
     Some(match op {
@@ -320,12 +323,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             UiSignal::Restart.post();
             0
         }
-        EE_SCREENS_GAME_MG_CIV_BUILDER => {
-            UiSignal::GameCivilizationBuilder.post();
-            0
-        }
-        // (the main game form's empty FnE123D)
-        EE_SCREENS_GAME_MG_REFRESH_FORM => 0,
         EE_SCREENS_OP_SLEEP => {
             ee_base::plat_core::time::sleep(a);
             0

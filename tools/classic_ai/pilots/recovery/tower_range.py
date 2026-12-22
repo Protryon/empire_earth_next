@@ -153,13 +153,15 @@ def building_losses(lines, seat, end, expected):
     return {key: losses[key] for key in keys}
 
 
-def compare(inputs, verify_spending, *, spacing=None, losses=None):
+def compare(inputs, verify_spending, *, spacing=None, losses=None, both_upgrade=False):
+    # Mining demand can change assignments before the tower is affordable.
+    # For that experiment check the purchase in both games independently.
     for pair in granary_pairs.score_pairs(inputs):
         for i, (position, log) in enumerate(pair):
             fields = {key: position[key] for key in ("seed", "seat", "policy", "last_sample_ms")}
             record = read(game_log.path_lines(log), int(fields["seat"]), int(fields["last_sample_ms"]),
-                          candidate=i == 1, verify_spending=verify_spending)
-            if i:
+                          candidate=both_upgrade or i == 1, verify_spending=verify_spending)
+            if i and not both_upgrade:
                 tick = purchase_tick(pair, record["order_ms"], spacing)
                 granary_pairs.check_change(record["order_ms"], tick, fields["seed"])
             if losses is not None:
@@ -176,12 +178,16 @@ if __name__ == "__main__":
                         metavar=("CSV", "CONTROL", "CANDIDATE"))
     parser.add_argument("--verify-spending", action="store_true",
                         help="require the first payment to appear in the next improvement spending period")
-    parser.add_argument("--spacing-control", type=Path,
-                        help="require a placement-only run to verify any change before purchase")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--spacing-control", type=Path,
+                      help="require a placement-only run to verify any change before purchase")
+    mode.add_argument("--both-upgrade", action="store_true",
+                      help="check both purchases independently when testing how the AI funds the upgrade")
     parser.add_argument("--losses", type=Path, help="write a breakdown of buildings lost at the same cutoff")
     args = parser.parse_args()
     detail = [] if args.losses else None
-    rows = list(compare(args.scores, args.verify_spending, spacing=args.spacing_control, losses=detail))
+    rows = list(compare(args.scores, args.verify_spending, spacing=args.spacing_control, losses=detail,
+                        both_upgrade=args.both_upgrade))
     if args.losses:
         granary_pairs.write(args.losses, detail)
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")

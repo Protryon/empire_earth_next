@@ -11,7 +11,6 @@ use crate::world::{
     game_hooks::GameWorld,
     WorldView,
 };
-use ee_base::random::RandomStream;
 
 #[derive(Debug, Default, Clone)]
 pub struct StormState {
@@ -198,15 +197,15 @@ impl StormState {
 
     /// The driver publishes the footprint and releases the world before
     /// drawing. The observer sees the motion but not the new deadline.
-    pub(crate) fn draw_delay(&mut self, random: &RandomStream, world: &mut crate::World) -> f32 {
+    pub(crate) fn draw_delay(&mut self, world: &mut crate::World) -> f32 {
         if self.fields.mState == 4 {
-            if random.generate_in(world) <= 0.4 {
+            if world.draw() <= 0.4 {
                 self.fields.mState = 3;
             }
         } else if near(self.center, self.route.goal) {
             self.fields.mState = 7;
-            return random.generate_in(world) * (super::MAXIMUM_STAY - 15000.) + 15000.;
-        } else if random.generate_in(world) <= 0.25 {
+            return world.draw() * (super::MAXIMUM_STAY - 15000.) + 15000.;
+        } else if world.draw() <= 0.25 {
             self.fields.mState = 4;
         }
         15000.

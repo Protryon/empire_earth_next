@@ -8,7 +8,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     let mut live = World::new();
     let mut other = World::new();
     live.set_standalone_rate(3, 1.125);
-    live.shared.random.set_seed(0);
+    live.restore_gameplay_seed(0);
     live.shared.effect_random.set_random_seed(987);
     live.shared.effect_random.set_jitter_seed(456);
     live.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
@@ -37,7 +37,7 @@ fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     other.restore_clock(&image).unwrap();
     assert!(other.shared.clock.snapshot().is_none());
     assert_eq!(other.shared.clock.presentation_ms(), 100);
-    assert_eq!(other.shared.random.seed(), 0);
+    assert_eq!(other.gameplay_seed(), 0);
     assert_eq!(other.shared.clock.saved(), live.shared.clock.saved());
     assert_eq!(other.checkpoint_clock().unwrap(), image);
     // EECL v1 stores the pending start as the second of nine trailing flags.
@@ -72,7 +72,7 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     let mut source = World::new();
     assert!(source.checkpoint_clock().is_err());
     source.set_standalone_rate(16, 1.);
-    source.shared.random.set_seed(9);
+    source.restore_gameplay_seed(9);
     source.shared.effect_random.set_random_seed(10);
     source.shared.effect_random.set_jitter_seed(11);
     let bytes = source.checkpoint_clock().unwrap();
@@ -107,8 +107,8 @@ fn invalid_images_and_staged_loads_leave_clock_and_seeds_untouched() {
     target.set_loaded_seed(Some(27));
     rejected(&mut target);
     target.restore_loaded_seed();
-    assert_eq!(target.shared.random.seed(), 27);
-    target.shared.random.set_seed(1);
+    assert_eq!(target.gameplay_seed(), 27);
+    target.restore_gameplay_seed(1);
     target.fixups.restore_tick(100, 200);
     rejected(&mut target);
     target.abandon_load();
@@ -132,7 +132,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     let live = Arc::new(WorldStore::default());
     live.update(|world| {
         world.set_standalone_rate(4, 1.);
-        world.shared.random.set_seed(42);
+        world.restore_gameplay_seed(42);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mCurrentTick: 17,
             mNumTicksDone: 16,
@@ -158,11 +158,11 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     let phase = inconsistent.windows(4).position(|w| w == b"ARE1").unwrap() + 4;
     inconsistent[phase..phase + 4].copy_from_slice(&351_f32.to_le_bytes());
     let rejected = WorldStore::default();
-    rejected.shared().random.set_seed(77);
+    rejected.update(|world| world.restore_gameplay_seed(77));
     let before = rejected.inspect(|w| w.saved_physics());
     assert!(matches!(Server::restore_turn(&rejected, &inconsistent, None), Err("inconsistent area clock")));
     assert_eq!(rejected.inspect(|w| w.saved_physics()), before);
-    assert_eq!(rejected.shared().random.seed(), 77);
+    assert_eq!(rejected.inspect(|world| world.gameplay_seed()), 77);
     let legacy = [b"EETR\x01".as_slice(), &bytes[17..]].concat();
     let old = WorldStore::default();
     Server::restore_turn(&old, &legacy, None).unwrap();
@@ -264,11 +264,9 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
         });
         let draws = Arc::new(AtomicUsize::new(0));
         let count = draws.clone();
-        let weak = Arc::downgrade(&store);
-        let shared = store.shared();
-        shared.random.set_trace(Some(Arc::new(move |_, _| {
-            let draw = count.fetch_add(1, Ordering::Relaxed);
-            weak.upgrade().unwrap().update(|world| {
+        store.update(|world| {
+            world.observe_draws(move |_, world| {
+                let draw = count.fetch_add(1, Ordering::Relaxed);
                 let mut clock = world.shared.clock.saved();
                 match draw {
                     0 => {
@@ -290,7 +288,7 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
                     _ => panic!("unexpected draw"),
                 }
             });
-        })));
+        });
         let weather = Some(WeatherManager::ClockOnly { deadline: 301000 });
         let result = if server {
             Server { weather, ..Default::default() }.step(&store, None, Turn::default()).tick.unwrap()
@@ -298,7 +296,7 @@ fn standalone_activation_publishes_all_timers_between_tick_and_wind_draws() {
             advance(&store, Inputs { authority: true, weather, ..Default::default() }).unwrap()
         }
         .unwrap();
-        shared.random.set_trace(None);
+        store.update(World::ignore_draws);
         assert_eq!(draws.load(Ordering::Relaxed), 2);
         assert_eq!(result.civilization.notice, Some(CivNotice::Expired));
         assert!(result.resources_due);
@@ -316,7 +314,7 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
         mGameStarted: true,
         ..world.shared.clock.saved()
     });
-    world.shared.random.set_seed(27);
+    world.restore_gameplay_seed(27);
     let before = world.checkpoint_clock().unwrap();
     // RTSPhysics host timer and current RNG, followed by EEPhysics fields.
     let mut bytes = 0xab12cd34u32.to_le_bytes().to_vec();
@@ -359,9 +357,9 @@ fn native_multiplayer_chunk_restores_only_after_the_network_tail() {
     assert_eq!((saved.mCurrentTick, saved.mNumTicksDone, saved.mTicksToProcess), (33, 32, 1));
     assert_eq!((saved.mTickTimeMs, saved.mGameTime, saved.mShiftModeClock), (62, 2000, 14.));
     assert!(saved.mGameStarted && saved.mCivTimerFirstWarning && saved.mResourceTimerPending);
-    assert_eq!(world.shared.random.seed(), 0xab12cd34);
+    assert_eq!(world.gameplay_seed(), 0xab12cd34);
     let mut replay = World::new();
     replay.restore_clock(&world.checkpoint_clock().unwrap()).unwrap();
     assert_eq!(replay.shared.clock.saved(), saved);
-    assert_eq!(replay.shared.random.generate(), world.shared.random.generate());
+    assert_eq!(replay.draw(), world.draw());
 }

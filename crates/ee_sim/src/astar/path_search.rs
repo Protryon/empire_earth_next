@@ -482,7 +482,7 @@ impl PathSearch {
         }
     }
 
-    fn run_quiet(&mut self, world: &crate::World, size: i32, capture: CaptureRun) {
+    fn run_quiet(&mut self, world: &mut crate::World, size: i32, capture: CaptureRun) {
         let fresh = !self.m.found;
         if fresh {
             self.begin_grid(size);
@@ -522,9 +522,10 @@ impl PathSearch {
         (fresh, cap)
     }
 
-    fn expand(&mut self, sim: &crate::World, (fresh, mut cap): (bool, CaptureRun)) -> CaptureRun {
+    fn expand(&mut self, sim: &mut crate::World, (fresh, mut cap): (bool, CaptureRun)) -> CaptureRun {
         let timer = sim.tile_searches.profile.get().map(|profile| (profile, (profile.now)()));
         let view = self.search_view.as_mut().expect("the goal's view");
+        view.draws = super::world_view::SearchDraws::of(sim);
         {
             let mut host = PathHost {
                 bounded: self.bounded,
@@ -538,6 +539,7 @@ impl PathSearch {
             }
             machine::expand(&mut self.st, &mut host);
         }
+        let draws = std::mem::take(&mut view.draws);
         if let Some((profile, start)) = timer {
             let nanos = (profile.now)().duration_since(start).as_nanos() as u64;
             let goal = self.goal();
@@ -553,6 +555,7 @@ impl PathSearch {
                 nearest: goal.flags[TOOK_NEAREST],
             });
         }
+        draws.commit(sim);
         if cap.on() {
             let g = self.goal();
             cap.bool(self.m.found);

@@ -679,10 +679,10 @@ fn a_high_shot_uses_the_last_timer_and_does_not_write_to_a_replacement() {
     let first =
         Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::Expired, |_| (0.5, 1.5)).unwrap();
     assert_eq!(first.time, 1250);
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let timer = first.sampled(0.25);
     assert_eq!(timer.timer, 938);
-    assert_eq!(world.shared.random.seed(), seed);
+    assert_eq!(world.gameplay_seed(), seed);
     Change::ReloadTimer { owner: timer.owner, timer: 1001 }.apply(&mut world, handle);
     let second =
         Reload::prepare(&mut UnitStep::new(&mut world, handle, false), ReloadSource::HighShot, |_| panic!("cached"))
@@ -726,8 +726,8 @@ fn the_reload_range_is_read_once() {
     let sim_world = &mut crate::World::new();
     let mut world = crate::World::new();
     assert_eq!(world.reload_range, None);
-    world.shared.random.set_seed(37);
-    let expected = ee_base::random::RandomStream::default();
+    world.restore_gameplay_seed(37);
+    let mut expected = ee_base::random::RandomStream::default();
     expected.set_seed(37);
     let mut h = Mock::default().answer(Trace::ReloadRange, 0, 0, bits(0.5)).answer(Trace::ReloadRange, 0, 1, bits(1.5));
     let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -738,13 +738,13 @@ fn the_reload_range_is_read_once() {
             |_| h.reload_range(U, sim_world),
         )
         .unwrap()
-        .sampled(world.shared.random.generate());
+        .sampled(world.draw());
         assert!(timer.commit(&mut crate::units::step::UnitStep::retained(&mut world, key)).is_none());
         let expected_time = ee_base::math::um::lrintf((expected.generate() + 0.5) * 100.);
         assert_eq!(world.units().get(key).unwrap().complex.mReloadTimer, expected_time);
     }
     assert_eq!(h.count(Trace::ReloadRange), 2);
-    assert_eq!(world.shared.random.seed(), expected.seed());
+    assert_eq!(world.gameplay_seed(), expected.seed());
 }
 
 #[test]

@@ -10,7 +10,11 @@
 use super::*;
 use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
 use crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSE;
-use crate::menu::menus::EE_SCREENS_OP_SWITCH;
+use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_OP_SWITCH};
+use crate::menu::save_load::{
+    EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
+};
+use crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_main_game.txt");
 
@@ -72,10 +76,8 @@ impl World {
     }
 }
 
-// the replay's host answers `a` and `b` only for the ops that read them
-#[allow(clippy::only_used_in_recursion)]
-impl MainGameHost for World {
-    fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
+impl Numbered for World {
+    fn call(&mut self, op: u32, a: u32, b: u32) -> u32 {
         match op {
             EE_SCREENS_GAME_MG_UI_STATE => return self.ui as u32,
             EE_SCREENS_GAME_MG_GHOSTS => return self.ghosts,
@@ -117,7 +119,6 @@ impl MainGameHost for World {
             }
             EE_SCREENS_GAME_MG_CURRENT_GROUP => self.group = a,
             EE_SCREENS_GAME_MG_ENTITY_GROUP => self.line(format!("  entitygroup {a}")),
-            EE_SCREENS_GAME_MG_REFRESH_FORM => self.line("  refreshform".into()),
             EE_SCREENS_GAME_MG_CIV_BUILDER => {
                 self.line(format!("  postcivbuilder -> {}", self.civ));
                 return self.civ as u32;
@@ -132,7 +133,7 @@ impl MainGameHost for World {
             }
             EE_SCREENS_GAME_MG_HOT_KEY_MODE => return self.hot_keys,
             EE_SCREENS_GAME_MG_TO_EDITOR => {
-                self.call(EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, 0, sim_world);
+                self.call(EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0, 0);
                 self.line("  getprotocol 0".into());
                 self.line("  localaddress 3".into());
                 self.line(format!("  moveplayer 254 {} 1 '10.0.0.7' 0", self.slot));
@@ -214,7 +215,6 @@ impl MainGameHost for World {
                 self.bitmaps[(a - 0x4e) as usize] = (n, n + 4);
             }
             EE_SCREENS_OP_SHOW => self.line(format!("  mode {a} {b}")),
-            EE_SCREENS_OP_OPEN_EVENT => self.line(format!("  openevent {a} screen {b}")),
             EE_SCREENS_OP_SWITCH => self.line(format!("  switch {a}")),
             EE_SCREENS_GAME_GO_USER_PAUSE => {
                 assert_eq!(a, 1);
@@ -229,7 +229,7 @@ impl MainGameHost for World {
         }
         0
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) {
         let t = String::from_utf8_lossy(text).into_owned();
         match which {
             EE_SCREENS_TEXT_MG_CHAT_LOG => self.line(format!("  chatlog '{t}' 0")),
@@ -248,7 +248,7 @@ impl MainGameHost for World {
             _ => panic!("put {which:#x}"),
         }
     }
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn string(&mut self, id: u32) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 }
@@ -411,7 +411,13 @@ fn golden_main_game() {
             w.flags.map(|f| f.to_string()).join(" ")
         );
         w.line(after);
-        let expected = &case[2..];
+        // Two of the original's steps do nothing here and are not calls any more: the form's own refresh is empty, and
+        // the options menu runs its open event itself when it is pushed.
+        let expected: Vec<&str> = case[2..]
+            .iter()
+            .copied()
+            .filter(|line| *line != "  refreshform" && !line.starts_with("  openevent 28 "))
+            .collect();
         for (i, e) in expected.iter().enumerate() {
             assert!(i < w.out.len(), "case {n} ({kind}): missing line {i}: {e}");
             assert_eq!(w.out[i], *e, "case {n} ({kind}) line {i}");

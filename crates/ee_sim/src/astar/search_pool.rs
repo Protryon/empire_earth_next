@@ -81,7 +81,7 @@ pub(super) trait Machine: Sized {
         world: &mut World,
         handle: u64,
         ready: impl FnOnce(&Self) -> Option<CaptureRun>,
-        run: impl FnOnce(&World, &mut Self, CaptureRun) -> (bool, i64),
+        run: impl FnOnce(&mut World, &mut Self, CaptureRun) -> (bool, i64),
     ) -> Option<(bool, i64)> {
         let pool = Self::pool(world);
         let capture = ready(pool.get(handle)?)?;
@@ -117,7 +117,7 @@ pub(super) trait Machine: Sized {
     fn run_phase<R>(
         owner: &dyn GameWorld,
         start: impl FnOnce(&mut World) -> Option<(u64, Self)>,
-        expand: impl FnOnce(&World, &mut Self) -> (R, CaptureRun),
+        expand: impl FnOnce(&mut World, &mut Self) -> (R, CaptureRun),
         sim_world: &mut crate::World,
     ) -> Option<R> {
         let (answer, pending) = Self::phase(
