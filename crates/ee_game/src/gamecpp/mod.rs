@@ -275,8 +275,14 @@ pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(test)]
     let _ = resume;
 }
-pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P, sim_world: &mut ee_sim::World) -> bool {
-    crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false, sim_world)
+pub(crate) fn campaign_load_file(
+    campaign: crate::campaign::CampaignKey,
+    file_str: P,
+    err: P,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    let file = wstr::bytes(file_str);
+    crate::campaign::with_error(err, |error| crate::campaign::campaign_load(campaign, &file, error, false, sim_world))
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
@@ -390,16 +396,16 @@ pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
 }
 
-/// An owned native handle freed by a direct typed Rust drop function.
-pub(crate) struct OwnedPtr(pub P, fn(P));
+/// A record its owner names by key and frees when it goes.
+pub(crate) struct OwnedPtr<K: Copy = P>(pub K, fn(K));
 
-impl OwnedPtr {
-    pub(crate) fn new(p: P, free_fn: fn(P)) -> Self {
+impl<K: Copy> OwnedPtr<K> {
+    pub(crate) fn new(p: K, free_fn: fn(K)) -> Self {
         Self(p, free_fn)
     }
 }
 
-impl Drop for OwnedPtr {
+impl<K: Copy> Drop for OwnedPtr<K> {
     fn drop(&mut self) {
         (self.1)(self.0);
     }
@@ -433,24 +439,6 @@ pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_
     } else {
         l.write_unlock();
     }
-}
-
-/// Allocates a new `FSArchive` handle.
-pub(crate) fn archive_new() -> P {
-    #[cfg(not(test))]
-    {
-        crate::ui_host::fs_direct::archive_new()
-    }
-    #[cfg(test)]
-    0
-}
-
-/// Frees an `FSArchive` handle.
-pub(crate) fn archive_delete(p: P) {
-    #[cfg(not(test))]
-    crate::ui_host::fs_direct::archive_delete(p);
-    #[cfg(test)]
-    let _ = p;
 }
 
 /// Allocates a new `FSFileSpec` handle.
@@ -938,7 +926,7 @@ pub(crate) fn post_action(action: P, sim_world: &mut ee_sim::World) {
 }
 
 /// Binds an archive to a file spec (`fs_direct::archive_set`).
-pub(crate) fn archive_set(archive: P, file: FileHandle) {
+pub(crate) fn archive_set(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle) {
     #[cfg(not(test))]
     crate::ui_host::fs_direct::archive_set_file(archive, file);
     #[cfg(test)]

@@ -18,7 +18,6 @@
     clippy::manual_is_multiple_of
 )]
 
-
 use super::msg_direct as md;
 use super::session_objs::{with_current_client, with_current_server};
 use super::wstr::{self, WStr};
@@ -398,12 +397,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mu
         let world = &mut *sim_world;
         migration.begin(world)
     } {
-        super::world::ee_gamecpp_world_remove_player(
-            owner,
-            false,
-            index as u32,
-            sim_world,
-        );
+        super::world::ee_gamecpp_world_remove_player(owner, false, index as u32, sim_world);
         super::world::finish_result(owner, loss, sim_world);
     }
     if index as u32 == super::records::player_rts(current(sim_world), sim_world).mPlayerID

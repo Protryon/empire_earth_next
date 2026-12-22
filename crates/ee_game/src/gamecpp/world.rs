@@ -20,7 +20,6 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::Ge3DPoint;
 #[cfg(test)]

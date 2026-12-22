@@ -264,11 +264,7 @@ pub(crate) fn seax(
             crate::gamecpp::picker::pick_default_at(owner, pt, 0, true, sim_world) as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT_RELEASE => {
-            crate::gamecpp::unit_dereference(
-                owner.expect("editor unit operation requires a world"),
-                p,
-                sim_world,
-            );
+            crate::gamecpp::unit_dereference(owner.expect("editor unit operation requires a world"), p, sim_world);
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_TOGGLE => {
@@ -304,19 +300,11 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_UNIT_REFERENCE | EE_SCREENS_SEAX_COMPLEX_REFERENCE => {
-            crate::gamecpp::unit_reference(
-                owner.expect("editor unit operation requires a world"),
-                p,
-                sim_world,
-            );
+            crate::gamecpp::unit_reference(owner.expect("editor unit operation requires a world"), p, sim_world);
             0
         }
         EE_SCREENS_SEAX_UNIT_DEREFERENCE | EE_SCREENS_SEAX_COMPLEX_DEREFERENCE => {
-            crate::gamecpp::unit_dereference(
-                owner.expect("editor unit operation requires a world"),
-                p,
-                sim_world,
-            );
+            crate::gamecpp::unit_dereference(owner.expect("editor unit operation requires a world"), p, sim_world);
             0
         }
         EE_SCREENS_SEAX_OPTIONS_DIMENSIONS => {
@@ -479,8 +467,9 @@ pub(crate) fn seax(
             crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
             0
         }
-        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0)
-            .map_or(0, |event| event.raw() as isize),
+        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => {
+            crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0).map_or(0, |event| event.raw() as isize)
+        }
         EE_SCREENS_SEAX_MAP_NEW => {
             let Some(map_owner) = owner else { return 0 };
             crate::gamecpp::map_more::map_new(

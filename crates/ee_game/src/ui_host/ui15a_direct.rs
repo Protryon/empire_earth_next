@@ -4,6 +4,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::input::hotkeyobj::HotKey;
 use crate::ui_host::scratch::geometry;
 use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::cppobj::archive_find_file;
@@ -11,7 +12,6 @@ use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
-use crate::input::hotkeyobj::HotKey;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
@@ -78,13 +78,15 @@ pub(crate) fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut, sim_w
 /// `CEC.Load(EEShimText(file), kScratchCampaignEditorKept, true)`.
 pub(crate) fn cem_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_load(editor_campaign(), file.bytes(), err as usize, true, sim_world) as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(editor_campaign(), file.bytes(), error, true, sim_world)
+    }) as u32
 }
 
 /// `CEC.Save(kScratchCampaignEditorKept)`.
 pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    crate::campaign::campaign_save(editor_campaign(), err as usize, sim_world) as u32
+    crate::campaign::with_error(err, |error| crate::campaign::campaign_save(editor_campaign(), error, sim_world)) as u32
 }
 
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
@@ -103,7 +105,10 @@ pub(crate) fn cem_find_campaign() -> i64 {
 }
 
 /// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
-pub(crate) fn cem_archive_find(archive: usize, text: EeScreensShimText) -> ee_base::fs::Result<()> {
+pub(crate) fn cem_archive_find(
+    archive: crate::menu::file_archive::ArchiveKey,
+    text: EeScreensShimText,
+) -> ee_base::fs::Result<()> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     joined.extend_from_slice(gobj::gU52A280);
     joined.extend_from_slice(until_nul(text.bytes()));
@@ -369,7 +374,9 @@ pub(crate) fn rc_si_post_load() {
 pub(crate) fn campaign_load(file: EeScreensShimText, sim_world: &mut ee_sim::World) -> bool {
     let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
     let err = str_direct::scratch(S::kScratchCampaignError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false, sim_world)
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(es_direct::active_campaign(), file, error, false, sim_world)
+    })
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -595,7 +602,9 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
     let name = str_direct::campaign_name();
     let err = str_direct::scratch(S::kScratchPgsError);
-    crate::campaign::campaign_load(es_direct::active_campaign(), &name, err as usize, false, sim_world) as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)
+    }) as u32
 }
 
 pub(crate) fn tt_cs_progress_load(sim_world: &mut ee_sim::World) -> i64 {
@@ -1947,8 +1956,9 @@ pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
     // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
     let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
-    let result =
-        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, err as usize, false, false, sim_world);
+    let result = crate::campaign::with_error(err, |error| {
+        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, error, false, false, sim_world)
+    });
     *EDITOR_LINES.lock().unwrap() = lines;
     result as u32
 }

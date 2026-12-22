@@ -104,12 +104,7 @@ pub(crate) fn lookup(event: EventKey) -> Option<Arc<Record>> {
     events().live.get(&event).map(|e| Arc::clone(&e.record))
 }
 
-pub(crate) fn process(
-    event: EventKey,
-    form: usize,
-    trigger: Option<HotKey>,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
+pub(crate) fn process(event: EventKey, form: usize, trigger: Option<HotKey>, sim_world: &mut ee_sim::World) -> i32 {
     // No registry guard survives into a callback, which may destroy the binding.
     lookup(event).map_or(0, |event| event.process(form, trigger, sim_world))
 }

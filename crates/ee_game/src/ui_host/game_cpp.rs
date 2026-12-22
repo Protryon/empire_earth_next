@@ -5,6 +5,7 @@ use core::fmt;
 use ee_base::fs::FileHandle;
 
 use crate::input::hotkeyobj::HotKey;
+use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::EventKey;
 
 /// A borrow of the caller's bytes, including any embedded NULs.
@@ -208,6 +209,7 @@ plain_args!(
     f32,
     bool,
     EeScreensShimText<'_>,
+    ArchiveKey,
     EventKey,
     Option<EventKey>,
     [Option<EventKey>; 4],
@@ -364,6 +366,14 @@ impl ShimRet for Option<EventKey> {
 impl ShimRet for Option<HotKey> {
     fn from_fake(v: i64) -> Self {
         core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
+    }
+}
+
+#[cfg(test)]
+impl ShimRet for ArchiveKey {
+    fn from_fake(v: i64) -> Self {
+        let value = core::num::NonZeroUsize::new(v as usize).expect("an answered archive");
+        ee_data::keys::IssuedKey::from_issued(value)
     }
 }
 
@@ -727,11 +737,11 @@ shims! {
     fn display_screen_name(rasterizer: u32, screen: u32, out: EeScreensShimOut) = es_direct::display_screen_name;
     fn rasterizer_count() -> u32 = es_direct::rasterizer_count;
     fn rasterizer_name(index: u32, out: EeScreensShimOut) = es_direct::rasterizer_name;
-    fn archive_new() -> usize = fs_direct::archive_new;
-    fn archive_set(archive: usize, spec: FileHandle) = fs_direct::archive_set_file;
-    @sim_world: &mut ee_sim::World; fn data_add_archive(archive: usize) = fs_direct::data_add_archive;
+    fn archive_new() -> ArchiveKey = fs_direct::archive_new;
+    fn archive_set(archive: ArchiveKey, spec: FileHandle) = fs_direct::archive_set_file;
+    @sim_world: &mut ee_sim::World; fn data_add_archive(archive: ArchiveKey) = fs_direct::data_add_archive;
     fn set_data_paths() = cpp_direct::set_data_paths;
-    fn archive_delete(archive: usize) = fs_direct::archive_delete;
+    fn archive_delete(archive: ArchiveKey) = fs_direct::archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     @sim_world: &ee_sim::World; fn header_new() -> usize = fs_direct::header_new;
     fn header_delete(header: usize) = fs_direct::header_delete;
@@ -1248,11 +1258,11 @@ shims! {
     fn cem_list_campaign_files() = str_direct::cem_list_campaign_files;
     @sim_world: &mut ee_sim::World; fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
     fn cem_find_campaign() -> i64 = ui15a_direct::cem_find_campaign;
-    fn cem_archive_new() -> usize = fs_direct::cem_archive_new;
-    fn cem_archive_open(archive: usize) -> ee_base::fs::Result<()> = fs_direct::cem_archive_open;
-    fn cem_archive_find(archive: usize, text: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::cem_archive_find;
-    fn cem_archive_close(archive: usize) = fs_direct::cem_archive_close;
-    fn cem_archive_delete(archive: usize) = fs_direct::cem_archive_delete;
+    fn cem_archive_new() -> ArchiveKey = fs_direct::cem_archive_new;
+    fn cem_archive_open(archive: ArchiveKey) -> ee_base::fs::Result<()> = fs_direct::cem_archive_open;
+    fn cem_archive_find(archive: ArchiveKey, text: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::cem_archive_find;
+    fn cem_archive_close(archive: ArchiveKey) = fs_direct::cem_archive_close;
+    fn cem_archive_delete(archive: ArchiveKey) = fs_direct::cem_archive_delete;
     fn cem_file_open() -> ee_base::fs::Result<()> = fs_direct::cem_file_open;
     fn cem_file_length() -> ee_base::fs::Result<u32> = fs_direct::cem_file_length;
     fn cem_file_read() = fs_direct::cem_file_read;

@@ -141,7 +141,7 @@ mod imp {
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
-        DataAddArchive(P),
+        DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
 
         MouseSetWindowBounds,
@@ -367,7 +367,7 @@ mod imp {
         let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid).with_display(|screen| i64::from(screen.current_mode)).unwrap_or_default()
     }
-    pub(crate) fn data_add_archive(archive: P, sim_world: &mut ee_sim::World) {
+    pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
         exec(AppCmd::DataAddArchive(archive), sim_world);
     }
     pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {

@@ -86,18 +86,23 @@ pub(crate) fn append(s: P, text: &[u8]) {
     with_handle(s, |value| value.append_bytes(text))
 }
 
+/// `gResource->GetString(id, ..)`'s text, or none and a native error.
+pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
+    let text = ee_base::util::strings::resource_string_for_get(id as u16);
+    if text.is_none() {
+        ee_base::error::record_native_error(1814);
+    }
+    text.map(|text| ee_base::ustring::until_nul(&text).to_vec())
+}
+
 /// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string, or `s` left as it was and a native error.
 pub(crate) fn resource(s: P, id: i64) -> i64 {
-    match ee_base::util::strings::resource_string_for_get(id as u16) {
+    match resource_text(id) {
         Some(text) => {
-            let bytes = text.strip_suffix(b"\0").unwrap_or(&text);
-            assign(s, bytes);
+            assign(s, &text);
             ee_base::lle_enums::ErrorCode::Ok as i64
         }
-        None => {
-            ee_base::error::record_native_error(1814);
-            ee_base::lle_enums::ErrorCode::NativeError as i64
-        }
+        None => ee_base::lle_enums::ErrorCode::NativeError as i64,
     }
 }
 

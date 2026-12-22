@@ -32,6 +32,8 @@ pub enum KeyKind {
     UnitClass,
     UiEvent,
     HotKey,
+    Archive,
+    Campaign,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].

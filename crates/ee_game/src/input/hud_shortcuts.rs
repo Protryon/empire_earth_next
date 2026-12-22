@@ -96,7 +96,14 @@ pub(crate) mod live {
         }
 
         /// Retain each event for the binding. The caller owns the original references.
-        pub(crate) fn register(&self, group: u32, scan: u32, modifiers: [u32; 3], events: [Option<EventKey>; 4], always: bool) {
+        pub(crate) fn register(
+            &self,
+            group: u32,
+            scan: u32,
+            modifiers: [u32; 3],
+            events: [Option<EventKey>; 4],
+            always: bool,
+        ) {
             let target = match self {
                 Self::Hud(form) => form.0,
                 Self::Editor(editor) => editor.shell(),
@@ -125,7 +132,14 @@ pub(crate) mod live {
             Owner::Hud(self).publish(2, key);
         }
 
-        pub(crate) fn bind(self, group: u32, scan: u32, modifiers: [u32; 3], events: [Option<EventKey>; 4], always: bool) {
+        pub(crate) fn bind(
+            self,
+            group: u32,
+            scan: u32,
+            modifiers: [u32; 3],
+            events: [Option<EventKey>; 4],
+            always: bool,
+        ) {
             Owner::Hud(self).register(group, scan, modifiers, events, always);
             for event in events.into_iter().flatten() {
                 game_event::release(event);

@@ -148,7 +148,7 @@ fn campaign_load(l: &Locals, err: P, sim_world: &mut ee_sim::World) -> bool {
 }
 
 /// The campaign's archive added to the data path (`theArchive.SetArchive(file)`, `AddArchive`, `EESetDataPaths`).
-fn add_archive(archive: P, file: FileHandle, sim_world: &mut ee_sim::World) {
+fn add_archive(archive: crate::menu::file_archive::ArchiveKey, file: FileHandle, sim_world: &mut ee_sim::World) {
     super::archive_set(archive, file);
     #[cfg(not(test))]
     crate::ui_host::fs_direct::data_add_archive(archive, sim_world);
@@ -829,11 +829,11 @@ pub(crate) fn set_default_scenario(shared: &ee_sim::world::game_hooks::SharedWor
 struct Locals {
     slot: super::OwnedPtr,
     other: super::OwnedPtr,
-    archive: super::OwnedPtr,
+    archive: super::OwnedPtr<crate::menu::file_archive::ArchiveKey>,
     campaign_file: super::OwnedPtr,
     map_name: super::OwnedPtr,
     computer_name: super::OwnedPtr,
-    campaign: super::OwnedPtr,
+    campaign: super::OwnedPtr<crate::campaign::CampaignKey>,
 }
 
 #[derive(Clone, Copy)]
@@ -863,7 +863,7 @@ pub(crate) fn create(
     let l = Locals {
         slot: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
         other: super::OwnedPtr::new(super::options_player_new(), super::options_player_delete),
-        archive: super::OwnedPtr::new(super::archive_new(), super::archive_delete),
+        archive: super::OwnedPtr::new(crate::menu::file_archive::create(None), crate::menu::file_archive::delete),
         campaign_file: super::OwnedPtr::new(super::str_new(), super::str_free),
         map_name: super::OwnedPtr::new(super::str_new(), super::str_free),
         computer_name: super::OwnedPtr::new(super::str_new(), super::str_free),

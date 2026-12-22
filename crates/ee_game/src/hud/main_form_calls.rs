@@ -329,16 +329,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
                 *e = if code == EE_SCREENS_MF_NO_EVENT { None } else { c.screen_event_new(code) };
             }
             let keys = [a & 0xffff, a >> 16 & 0xffff, a >> 32 & 0xffff, a >> 48 & 0xffff].map(|k| k as u32);
-            c.mf_add_hot_key(
-                rec,
-                keys[0],
-                keys[1],
-                keys[2],
-                keys[3],
-                events,
-                b as u32,
-                (b >> 32) != 0,
-            );
+            c.mf_add_hot_key(rec, keys[0], keys[1], keys[2], keys[3], events, b as u32, (b >> 32) != 0);
             0
         }
         EE_SCREENS_MF_OP_UNIT => {

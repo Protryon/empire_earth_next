@@ -1048,7 +1048,7 @@ use crate::iced_ui::with_campaign_manager as with_cfm;
 use crate::menu::form_managers::CampaignManager;
 
 /// Fetch the handle before invoking a campaign operation that may reenter the UI.
-pub(crate) fn active_campaign() -> usize {
+pub(crate) fn active_campaign() -> crate::campaign::CampaignKey {
     with_cfm(|m| m.campaign.0)
 }
 
