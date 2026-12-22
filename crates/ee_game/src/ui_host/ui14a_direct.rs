@@ -965,7 +965,7 @@ pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
 fn media_row(index: u32) -> Option<NonZeroUsize> {
-    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize).expose_provenance())
+    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize))
 }
 pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     let media = media_row(media as i32 as u32);
@@ -987,13 +987,13 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::
 }
 pub(crate) fn mf_media_load(rec: &FormCallHead) {
     let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media as u64) {
+    if ee_data::db_tables::media().contains(media) {
         crate::preload_media::media_load(media, true);
     }
 }
 pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
     let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media as u64) {
+    if ee_data::db_tables::media().contains(media) {
         crate::preload_media::media_load(media, false);
     }
 }

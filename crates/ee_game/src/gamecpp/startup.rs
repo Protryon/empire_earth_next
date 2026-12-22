@@ -1414,7 +1414,7 @@ fn load_database(
     if alarm != 0 {
         super::media_load(crate::gamecpp::gameops_direct::sound_object_get(SOUND_HOT_KEY_ALARM as u32), true);
     }
-    sort_effect_media(shared, ee_data::db_tables::media().snapshot().into_iter().map(|p| p as usize));
+    sort_effect_media(shared, ee_data::db_tables::media().snapshot().into_iter());
     // (EEFn0FCA98, which returns 0, is checked here: 0x4c1)
     create_plane_models(&cell.graphics());
     allocate_pools();

@@ -15,12 +15,12 @@
 use std::cell::Cell;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
-use ee_data::db_tables::{animals, buttons, terrains, Animal};
+use ee_data::db_tables::{animals, buttons, Animal};
 use ee_data::media::{self, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
@@ -75,7 +75,7 @@ pub struct EeGameTerrainMembers {
 }
 
 /// An `EETerrainTable` (db\dbterrain.dat's row): the record, the use count, the members. A terrain is filled while
-/// its load owns it ([`terrain_new`]'s box) and is then published in `terrains()`; from there it is reached only
+/// its load owns it ([`terrain_new`]'s box) and is then listed in [`TERRAINS`]; from there it is reached only
 /// by shared reference ([`with_terrain`]): the record and the names are fixed, the textures and the texture set
 /// change through a lock and an atomic.
 pub struct EeGameTerrain {
@@ -236,7 +236,19 @@ pub(super) fn terrain_ambient_chance(i: i32) -> i32 {
     editor_terrain(i).map_or(0, |terrain| terrain.chance)
 }
 
-/// A loaded terrain's place in `terrains()` (`EETerrainTable::Get`'s index).
+/// The loaded terrains by index (`EETerrainTable::sTable`). An operation keeps its terrain alive while the table is
+/// unlocked.
+static TERRAINS: std::sync::RwLock<Vec<Option<Arc<EeGameTerrain>>>> = std::sync::RwLock::new(Vec::new());
+
+fn terrain_rows() -> std::sync::RwLockReadGuard<'static, Vec<Option<Arc<EeGameTerrain>>>> {
+    TERRAINS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+fn terrain_rows_mut() -> std::sync::RwLockWriteGuard<'static, Vec<Option<Arc<EeGameTerrain>>>> {
+    TERRAINS.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A loaded terrain's place in the table (`EETerrainTable::Get`'s index).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainIndex(u32);
 
@@ -253,12 +265,7 @@ impl TerrainIndex {
 
 /// Run `f` with the loaded terrain `t`, by shared reference.
 pub(crate) fn with_terrain<R>(t: TerrainIndex, f: impl FnOnce(&EeGameTerrain) -> R) -> R {
-    with_published(terrains().at(t.0 as usize) as P, f)
-}
-
-/// Run `f` with the published terrain at `t`, by shared reference.
-fn with_published<R>(t: P, f: impl FnOnce(&EeGameTerrain) -> R) -> R {
-    let row = TERRAIN_ROWS.get(t).expect("published terrain");
+    let row = terrain_rows().get(t.0 as usize).cloned().flatten().expect("a loaded terrain");
     f(&row)
 }
 
@@ -274,7 +281,7 @@ fn textures(terrain: &EeGameTerrain) -> std::sync::MutexGuard<'_, Vec<Option<Ani
 
 /// A published terrain at an index (any id; None for an empty row or past the table).
 pub(crate) fn terrain_slot(i: usize) -> Option<TerrainIndex> {
-    (!terrains().at(i).is_null()).then_some(TerrainIndex(i as u32))
+    matches!(terrain_rows().get(i), Some(Some(_))).then_some(TerrainIndex(i as u32))
 }
 
 /// `EETerrainTable::Get`: the loaded terrain at an index; None past the table, for an empty row or a negative id.
@@ -329,8 +336,8 @@ pub(super) fn terrain_color_exists(i: u32) -> bool {
 }
 
 /// The terrains' count (`EETerrainTable::GetNumTables`).
-pub(super) fn terrains_len() -> u32 {
-    terrains().len() as u32
+pub(crate) fn terrains_len() -> u32 {
+    terrain_rows().len() as u32
 }
 
 /// `gDefaultTerrain`, as the host's 64-bit answer.
@@ -371,7 +378,7 @@ fn ambient_classes(extra: &EeDataTerrainExtra) -> Box<[i32]> {
         .collect()
 }
 
-/// `new EETerrainTable`: the record's defaults, no textures, no classes (owned until [`publish`]).
+/// `new EETerrainTable`: the record's defaults, no textures, no classes (owned by the load until its record is in).
 fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLibrary>) -> Box<EeGameTerrain> {
     let fields = terrain_default();
     Box::new(EeGameTerrain {
@@ -390,26 +397,11 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
     })
 }
 
-static TERRAIN_ROWS: super::slots::Slots<EeGameTerrain> = super::slots::Slots::new();
-// the loaders build each terrain boxed; it moves into the slots here
-#[allow(clippy::boxed_local)]
-fn publish(t: Box<EeGameTerrain>) -> P {
-    TERRAIN_ROWS.insert(*t)
-}
-
 /// Release the native strings. The terrain owns its textures and ambient class list.
 fn terrain_free(mut t: EeGameTerrain) {
     let m = &mut t.members;
     super::wstr::free_narrow(&mut m.mName);
     super::wstr::free_narrow(&mut m.mTextureName);
-}
-
-/// Free a published terrain (out of use and out of the table).
-fn terrain_delete(t: P) {
-    if t == 0 {
-        return;
-    }
-    TERRAIN_ROWS.remove(t);
 }
 
 /// The terrain's texture of index `i` (`mTextures[i]`; none while unloaded).
@@ -428,7 +420,7 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
         file,
         ee_data::tables::DbTerrain::SIZE,
         &mut |count| {
-            terrains().resize(count as usize);
+            terrain_rows_mut().resize(count as usize, None);
             *TERRAIN_AMBIENT.write().unwrap() = vec![None; count as usize];
             true
         },
@@ -457,7 +449,8 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
                 super::globals::set!(gDefaultTerrain, fields.mID);
             }
             let ambient = TerrainAmbient::capture(&terrain);
-            terrains().set(i as usize, core::ptr::with_exposed_provenance_mut(publish(terrain)));
+            let old = terrain_rows_mut().get_mut(i as usize).and_then(|slot| slot.replace(Arc::from(terrain)));
+            drop(old);
             if let Some(slot) = TERRAIN_AMBIENT.write().unwrap().get_mut(i as usize) {
                 *slot = Some(std::sync::Arc::new(ambient));
             }
@@ -469,27 +462,21 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
 
 /// EETerrainTable::Unload: every terrain's textures released, the terrains destroyed, the table emptied.
 pub fn terrain_unload() {
-    let count = terrains().len();
-    for i in 0..count {
-        let t = terrains().at(i) as P;
-        if t == 0 {
-            continue;
+    let count = terrain_rows().len();
+    for index in 0..count {
+        let Some(terrain) = terrain_rows_mut()[index].take() else { continue };
+        for texture in textures(&terrain).iter().flatten() {
+            super::ro_models::release_loaded(&terrain.library, *texture);
         }
-        with_published(t, |terrain| {
-            for texture in textures(terrain).iter().flatten() {
-                super::ro_models::release_loaded(&terrain.library, *texture);
-            }
-        });
-        terrain_delete(t);
     }
-    terrains().resize(0);
+    terrain_rows_mut().clear();
     TERRAIN_AMBIENT.write().unwrap().clear();
 }
 
 /// EETerrainTable::DumpAllLoadedMedia: each referenced terrain and each with a list-box preview.
 pub fn terrain_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
     print(file, b"\n\n**********Terrain Table*********\n\n", sim_world);
-    let count = terrains().len() as u32;
+    let count = terrains_len();
     for i in 0..count {
         let Some(t) = terrain_get(i as i32) else {
             continue;
@@ -1042,9 +1029,8 @@ mod tests {
         terrain.fields.mAmbientUnitChance = 12;
         terrain.fields.mIsAmbientsOnly = true;
         terrain.members.mUnitClasses = vec![9, 3, 9].into_boxed_slice();
-        let t = publish(terrain);
-        let snapshot = with_published(t, TerrainAmbient::capture);
-        terrain_delete(t);
+        let snapshot = TerrainAmbient::capture(&terrain);
+        drop(terrain);
         assert_eq!((snapshot.name_id, snapshot.chance, snapshot.ambients_only), (57, 12, true));
         assert_eq!(snapshot.class(-1), None);
         assert_eq!(snapshot.class(0), Some(9));
@@ -1064,20 +1050,20 @@ mod tests {
         copy_name(&mut m.mName, &EeDataName(b"grass".to_vec()));
         assert_eq!(m.mName.bytes(), b"grass");
         copy_name(&mut m.mTextureName, &EeDataName(br"textures\BaseGrass_1.sst".to_vec()));
-        let t = publish(terrain);
-        assert_eq!(with_published(t, |o| o.fields.mColorType), -1);
-        assert_eq!(with_published(t, |t| preview_name(t, &ee_sim::World::new())).as_deref(), Some("basegrass_1_1"));
-        terrain_delete(t);
+        assert_eq!(preview_name(&terrain, &ee_sim::World::new()).as_deref(), Some("basegrass_1_1"));
     }
 
     #[test]
-    fn a_published_terrain_is_borrowed_shared_nested_and_from_two_threads() {
+    fn a_listed_terrain_is_borrowed_shared_nested_and_from_two_threads() {
         let mut terrain = terrain_new(Default::default());
         terrain.fields.mRows = 2;
-        let t = publish(terrain);
+        // No other test lists a terrain.
+        *terrain_rows_mut() = vec![None, Some(Arc::from(terrain))];
+        assert_eq!((terrain_slot(0), terrain_slot(2)), (None, None));
+        let t = terrain_slot(1).unwrap();
         // A nested borrow is the same shared terrain and sees the outer one's writes: neither is a `&mut`.
-        with_published(t, |outer| {
-            with_published(t, |inner| {
+        with_terrain(t, |outer| {
+            with_terrain(t, |inner| {
                 assert!(std::ptr::eq(outer, inner));
                 inner.members.mTextureSetID.store(5, Ordering::Relaxed);
             });
@@ -1087,14 +1073,15 @@ mod tests {
             for _ in 0..2 {
                 s.spawn(|| {
                     for _ in 0..250 {
-                        with_published(t, |o| textures(o).push(None));
-                        assert_eq!(with_published(t, |o| o.fields.mRows), 2);
+                        with_terrain(t, |o| textures(o).push(None));
+                        assert_eq!(with_terrain(t, |o| o.fields.mRows), 2);
                     }
                 });
             }
         });
-        assert_eq!(with_published(t, |o| textures(o).len()), 500);
-        terrain_delete(t);
+        assert_eq!(with_terrain(t, |o| textures(o).len()), 500);
+        terrain_rows_mut().clear();
+        assert_eq!(terrain_slot(1), None);
     }
 
     #[test]
