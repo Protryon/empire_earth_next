@@ -213,18 +213,14 @@ fn screen() -> i64 {
 }
 
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
-/// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
+/// light at 0, colour keying, clockwise culling, lighting, shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
-/// fog type, the projection mode and the vsync.
-fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, projection: bool) {
+/// vsync.
+fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
-    r.set_fog_type(0);
-    if projection {
-        r.set_projection_mode(1);
-    }
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(graphics, |s| {
@@ -336,7 +332,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     );
     verify(r == KESE_OK, 1346);
     set_game_view(&world_cell.camera, START_VIEW);
-    render_states(&graphics, screen(), true);
+    render_states(&graphics, screen());
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
@@ -780,7 +776,7 @@ pub fn change_screen(
     host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
-    render_states(&graphics, screen, false);
+    render_states(&graphics, screen);
     let end = window_end(&origin);
     super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);
     let end = window_end(&origin);
