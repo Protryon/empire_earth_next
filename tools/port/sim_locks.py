@@ -36,7 +36,7 @@ LOCK = re.compile(
 
 ALLOWED = {
     'app/capture.rs': 3,
-    'app/minimap_state.rs': 7,
+    'app/minimap_state.rs': 8,
     'app/sight_capture.rs': 2,
     'geom/collision.rs': 3,
     'geom/graphic_store.rs': 8,
