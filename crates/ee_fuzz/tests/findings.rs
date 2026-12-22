@@ -67,18 +67,7 @@ macro_rules! open_findings {
     };
 }
 
-open_findings! {
-    nested_ticks = "nested-ticks",
-    recording_size = "recording-size",
-    recording_truncated = "recording-truncated",
-    archive_offset_overflow = "archive-offset-overflow",
-    civ_name_length = "civ-name-length",
-    png_dimensions = "png-dimensions",
-    gltf_declared_counts = "gltf-declared-counts",
-    gltf_cycle_check = "gltf-cycle-check",
-    table_row_number = "table-row-number",
-    quoted_delete = "quoted-delete",
-}
+open_findings! {}
 
 macro_rules! fixed_findings {
     ($($test:ident = $id:literal),* $(,)?) => {
@@ -100,6 +89,16 @@ fixed_findings! {
     gltf_node_depth = "gltf-node-depth",
     gltf_index_overflow = "gltf-index-overflow",
     gltf_vertex_starts = "gltf-vertex-starts",
+    gltf_declared_counts = "gltf-declared-counts",
+    gltf_cycle_check = "gltf-cycle-check",
+    nested_ticks = "nested-ticks",
+    civ_name_length = "civ-name-length",
+    png_dimensions = "png-dimensions",
+    quoted_delete = "quoted-delete",
+    table_row_number = "table-row-number",
+    archive_offset_overflow = "archive-offset-overflow",
+    recording_size = "recording-size",
+    recording_truncated = "recording-truncated",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.

@@ -222,8 +222,10 @@ impl Archive {
         let mut offset = offset;
         for entry in self.fat.values_mut() {
             entry.start = offset as i32;
-            entry.end = if entry.length > 0 { offset as i32 + entry.length - 1 } else { offset as i32 };
-            offset = offset.wrapping_add(entry.length as u32);
+            // unsigned words in the file: a member may lie past 2 GiB
+            let next = offset.wrapping_add(entry.length as u32);
+            entry.end = if entry.length > 0 { next.wrapping_sub(1) } else { offset } as i32;
+            offset = next;
         }
     }
 
@@ -505,6 +507,14 @@ mod tests {
         a.set_file_offsets(100);
         assert_eq!(a.fat_find(b"a").unwrap(), FatEntry { start: 100, end: 100, length: 0 });
         assert_eq!(a.fat_find(b"b").unwrap(), FatEntry { start: 100, end: 102, length: 3 });
+        // the words past 2 GiB
+        let mut a = Archive::new();
+        a.fat_insert(b"a", FatEntry { start: 0, end: 0, length: i32::MAX });
+        a.fat_insert(b"b", FatEntry { start: 0, end: 0, length: 3 });
+        a.set_file_offsets(100);
+        assert_eq!(a.fat_find(b"a").unwrap().end as u32, 0x7fff_ffff + 99);
+        let b = a.fat_find(b"b").unwrap();
+        assert_eq!((b.start as u32, b.end as u32), (0x7fff_ffff + 100, 0x7fff_ffff + 102));
     }
 
     #[test]

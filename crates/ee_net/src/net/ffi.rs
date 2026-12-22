@@ -145,8 +145,8 @@ impl QHost for QueueAdapter {
         *value = (self.io.file_read_u32)(f)?;
         Ok(())
     }
-    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<()> {
-        (self.io.file_read)(f, buf).map(drop)
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
+        (self.io.file_read)(f, buf)
     }
 }
 

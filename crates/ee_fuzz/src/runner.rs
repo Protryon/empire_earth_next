@@ -77,7 +77,7 @@ pub fn check(target: &Target, data: &[u8], allocated: impl Fn() -> usize) -> Res
     if result.is_err() {
         return Err(PANIC.with(|p| p.borrow_mut().take()).unwrap_or_else(|| "panic (no hook)".into()));
     }
-    if used > BASE_ALLOCATION + target.growth * data.len() {
+    if used > BASE_ALLOCATION + target.base + target.growth * data.len() {
         return Err(format!("allocates out of proportion ({} MiB or more)", (used >> 20).next_power_of_two() / 2));
     }
     if took > SLOW {

@@ -35,52 +35,7 @@ panic. A large allocation that the system grants is only slow and wasteful: the 
 and refuses it. "Confirmed" means the test reproduces it. How an input gets to the parser in the real game was read
 in the code, not tried, unless it says so.
 
-### Medium: a damaged or hostile file
-
-**`gltf-declared-counts`** (`gltf`, `glb`). Confirmed, three places, files of about 1.4 KB (a mod's model).
-- `ee_models/src/import.rs`: `EE_model.lod0Ranges` allocates up to 3.2 GB with `vec!`, which ends the process when
-  refused.
-- `ee_models/src/document.rs`: an accessor without a `bufferView` is `count` zeros (`floats`, `index_values`; safety1
-  limits it to 2^28 elements), and `decode_base64` reserves the declared `byteLength` whatever the URI's length. Both
-  reserve with `try_reserve_exact`, so a refusal there is an error.
-
-**`gltf-cycle-check`** (`gltf`, `glb`). Confirmed: 40,000 nodes, each the child of the one before (1.2 MB), take 4.8 s
-in the release profile, 10,000 take 0.4 s. The time grows with the square of the depth.
-- Where: `ee_models/src/document.rs`, "no cycle through parents": it walks to the root from every node. A deep file
-  that is refused straight after this loop took 10 s, a flat one with as many nodes 2 s (a busy machine, both).
-- The limit of 64 nested models comes later, in the import, so it does not help. Fix: refuse a depth over that limit
-  here, or mark the nodes already walked.
-
-### Low
-
-**`table-row-number`** (`db_tables`). Confirmed: a `dbterrain` row numbered 4,000,000, 283 bytes, allocates over
-128 MiB. It ended the process before safety1; now it is refused with "bad allocation" when memory runs out.
-- Where: `ee_data/src/content.rs` `compile`. Unlisted rows are filled up to the largest row number, 2^24 by design.
-
-**`png-dimensions`** (`png`). Confirmed: 41 bytes that declare 16384 x 16384 allocate 1 GiB before any pixel is read.
-- Where: `ee_base/src/png.rs` `decode`. The limits are deliberate (2^24 a side, 1 GiB of pixels) but far above any
-  texture. Lower ones, or `try_reserve`, would do.
-
-**`civ-name-length`** (`civ_file`). Confirmed: `ff ff ff ff`.
-- Where: `ee_sim/src/tech/civ_file.rs` `read_file`, the older binary form's name length. Left alone because a `.civ`
-  file is not a save, and a name read short has its own rule there (the position stays).
-
-**`recording-size`**, **`recording-truncated`** (`recording`). Confirmed: `00*8 ff*4`; an empty file, `00*8`,
-`00*8 01 00 00 00`.
-- Where: `ee_net/src/net/recplay.rs` `playback_thread`: `vec![0u8; size]` from the file, and verifies 142, 180 and 185
-  for a file that ends early.
-- Nothing in the game starts a playback today (`playback_mode_file` has no caller outside its module).
-
-**`nested-ticks`** (`packet_factory`). Confirmed: 1,500 ticks inside each other (20 KB) allocate over 256 MiB, 4,900
-over 4 GiB, since every level copies what is inside it. On a 1 MiB stack 3,000 also overflow it (dev profile).
-- Where: `netrecord::build`. A datagram is at most 512 bytes (about 38 levels), so only a recording could carry it.
-
-**`quoted-delete`** (`numbers`). Confirmed: a text with U+007F.
-- Where: `ee_data/src/text.rs` `quote_text` writes the character as it is and `parse_yaml` refuses it, so a saved
-  civilization with it in its name would not load again. Write it as `\x7f`.
-
-**`archive-offset-overflow`** (`archive`). Confirmed, dev profile only (overflow checks); the release profile wraps.
-- Where: `ee_base/src/fs/archive.rs` `set_file_offsets`: `offset as i32 + entry.length`.
+None.
 
 ## Fixed
 
@@ -95,11 +50,35 @@ By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ord
 | `gltf-index-overflow` | `gltf` | A view at offset 2^64 - 1 panicked in the dev profile |
 | `gltf-vertex-starts` | `gltf` | `EE_model.vertexStarts` made up to 2^32 slots |
 
-After the lane, in `ee_game`:
+Later, on the same branch:
 
 - `undefined-message-type` (`packet_factory`): two bytes from another machine, a type inside the engine's or the
   game's range that names no message, ended the process through `verify`. Such a message is now dropped, like a type
   outside both ranges. Inside a tick it ends the list, and the inputs before it are kept.
+- `gltf-declared-counts` (`gltf`, `glb`): a model file of 1.4 KB allocated up to 3.2 GB, in three places. `lod0Ranges`
+  that reach past the triangles there are (a gap) are ignored now, as such `vertexStarts` are; no shipped model has
+  one. An accessor holds at most 16 values for each byte of its buffer, one without a view for each byte of the file
+  and its buffers. A base64 buffer longer than its text is refused before it is allocated.
+- `gltf-cycle-check` (`gltf`, `glb`): the search for a circle of nodes walked to the root from every node, 4.8 s for a
+  chain of 40,000. It walks each node once now.
+- `nested-ticks` (`packet_factory`): 1,500 ticks inside each other (20 KB) allocated over 256 MiB, as every level copied
+  what was inside it. A tick or a tick's answer inside another is refused now, with the message around it. Only the
+  host makes the one and only a client the other, and neither ever queues them as inputs.
+- `civ-name-length` (`civ_file`): the older binary form's name length, up to 4 GiB, was allocated before the name was
+  read. The name is taken from the file's bytes now. One that is not all there is still not set.
+- `png-dimensions` (`png`): 41 bytes that declared 16384 x 16384 pixels allocated 1 GiB. Deflate expands a byte to at
+  most 1,032, so a picture larger than that many times its file is refused as one that ends early, which it does.
+- `quoted-delete` (`numbers`): a civilization saved with a U+007F in its name (Ctrl+Backspace types one) did not load
+  again, as YAML refuses the character. It is written as `\x7f` now, and so are the others that YAML refuses. A file
+  saved with the character itself loads too.
+- `table-row-number` (`db_tables`): a row numbered 4,000,000 in 283 bytes made as many records. No real limit is known
+  for a table's rows, so this one is chosen: a text may leave out up to 65,536 rows (the game's own leave out up to
+  about 3,700). Rows that are listed are not limited by it.
+- `archive-offset-overflow` (`archive`, dev profile only): the offsets of an archive's members past 2 GiB overflowed a
+  signed sum. The file holds unsigned words, so the sum is unsigned now, with the release profile's results.
+- `recording-size`, `recording-truncated` (`recording`): a recorded message's size, up to 4 GiB, was allocated before
+  it was read, and a recording that ended early ended the process. A message is read in 64 KiB pieces now, and the end
+  of the file ends the playback. Nothing in the game starts a playback today.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 
@@ -108,17 +87,30 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 - `astar/cm_file.rs` `load` (the continent regions) and `astar/pm.rs` `CFile::bytes` (a path search's storage)
   allocated the declared u32 size first. They now read in 64 KiB pieces. `CFile` has no target of its own; it shares
   the tested function.
+- `units/player_save.rs`, the off-map records: the list was sized from the file's count before the first record, so a
+  count of 2^32 - 1 asked for 103 GB and ended the process. The records are made as they are read now.
 
 ## Suspicions
 
-The first two were read, not reproduced. The YAML ones were seen, but do no harm under the game's conditions.
-
-- One address after another can take all 254 client places of a host (base-safety.md has it too).
-- `ee_sim/src/units/player_save.rs`, the off-map records: a list sized from a count in the file. It keeps the
-  original's order (resize, then read) on purpose, so it was not changed.
-- YAML nested about 50 deep (`- - - ...`, 100 bytes) overflows a 1 MiB stack in the dev profile. On the game's 16 MiB
-  it is fine up to the reader's limit of 64 levels. It matters only if a small thread reads YAML.
-- A YAML alias bomb is refused by the crate's node budget, after about 256 MiB of allocations in all.
+- One machine can take all 254 client places of a host (base-safety.md has it too). `ee_net_tcp`'s `receive_from`
+  gives a place to every new sender of a join, and never gives one back: `reset_client_connection` only sets the
+  place's port to 0. The test `receive_from_never_numbers_a_client_as_the_server` fills a host from one address. Not
+  changed. The options:
+  - Use a place again once its client is reset. No wire change, but late messages of the old client must not count as
+    the new one's.
+  - Take a place back when no transfer connection follows the join in some seconds. No wire change; it needs a clock
+    in the plugin and a chosen time.
+  - Limit the places of one address that have no transfer connection yet. Simple, but the number is chosen, players
+    behind one router share an address, and on a LAN a sender's address can be forged.
+  - Ask for a secret from the lobby in the join. The only one that keeps strangers out; it changes the protocol.
+- `ee_sim/src/units/player_save.rs`, the herds: the list of handles is sized from the file's count
+  (`install_sites` in `player_archive.rs`, 8 bytes each) before the first herd is read. Read, not reproduced: that
+  file is not in the unit-test build.
+- YAML nested as deep as the reader allows (64 levels) needs over 2 MiB of stack in the dev profile, some 35 KiB a
+  level. The game thread has 16 MiB. The release profile reads it on 512 KiB. Our own files are at most 5 deep. Left
+  as it is.
+- A YAML alias bomb (700 bytes for 10^12 values) is refused by the crate's node budget with at most 75 MiB in use,
+  after 0.3 s in the release profile and 2.6 s in the dev one. Left as it is.
 
 ## Not covered
 
@@ -128,8 +120,11 @@ The first two were read, not reproduced. The YAML ones were seen, but do no harm
 
 ## Sessions
 
-On the merged tree, 2026-12-21, Windows, stable 1.99.1: no new failure in any of them. "Open" is the share of the
-1,000,000 cases that match an open finding, a measure of what is hidden until it is fixed.
+After the fixes, 2026-12-22, Windows, stable 1.99.1: all 29 targets, dev profile, 50,000 cases each, seed 400. No
+failure, and no input was stepped past, as `KNOWN` is empty. There has been no release session since the fixes.
+
+Before the last ten fixes, 2026-12-21, on the merged tree: no new failure in any of them. "Open" is the share of the
+1,000,000 cases that matched a finding open then, so those inputs did not count. All are fixed now.
 
 | Target | Dev: cases, seed | Release: cases, seed | Open |
 | --- | --- | --- | ---: |
@@ -163,11 +158,9 @@ On the merged tree, 2026-12-21, Windows, stable 1.99.1: no new failure in any of
 | `lobby_json` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `relay_frame` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 
-- `recording` and `numbers` have no release session: their open findings are panics, which the release profile cannot
-  step past.
-- The runner steps past a glTF text with a number from 2^19 to 2^40 in it, and a table text with one from 4,096 to
-  2^24, whether or not the number is a count. That is wider than the findings.
-- `gltf` and `glb` are allowed 64 KiB per byte: a 65,535-vertex accessor without a view, 255 bytes, is
-  `gltf-declared-counts` at a harmless size.
+- `recording` and `numbers` had no release session: their findings were panics, which the release profile cannot step
+  past.
+- The runner does not see growth below its allowance: 64 KiB for each input byte in `gltf` and `glb`, 128 KiB in `png`,
+  and 144 MiB for any table in `db_tables` (the 65,536 rows a text may leave out).
 - "Clean" is only as deep as the seeds. `tests/seeds.rs` checks that the readers accept the seeds of the saves,
   storages, pictures, models, tables and rules. It does not check the network, archive, compression and lobby seeds.

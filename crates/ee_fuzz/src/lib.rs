@@ -27,6 +27,8 @@ pub struct Target {
     pub words: &'static [&'static str],
     /// Bytes the target may allocate per input byte, beyond [`runner::BASE_ALLOCATION`].
     pub growth: usize,
+    /// What a case may allocate whatever its size, on top of [`runner::BASE_ALLOCATION`].
+    pub base: usize,
 }
 
 /// The target of this name.

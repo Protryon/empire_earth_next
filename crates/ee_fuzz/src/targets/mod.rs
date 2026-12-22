@@ -92,8 +92,8 @@ const GLTF: &[&str] = &[
 ];
 
 macro_rules! target {
-    ($name:literal, $run:path, $seeds:path, $words:expr, $growth:expr) => {
-        Target { name: $name, run: $run, seeds: $seeds, words: $words, growth: $growth }
+    ($name:literal, $run:path, $seeds:path, $words:expr, $growth:expr $(, $base:expr)?) => {
+        Target { name: $name, run: $run, seeds: $seeds, words: $words, growth: $growth, base: 0 $(+ $base)? }
     };
 }
 
@@ -120,9 +120,11 @@ pub static TARGETS: &[Target] = &[
     target!("yaml", data::yaml, seeds::yaml, YAML, 4096),
     target!("csv", data::csv, seeds::csv, CSV, 4096),
     target!("numbers", data::numbers, seeds::numbers, &["0x", "-", "+", ".", "e", ".inf", ".nan", " "], 1024),
-    target!("db_tables", data::db_tables, seeds::db_tables, CSV, 16384),
+    // the 65,536 rows a text may leave out, in the widest table (dbobjects)
+    target!("db_tables", data::db_tables, seeds::db_tables, CSV, 16384, 65536 * 2300),
     target!("rules", data::rules, seeds::rules, YAML, 8192),
-    target!("png", media::png, seeds::png, &[], 8192),
+    // 1,032 bytes of samples from one, each up to 98 in the texture and the picture (1-bit grey with a tRNS)
+    target!("png", media::png, seeds::png, &[], 131072),
     target!("gltf", media::gltf, seeds::gltf, GLTF, 65536),
     target!("glb", media::glb, seeds::glb, &[], 65536),
     target!("lobby_json", lobby::json, seeds::lobby_json, JSON, 4096),

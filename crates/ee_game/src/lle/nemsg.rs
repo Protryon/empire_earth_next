@@ -440,7 +440,7 @@ mod tests {
         assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
         assert_eq!(number, 0x12345678);
         let mut out = [0; 3];
-        assert_eq!(q.file_read(file.handle(), &mut out), Ok(()));
+        assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
         assert_eq!(&out, b"abc");
         assert!((q.io.file_read)(file.handle(), &mut out).is_err());
     }
