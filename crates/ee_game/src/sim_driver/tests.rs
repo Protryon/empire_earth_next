@@ -216,8 +216,8 @@ fn the_report() {
         ..PlayerSample::default()
     };
     let samples = vec![
-        Sample { game_ms: 0, pt: 0, wall: 0.0, world_borrows: 0, players: vec![p1.clone()] },
-        Sample { game_ms: 30000, pt: 600, wall: 1.234, world_borrows: 9000, players: vec![p1, p2] },
+        Sample { game_ms: 0, pt: 0, wall: 0.0, players: vec![p1.clone()] },
+        Sample { game_ms: 30000, pt: 600, wall: 1.234, players: vec![p1, p2] },
     ];
     let chosen =
         vec![Chosen { control: 30, label: "slot 0 human".into(), value: "#0".into(), line: "Human".into(), index: 0 }];
@@ -237,13 +237,11 @@ fn the_report() {
     });
     let want = "{\n  \"test_only\": true,\n  \"kind\": \"ee-sim-v1\",\n  \"setup\": {\"seed\": 2, \"computers\": 2, \"game_seconds\": 2700, \"pt_rate\": 40, \"no_human_defeat\": true, \"human_out\": true, \"cheats\": \"all\", \"personality\": \"\", \"engine\": \"classic\", \"sets\": [\"x=1\"],\n    \"lobby\": [{\"control\": 30, \"value\": \"#0\", \"index\": 0, \"line\": \"Human\"}]},\n  \"outcome\": \"last-computer-standing\",\n";
     assert!(text.starts_with(want), "{text}");
-    assert!(text.contains("  \"wall_seconds_game\": 0.00,\n  \"wall_phases\": {\"startup\": 0.50},\n  \"game_ms\": 30000,\n  \"pt\": 600,\n  \"world_borrows\": 9000,\n"));
+    assert!(text.contains("  \"wall_seconds_game\": 0.00,\n  \"wall_phases\": {\"startup\": 0.50},\n  \"game_ms\": 30000,\n  \"pt\": 600,\n"));
     assert!(text.contains("  \"alive_computers\": [2],\n  \"winners\": [2],\n  \"winner\": 2,\n  \"defeat_order\": [{\"player\": 3, \"game_ms\": 5, \"pt\": 7}],\n"));
     assert!(text.contains("\"epoch_ms\": {\"1\": [0, 100]},\n"));
     assert!(text.contains("{\"index\": 2, \"human\": false, \"result\": 1, \"epoch\": 2, \"population\": 0, \"victory_units\": 5, \"citizens\": 0, \"army\": 0, \"buildings\": 0, \"naval\": 0, \"air\": 0, \"towers\": 0, \"walls\": 0, \"wonders\": 0, \"strength\": 0, \"value\": 0, \"resources\": {\"food\": 1, \"wood\": 2, \"stone\": 3, \"gold\": 4, \"iron\": 5}}"));
-    assert!(
-        text.contains("    {\"game_ms\": 30000, \"pt\": 600, \"wall\": 1.23, \"world_borrows\": 9000, \"players\": [{")
-    );
+    assert!(text.contains("    {\"game_ms\": 30000, \"pt\": 600, \"wall\": 1.23, \"players\": [{"));
     assert!(text.ends_with("}]}\n  ],\n  \"exit_code\": 0\n}\n"));
     let failed = report(&ReportInput {
         error: "boom",

@@ -159,8 +159,6 @@ struct Times {
     start: Instant,
     phase: Instant,
     game: Option<Instant>,
-    /// `Game::tick_borrows` when the game started (a batch's games share the process's count)
-    borrows: u64,
     phases: Vec<(String, f64)>,
 }
 
@@ -262,7 +260,7 @@ pub fn install(
             checksum_last_pt: 0,
             next_tick_dump: 0,
         }),
-        times: Mutex::new(Times { start, phase: start, game: None, borrows: 0, phases: Vec::new() }),
+        times: Mutex::new(Times { start, phase: start, game: None, phases: Vec::new() }),
         chosen: Mutex::new(Vec::new()),
         left_game: Mutex::new(false),
         game_index: Mutex::new(0),
@@ -424,12 +422,8 @@ impl Driver {
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
     fn take_sample(&self, world: Option<ee_sim::world::WorldView<'_>>) -> Sample {
         let p = self.game.physics();
-        let (wall, borrows) = {
-            let times = lock(&self.times);
-            (times.game.map_or(0.0, |g| g.elapsed().as_secs_f64()), times.borrows)
-        };
-        let world_borrows = self.game.tick_borrows().wrapping_sub(borrows);
-        let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, world_borrows, players: Vec::new() };
+        let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
+        let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = world else { return s };
         let count = w.num_players() as usize;
         let current = w.current_player_index();
@@ -1334,11 +1328,7 @@ impl Driver {
         drop(scope);
         self.note(&format!("GAME players {count} local {current}: running"));
         self.phase("loading");
-        {
-            let mut times = lock(&self.times);
-            times.game = Some(Instant::now());
-            times.borrows = self.game.tick_borrows();
-        }
+        lock(&self.times).game = Some(Instant::now());
         self.game.set_after_tick(true);
         self.game.set_run(true);
         {

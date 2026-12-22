@@ -42,8 +42,6 @@ pub struct Sample {
     pub game_ms: i32,
     pub pt: u32,
     pub wall: f64,
-    /// the world borrows the game's ticks have made so far (`sim_world::tick_borrows`)
-    pub world_borrows: u64,
     pub players: Vec<PlayerSample>,
 }
 
@@ -192,7 +190,6 @@ pub fn report(r: &ReportInput) -> String {
     let last = r.samples.last();
     let _ = writeln!(j, "  \"game_ms\": {},", last.map_or(0, |s| s.game_ms));
     let _ = writeln!(j, "  \"pt\": {},", last.map_or(0, |s| s.pt));
-    let _ = writeln!(j, "  \"world_borrows\": {},", last.map_or(0, |s| s.world_borrows));
     let _ = writeln!(j, "  \"no_human_defeat_hits\": {},", r.no_human_defeat_hits);
     let mut alive = Vec::new();
     let mut winners = Vec::new();
@@ -241,11 +238,10 @@ pub fn report(r: &ReportInput) -> String {
     for (k, s) in r.samples.iter().enumerate() {
         let _ = write!(
             j,
-            "    {{\"game_ms\": {}, \"pt\": {}, \"wall\": {:.2}, \"world_borrows\": {}, \"players\": {}{}",
+            "    {{\"game_ms\": {}, \"pt\": {}, \"wall\": {:.2}, \"players\": {}{}",
             s.game_ms,
             s.pt,
             s.wall,
-            s.world_borrows,
             players(s),
             if k + 1 < r.samples.len() { "},\n" } else { "}\n" }
         );

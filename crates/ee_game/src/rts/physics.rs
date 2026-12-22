@@ -563,7 +563,6 @@ trait TickDriver: PhysicsCpp {
 #[cfg(not(test))]
 impl TickDriver for Ffi {
     fn tick(&mut self, physics: usize, scope: &WorldScope) {
-        let _tick = crate::sim_world::TickScope::enter();
         crate::physics::ee_physics_tick(physics, scope)
     }
 }

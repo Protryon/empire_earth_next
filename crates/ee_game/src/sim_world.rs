@@ -10,8 +10,6 @@
 
 use std::cell::Cell;
 use std::panic::Location;
-#[cfg(not(test))]
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
@@ -108,9 +106,6 @@ pub struct WorldCell {
     enforce_guard: AtomicBool,
     #[cfg(not(test))]
     has_teams: AtomicBool,
-    /// World borrows made inside physics ticks, over the process's life.
-    #[cfg(not(test))]
-    tick_borrows: AtomicU64,
 }
 
 impl WorldCell {
@@ -129,8 +124,6 @@ impl WorldCell {
             enforce_guard: AtomicBool::new(false),
             #[cfg(not(test))]
             has_teams: AtomicBool::new(false),
-            #[cfg(not(test))]
-            tick_borrows: AtomicU64::new(0),
         }
     }
 }
@@ -347,40 +340,6 @@ impl WorldScope {
 
     pub(crate) fn view(&self) -> Option<ee_sim::world::WorldView<'_>> {
         self.token().view()
-    }
-}
-
-/// One physics tick, on the thread that holds the [`WorldCell`] write guard. Its end adds the tick's
-/// world borrows to [`tick_borrows`]; borrows between ticks belong to other threads' pace and are left out.
-#[cfg(not(test))]
-pub(crate) struct TickScope {
-    before: u64,
-}
-
-#[cfg(not(test))]
-impl TickScope {
-    pub(crate) fn enter() -> Self {
-        Self { before: cell().world.lock().borrows() }
-    }
-}
-
-#[cfg(not(test))]
-impl Drop for TickScope {
-    fn drop(&mut self) {
-        let made = cell().world.lock().borrows().wrapping_sub(self.before);
-        cell().tick_borrows.fetch_add(made, Ordering::Relaxed);
-    }
-}
-
-/// World borrows made inside physics ticks since the process started (EE-SIM's report; `tools/sim_perf.py`).
-pub(crate) fn tick_borrows() -> u64 {
-    #[cfg(not(test))]
-    {
-        cell().tick_borrows.load(Ordering::Relaxed)
-    }
-    #[cfg(test)]
-    {
-        0
     }
 }
 

@@ -182,7 +182,6 @@ pub struct WorldAccess {
     shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
-    borrows: Cell<u64>,
 }
 
 impl WorldAccess {
@@ -192,14 +191,7 @@ impl WorldAccess {
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             caller: Cell::new(Location::caller()),
-            borrows: Cell::new(0),
         }
-    }
-
-    /// How many times this world has been borrowed. The borrows a tick makes are
-    /// about half of its cost, and unlike its time they hardly vary between runs of a seed.
-    pub fn borrows(&self) -> u64 {
-        self.borrows.get()
     }
 
     /// Clone the session handle, leaving the game-state borrow untouched.
@@ -236,7 +228,6 @@ impl WorldAccess {
         // Only read on contention. The RefMut, including on unwind, determines
         // whether there is an active caller and releases the borrow on drop.
         self.caller.set(caller);
-        self.borrows.set(self.borrows.get().wrapping_add(1));
         world
     }
 

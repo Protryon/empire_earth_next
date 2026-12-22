@@ -1,6 +1,0 @@
-# tools/sim_perf.py borrows: per seed the ticks and the world borrows of the oracle's game over 900 game seconds.
-# Lower is better. A seed fails above its count + 0.5%; after an improvement, or a change meant to alter the game,
-# rewrite with --update.
-# seed ticks borrows
-2 14406 110551878
-3 14406 104559325

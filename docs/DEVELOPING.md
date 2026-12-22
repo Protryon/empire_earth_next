@@ -233,16 +233,6 @@ epoch, citizens, army, buildings, population and resources every `--sample-secon
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
-**What a tick costs** (`tools/sim_perf.py`). `borrows` counts the entries to the World the ticks of two seeded games
-make (the report's `world_borrows`) and fails when either makes over 0.5% more than `tools/sim_borrows_expect.txt`
-says (25 s). A borrow is a lock, a `RefCell` and usually a unit lookup; about half of a tick goes there. The count
-hardly varies between runs, where a time swings with the machine's load. `profile` samples a game with Linux perf.
-
-```
-python -I tools/sim_perf.py borrows                              # the gate; --update after a gain or a change to the game
-python -I tools/sim_perf.py profile --build --sudo --from 600    # -> build/sim/perf/<time>/self.txt, inclusive.txt
-```
-
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:

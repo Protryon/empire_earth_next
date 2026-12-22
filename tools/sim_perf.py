@@ -1,22 +1,20 @@
-"""TEST ONLY: what a tick of the headless simulation costs: its world borrows (a gate) and its profile (Linux).
+"""TEST ONLY: what the headless simulation costs, with Linux perf (Windows: tools/sim_profile.py).
 
-  python -I tools/sim_perf.py borrows [--exe EXE] [--seeds 2,3] [--update]
+  python -I tools/sim_perf.py cost BASE_EXE [EXE ...] [--seeds 2,3] [--game-seconds 900] [--sudo]
   python -I tools/sim_perf.py profile [--exe EXE | --build] [--sudo] [--from 600] [--seconds 15] [-- EE-SIM options]
-  python -I tools/sim_perf.py selftest
 
-`borrows` plays the oracle's game (tools/sim_oracle.py: 2 computer players, Hard, no cheats) for 900 game seconds a seed
-and compares the world borrows its ticks made (the report's "world_borrows") with tools/sim_borrows_expect.txt. A borrow
-is one entry to the World through its owner (ee_sim WorldAccess): each costs a lock, a RefCell and usually a unit
-lookup, and together they are about half of a tick. Runs of a seed differ by some ten borrows in 100 million, on a busy
-machine too, so unlike a time the count can gate a change. It fails when a seed makes over 0.5% more borrows than its line
-says. When it makes fewer, --update writes the new, lower count: commit that with the change. A change that is meant
-to alter the game (its ticks, units or AI decisions) alters the count too: --update, and say so in the commit.
+`cost` plays the oracle's game (tools/sim_oracle.py: 2 computer players, Hard, no cheats) with each exe and prints the
+user-mode instructions a tick takes, and the change from BASE_EXE. Unlike a time, the count hardly moves with the
+machine's load, so builds can be compared while other work runs. It does not see cache misses or lock waits: confirm a
+claimed speedup with a timed run on an idle machine. The exes must play the same game: it fails when the ticks differ
+(compare the games themselves with tools/sim_oracle.py). An exe's name must start with ee-sim.
 
-`profile` samples a game with Linux perf (Windows: tools/sim_profile.py) from --from game seconds on, for --seconds of
-wall time (the game's end cuts it short), and writes to build/sim/perf/<time>/: perf.data, self.txt (functions by their
-own time) and inclusive.txt (with their callees). --build makes an ee-sim with frame pointers first, in build/perf (the
-call stacks, so inclusive.txt, need them; a second build of everything). perf needs kernel.perf_event_paranoid at 2 or
-less, or --sudo. The options after -- are EE-SIM's (default: the oracle's seed 2, 45 minutes).
+`profile` samples a game from --from game seconds on, for --seconds of wall time (the game's end cuts it short), and
+writes to build/sim/perf/<time>/: perf.data, self.txt (functions by their own time) and inclusive.txt (with their
+callees). --build makes an ee-sim with frame pointers first, in build/perf (the call stacks, so inclusive.txt, need
+them; a second build of everything). The options after -- are EE-SIM's (default: the oracle's seed 2, 45 minutes).
+
+perf needs kernel.perf_event_paranoid at 2 or less, or --sudo (only perf runs as root, not the game).
 """
 import argparse
 import concurrent.futures
@@ -33,77 +31,70 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import sim  # noqa: E402
 
-EXPECT = ROOT / "tools" / "sim_borrows_expect.txt"
 GAME = ["--difficulty", "Hard", "--cheats", "none"]
-GAME_SECONDS = 900
-SLACK = 5   # per mille: far above the run-to-run noise (about 1 in 10 million): small additions pass, a scan does not
-HEADER = """\
-# tools/sim_perf.py borrows: per seed the ticks and the world borrows of the oracle's game over 900 game seconds.
-# Lower is better. A seed fails above its count + 0.5%; after an improvement, or a change meant to alter the game,
-# rewrite with --update.
-# seed ticks borrows
-"""
 
 
-def read_expect(text):
-    rows = (line.split() for line in text.splitlines() if line.strip() and not line.startswith("#"))
-    return {int(seed): (int(ticks), int(borrows)) for seed, ticks, borrows in rows}
+def check_perf(sudo):
+    if sys.platform != "linux":
+        sys.exit("this uses Linux perf; on Windows: tools/sim_profile.py")
+    if not shutil.which("perf"):
+        sys.exit("perf is missing (Debian: linux-perf; Ubuntu: linux-tools-generic)")
+    paranoid = int(pathlib.Path("/proc/sys/kernel/perf_event_paranoid").read_text())
+    if paranoid > 2 and not sudo and os.geteuid() != 0:
+        sys.exit(f"kernel.perf_event_paranoid is {paranoid}: run with --sudo, or lower it to 2")
 
 
-def write_expect(rows):
-    return HEADER + "".join(f"{seed} {ticks} {borrows}\n" for seed, (ticks, borrows) in sorted(rows.items()))
+def instructions(text):
+    """perf stat -x, output -> the instructions:u count"""
+    for line in text.splitlines():
+        fields = line.split(",")
+        if len(fields) > 2 and fields[2].startswith("instructions"):
+            return int(fields[0])   # "<not supported>" raises: no hardware counter (a virtual machine)
+    raise ValueError(f"no instructions count in {text!r}")
 
 
-def judge(want, got):
-    """(ticks, borrows) expected (None: no line) and measured -> (passes, the reason)"""
-    if want is None:
-        return False, "no line for this seed (--update)"
-    change = f"{100 * (got[1] / want[1] - 1):+.2f}% borrows"
-    if got[0] != want[0]:
-        return False, f"{got[0]} ticks, not {want[0]}: another game was played ({change})"
-    if got[1] * 1000 > want[1] * (1000 + SLACK):
-        return False, f"{change}: the ticks enter the world more often"
-    return True, change + (" (--update keeps the gain)" if got[1] * (1000 + SLACK) < want[1] * 1000 else "")
-
-
-def play(exe, seed, out):
-    """One game in its own stage -> (ticks, borrows)"""
-    slot = f"borrows-{os.getpid()}-{seed}"
-    report = out / f"report-{seed}.json"
-    report.unlink(missing_ok=True)
+def count(exe, seed, seconds, sudo, out):
+    """One game in its own stage -> (ticks, instructions)"""
+    slot = f"cost-{os.getpid()}-{threading.get_ident()}"
+    report, stat = out / f"{slot}.json", out / f"{slot}.stat"
     try:
         stage = sim.prepare("open", slot)
-        args = ["--seed", seed, *GAME, "--game-seconds", GAME_SECONDS, "--report", report, "--trace", os.devnull]
-        r = subprocess.run(sim.command(exe, stage, [str(a) for a in args]), capture_output=True, text=True)
-        (out / f"log-{seed}.txt").write_text(r.stdout + r.stderr)
+        args = ["--seed", seed, *GAME, "--game-seconds", seconds, "--report", report, "--trace", os.devnull]
+        game = sim.command(exe, stage, [str(a) for a in args])
+        if sudo:   # back to this user for the game itself
+            game = ["setpriv", f"--reuid={os.getuid()}", f"--regid={os.getgid()}", "--init-groups", *game]
+        r = subprocess.run([*(["sudo", "--preserve-env"] if sudo else []), "perf", "stat", "-x,", "-e", "instructions:u",
+                            "-o", str(stat), "--", *game], capture_output=True, text=True, errors="replace")
+        if r.returncode or not report.exists():
+            sys.exit(f"{exe}, seed {seed}: exit {r.returncode}\n{r.stderr[-2000:]}")
+        return json.loads(report.read_text())["pt"], instructions(stat.read_text())
     finally:
         shutil.rmtree(sim.STAGES / slot, ignore_errors=True)
-    if r.returncode or not report.exists():
-        sys.exit(f"seed {seed}: ee-sim ended with {r.returncode}: {out / f'log-{seed}.txt'}")
-    d = json.loads(report.read_text())
-    if "world_borrows" not in d:
-        sys.exit(f"{exe}: its report has no world_borrows (an older build)")
-    return d["pt"], d["world_borrows"]
+        report.unlink(missing_ok=True)
+        stat.unlink(missing_ok=True)
 
 
-def borrows(a):
+def cost(a):
+    check_perf(a.sudo)
+    exes = [e.resolve() for e in a.exes]
+    for e in exes:
+        if not e.exists():
+            sys.exit(f"{e} is missing: {sim.BUILD_HINT}")
     seeds = [int(s) for s in a.seeds.split(",")]
-    out = ROOT / "build" / "sim" / "borrows"
+    out = ROOT / "build" / "sim" / "cost"
     out.mkdir(parents=True, exist_ok=True)
-    want = read_expect(EXPECT.read_text()) if EXPECT.exists() else {}
+    jobs = [(e, s) for e in exes for s in seeds]
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        got = dict(zip(seeds, pool.map(lambda s: play(a.exe, s, out), seeds)))
-    failed = 0
-    for seed, (ticks, count) in got.items():
-        ok, why = judge(want.get(seed), (ticks, count))
-        failed += not ok
-        print(f"seed {seed}: {count} borrows in {ticks} ticks ({count / max(ticks, 1):.0f} a tick), {why}")
-    if a.update:
-        EXPECT.write_text(write_expect({**want, **got}))
-        print(f"wrote {EXPECT.relative_to(ROOT)}")
-        return 0
-    print("sim borrows: " + ("FAIL" if failed else "PASS"))
-    return 1 if failed else 0
+        got = dict(zip(jobs, pool.map(lambda j: count(*j, a.game_seconds, a.sudo, out), jobs)))
+    other_game = False
+    for seed in seeds:
+        base_ticks, base = got[exes[0], seed]
+        for e in exes:
+            ticks, n = got[e, seed]
+            note = "" if ticks == base_ticks else f"  ANOTHER GAME: {base_ticks} ticks in the base"
+            other_game |= ticks != base_ticks
+            print(f"seed {seed}: {n / ticks / 1e6:8.3f} M instructions/tick {100 * (n / base - 1):+7.2f}%  {e}{note}")
+    return 1 if other_game else 0
 
 
 def build():
@@ -116,13 +107,7 @@ def build():
 
 
 def profile(a):
-    if sys.platform != "linux":
-        sys.exit("profile uses Linux perf; on Windows: tools/sim_profile.py")
-    if not shutil.which("perf"):
-        sys.exit("perf is missing (Debian: linux-perf; Ubuntu: linux-tools-generic)")
-    paranoid = int(pathlib.Path("/proc/sys/kernel/perf_event_paranoid").read_text())
-    if paranoid > 2 and not a.sudo and os.geteuid() != 0:
-        sys.exit(f"kernel.perf_event_paranoid is {paranoid}: run with --sudo, or lower it to 2")
+    check_perf(a.sudo)
     exe = build() if a.build else a.exe
     args = a.args[1:] if a.args[:1] == ["--"] else a.args
     args = args or ["--seed", "2", *GAME, "--game-seconds", "2700"]
@@ -166,27 +151,16 @@ def profile(a):
     return 0
 
 
-def selftest():
-    rows = {3: (14, 900), 2: (10, 1000)}
-    assert read_expect(write_expect(rows)) == rows
-    assert write_expect(rows).splitlines()[-2:] == ["2 10 1000", "3 14 900"]
-    assert judge((10, 1000), (10, 1000))[0] and judge((10, 1000), (10, 1005))[0]
-    assert not judge((10, 1000), (10, 1006))[0]
-    assert judge((10, 1000), (10, 500)) == (True, "-50.00% borrows (--update keeps the gain)")
-    assert not judge((10, 1000), (11, 1000))[0] and not judge(None, (10, 1000))[0]
-    print("sim_perf selftest: ok")
-    return 0
-
-
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
-                                 epilog=__doc__.split("\n", 2)[2])
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__.split("\n", 2)[2],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("borrows")
-    b.add_argument("--exe", type=pathlib.Path, default=sim.DEFAULT_EXE)
-    b.add_argument("--seeds", default="2,3")
-    b.add_argument("--jobs", type=int, default=2)
-    b.add_argument("--update", action="store_true", help="write the measured counts to tools/sim_borrows_expect.txt")
+    c = sub.add_parser("cost")
+    c.add_argument("exes", nargs="+", type=pathlib.Path, help="the base ee-sim, then the ones to compare with it")
+    c.add_argument("--seeds", default="2,3")
+    c.add_argument("--game-seconds", type=int, default=900)
+    c.add_argument("--jobs", type=int, default=2)
+    c.add_argument("--sudo", action="store_true", help="run perf through sudo (the game runs as this user)")
     p = sub.add_parser("profile")
     p.add_argument("--exe", type=pathlib.Path, default=sim.DEFAULT_EXE)
     p.add_argument("--build", action="store_true", help="build and profile an ee-sim with frame pointers")
@@ -196,15 +170,13 @@ def main():
     p.add_argument("--hz", type=int, default=997)
     p.add_argument("--top", type=int, default=25, help="the functions to print")
     p.add_argument("args", nargs=argparse.REMAINDER, help="EE-SIM's options (after --)")
-    sub.add_parser("selftest")
     a = ap.parse_args()
-    if a.command == "selftest":
-        return selftest()
-    if not (a.command == "profile" and a.build):
-        a.exe = a.exe.resolve()
-        if not a.exe.exists():
-            sys.exit(f"{a.exe} is missing: {sim.BUILD_HINT}")
-    return borrows(a) if a.command == "borrows" else profile(a)
+    if a.command == "cost":
+        return cost(a)
+    if not a.build and not a.exe.exists():
+        sys.exit(f"{a.exe} is missing: {sim.BUILD_HINT}")
+    a.exe = a.exe.resolve()
+    return profile(a)
 
 
 if __name__ == "__main__":

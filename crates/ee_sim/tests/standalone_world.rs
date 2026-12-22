@@ -16,21 +16,6 @@ fn standalone_owners_keep_separate_state_on_the_same_thread() {
 }
 
 #[test]
-fn each_owner_counts_its_own_successful_borrows() {
-    let owner = WorldAccess::new(World::new());
-    let other = WorldAccess::new(World::new());
-    owner.update(World::note_tick);
-    owner.inspect(World::tick_count);
-    assert_eq!((owner.borrows(), other.borrows()), (2, 0));
-    let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        owner.inspect(|_| owner.inspect(World::tick_count));
-    }));
-    assert!(nested.is_err());
-    // The refused inner access is not a borrow.
-    assert_eq!(owner.borrows(), 3);
-}
-
-#[test]
 fn reentrant_access_still_fails_and_releases_the_borrow() {
     let owner = WorldAccess::new(World::new());
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
