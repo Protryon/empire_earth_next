@@ -12,6 +12,8 @@ use std::sync::{Arc, Weak};
 pub struct HeaderReaders {
     pub rts: fn(&SharedWorld) -> EeRtsWorldFields,
     pub fields: fn(&SharedWorld) -> EeWorldFields,
+    /// `mInCinematic` of `fields` alone: every unit asks for it several times a tick.
+    pub in_cinematic: fn(&SharedWorld) -> bool,
     pub game_options: fn(&SharedWorld) -> EeAppOptionsFields,
     pub lobby_options: fn(&SharedWorld) -> EeAppOptionsFields,
 }
@@ -148,6 +150,14 @@ impl HeaderRef<'_> {
         }
     }
 
+    pub(super) fn in_cinematic(self) -> bool {
+        match self {
+            Self::Published(records) => records.read(|r, s| (r.in_cinematic)(s), |o| o.fields.mInCinematic),
+            #[cfg(test)]
+            Self::Fixture(f) => f.fields.mInCinematic,
+        }
+    }
+
     pub(super) fn game_options(self) -> EeAppOptionsFields {
         match self {
             Self::Published(records) => records.read(|r, s| (r.game_options)(s), |o| o.options),
@@ -183,6 +193,7 @@ mod tests {
         static READERS: HeaderReaders = HeaderReaders {
             rts: |s| EeRtsWorldFields { mNumPlayers: if s.shutting_down() { 1 } else { 2 }, ..Default::default() },
             fields: |s| EeWorldFields { mClearing: s.shutting_down(), ..Default::default() },
+            in_cinematic: |_| false,
             game_options: |_| EeAppOptionsFields { mDifficulty: 3, ..Default::default() },
             lobby_options: |_| EeAppOptionsFields { mDifficulty: 7, ..Default::default() },
         };

@@ -1571,7 +1571,7 @@ impl<'t> WorldView<'t> {
         self.fields().get().mCheatsEnabled
     }
     pub fn in_cinematic(&self) -> bool {
-        self.fields().get().mInCinematic
+        self.records.in_cinematic()
     }
     pub fn user_paused(&self) -> bool {
         self.fields().get().mUserPaused
@@ -1632,6 +1632,9 @@ impl<'t> std::ops::Deref for ArenaView<'t> {
 impl<'t> ArenaView<'t> {
     pub fn header(self) -> WorldView<'t> {
         self.header
+    }
+    pub(crate) fn world(&self) -> &'t crate::World {
+        self.arena
     }
     /// Nonempty published slots in RTS order. During setup this order can
     /// differ from the installed simulation roster. Read the header once.

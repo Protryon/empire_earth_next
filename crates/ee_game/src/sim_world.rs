@@ -224,6 +224,7 @@ impl WorldCell {
         static READERS: HeaderReaders = HeaderReaders {
             rts: global_objects::world_rts,
             fields: global_objects::world_fields,
+            in_cinematic: |owner| global_objects::with_world_fields(owner, |f| f.mInCinematic),
             game_options: |owner| records::world_options(records::world_handle(owner)),
             lobby_options: records::lobby_options,
         };
