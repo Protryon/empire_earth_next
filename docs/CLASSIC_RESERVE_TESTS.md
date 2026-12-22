@@ -1157,3 +1157,66 @@ python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal -
 cmp docs/classic_workforce_woodwindows.csv "$labor/woodwindows.csv" || exit 1
 cmp docs/classic_workforce_woodtowns.csv "$labor/woodtowns.csv" || exit 1
 ```
+
+## Completing the 32 wood comparisons
+
+Use the ordinary `selfplan` runs from 536 through 551.
+Of the six earlier pilots, four used the scheduled seat. Repeat
+543 and 546 in the opposite seats to the pilots. Keep those
+two pilots out of the 32. Set `simHandles` to a separate
+release build at `2e1867c3c2`. The three saves below check
+that build against the original full games.
+
+```bash
+(
+    original="$latest"
+    latest="$labor/second"
+    mkdir -p "$latest/zonewood" || exit 1
+    ln -s "$original/selfplan" "$latest/selfplan" || exit 1
+    for seed in 542 545 549 550
+    do
+        ln -s "$original/zonewood/$seed" "$latest/zonewood/$seed" || exit 1
+    done
+    for seed in 536 537 538 539 540 541 543 544 546 547 548 551
+    do
+        new_start zonewood "$seed" || exit 1
+    done
+) || exit 1
+handles="$labor/handles"
+repeat_timber "$simHandles" "$handles" zonewood 549 4440000 || exit 1
+repeat_timber "$simHandles" "$handles" zonewood 555 4260000 || exit 1
+repeat_timber "$simHandles" "$handles" zonewood 560 2820000 || exit 1
+```
+
+Use `score_wood` and `verify_timber` from above. Check the
+combined counts at the common cutoff for each pair.
+
+```bash
+( latest="$labor/second"; score_wood zonewood zoneother --zone {536..551} ) || exit 1
+verify_timber "$labor/handles" zonewood/{549,555,560} || exit 1
+python3 -I - "$labor" <<'PY' || exit 1
+import csv, sys
+from pathlib import Path
+def sheets(suffix):
+    groups = {"control": [], "zonewood": []}
+    for tag in ("zoneother", "zoneheld"):
+        with (Path(sys.argv[1]) / f"{tag}{suffix}.csv").open() as f:
+            for r in csv.DictReader(f):
+                assert int(r["seat"]) == 1 + int(r["seed"]) % 2
+                groups[r["policy"]].append(r)
+    for rows in groups.values():
+        assert [int(r["seed"]) for r in rows] == list(range(536, 568))
+    return list(groups.values())
+def sums(groups, field):
+    return [sum(int(row[field] or 0) for row in rows) for rows in groups]
+positions, trips = sheets(""), sheets("_trips")
+assert sums(trips, "first_batch") == [30, 30]
+assert sums(trips, "returned") == [7, 15]
+assert sums(trips, "outside") == [0, 0]
+assert sums(trips, "town_combat") == [53, 101]
+assert sums(positions, "lost_land") == [3498, 3532]
+for rows in positions:
+    print({key: sum(int(r[key]) for r in rows)
+           for key in ("deposited", "deposited_wood", "lost_boats", "army", "military_exchange")})
+PY
+```
