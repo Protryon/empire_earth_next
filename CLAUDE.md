@@ -11,6 +11,67 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 `docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/DATA_FORMATS.md`, `docs/MODEL_FORMATS.md`,
 `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
 
+## Project structure
+
+| Path | What |
+|---|---|
+| `crates/` | All the code: one Cargo workspace (below) |
+| `data/db`, `data/lang`, `data/ai` | The db tables and rules documents, the translations, the computer players' Lua: in git, edited here. The rest of `data/` is fetched media, never committed |
+| `src/Empire Earth` | Only the Windows resource script, icon, cursor and bitmap |
+| `tests/` | Data for checks: `iced_references` (frozen UI images), `ai_units`, `llm`. The Rust tests are in the crates |
+| `tools/` | Python tools: builds, gates, `harness/` (live game tests), `eedata/` (db converter), `eemodel/`, `port/` (censuses and ratchets), `sim_*.py` (headless simulation checks) |
+| `docs/` | Guides; `docs/progress/` has one file per lane or step, indexed in its `README.md`; `docs/lobby/openapi.yaml` is the lobby's contract |
+| `deploy/lobby` | The lobby server's Docker and Caddy setup |
+| `build/` | All output, untracked. `.dev/worktree/` holds agents' worktrees |
+
+### Crates, lowest layer first
+
+| Crate | What | Workspace dependencies |
+|---|---|---|
+| `ee_base` | Platform layer (window, files, time), threads, strings, codecs, input, the GE math, PNG and JPEG readers | none |
+| `ee_lua` | The Lua 5.5 VM | none |
+| `ee_game_platform` | Native services for the executables: faults, splash, stdio | none |
+| `ee_data` | The db tables, their text compiler, the rules documents | base |
+| `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
+| `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
+| `ee_render` | The wgpu renderer (`renderer/`) and the older layers it has not replaced yet (`ge`, `gfx`, `gx`, `dx7`) | base, data, models, sim |
+| `ee_audio` | Sound manager, mixer, music | base |
+| `ee_iced` | The iced UI shell | base |
+| `ee_lobby_api`, `_rooms`, `_client`, `_pocket`, `_server`, `_bot` | The lobby protocol's types; its room rules; the client; the LAN host's in-process lobby; the Internet server (axum, PostgreSQL); a headless player for the gates | only each other |
+| `ee_net_tcp`, `ee_net` | TCP transport; the Network Engine over it | base; lobby api, client and pocket |
+| `ee_game` | The game: joins all of the above into the programs `ee-aoc` and `ee-sim` | the rest directly or through them, except the lobby server and bot |
+| `xtask` | The capture digests of `tools/sim_capture.py` | none |
+
+An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/progress/crate-restructure.md).
+
+### Where things are
+
+- `ee_sim`: `world` (the `World` and its stores), `units` (by far the largest: units, goals, groups, players), `combat`,
+  `astar` (paths), `formations`, `tech` (tech tree, calamities), `scenario`, `rmap` (random maps), `terrain`, `geom`
+  (hit tests), `ai` (the Lua host and its bindings), `cp` (the computer player's economy), `netmsg` (the game
+  messages' wire format), `app`. Typed ids are in `ids.rs`, their storage in `arena.rs`.
+- `ee_game`: `iced_ui` (every screen the player sees), with the state behind them in `menu`, `hud`, `editor`,
+  `civilization`, `lobby`; `commands` (queued actions); `input`; `rts` (the physics and graphics loops); `gamecpp`
+  (startup, saves, sessions, adapters to the simulation); `ui_runtime` (the UI thread, navigation); `ui_host` (older
+  UI adapters); `sim_world.rs` (who may borrow the `World`, and when); `sim_driver` (EE-SIM); `fixture` (the live
+  tests' driver, on only with `EE_TEST_UI`).
+- The old `ee_game::screens` is gone; docs/progress/screens-modules.md says where each module went.
+
+### Threads and state
+
+- The main thread runs only winit's event loop. The game (UI, loading, sessions) runs on a worker thread, and the
+  physics thread runs the simulation tick, including the computer players. Drawing, networking, music and
+  loading have their own threads (docs/progress/winit-loop-audit.md).
+- A game's simulation state belongs to its `World`, passed down as `&World` or `&mut World`. `ee_sim` has no mutable
+  globals, and `tools/port/sim_globals.py` keeps it so. Outside it, go through `ee_game::sim_world`: a tick writes under
+  its gate, the UI and the frame setup read under it. Don't open the world again inside a borrow.
+- The simulation is lockstep: the same inputs must give the same bits on every machine. `crates/ee_sim/clippy.toml`
+  bans what breaks that (unstable sorts, the platform's libm).
+- New code uses typed ids and `Option`, not integers with 0 or -1 for "none". Many older functions still pass ids as
+  `u64` or `usize`: see docs/idiomatic.md and docs/progress/typed-interfaces.md.
+- Unsafe code is allowed only in `ee_base`, `ee_game_platform` and `ee_lua`. The other crates have
+  none (nearly all forbid or deny it), and `tools/port/unsafe_census.py --ratchet <base>` must not rise.
+
 ## Building the game
 
 ```
@@ -25,20 +86,6 @@ python -I setup.py                                  # first-time setup: tools, f
 python -I update.py                                 # pull, refresh the fonts, rebuild, fetch changed media
 ```
 
-- The crates (`crates/`):
-  - base and data: `ee_base` (platform, leaves, files, input, the GE math, the PNG and JPEG readers), `ee_data` (the
-    db tables, the text compiler, the rules documents), `ee_models` (model records shared by the simulation and the
-    renderer; the glTF decoder is its `gltf` feature), `ee_lua` (the Lua 5.5 VM);
-  - `ee_sim`, the simulation: never render, audio, network or UI. Its only workspace dependencies are `ee_base`,
-    `ee_data`, `ee_models` and `ee_lua` (`rust_build.py sim-deps` checks it);
-  - `ee_render`, `ee_audio`, `ee_net`, `ee_net_tcp` (the TCP plug-in), `ee_iced` (the iced UI shell);
-  - the lobby protocol: `ee_lobby_api`, `ee_lobby_client`, `ee_lobby_pocket` (the LAN host's), `ee_lobby_rooms`,
-    `ee_lobby_server`, `ee_lobby_bot` (a headless lobby player for the gates). The WON stack is gone: the game's lobby
-    shell is `ee_game::lobby`;
-  - `ee_game_platform` (native services for the executables: faults, splash, stdio) and `ee_game`, the game itself,
-    with the two programs `ee-aoc` and `ee-sim`;
-  - `xtask`: the capture digests of `tools/sim_capture.py`.
-- An old crate is a module named after it (`ee_units` is `ee_sim::units`; docs/progress/crate-restructure.md).
 - Requirements: LLVM, the VS 2022 Build Tools C++ workload (MSVC linker, UCRT, Windows SDK), Rust through rustup
   (`rust-toolchain.toml` pins the version), Python 3.12, 7-Zip and the GitHub CLI. The built-in fonts are embedded at
   build time: `python -I tools/fetch_posix.py fonts fonts-cjk` once per checkout (`setup.py` does it). The harness self
