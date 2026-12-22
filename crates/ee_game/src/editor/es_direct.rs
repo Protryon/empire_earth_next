@@ -530,7 +530,7 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
 pub fn lobby_copy() -> usize {
-    slots::LOBBY_COPY.get()
+    slots::kept().lobby_copy
 }
 
 pub fn lobby_copy_exists() -> bool {
@@ -538,15 +538,15 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
 
 pub fn sc_dsu_unit_clear() {
-    slots::DSU_UNIT.set(0)
+    slots::keep(|k| k.debug_unit = 0)
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::DEBUG_SOUND.get().is_null()
+    !slots::kept().debug_sound.is_null()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
@@ -739,7 +739,7 @@ fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
 pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
     let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
     if let Some(unit) = unit {
-        slots::DSU_UNIT.set(unit as usize);
+        slots::keep(|k| k.debug_unit = unit as usize);
     }
     unit.is_some()
 }
@@ -1550,13 +1550,13 @@ pub fn cem_password(o: EeScreensShimOut) {
 
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_class(
         crate::gamecpp::records::unit_complex_class(unit, sim_world),
         |c| c.links,
@@ -1566,7 +1566,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
 fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    slots::DEBUG_SOUND.set(sound)
+    slots::keep(|k| k.debug_sound = sound)
 }
 
 pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {

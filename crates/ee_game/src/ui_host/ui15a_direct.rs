@@ -362,7 +362,7 @@ pub(crate) fn send_connection_request(name: EeScreensShimText) {
 
 /// `EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(host), port, payload.ptr, payload.len)`.
 pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) {
-    let proto = slots::PGS_PROTOCOL.get();
+    let proto = slots::kept().reports_protocol;
     pr_send_single(proto, until_nul(host.bytes()), port as u16, payload.bytes());
 }
 
@@ -374,7 +374,7 @@ fn protocol() -> Option<usize> {
 
 pub(crate) fn sc_pgs_protocol() {
     if let Some(protocol) = protocol() {
-        slots::PGS_PROTOCOL.set(protocol);
+        slots::keep(|k| k.reports_protocol = protocol);
     }
 }
 
@@ -410,7 +410,7 @@ fn new_options(sim_world: &ee_sim::World) -> usize {
 }
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = new_options(sim_world);
-    slots::LOBBY_COPY.set(p);
+    slots::keep(|k| k.lobby_copy = p);
 }
 
 pub(crate) fn lobby_copy_from_options(sim_world: &ee_sim::World) {
@@ -498,10 +498,11 @@ pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
 }
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
         .unwrap_or(0);
-    slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
+    let sound = preload_media::graphic_sound(model, second, index);
+    slots::keep(|k| k.debug_sound = sound);
 }
 
 pub(crate) fn sc_dsu_sound7(sim_world: &ee_sim::World) {
@@ -519,7 +520,7 @@ pub(crate) fn sc_dsu_sound10(sim_world: &ee_sim::World) {
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(volume)`.
 pub(crate) fn sc_dsu_volume(volume: f32) {
-    preload_media::sound_set_volume(slots::DEBUG_SOUND.get(), volume);
+    preload_media::sound_set_volume(slots::kept().debug_sound, volume);
 }
 
 /// Loads the campaign named `campaign` as the active one.
