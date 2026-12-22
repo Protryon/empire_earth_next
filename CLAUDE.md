@@ -247,11 +247,15 @@ Before merging or pushing any code change, all of these are required:
 
 ## Data and release rules
 
-- Never commit retail game data or bulk derivatives of it, with one exception: `data/db`, the db tables converted
-  to text and the rules documents (the owner's decision, 2026-11-15), and `data/ai` (our scripts). Never media
-  (models, textures, sounds, music, fonts, the 4x textures), retail binaries (`.dat`, `.ssa`, `.cem`, ...), logs or
-  campaigns, in `data/` or anywhere else. `data/db` holds only `.csv` and `.yaml` (`check` fails otherwise). The
-  `.gitignore` covers `build/`, `toolchain/` and everything under `data/` but `data/db`, `data/lang` and `data/ai`.
+- Never commit retail game data or bulk derivatives of it. The only exceptions, each the owner's decision:
+  - `data/db`: the db tables converted to text and the rules documents (2026-11-15). It holds only `.csv` and `.yaml`
+    (`check` fails otherwise);
+  - `data/ai`: our own scripts;
+  - `data/lang`: the translations, the game's strings and the lobby's texts (2026-11-30);
+  - `tests/iced_references`: the frozen reference images of the UI for the iced parity gate (2026-12-10).
+- Everything else stays out, in `data/` or anywhere else: media (models, textures, sounds, music, fonts, the 4x
+  textures), retail binaries (`.dat`, `.ssa`, `.cem`, ...), logs and campaigns. The `.gitignore` covers `build/`,
+  `toolchain/` and everything under `data/` but `data/db`, `data/lang` and `data/ai`.
 - Media bundles go only to **GitHub Releases** of this repository (no git, no LFS). Create them with
   `gh release create ... -R Protryon/empire_earth_next --target main` (always `-R`: with the upstream remote present,
   gh may pick the wrong repository).
