@@ -141,7 +141,7 @@ fn wa_water_frame(g: &mut System, mesh: &TerrainRender) {
             .iter()
             .map(|n| {
                 n.as_ref().and_then(|(name, load, packed)| {
-                    r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
+                    r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
                 })
             })
             .collect();
@@ -343,10 +343,8 @@ fn te_sky_meshes(g: &mut System, frame: &EeGfxTerrainFrame) {
             r,
             texture.material().map(|m| m.texture),
         ) {
-            Some((file, packed)) => {
-                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
-            }
-            None => r.texture_library().textures().named(name, load, || sky_texture_png(name)),
+            Some((file, packed)) => r.texture_library().named(&file, packed, || pass_texture_png(&file, true)),
+            None => r.texture_library().named(name, load, || sky_texture_png(name)),
         };
         if frame.space_map {
             stars = sky(STAR_TEXTURE_NAME, star_texture);
@@ -413,11 +411,9 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
                         let is_cliff = *index >= 1 && *index <= cliff_count;
                         let texture = named.as_ref().and_then(|(name, load, packed)| {
                             if is_cliff {
-                                r.texture_library()
-                                    .textures()
-                                    .named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().named_a4r4g4b4(name, *load, || pass_texture_png(name, *packed))
                             } else {
-                                r.texture_library().textures().named(name, *load, || pass_texture_png(name, *packed))
+                                r.texture_library().named(name, *load, || pass_texture_png(name, *packed))
                             }
                         });
                         (texture, *index)
@@ -466,11 +462,10 @@ fn te_terrain_frame(g: &mut System, frame: &EeGfxTerrainFrame, mesh: &TerrainRen
                     let area_tex =
                         match decoded_as(r, r.media().scene.area_effect_texture().material().map(|m| m.texture)) {
                             Some((file, packed)) => {
-                                r.texture_library().textures().named(&file, packed, || pass_texture_png(&file, true))
+                                r.texture_library().named(&file, packed, || pass_texture_png(&file, true))
                             }
                             None => r
                                 .texture_library()
-                                .textures()
                                 .named("textures\\AreaEffect", area_load, || sky_texture_png("textures\\AreaEffect")),
                         };
                     let start = draw.grid_corners.len() as u32;

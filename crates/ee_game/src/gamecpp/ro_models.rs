@@ -541,7 +541,7 @@ mod live {
         if let Some(frame) = r.frame_mut() {
             frame.world2d.viewport = Some(pixels);
             let name = "textures\\DottedLine";
-            let tex = textures.textures().named(name, load, || model_texture_png(name));
+            let tex = textures.named(name, load, || model_texture_png(name));
             for l in lines {
                 let color = ee_render::renderer::frame::Rgba::new(l.color.red, l.color.green, l.color.blue, 1.0);
                 frame.world2d.push_placement_line(

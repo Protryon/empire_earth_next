@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::ids::{Id, Table};
 use super::models::{AddressMode, StageOp};
@@ -169,10 +170,16 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     out
 }
 
-/// One texture: its levels until uploaded, then its view on the device.
+/// One texture: its levels, and its view on the device once a pass has drawn with it.
 pub struct Texture {
-    levels: Vec<Image>,
+    levels: Arc<[Image]>,
     view: Option<wgpu::TextureView>,
+}
+
+impl Texture {
+    fn new(levels: Vec<Image>) -> Texture {
+        Texture { levels: levels.into(), view: None }
+    }
 }
 
 pub type TextureId = Id<Texture>;
@@ -201,68 +208,9 @@ fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
 }
 
 impl Textures {
-    /// The texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load`: found again when
-    /// asked before (None when it was missing then), else decoded from `read`'s PNG.
-    pub fn named(
-        &mut self,
-        name: &str,
-        load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
-    ) -> Option<TextureId> {
-        let key = (name.to_ascii_lowercase(), load);
-        if let Some(id) = self.by_name.get(&key) {
-            return *id;
-        }
-        let png = read().or_else(|| read_texture_fallback(name));
-        let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
-        self.by_name.insert(key, id);
-        id
-    }
-
-    /// Like [`Textures::named`], quantizing the texture and its MIP chain to 16-bit `A4R4G4B4` (matching classic
-    /// `pixel_depth: 16, has_alpha: true` textures such as space cliffs).
-    pub fn named_a4r4g4b4(
-        &mut self,
-        name: &str,
-        load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
-    ) -> Option<TextureId> {
-        let key = (format!("{}#a4r4g4b4", name.to_ascii_lowercase()), load);
-        if let Some(id) = self.by_name.get(&key) {
-            return *id;
-        }
-        let png = read().or_else(|| read_texture_fallback(name));
-        let id = png.as_ref().and_then(Image::from_png).map(|image| {
-            let levels = levels_a4r4g4b4(image, load);
-            self.table.insert(Texture { levels, view: None })
-        });
-        self.by_name.insert(key, id);
-        id
-    }
-
-    /// Like [`Textures::named`], but applies an RGB colour key (setting matching texels' alpha to 0) before upload.
-    pub fn named_keyed(
-        &mut self,
-        name: &str,
-        key_rgb: [u8; 3],
-        load: TextureLoad,
-        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
-    ) -> Option<TextureId> {
-        let key_name =
-            format!("{}#key:{:02x}{:02x}{:02x}", name.to_ascii_lowercase(), key_rgb[0], key_rgb[1], key_rgb[2]);
-        let key = (key_name, load);
-        if let Some(id) = self.by_name.get(&key) {
-            return *id;
-        }
-        let png = read().or_else(|| read_texture_fallback(name));
-        let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image.with_color_key(key_rgb), load));
-        self.by_name.insert(key, id);
-        id
-    }
-
     /// An image as a new texture.
     pub fn insert(&mut self, image: Image, load: TextureLoad) -> TextureId {
-        self.table.insert(Texture { levels: levels(image, load), view: None })
+        self.table.insert(Texture::new(levels(image, load)))
     }
 
     /// The size of the texture's top level.
@@ -288,15 +236,6 @@ impl Textures {
     pub fn clear(&mut self) {
         self.table = Table::default();
         self.by_name.clear();
-    }
-
-    /// The texture's view on `device`, uploaded at the first call.
-    pub fn view(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: TextureId) -> Option<&wgpu::TextureView> {
-        let texture = self.table.get_mut(id)?;
-        if texture.view.is_none() {
-            texture.view = Some(upload(device, queue, &texture.levels));
-        }
-        texture.view.as_ref()
     }
 }
 
@@ -583,7 +522,7 @@ impl TextureLibrary {
             .iter()
             .zip(frames)
             .map(|((_, load), frame)| {
-                Image::from_frame(Cow::Owned(frame)).map(|image| Texture { levels: levels(image, *load), view: None })
+                Image::from_frame(Cow::Owned(frame)).map(|image| Texture::new(levels(image, *load)))
             })
             .collect();
 
@@ -614,8 +553,64 @@ impl TextureLibrary {
         self.held(|t| &mut t.textures)
     }
 
-    /// The views of `ids` on `device`, a texture uploaded at its first use. A pass takes them all before it draws, so
-    /// that no loader waits for the driver: a submit can take as long as the GPU does.
+    /// The texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load`: found again when
+    /// asked before (None when it was missing then), else decoded from `read`'s PNG. The tables are free while it is
+    /// read and decoded.
+    pub fn named(
+        &self,
+        name: &str,
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+    ) -> Option<TextureId> {
+        self.named_as(name, name.to_ascii_lowercase(), load, read, |image| levels(image, load))
+    }
+
+    /// Like [`TextureLibrary::named`], quantizing the texture and its MIP chain to 16-bit `A4R4G4B4` (matching classic
+    /// `pixel_depth: 16, has_alpha: true` textures such as space cliffs).
+    pub fn named_a4r4g4b4(
+        &self,
+        name: &str,
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+    ) -> Option<TextureId> {
+        let key = format!("{}#a4r4g4b4", name.to_ascii_lowercase());
+        self.named_as(name, key, load, read, |image| levels_a4r4g4b4(image, load))
+    }
+
+    /// Like [`TextureLibrary::named`], but applies an RGB colour key (setting matching texels' alpha to 0).
+    pub fn named_keyed(
+        &self,
+        name: &str,
+        [red, green, blue]: [u8; 3],
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+    ) -> Option<TextureId> {
+        let key = format!("{}#key:{red:02x}{green:02x}{blue:02x}", name.to_ascii_lowercase());
+        self.named_as(name, key, load, read, |image| levels(image.with_color_key([red, green, blue]), load))
+    }
+
+    fn named_as(
+        &self,
+        name: &str,
+        key: String,
+        load: TextureLoad,
+        read: impl FnOnce() -> Option<ee_base::png::PngTexture>,
+        levels: impl FnOnce(Image) -> Vec<Image>,
+    ) -> Option<TextureId> {
+        let key = (key, load);
+        if let Some(id) = self.textures().by_name.get(&key) {
+            return *id;
+        }
+        let png = read().or_else(|| read_texture_fallback(name));
+        let texture = png.as_ref().and_then(Image::from_png).map(|image| Texture::new(levels(image)));
+        // another thread may have loaded it meanwhile: its texture stays
+        let mut textures = self.textures();
+        let Textures { table, by_name } = &mut *textures;
+        *by_name.entry(key).or_insert_with(|| texture.map(|t| table.insert(t)))
+    }
+
+    /// The views of `ids` on `device`, a texture uploaded at its first use. A pass takes them all before it draws, and
+    /// the tables are free while a texture is uploaded: no loader waits for the driver.
     pub fn views(
         &self,
         device: &wgpu::Device,
@@ -623,13 +618,29 @@ impl TextureLibrary {
         ids: impl IntoIterator<Item = Option<TextureId>>,
     ) -> TextureViews {
         let mut views = HashMap::new();
-        let mut textures = self.textures();
-        for id in ids.into_iter().flatten() {
-            if let Entry::Vacant(entry) = views.entry(id) {
-                let mip_mapped = textures.mip_mapped(id);
-                if let Some(view) = textures.view(device, queue, id) {
-                    entry.insert((view.clone(), mip_mapped));
+        let mut new = Vec::new();
+        {
+            let textures = self.textures();
+            for id in ids.into_iter().flatten() {
+                let Entry::Vacant(entry) = views.entry(id) else { continue };
+                let Some(texture) = textures.table.get(id) else { continue };
+                let mip_mapped = texture.levels.len() > 1;
+                match &texture.view {
+                    Some(view) => drop(entry.insert((view.clone(), mip_mapped))),
+                    None if new.iter().any(|(other, _)| *other == id) => {}
+                    None => new.push((id, Arc::clone(&texture.levels))),
                 }
+            }
+        }
+        if !new.is_empty() {
+            let uploaded: Vec<_> =
+                new.into_iter().map(|(id, levels)| (id, upload(device, queue, &levels), levels.len() > 1)).collect();
+            let mut textures = self.textures();
+            for (id, view, mip_mapped) in uploaded {
+                if let Some(texture) = textures.table.get_mut(id) {
+                    texture.view = Some(view.clone());
+                }
+                views.insert(id, (view, mip_mapped));
             }
         }
         TextureViews(views)

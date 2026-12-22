@@ -157,7 +157,7 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
     let key = ee_render::renderer::pointer::POINTER_COLOR_KEY;
     let r = g.renderer();
     let (texture, overlay) = {
-        let mut textures = r.texture_library().textures();
+        let textures = r.texture_library();
         let Some(texture) = textures.named_keyed(file, key, load, || pointer_png(file)) else { return };
         (texture, overlay.and_then(|n| textures.named_keyed(n, key, load, || pointer_png(n))))
     };
