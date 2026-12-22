@@ -14,7 +14,7 @@ use crate::app::capture_record;
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
     AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTile, EeUnitsPmUnit,
-    MotionGoal, PmHost, StepTile, SurfaceHit,
+    MotionGoal, PmHost, PushInputs, StepTile, SurfaceHit,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::{self, UnitRef};
@@ -515,9 +515,8 @@ impl PmHost for Game<'_> {
         let units = [self.row(pair.u), pair.o.into()].map(|u| UnitRef { id: u.id_in(sim_world.units()), ..u });
         sim_world.prepare_update(|world| {
             let [mover, peer] = units;
-            let inputs = |source| {
-                super::pm::PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source)
-            };
+            let inputs =
+                |source| PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source);
             let edit = pair.prepare(stage, inputs)?;
             Continue(move |world: &mut crate::World| {
                 pair.apply(&mut super::pm::ContactUnits { world, pair: units }, edit)
@@ -550,8 +549,15 @@ impl PmHost for Game<'_> {
         )
     }
     fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>) {
-        read_unit(self.owner, self.row(obj), |u| (u.complex.mCollisionRadius, u.contacts().to_vec()), sim_world)
-            .unwrap_or_default()
+        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
+        let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
+        (unit.complex.mCollisionRadius, contacts.to_vec())
+    }
+    fn next_contacts<'c>(&mut self, obj: u64, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
+        match self.row(obj).get_in(sim_world.units()) {
+            Some(unit) if !contacts.is_empty() => PushInputs::after_near_misses(sim_world, unit, contacts),
+            _ => contacts,
+        }
     }
     fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64> {
         rec::MapSource::Active(0)
