@@ -252,3 +252,5 @@ innerpull - militia@27006e662e +
 inneraway - militia@27006e662e +
 frontwatch roadwatch militia@27006e662e +
 guardwalk frontwatch units@27006e662e +lineguard +homeguard
+safebatch - units@27006e662e +
+batchwatch handwatch units@27006e662e +safebatch

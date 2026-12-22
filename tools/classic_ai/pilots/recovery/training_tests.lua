@@ -6,7 +6,7 @@ local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 local U = dofile(assert(arg[1]))
 local mode = assert(arg[2])
-local core = mode == "corehire" or mode == "exitsolo"
+local core = mode == "corehire" or mode == "exitsolo" or mode == "safebatch"
 assert(mode == "evacbirth" or mode == "shelterjobs" or mode == "hireodds" or core)
 local C = T.C
 local view, memory, sites, threat, sent, target, scans, reject, hires
@@ -44,6 +44,7 @@ ai = {
         assert(q.enemy and q.armed and q.near[2] == 16 and q.near[3] == 8)
         local id = q.near[1] - 1
         assert(sites[id].built)
+        if type(threat[id]) == "table" then return threat[id] end
         return threat[id] and enemies or {}
     end,
     train=function(id, class, n)
@@ -80,7 +81,7 @@ local function update(time, missing, expected)
 end
 
 setup()
-assert(update(124999, 5, "22,33,22,33,22") == 3)
+assert(update(124999, 5, mode == "safebatch" and "22,33" or "22,33,22,33,22") == 3)
 setup()
 assert(update(125000, 4, "11,22,33,11") == 0)
 setup()
@@ -100,6 +101,40 @@ assert(update(100000, 1, "11") == 0)
 setup()
 U.request(view, memory, "soldier", 2)
 assert(update(100000, 0, "11,22") == 0)
+if mode == "safebatch" then
+    setup()
+    update(100000, 8, "22,33")
+    assert(memory.um.waiting[C.citizen] == 6)
+    -- Having a clear site matters even if it is currently busy.
+    sites[22].producing, sites[22].queue = 1074, 1
+    sites[33].producing, sites[33].queue = 1451, 1
+    update(101000, 8, "")
+    assert(memory.um.waiting[C.citizen] == 6)
+    -- During a complete encirclement, keep one replacement coming.
+    threat = {[11]=true, [22]={901,902}, [33]={903}}
+    update(102000, 8, "")
+    sites[22].producing, sites[22].queue = nil, 0
+    update(103000, 8, "")
+    sites[33].producing, sites[33].queue = nil, 0
+    update(104000, 8, "33")
+    -- Keep the original ordering among equally exposed producers.
+    threat[22] = {902}
+    update(105000, 5, "22")
+    assert(memory.um.waiting[C.citizen] == 4)
+    threat = {}
+    update(106000, 4, "11,22,33,11")
+    setup()
+    reject = true
+    update(100000, 4, "")
+    assert(memory.um.waiting[C.citizen] == 4)
+    reject = false
+    sites[33].built = false
+    update(101000, 4, "22")
+    guards = {1,2,3,4,5}
+    update(102000, 3, "11,22,11")
+    print("Classic training checks passed for " .. mode)
+    return
+end
 setup()
 sites[22].queue = 2
 update(100000, 3, "33,22,33")
