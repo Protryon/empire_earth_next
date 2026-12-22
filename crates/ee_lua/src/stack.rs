@@ -34,16 +34,25 @@ impl Context<'_> {
         assert!(idx != 0 && (-top..=top).contains(&idx), "invalid Lua stack slot");
     }
     fn index(self, idx: i32) {
+        self.index_at(idx, self.get_top())
+    }
+    /// An acceptable index of a stack with `top` slots: a slot, a free one past them, or a pseudo-index.
+    fn index_at(self, idx: i32, top: i32) {
         if idx > 0 {
-            let extra = idx - self.get_top();
-            if extra > 0 {
-                self.room(extra)
+            if idx > top {
+                self.room(idx - top)
             }
         } else if idx > LUA_REGISTRYINDEX {
-            self.slot(idx)
+            assert!(idx != 0 && idx >= -top, "invalid Lua stack slot");
         } else {
             assert!(idx >= LUA_REGISTRYINDEX - 255);
         }
+    }
+    /// `index` for a call that also takes `n` operands from the stack: one look at its top.
+    fn operands(self, idx: i32, n: i32) {
+        let top = self.get_top();
+        assert!(top >= n, "Lua stack underflow");
+        self.index_at(idx, top)
     }
     fn check_top(self, idx: i32) {
         let top = self.get_top();
@@ -120,17 +129,68 @@ impl<'a> Context<'a> {
         fn create_table(narr: i32, nrec: i32) [assert!(narr >= 0 && nrec >= 0); self.room(1);] => |l| lua_createtable(l, narr, nrec);
         fn get_metatable(idx: i32) -> bool [self.index(idx); self.room(1);] => |l| lua_getmetatable(l, idx) != 0;
         fn get_field(idx: i32, key: &CStr) -> i32 [self.index(idx); self.room(1);] => |l| lua_getfield(l, idx, key.as_ptr());
-        fn set_field(idx: i32, key: &CStr) [self.index(idx); self.need(1);] => |l| lua_setfield(l, idx, key.as_ptr());
-        fn get_table(idx: i32) -> i32 [self.index(idx); self.need(1);] => |l| lua_gettable(l, idx);
-        fn set_table(idx: i32) [self.index(idx); self.need(2);] => |l| lua_settable(l, idx);
-        fn raw_get(idx: i32) -> i32 [self.index(idx); assert!(self.is_table(idx)); self.need(1);] => |l| lua_rawget(l, idx);
-        fn raw_set(idx: i32) [self.index(idx); assert!(self.is_table(idx)); self.need(2);] => |l| lua_rawset(l, idx);
-        fn raw_geti(idx: i32, n: i64) -> i32 [self.index(idx); assert!(self.is_table(idx)); self.room(1);] => |l| lua_rawgeti(l, idx, n);
-        fn raw_seti(idx: i32, n: i64) [self.index(idx); assert!(self.is_table(idx)); self.need(1);] => |l| lua_rawseti(l, idx, n);
+        fn set_field(idx: i32, key: &CStr) [self.operands(idx, 1);] => |l| lua_setfield(l, idx, key.as_ptr());
+        fn get_table(idx: i32) -> i32 [self.operands(idx, 1);] => |l| lua_gettable(l, idx);
+        fn set_table(idx: i32) [self.operands(idx, 2);] => |l| lua_settable(l, idx);
+        fn raw_get(idx: i32) -> i32 [self.operands(idx, 1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawget(l, idx) };
+        fn raw_set(idx: i32) [self.operands(idx, 2);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawset(l, idx) };
+        fn raw_geti(idx: i32, n: i64) -> i32 [self.index(idx); self.room(1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawgeti(l, idx, n) };
+        fn raw_seti(idx: i32, n: i64) [self.operands(idx, 1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawseti(l, idx, n) };
         fn geti(idx: i32, n: i64) -> i32 [self.index(idx); self.room(1);] => |l| lua_geti(l, idx, n);
-        fn seti(idx: i32, n: i64) [self.index(idx); self.need(1);] => |l| lua_seti(l, idx, n);
+        fn seti(idx: i32, n: i64) [self.operands(idx, 1);] => |l| lua_seti(l, idx, n);
         fn compare_lt(idx1: i32, idx2: i32) -> bool [self.index(idx1); self.index(idx2);] => |l| lua_compare(l, idx1, idx2, LUA_OPLT) != 0;
-        fn next(idx: i32) -> bool [self.index(idx); assert!(self.is_table(idx)); self.need(1); self.room(1);] => |l| lua_next(l, idx) != 0;
+        fn next(idx: i32) -> bool [self.operands(idx, 1); self.room(1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_next(l, idx) != 0 };
+        /// Whether the value is what a [`Context::next`] walk could copy out as data: nil, a boolean, an integer, a
+        /// string, or a table of such values under integer or string keys, with no metatable, no cycle and at most
+        /// `max_depth` tables on a path. The operands are checked once: past `idx` the walk reads only the keys and
+        /// values it pushed. It raises nothing, and grows the Lua stack as that walk does (4 slots a table).
+        fn is_plain_data(idx: i32, max_depth: usize) -> bool [self.index(idx);] => |l| {
+            let base = lua_gettop(l);
+            let mut open = Vec::new(); // the tables on the path and their slots
+            let mut value = lua_absindex(l, idx);
+            let plain = loop {
+                match lua_type(l, value) {
+                    LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => {}
+                    LUA_TNUMBER if lua_isinteger(l, value) != 0 => {}
+                    LUA_TTABLE => {
+                        let table = lua_topointer(l, value);
+                        if open.len() >= max_depth
+                            || open.iter().any(|&(outer, _)| table == outer)
+                            || lua_checkstack(l, 4) == 0
+                            || lua_getmetatable(l, value) != 0
+                        {
+                            break false;
+                        }
+                        open.push((table, lua_absindex(l, value)));
+                        lua_pushnil(l);
+                        value = 0; // nothing above the key yet
+                    }
+                    _ => break false,
+                }
+                let Some(&(_, mut table)) = open.last() else { break true };
+                // pop the finished value, keep its key; leave each table that has no entry left
+                if value != 0 {
+                    lua_settop(l, -2);
+                }
+                while lua_next(l, table) == 0 {
+                    open.pop();
+                    let Some(&(_, outer)) = open.last() else { break };
+                    lua_settop(l, -2);
+                    table = outer;
+                }
+                if open.is_empty() {
+                    break true;
+                }
+                match lua_type(l, -2) {
+                    LUA_TSTRING => {}
+                    LUA_TNUMBER if lua_isinteger(l, -2) != 0 => {}
+                    _ => break false,
+                }
+                value = -1;
+            };
+            lua_settop(l, base);
+            plain
+        };
         fn call(nargs: i32, nresults: i32) [self.check_call(nargs, nresults);] => |l| lua_callk(l, nargs, nresults, 0, None);
         fn pcall(nargs: i32, nresults: i32, errfunc: i32) -> i32 [self.check_call(nargs, nresults); if errfunc != 0 { self.slot(errfunc); assert_eq!(self.type_of(errfunc), LUA_TFUNCTION) };] => |l| lua_pcallk(l, nargs, nresults, errfunc, 0, None);
         fn error() -> i32 [self.need(1);] => |l| lua_error(l);

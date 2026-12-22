@@ -69,3 +69,36 @@ fn failed_creation_keeps_a_closed_owner() {
     assert!(!vm.is_open());
     assert_eq!(vm.memory().used(), 0);
 }
+
+#[test]
+fn plain_data_walk_leaves_the_stack_as_it_was() {
+    let vm = Vm::new((), usize::MAX, 1);
+    let l = vm.context();
+    l.push_bool_table(3);
+    l.push_bytes(b"below");
+    for (index, max_depth, plain) in [(1, 3, true), (-2, 3, true), (1, 2, false), (2, 0, true), (9, 3, false)] {
+        assert_eq!(l.is_plain_data(index, max_depth), plain, "{index} {max_depth}");
+        assert_eq!(l.get_top(), 2);
+    }
+    // the innermost table holds the outermost
+    l.get_field(1, c"a");
+    l.get_field(-1, c"a");
+    l.push_value(1);
+    l.raw_seti(-2, 1);
+    assert!(!l.is_plain_data(1, 100));
+    assert!(!l.is_plain_data(-1, 100));
+    assert_eq!(l.get_top(), 4);
+}
+
+impl Context<'_> {
+    /// `depth` tables, each the last one's `a` beside a boolean.
+    fn push_bool_table(self, depth: i32) {
+        self.new_table();
+        self.push_boolean(true);
+        self.set_field(-2, c"flag");
+        if depth > 1 {
+            self.push_bool_table(depth - 1);
+            self.set_field(-2, c"a");
+        }
+    }
+}

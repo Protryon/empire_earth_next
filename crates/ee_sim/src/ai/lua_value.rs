@@ -56,18 +56,27 @@ impl PartialOrd for Key<'_> {
     }
 }
 
-/// A table key, owned.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A table key, owned. A field's name in the source needs no copy; it equals the same string read from Lua.
+#[derive(Clone, Debug)]
 pub enum OwnedKey {
     Int(i64),
     Str(Vec<u8>),
+    Name(&'static str),
 }
+
+impl PartialEq for OwnedKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_key() == other.as_key()
+    }
+}
+impl Eq for OwnedKey {}
 
 impl OwnedKey {
     pub fn as_key(&self) -> Key<'_> {
         match self {
             OwnedKey::Int(v) => Key::Int(*v),
             OwnedKey::Str(s) => Key::Str(s),
+            OwnedKey::Name(s) => Key::Str(s.as_bytes()),
         }
     }
 }

@@ -1,0 +1,3 @@
+seed,seat,policy,start_ms,end_ms,orders,restored,exposed_orders,alternative,arrivals,exposed,recent,delivered,lost,off_map,lost_before_delivery,exposed_lost_before_delivery,minute_observed,minute_delivered,minute_lost,median_first_ms
+514,1,exitwatch,6600146,7710050,80,0,56,33,79,59,50,23,49,0,43,39,76,0,22,267444
+514,1,exitpair,6600146,7710050,77,0,62,29,74,65,59,8,72,0,64,57,73,0,23,380161.5

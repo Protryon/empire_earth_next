@@ -28,6 +28,7 @@
 
 use std::cell::{Ref, RefCell, RefMut};
 use std::ffi::{c_void, CStr, CString};
+use std::rc::Rc;
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
 
@@ -106,6 +107,7 @@ pub struct Config {
     pub budget: i64,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
+    /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step.
     pub check_memory: bool,
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
@@ -138,7 +140,6 @@ struct Host {
     status: Status,
     no_file: bool,
     syntax: bool,
-    active_job: Option<JobOwned>,
     job_found: bool,
     sort_scratch: Vec<i64>,
     #[cfg(not(test))]
@@ -170,45 +171,30 @@ enum JobKind {
     Restore,
 }
 
-/// A protected call's work; it lives on the caller's stack (no destructor).
-#[derive(Clone, Copy)]
-struct Job<'a> {
-    kind: JobKind,
-    text: &'a CStr,
-    source: &'a [u8],
-    chunk: &'a CStr,
-    value: Option<&'a Value>,
-    reset: bool,
-    optional: bool,
-    found: bool,
-}
-
-impl<'a> Job<'a> {
-    fn new(kind: JobKind) -> Job<'a> {
-        Job { kind, text: c"", source: &[], chunk: c"", value: None, reset: false, optional: false, found: false }
-    }
-}
-
-struct JobOwned {
+/// A protected call's work. The caller owns it and lends it to the call ([`Vm::pcall_with`]), so that nothing with a
+/// destructor is on a stack that a Lua error can skip.
+struct Job {
     kind: JobKind,
     text: CString,
     source: Vec<u8>,
     chunk: CString,
-    value: Option<Value>,
+    value: Option<Rc<Value>>,
     reset: bool,
     optional: bool,
+    binding: Option<VmBinding>,
 }
 
-impl JobOwned {
-    fn from_job(j: &Job<'_>) -> Self {
-        Self {
-            kind: j.kind,
-            text: j.text.to_owned(),
-            source: j.source.to_vec(),
-            chunk: j.chunk.to_owned(),
-            value: j.value.cloned(),
-            reset: j.reset,
-            optional: j.optional,
+impl Job {
+    fn new(kind: JobKind) -> Job {
+        Job {
+            kind,
+            text: CString::default(),
+            source: Vec::new(),
+            chunk: CString::default(),
+            value: None,
+            reset: false,
+            optional: false,
+            binding: None,
         }
     }
 }
@@ -254,8 +240,8 @@ pub(super) fn with_bindings<R>(
     l: LuaCtx<'_>,
     f: impl for<'a> FnOnce(LuaCtx<'a>, &'a crate::world::WorldRead<'static>) -> R,
 ) -> R {
-    l.with_job_data::<Option<VmBinding>, _>(|job| {
-        let binding = job.as_ref().expect("unit binding requires gameplay");
+    l.with_job_data::<Job, _>(|job| {
+        let binding = job.binding.as_ref().expect("unit binding requires gameplay");
         f(l.bind(binding), &binding.0)
     })
 }
@@ -410,49 +396,6 @@ impl<'a> Converter<'a> {
         let array =
             !fields.is_empty() && fields.iter().enumerate().all(|(i, (k, _))| *k == OwnedKey::Int(i as i64 + 1));
         Some(if array { Value::Array(fields.into_iter().map(|(_, v)| v).collect()) } else { Value::Map(fields) })
-    }
-
-    /// `convert`'s walk without the value (no copies, no path, no sort): false exactly where `convert` fails, in the
-    /// same Lua calls. Run after every step under `check_memory`; a failure converts again for the message.
-    fn check(&mut self, index: i32) -> bool {
-        let l = self.l;
-        match l.type_of(index) {
-            LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => true,
-            LUA_TNUMBER => l.is_integer(index),
-            LUA_TTABLE => self.check_table(l.abs_index(index)),
-            _ => false,
-        }
-    }
-
-    fn check_table(&mut self, index: i32) -> bool {
-        let l = self.l;
-        let table = l.to_pointer(index);
-        if self.open.contains(&table) || self.open.len() >= MAX_DEPTH {
-            return false;
-        }
-        if l.get_metatable(index) {
-            l.pop(1);
-            return false;
-        }
-        if !l.check_stack(4) {
-            return false;
-        }
-        self.open.push(table);
-        let top = l.get_top();
-        let mut ok = true;
-        l.push_nil();
-        while ok && l.next(index) {
-            let key_type = l.type_of(-2);
-            if !(key_type == LUA_TNUMBER && l.is_integer(-2)) && key_type != LUA_TSTRING {
-                ok = false;
-                break;
-            }
-            ok = self.check(l.get_top());
-            l.pop(1);
-        }
-        l.set_top(top);
-        self.open.pop();
-        ok
     }
 }
 
@@ -1010,47 +953,34 @@ fn setup(l: LuaCtx<'_>) {
     with_host(l, |h| h.memory = mem_ref);
 }
 
-fn copy_job_text<'a>(ctx: LuaCtx<'_>, buf: &'a mut [u8; 256]) -> &'a CStr {
-    let n = with_host(ctx, |h| {
-        let bytes = h.active_job.as_ref().unwrap().text.as_bytes();
-        let n = bytes.len().min(buf.len() - 1);
-        buf[..n].copy_from_slice(&bytes[..n]);
-        buf[n] = 0;
-        n
-    });
-    CStr::from_bytes_with_nul(&buf[..=n]).unwrap_or(c"")
+fn run_job(ctx: LuaCtx<'_>) -> i32 {
+    ctx.with_job_data::<Job, _>(|job| perform(ctx, job))
 }
 
-fn run_job(ctx: LuaCtx<'_>) -> i32 {
-    let (kind, reset, optional) = with_host(ctx, |h| {
-        let j = h.active_job.as_ref().expect("active LuaHost job");
-        (j.kind, j.reset, j.optional)
-    });
+fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
     ctx.set_top(0);
-    match kind {
+    match job.kind {
         JobKind::Setup => {
             setup(ctx);
             0
         }
         JobKind::Require => {
-            if reset {
+            if job.reset {
                 ctx.new_table();
                 ctx.set_field(LUA_REGISTRYINDEX, LOADED_KEY);
             }
-            let mut name_buf = [0u8; 256];
-            let name = copy_job_text(ctx, &mut name_buf);
             ctx.push_cfunction(Function::new::<HostCb<CB_REQUIRE>>());
-            ctx.push_cstr(name);
+            ctx.push_cstr(&job.text);
             ctx.call(1, 1);
             if !ctx.is_table(1) {
                 return ctx.error_cstr2(
                     c"personality '%s': the script returns a %s, not a table",
-                    name,
+                    &job.text,
                     ctx.type_name(ctx.type_of(1)),
                 );
             }
             if ctx.get_field(1, c"step") != LUA_TFUNCTION {
-                return ctx.error_cstr(c"personality '%s': no step function", name);
+                return ctx.error_cstr(c"personality '%s': no step function", &job.text);
             }
             ctx.pop(1);
             let old = with_host(ctx, |h| h.personality);
@@ -1061,33 +991,24 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
         }
         JobKind::Entry => {
             let (personality, memory) = with_host(ctx, |h| (h.personality, h.memory));
-            let mut name_buf = [0u8; 256];
-            let name = copy_job_text(ctx, &mut name_buf);
             ctx.raw_geti(LUA_REGISTRYINDEX, personality as i64);
-            if ctx.get_field(1, name) != LUA_TFUNCTION {
-                if optional {
+            if ctx.get_field(1, &job.text) != LUA_TFUNCTION {
+                if job.optional {
                     return 0;
                 }
-                return ctx.error_cstr(c"the personality has no %s function", name);
+                return ctx.error_cstr(c"the personality has no %s function", &job.text);
             }
             with_host(ctx, |h| h.job_found = true);
-            let has_value = with_host(ctx, |h| h.active_job.as_ref().unwrap().value.is_some());
-            if !has_value {
-                ctx.push_nil();
-            } else {
-                let v = with_host(ctx, |h| h.active_job.as_mut().unwrap().value.take().unwrap());
-                push_value(ctx, &v, 0);
-                drop(v);
+            match &job.value {
+                Some(value) => push_value(ctx, value, 0),
+                None => ctx.push_nil(),
             }
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
             ctx.call(2, 1);
             1
         }
         JobKind::Run => {
-            let status = with_host(ctx, |h| {
-                let j = h.active_job.as_ref().unwrap();
-                ctx.load_buffer_text(&j.source, &j.chunk)
-            });
+            let status = ctx.load_buffer_text(&job.source, &job.chunk);
             if status != LUA_OK {
                 with_host(ctx, |h| h.syntax = status == LUA_ERRSYNTAX);
                 ctx.error();
@@ -1096,9 +1017,7 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
             1
         }
         JobKind::Restore => {
-            let v = with_host(ctx, |h| h.active_job.as_mut().unwrap().value.take().expect("restore value"));
-            push_value(ctx, &v, 0);
-            drop(v);
+            push_value(ctx, job.value.as_ref().expect("restore value"), 0);
             let old = with_host(ctx, |h| h.memory);
             ctx.unref_registry(old);
             let new = ctx.ref_registry();
@@ -1166,8 +1085,7 @@ impl LuaHost {
             return host;
         }
         host.ctx().at_panic(Function::new::<HostCb<CB_PANIC>>());
-        let mut j = Job::new(JobKind::Setup);
-        if !host.call(&mut j, None, b"setup") {
+        if !host.call(Job::new(JobKind::Setup), None, b"setup") {
             let e = std::mem::take(&mut host.error);
             host.close();
             host.fail(Status::NoState, e);
@@ -1194,7 +1112,6 @@ impl LuaHost {
             status: Status::Ok,
             no_file: false,
             syntax: false,
-            active_job: None,
             job_found: false,
             sort_scratch: Vec::new(),
             #[cfg(not(test))]
@@ -1247,7 +1164,7 @@ impl LuaHost {
     }
 
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
-    fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
+    fn call(&mut self, mut job: Job, result: Option<&mut Value>, what: &[u8]) -> bool {
         // A callback may release the driver's last store reference. Pin the
         // original arena above lua_pcall, never on a binding stack that a Lua
         // error can skip. The VM itself retains only the weak command owner.
@@ -1264,7 +1181,6 @@ impl LuaHost {
         {
             let mut h = self.host_mut();
             h.status = Status::Ok;
-            h.active_job = Some(JobOwned::from_job(job));
             h.job_found = false;
             h.used = 0;
             h.over_budget = false;
@@ -1272,18 +1188,14 @@ impl LuaHost {
             h.syntax = false;
         }
         self.alloc.start_job();
+        job.binding = self.binding();
         let ctx = self.ctx();
         let base = ctx.get_top();
         ctx.push_cfunction(Function::new::<HostCb<CB_MESSAGE>>());
         ctx.push_cfunction(Function::new::<HostCb<CB_RUN_JOB>>());
         ctx.set_hook(Some(Hook::new::<BudgetHook>()), LUA_MASKCOUNT, HOOK_STEP as i32);
-        let status = self.alloc.pcall_with(&self.binding(), 0, 1, base + 1);
+        let status = self.alloc.pcall_with(&job, 0, 1, base + 1);
         ctx.set_hook(None, 0, 0);
-        {
-            let mut h = self.alloc.host.borrow_mut();
-            job.found = h.job_found;
-            h.active_job = None;
-        }
         let mut failure = None;
         if status != LUA_OK {
             let msg = ctx.to_cstr(-1).map_or(&b"error"[..], CStr::to_bytes);
@@ -1364,9 +1276,9 @@ impl LuaHost {
             h.module.clone()
         };
         let mut j = Job::new(JobKind::Require);
-        j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"");
+        j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"").to_owned();
         j.reset = reload;
-        self.call(&mut j, None, &text[..text.len() - 1])
+        self.call(j, None, &text[..text.len() - 1])
     }
 
     /// `Init`/`Step`/`CallOptional`: personality[name](view, memory) with `budget` (0: the config's) -> its result
@@ -1375,7 +1287,7 @@ impl LuaHost {
         &mut self,
         name: &CStr,
         optional: bool,
-        view: &Value,
+        view: &Rc<Value>,
         budget: i64,
         out: &mut Value,
         found: &mut bool,
@@ -1400,21 +1312,23 @@ impl LuaHost {
             return self.fail(Status::NotLoaded, b"no personality loaded".to_vec());
         }
         let mut j = Job::new(JobKind::Entry);
-        j.text = name;
+        j.text = name.to_owned();
         j.optional = optional;
-        j.value = Some(view);
+        j.value = Some(view.clone());
         what.push(b'.');
         what.extend_from_slice(name.to_bytes());
-        let ok = self.call(&mut j, Some(out), &what);
+        let ok = self.call(j, Some(out), &what);
         self.host_mut().config.budget = saved;
         if !ok {
             return false;
         }
-        *found = j.found;
-        if !j.found {
+        *found = self.host().job_found;
+        if !*found {
             *out = Value::Nil;
         }
-        !check_mem || self.check_memory()
+        // `micro` runs several times between two steps, and its orders are already given: what it leaves in the
+        // memory is for the next step's check, or a save's.
+        !check_mem || name == c"micro" || self.check_memory()
     }
 
     /// `Run`: a chunk of source text (mode "t") with the budget -> its first result.
@@ -1426,9 +1340,9 @@ impl LuaHost {
         let mut chunk = b"=".to_vec();
         chunk.extend_from_slice(name.to_bytes_with_nul());
         let mut j = Job::new(JobKind::Run);
-        j.source = source;
-        j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"");
-        self.call(&mut j, Some(out), name.to_bytes())
+        j.source = source.to_vec();
+        j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"").to_owned();
+        self.call(j, Some(out), name.to_bytes())
     }
 
     #[inline(always)]
@@ -1461,15 +1375,15 @@ impl LuaHost {
         v
     }
 
-    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value.
+    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value. Only a memory
+    /// that is not plain data is converted, for the message with its path.
     fn check_memory(&mut self) -> bool {
         if self.is_open() {
             let memory = self.host().memory;
             let ctx = self.ctx();
             let base = ctx.get_top();
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
-            let mut c = Converter::new(ctx, b"");
-            let ok = c.check(-1);
+            let ok = ctx.is_plain_data(-1, MAX_DEPTH);
             ctx.set_top(base);
             if ok {
                 self.error.clear();
@@ -1517,8 +1431,8 @@ impl LuaHost {
             return self.fail(Status::BadValue, b"memory: not a table".to_vec());
         }
         let mut j = Job::new(JobKind::Restore);
-        j.value = Some(&memory);
-        if !self.call(&mut j, None, b"restore memory") {
+        j.value = Some(Rc::new(memory));
+        if !self.call(j, None, b"restore memory") {
             return false;
         }
         self.host_mut().rng = rng;
@@ -1738,6 +1652,111 @@ mod tests {
         assert_eq!(script.status(), Status::NoState);
         assert_eq!(script.error(), b"closed Lua session");
         assert_eq!(script.rng_state(), rng);
+    }
+
+    /// Each step runs the next of `chunks` on the memory, as a personality's step would.
+    fn remembering(chunks: &[&str]) -> LuaHost {
+        let mut source = String::from("local steps = {\n");
+        for chunk in chunks {
+            source += &format!("function(memory) {chunk} end,\n");
+        }
+        source += "}\nlocal n = 0\n\
+                   return {step = function(view, memory) n = n + 1 steps[n](memory) return {{verb = 'x'}} end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.clone().into_bytes())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"remembering"), false), "{}", String::from_utf8_lossy(host.error()));
+        host
+    }
+
+    fn step(host: &mut LuaHost) -> bool {
+        let mut orders = Value::Nil;
+        host.entry(c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
+    }
+
+    #[test]
+    fn a_step_that_leaves_more_than_data_in_the_memory_fails_with_its_path() {
+        let only = "(only integers, strings, booleans and tables)";
+        let deep = |n: usize| format!("local t = memory for i = 1, {n} do t.a = {{}} t = t.a end");
+        for (chunk, error) in [
+            ("memory.plan = {next = print}", format!("memory.plan.next: a function {only}")),
+            ("memory.plan = {1, {x = 0.5}}", format!("memory.plan[2].x: a float {only}")),
+            ("memory.plan = 4 / 2", format!("memory.plan: a float {only}")),
+            ("memory.plan = {} memory.plan.back = memory", "memory.plan.back: a cycle".to_string()),
+            ("memory.plan = setmetatable({}, {})", "memory.plan: a table with a metatable".to_string()),
+            ("setmetatable(memory, {__index = {}})", "memory: a table with a metatable".to_string()),
+            ("memory[1.5] = 1", "memory: a float key".to_string()),
+            ("memory[true] = 1", "memory: a key that is not an integer or a string".to_string()),
+            (&deep(MAX_DEPTH), format!("memory{}: nested too deep", ".a".repeat(MAX_DEPTH))),
+        ] {
+            let mut host = remembering(&["memory.kept = 1", chunk, "", "memory.plan = nil"]);
+            let mut saved = Vec::new();
+            assert!(step(&mut host) && host.save_memory(&mut saved), "{chunk}");
+            // the step that stores it fails, each later one until it is gone, and no save holds it
+            for later in 0..2 {
+                assert!(!step(&mut host), "{chunk}, {later}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+                assert!(!host.save_memory(&mut saved) && saved.is_empty(), "{chunk}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+            }
+            if error.starts_with("memory.plan") {
+                assert!(step(&mut host) && host.error().is_empty(), "{chunk}");
+                assert_eq!(host.status(), Status::Ok);
+                assert_eq!(text(&host.get_memory().unwrap()), "{kept=1}");
+            }
+        }
+    }
+
+    #[test]
+    fn bad_memory_left_by_a_micro_call_fails_the_next_step_or_save() {
+        let source = b"local n = 0\n\
+            return {step = function() end, micro = function(view, memory)\n\
+            n = n + 1 if n == 2 then memory.plan = nil else memory.plan = print end end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.to_vec())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"micro"), false), "{}", c_text(host.error()));
+        let micro = |host: &mut LuaHost| {
+            let (mut result, mut found) = (Value::Nil, false);
+            host.entry(c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
+        };
+        let bad = "memory.plan: a function (only integers, strings, booleans and tables)";
+        let mut saved = Vec::new();
+
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert_eq!(host.status(), Status::Ok);
+        assert!(!host.save_memory(&mut saved) && saved.is_empty());
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+        assert!(!step(&mut host));
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+
+        // the next call takes it out again: nothing is left to report
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert!(step(&mut host) && host.save_memory(&mut saved));
+        assert!(micro(&mut host) && !step(&mut host));
+    }
+
+    #[test]
+    fn the_check_accepts_what_a_save_holds() {
+        let deepest = format!("local t = memory for i = 1, {} do t.a = {{}} t = t.a end", MAX_DEPTH - 1);
+        for chunk in [
+            "",
+            "memory.a = {1, 2, {}, {b = {}}} memory[-3] = 's' memory.c = false memory[7] = math.mininteger",
+            // the same table twice, but not inside itself
+            "local t = {x = {1}} memory.a = {t, t} memory.b = t.x",
+            deepest.as_str(),
+        ] {
+            let mut host = remembering(&[chunk, ""]);
+            assert!(step(&mut host), "{chunk}: {}", c_text(host.error()));
+            let memory = host.get_memory().expect(chunk);
+            let mut saved = Vec::new();
+            assert!(host.save_memory(&mut saved));
+            let mut loaded = remembering(&["", ""]);
+            assert!(loaded.restore_memory(&saved) && step(&mut loaded), "{chunk}");
+            assert!(lua_value::equal(&memory, &loaded.get_memory().unwrap()), "{chunk}");
+        }
     }
 
     #[test]
@@ -2009,7 +2028,7 @@ mod tests {
                 }
                 "init" | "step" => {
                     let host = h.as_mut().unwrap();
-                    let v = view(words[1]);
+                    let v = Rc::new(view(words[1]));
                     let mut o = Value::Nil;
                     let mut found = false;
                     let name = if words[0] == "init" { c"init" } else { c"step" };
@@ -2018,7 +2037,7 @@ mod tests {
                 }
                 "opt" => {
                     let host = h.as_mut().unwrap();
-                    let v = view(words[2]);
+                    let v = Rc::new(view(words[2]));
                     let name = std::ffi::CString::new(words[1]).unwrap();
                     let mut o = Value::Nil;
                     let mut found = true;

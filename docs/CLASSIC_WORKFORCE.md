@@ -472,3 +472,115 @@ matched all 2,807. All 15 Lua modules in each of the 17 test
 seats matched the committed scripts after applying the seat's
 module prefix. See [the commands](CLASSIC_SUPPLY_TESTS.md#hiring-against-current-jobs)
 to rebuild the runs.
+
+The [arrival study](CLASSIC_WORKER_ARRIVALS.md) follows newly
+observed workers to their first delivery. It tests safer training
+centers on 514 and 518, and compares hiring more woodcutters
+with choosing a different tree on 506.
+
+## When a job reopens
+
+On 514 at 33:07.040, `jobplan` trimmed three of eight
+pending orders. One citizen was already paid for. At
+33:10.111 there was room for those three again, with four
+requests pending and two workers paid for. Letting the
+shortage expire with the batch meant waiting for paid
+training to finish before asking again. The first extra
+accepted order with restoration was at 34:50.439. The
+[queue test](../tools/classic_ai/pilots/recovery/reopen_tests.lua)
+checks both policies against the original batch size,
+available jobs, the cost ledger and the population limit.
+
+* `jobreopen` tracks the withdrawn part of a batch until
+  both paid and unpaid training run out.
+* `jobrefill` forgets that number when the last **unpaid**
+  request goes away. It can top up an open request. It cannot
+  restart a batch while a paid citizen is still in training.
+* Both policies keep the same job counts and twelve spare
+  places. They must still afford the citizen. Restoring a
+  request costs no food until the purchase is accepted.
+
+The [rematch](classic_workforce_jobrefill_high.csv) used the
+third playtest map on High. On Low, 506, 514 and 517 came
+first. The second group was 508, 511 and 518. Each group
+includes different towns, so compare policies within a
+group. The linked hiring logs cover the entire run. The
+other columns show differences from `jobplan` at matching
+times. Military exchange is the cost of military units
+lost by the opponent less that lost by the test seat.
+
+| Start | Policy | Land deaths | Boat losses | Military deaths | Army left | Food | Nonwood including food | Military exchange |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| High | [`jobreopen`](classic_workforce_jobreopen_high.csv) · [hiring](classic_workforce_jobreopen_high_labor.csv) | +54 | +18 | −27 | −14 | −3,656 | −9,501 | −4,640 |
+| High | [`jobrefill`](classic_workforce_jobrefill_high.csv) · [hiring](classic_workforce_jobrefill_high_labor.csv) | −10 | −17 | −10 | +9 | +291 | −564 | −35 |
+| First three | [`jobreopen`](classic_workforce_jobreopen_low.csv) · [hiring](classic_workforce_jobreopen_low_labor.csv) | −250 | −42 | +155 | +16 | +18,606 | +34,070 | −11,850 |
+| First three | [`jobrefill`](classic_workforce_jobrefill_low.csv) · [hiring](classic_workforce_jobrefill_low_labor.csv) | −338 | −13 | +92 | +40 | +14,913 | +30,460 | −6,030 |
+| Second three | [`jobreopen`](classic_workforce_jobreopen_extra.csv) · [hiring](classic_workforce_jobreopen_extra_labor.csv) | −156 | −4 | −4 | +5 | +168 | +6,022 | −2,230 |
+| Second three | [`jobrefill`](classic_workforce_jobrefill_extra.csv) · [hiring](classic_workforce_jobrefill_extra_labor.csv) | −5 | −9 | +18 | +21 | −1,929 | +2,529 | −2,705 |
+
+On High, `jobplan` reached Bronze at 81:01 and Dark at
+110:46. `jobreopen` reached Bronze at 93:44 and missed Dark.
+`jobrefill` reached Bronze at 85:52 and Dark at 115:54.
+Its army had more units but less strength, 138,982 against
+254,340. On 517 it reached Bronze 20:07 later yet reached
+Dark 13:19 earlier. On 506 it went on to Middle. On 514,
+keeping the seat alive through minute 150 still left it
+in Bronze with no gold or iron gatherers at minute 148.
+It had seven military units against 121 at the limit.
+
+On 508 the two restoration rules produced identical ticks.
+On 511 neither changed the game. On 518 the wider rule put
+a request back at 85:20.198 when three workers were paid
+and no unpaid requests remained. Its land deaths fell from
+311 to 160. It had one military unit left against 58. The
+narrower rule restored nothing and matched `jobplan` on
+every tick. See [the commands](CLASSIC_SUPPLY_TESTS.md#reopening-jobs-during-a-training-batch)
+for the isolated module changes and save checks.
+
+### Ten more maps and the full comparison
+
+**Keep `jobplan`.** The [ten other Low maps](classic_workforce_jobrefill_held.csv)
+show a real benefit for production and a large military
+cost. Of the 358 fewer land deaths across all sixteen,
+338 came from the first three. On the other ten the new
+army was smaller in six and tied in four. The opponent
+lost 116 fewer land citizens. Its deliveries rose 76,465
+against an increase of 32,399 for the test side.
+
+| At the common sample | Other ten, `jobplan` | Other ten, `jobrefill` | All 16, `jobplan` | All 16, `jobrefill` |
+| --- | ---: | ---: | ---: | ---: |
+| Bronze / Dark / Middle or later | 9 / 9 / 8 | 9 / 8 / 7 | 15 / 13 / 9 | 15 / 12 / 9 |
+| [Citizen orders](classic_workforce_refill_orders.csv) | 1,842 | 1,903 | 3,438 | 3,268 |
+| Reports with enough land citizens for the jobs | 720 | 734 | 1,264 | 1,291 |
+| Reports with a full reserve too | 448 | 479 | 784 | 841 |
+| Food delivered | 379,686 | 395,196 | 597,383 | 625,877 |
+| Deliveries excluding wood | 661,047 | 678,639 | 1,006,524 | 1,057,105 |
+| Land citizens lost | 566 | 551 | 1,694 | 1,336 |
+| Fishing boats lost | 138 | 116 | 297 | 253 |
+| Buildings lost | 373 | 319 | 924 | 795 |
+| Military lost | 1,644 | 1,747 | 2,557 | 2,770 |
+| Military exchange | +6,590 | −8,640 | +28,530 | +4,565 |
+| Army left | 596 | 440 | 709 | 614 |
+| Opposing army left | 399 | 477 | 1,036 | 1,039 |
+| Raids sent | 118 | 117 | 163 | 168 |
+
+The cutoff on 513 moves from minute 67 against the earlier
+population rule to minute 71 here. This explains the small
+changes in `jobplan` totals. The [full hiring logs](classic_workforce_jobrefill_held_labor.csv)
+continue through each game's ending even when the control
+ended first.
+Across all 16 runs the paired windows had 2,177 reports per
+rule. Neither hit the ceiling. `jobrefill` restored 193
+unpaid requests. A restored request could be withdrawn again.
+On 504, 507 and 516 it restored 35, five and one respectively
+without changing a simulation tick or a command by either seat.
+
+On 509, both won, in 98:54 and 142:51. At the common cutoff
+`jobrefill` still needed Dark. On 505 it missed Middle and
+had two military units against 136 where `jobplan` had 29
+against 51. On 519 it delivered 9,662 more food and lost
+17 fewer land citizens but had 61 fewer soldiers left.
+The comparisons cannot establish that assigning a particular
+citizen caused a military loss.
+All six minute-110 saves in the second group matched 2,807
+ticks each.
