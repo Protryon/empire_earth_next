@@ -56,6 +56,12 @@ targets and a map with repeated fighting.
 
 ## Counting the raid itself
 
+Live Classic writes `party.sent` on launch from Copper onward,
+in chunks of up to 20 members. `party.swap` identifies a unit
+when the army next sees it under a new ID. These are trace
+records only. They give later human playtests the roster needed
+to separate attacks by raiders from other fights at the same time.
+
 The [party report](../tools/classic_ai/pilots/recovery/raid_parties.py)
 uses the actual members after the call to add them to a group.
 It starts at launch, ends at disband, group removal or the
