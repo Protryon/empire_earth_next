@@ -287,13 +287,15 @@ python -I tools/sim_compare.py WINDOWS_BENCH LINUX_BENCH     # build/sim/bench/x
 
 The cross-platform determinism gate (docs/MODERNIZATION_PLAN.md G10, `tools/sim_xplat.py`) compares tick by tick: the
 oracle's game (2 AIs, Hard) per seed with EE-SIM's per-communications-tick checksum lines and the final state dump.
-`.github/workflows/sim-xplat.yml` (dispatch it, or push the `sim-xplat` branch) plays seeds 2-3 on Linux x86_64 and
-macOS arm64 on the released media, uploads each run (`xplat-<platform>`) and compares the two (`xplat-compare`, the
-job summary). Set a Windows run beside them:
+`.github/workflows/sim-xplat.yml` plays seeds 2-3 on Windows x86_64, Linux x86_64 and macOS arm64 on one media release,
+uploads each platform's checksum lines, traces and reports (`xplat-<platform>`, never the data) and compares every
+pair (the `compare` job's summary). Start it by hand (Actions > sim-xplat, or `gh workflow run sim-xplat.yml -f
+seeds=2,3 -f game_seconds=2700`; GitHub offers it once the file is on the default branch). It has not run yet. To set
+a local run beside a CI run:
 
 ```
 python -I tools/sim_xplat.py run                          # build/sim_xplat/windows-x86_64 (the released media)
-python -I tools/sim_xplat.py fetch [RUN_ID]               # build/sim_xplat/ci-RUN_ID/{linux-x86_64,macos-arm64}
+python -I tools/sim_xplat.py fetch [RUN_ID]               # build/sim_xplat/ci-RUN_ID/<platform>, the newest finished run by default
 python -I tools/sim_xplat.py compare build/sim_xplat/windows-x86_64 build/sim_xplat/ci-RUN_ID
 ```
 
