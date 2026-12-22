@@ -321,6 +321,8 @@ pub trait UiQueue: UiHost {
     fn receive(&mut self) -> Option<Posted>;
     /// The next message starts: the session's presentation clock moves to now.
     fn begin_message(&mut self) {}
+    /// The screen capture of message 0x41b, waited for here: the graphics thread enters the World to draw it.
+    fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, sim_world: &mut ee_sim::World);
 }
@@ -338,6 +340,7 @@ fn dispatch_queued(h: &mut (impl GameLoader + UiQueue), message: Posted, world: 
         0x410 => close_scenario_editor(h, world),
         0x411 => enter_editor_request(h, message.first as i64 > 0, world),
         0x412 => cancel_game(h, world),
+        0x41b => h.take_capture(message.first, message.second as i64 > 0, world),
         0x428 => restart_game(h, world),
         _ => world.command(|world| h.dispatch(message, world)),
     }

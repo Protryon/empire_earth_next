@@ -21,6 +21,29 @@ pub(super) fn main_form<C: Cpp + ?Sized>(c: &mut C) -> usize {
     }
 }
 
+/// Message 0x41b: the screen capture `capture`, drawn by the graphics thread and waited for, then freed. `plain`: the
+/// screen as it is shown; otherwise the user interface is left out of the picture. Call it with no World held: the
+/// graphics thread enters the World for the capture's frames.
+pub(crate) fn take_capture<C: Cpp + ?Sized>(c: &mut C, capture: usize, plain: bool) {
+    if !plain {
+        c.uim_reset_gfx_values();
+    }
+    if !c.uim_capture_event(capture) {
+        c.uim_verify(CAPTURE_VERIFY_LINE);
+    }
+    c.uim_capture_post(capture);
+    c.uim_capture_wait(capture);
+    c.uim_capture_event_free(capture);
+    if c.uim_capture_width(capture) != -1 {
+        c.uim_capture_surface_release(capture);
+    }
+    c.uim_capture_delete(capture);
+    if !plain {
+        c.uim_post_gfx_all();
+    }
+    c.request_redraw();
+}
+
 /// The message host's op `op` on the UI whose queue is `posts`; 0 for an op that is none of these.
 pub(crate) fn ui_message<C: Cpp + ?Sized>(
     c: &mut C,
@@ -45,21 +68,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
         EE_SCREENS_UI_OP_GFX_POST_PAUSE => return c.uim_gfx_post_pause() as i64,
         EE_SCREENS_UI_OP_GFX_PAUSED => return c.uim_gfx_paused() as i64,
         EE_SCREENS_UI_OP_GFX_POST_RESUME => c.uim_gfx_post_resume(),
-        EE_SCREENS_UI_OP_RESET_GFX_VALUES => c.uim_reset_gfx_values(),
-        // a: the capture (its event made, the shot posted and waited for, its surface and itself freed)
-        EE_SCREENS_UI_OP_SCREEN_CAPTURE => {
-            if !c.uim_capture_event(p) {
-                c.uim_verify(CAPTURE_VERIFY_LINE);
-            }
-            c.uim_capture_post(p);
-            c.uim_capture_wait(p);
-            c.uim_capture_event_free(p);
-            if c.uim_capture_width(p) != -1 {
-                c.uim_capture_surface_release(p);
-            }
-            c.uim_capture_delete(p);
-        }
-        EE_SCREENS_UI_OP_POST_GFX_ALL => c.uim_post_gfx_all(),
         EE_SCREENS_UI_OP_ERROR_HAS_CALLBACK => return c.uim_error_has_callback(p) as i64,
         EE_SCREENS_UI_OP_ERROR_CALLBACK => c.uim_error_callback(p, sim_world),
         EE_SCREENS_UI_OP_DELETE_FORM => c.uim_delete_form(p, sim_world),
@@ -104,17 +112,16 @@ mod tests {
 
     #[test]
     fn the_capture_waits_then_frees_its_surface_unless_none() {
-        let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
-        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
+        take_capture(&mut fake, 5, true);
         assert_eq!(
             fake.calls(),
             "uim_capture_event(5)\nuim_capture_post(5)\nuim_capture_wait(5)\nuim_capture_event_free(5)\n\
-             uim_capture_width(5)\nuim_capture_delete(5)"
+             uim_capture_width(5)\nuim_capture_delete(5)\nrequest_redraw()"
         );
         let mut fake = Fake::default();
-        ui_message(&mut fake, &UiPosts::new(None), EE_SCREENS_UI_OP_SCREEN_CAPTURE, 5, 0, 0, sim_world);
+        take_capture(&mut fake, 5, true);
         assert!(fake.calls().starts_with("uim_capture_event(5)\nuim_verify(1956)"));
         assert!(fake.calls().contains("uim_capture_surface_release(5)"));
     }

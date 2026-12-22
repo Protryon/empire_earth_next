@@ -115,6 +115,26 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 /// the server picker.
 const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
 
+/// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
+/// 16 the redraw) as `take_capture` makes them now.
+fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
+    let calls = fake.calls();
+    let made: Vec<[i64; 5]> = calls
+        .lines()
+        .filter_map(|call| match call.split_once('(').unwrap().0 {
+            "uim_reset_gfx_values" => Some([35, 0, 0, 0, 0]),
+            "uim_capture_post" => Some([36, capture, 0, 0, 0]),
+            "uim_post_gfx_all" => Some([37, 0, 0, 0, 0]),
+            "request_redraw" => Some([16, 0, 0, 0, 0]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(made, recorded);
+}
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
 /// left the game (2026-11-17): nothing posts them, and the thread ignores them. The window events, the `E` lines, are
@@ -138,6 +158,11 @@ fn golden_ui_thread() {
         }
         if matches!(head[1], "1031" | "1034" | "1090" | "1091") {
             recorded = splash_by_id(recorded);
+        }
+        if message == 0x41b {
+            capture_as_recorded(&recorded, head[2].parse().unwrap(), head[3].parse::<i64>().unwrap() > 0);
+            messages += 1;
+            continue;
         }
         let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
         handle_message(&mut h, message, head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
