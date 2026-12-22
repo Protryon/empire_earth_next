@@ -48,7 +48,13 @@ fn replays_the_golden() {
                 'G' => assert_eq!(selected_unit(&mut h, sim_world).map_or(0, word), want, "{case} {kind}"),
                 'O' => open(&mut h, sim_world),
                 'S' => set_unit(&mut h, unit(handle), sim_world),
-                'C' => show_command_button(&mut h, unit(handle), b as u32, (b >> 32) as u32, sim_world),
+                'C' => show_command_button(
+                    &mut h,
+                    unit(handle),
+                    Command::from_button(b as u32),
+                    (b >> 32) as u32,
+                    sim_world,
+                ),
                 'P' => show_special_buttons(&mut h, unit(handle).unwrap(), sim_world),
                 'U' => update(&mut h, unit(handle).unwrap(), sim_world),
                 // The K records have an empty operation log and no return value.
@@ -272,8 +278,8 @@ impl<T: Numbered> GroupHost for T {
             _ => None,
         }
     }
-    fn class_command(&mut self, unit: PanelUnit, index: usize, _: &World) -> u32 {
-        self.record(op::COMMAND, word(unit), index as i64, 0) as u32
+    fn class_command(&mut self, unit: PanelUnit, index: usize, _: &World) -> Command {
+        Command::from_button(self.record(op::COMMAND, word(unit), index as i64, 0) as u32)
     }
     fn before_ww2(&mut self, unit: PanelUnit, _: &World) -> bool {
         self.of_unit(op::BEFORE_WW2, unit) != 0
@@ -317,11 +323,11 @@ impl<T: Numbered> GroupHost for T {
     fn show_commands(&mut self, unit: Option<PanelUnit>, _: &mut World) {
         self.record(op::SHOW_COMMANDS, unit.map_or(0, word), 0, 0);
     }
-    fn button_exists(&mut self, button: u32) -> bool {
-        self.record(op::BUTTON_OBJECT, button.into(), 0, 0) != 0
+    fn button_exists(&mut self, command: Command) -> bool {
+        self.record(op::BUTTON_OBJECT, command.button().into(), 0, 0) != 0
     }
-    fn set_command(&mut self, control: u32, button: u32) {
-        self.record(op::SET_COMMAND, control.into(), button.into(), 0);
+    fn set_command(&mut self, control: u32, command: Command) {
+        self.record(op::SET_COMMAND, control.into(), command.button().into(), 0);
     }
     fn copy_face(&mut self, control: u32, source: u32) {
         self.record(op::COPY_BITMAPS, control.into(), source.into(), 0);
@@ -336,16 +342,16 @@ impl<T: Numbered> GroupHost for T {
     fn remove_command_hot_keys(&mut self) {
         self.record(op::REMOVE_HOT_KEYS, 2, 0, 0);
     }
-    fn has_hot_key(&mut self, button: u32) -> bool {
-        self.record(op::HAS_HOT_KEY, button.into(), 0, 0) != 0
+    fn has_hot_key(&mut self, command: Command) -> bool {
+        self.record(op::HAS_HOT_KEY, command.button().into(), 0, 0) != 0
     }
-    fn hot_key(&mut self, button: u32, step: HotKeyStep, control: u32) {
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32) {
         let step = match step {
             HotKeyStep::Press => 0,
             HotKeyStep::Add => 1,
             HotKeyStep::AddShifted => 2,
         };
-        self.record(op::HOT_KEY, button.into(), step, control.into());
+        self.record(op::HOT_KEY, command.button().into(), step, control.into());
     }
     fn show_timer(&mut self, control: u32, time: u32, _: &World) {
         self.record(op::TIMER_TEXT, control.into(), time.into(), 0);

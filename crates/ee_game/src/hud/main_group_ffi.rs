@@ -1,6 +1,7 @@
 //! The live main panel group. Its key is resolved on each access of the group's own state, so an action may replace the
 //! group.
 
+use crate::hud::command_panel::Command;
 use crate::hud::hud_views;
 use crate::hud::main_form_fields::{with_fields, with_group};
 use crate::hud::main_group::{self, BuildQueue, GroupHost, HotKeyStep, MissingFace, PanelUnit, UnitTraits};
@@ -142,8 +143,8 @@ impl GroupHost for Panel {
     fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<main_group::Behavior> {
         main_group_calls::behavior(&mut Ffi, unit, world)
     }
-    fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> u32 {
-        unit.class_command(index, world)
+    fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> Command {
+        Command::from_button(unit.class_command(index, world))
     }
     fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool {
         unit.before_ww2(world)
@@ -200,11 +201,11 @@ impl GroupHost for Panel {
     fn show_commands(&mut self, unit: Option<PanelUnit>, world: &mut World) {
         main_group_calls::show_commands(&mut Ffi, self.group, unit, self, world);
     }
-    fn button_exists(&mut self, button: u32) -> bool {
-        Ffi.mg_button_object(button) != 0
+    fn button_exists(&mut self, command: Command) -> bool {
+        Ffi.mg_button_object(command.button()) != 0
     }
-    fn set_command(&mut self, control: u32, button: u32) {
-        hud_model::bind_command(control, CommandTarget::Button(button));
+    fn set_command(&mut self, control: u32, command: Command) {
+        hud_model::bind_command(control, CommandTarget::Command(command));
     }
     fn copy_face(&mut self, control: u32, source: u32) {
         hud_model::copy_command_sprites(control, source);
@@ -219,11 +220,11 @@ impl GroupHost for Panel {
     fn remove_command_hot_keys(&mut self) {
         Shortcuts::for_owner(self.form).clear(2);
     }
-    fn has_hot_key(&mut self, button: u32) -> bool {
-        Ffi.mg_object_has_hot_key(button)
+    fn has_hot_key(&mut self, command: Command) -> bool {
+        Ffi.mg_object_has_hot_key(command.button())
     }
-    fn hot_key(&mut self, button: u32, step: HotKeyStep, control: u32) {
-        if let Some(key) = Ffi.mg_object_hot_key(button) {
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32) {
+        if let Some(key) = Ffi.mg_object_hot_key(command.button()) {
             main_group_calls::hot_key(&mut Ffi, self.group, key, control as usize, step);
         }
     }

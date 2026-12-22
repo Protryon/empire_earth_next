@@ -7,7 +7,118 @@
 //! The C++ keeps the buttons, the selected group, the tech nodes, the strings and every call into the simulation;
 //! it hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
+use crate::hud::status_button::{Trade, TRADES};
 use crate::input::mouse_modes::MouseMode;
+
+/// What a command button does. The database gives a unit's commands as button numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    SecondPage,
+    FirstPage,
+    Unload,
+    Stop,
+    TimedAtomicBomberRally,
+    AttackGround,
+    Rally,
+    FighterRally,
+    BomberRally,
+    AtomicBomberRally,
+    TimedRally,
+    TimedFighterRally,
+    TimedBomberRally,
+    Patrol,
+    ReplantFarms,
+    /// A priest's conversion.
+    Convert,
+    ClearAirport,
+    Explore,
+    Garrison,
+    Lock,
+    Unlock,
+    Repair,
+    SelfDestruct,
+    /// The panel of unit behaviors, and that of formations.
+    Behaviors,
+    Formations,
+    Disband,
+    Heal,
+    /// A cyber's conversion.
+    Assimilate,
+    Pack,
+    Unpack,
+    ParatrooperRally,
+    Fanaticism,
+    DisableJustInTime,
+    EnableJustInTime,
+    Trade(Trade),
+    /// A button without an action: it shows its icon and its help.
+    Other(u32),
+}
+
+/// Each command's button, but for the trades'.
+const BUTTONS: [(u32, Command); 34] = [
+    (0, Command::SecondPage),
+    (1, Command::FirstPage),
+    (2, Command::Unload),
+    (3, Command::Stop),
+    (5, Command::TimedAtomicBomberRally),
+    (6, Command::AttackGround),
+    (7, Command::Rally),
+    (9, Command::FighterRally),
+    (10, Command::BomberRally),
+    (12, Command::AtomicBomberRally),
+    (13, Command::TimedRally),
+    (14, Command::TimedFighterRally),
+    (15, Command::TimedBomberRally),
+    (18, Command::Patrol),
+    (19, Command::ReplantFarms),
+    (20, Command::Convert),
+    (22, Command::ClearAirport),
+    (23, Command::Explore),
+    (24, Command::Garrison),
+    (25, Command::Lock),
+    (26, Command::Unlock),
+    (27, Command::Repair),
+    (28, Command::SelfDestruct),
+    (29, Command::Behaviors),
+    (30, Command::Formations),
+    (31, Command::Disband),
+    (34, Command::Heal),
+    (35, Command::Assimilate),
+    (36, Command::Pack),
+    (37, Command::Unpack),
+    (38, Command::ParatrooperRally),
+    (40, Command::Fanaticism),
+    (41, Command::DisableJustInTime),
+    (42, Command::EnableJustInTime),
+];
+/// The first market trade's button; the others follow in the order of [`TRADES`].
+const FIRST_TRADE: u32 = 1500;
+
+impl Command {
+    /// The command of the database's button `number`.
+    pub fn from_button(number: u32) -> Self {
+        let trade = number.checked_sub(FIRST_TRADE).and_then(|k| TRADES.get(k as usize));
+        if let Some(&trade) = trade {
+            return Self::Trade(trade);
+        }
+        BUTTONS.iter().find(|(button, _)| *button == number).map_or(Self::Other(number), |&(_, command)| command)
+    }
+
+    /// The command of a unit class's slot holding `number`; `None` for a free slot.
+    pub fn in_slot(number: u32) -> Option<Self> {
+        (2..0x32).contains(&number).then(|| Self::from_button(number))
+    }
+
+    /// The command's button: its row in the database, its help and its icon.
+    pub fn button(self) -> u32 {
+        match self {
+            Self::Other(number) => number,
+            Self::Trade(trade) => FIRST_TRADE + TRADES.iter().position(|t| *t == trade).unwrap_or(0) as u32,
+            _ => BUTTONS.iter().find(|(_, command)| *command == self).map_or(0, |&(button, _)| button),
+        }
+    }
+}
 
 /// What decides whether a button is available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +129,7 @@ pub enum ButtonTest {
     Fanatic,
     /// Unload (2): a selected unit that is not a teleporter short of the fortress unload power.
     Unload,
-    /// A market trade (0x5dc..0x5e3): the player can afford it.
+    /// A market trade: the player can afford it.
     Trade,
     /// Just-in-time manufacturing (0x29, 0x2a): not in the deathmatch delay.
     JustInTime,
@@ -32,12 +143,12 @@ pub enum ButtonTest {
 const TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 
 /// The test a command button's availability takes.
-pub fn command_test(button: u32) -> ButtonTest {
-    match button {
-        0x28 => ButtonTest::Fanatic,
-        2 => ButtonTest::Unload,
-        0x5dc..=0x5e3 => ButtonTest::Trade,
-        0x29 | 0x2a => ButtonTest::JustInTime,
+pub fn command_test(command: Command) -> ButtonTest {
+    match command {
+        Command::Fanaticism => ButtonTest::Fanatic,
+        Command::Unload => ButtonTest::Unload,
+        Command::Trade(_) => ButtonTest::Trade,
+        Command::EnableJustInTime | Command::DisableJustInTime => ButtonTest::JustInTime,
         _ => ButtonTest::Always,
     }
 }
@@ -109,18 +220,18 @@ pub enum ButtonIcon {
     Pressed,
 }
 
-/// The icon `CopyData` draws: none without a button object or for the group buttons (0x1d, 0x1e: `mButton` as it
-/// was last set, a technology button's included), else pressed when the state's bitmap is the pressed one (a state
+/// The icon `CopyData` draws: none without a button object or for the buttons of the behaviors and the
+/// formations, else pressed when the state's bitmap is the pressed one (a state
 /// past the three draws none, which is the pressed one only when there is none).
 pub fn icon(
     has_object: bool,
-    button: u32,
+    command: Option<Command>,
     state: u32,
     normal_is_pressed: bool,
     focused_is_pressed: bool,
     pressed_is_none: bool,
 ) -> Option<ButtonIcon> {
-    if !has_object || button == 0x1d || button == 0x1e {
+    if !has_object || matches!(command, Some(Command::Behaviors | Command::Formations)) {
         return None;
     }
     let pressed = match state {
@@ -133,13 +244,13 @@ pub fn icon(
 }
 
 /// The first string of a command button's tooltip (`IDS_ACTION_BUTTON_HELP_FIRST` + the button).
-pub fn command_help_string(button: u32) -> i32 {
-    (button as i32).wrapping_add(6001)
+pub fn command_help_string(command: Command) -> i32 {
+    (command.button() as i32).wrapping_add(6001)
 }
 
-/// Whether a command's tooltip adds the selected priest's conversion cost (the flares, 0x14 and 0x23).
-pub fn command_help_priest(button: u32) -> bool {
-    button == 0x14 || button == 0x23
+/// Whether a command's tooltip adds the selected priest's conversion cost.
+pub fn command_help_priest(command: Command) -> bool {
+    matches!(command, Command::Convert | Command::Assimilate)
 }
 
 /// A technology button's tooltip: where the name comes from, the cost, the population cost, the unit's name.
@@ -182,30 +293,29 @@ pub fn tech_help(
 }
 
 /// A targeting mode a command starts (`Command`): the main game form's mode, and for the attack ground and
-/// rally commands the cursor locked to a pointer first. The form then shows its cancel button and refreshes.
+/// garrison commands the pointer the cursor is locked to first. The form then shows its cancel button and refreshes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensCommandMode {
-    pub ui_state: MouseMode,
-    pub lock_cursor: bool,
-    pub pointer: u32,
+    pub mode: MouseMode,
+    pub pointer: Option<u32>,
 }
 
-/// The targeting mode of command `button`, if it starts one.
-pub fn command_mode(button: u32) -> Option<EeScreensCommandMode> {
-    let mode = |ui_state| EeScreensCommandMode { ui_state, lock_cursor: false, pointer: 0 };
-    let locked = |ui_state, pointer| EeScreensCommandMode { ui_state, lock_cursor: true, pointer };
-    Some(match button {
-        5 => mode(MouseMode::TimedAtomicBomberRally),
-        6 => locked(MouseMode::AttackGround, 0x17),
-        7 => mode(MouseMode::Rally),
-        9 => mode(MouseMode::FighterRally),
-        10 => mode(MouseMode::BomberRally),
-        0x26 => mode(MouseMode::ParatrooperRally),
-        0xc => mode(MouseMode::AtomicBomberRally),
-        0xd => mode(MouseMode::TimedRally),
-        0xe => mode(MouseMode::TimedFighterRally),
-        0xf => mode(MouseMode::TimedBomberRally),
-        0x18 => locked(MouseMode::Garrison, 0x15),
+/// The targeting mode of `command`, if it starts one.
+pub fn command_mode(command: Command) -> Option<EeScreensCommandMode> {
+    let mode = |mode| EeScreensCommandMode { mode, pointer: None };
+    let locked = |mode, pointer| EeScreensCommandMode { mode, pointer: Some(pointer) };
+    Some(match command {
+        Command::TimedAtomicBomberRally => mode(MouseMode::TimedAtomicBomberRally),
+        Command::AttackGround => locked(MouseMode::AttackGround, 0x17),
+        Command::Rally => mode(MouseMode::Rally),
+        Command::FighterRally => mode(MouseMode::FighterRally),
+        Command::BomberRally => mode(MouseMode::BomberRally),
+        Command::ParatrooperRally => mode(MouseMode::ParatrooperRally),
+        Command::AtomicBomberRally => mode(MouseMode::AtomicBomberRally),
+        Command::TimedRally => mode(MouseMode::TimedRally),
+        Command::TimedFighterRally => mode(MouseMode::TimedFighterRally),
+        Command::TimedBomberRally => mode(MouseMode::TimedBomberRally),
+        Command::Garrison => locked(MouseMode::Garrison, 0x15),
         _ => return None,
     })
 }
@@ -231,12 +341,12 @@ pub struct EeScreensPanelView {
     pub fanatic: bool,
     pub jit: bool,
     pub jit_on: bool,
-    /// The button objects' positions: go fanatic (0x28), JIT on and off (0x29, 0x2a), the eight trades.
+    /// The button objects' positions: fanaticism, just in time disabled and enabled, the eight trades.
     pub fanatic_position: i32,
     pub jit_positions: [i32; 2],
     pub trade_positions: [i32; 8],
-    /// The class's nine command slots.
-    pub commands: [u32; 9],
+    /// The class's nine command slots, `None` a free one.
+    pub commands: [Option<Command>; 9],
 }
 
 /// One research technology of the class: its button object's position and id, its node's kind, and whether it is
@@ -253,7 +363,7 @@ pub struct EeScreensPanelResearch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelAction {
     /// A command button's (`ShowCommandButton(button, control)`).
-    Command(u32),
+    Command(Command),
     /// The class's research technology of this index (`SetTechButton`).
     Research(usize),
     /// The stop command, on the first action button.
@@ -281,33 +391,35 @@ pub fn panel_shown(v: &EeScreensPanelView) -> bool {
     panel_gate(v) && v.human
 }
 
-/// `ShowCommands`' layout: the buttons the panel shows and where (a command slot is free when its command is not
-/// in 2..0x32; a research command of kind 3 takes the next free slot from the first, the original's slot search
+/// `ShowCommands`' layout: the buttons the panel shows and where (a research command of kind 3 takes the next free slot from the first, the original's slot search
 /// never running in mode 2, where no slot was counted).
 pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]) -> Vec<EeScreensPanelButton> {
     let mut out = Vec::new();
     if !panel_shown(v) {
         return out;
     }
-    let command = |button, control| EeScreensPanelButton { action: PanelAction::Command(button), control };
-    let free = |c: u32| !(2..0x32).contains(&c);
+    let command = |command, control| EeScreensPanelButton { action: PanelAction::Command(command), control };
     let mut free_slot: i32 = -1;
     match v.mode {
         4 => {
-            for (j, &position) in v.trade_positions.iter().enumerate() {
-                out.push(command(0x5dc + j as u32, (position as u32).wrapping_add(RESEARCH_BUTTON)));
+            for (&trade, &position) in TRADES.iter().zip(&v.trade_positions) {
+                out.push(command(Command::Trade(trade), (position as u32).wrapping_add(RESEARCH_BUTTON)));
             }
         }
         1 | 3 => {
             if v.fanatic {
-                out.push(command(0x28, (v.fanatic_position as u32).wrapping_add(RESEARCH_BUTTON)));
+                out.push(command(Command::Fanaticism, (v.fanatic_position as u32).wrapping_add(RESEARCH_BUTTON)));
             }
             if v.jit {
-                let (button, position) = if v.jit_on { (0x29, v.jit_positions[0]) } else { (0x2a, v.jit_positions[1]) };
+                let (button, position) = if v.jit_on {
+                    (Command::DisableJustInTime, v.jit_positions[0])
+                } else {
+                    (Command::EnableJustInTime, v.jit_positions[1])
+                };
                 out.push(command(button, (position as u32).wrapping_add(RESEARCH_BUTTON)));
             }
             for (k, &c) in v.commands.iter().enumerate() {
-                if !free(c) {
+                if let Some(c) = c {
                     out.push(command(c, k as u32 + ACTION_BUTTON));
                 } else if free_slot < 0 {
                     free_slot = k as i32;
@@ -327,8 +439,8 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 // `for (unsigned long n = theFreeSlot; ...)`: a slot of -1 searches nothing
                 let mut n = free_slot as u32;
                 while n < 9 {
-                    if free(v.commands[n as usize]) {
-                        out.push(command(r.command as u32, n + ACTION_BUTTON));
+                    if v.commands[n as usize].is_none() {
+                        out.push(command(Command::from_button(r.command as u32), n + ACTION_BUTTON));
                         free_slot += 1;
                         break;
                     }
@@ -356,9 +468,9 @@ mod tests {
 
     #[test]
     fn the_tests() {
-        assert_eq!(command_test(0x28), ButtonTest::Fanatic);
-        assert_eq!(command_test(0x5e3), ButtonTest::Trade);
-        assert_eq!(command_test(0x5e4), ButtonTest::Always);
+        assert_eq!(command_test(Command::Fanaticism), ButtonTest::Fanatic);
+        assert_eq!(command_test(Command::from_button(0x5e3)), ButtonTest::Trade);
+        assert_eq!(command_test(Command::from_button(0x5e4)), ButtonTest::Always);
         let facts = EeScreensButtonFacts { has_group: true, unload_cost: 100, ..Default::default() };
         let teleporter = EeScreensButtonUnit { present: true, unit_type: TELEPORTER, power: 99, ..Default::default() };
         assert!(!available(ButtonTest::Unload, &facts, &[teleporter]));
@@ -387,19 +499,33 @@ mod tests {
 
     #[test]
     fn icons_help_and_modes() {
-        assert_eq!(icon(true, 0x1d, 0, false, false, false), None);
-        assert_eq!(icon(true, 3, 2, false, false, false), Some(ButtonIcon::Pressed));
-        assert_eq!(icon(true, 3, 3, false, false, true), Some(ButtonIcon::Pressed));
-        assert_eq!(icon(true, 3, 0, false, true, false), Some(ButtonIcon::Face));
-        assert_eq!(command_help_string(3), 6004);
+        assert_eq!(icon(true, Some(Command::Behaviors), 0, false, false, false), None);
+        assert_eq!(icon(true, Some(Command::Stop), 2, false, false, false), Some(ButtonIcon::Pressed));
+        assert_eq!(icon(true, None, 3, false, false, true), Some(ButtonIcon::Pressed));
+        assert_eq!(icon(true, Some(Command::Stop), 0, false, true, false), Some(ButtonIcon::Face));
+        assert_eq!(command_help_string(Command::Stop), 6004);
         let help = tech_help(true, false, 2, 5, 40, true, 7);
         assert_eq!((help.name, help.power, help.population, help.unit_name), (0, true, true, true));
         assert_eq!(tech_help(false, true, 9, 3, 0, false, 0).name, 2);
         assert!(!tech_help(false, true, 9, 3, 0, false, 0).population);
         assert_eq!(
-            command_mode(6),
-            Some(EeScreensCommandMode { ui_state: MouseMode::AttackGround, lock_cursor: true, pointer: 0x17 })
+            command_mode(Command::AttackGround),
+            Some(EeScreensCommandMode { mode: MouseMode::AttackGround, pointer: Some(0x17) })
         );
-        assert_eq!(command_mode(3), None);
+        assert_eq!(command_mode(Command::Stop), None);
+    }
+
+    #[test]
+    fn every_button_is_one_command() {
+        for number in (0..0x40).chain(0x5d0..0x5f0) {
+            assert_eq!(Command::from_button(number).button(), number);
+        }
+        assert_eq!(Command::from_button(0x5dc), Command::Trade(TRADES[0]));
+        assert_eq!(Command::from_button(0x5e3), Command::Trade(TRADES[7]));
+        assert_eq!(Command::from_button(0x5e4), Command::Other(0x5e4));
+        // the slots past the commands are free, whatever they hold
+        assert_eq!([0, 1, 0x32, 0x5dc].map(Command::in_slot), [None; 4]);
+        assert_eq!(Command::in_slot(2), Some(Command::Unload));
+        assert_eq!(Command::in_slot(0x31), Some(Command::Other(0x31)));
     }
 }

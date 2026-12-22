@@ -6,16 +6,33 @@
 use ee_sim::World;
 
 use crate::hud::command_panel::{
-    self, command_mode, ButtonIcon, ButtonTest, EeScreensButtonFacts, EeScreensButtonUnit,
+    self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit,
 };
 use crate::input::mouse_modes::MouseMode;
 
 /// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trade {
     pub resource: i64,
     pub sell: bool,
 }
+
+/// The market's trades in the order of its buttons: food, wood, stone and gold bought, then sold.
+pub const TRADES: [Trade; 8] = {
+    const fn trade(resource: i64, sell: bool) -> Trade {
+        Trade { resource, sell }
+    }
+    [
+        trade(2, false),
+        trade(3, false),
+        trade(4, false),
+        trade(6, false),
+        trade(2, true),
+        trade(3, true),
+        trade(4, true),
+        trade(6, true),
+    ]
+};
 
 impl Trade {
     /// The resource and the amount it takes: 100 of the resource to sell, or a purchase's price in gold.
@@ -85,7 +102,7 @@ pub struct ButtonLook {
 pub trait ButtonHost {
     fn is_command(&mut self) -> bool;
     /// Its `EEButtonObject` index.
-    fn button(&mut self) -> u32;
+    fn button(&mut self) -> Option<Command>;
 
     // the node
     fn node_present(&mut self, world: &World) -> bool;
@@ -138,12 +155,12 @@ pub trait ButtonHost {
     fn can_produce_quietly(&mut self, world: &mut World) -> bool;
     fn resource(&mut self, resource: i64, world: &mut World) -> i64;
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64;
-    fn trade(&mut self, button: u32) -> Option<Trade> {
-        decode_trade(button)
+    /// The trade a market button makes (a recorded host has its own).
+    fn trade(&mut self, trade: Trade) -> Option<Trade> {
+        Some(trade)
     }
     /// Whether the current player has 100 of the resource to sell, or the gold the purchase costs.
-    fn can_afford_trade(&mut self, button: u32, world: &mut World) -> bool {
-        let Some(trade) = decode_trade(button) else { return false };
+    fn can_afford_trade(&mut self, trade: Trade, world: &mut World) -> bool {
         let price = if trade.sell { 0 } else { self.trade_price(trade, world) };
         let (resource, amount) = trade.needs(price);
         self.resource(resource, world) >= amount
@@ -211,15 +228,6 @@ pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
 /// `kResourceGold` (`mResourceCaps`' index).
 const RESOURCE_GOLD: i64 = 5;
 
-/// A market button (0x5dc..=0x5e3: buy food, wood, stone, gold, then sell them) as its trade.
-pub fn decode_trade(button: u32) -> Option<Trade> {
-    if !(0x5dc..=0x5e3).contains(&button) {
-        return None;
-    }
-    let k = button - 0x5dc;
-    Some(Trade { resource: [2, 3, 4, 6][(k & 3) as usize], sell: k > 3 })
-}
-
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
     h.set_ui_state(mode, world);
@@ -252,44 +260,37 @@ fn shift_pressed<H: ButtonHost + ?Sized>(h: &mut H, modifiers: ClickModifiers) -
 
 /// A command button pressed.
 pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
-    let button = h.button();
-    match button {
-        0 => h.refill_main_group(true),
-        1 => h.refill_main_group(false),
-        2 => unload(h, world),
-        3 | 0x1f | 0x1c => {
-            let message = match button {
-                3 => ButtonMessage::Stop,
-                0x1f => ButtonMessage::Disband,
-                _ => ButtonMessage::SelfDestruct,
-            };
-            h.send(message, world);
-            h.set_ui_state(MouseMode::Normal, world);
-        }
-        0x1b | 0x22 => {
+    let Some(command) = h.button() else { return };
+    match command {
+        Command::SecondPage => h.refill_main_group(true),
+        Command::FirstPage => h.refill_main_group(false),
+        Command::Unload => unload(h, world),
+        Command::Stop => send_and_leave_mode(h, ButtonMessage::Stop, world),
+        Command::Disband => send_and_leave_mode(h, ButtonMessage::Disband, world),
+        Command::SelfDestruct => send_and_leave_mode(h, ButtonMessage::SelfDestruct, world),
+        Command::Repair | Command::Heal => {
             h.lock_cursor(world);
             h.start_targeting(MouseMode::Heal, world);
         }
-        0x14 | 0x23 => {
+        Command::Convert | Command::Assimilate => {
             h.lock_cursor(world);
             h.start_targeting(MouseMode::Convert, world);
         }
-        0x12 => h.send(ButtonMessage::Patrol, world),
-        0x13 => h.send(ButtonMessage::ReplantFarms, world),
-        0x16 => h.send(ButtonMessage::ClearAirport, world),
-        0x17 => h.send(ButtonMessage::Explore, world),
-        0x19 => h.send(ButtonMessage::Lock(true), world),
-        0x1a => h.send(ButtonMessage::Lock(false), world),
-        0x1d => h.show_panel(9, 0x97, true, world),
-        0x1e => h.show_panel(8, 0x98, true, world),
-        0x24 => h.send(ButtonMessage::Pack(true), world),
-        0x25 => h.send(ButtonMessage::Pack(false), world),
-        0x28 => h.send(ButtonMessage::GoFanatic, world),
-        0x29 | 0x2a => just_in_time(h, world),
-        // the market's trades
-        0x5dc..=0x5e3 => {
-            if h.can_afford_trade(button, world) {
-                if let Some(trade) = h.trade(button) {
+        Command::Patrol => h.send(ButtonMessage::Patrol, world),
+        Command::ReplantFarms => h.send(ButtonMessage::ReplantFarms, world),
+        Command::ClearAirport => h.send(ButtonMessage::ClearAirport, world),
+        Command::Explore => h.send(ButtonMessage::Explore, world),
+        Command::Lock => h.send(ButtonMessage::Lock(true), world),
+        Command::Unlock => h.send(ButtonMessage::Lock(false), world),
+        Command::Behaviors => h.show_panel(9, 0x97, true, world),
+        Command::Formations => h.show_panel(8, 0x98, true, world),
+        Command::Pack => h.send(ButtonMessage::Pack(true), world),
+        Command::Unpack => h.send(ButtonMessage::Pack(false), world),
+        Command::Fanaticism => h.send(ButtonMessage::GoFanatic, world),
+        Command::DisableJustInTime | Command::EnableJustInTime => just_in_time(h, world),
+        Command::Trade(trade) => {
+            if h.can_afford_trade(trade, world) {
+                if let Some(trade) = h.trade(trade) {
                     let shift = shift_pressed(h, modifiers);
                     h.send(ButtonMessage::Exchange { trade, shift }, world);
                 }
@@ -297,16 +298,22 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
         }
         // the targeting modes
         _ => {
-            if let Some(mode) = command_mode(button as _) {
-                if mode.lock_cursor {
+            if let Some(start) = command_mode(command) {
+                if let Some(pointer) = start.pointer {
                     h.lock_cursor(world);
-                    h.set_pointer(mode.pointer as i64, world);
+                    h.set_pointer(pointer.into(), world);
                 }
-                enter_mode(h, mode.ui_state, world);
+                enter_mode(h, start.mode, world);
             }
         }
     }
     h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+}
+
+/// An order at once: a mode that waited for the mouse ends.
+fn send_and_leave_mode(h: &mut impl ButtonHost, message: ButtonMessage, world: &mut World) {
+    h.send(message, world);
+    h.set_ui_state(MouseMode::Normal, world);
 }
 
 /// Unload: a selected unit that can (a teleporter needs the unload cost in power).
@@ -351,7 +358,7 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
     let mut units = Vec::new();
     h.show_queued_count(false);
     let test = if h.is_command() {
-        command_panel::command_test(h.button())
+        h.button().map_or(ButtonTest::Always, command_panel::command_test)
     } else {
         if h.queued_count() != 0 {
             h.show_queued_count(true);
@@ -385,8 +392,9 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
             }
         }
         ButtonTest::Trade => {
-            let button = h.button();
-            facts.affordable = h.can_afford_trade(button, world);
+            if let Some(Command::Trade(trade)) = h.button() {
+                facts.affordable = h.can_afford_trade(trade, world);
+            }
         }
         ButtonTest::JustInTime => {
             facts.game_resources = h.game_resources(world);
@@ -398,9 +406,9 @@ pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
     }
     h.set_available(command_panel::available(test, &facts, &units));
     let has_object = h.has_object();
-    let button = h.button();
+    let command = h.button();
     let ButtonLook { state, normal_is_pressed, focused_is_pressed, no_pressed } = h.look();
-    let icon = command_panel::icon(has_object, button, state, normal_is_pressed, focused_is_pressed, no_pressed);
+    let icon = command_panel::icon(has_object, command, state, normal_is_pressed, focused_is_pressed, no_pressed);
     h.set_icon(icon);
 }
 
@@ -510,7 +518,7 @@ pub(crate) fn dispatch_hud_click(h: &mut impl ButtonHost, right_button: bool, sh
 /// can outlive the copy of the icon and never borrows the button or its tech node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CommandTarget {
-    Button(u32),
+    Command(Command),
     Research(Research),
 }
 
@@ -551,12 +559,12 @@ fn hot_key(out: &mut Vec<u8>, name: Option<Vec<u8>>) {
 pub(super) fn help_bytes(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     if h.is_command() {
-        let button = h.button();
-        if (0x5dc..=0x5e3).contains(&button) {
-            out = trade_help(h, button, world);
-        } else {
-            out.extend(string(h, command_panel::command_help_string(button) as i64, world));
-            if command_panel::command_help_priest(button)
+        let command = h.button();
+        if let Some(Command::Trade(trade)) = command {
+            out = trade_help(h, trade, world);
+        } else if let Some(command) = command {
+            out.extend(string(h, command_panel::command_help_string(command) as i64, world));
+            if command_panel::command_help_priest(command)
                 && h.group_count(world).is_some_and(|count| count > 0)
                 && h.is_priest(0, world)
             {
@@ -576,8 +584,8 @@ pub(super) fn help_bytes(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
 }
 
 /// "Buy 100 Wood for 90 Gold"
-fn trade_help(h: &mut impl ButtonHost, button: u32, world: &World) -> Vec<u8> {
-    let trade = h.trade(button).unwrap_or_default();
+fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
+    let trade = h.trade(trade).unwrap_or(trade);
     let mut out = string(h, if trade.sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, world);
     let price = h.trade_price(trade, world) as i32;
     out.extend_from_slice(b" 100 ");

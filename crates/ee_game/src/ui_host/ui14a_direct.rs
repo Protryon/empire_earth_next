@@ -536,7 +536,7 @@ pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::H
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
     let object = match target {
-        CommandTarget::Button(index) => button_at(index),
+        CommandTarget::Command(command) => button_at(command.button()),
         CommandTarget::Research(research) => {
             let node = tt::get(current_tree(sim_world), research.technology, sim_world)?;
             tt::button(node, sim_world) as usize

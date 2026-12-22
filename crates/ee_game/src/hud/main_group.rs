@@ -4,6 +4,7 @@
 
 use std::num::NonZeroUsize;
 
+use crate::hud::command_panel::Command;
 use crate::input::mouse_modes::MouseMode;
 use ee_sim::World;
 
@@ -93,11 +94,6 @@ const BEHAVIOR_STAND_GROUND: u32 = 228;
 const BEHAVIOR_GUARD: u32 = 233;
 const BEHAVIOR_AGGRESSIVE: u32 = 229;
 const FORMATION_FIRST: u32 = 236;
-/// The behavior and formation commands.
-const COMMAND_BEHAVIOR: u32 = 0x1d;
-const COMMAND_FORMATION: u32 = 0x1e;
-/// The command an airport's slot hides before the WW2 epoch.
-const COMMAND_EARLY_HIDDEN: u32 = 0xc;
 /// The status box's control slots' controls, in `Open`'s order: the portrait, the civilization's name, the unit's
 /// name, the left and middle status, the armour title, the small and middle status bars.
 const BOX_CONTROLS: [u32; 8] = [42, 100, 43, 30, 31, 41, 50, 51];
@@ -152,7 +148,7 @@ pub trait GroupHost {
     /// `None` for a behavior without a face.
     fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<Behavior>;
     /// The unit's class's `mCommands[index]`.
-    fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> u32;
+    fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> Command;
     /// The unit's player has not reached `kTechEpochAtomicWW2`.
     fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool;
     /// The time left in the unit's goal queue.
@@ -176,15 +172,15 @@ pub trait GroupHost {
     fn update_icon_bar(&mut self, world: &mut World);
 
     fn show_commands(&mut self, unit: Option<PanelUnit>, world: &mut World);
-    fn button_exists(&mut self, button: u32) -> bool;
-    fn set_command(&mut self, control: u32, button: u32);
+    fn button_exists(&mut self, command: Command) -> bool;
+    fn set_command(&mut self, control: u32, command: Command);
     /// The control takes the normal and pressed pictures of the control `source`.
     fn copy_face(&mut self, control: u32, source: u32);
     fn missing_face(&mut self, face: MissingFace);
     /// The form's hot keys for commands (its group 2) removed.
     fn remove_command_hot_keys(&mut self);
-    fn has_hot_key(&mut self, button: u32) -> bool;
-    fn hot_key(&mut self, button: u32, step: HotKeyStep, control: u32);
+    fn has_hot_key(&mut self, command: Command) -> bool;
+    fn hot_key(&mut self, command: Command, step: HotKeyStep, control: u32);
     /// An airport's countdown shown as "m:ss".
     fn show_timer(&mut self, control: u32, time: u32, world: &World);
 
@@ -312,15 +308,21 @@ pub fn open(h: &mut impl GroupHost, world: &World) {
     h.set_has_unit(false);
 }
 
-/// `ShowCommandButton` (0x2682ea) of the unit's command `button` on the status button `control`: the behavior's or
+/// `ShowCommandButton` (0x2682ea) of the unit's `command` on the status button `control`: the behavior's or
 /// the formation's face for those two commands, shown; its hot key (always firing, pressing the button) added, with a
 /// Shift copy in the market's mode.
-pub fn show_command_button(h: &mut impl GroupHost, unit: Option<PanelUnit>, button: u32, control: u32, world: &World) {
-    if !h.button_exists(button) {
+pub fn show_command_button(
+    h: &mut impl GroupHost,
+    unit: Option<PanelUnit>,
+    command: Command,
+    control: u32,
+    world: &World,
+) {
+    if !h.button_exists(command) {
         return;
     }
-    h.set_command(control, button);
-    if button == COMMAND_BEHAVIOR {
+    h.set_command(control, command);
+    if command == Command::Behaviors {
         match unit.and_then(|unit| h.behavior(unit, world)) {
             Some(behavior) => h.copy_face(
                 control,
@@ -333,25 +335,25 @@ pub fn show_command_button(h: &mut impl GroupHost, unit: Option<PanelUnit>, butt
             ),
             None => h.missing_face(MissingFace::Behavior),
         }
-    } else if button == COMMAND_FORMATION {
+    } else if command == Command::Formations {
         match u32::try_from(h.formation(world)) {
             Ok(formation @ 0..8) => h.copy_face(control, FORMATION_FIRST + formation),
             _ => h.missing_face(MissingFace::Formation),
         }
     }
     h.show_control(control, true);
-    if !h.has_hot_key(button) {
+    if !h.has_hot_key(command) {
         return;
     }
-    h.hot_key(button, HotKeyStep::Press, control);
-    h.hot_key(button, HotKeyStep::Add, control);
+    h.hot_key(command, HotKeyStep::Press, control);
+    h.hot_key(command, HotKeyStep::Add, control);
     if h.mode() == 4 {
-        h.hot_key(button, HotKeyStep::AddShifted, control);
+        h.hot_key(command, HotKeyStep::AddShifted, control);
     }
 }
 
 /// `ShowSpecialButtons` (0x268dee): an airport's three timed rally countdowns (shown while running), and for the
-/// local player's its command 0xc's slot hidden before the WW2 epoch.
+/// local player's its atomic bombers' rally hidden before the WW2 epoch.
 pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &World) {
     if !h.is_airport(unit, world) {
         return;
@@ -368,7 +370,7 @@ pub fn show_special_buttons(h: &mut impl GroupHost, unit: PanelUnit, world: &Wor
         return;
     }
     for (control, index) in (ACTION_BUTTON..).zip(0..9) {
-        if h.class_command(unit, index, world) == COMMAND_EARLY_HIDDEN && h.before_ww2(unit, world) {
+        if h.class_command(unit, index, world) == Command::AtomicBomberRally && h.before_ww2(unit, world) {
             h.show_control(control, false);
         }
     }

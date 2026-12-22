@@ -3,7 +3,7 @@
 
 use ee_sim::World;
 
-use super::command_panel::ButtonIcon;
+use super::command_panel::{ButtonIcon, Command};
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
 use super::main_form::{self, FormHost};
@@ -33,7 +33,7 @@ impl<'scope> LiveHost<'_, 'scope> {
     fn research(&self) -> Option<Research> {
         match self.target {
             CommandTarget::Research(research) => Some(research),
-            CommandTarget::Button(_) => None,
+            CommandTarget::Command(_) => None,
         }
     }
     fn node(&self, world: &World) -> Option<usize> {
@@ -51,12 +51,12 @@ impl<'scope> LiveHost<'_, 'scope> {
 
 impl ButtonHost for LiveHost<'_, '_> {
     fn is_command(&mut self) -> bool {
-        matches!(self.target, CommandTarget::Button(_))
+        matches!(self.target, CommandTarget::Command(_))
     }
-    fn button(&mut self) -> u32 {
+    fn button(&mut self) -> Option<Command> {
         match self.target {
-            CommandTarget::Button(index) => index,
-            CommandTarget::Research(_) => 0,
+            CommandTarget::Command(command) => Some(command),
+            CommandTarget::Research(_) => None,
         }
     }
 
@@ -197,8 +197,8 @@ impl ButtonHost for LiveHost<'_, '_> {
         match (text, self.target) {
             (HelpText::String(id), _) => Ffi.sbt_text_string(self.call, id),
             (HelpText::UpgradeName(class), _) => Ffi.sbt_text_upgrade_name(self.call, class, world),
-            (HelpText::ObjectHotKey, CommandTarget::Button(index)) => {
-                return self.hot_key_name(game::mg_object_hot_key(index));
+            (HelpText::ObjectHotKey, CommandTarget::Command(command)) => {
+                return self.hot_key_name(game::mg_object_hot_key(command.button()));
             }
             (HelpText::NodeHotKey, CommandTarget::Research(_)) => {
                 let node = self.node(world)?;
