@@ -572,7 +572,7 @@ fn with_command(
             let a = sea_new(SewKind::paint_area(l(1), l(2)), sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.area_corner([l(3), l(4)], sim_world);
+                action.area_corner([l(3), l(4)]);
             }
             x::deref(a, sim_world);
         }),
@@ -658,12 +658,12 @@ fn with_command(
             let a = kept(&ROTATE, SewKind::Rotate { yaw: 0. }, sim_world);
             #[cfg(not(test))]
             if let Some(action) = x::action_ref(a) {
-                action.rotate(f(1), sim_world);
+                action.rotate(f(1));
             }
         }),
         "delete" => Box::new(|_, sim_world| {
             let kind = if w.len() > 2 {
-                SewKind::delete_selection(l(1), w[2] == "group")
+                SewKind::DeleteSelection { group: w[2] == "group" }
             } else {
                 SewKind::delete_unit(unit_ref(target().0, w1, sim_world))
             };

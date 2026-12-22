@@ -73,7 +73,7 @@ impl PlacementHost for Host<'_> {
         work(self)
     }
 
-    fn post_placement(&mut self, action: usize) {
+    fn post(&mut self, action: usize) {
         crate::commands::runtime::post(action);
     }
 
@@ -269,7 +269,7 @@ impl Host<'_> {
         SavedUnitId::new(with_unit_in(unit, |unit| unit.rts.mUnitID, world))
     }
 
-    fn live_world(&self) -> &WorldCell {
+    pub(super) fn live_world(&self) -> &WorldCell {
         self.world().expect("editor unit operation requires a world")
     }
 }

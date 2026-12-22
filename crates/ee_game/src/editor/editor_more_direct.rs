@@ -27,7 +27,7 @@ pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> usize {
             if load {
                 owner.mIsLoad = true;
             } else {
-                crate::editor::editor_seax::prepare_quick_save(owner);
+                crate::editor::editor_actions::prepare_quick_save(owner);
             }
         },
     )

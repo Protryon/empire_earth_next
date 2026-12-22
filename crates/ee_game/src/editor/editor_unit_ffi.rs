@@ -443,11 +443,8 @@ impl UnitHost for Host<'_> {
 
     fn delete_selection(&mut self, group: bool, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_DELETE_SELECTION, [i32::from(group), 0, 0, 0], |world| {
-            let player = ee_sim::world::WorldView::from_world(world)
-                .and_then(|w| w.current_player())
-                .map_or(0, |player| player.id() as i32);
             // Making the action deletes the units.
-            let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::delete_selection(player, group), world);
+            let action = crate::gamecpp::editor_actions_host::sea_new(SewKind::DeleteSelection { group }, world);
             Ffi.action_dereference(action, world);
         });
     }
@@ -508,9 +505,9 @@ impl UnitHost for Host<'_> {
             crate::ui_host::obj_direct::window_size(false) as f32,
         )
     }
-    fn rotate_units(&mut self, action: usize, angle: f32, sim_world: &mut ee_sim::World) {
+    fn rotate_units(&mut self, action: usize, angle: f32) {
         if let Some(UnitAction::Placement { payload, .. }) = UnitAction::lookup(action).as_deref() {
-            payload.rotate(angle, sim_world);
+            payload.rotate(angle);
         }
     }
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World) {

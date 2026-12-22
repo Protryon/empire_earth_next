@@ -149,8 +149,8 @@ pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
 pub trait PlacementHost {
     /// Hold this session's placement lock for the entire operation, including any post.
     fn with_placement<R: Default>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R;
-    /// Post the action that owns this placement.
-    fn post_placement(&mut self, action: usize);
+    /// Post an action.
+    fn post(&mut self, action: usize);
 
     fn ghost_count(&self, world: &World) -> usize;
     fn ghost(&self, index: usize, world: &World) -> Option<Ghost>;
@@ -262,7 +262,7 @@ impl SepPlace {
                 }
             }
             if placed {
-                h.post_placement(owner);
+                h.post(owner);
             }
             placed
         })
@@ -312,7 +312,7 @@ impl SepMove {
             tile: [0; 2],
         }));
         self.moving = true;
-        h.post_placement(owner);
+        h.post(owner);
     }
 
     /// `PutDown`: when the first ghost can be placed, each part's place from its ghost (and the transport under the
@@ -332,7 +332,7 @@ impl SepMove {
                 e.tile = if g.small { g.tile } else { g.tile.map(|v| snapped(v, g.tile_size) as i32) };
                 e.container = h.board(Boarding::OwnerOf(e.unit), g.class, world);
             }
-            h.post_placement(owner);
+            h.post(owner);
         });
     }
 
@@ -450,7 +450,7 @@ mod tests {
             self.note("leave");
             result
         }
-        fn post_placement(&mut self, action: usize) {
+        fn post(&mut self, action: usize) {
             self.note(("post", action));
         }
         fn ghost_count(&self, _: &World) -> usize {
