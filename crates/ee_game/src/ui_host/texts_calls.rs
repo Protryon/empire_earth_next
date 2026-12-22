@@ -136,6 +136,8 @@ mod tests {
         f.text("tt_adapters", b"a\0bc\0");
         assert_eq!(network_adapters(&mut f), [b"a".to_vec(), b"bc".to_vec()]);
         assert!(network_adapters(&mut f).is_empty());
+        assert_eq!(names(b"A0\0\0dev 2\0".to_vec()), [b"A0".to_vec(), Vec::new(), b"dev 2".to_vec()]);
+        assert!(names(b"unended".to_vec()).is_empty());
         let mut f = Fake::default();
         f.answer("tt_output_devices", &[20]);
         f.text("tt_output_device", b"Speakers");

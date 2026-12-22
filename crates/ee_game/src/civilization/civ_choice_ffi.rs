@@ -3,7 +3,7 @@
 
 use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN};
 use crate::civilization::civ_whole_ffi::Host;
-use crate::ui_host::game_cpp::Ffi;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts};
 
 /// Form 35 (`kFormPredefinedCiv`).

@@ -1,5 +1,6 @@
 use super::*;
 use crate::hud::hud_views::with_test_world;
+use crate::menu::splash::SlotKind;
 use crate::ui_host::game_cpp::Fake;
 
 fn rasterizers() -> Fake {
@@ -95,7 +96,7 @@ fn a_slot_shows_its_own_colour() {
     assert!(calls.ends_with("gv_red(5)\ngv_green(5)\ngv_blue(5)"), "{calls}");
     // an empty slot is a slot of kind 0, not the local player's, without a name
     let mut f = Fake::default();
-    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: 0, local: false });
+    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: SlotKind::Other, local: false });
     assert!(slot_name(&mut f, 2, world).is_empty());
 }
 

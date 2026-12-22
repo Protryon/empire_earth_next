@@ -546,7 +546,6 @@ fn port_show_audio<H: SettingsHost>(
     state: &Mutex<SettingsForm>,
     s: &EeScreensSettingsRecord,
     defaults: bool,
-    sim_world: &mut ee_sim::World,
 ) {
     host.set_range(GS_MASTER_VOLUME, s.master_volume);
     host.set_checkbox(GS_MUTE_IN_BACKGROUND, s.mute_in_background);
@@ -577,12 +576,7 @@ fn port_show_interface<H: SettingsHost>(host: &mut H, s: &EeScreensSettingsRecor
 
 /// Reads the port's controls into the settings and puts them into effect; whether the window mode, the UI scale or
 /// the render resolution changed.
-fn port_apply<H: SettingsActions>(
-    host: &mut H,
-    state: &Mutex<SettingsForm>,
-    s: &mut EeScreensSettingsRecord,
-    sim_world: &mut ee_sim::World,
-) -> bool {
+fn port_apply<H: SettingsActions>(host: &mut H, state: &Mutex<SettingsForm>, s: &mut EeScreensSettingsRecord) -> bool {
     let (window_mode, ui_scale, render_resolution) = (s.window_mode, s.ui_scale, s.render_resolution);
     port_read(host, GS_WINDOW_MODE_BOX, EE_SCREENS_TABLE_WINDOW_MODE, &mut s.window_mode);
     port_read(host, GS_UI_SCALE_BOX, EE_SCREENS_TABLE_UI_SCALE, &mut s.ui_scale);
@@ -644,7 +638,7 @@ fn apply_settings<H: SettingsActions>(
     }
     // port: the game's size is the UI scale's, not the resolution list's (hidden); the mode index is the matching
     // mode's (the in-game OK compares it with the current mode)
-    let changed = port_apply(host, state, &mut s, sim_world);
+    let changed = port_apply(host, state, &mut s);
     lock(state).display_changed = changed;
     let modes = fill_modes(host, rasterizer, screen);
     let mode = mode_index(&modes, &settings_mode(&s));
@@ -734,7 +728,7 @@ fn show_rasterizers<H: SettingsActions>(host: &mut H, defaults: bool, sim_world:
     }
 }
 
-fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord, sim_world: &mut ee_sim::World) {
+fn show_screens<H: SettingsActions>(host: &mut H, s: &EeScreensSettingsRecord) {
     host.release_mouse(GS_VIDEO_CARD_BOX);
     host.combo_clear(GS_VIDEO_CARD_BOX);
     let (_, rasterizer) = host.list_selection(GS_RENDERING_LIST);
@@ -805,7 +799,7 @@ fn show_video<H: SettingsActions>(
 ) {
     let s = host.settings(defaults);
     show_rasterizers(host, defaults, sim_world);
-    show_screens(host, &s, sim_world);
+    show_screens(host, &s);
     show_resolutions(host, &s);
     host.set_checkbox(GS_SHOW_BLOOD, s.show_blood);
     let shown = host.show_blood_allowed(sim_world);
@@ -848,7 +842,7 @@ fn show_audio<H: SettingsActions>(
         host.check_radio(GS_MUSIC_OFF);
     }
     host.set_checkbox(GS_AMBIENT_SOUNDS, s.ambient_sounds);
-    port_show_audio(host, state, &s, defaults, sim_world);
+    port_show_audio(host, state, &s, defaults);
 }
 
 fn show_interface<H: SettingsActions>(host: &mut H, defaults: bool, sim_world: &mut ee_sim::World) {
@@ -1045,7 +1039,7 @@ pub fn dispatch<H: SettingsActions>(
             let name = host.list_data(GS_RENDERING_LIST, selection);
             if lock(state).last_rasterizer != name {
                 let s = host.settings(false);
-                show_screens(host, &s, sim_world);
+                show_screens(host, &s);
             }
             lock(state).last_rasterizer = name;
         }

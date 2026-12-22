@@ -297,7 +297,7 @@ fn hud_reads_over_the_views() {
             assert!(has_complex(c));
             assert!(!has_complex(p));
             assert!(selection_takes_facing(world));
-            let selected = group(scope).unwrap();
+            let selected = super::group(scope).unwrap();
             assert_eq!(selected.len(), 2);
             let category = |i| category(&unit(scope, selected.unit_handle(i) as i64).unwrap());
             assert_eq!(category(0) as i64, CATEGORY_LAND_CITIZEN as i64);
