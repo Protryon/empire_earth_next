@@ -297,9 +297,6 @@ impl Change {
                 link_after(units, unit, at);
             }
         }
-        // StoreLinked only publishes membership. An intermediate detached
-        // state in a link/resort is never visible outside this transaction.
-        w.with_unit_store_ctx(|s, _| s.sync_map_link(unit as u64));
     }
 }
 

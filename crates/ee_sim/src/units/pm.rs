@@ -1834,16 +1834,11 @@ impl crate::units::step::UnitStep<'_> {
             input.push_x = u.complex.mPushVelocityX;
             input.push_y = u.complex.mPushVelocityY;
         }
-        let result = self.world.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_push(s, &mut d.unit_notes().reads, self.id, self.handle, &input)
-        });
-        (input, result)
+        (input, input.motion())
     }
 
     pub(super) fn level_roll(&mut self, before: f32, elapsed: f32) -> f32 {
-        let roll = self.world.with_unit_store_ctx(|s, d| {
-            crate::units::motion::step_roll(s, &mut d.unit_notes().reads, self.id, self.handle, before, elapsed)
-        });
+        let roll = crate::units::motion::roll_decay(before, elapsed);
         if let Some(u) = self.key.and_then(|k| self.world.units_mut().get_mut(k)) {
             u.complex.mRoll = roll;
             return roll;
@@ -1852,7 +1847,7 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-/// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
+/// `EEPMPush`: the collision push's arithmetic (motion.rs) with its USST note.
 fn push_step(
     c: &mut Ctx,
     u: EeUnitsPmUnit,

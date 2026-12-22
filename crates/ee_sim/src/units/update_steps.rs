@@ -32,8 +32,7 @@ impl Sequence {
     }
 
     pub(super) fn prepare(&self, world: &mut crate::World, read: Read) -> ClassAction {
-        let mut tick =
-            LiveTick { world, id: self.target.id, queries: self.queries(), capture: self.capture.as_deref() };
+        let mut tick = LiveTick { world, queries: self.queries(), capture: self.capture.as_deref() };
         read.prepare(self.kind, &mut tick)
     }
 
@@ -64,7 +63,6 @@ struct LiveTick<'w> {
     world: &'w mut crate::World,
     queries: UnitQueries,
     capture: Option<&'w crate::app::capture::Recording>,
-    id: u32,
 }
 
 impl LiveTick<'_> {
@@ -136,12 +134,6 @@ impl TickData for LiveTick<'_> {
             .resolve(self.world)
             .unit()
             .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-    }
-    fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
-        self.world.update_record(self.id, self.queries.unit)
-    }
-    fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
-        crate::units::stats::stats_of(self.world, handle)
     }
     fn animal_on_map(&self) -> bool {
         self.inspect_class(|_, _, _, _| Some(())).is_some()
@@ -227,17 +219,10 @@ impl TickData for LiveTick<'_> {
     fn gather_time_2(&self) -> i32 {
         self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[2])).unwrap_or_default()
     }
-    fn grazing_rate(&self, recorded: Option<i32>) -> (i32, f32) {
-        let world = &*self.world;
-        let target = self.queries.resolve(world);
-        let ticks = recorded
-            .or_else(|| {
-                let unit = target.view().filter(|u| u.is_complex())?;
-                unit.class_in(target.world)?;
-                Some(unit.stats()?.upgrade().fields.mGatherTimes[6])
-            })
-            .unwrap_or_default();
-        (ticks, crate::world::view::game_variant(world).unwrap_or_default().mWorkTimeFactor)
+    fn grazing_rate(&self) -> (i32, f32) {
+        let ticks =
+            self.inspect_class(|_, u, _, _| Some(u.stats()?.upgrade().fields.mGatherTimes[6])).unwrap_or_default();
+        (ticks, crate::world::view::game_variant(self.world).unwrap_or_default().mWorkTimeFactor)
     }
     fn mining_tick(&self) -> MiningTick {
         let world = &*self.world;

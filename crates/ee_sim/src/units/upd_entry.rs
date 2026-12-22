@@ -53,8 +53,8 @@ impl ActionEntry {
                     owner.unit_notes().action_begin(id);
                 }
             },
-            |target| {
-                sequence.run(host, owner, &session, capture.as_deref(), target.id, sim_world);
+            |_| {
+                sequence.run(host, owner, &session, capture.as_deref(), sim_world);
             },
             || {
                 if let Some(owner) = capture {

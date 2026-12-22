@@ -795,19 +795,21 @@ mod tests {
         part.unit.mComplexUnit = Some(complex);
         part.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         part.unit.mUnitClass = Some(cid);
+        part.rts.mUnitID = 7;
         let (key, member) = w.units_mut().insert(part, false);
         w.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(w.rally_member_category(7, 0x41), Some(-1));
-        w.unit_store.insert(EeUnitRecord { id: 7, object: member, unit_type: 0x24, category: 5, ..Default::default() });
+        w.unit_classes_mut().get_mut(cid).unwrap().fields.mCategory = 5;
+        crate::units::us_fill::insert(&mut w, member, Some((0, 0)));
         assert!(w.rally_source(7, None).is_none());
-        w.unit_store.insert(EeUnitRecord { id: 9, object: handle, ..Default::default() });
+        crate::units::us_fill::insert(&mut w, handle, Some((0, 0)));
         assert_eq!(w.rally_source(7, None).unwrap().building.id, 9);
         assert!(w.rally_source(7, Some(8)).is_none());
         assert_eq!(w.rally_source(7, Some(7)).unwrap().target.unwrap().0.id, 7);
         assert_eq!(w.rally_member_category(7, 0x24), Some(5));
         assert_eq!(w.rally_member_category(7, 0x41), Some(5));
         assert_eq!(w.rally_member_category(7, 0x42), None);
-        w.unit_store.insert(EeUnitRecord { id: 7, object: member, owner: 2, ..Default::default() });
+        crate::units::us_fill::insert(&mut w, member, Some((2, 0)));
         assert!(w.rally_source(7, None).is_none());
     }
 
@@ -821,29 +823,24 @@ mod tests {
         world.unit_classes_mut().insert(class, fields);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mUnitClass = Some(class);
+        unit.rts.mUnitID = 7;
+        unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(7), key);
         assert_eq!(world.command_unit(7, None).unit_type, 42);
         assert_eq!(world.command_unit(EE_UNIT_ID_NONE, None).unit_type, -1);
-        world.with_unit_store_ctx(|store, _| {
-            store.insert(EeUnitRecord {
-                id: 7,
-                object: handle,
-                unit_type: 13,
-                can_attack_ground: 1,
-                ..Default::default()
-            });
-        });
-        assert_eq!(world.command_unit(7, None).unit_type, 13);
-        assert_eq!(world.update_record(7, handle).unwrap().unit_type, 13);
-        assert!(world.update_record(7, handle.wrapping_add(1)).is_none());
+        assert!(world.command_unit(7, None).record.is_none());
+        crate::units::us_fill::insert(&mut world, handle, Some((0, 0)));
+        assert_eq!(world.command_unit(7, None).record.unwrap().unit_type, 42);
         let mut members = vec![7, 8, 7];
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
         assert_eq!(members, [7, 7]);
         world.unit_ids.register(7, handle as usize);
         assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 0);
+        // A unit that is gone is in neither lookup.
         world.units_mut().remove(key);
-        assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 2);
+        assert_eq!(MemberFilter::GroundAttackers.check(&world, &mut members), 0);
+        assert!(members.is_empty());
     }
 
     #[test]
@@ -855,9 +852,7 @@ mod tests {
         target.enemies[1] = 1;
         world.unit_players.set(22, target);
         world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
-        world.with_unit_store_ctx(|store, _| {
-            store.insert(EeUnitRecord { id, owner: 2, player: 22, ..Default::default() });
-        });
+        crate::units::store::stage(&mut world, EeUnitRecord { id, owner: 2, player: 22, ..Default::default() });
         let (_, enemy) = world.command_unit(id, Some(11)).target(id).unwrap();
         assert!(enemy);
         assert!(!world.command_unit(id, Some(22)).hostile);

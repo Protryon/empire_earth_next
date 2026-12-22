@@ -272,16 +272,14 @@ fn rts_link_and_deferred_id_are_retired_together() {
     let record = h.world.units_mut().get_mut(id).unwrap();
     record.rts.mUnitID = key;
     record.rts.mIsValid = false;
-    record.rts.mInUnitStore = true;
     h.world.unit_ids.register(key, unit as usize);
-    h.world.with_unit_store_ctx(|store, _| {
-        store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
-    });
+    crate::units::us_fill::insert(&mut h.world, unit, Some((0, 0)));
+    assert!(h.world.unit_store.contains(key));
     release_node(&mut h.world, unit, None).unwrap();
     let u = h.unit(unit);
     assert!(u.tile_node.is_none() && u.rts.mTileNode.is_none() && u.rts.mIsNodeFreed);
     assert!(!u.rts.mInUnitStore);
-    assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
+    assert!(!h.world.unit_store.contains(key));
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Live), 0);
     assert_eq!(h.world.unit_ids.resolve(key, crate::units::ffi::UnitLookup::Held), unit as usize);
     release_node(&mut h.world, unit, None).unwrap();
@@ -377,17 +375,15 @@ fn last_simple_release_runs_both_unregisters_before_dropping_the_record() {
     let row = h.world.units_mut().get_mut(id).unwrap();
     row.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     row.rts.mUnitID = key;
-    row.rts.mInUnitStore = true;
     row.rts.mIsValid = false;
     h.world.unit_ids.register(key, unit as usize);
-    h.world.with_unit_store_ctx(|store, _| {
-        store.insert(crate::units::store::EeUnitRecord { id: key, object: unit, ..Default::default() })
-    });
+    crate::units::us_fill::insert(&mut h.world, unit, Some((0, 0)));
+    assert!(h.world.unit_store.contains(key));
     let NodeRelease::Base(base) = NodeRelease::begin(UnitStep::for_tick(&mut h.world, unit), true) else {
         panic!("simple last release should not call back");
     };
     assert!(!h.world.units().contains(id));
-    assert!(h.world.with_unit_store_ctx(|store, _| store.get(key).is_none()));
+    assert!(!h.world.unit_store.contains(key));
     assert_eq!(h.world.unit_ids.resolve(key, UnitLookup::Held), 0);
     assert!(base.finish().is_none());
 }

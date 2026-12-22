@@ -539,15 +539,6 @@ impl UnitEdit {
             Self::SpendFaith(cost) => c.mPower = c.mPower.wrapping_sub(cost),
             Self::Power(power) => c.mPower = power,
         }
-        if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
-            let target = world.units().get(id)?;
-            if target.rts.mInUnitStore {
-                let m = &target.physical_model.location.m;
-                let saved = target.rts.mUnitID;
-                let bits = [m[0][3], m[1][3], m[2][3]].map(f32::to_bits);
-                world.unit_store.set_location(saved, handle, bits);
-            }
-        }
         Some(())
     }
 }
@@ -560,7 +551,6 @@ pub enum EditTarget {
 }
 
 impl EditTarget {
-    /// Update the model and mirror its translation to the owning store entry.
     pub fn set_transform_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

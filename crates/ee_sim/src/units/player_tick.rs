@@ -652,7 +652,8 @@ mod sweep {
         /// session may have saved ticks even before publishing its clock.
         pub fn finish(mut self, ticks: u32) -> Result<(), crate::app::capture::Divergence> {
             drop(self.trace.take());
-            notes::ee_units_note_step_commit(ticks, self.recording)
+            notes::ee_units_note_step_commit(ticks, self.recording);
+            Ok(())
         }
     }
 }

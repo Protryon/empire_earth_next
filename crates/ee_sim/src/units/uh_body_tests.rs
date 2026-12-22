@@ -520,16 +520,13 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 7;
     assert!(accepts_delivery(&w, carrier, site, None));
     assert!(!accepts_delivery(&w, carrier, site, Some(9)));
-    let load = |w: &mut crate::World, resource_amount| {
-        w.with_unit_store_ctx(|store, _| {
-            store.insert(crate::units::store::EeUnitRecord {
-                id: 9,
-                object: carrier,
-                resource_amount,
-                ..Default::default()
-            });
-        })
+    let load = |w: &mut crate::World, amount| {
+        w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceAmount = amount;
     };
+    let rts = &mut w.units_mut().get_mut(carrier_id).unwrap().rts;
+    rts.mUnitID = 9;
+    rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    crate::units::us_fill::insert(&mut w, carrier, Some((0, 0)));
     load(&mut w, 0);
     assert!(!accepts_delivery(&w, carrier, site, Some(9)));
     load(&mut w, 1);

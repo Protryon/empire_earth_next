@@ -100,9 +100,8 @@ fn airport_override_still_requires_a_listed_enemy() {
     world.unit_players.set(11, PlayerRecord { id: 1, ..Default::default() });
     let mut order = AirportTarget { id: 0x0200_0001, damage_index: 0, any_visible: true };
     assert!(order.resolve(&world, 11).is_none());
-    world.with_unit_store_ctx(|store, _| {
-        store.insert(EeUnitRecord { id: order.id, owner: 2, player: 22, ..Default::default() });
-    });
+    let target = EeUnitRecord { id: order.id, owner: 2, player: 22, ..Default::default() };
+    crate::units::store::stage(&mut world, target);
     assert!(order.resolve(&world, 11).unwrap().1);
     assert!(!order.resolve(&world, 22).unwrap().1);
     order.any_visible = false;

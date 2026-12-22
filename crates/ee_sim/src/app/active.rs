@@ -1004,13 +1004,12 @@ mod swap_tests {
     #[test]
     fn reset_forgets_queued_handles_and_records_before_unit_id_reuse() {
         use crate::app::active_ffi::{active_list_in, active_set_list_in, set_active_in};
-        use crate::units::store::EeUnitRecord;
 
         let mut world = crate::World::new();
         let id = 0x0100_0007;
         let key = install(&mut world, id, 1);
         let object = world.units().handle_of(key).unwrap();
-        world.with_unit_store_ctx(|store, _| store.insert(EeUnitRecord { id, object, ..Default::default() }));
+        crate::units::us_fill::insert(&mut world, object, Some((1, 0)));
         assert!(world.unit_store.contains(id));
         for list in StepList::SAVE_ORDER {
             active_set_list_in(&mut world, list, &[id]);

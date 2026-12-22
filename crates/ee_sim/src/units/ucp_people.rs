@@ -797,7 +797,7 @@ fn finish_conversion(
     }
 }
 
-/// Timer inputs, the store mirror and the USTM digest all belong to a single step.
+/// The timers and their USTM digest belong to a single step.
 #[derive(Clone, Copy)]
 pub(super) enum TimerStep {
     Combat(i32),
@@ -814,39 +814,30 @@ impl TimerStep {
 
     fn advance(self, frame: crate::units::step::UnitStep<'_>) -> Option<i32> {
         use crate::units::step;
-        let step::UnitStep { world: w, handle, key, id, capture } = frame;
+        let step::UnitStep { world: w, key, id, capture, .. } = frame;
         let key = key?;
         let unit = w.units().get(key)?;
         match self {
             Self::Combat(tick) => {
                 let reload = unit.complex.mReloadTimer;
                 let search = unit.complex.mTargetSearchTimer;
-                let writes = w.with_unit_store_ctx(|s, d| {
-                    step::combat_countdowns(
-                        s,
-                        &mut d.unit_notes().reads,
-                        id,
-                        handle,
-                        i64::from(reload),
-                        i64::from(search),
-                        i64::from(tick),
-                    )
-                });
-                if writes.reload.is_some() || writes.target_search.is_some() {
+                // Both timers are read before either is written.
+                let [reload_left, search_left] =
+                    [reload, search].map(|timer| step::countdown(i64::from(timer), i64::from(tick)));
+                if reload_left.is_some() || search_left.is_some() {
                     let c = &mut w.units_mut().get_mut(key)?.complex;
-                    if let Some(time) = writes.reload {
+                    if let Some(time) = reload_left {
                         c.mReloadTimer = time as i32;
                     }
-                    if let Some(time) = writes.target_search {
+                    if let Some(time) = search_left {
                         c.mTargetSearchTimer = time as i32;
                     }
                 }
                 if capture {
                     // USTM records both timers in order, including skipped writes.
-                    for (kind, before, written) in [
-                        (STEP_KIND_RELOAD, reload, writes.reload),
-                        (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
-                    ] {
+                    for (kind, before, written) in
+                        [(STEP_KIND_RELOAD, reload, reload_left), (STEP_KIND_TARGET_SEARCH, search, search_left)]
+                    {
                         let after = written.map_or(before, |n| n as i32);
                         w.shared.recording.unit_notes().step(
                             kind,
@@ -858,9 +849,7 @@ impl TimerStep {
             }
             Self::HealSearch(tick) => {
                 let before = unit.complex.mHealSearchTimer;
-                let written = w.with_unit_store_ctx(|s, d| {
-                    step::step_heal(s, &mut d.unit_notes().reads, id, handle, before, tick)
-                });
+                let written = step::heal_countdown(before, tick);
                 if let Some(time) = written {
                     w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
                 }
@@ -879,9 +868,7 @@ impl TimerStep {
             }
             Self::Rotting(tick) => {
                 let before = unit.complex.mRottingAwayTime;
-                let time = w.with_unit_store_ctx(|s, d| {
-                    step::step_rotting(s, &mut d.unit_notes().reads, id, handle, i64::from(before), i64::from(tick))
-                }) as i32;
+                let time = step::rot_countdown(i64::from(before), i64::from(tick)) as i32;
                 w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
                 if capture {
                     w.shared.recording.unit_notes().step(
@@ -895,17 +882,7 @@ impl TimerStep {
             Self::ResourcesRotting(tick) => {
                 let before = unit.complex.mRottingAwayTime;
                 let amount_before = unit.unit.mResourceAmount;
-                let (time, amount) = w.with_unit_store_ctx(|s, d| {
-                    step::step_resources_rotting(
-                        s,
-                        &mut d.unit_notes().reads,
-                        id,
-                        handle,
-                        i64::from(before),
-                        i64::from(amount_before),
-                        i64::from(tick),
-                    )
-                });
+                let (time, amount) = step::resources_rot(i64::from(before), i64::from(amount_before), i64::from(tick));
                 let dest = w.units_mut().get_mut(key)?;
                 if let Some(amount) = amount {
                     dest.unit.mResourceAmount = amount as i32;
