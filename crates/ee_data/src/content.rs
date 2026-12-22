@@ -119,7 +119,7 @@ fn push_record(recs: &mut Vec<u8>, bytes: Option<&'static [u8]>, size: usize) ->
 }
 
 /// "A|B[n]" -> A, B, n (B empty for "A[n]"; n 0 for a single string).
-fn lead_spec(spec: &str) -> (&str, &str, usize) {
+pub fn lead_spec(spec: &str) -> (&str, &str, usize) {
     let bar = spec.find('|');
     let br = spec.find('[');
     let n = match br {
