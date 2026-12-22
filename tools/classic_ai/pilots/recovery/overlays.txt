@@ -350,3 +350,12 @@ drysolo - militia@d75ce8945f +drytower
 rosterwatch - army@f6357610ca +
 keepup - army@f6357610ca +
 keeptrace keepup +
+keepbuilder - econ@f6357610ca +
+builderwatch keepbuilder +
+buildertrace keepbuilder +
+square - econ@f6357610ca +
+squaretrace square +
+squarewatch squaretrace +
+latesquare square +
+queueclear square build@f6357610ca +
+squarestaff square +
