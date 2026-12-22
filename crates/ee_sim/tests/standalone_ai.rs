@@ -1518,8 +1518,6 @@ fn installed_placement_uses_the_worker_footprint_and_remembered_threats() {
 /// A load collects the shore tiles, so a game that was never loaded must have them too when it looks for a dock's site.
 #[test]
 fn the_first_search_for_a_dock_collects_the_shore_tiles() {
-    use ee_sim::app::storm::{StormContinent, StormSector, StormTerrain};
-    use ee_sim::astar::continent_grid::TilePoint;
     use ee_sim::cp::placement::EeCpPlacementObj;
     let dock = ee_data::known::unit::B_DOCK;
     let house = r#"ai.place(33, "classic")"#.to_owned();
@@ -1530,13 +1528,8 @@ fn the_first_search_for_a_dock_collects_the_shore_tiles() {
             sites.town = [2, 2];
             let p = world.player_by_handle_mut(player).unwrap();
             p.computer_mut().unwrap().objects.placement = Some(Arc::new(sites));
-            StormTerrain {
-                continents: &[StormContinent { category: 1, tiles: &[TilePoint { x: 2, y: 2 }] }],
-                sectors: &[StormSector { center: [2, 2], location: [2, 2], kind: 1, neighbors: &[] }],
-                grid: &[1; 12 * 12],
-            }
-            .install(world)
-            .unwrap();
+            // The town needs a continent under it. (StormTerrain's regions are only for sampling: they give a tile none.)
+            graph::install(world, 12);
         });
         let (end, ai) = turn(&store, 500);
         let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];

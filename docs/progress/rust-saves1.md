@@ -51,6 +51,7 @@ Everything not listed is saved.
 | `mNumPathRequests` | Counts requests. Only the traces and the checkpoints read it |
 | `mFormationSlot` | Read to skip an equal write, and to choose which units show a marker |
 | `mOrbitals` | Drawing |
+| A dead unit that others still hold is live again | Nothing asks for the mark. `mIsValid` is false in both games |
 | `mL334`, `mL338`, `mU356`, `mU35E` | Nothing reads them |
 
 ### Players
@@ -63,6 +64,10 @@ Everything not listed is saved.
 | `mEarthquakeShaken` | Drawing, cleared in each tick |
 | `mJITManufacturing` | Used up inside one message |
 | `mNumAttacks` | Counted again from the attack goals. The played count drifts upwards (see Open), so the two differ. It only decides when `mCombatState` falls back and clears `mNextEnableTime`, `mBuildingDamaged` and `mCitizenDamaged`, and nothing in the simulation reads those |
+| `mDamageFrom` | Only the traces and the checkpoints read it |
+| `mLastAcknowledgedGroup`, a selection's `change_time` | When the player's units answer with their voices |
+| The AI placement's `types_seen` | Only sets the town's tile from the first unit, and the tile is saved |
+| The strategy's `seen` units | Buildings are saved. The scan reads its soldiers in the same call. The others only end a search early that finds nothing |
 | `mShiftMode` | Whether the player holds Shift. It is left out on purpose: restored, it would stay on until the next Shift message |
 
 ### World
@@ -70,6 +75,7 @@ Everything not listed is saved.
 | Field | Why a load may leave it out |
 |---|---|
 | The formation of `mSelectedGroup` | Only the interface reads it |
+| A running group's goal | Read when the order starts and at its end, to delete it. The units have their own goals |
 | `live_influence` | Sums of the placed units per region, built again by the placement |
 | `collision_period` | Sampled again at the start of each tick |
 | `voting` | Only a later proposal reads it, to refuse a second one |
@@ -104,6 +110,9 @@ can matter only when that step reaches its budget.
 ```
 python3 -I tools/sim_oracle.py saveload NAME --settings calamity --seeds 5 --at 330-2630:100 --play 45
 ```
+
+So far 74 saves of five settings (oracle, space, Mediterranean, Highlands with four AIs, all seed 9, and `next` seed 5)
+play on identically for 45 s with a program that has all but the calamity, technology, micro step and later fixes.
 
 For a failure, run the one save again with `--dump-tick MS` at the tick that the report names, and compare the two dumps.
 `--world` dumps every field, for `cargo run -p xtask -- world-diff A B`.

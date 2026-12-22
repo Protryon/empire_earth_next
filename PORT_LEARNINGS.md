@@ -48762,6 +48762,8 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The shore tiles for docks were collected only by a load, since the manager that collected them in play was removed.
   So a search found sites after a load and none before. When code goes, look for who else counted on its side effects,
   and when a load fills something in, ask who fills it in play.
+- In a test, `StormTerrain`'s continents are only for sampling the weather: a tile's own continent is 0, as off the map.
+  A test that asks where a tile lies installs `support/graph.rs`.
 - A citizen carries its load home after the resource is used up, and the drop site's bonus depends on that resource. It
   is one more holder of a dead unit that `gather_ghosts` did not list.
 - Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
