@@ -35,18 +35,6 @@ panic. A large allocation that the system grants is only slow and wasteful: the 
 and refuses it. "Confirmed" means the test reproduces it. How an input gets to the parser in the real game was read
 in the code, not tried, unless it says so.
 
-### High: another machine can end the game
-
-**`undefined-message-type`** (`packet_factory`). Confirmed. Smallest inputs: `00 2c` and `00 c2`; also inside a
-tick, `00 26 00*10 01 00 c2 00 00`.
-- Where: `ee_game/src/lle/netrecord.rs` `build` (NEMessage.cpp 227) and `ee_game/src/gamecpp/msg_objs.rs`
-  `ee_gamecpp_msg_build` (EEMessage.cpp 1275).
-- Cause: a type byte inside the engine's or the game's range that names no message goes to `verify`, which ends the
-  process. A type outside both ranges is dropped, which is what these should do.
-- Reach, by reading: both receive threads pass a datagram to the factory as it is (`client.rs` and `server.rs`,
-  `msg_from_bytes`). A client takes datagrams from its host's address. A host takes them from any address that first
-  sent four bytes of type 0x22 or 0x37 while new players are allowed (`ee_net_tcp` `receive_from`).
-
 ### Medium: a damaged or hostile file
 
 **`gltf-declared-counts`** (`gltf`, `glb`). Confirmed, three places, files of about 1.4 KB (a mod's model).
@@ -106,6 +94,12 @@ By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ord
 | `gltf-node-depth` | `gltf` | 20,000 nested nodes overflowed the 16 MiB stack (2,000 in the dev profile) |
 | `gltf-index-overflow` | `gltf` | A view at offset 2^64 - 1 panicked in the dev profile |
 | `gltf-vertex-starts` | `gltf` | `EE_model.vertexStarts` made up to 2^32 slots |
+
+After the lane, in `ee_game`:
+
+- `undefined-message-type` (`packet_factory`): two bytes from another machine, a type inside the engine's or the
+  game's range that names no message, ended the process through `verify`. Such a message is now dropped, like a type
+  outside both ranges. Inside a tick it ends the list, and the inputs before it are kept.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

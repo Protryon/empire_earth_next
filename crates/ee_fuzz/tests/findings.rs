@@ -69,7 +69,6 @@ macro_rules! open_findings {
 
 open_findings! {
     nested_ticks = "nested-ticks",
-    undefined_message_type = "undefined-message-type",
     recording_size = "recording-size",
     recording_truncated = "recording-truncated",
     archive_offset_overflow = "archive-offset-overflow",
@@ -94,6 +93,7 @@ macro_rules! fixed_findings {
 }
 
 fixed_findings! {
+    undefined_message_type = "undefined-message-type",
     transfer_stream_closed = "transfer-stream-closed",
     chunk_declared_size = "chunk-declared-size",
     archive_declared_size = "archive-declared-size",

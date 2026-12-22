@@ -23,19 +23,11 @@ pub struct Known {
 }
 
 pub const KNOWN: &[Known] = &[
-    // before undefined-message-type, whose walk is the factory's
     Known {
         id: "nested-ticks",
         targets: &["packet_factory"],
         shows: Shows::Skip(nested_ticks),
         inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
-    },
-    Known {
-        id: "undefined-message-type",
-        targets: &["packet_factory"],
-        shows: Shows::Skip(undefined_type),
-        // an engine type, a game type, and a tick whose nested input is one
-        inputs: || vec![b"\0\x2c".to_vec(), b"\0\xc2".to_vec(), tick_of(b"\0\xc2\0\0", 1)],
     },
     Known {
         id: "recording-size",
@@ -112,6 +104,12 @@ pub struct Fixed {
 
 /// Inputs that must stay harmless (`tests/findings.rs`).
 pub const FIXED: &[Fixed] = &[
+    Fixed {
+        id: "undefined-message-type",
+        target: "packet_factory",
+        // an engine type, a game type, and a tick whose nested input is one
+        inputs: || vec![b"\0\x2c".to_vec(), b"\0\xc2".to_vec(), tick_of(b"\0\xc2\0\0", 1)],
+    },
     Fixed { id: "transfer-stream-closed", target: "client_receive", inputs: || vec![closed_transfer()] },
     Fixed {
         id: "chunk-declared-size",
@@ -195,44 +193,6 @@ fn nested_ticks(mut data: &[u8]) -> bool {
         data = &data[first..];
     }
     true
-}
-
-fn undefined_type(data: &[u8]) -> bool {
-    let Some(&kind) = data.get(1) else { return false };
-    let class = match kind {
-        0x20..=0x3c => ee_sim::netmsg::ne_records::ee_netmsg_ne_type(kind).class_id,
-        0x41..=0xfd => {
-            let record = ee_sim::netmsg::records::ee_netmsg_record_class(kind);
-            return !ee_game::gamecpp::msg_objs::builds_record(record, ffi::ee_netmsg_class_of_type(kind));
-        }
-        _ => return false,
-    };
-    if class == u32::MAX {
-        return true;
-    }
-    // the messages inside, as the factory walks them
-    let Ok(message) = ffi::try_import(class, data) else { return false };
-    for member in &message.members {
-        let Incoming::Inputs { offset, count } = *member else { continue };
-        let mut rest = &data[offset + 1..];
-        for _ in 0..count {
-            if undefined_type(rest) {
-                return true;
-            }
-            let built = match rest.get(1) {
-                Some(0x20..=0x3c) => ee_game::lle::netrecord::build(rest, None),
-                Some(0x41..=0xfd) => ee_game::gamecpp::msg_objs::ee_gamecpp_msg_build(rest),
-                _ => 0,
-            };
-            if built == 0 {
-                break;
-            }
-            let size = ee_game::lle::nemsg::export_size(built) as usize;
-            ee_game::lle::nemsg::release(built);
-            rest = rest.get(size..).unwrap_or_default();
-        }
-    }
-    false
 }
 
 /// Seven bytes of a transfer record, then a closed socket read until their count passes the record's size.
