@@ -3,8 +3,8 @@
 //! ("CommMain") starts, pauses and stops the game, hands the clients' packets to the recorder, waits for the answers to
 //! a send-to-all-and-wait (resending, then booting the laggers) and for reconnecting clients; its send thread
 //! ("CommSend") sends a communications tick every send interval (`send_communications_tick`, the lock-step heart: the
-//! inputs queued since the last tick, the physics ticks it lets run, the checksums it asks for); its transfer thread
-//! ("CommXfer") pumps the queued file transfers. The message manager (`msgmgr`), the tuning (`tune`) and the recorder
+//! inputs queued since the last tick, the physics ticks it lets run, the checksums it asks for). (The original's third
+//! thread, "CommXfer", and its file transfers are gone: see `msgmgr`.) The message manager (`msgmgr`), the tuning (`tune`) and the recorder
 //! (`recplay`) are this object's own; their calls out that reach the server are its methods.
 //!
 //! The original's critical sections are re-entrant locks held where it held them (the tick across its whole send;
@@ -22,7 +22,7 @@ use ee_base::fs;
 use ee_net_tcp::plugin::ProtocolError;
 
 use crate::net::handles::NetError;
-use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK, NONE32};
+use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, NONE32};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
@@ -48,9 +48,8 @@ pub const SLOT_NONE: u8 = 0xff;
 pub const THREAD_SV_PLAYBACK: u32 = 6;
 pub const THREAD_SV_MAIN: u32 = 7;
 pub const THREAD_SV_SEND: u32 = 8;
-pub const THREAD_SV_XFER: u32 = 9;
 
-// the game states (NEServerGameState)
+// the game states
 pub const STATE_OPEN: u8 = 0;
 pub const STATE_CLOSED: u8 = 1;
 pub const STATE_RUNNING: u8 = 3;
@@ -111,22 +110,16 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
     fn thread_priority(&self, t: &Self::Thread);
     /// `PlatSleep(ms)`
     fn sleep(&self, ms: u32);
-    /// Real-time (unscaled) sleep for transport transfer pacing.
-    fn sleep_real(&self, ms: u32) {
-        self.sleep(ms);
-    }
     /// `SIM_MODE` (TEST ONLY: the headless simulation's physics thread sends the ticks)
     fn sim_mode(&self) -> bool;
     /// The message manager's calls out that leave the server (NESynchronousServer::MessageManagerHost's)
-    fn manager(&self) -> &dyn ManagerHost<File = Self::File>;
+    fn manager(&self) -> &dyn ManagerHost;
 
-    /// Opens the game to its clients: a packet, a transfer's bytes and a transfer's connection set the events. The
-    /// host keeps the published server, which the calls below act on. Without one they do nothing or answer [`ProtocolError::Unavailable`].
-    fn publish(&self, events: [&Self::Event; 3]) -> Result<(), ProtocolError>;
+    /// Opens the game to its clients: a packet sets the event. The host keeps the published server, which the calls
+    /// below act on. Without one they do nothing or answer [`ProtocolError::Unavailable`].
+    fn publish(&self, input: &Self::Event) -> Result<(), ProtocolError>;
     /// `AllowNewConnections(server, allow)`
     fn allow_new_connections(&self, allow: bool);
-    /// `AcceptForXfer(server, connection)`: a client's file transfer connection taken.
-    fn accept_for_xfer(&self);
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
     /// `NEServer::SendTo(slot, data, size)`
@@ -179,10 +172,8 @@ pub trait ServerHost: QHost + Send + Sync + 'static {
 }
 
 /// The message manager's calls out that leave the server (`msgmgr::Host` but the server's own fields, which
-/// [`Back`] answers): the messages, the protocol server, the game and the transfer files.
+/// [`Back`] answers): the messages, the protocol server and the game.
 pub trait ManagerHost {
-    /// A transfer's file (`FSFileSpec*`): the spec queued and the manager's own copy of it.
-    type File;
     fn msg_reference(&self, m: Msg);
     fn msg_dereference(&self, m: Msg);
     fn msg_type(&self, m: Msg) -> u8;
@@ -200,22 +191,6 @@ pub trait ManagerHost {
     fn process_system_message(&self, m: Msg);
     /// `ResetClientConnection(slot)`
     fn reset_client_connection(&self, slot: u8);
-    /// `HandleXferStatus(slot, percent, id, status)`
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
-    /// An `NEMXferMessage` sent to `slot`: whether it went
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
-    /// A copy of the transfer's `FSFileSpec`
-    fn file_clone(&self, spec: Self::File) -> Self::File;
-    fn file_free(&self, f: Self::File);
-    fn file_is_open(&self, f: Self::File) -> bool;
-    /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: Self::File) -> bool;
-    fn file_close(&self, f: Self::File);
-    fn file_length(&self, f: Self::File) -> u32;
-    /// One block read: its size, `None` when the read failed
-    fn file_read(&self, f: Self::File, buf: &mut [u8; BLOCK]) -> Option<u32>;
-    /// The file's name (at most 512 bytes)
-    fn file_name(&self, f: Self::File) -> Vec<u8>;
 }
 
 /// A weak pointer back to the server for the objects it owns (it frees them first)
@@ -231,7 +206,6 @@ impl<H: ServerHost> Back<H> {
 
 /// The message manager's calls out: the server's fields here, the rest the host's [`ManagerHost`]
 impl<H: ServerHost> ManagerCalls for Back<H> {
-    type File = H::File;
     fn msg_reference(&self, m: Msg) {
         self.s().host.manager().msg_reference(m)
     }
@@ -292,36 +266,6 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     }
     fn reset_client_connection(&self, slot: u8) {
         self.s().host.manager().reset_client_connection(slot)
-    }
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-        self.s().host.manager().xfer_status(slot, percent, id, status)
-    }
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        self.s().host.manager().xfer_send(slot, status, data)
-    }
-    fn file_clone(&self, spec: H::File) -> H::File {
-        self.s().host.manager().file_clone(spec)
-    }
-    fn file_free(&self, f: H::File) {
-        self.s().host.manager().file_free(f)
-    }
-    fn file_is_open(&self, f: H::File) -> bool {
-        self.s().host.manager().file_is_open(f)
-    }
-    fn file_open(&self, f: H::File) -> bool {
-        self.s().host.manager().file_open(f)
-    }
-    fn file_close(&self, f: H::File) {
-        self.s().host.manager().file_close(f)
-    }
-    fn file_length(&self, f: H::File) -> u32 {
-        self.s().host.manager().file_length(f)
-    }
-    fn file_read(&self, f: H::File, buf: &mut [u8; BLOCK]) -> Option<u32> {
-        self.s().host.manager().file_read(f, buf)
-    }
-    fn file_name(&self, f: H::File) -> Vec<u8> {
-        self.s().host.manager().file_name(f)
     }
 }
 
@@ -428,11 +372,8 @@ impl<H: ServerHost> QHost for Back<H> {
     fn verify(&self, unit: u32, line: u32) {
         self.s().host.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.s().host.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.s().host.fpu_check()
+    fn round_to_nearest(&self) {
+        self.s().host.round_to_nearest()
     }
     fn event_new(&self) -> H::Event {
         self.s().host.event_new()
@@ -518,35 +459,26 @@ impl<H: ServerHost> QHost for Back<H> {
 // the events, by the original's member order
 const EV_CHANGE_SEND_INTERVAL: usize = 0;
 const EV_INPUT_AVAILABLE: usize = 1;
-const EV_XFER_INPUT_AVAILABLE: usize = 2;
-const EV_XFER_ACCEPT: usize = 3;
-const EV_XFER_STUFF_WAITING: usize = 4;
-const EV_XFER_STARTED: usize = 5;
-const EV_XFER_EXIT: usize = 6;
-const EV_XFER_FINISHED: usize = 7;
-const EV_MAIN_EXIT: usize = 8;
-const EV_MAIN_STARTED: usize = 9;
-const EV_MAIN_FINISHED: usize = 10;
-const EV_PAUSE_GAME: usize = 11;
-const EV_UNPAUSE_GAME: usize = 12;
-const EV_RESUME_MIGRATED: usize = 13;
-const EV_SEND_EXIT: usize = 14;
-const EV_SEND_STARTED: usize = 15;
-const EV_SEND_FINISHED: usize = 16;
-const EV_SEND_FORCE_CT: usize = 17;
-const EV_START_GAME: usize = 18;
-const EV_STOP_GAME: usize = 19;
-const EV_WAIT_FOR_RESPONSE: usize = 20;
-const EV_WAIT_FOR_RECONNECTS: usize = 21;
-const EV_START_PING: usize = 22;
-const EV_STOP_PING: usize = 23;
-const EVENTS: usize = 24;
+const EV_MAIN_EXIT: usize = 2;
+const EV_MAIN_STARTED: usize = 3;
+const EV_MAIN_FINISHED: usize = 4;
+const EV_PAUSE_GAME: usize = 5;
+const EV_UNPAUSE_GAME: usize = 6;
+const EV_RESUME_MIGRATED: usize = 7;
+const EV_SEND_EXIT: usize = 8;
+const EV_SEND_STARTED: usize = 9;
+const EV_SEND_FINISHED: usize = 10;
+const EV_SEND_FORCE_CT: usize = 11;
+const EV_START_GAME: usize = 12;
+const EV_STOP_GAME: usize = 13;
+const EV_WAIT_FOR_RESPONSE: usize = 14;
+const EV_WAIT_FOR_RECONNECTS: usize = 15;
+const EV_START_PING: usize = 16;
+const EV_STOP_PING: usize = 17;
+const EVENTS: usize = 18;
 
-/// The constructor's events before Publish
-const EVENTS_BEFORE_PUBLISH: [usize; 4] =
-    [EV_INPUT_AVAILABLE, EV_XFER_INPUT_AVAILABLE, EV_XFER_ACCEPT, EV_XFER_STUFF_WAITING];
-/// ... and after it
-const EVENTS_AFTER_PUBLISH: [usize; 20] = [
+/// The events of the published server's threads, by the constructor's order
+const EVENTS_AFTER_PUBLISH: [usize; 17] = [
     EV_CHANGE_SEND_INTERVAL,
     EV_MAIN_STARTED,
     EV_MAIN_EXIT,
@@ -564,12 +496,9 @@ const EVENTS_AFTER_PUBLISH: [usize; 20] = [
     EV_WAIT_FOR_RECONNECTS,
     EV_START_PING,
     EV_STOP_PING,
-    EV_XFER_STARTED,
-    EV_XFER_EXIT,
-    EV_XFER_FINISHED,
 ];
-/// The destructor's order (a published server's; then the four of before Publish)
-const EVENTS_FREED: [usize; 18] = [
+/// The destructor's order (a published server's; then the input event)
+const EVENTS_FREED: [usize; 15] = [
     EV_CHANGE_SEND_INTERVAL,
     EV_MAIN_STARTED,
     EV_MAIN_EXIT,
@@ -585,9 +514,6 @@ const EVENTS_FREED: [usize; 18] = [
     EV_STOP_GAME,
     EV_WAIT_FOR_RESPONSE,
     EV_WAIT_FOR_RECONNECTS,
-    EV_XFER_STARTED,
-    EV_XFER_EXIT,
-    EV_XFER_FINISHED,
 ];
 
 /// The constructor's arguments
@@ -704,7 +630,6 @@ pub struct Server<H: ServerHost> {
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
     main_thread: ThreadSlot<H::Thread>,
     send_thread: ThreadSlot<H::Thread>,
-    xfer_thread: ThreadSlot<H::Thread>,
     /// Made by the constructor, the threads' only when published.
     events: [OnceLock<H::Event>; EVENTS],
     cost_factor: AtomicU32,
@@ -741,8 +666,8 @@ pub struct Server<H: ServerHost> {
 }
 
 impl<H: ServerHost> Server<H> {
-    /// The constructor: the fields, the message manager with the server's own slot, the tuning, four
-    /// events and Publish ("EEService"); published, the threads' events and the recorder passing.
+    /// The constructor: the fields, the message manager with the server's own slot, the tuning, the
+    /// input event and Publish ("EEService"); published, the threads' events and the recorder passing.
     pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
         let s = Arc::new(Server {
             host,
@@ -761,7 +686,6 @@ impl<H: ServerHost> Server<H> {
             send_to_slot: Mutex::new(BTreeMap::new()),
             main_thread: ThreadSlot::new(),
             send_thread: ThreadSlot::new(),
-            xfer_thread: ThreadSlot::new(),
             events: std::array::from_fn(|_| OnceLock::new()),
             cost_factor: AtomicU32::new(a.cost_factor.to_bits()),
             game_state: AtomicU8::new(STATE_OPEN),
@@ -806,11 +730,8 @@ impl<H: ServerHost> Server<H> {
         s.application_start_time.store(s.host.real_time(), SeqCst);
         let tune = Tune::new(Back { srv: me.clone() }, a.send_interval_decrement);
         let _ = s.tune.set(tune);
-        for e in EVENTS_BEFORE_PUBLISH {
-            s.new_event(e);
-        }
-        let events = [s.ev(EV_INPUT_AVAILABLE), s.ev(EV_XFER_INPUT_AVAILABLE), s.ev(EV_XFER_ACCEPT)];
-        if s.host.publish(events).is_err() {
+        s.new_event(EV_INPUT_AVAILABLE);
+        if s.host.publish(s.ev(EV_INPUT_AVAILABLE)).is_err() {
             return s;
         }
         s.game_was_published.store(true, SeqCst);
@@ -827,8 +748,8 @@ impl<H: ServerHost> Server<H> {
         let _ = self.events[e].set(self.host.event_new());
     }
 
-    /// The destructor's work: a published server's recorder, events, threads and server; the four events of before
-    /// Publish and the message manager (its transfers' files released)
+    /// The destructor's work: a published server's recorder, events, threads and server; the input event and the
+    /// message manager
     pub fn release(&self) {
         let published = self.game_was_published.load(SeqCst);
         if published {
@@ -840,11 +761,8 @@ impl<H: ServerHost> Server<H> {
             }
             self.send_thread.free(&self.host);
             self.main_thread.free(&self.host);
-            self.xfer_thread.free(&self.host);
         }
-        for e in [EV_INPUT_AVAILABLE, EV_XFER_INPUT_AVAILABLE, EV_XFER_ACCEPT, EV_XFER_STUFF_WAITING] {
-            self.free_event(e);
-        }
+        self.free_event(EV_INPUT_AVAILABLE);
         self.mm().release();
         if published {
             self.host.server_close();
@@ -992,13 +910,6 @@ impl<H: ServerHost> Server<H> {
         self.wait_for_reconnects_time.store(time, SeqCst);
         self.signal(EV_WAIT_FOR_RECONNECTS);
     }
-    /// SendExitMessage: the send thread, then the main thread told to end and waited for
-    pub fn send_exit_message(&self) {
-        self.signal(EV_SEND_EXIT);
-        self.wait_event(EV_SEND_FINISHED, WAIT_INFINITE);
-        self.signal(EV_MAIN_EXIT);
-        self.wait_event(EV_MAIN_FINISHED, WAIT_INFINITE);
-    }
     /// Local connection requests enter the same world callback as remote
     /// requests. Take the reentrant tick lock first on both paths.
     pub(crate) fn with_communications_tick<R>(&self, apply: impl FnOnce() -> R) -> R {
@@ -1021,9 +932,6 @@ impl<H: ServerHost> Server<H> {
 
     // ---- the members
 
-    pub fn abort_xfer(&self, id: u32) {
-        self.mm().abort_xfer(id)
-    }
     pub fn boot_all_laggers(&self, number: u32) {
         self.tune().boot_all_laggers(number)
     }
@@ -1480,7 +1388,7 @@ impl<H: ServerHost> Server<H> {
         self.with_s2aw(|q| q.push(S2aw { m: QueuedMessage::Owned(message), timeout, retries }));
     }
 
-    /// StartThreads: the main, send and transfer threads of a published server, started and named
+    /// StartThreads: the main and send threads of a published server, started and named
     pub fn start_threads(self: &Arc<Self>) {
         if !self.game_was_published.load(SeqCst) {
             return;
@@ -1491,11 +1399,9 @@ impl<H: ServerHost> Server<H> {
         };
         let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
         let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
-        let xfer = [EV_XFER_STARTED, EV_XFER_FINISHED];
         for (kind, run, waited_for, slot, line) in [
             (THREAD_SV_MAIN, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
             (THREAD_SV_SEND, Self::send_thread, send, &self.send_thread, 1585),
-            (THREAD_SV_XFER, Self::xfer_thread, xfer, &self.xfer_thread, 1586),
         ] {
             let t = self.host.thread_new(kind, body(run, waited_for));
             self.verify(t.is_some(), line);
@@ -1505,20 +1411,16 @@ impl<H: ServerHost> Server<H> {
         self.send_thread.with(|t| self.host.thread_priority(t));
         self.wait_event(EV_MAIN_STARTED, WAIT_INFINITE);
         self.wait_event(EV_SEND_STARTED, WAIT_INFINITE);
-        self.wait_event(EV_XFER_STARTED, WAIT_INFINITE);
         self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
         self.send_thread.with(|t| self.host.thread_name(t, "CommSend"));
-        self.xfer_thread.with(|t| self.host.thread_name(t, "CommXfer"));
     }
 
-    /// StopThreads: the send, main and transfer threads told to end and waited for
+    /// StopThreads: the send and main threads told to end and waited for
     pub fn stop_threads(&self) {
         if !self.game_was_published.load(SeqCst) {
             return;
         }
-        for (exit, finished) in
-            [(EV_SEND_EXIT, EV_SEND_FINISHED), (EV_MAIN_EXIT, EV_MAIN_FINISHED), (EV_XFER_EXIT, EV_XFER_FINISHED)]
-        {
+        for (exit, finished) in [(EV_SEND_EXIT, EV_SEND_FINISHED), (EV_MAIN_EXIT, EV_MAIN_FINISHED)] {
             self.signal(exit);
             self.wait_event(finished, WAIT_INFINITE);
         }
@@ -1535,14 +1437,6 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    /// XferFileToClient: a file transfer queued to a client's slot, the transfer thread woken; the transfer's id
-    /// (None: the slot takes no transfer)
-    pub fn xfer_file_to_client(&self, spec: H::File, user_data: u32, slot: u8) -> Option<u32> {
-        let id = self.mm().add_xfer(spec, user_data, slot)?;
-        self.signal(EV_XFER_STUFF_WAITING);
-        Some(id)
-    }
-
     /// The main thread ("CommMain"): the game started, paused, unpaused and stopped; the clients' packets read; a
     /// send-to-all-and-wait's answers awaited (the send interval 3 s meanwhile in a multiplayer game; resent at each
     /// timeout, the laggers booted after the retries); reconnecting clients awaited (20 s, cut to 3 s once all came)
@@ -1554,7 +1448,6 @@ impl<H: ServerHost> Server<H> {
         let mut wait_state = 0u32;
         let mut retries: u32 = 0;
         self.signal(EV_MAIN_STARTED);
-        self.host.fpu_start();
         let events = [
             self.ev(EV_START_GAME),
             self.ev(EV_PAUSE_GAME),
@@ -1563,8 +1456,6 @@ impl<H: ServerHost> Server<H> {
             self.ev(EV_INPUT_AVAILABLE),
             self.ev(EV_WAIT_FOR_RESPONSE),
             self.ev(EV_WAIT_FOR_RECONNECTS),
-            self.ev(EV_XFER_INPUT_AVAILABLE),
-            self.ev(EV_XFER_ACCEPT),
             self.ev(EV_RESUME_MIGRATED),
             self.ev(EV_UNPAUSE_GAME),
         ];
@@ -1573,7 +1464,7 @@ impl<H: ServerHost> Server<H> {
         self.signal(EV_CHANGE_SEND_INTERVAL);
         let mut timeout = WAIT_INFINITE;
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
@@ -1642,21 +1533,16 @@ impl<H: ServerHost> Server<H> {
                     deadline = self.host.real_time().wrapping_add(20000);
                     wait_state = 2;
                 }
-                WaitAny::Set(7) => self.host.event_clear(events[7]),
-                WaitAny::Set(8) => {
-                    self.host.event_clear(events[8]);
-                    self.host.accept_for_xfer();
-                }
-                WaitAny::Set(9) => {
-                    self.host.event_clear(events[9]);
+                WaitAny::Set(7) => {
+                    self.host.event_clear(events[7]);
                     self.wait_for_reconnects_time.store(0, SeqCst);
                     let now = self.host.real_time();
                     if now < deadline && deadline.wrapping_sub(now) > 3500 {
                         deadline = now.wrapping_add(3000);
                     }
                 }
-                WaitAny::Set(10) => {
-                    self.host.event_clear(events[10]);
+                WaitAny::Set(8) => {
+                    self.host.event_clear(events[8]);
                     if wait_state != 2 && self.game_state.load(SeqCst) == STATE_PAUSED {
                         self.comms.set(BaseField::IsGamePaused, 0);
                         self.game_state.store(STATE_RUNNING, SeqCst);
@@ -1729,10 +1615,9 @@ impl<H: ServerHost> Server<H> {
         let mut timeout: i32 = wait(send_interval);
         let mut last_time = self.host.time();
         self.signal(EV_SEND_STARTED);
-        self.host.fpu_start();
         let events = [self.ev(EV_CHANGE_SEND_INTERVAL), self.ev(EV_SEND_EXIT), self.ev(EV_SEND_FORCE_CT)];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             let result = self.host.wait_any(&events, timeout as u32);
             let now = self.host.time();
             let drift = last_time.wrapping_sub(now).wrapping_add(send_interval) as i32;
@@ -1781,59 +1666,6 @@ impl<H: ServerHost> Server<H> {
                 _ => {}
             }
         }
-    }
-
-    /// The transfer thread ("CommXfer"): the queued transfers pumped every 500 ms until none remain
-    pub fn xfer_thread(&self) {
-        let mut exit = false;
-        let mut waiting = false;
-        let mut timeout = WAIT_INFINITE;
-        self.signal(EV_XFER_STARTED);
-        self.host.fpu_start();
-        let events = [self.ev(EV_XFER_EXIT), self.ev(EV_XFER_STUFF_WAITING)];
-        while !exit {
-            self.host.fpu_check();
-            match self.host.wait_any_real(&events, timeout) {
-                WaitAny::Set(0) => {
-                    self.host.event_clear(events[0]);
-                    exit = true;
-                }
-                WaitAny::Set(1) => {
-                    self.host.event_clear(events[1]);
-                    waiting = true;
-                    timeout = 500;
-                }
-                WaitAny::TimedOut => {
-                    if waiting {
-                        waiting = self.mm().process_xfers();
-                        if !waiting {
-                            timeout = WAIT_INFINITE;
-                        }
-                    }
-                    self.host.sleep_real(1);
-                }
-                _ => {}
-            }
-        }
-        self.signal(EV_XFER_FINISHED);
-    }
-
-    /// The checksums' state (the tests): "tick:checksum/slot,...;..." then the out-of-sync slots
-    pub fn checks_state(&self) -> String {
-        let c = self.checks();
-        let mut s = String::new();
-        for (t, list) in &c.responses {
-            s += &format!("{t}:");
-            for (i, e) in list.iter().enumerate() {
-                s += &format!("{}{}/{}", if i > 0 { "," } else { "" }, e.0, e.1);
-            }
-            s += ";";
-        }
-        s += " oos";
-        for o in &c.oos_slots {
-            s += &format!(" {o}");
-        }
-        s
     }
 
     /// `f` while another thread holds `s2aw_lock`, as a tick does: it must not wait for it.

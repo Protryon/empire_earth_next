@@ -41,7 +41,7 @@ impl ViewPlane {
 }
 
 /// Camera and viewport frustum parameters used by the renderer-owned model walk for visibility culling and LOD screen
-/// size calculation (matching `ge/rastobj.rs`'s `perspective_visible`, `orthographic_visible`, and `pixel_size`).
+/// size calculation (the original rasterizer's `perspective_visible`, `orthographic_visible` and `pixel_size`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelView {
     pub camera_inverse: [[f32; 4]; 4],

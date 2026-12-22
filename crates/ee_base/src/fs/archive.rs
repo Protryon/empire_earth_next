@@ -182,10 +182,6 @@ impl Archive {
         self.fat.get(name).copied()
     }
 
-    pub fn fat_len(&self) -> usize {
-        self.fat.len()
-    }
-
     /// Visits the entries in name order.
     pub fn for_each_fat(&self, mut visit: impl FnMut(&[u8], FatEntry)) {
         for (name, entry) in &self.fat {
@@ -552,13 +548,13 @@ mod tests {
         bytes.extend_from_slice(&999u32.to_le_bytes());
         let mut f = ScriptFile::with(bytes);
         assert_eq!(archive.read_fat(&mut f), Ok(()));
-        assert_eq!(archive.fat_len(), 1);
+        assert_eq!(archive.fat.len(), 1);
         assert_eq!(archive.fat_find(b"a").unwrap(), FatEntry { start: 1, end: 2, length: 3 });
         // a failing name read ends the loop with its error
         let mut archive = Archive::new();
         let mut f = ScriptFile::with(vec![100, 0, 0, 0]);
         assert_eq!(archive.read_fat(&mut f), Err(Error::EndOfFile));
-        assert_eq!(archive.fat_len(), 0);
+        assert_eq!(archive.fat.len(), 0);
     }
 
     #[test]
@@ -581,7 +577,7 @@ mod tests {
         a.fat_insert(b"a", FatEntry { start: 1, end: 2, length: 3 });
         let b = a.clone();
         a.clear_fat();
-        assert_eq!(b.fat_len(), 1);
+        assert_eq!(b.fat.len(), 1);
     }
 
     /// A name or tag length of 4 GB in a file of a few bytes: refused at the first missing byte, no more allocated

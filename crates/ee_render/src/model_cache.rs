@@ -10,7 +10,7 @@
 //! The models a unit is hit by are the simulation's own ([`ee_sim::geom::catalog`]); nothing here reaches them.
 //!
 //! **Locks.** Acquire the model table before the draw map when both are needed.
-//! Release both before calling GX. Loads have their own lock.
+//! Release both before calling the graphics system. Loads have their own lock.
 
 use crate::model_table::ModelTable;
 use std::collections::BTreeMap;

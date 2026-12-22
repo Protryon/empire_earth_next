@@ -3,6 +3,7 @@
 //! the model adapters here.
 
 use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
+use crate::iced_ui::nav::Model;
 use crate::ui_runtime::world_form::FormKey;
 use std::cell::RefCell;
 
@@ -27,170 +28,15 @@ pub(crate) fn model_backed(form: u32) -> bool {
     crate::iced_ui::nav::model_backed(form).is_some()
 }
 
-/// A call on a control of a model-backed screen's form: what the toolkit's list, label and trigger calls did, now on
-/// the screen's model (`iced_ui::nav::Model`).
-pub(crate) enum ControlCall<'a> {
-    ListClear,
-    ListCount,
-    /// `ChangeSelectionIndex(line, true, false)`: the selection-changed trigger's event fires
-    ListSelect(u32),
-    ListSelection,
-    ListLine(u32),
-    ListAppend(&'a [u8]),
-    /// a text label's `DeleteArray` and `AppendText`
-    SetLabel(&'a [u8]),
-    /// `SetTriggerEvent(kListSelectionChanged, event)` on a list or a combo box (a button's trigger is the iced
-    /// screen's own press)
-    SetSelectionEvent(u32),
-    /// a combo box's `DeleteAllEntries`
-    ComboClear,
-    ComboAppend(&'a [u8]),
-    /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
-    ComboSelect(u32),
-    /// `SetDisplayMode(mode)`
-    DisplayMode(u32),
-    /// `SetTriggerEvent(trigger, event)` on a control
-    Trigger(crate::iced_ui::nav::Trigger, u32),
-    /// `SetStringTableID(id)`: the control's help string
-    StringId(u32),
-    /// the form's `AddHotKey` and `RemoveAllHotKeys`
-    HotKey(crate::iced_ui::nav::HotKey),
-    ClearHotKeys,
-    /// a radio button's `Check` (the event hung on its check fires when it was not checked) and `GetIsChecked`
-    CheckRadio,
-    RadioChecked,
-    /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
-    RemoveBackdrop,
-    /// a background's `SetVisibility` (the control is the background's id)
-    BackgroundVisible(bool),
-    /// an entity group's `Enable` / `Disable` (the control is the group)
-    GroupEnabled(bool),
-    /// the form's `SetTabStop(stop)` (the control is unused)
-    TabStop(u32),
-    /// a text label's `DeleteArray`, `GetLineCount` and `SetStartingDisplayLine(line)`
-    LabelClear,
-    LabelLineCount,
-    LabelStartLine(u32),
-    /// `GetCurrentSelection` as the load and save screens read it: the selection, `u32::MAX` without one
-    ListSelected,
-    /// a file list's `CreateEntries` (its lines found by [`crate::menu::save_load_ffi::file_lines`]) and the line
-    /// equal to `select` chosen (`ChangeSelectionIndex(line, true, false)`: its selection event fires)
-    FillFiles {
-        lines: Vec<Vec<u8>>,
-        source: crate::iced_ui::nav::FileSource,
-        select: &'a [u8],
-    },
-    /// an edit box's `SetText`
-    SetEdit(&'a [u8]),
+/// `f` on the model of the screen `form`; the default answer, and nothing done, while it is not open.
+pub(crate) fn on_model<R: Default>(form: u32, f: impl FnOnce(&mut Model) -> R) -> R {
+    crate::iced_ui::with_nav_model(form, f).unwrap_or_default()
 }
 
-/// The answer of a [`ControlCall`].
-pub(crate) enum ControlAnswer {
-    Value(u32),
-    Text(Vec<u8>),
-}
-
-/// A call on control `control` of the model-backed screen of form `form`; a list's selection fires the event hung on
-/// its trigger as the toolkit list did (queued for the UI thread).
-pub(crate) fn control_call(form: u32, control: u32, call: ControlCall<'_>) -> ControlAnswer {
-    let (answer, fired) =
-        crate::iced_ui::with_nav_model(form, |m| apply(m, control, call)).unwrap_or((ControlAnswer::Value(0), None));
-    if let Some(event) = fired {
+/// `f` picks a line or a button on the model of the screen `form`: the event hung on it is queued for the UI thread.
+pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<u32>) {
+    if let Some(event) = on_model(form, f) {
         crate::iced_ui::queue_nav_event(event);
-    }
-    answer
-}
-
-/// A [`ControlCall`] on control `control` of the screen model `m` -> its answer and the event it fired, if any.
-fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>) -> (ControlAnswer, Option<u32>) {
-    use ControlAnswer::{Text, Value};
-    match call {
-        ControlCall::ListClear => {
-            m.list_clear(control);
-            (Value(0), None)
-        }
-        ControlCall::ListCount => (Value(m.list_count(control)), None),
-        ControlCall::ListSelect(line) => (Value(0), m.list_select(control, line, true)),
-        ControlCall::ListSelection => (Value(m.list_selection(control)), None),
-        ControlCall::ListLine(line) => (Text(m.list_line(control, line)), None),
-        ControlCall::ListAppend(text) => {
-            m.list_append(control, text);
-            (Value(0), None)
-        }
-        ControlCall::SetLabel(text) => {
-            m.set_label(control, text);
-            (Value(0), None)
-        }
-        ControlCall::SetSelectionEvent(event) => {
-            m.set_selection_event(control, event);
-            (Value(0), None)
-        }
-        ControlCall::ComboClear => {
-            m.combo_clear(control);
-            (Value(0), None)
-        }
-        ControlCall::ComboAppend(text) => {
-            m.combo_append(control, text);
-            (Value(0), None)
-        }
-        ControlCall::ComboSelect(line) => (Value(0), m.combo_select(control, line)),
-        ControlCall::DisplayMode(mode) => {
-            m.set_display_mode(control, mode);
-            (Value(0), None)
-        }
-        ControlCall::Trigger(trigger, event) => {
-            m.set_trigger(control, trigger, event);
-            (Value(0), None)
-        }
-        ControlCall::StringId(id) => {
-            m.set_string_id(control, id);
-            (Value(0), None)
-        }
-        ControlCall::HotKey(hot_key) => {
-            m.add_hot_key(hot_key);
-            (Value(0), None)
-        }
-        ControlCall::ClearHotKeys => {
-            m.clear_hot_keys();
-            (Value(0), None)
-        }
-        ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
-        ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
-        ControlCall::RemoveBackdrop => {
-            m.remove_backdrop();
-            (Value(0), None)
-        }
-        ControlCall::BackgroundVisible(visible) => {
-            m.set_background_visible(control, visible);
-            (Value(0), None)
-        }
-        ControlCall::GroupEnabled(enabled) => {
-            m.set_group_enabled(control, enabled);
-            (Value(0), None)
-        }
-        ControlCall::TabStop(stop) => {
-            m.set_tab_stop(stop);
-            (Value(0), None)
-        }
-        ControlCall::LabelClear => {
-            m.label_clear(control);
-            (Value(0), None)
-        }
-        ControlCall::LabelLineCount => (Value(m.label_line_count(control)), None),
-        ControlCall::LabelStartLine(line) => {
-            m.set_label_start_line(control, line);
-            (Value(0), None)
-        }
-        ControlCall::ListSelected => (Value(m.list_selection_checked(control).unwrap_or(u32::MAX)), None),
-        ControlCall::FillFiles { lines, source, select } => {
-            m.fill_files(control, lines, source);
-            let fired = m.list_find(control, select).and_then(|line| m.list_select(control, line, true));
-            (Value(0), fired)
-        }
-        ControlCall::SetEdit(text) => {
-            m.set_edit_text(control, text);
-            (Value(0), None)
-        }
     }
 }
 
@@ -206,21 +52,6 @@ pub(crate) fn model_backdrop_file(form: u32) -> Option<Vec<u8>> {
     crate::iced_ui::with_nav_model(form, |m| m.backdrop_file().map(<[u8]>::to_vec)).flatten()
 }
 
-impl ControlAnswer {
-    pub(crate) fn value(self) -> u32 {
-        match self {
-            ControlAnswer::Value(v) => v,
-            ControlAnswer::Text(_) => 0,
-        }
-    }
-    pub(crate) fn text(self) -> Vec<u8> {
-        match self {
-            ControlAnswer::Text(t) => t,
-            ControlAnswer::Value(_) => Vec::new(),
-        }
-    }
-}
-
 impl Form {
     /// Host for menu events whose controls and state live on the navigation stack.
     pub(crate) fn model() -> Self {
@@ -231,10 +62,10 @@ impl Form {
         FormKey::word(self.0)
     }
 
-    /// A call on control `control` of the top screen's model, for a host without a form.
-    pub(crate) fn on_top(&self, control: u32, call: ControlCall<'_>) {
+    /// `f` on the top screen's model, for a host without a form.
+    pub(crate) fn on_top(&self, f: impl FnOnce(&mut Model)) {
         if let (None, Some(form)) = (self.0, crate::iced_ui::nav_top_form()) {
-            control_call(form, control, call);
+            on_model(form, f);
         }
     }
 
@@ -244,7 +75,7 @@ impl Form {
             return;
         }
         if let Some(form) = crate::iced_ui::nav_top_form().or_else(crate::iced_ui::nav_event_form) {
-            control_call(form, control, ControlCall::SetLabel(text));
+            on_model(form, |m| m.set_label(control, text));
         }
     }
 }
@@ -269,11 +100,7 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
     }
     fn select_first(&mut self) {
-        let selected =
-            crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
-        if let Some(Some(event)) = selected {
-            crate::iced_ui::queue_nav_event(event);
-        }
+        pick_on_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_select(CTL_CAMPAIGN_LIST, 0, true));
     }
     fn selected(&mut self) -> Vec<u8> {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {

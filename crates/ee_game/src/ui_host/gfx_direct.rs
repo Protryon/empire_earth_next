@@ -34,7 +34,7 @@ pub fn capture_post(capture: usize) {
     let Some(request) = crate::gamecpp::render_to::ScreenCapture::get(capture) else { return };
     let graphics = crate::rts::graphics::GraphicsId::current();
     if !graphics.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x505, (capture, 0)).is_ok()) {
-        request.complete(capture);
+        request.complete();
     }
 }
 
@@ -51,19 +51,6 @@ pub fn uim_post_pause() -> bool {
 /// `gGraphics->PostResume()`.
 pub fn post_resume() {
     let _ = crate::rts::graphics::request_pause(false);
-}
-
-/// `gGraphics->PostSetRasterizer(gRasterizer, screen)` (message 0x407).
-pub fn post_set_rasterizer(screen: i32) {
-    let Some(graphics) = crate::rts::graphics::GraphicsId::current() else { return };
-    let _ = crate::rts::graphics::post_direct(
-        graphics,
-        0x407,
-        (
-            crate::gamecpp::rast::current().map_or(0, ee_render::ge::rastobj::RasterizerId::address),
-            screen as u32 as usize,
-        ),
-    );
 }
 
 /// The UI holds the world writer. Finish teardown here after drawing stops

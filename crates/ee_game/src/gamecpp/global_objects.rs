@@ -579,9 +579,6 @@ pub(super) fn edit_narrow<R>(address: usize, f: impl FnOnce(&mut ByteText) -> R)
 pub(super) fn default_fields() -> EeAppSettingsFields {
     Default::default()
 }
-pub(super) fn rasterizer_name() -> ByteText {
-    edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.clone())
-}
 pub(super) fn set_rasterizer_name(bytes: &[u8]) {
     edit_narrow(settings_addr() + SET_RASTERIZER_NAME, |s| s.assign_bytes(bytes))
 }

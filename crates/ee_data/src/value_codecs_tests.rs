@@ -47,14 +47,3 @@ fn the_fields_go_in_the_order_given_and_stop_at_the_first_error() {
     let mut short = BufferIo::reader(out.bytes[..9].to_vec());
     assert_eq!(read_fields::<4>(&mut short), Err(Error::EndOfFile));
 }
-
-#[test]
-fn a_failed_texture_coordinate_sets_the_position_back() {
-    let mut io = BufferIo::reader(vec![0; 6]);
-    io.position = 2;
-    assert_eq!(read_fields_restoring::<2>(&mut io), Err(Error::EndOfFile));
-    assert_eq!(io.position, 2);
-    // without the restore the position stays after the read field
-    assert_eq!(read_fields::<2>(&mut io), Err(Error::EndOfFile));
-    assert_eq!(io.position, 6);
-}

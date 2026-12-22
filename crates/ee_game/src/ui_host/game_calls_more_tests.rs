@@ -151,3 +151,22 @@ fn the_lobby_copy() {
          options_from_lobby_copy()"
     );
 }
+
+#[test]
+fn the_briefing_blinks_with_its_alert() {
+    for blinking in [true, false] {
+        let mut f = Fake::default();
+        f.answer("sci_main_form", &[96]);
+        blink_briefing(&mut f, blinking);
+        assert_eq!(
+            f.calls(),
+            format!(
+                "sci_main_form()\nsci_set_info_blinking(96, {blinking})\nhud_blink(109, {blinking})\n\
+                 hud_visible(235, {blinking})\nhud_blink(235, {blinking})"
+            )
+        );
+    }
+    let mut f = Fake::default();
+    blink_briefing(&mut f, true);
+    assert_eq!(f.calls(), "sci_main_form()\nsci_set_info_blinking(0, true)");
+}

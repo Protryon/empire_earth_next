@@ -6,7 +6,7 @@
 //! 1. The sockets: an Internet launch's relay opens off the UI thread (`relay_host::install` blocks on the runtime)
 //!    and becomes the socket layer of the next network session (`Protocol::begin_session`, when the session's
 //!    server or client is made). A LAN or Direct Connect launch ([`Route::Direct`]) keeps `tokio_host`'s own LAN
-//!    sockets: the host's server listens on the game ports (33334/33335 plus the harness offset), a client
+//!    sockets: the host's server listens on the game port (33334 plus the harness offset), a client
 //!    connects to the host's address as it reached the host's pocket lobby, a moment after the launch (the host's
 //!    server is made on its own UI thread at the same time).
 //! 2. On the UI thread the session is made from the staging room (`lobby::launch`): the host's server with the
@@ -196,21 +196,18 @@ pub(super) fn begin(launch: Launch, staging: Option<&Staging>, me: Option<&Id>, 
 }
 
 /// Starts a LAN or Direct Connect launch: the session over the LAN sockets, a client's connecting to the host's
-/// address (the game ports are the LAN's, with this slot's offset, on both ends).
+/// address (the game port is the LAN's, with this slot's offset, on both ends).
 pub(super) fn begin_direct(launch: DirectLaunch) {
-    let DirectLaunch { launch, host: address, game_port, transfer_port, staging, me, file } = launch;
-    let ports = ee_net::lobby::lan::LanSetup::game().game_ports;
-    if (game_port, transfer_port) != ports {
-        eprintln!(
-            "lan: the host names the game ports {game_port}/{transfer_port}; this game connects to {}/{}",
-            ports.0, ports.1
-        );
+    let DirectLaunch { launch, host: address, game_port, staging, me, file } = launch;
+    let (port, _) = ee_net::lobby::lan::LanSetup::game().game_ports;
+    if game_port != port {
+        eprintln!("lan: the host names the game port {game_port}; this game connects to {port}");
     }
     let Some(plan) = prepare(&launch, staging.as_ref(), me.as_ref(), file.as_ref()) else { return };
     let host = launch.peer == HOST_PEER;
     let at = if host { Instant::now() } else { Instant::now() + DIRECT_JOIN_DELAY };
     let role = if host { "hosting it" } else { "joining the host" };
-    eprintln!("lan: the game {} launched; {role} at {address} (game port {})", launch.game_id, ports.0);
+    eprintln!("lan: the game {} launched; {role} at {address} (game port {port})", launch.game_id);
     let making = Making {
         game: launch.game_id.clone(),
         host,

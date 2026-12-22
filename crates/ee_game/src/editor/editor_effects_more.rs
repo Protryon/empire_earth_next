@@ -754,7 +754,7 @@ impl AiTypes {
                 }
                 let v = (e.mFloatValue * scale as f32 + 0.0001f32) as i32;
                 c.set_slider(2, v, sim_world);
-                let text = ee_render::gx::cformat::format_g(e.mFloatValue as f64).into_bytes();
+                let text = ee_render::cformat::format_g(e.mFloatValue as f64).into_bytes();
                 c.text(12, &text);
             }
             DetailEvent::Show => {
@@ -841,7 +841,7 @@ impl AiTypes {
                 c.set_role(k, SliderRole::Attribute { label: value, scale });
                 let scale = scale as f32;
                 let v = c.slider(k);
-                let text = ee_render::gx::cformat::format_g((v as f32 / scale) as f64).into_bytes();
+                let text = ee_render::cformat::format_g((v as f32 / scale) as f64).into_bytes();
                 c.text(value, &text);
             }
             for (a, i) in controls {

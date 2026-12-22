@@ -383,7 +383,9 @@ mod live {
             .find_map(|n| ee_render::openformats::find::find_texture_in_path(path.as_deref(), n.as_bytes()).ok())
             .or_else(|| ro_views::sky_texture_png(name));
         if found.is_none() {
-            ee_render::gx::ffi::log_line(&format!("renderer: model texture {name} not found (drawn untextured)"));
+            ee_render::renderer::system::log_line(&format!(
+                "renderer: model texture {name} not found (drawn untextured)"
+            ));
         }
         found
     }

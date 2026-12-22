@@ -21,8 +21,6 @@ pub enum NetError {
     Gone,
     /// `Disconnect` with no connection open (`kErrorAlreadyExists`).
     NotConnected,
-    /// `XferFileToClient`: the message manager took no transfer for that slot (`kErrorNotFound`).
-    XferRefused,
     /// A client's input not sent and given back: too many in this second, or one that may not go now.
     Dropped,
     /// The protocol plug-in's own: a failed connect, send, search or close, a detected game past the last.
@@ -39,7 +37,7 @@ impl NetError {
     /// The engine's code for a caller that passes the status on (`kErrorNotFound` for a missing object).
     pub const fn code(self) -> i32 {
         match self {
-            NetError::Gone | NetError::XferRefused => ErrorCode::NotFound as i32,
+            NetError::Gone => ErrorCode::NotFound as i32,
             NetError::NotConnected => ALREADY_EXISTS,
             NetError::Dropped => INPUT_DROPPED,
             NetError::Protocol(error) => error.code(),
@@ -57,7 +55,6 @@ impl fmt::Display for NetError {
         match self {
             NetError::Gone => f.write_str("no such network object"),
             NetError::NotConnected => f.write_str("no connection open"),
-            NetError::XferRefused => f.write_str("the file transfer was not queued"),
             NetError::Dropped => f.write_str("the input was not sent"),
             NetError::Protocol(error) => error.fmt(f),
         }
@@ -106,7 +103,6 @@ mod tests {
     fn errors_give_back_the_engine_codes() {
         assert_eq!(status_code(Ok(())), 0);
         assert_eq!(status_code(Err(NetError::Gone)), 3);
-        assert_eq!(status_code(Err(NetError::XferRefused)), 3);
         assert_eq!(status_code(Err(NetError::NotConnected)), 2);
         assert_eq!(status_code(Err(NetError::Dropped)), 7);
         assert_eq!(status_code(Err(NetError::Protocol(ProtocolError::Unavailable))), 9);

@@ -682,8 +682,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.civ_builder_button_blinking(blinking, world);
     }
     fn blink_briefing(&mut self, blinking: bool) {
-        crate::menu::sci_calls::get(self.c);
-        crate::menu::sci_calls::set_blinking(self.c, blinking);
+        crate::ui_host::game_calls::blink_briefing(self.c, blinking);
     }
     fn hold_old_media(&mut self) -> bool {
         self.c.mf_media_old_load(self.rec);
