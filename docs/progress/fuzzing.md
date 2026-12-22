@@ -13,7 +13,8 @@ Defensive hardening of our own parsers (`docs/MODERNIZATION_PLAN.md` H15). Lane 
   or never return (30 s), and more than 16 MiB plus a target's allowance per input byte allocated in one case. The
   targets assert the round trips. Cases run on a 16 MiB stack, the game thread's.
 - `fuzz/`: the same targets for cargo-fuzz (Linux, nightly), a workspace of its own that the main one excludes.
-  **It has never been built or run**: the machine this was written on has neither.
+  **It has never been run**: the machine this was written on has neither. `cargo check --manifest-path fuzz/Cargo.toml
+  --bins` passes there on stable.
 
 ```
 cargo test -p ee_fuzz                                              # 1,500 cases per target, part of the gate
