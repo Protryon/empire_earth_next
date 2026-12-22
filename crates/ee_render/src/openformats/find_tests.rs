@@ -7,13 +7,13 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
-struct TestHost {
+pub(crate) struct TestHost {
     files: BTreeMap<String, Vec<u8>>,
     log: RefCell<Vec<String>>,
 }
 
 impl TestHost {
-    fn new(files: &[(&str, &[u8])]) -> Self {
+    pub(crate) fn new(files: &[(&str, &[u8])]) -> Self {
         Self { files: files.iter().map(|(n, d)| ((*n).to_string(), d.to_vec())).collect(), ..Self::default() }
     }
 
@@ -208,7 +208,7 @@ fn test_base64(bytes: &[u8]) -> String {
 }
 
 /// Self-contained glTF 2.0 asset with a 2-material, 2-LOD, 2-frame root node and a translated child sub-model.
-fn multi_node_multi_lod_gltf() -> Vec<u8> {
+pub(crate) fn multi_node_multi_lod_gltf() -> Vec<u8> {
     let mut bin = Vec::new();
     let push_f32 = |buf: &mut Vec<u8>, vals: &[f32]| {
         for &v in vals {
