@@ -63,7 +63,6 @@ ALLOWED = {
     'world/game_hooks.rs': 5,
     'world/game_log.rs': 7,
     'world/graphic_effects.rs': 5,
-    'world/map.rs': 2,
     'world/preload.rs': 5,
     'world/ui_posts.rs': 5,
     'world/view/header.rs': 4,

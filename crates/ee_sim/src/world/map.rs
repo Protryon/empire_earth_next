@@ -242,8 +242,8 @@ pub struct Map {
     effect_regions: Option<EffectRegionsId>,
     /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
-    /// Shared by terrain updates and the graphics snapshot.
-    pub colored_rectangles: std::sync::Mutex<Vec<EeMapColoredRectangle>>,
+    /// Highlights over tiles, in the order they were added. The renderer draws a copy.
+    pub colored_rectangles: Vec<EeMapColoredRectangle>,
     /// Continent outline tile runs (`mTileRuns`).
     pub tile_runs: Vec<EeMapTileRun>,
     /// Legacy `mL1955EC` member (zeroed on construct).
@@ -277,7 +277,7 @@ impl Map {
             standalone_influence: None,
             effect_regions: None,
             terrain: crate::terrain::TerrainField::default(),
-            colored_rectangles: std::sync::Mutex::default(),
+            colored_rectangles: Vec::new(),
             tile_runs: Vec::new(),
             l1955ec: 0,
         }
@@ -526,11 +526,9 @@ impl Map {
         self.effect_regions = regions;
     }
 
-    /// Remove expired highlights and copy the live ones in drawing order.
+    /// The live highlights in drawing order, without the expired ones.
     pub fn colored_rectangle_snapshot(&self) -> Vec<EeMapColoredRectangle> {
-        let mut active = self.colored_rectangles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        active.retain(|rectangle| rectangle.mOpacity != 0.0);
-        active.iter().rev().copied().collect()
+        self.colored_rectangles.iter().rev().filter(|rectangle| rectangle.mOpacity != 0.0).copied().collect()
     }
 }
 
@@ -564,14 +562,13 @@ mod tests {
     }
 
     #[test]
-    fn snapshots_drop_expired_highlights_without_reversing_stored_order() {
-        let map = Map::default();
+    fn snapshots_draw_the_latest_highlight_first_and_skip_expired_ones() {
+        let mut map = Map::default();
         let rect = |opacity| EeMapColoredRectangle { mOpacity: opacity, ..Default::default() };
-        map.colored_rectangles.lock().unwrap().extend([rect(0.5), rect(0.0), rect(1.0)]);
+        map.colored_rectangles.extend([rect(0.5), rect(0.0), rect(1.0)]);
         let expected = [rect(1.0), rect(0.5)];
         assert_eq!(map.colored_rectangle_snapshot(), expected);
         assert_eq!(map.colored_rectangle_snapshot(), expected);
-        assert_eq!(*map.colored_rectangles.lock().unwrap(), [rect(0.5), rect(1.0)]);
     }
 
     #[test]
