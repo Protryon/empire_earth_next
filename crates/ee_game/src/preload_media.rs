@@ -338,9 +338,15 @@ impl Loader {
             .name("graphic media".into())
             .spawn(move || {
                 for row in rows {
-                    if let Some(graphics) = graphics.upgrade() {
-                        graphic_request(&graphics, row, true);
-                    }
+                    let Some(graphics) = graphics.upgrade() else { break };
+                    let start = std::time::Instant::now();
+                    let name = String::from_utf8_lossy(&row.definition.names[0]).into_owned();
+                    graphic_request(&graphics, row, true);
+                    // Each line is a graphic that the preloader should have asked for.
+                    ee_render::gx::ffi::log_line(&format!(
+                        "graphic media: {name} loaded at its first drawing in {} ms",
+                        start.elapsed().as_millis()
+                    ));
                 }
             })
             .expect("a thread for the graphics' media");
