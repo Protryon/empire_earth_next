@@ -474,7 +474,7 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
             h.0.op(EE_SCREENS_UI_OP_LOBBY, kind, a, b, sim_world);
             h.unlock(SCREENS_UI_LOCK_UI, sim_world);
         }
-        // 0x442 falls into 0x443
+        // 0x442 falls into 0x443, which falls into 0x431
         0x442 => {
             h.ab(EE_SCREENS_UI_OP_LAG, p1 as u16 as i64, (p2 as u32 != 0) as i64, sim_world);
             h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
@@ -482,6 +482,9 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
         }
         0x443 => {
             h.splash_status(p1.wrapping_add(0x14), p2, sim_world);
+            h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
+        }
+        0x431 => {
             h.o(EE_SCREENS_UI_OP_QUEUE_DONE, sim_world);
         }
         _ => {}
