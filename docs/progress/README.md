@@ -17,6 +17,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
+| [rust-ops2.md](rust-ops2.md) | Numbered operations in the menus, HUD and input: the families, the counts, what is left |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
