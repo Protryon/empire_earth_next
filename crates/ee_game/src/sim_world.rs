@@ -1038,18 +1038,6 @@ impl WorldCell {
 }
 
 impl ee_sim::world::game_hooks::OutputSink for WorldCell {
-    fn scenario_header(&self, change: ee_sim::world::game_hooks::ScenarioHeader) {
-        use crate::gamecpp::records::{with_world_fields_mut, with_world_rts_mut};
-        use ee_sim::world::game_hooks::ScenarioHeader;
-        let session = self.shared();
-        match change {
-            ScenarioHeader::Cinematic(enabled) => with_world_fields_mut(&session, |f| f.mInCinematic = enabled),
-            ScenarioHeader::SavedSpeed(speed) => with_world_fields_mut(&session, |f| f.mSavedGameSpeed = speed),
-            ScenarioHeader::Speed(speed) => with_world_rts_mut(&session, |r| r.mGameSpeed = speed),
-            ScenarioHeader::Daylight(hour) => crate::gamecpp::world::set_time_of_day(hour, &session),
-        }
-    }
-
     fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
         let transport = self.transport_for(batch.records());
         self.dispatch_in(PendingOutputs { outputs: batch.into_records(), transport }, world);
@@ -1101,24 +1089,6 @@ pub fn with_world_mut<R>(f: impl FnOnce(&mut World) -> R) -> R {
 mod tests {
     use super::*;
     use std::sync::{Arc, Barrier};
-
-    #[test]
-    fn scenario_header_changes_are_immediate_and_session_local() {
-        use crate::gamecpp::records::{world_fields, world_rts};
-        use ee_sim::world::game_hooks::{OutputSink, ScenarioHeader};
-        let first = WorldCell::isolated();
-        let second = WorldCell::isolated();
-        first.scenario_header(ScenarioHeader::Cinematic(true));
-        first.scenario_header(ScenarioHeader::SavedSpeed(1.5));
-        first.scenario_header(ScenarioHeader::Speed(0.5));
-        first.scenario_header(ScenarioHeader::Daylight(0.25));
-        let fields = world_fields(&first.shared());
-        assert!(fields.mInCinematic);
-        assert_eq!((fields.mSavedGameSpeed, fields.mTimeOfDay), (1.5, 0.25));
-        assert_eq!(world_rts(&first.shared()).mGameSpeed, 0.5);
-        assert!(!world_fields(&second.shared()).mInCinematic);
-        assert_eq!(world_rts(&second.shared()).mGameSpeed, 0.);
-    }
 
     #[test]
     fn renderer_and_environment_use_their_own_sessions_catalogs() {

@@ -780,10 +780,10 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
             mGameTime: time,
             ..world.shared.clock.saved()
         });
-        assert_eq!(Regrowth::begin(&mut world, tree, 0).is_some(), time == 88);
+        assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
-    cm_passes::remove_player_forest_tile(&mut world, tree);
+    cm_passes::remove_player_forest_tile(&mut world, crate::ids::UnitHandle::from_u64(tree));
     assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);
     assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);

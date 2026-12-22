@@ -1639,16 +1639,12 @@ pub(crate) mod direct {
         sim_world: &mut ee_sim::World,
     ) {
         #[cfg(not(test))]
-        crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-            let view = scope.view().expect("live scenario world");
-            crate::gamecpp::scenario_host::prepare_and_apply_pending(
-                view,
-                owner,
-                shared,
-                !crate::ui_runtime::ui_objects::in_scenario_editor(),
-                sim_world,
-            );
-        });
+        crate::gamecpp::scenario_host::prepare_and_apply_pending(
+            owner,
+            shared,
+            !crate::ui_runtime::ui_objects::in_scenario_editor(),
+            sim_world,
+        );
         #[cfg(test)]
         {
             let _ = shared;
@@ -1658,12 +1654,8 @@ pub(crate) mod direct {
     pub fn end_cinematic(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         #[cfg(not(test))]
         {
-            let records = ee_sim::world::WorldRead::records_only(&owner.publication());
-            ee_sim::scenario::entry::end_current_cinematic(
-                owner,
-                records.view().expect("live scenario world"),
-                sim_world,
-            );
+            let header = sim_world.published().expect("live scenario world");
+            ee_sim::scenario::entry::end_current_cinematic(owner, header, sim_world);
         }
         #[cfg(test)]
         {

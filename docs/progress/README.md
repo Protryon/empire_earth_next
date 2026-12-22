@@ -18,12 +18,15 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [sim-models-no-locks.md](sim-models-no-locks.md) | The last locks of `ee_sim`: the models loaded on demand |
 | [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
-| [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor and the HUD: what is done, what remains |
+| [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor, the HUD and the UI thread: what is done, what remains |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [rust-saves1.md](rust-saves1.md) | A loaded game plays on as the saved one: what a save left out, and the census of what it may leave out |
+| [rust-game1.md](rust-game1.md) | The locks and statics of `ee_game`: every one with its threads and verdict, and where a thread waits while it holds a lock |
 | [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
+| [rust-base1.md](rust-base1.md) | The lower crates: process state owned, C-style code out (`ee_audio`, `ee_net`, `ee_data`, `ee_base`) |
+| [rust-paths1.md](rust-paths1.md) | Typed handles instead of integers for units, groups and areas in the path search and combat: counts, what is done, what is next |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
 ## Finished steps and retired lanes

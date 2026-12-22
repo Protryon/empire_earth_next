@@ -34,7 +34,7 @@ fn quake_target(world: &World, unit: u64, continent: i32, blocked: bool) -> Opti
     let class = world.class(row.unit.mUnitClass?)?;
     if !cls_dispatch::is_land_building(class.fields.mCategory as usize)
         || row.unit.mHitPoints <= 0
-        || crate::astar::cm_inline::unit_non_space_region(world, unit) != continent
+        || crate::astar::cm_inline::unit_non_space_region(world, crate::ids::UnitHandle::from_u64(unit)) != continent
     {
         return None;
     }

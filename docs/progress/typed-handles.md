@@ -63,6 +63,26 @@ Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, 
 
 The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the class of a calamity (see "Traps"), and one in the test host `uc_mock.rs` is a graphic effect.
 
+## Units: `UnitHandle`
+
+The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). The form is the same for the rest of `ee_sim`:
+
+- `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
+- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
+- `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
+- An active group is `Option<GroupId>`, not the number of its handle.
+- At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
+- `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
+- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0: `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+
+The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
+
 ## Players, slice by slice
 
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, `cp/`, `scenario/` with `tech/` and `combat/`, and `units/` last.

@@ -42,7 +42,6 @@ Everything not listed is saved.
 | `mConversionFactor`, `mTributeFee`, `mPopulationLimitBonus`, `mBB44` | The civilization and the researched technologies are applied again |
 | `mWonderState`, `mAreaConversion`, `mHealsUnits` | The wonders register again |
 | Hero and teleporter counts | Counted again from the units. The checksum holds them |
-| `mNumAttacks` | Counted again when the goals are restored |
 | `mEarthquakeShaken` | Drawing, cleared in each tick |
 | `mJITManufacturing` | Used up inside one message |
 | `mShiftMode` | Whether the player holds Shift. It is left out on purpose: restored, it would stay on until the next Shift message |
@@ -67,11 +66,17 @@ Only `memory` survives a load, and `EE_AI_RELOAD=1` forgets everything else at e
 | The step cache (`lib/verbs`) | Every step and every micro turn starts with an empty one |
 | Class caches in Age of AI's `holy`, `creep`, `ferry`, `tactics`, `packing` | Hold only class data that no improvement changes |
 | `can_hurt`, `factor`, `role`, `sProducers` | The same |
-| `busy_now`, `sees_all`, `G.committed`, `SN_TR_CAP` | Set at the start of each step |
+| `busy_now`, `sees_all`, `G.committed`, `SN_TR_CAP` | Set at the start of each step. Boom never emptied `G.committed`, which was a bug of the played game (fixed) |
 | `PENDING` in `voice.lua` | Requests to the language model |
 
 A static cache still costs work budget (`ai.used`) at its first use. After a load the first step pays that again, which
 can matter only when that step reaches its budget.
+
+## Open
+
+- A calamity whose caster has died is dropped by the load. The played game keeps it until it ends.
+- `mNumAttacks` is not restored. The computer player reads it.
+- The "allowed" flag of the epoch nodes is not restored, so technologies show as available after a load.
 
 ## How to check
 

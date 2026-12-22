@@ -528,7 +528,7 @@ impl MoveHost for ClsGame<'_> {
         );
         let (_, path) = crate::astar::pm_entry::find_bounded_path(
             self.owner,
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             map,
             kind,
             from,
@@ -562,10 +562,11 @@ impl MoveHost for ClsGame<'_> {
         crate::astar::pm::issue_order(
             self.owner,
             |world| {
+                let walker = crate::ids::UnitHandle::from_u64(unit);
                 let mut step = UnitStep::for_tick(world, unit);
                 let location = step.path_start_location(class)?;
                 let Some(to) = mv::destination_tile(&location, point) else {
-                    return Some(PathCall::CancelPaths { unit, auto_paths: true });
+                    return Some(PathCall::CancelPaths { unit: walker, auto_paths: true });
                 };
                 let (origin, mv::PathOptions { revs, graph, arg8 }) = step.begin_path_request(goal, &location);
                 let (from, modifier) = match origin {
@@ -578,7 +579,7 @@ impl MoveHost for ClsGame<'_> {
                     }
                 };
                 Some(PathCall::RequestUnitPath {
-                    unit,
+                    unit: walker,
                     from,
                     to: (to[0], to[1]),
                     unlimited: false,

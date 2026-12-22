@@ -66,9 +66,7 @@ impl lan_lobby::LanLobbyHost for LiveLanLobbyHost {
 pub(in super::super) fn read_lan_lobby_snapshot() -> lan_lobby::Snapshot {
     // the page's games, Host and Join are the lobby protocol's
     if super::lan_protocol_live::active() {
-        if let Some(snapshot) = super::lan_protocol_live::read_snapshot() {
-            return snapshot;
-        }
+        return super::lan_protocol_live::read_snapshot();
     }
     lan_lobby::Snapshot::read(&mut LiveLanLobbyHost)
 }

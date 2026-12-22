@@ -1,35 +1,8 @@
 //! Game UI manager startup and scenario editor setup.
 //! The settings and random map models own their extra controls and layout.
 
-use crate::ui_runtime::ui_thread::UiHost;
+use ee_sim::World;
 
-// ---- the host's ops (EE_SCREENS_UM_OP_*)
-
-/// `LoadDatabase(gDataPath, UString())`.
-pub const EE_SCREENS_UM_OP_LOAD_DATABASE: u32 = 2;
-/// `mMainGameForm = GetFormByID(kFormMainGame)`, `mInScenarioEditor = false`, `mScenarioEditorForm = NULL`,
-/// `mB13D = false`.
-pub const EE_SCREENS_UM_OP_FORMS: u32 = 6;
-/// `SetMusicVolume(the music setting's volume, 0 when the music is off)`.
-pub const EE_SCREENS_UM_OP_MUSIC: u32 = 7;
-/// The lobby options' lock: a 1 `WriteLock()`, 0 `WriteUnlock()`.
-pub const EE_SCREENS_UM_OP_LOBBY_LOCK: u32 = 10;
-/// `mInScenarioEditor = true`, `gGameStateIsMultiplayer = false`.
-pub const EE_SCREENS_UM_OP_EDITOR_ON: u32 = 11;
-/// The old communications deleted; a local `EEServer` ("EEName", the network adapter) made, its threads started,
-/// no load responses.
-pub const EE_SCREENS_UM_OP_NEW_SERVER: u32 = 12;
-/// The lobby options' map size 1, load type 3, the prehistoric epoch, variant 0.
-pub const EE_SCREENS_UM_OP_LOBBY_DEFAULTS: u32 = 13;
-/// `gResource->GetString(IDS_SE_HUMAN (a 0) or IDS_COMPUTER (a 1), the call's name a)`.
-pub const EE_SCREENS_UM_OP_NAME: u32 = 14;
-/// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
-pub const EE_SCREENS_UM_OP_CITIZENS: u32 = 15;
-/// Operation number in the recorded editor startup trace.
-#[cfg(test)]
-pub const EE_SCREENS_UM_OP_SET_PLAYER: u32 = 16;
-/// The server's `StopPing()`, `mLoadState = 1`, `ProcessLocalUserInput(new EEMStartLoading(1, TMGetTime()))`.
-pub const EE_SCREENS_UM_OP_SERVER_LOAD: u32 = 17;
 // ---- the ids the port's controls use (the host `static_assert`s them against the game's names)
 
 /// `kTextureResolutionControlID`: the settings' added controls' first id.
@@ -63,20 +36,50 @@ pub const EE_SCREENS_UM_ENGINE_HEADER_STRING: i32 = 33173;
 #[cfg(test)]
 pub const EE_SCREENS_UM_ENGINE_HELP: i32 = 33175;
 
-/// One lobby slot configured at editor startup.
+/// What the manager's constructor asks, in its order.
+pub(crate) trait ManagerHost {
+    /// `LoadDatabase(gDataPath, UString())`.
+    fn load_database(&mut self, world: &mut World);
+    /// The main game form found, no scenario editor.
+    fn attach_forms(&mut self, world: &mut World);
+    /// The music at its setting's volume, 0 when it is off.
+    fn set_music_volume(&mut self);
+}
+
+/// The localized names of the editor's players.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum EditorName {
+    Human,
+    Computer,
+}
+
+/// One lobby slot configured at editor startup. The slot is also the colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct EditorPlayer {
     pub slot: u32,
-    pub color: u32,
-    pub kind: u32,
+    /// The local player, a human. The others are computers.
+    pub human: bool,
     pub starting_citizens: u32,
-    pub is_local: bool,
-    pub is_ready: bool,
-    pub name: usize,
 }
 
-pub(crate) trait EditorHost: UiHost {
-    fn set_player(&mut self, player: EditorPlayer, sim_world: &ee_sim::World);
+/// What the scenario editor's start asks, in its order.
+pub(crate) trait EditorHost {
+    fn lock_options(&mut self, world: &mut World);
+    fn unlock_options(&mut self, world: &mut World);
+    /// `mInScenarioEditor = true`, no multiplayer game.
+    fn enter_editor(&mut self, world: &mut World);
+    /// The old communications deleted; a local server made, its threads started, no load responses.
+    fn replace_server(&mut self);
+    /// The lobby options' map size 1, load type 3, the prehistoric epoch, variant 0.
+    fn set_default_options(&mut self, world: &mut World);
+    /// The string for the name, read once and used by every player of the kind.
+    fn load_name(&mut self, name: EditorName);
+    /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
+    fn starting_citizens(&mut self) -> u32;
+    /// A ready player.
+    fn set_player(&mut self, player: EditorPlayer, world: &World);
+    /// The server stops its ping and starts loading.
+    fn start_loading(&mut self);
 }
 
 /// The port's settings controls after the texture resolution box: (template, form index, group, left, right, top,
@@ -123,50 +126,36 @@ pub(crate) fn settings_port_controls() -> impl Iterator<Item = (u32, u32, [i32; 
 const TEXTURE_RESOLUTION_TEMPLATE: i32 = 151;
 
 /// `EEUIManager::EEUIManager` (0x671319) after its base loads the database, finds the main game form and sets music volume.
-pub fn construct(h: &mut impl UiHost, sim_world: &mut ee_sim::World) {
-    h.op(EE_SCREENS_UM_OP_LOAD_DATABASE, 0, 0, 0, sim_world);
-    h.op(EE_SCREENS_UM_OP_FORMS, 0, 0, 0, sim_world);
-    h.op(EE_SCREENS_UM_OP_MUSIC, 0, 0, 0, sim_world);
+pub(crate) fn construct(h: &mut impl ManagerHost, world: &mut World) {
+    h.load_database(world);
+    h.attach_forms(world);
+    h.set_music_volume();
 }
 
 /// `EEUIManager::StartScenarioEditor` (0x674e69): under the lobby options' lock, a local server, the options'
 /// defaults, a ready local human in slot 0 (colour 0) and ready computers in slots 1..15 (colour = slot), each
 /// with the default starting citizens; then the load.
-pub(crate) fn start_scenario_editor(h: &mut impl EditorHost, sim_world: &mut ee_sim::World) {
+pub(crate) fn start_scenario_editor<H: EditorHost>(h: &mut H, world: &mut World) {
     crate::ui_host::game_calls::with_lobby_options(
         h,
-        |h, sim_world| {
-            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1, 0, 0, sim_world);
-        },
-        |h, sim_world| {
-            h.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0, 0, 0, sim_world);
-        },
-        |h, sim_world| {
-            h.op(EE_SCREENS_UM_OP_EDITOR_ON, 0, 0, 0, sim_world);
-            h.op(EE_SCREENS_UM_OP_NEW_SERVER, 0, 0, 0, sim_world);
-            h.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0, 0, 0, sim_world);
+        H::lock_options,
+        H::unlock_options,
+        |h, world| {
+            h.enter_editor(world);
+            h.replace_server();
+            h.set_default_options(world);
             for slot in 0..16 {
-                let human = slot == 0;
-                if slot < 2 {
-                    h.op(EE_SCREENS_UM_OP_NAME, i64::from(slot), 0, 0, sim_world);
+                match slot {
+                    0 => h.load_name(EditorName::Human),
+                    1 => h.load_name(EditorName::Computer),
+                    _ => {}
                 }
-                let citizens = h.op(EE_SCREENS_UM_OP_CITIZENS, 0, 0, 0, sim_world) as u32;
-                h.set_player(
-                    EditorPlayer {
-                        slot,
-                        color: slot,
-                        kind: u32::from(human),
-                        starting_citizens: citizens,
-                        is_local: human,
-                        is_ready: true,
-                        name: usize::from(!human),
-                    },
-                    sim_world,
-                );
+                let starting_citizens = h.starting_citizens();
+                h.set_player(EditorPlayer { slot, human: slot == 0, starting_citizens }, world);
             }
-            h.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0, 0, 0, sim_world);
+            h.start_loading();
         },
-        sim_world,
+        world,
     );
 }
 

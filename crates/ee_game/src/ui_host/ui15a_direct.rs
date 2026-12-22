@@ -393,30 +393,23 @@ pub(crate) fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShi
     pr_send_single(proto, until_nul(host.bytes()), port as u16, payload.bytes());
 }
 
-fn load_protocol(slot: &slots::Handle) {
-    let mut proto = 0usize;
-    if pr_get(0, &mut proto) == 0 {
-        slot.set(proto);
-    }
-}
-
-pub(crate) fn protocol_load() {
-    load_protocol(&slots::SHIM_PROTOCOL);
+/// The game's network protocol, once it is registered.
+fn protocol() -> Option<usize> {
+    let mut protocol = 0usize;
+    (pr_get(0, &mut protocol) == 0).then_some(protocol)
 }
 
 pub(crate) fn sc_pgs_protocol() {
-    load_protocol(&slots::PGS_PROTOCOL);
-}
-
-pub(crate) fn tt_adapters_protocol() {
-    load_protocol(&slots::ADAPTERS_PROTOCOL);
+    if let Some(protocol) = protocol() {
+        slots::PGS_PROTOCOL.set(protocol);
+    }
 }
 
 /// `move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().expect("active UI").owner;
     let slot = crate::gamecpp::records::player_rts(es_direct::current_player(sim_world), sim_world).mSlot;
-    let addr = server_direct::local_address(slots::SHIM_PROTOCOL.get());
+    let addr = server_direct::local_address(protocol().unwrap_or(0));
     crate::gamecpp::world::move_to_slot(owner, 0xfe, slot, 1, &wstr::bytes(addr), sim_world);
 }
 
@@ -607,17 +600,6 @@ pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
     crate::campaign::with_error(err, |error| {
         crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)
     }) as u32
-}
-
-pub(crate) fn tt_cs_progress_load(sim_world: &mut ee_sim::World) -> i64 {
-    let mut name = Vec::new();
-    es_direct::gt_campaign_name(EeScreensShimOut::of(&mut name));
-    let checksum = es_direct::gv_campaign_checksum();
-    // The load can reenter the UI. Release the lock before invoking the archive host.
-    let mut progress = fs_direct::TEXT_PROGRESS.lock().unwrap().take().expect("live campaign progress");
-    let result = progress.load(b"default", &name, checksum, false, sim_world);
-    *fs_direct::TEXT_PROGRESS.lock().unwrap() = Some(progress);
-    result as i64
 }
 
 pub(crate) fn tt_engine_ai(choice: u64) -> usize {
@@ -1930,12 +1912,11 @@ pub(crate) fn open_save_game_file(
     Ok(())
 }
 
-// Staged names, the editor's media report and the text screen's list are distinct.
+// Staged names and the editor's media report are distinct.
 // No list lock may span file I/O or a callback to the simulation.
 type NameList = std::sync::Mutex<Vec<Vec<u8>>>;
 static EDITOR_SCENARIOS: NameList = NameList::new(Vec::new());
 static EDITOR_LINES: NameList = NameList::new(Vec::new());
-static TEXT_LIST: NameList = NameList::new(Vec::new());
 
 pub(crate) fn cem_scenarios_clear() {
     EDITOR_SCENARIOS.lock().unwrap().clear();
@@ -1973,55 +1954,57 @@ pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&EDITOR_LINES.lock().unwrap()[index as usize]);
 }
 
-pub(crate) fn tt_spec_scan_server(spec: FileHandle) {
-    let Some(fields) = spec.with(|file| {
-        let stream = file.spec_mut();
-        if !stream.has_stream() {
-            return None;
-        }
-        let bytes = core::iter::from_fn(|| {
-            let mut byte = [0];
-            (stream.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
-        });
-        Some(crate::ui_host::ui15a_values::server_fields(bytes))
-    }) else {
-        return;
-    };
-    *slots::SERVER.lock().unwrap() = fields;
+/// Names as a text gives them: each ended by a 0 byte.
+fn put_names(out: EeScreensShimOut, names: &[Vec<u8>]) {
+    for name in names {
+        out.0.extend_from_slice(name);
+        out.0.push(0);
+    }
 }
 
-pub(crate) fn tt_list_clear() {
-    TEXT_LIST.lock().unwrap().clear();
+/// The stats server's host and port from the open report file (`host\0port`; both empty without a stream).
+pub(crate) fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) {
+    let fields = spec.with(|file| {
+        let stream = file.spec_mut();
+        stream.has_stream().then(|| {
+            let bytes = core::iter::from_fn(|| {
+                let mut byte = [0];
+                (stream.read_stream_chunk(&mut byte) == 1).then_some(byte[0])
+            });
+            crate::ui_host::ui15a_values::server_fields(bytes)
+        })
+    });
+    let (host, port) = fields.unwrap_or_default();
+    out.0.extend_from_slice(until_nul(&host));
+    out.0.push(0);
+    out.0.extend_from_slice(until_nul(&port));
 }
-pub(crate) fn tt_adapters_enumerate() {
-    let proto = slots::ADAPTERS_PROTOCOL.get();
+
+/// The network adapters' names; none without a protocol.
+pub(crate) fn tt_adapters(out: EeScreensShimOut) {
+    let Some(protocol) = protocol() else { return };
     let mut names = Vec::new();
-    for adapter in ee_net::net::ffi_protocol::pr_enumerate_adapters(proto) {
+    for adapter in ee_net::net::ffi_protocol::pr_enumerate_adapters(protocol) {
         crate::campaign::list_push(&mut names, &adapter);
     }
-    *TEXT_LIST.lock().unwrap() = names;
+    put_names(out, &names);
 }
-pub(crate) fn tt_list_count() -> u32 {
-    TEXT_LIST.lock().unwrap().len() as u32
+pub(crate) fn tt_cs_scenarios(out: EeScreensShimOut) {
+    put_names(out, &crate::campaign::scenarios(es_direct::active_campaign()));
 }
-pub(crate) fn tt_list_item(index: u32, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&TEXT_LIST.lock().unwrap()[index as usize]);
-}
-pub(crate) fn tt_cs_scenarios() {
-    let names = crate::campaign::scenarios(es_direct::active_campaign());
-    *TEXT_LIST.lock().unwrap() = names;
-}
-pub(crate) fn tt_cs_progress_completed() {
-    let names = {
-        let slot = fs_direct::TEXT_PROGRESS.lock().unwrap();
-        let progress = slot.as_ref().expect("live campaign progress");
-        let mut names = Vec::with_capacity(progress.completed.len());
-        for scenario in &progress.completed {
-            crate::campaign::list_push(&mut names, scenario);
-        }
-        names
-    };
-    *TEXT_LIST.lock().unwrap() = names;
+/// The scenarios the default user completed in the active campaign; none when the progress does not load.
+pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::World) {
+    let mut name = Vec::new();
+    es_direct::gt_campaign_name(EeScreensShimOut::of(&mut name));
+    let mut progress = crate::campaign::EeCampaignProgress::default();
+    if progress.load(b"default", &name, es_direct::gv_campaign_checksum(), false, sim_world) != 0 {
+        return;
+    }
+    let mut names = Vec::with_capacity(progress.completed.len());
+    for scenario in &progress.completed {
+        crate::campaign::list_push(&mut names, scenario);
+    }
+    put_names(out, &names);
 }
 
 pub(crate) fn mg_research_count(unit: usize, sim_world: &ee_sim::World) -> i64 {

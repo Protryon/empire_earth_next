@@ -168,3 +168,32 @@ The count of numbered operations (the `grep` under [Counts](#counts)) went from 
 - The gate (`rust_build.py gate`) and the unsafe ratchet against `2e1867c3c2` pass on both.
 - Third round, on `5e2c0ed906`: the oracle's seeds 2 and 3 give the same decisions and the same checksums at all 3,086 ticks as a build without this work. How many of these actions an AI game uses was not measured.
 - Not run: the game builds, `gates.sh`, save and load, and any live game. The HUD's hot keys, the behaviour and formation menus, quick save and load, and Escape need a live look.
+
+## Fifth round: the UI thread
+
+December 22, on `rust-ops2`. The numbered hosts of the window's events, the UI manager and the mini map are gone.
+
+| Now | What |
+| --- | --- |
+| `WindowHost` (`ui_runtime/window_events.rs`) | what a window event asks: typed questions and answers. It needs no World |
+| `ManagerHost`, `EditorHost` (`ui_runtime/ui_manager.rs`) | a method for each operation of the UI manager |
+| `hud/mini_map.rs` | only the HUD's own events. The numbered mouse questions served the replay alone |
+
+- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs`, `ui_manager/legacy.rs` and `mini_map/tests.rs`.
+- Two window operations were never asked, and are gone: the sleep (16) and the translated key (25).
+- Four messages of the UI thread had no sender, and are gone: 0x402, 0x431, 0x440 and 0x441.
+- The debug sound panel's test had never run: its file was left out of test builds. It runs now.
+
+### Two fixes
+
+- **Screenshots.** F9 and the cinematic screenshot hung the game for good. The UI thread waited for the picture with the World held, and the graphics thread needs the World to draw it. The wait is now an arm of `ui_game::dispatch_queued`, with the World released. Only posting the picture, without a wait, is no way out: the next command can pause the graphics thread with the World held, while the picture still waits for the World.
+- **Mini map flare.** A flare on the mini map landed at the clicked tile only at 800 x 600. At 1024 x 768 it was 1.28 times too far from the map's corner. The original has the same mistake.
+
+### Seen in a live game, not looked into
+
+- In the gate mode the units and buildings under the pointer have a green tint.
+- Under the software Vulkan driver (lavapipe) the picture froze twice while the game went on. In both stack dumps all of the driver's threads but one wait in `pthread_barrier_wait` for the last one, which is still running generated shader code. A run with `graphics.texture_filtering=1` did not freeze. That the filtering is the cause is not proven. The dumps are on the machine that ran it: `.dev/worktree/rust-ops2/build/live/run1/hang_threads.txt` and `stall2_threads.txt`.
+
+### Counts
+
+The game's `EE_*` number constants in `menu`, `hud`, `ui_runtime`, `commands`, `input` and `lobby` (`git grep -hE 'const EE_[A-Z0-9_]+: *(u32|i32)'`) went from 1,292 to 1,256. The `#[test]` lines of `ee_game` went from 2,448 to 2,452.

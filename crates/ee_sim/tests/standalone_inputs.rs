@@ -1,6 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
-use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitId};
+use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, Record};
@@ -892,7 +892,7 @@ fn queue_land(store: &WorldStore, unit: u64) {
         call(
             store,
             PathCall::RequestUnitPath {
-                unit,
+                unit: UnitHandle::from_u64(unit),
                 from,
                 to,
                 unlimited: false,
@@ -905,7 +905,7 @@ fn queue_land(store: &WorldStore, unit: u64) {
         )
     });
     assert_eq!(
-        store.update(|sim_world| call(store, PathCall::PathGoal { unit }, sim_world)),
+        store.update(|sim_world| call(store, PathCall::PathGoal { unit: UnitHandle::from_u64(unit) }, sim_world)),
         PathReply::Goal(Some(to))
     );
 }
@@ -932,11 +932,18 @@ fn advance_land(store: &WorldStore, unit: u64) {
         let (completion, _) =
             store.update(|sim_world| units.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
         store.update(|sim_world| completion.finish(n + 1, sim_world));
-        if store.update(|sim_world| call(store, PathCall::IsPathDone { unit }, sim_world).flag()) {
+        if store.update(|sim_world| {
+            call(store, PathCall::IsPathDone { unit: UnitHandle::from_u64(unit) }, sim_world).flag()
+        }) {
             break;
         }
     }
-    assert!(store.update(|sim_world| call(store, PathCall::IsPathDone { unit }, sim_world).flag()));
+    assert!(store.update(|sim_world| call(
+        store,
+        PathCall::IsPathDone { unit: UnitHandle::from_u64(unit) },
+        sim_world
+    )
+    .flag()));
 }
 
 #[test]
@@ -969,7 +976,11 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     bad[17] ^= 1;
     assert!(b.store.update(|world| land::restore(world, &bad)).is_err());
     assert_eq!(
-        b.store.update(|sim_world| call(&b.store, PathCall::PathGoal { unit: second }, sim_world)),
+        b.store.update(|sim_world| call(
+            &b.store,
+            PathCall::PathGoal { unit: UnitHandle::from_u64(second) },
+            sim_world
+        )),
         PathReply::Goal(None)
     );
     b.store.update(|world| land::restore(world, &pending)).unwrap();
@@ -977,7 +988,7 @@ fn standalone_land_checkpoint_rebinds_queued_and_delivered_routes() {
     assert!(b.store.update(|world| land::restore(world, &pending)).is_err());
     for (store, unit) in [(&a.store, first), (&b.store, second)] {
         assert_eq!(
-            store.update(|sim_world| call(store, PathCall::PathGoal { unit }, sim_world)),
+            store.update(|sim_world| call(store, PathCall::PathGoal { unit: UnitHandle::from_u64(unit) }, sim_world)),
             PathReply::Goal(Some((54, 32)))
         );
         advance_land(store, unit);
@@ -1034,7 +1045,11 @@ fn surface_ship_search_restores_its_water_modifier_and_releases_both_holders() {
     });
     assert_eq!(holders(&target.store, second), before);
     assert_eq!(
-        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: second }, sim_world)),
+        target.store.update(|sim_world| call(
+            &target.store,
+            PathCall::PathGoal { unit: UnitHandle::from_u64(second) },
+            sim_world
+        )),
         PathReply::Goal(None)
     );
     target.store.update(|world| land::restore(world, &pending)).unwrap();
@@ -1079,7 +1094,11 @@ fn weather_and_land_publish_together_without_graph_requests() {
     )
     .is_err()));
     assert_eq!(
-        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: restored }, sim_world)),
+        target.store.update(|sim_world| call(
+            &target.store,
+            PathCall::PathGoal { unit: UnitHandle::from_u64(restored) },
+            sim_world
+        )),
         PathReply::Goal(None)
     );
     let loaded = target.store.update(|sim_world| {
@@ -1087,7 +1106,11 @@ fn weather_and_land_publish_together_without_graph_requests() {
     });
     assert_eq!(loaded.checkpoint_with_routes(&target.store, 2, &[]).unwrap(), bytes);
     assert_eq!(
-        target.store.update(|sim_world| call(&target.store, PathCall::PathGoal { unit: restored }, sim_world)),
+        target.store.update(|sim_world| call(
+            &target.store,
+            PathCall::PathGoal { unit: UnitHandle::from_u64(restored) },
+            sim_world
+        )),
         PathReply::Goal(Some((54, 32)))
     );
 
@@ -1102,7 +1125,11 @@ fn weather_and_land_publish_together_without_graph_requests() {
     )
     .is_err()));
     assert_eq!(
-        occupied.store.update(|sim_world| call(&occupied.store, PathCall::PathGoal { unit: other }, sim_world)),
+        occupied.store.update(|sim_world| call(
+            &occupied.store,
+            PathCall::PathGoal { unit: UnitHandle::from_u64(other) },
+            sim_world
+        )),
         PathReply::Goal(None)
     );
 }

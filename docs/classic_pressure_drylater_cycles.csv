@@ -1,0 +1,11 @@
+pair,seed,seat,policy,last_sample_ms,orders,selections,inside,near,outside,no_delivery,inside_no_delivery,quick,inside_quick,repeated,inside_repeated,hit
+drytower,670,1,secondpost,8160008,47,91,0,17,74,54,0,0,0,14,0,0
+drytower,670,1,drytower,8160008,47,91,0,17,74,54,0,0,0,14,0,0
+drytower,672,1,secondpost,6180056,118,236,5,161,70,190,2,34,2,84,2,3
+drytower,672,1,drytower,6180056,99,245,0,182,63,147,0,58,0,99,0,1
+drytower,675,2,secondpost,6240020,25,62,0,15,47,31,0,0,0,8,0,0
+drytower,675,2,drytower,6240020,25,62,0,15,47,31,0,0,0,8,0,0
+drytower,676,1,secondpost,7620047,8,13,0,0,13,2,0,0,0,0,0,0
+drytower,676,1,drytower,7620047,8,13,0,0,13,2,0,0,0,0,0,0
+drytower,679,2,secondpost,7020008,21,32,0,10,22,29,0,17,0,1,0,0
+drytower,679,2,drytower,7020008,21,32,0,10,22,29,0,17,0,1,0,0
