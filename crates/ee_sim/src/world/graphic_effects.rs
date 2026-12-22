@@ -74,7 +74,7 @@ impl Row {
         })
     }
 
-    fn handle(self: &Box<Self>) -> usize {
+    fn handle(&self) -> usize {
         std::ptr::from_ref::<Self>(self) as usize
     }
 
@@ -172,7 +172,7 @@ impl GraphicEffects {
     /// Index these rows instead of the present ones, whose records remain readable.
     pub fn replace(&self, rows: Vec<Option<EffectRow>>) {
         let mut records: Vec<_> = rows.iter().map(|row| row.as_ref().map(Row::new)).collect();
-        let indices: Vec<_> = records.iter().map(|record| record.as_ref().map_or(0, Row::handle)).collect();
+        let indices: Vec<_> = records.iter().map(|record| record.as_deref().map_or(0, Row::handle)).collect();
         for (record, row) in records.iter_mut().zip(rows) {
             if let (Some(record), Some(row)) = (record, row) {
                 record.record.linked = row.linked.map(|index| indices.get(index as usize).copied().unwrap_or(0));

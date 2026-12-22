@@ -5,7 +5,6 @@
 //! The pixels are shared with the snapshots the game publishes ([`crate::rts::minimap`]): a change copies them
 //! only when a snapshot still holds them.
 
-#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 // the C++'s literals, kept
 #![allow(clippy::excessive_precision)]
 
