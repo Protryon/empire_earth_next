@@ -81,8 +81,9 @@ This was a regular attack. The pause on new raiding parties after
 an evacuation does not apply here. The [earlier test of delaying
 an attack](CLASSIC_ATTACK_TIMING.md#finishing-a-fight-at-the-deadline)
 required a group to be in combat. Group 14 was waiting at home
-when the order went out. Test whether to hold such a group when
-saving for an epoch and very few defenders will remain.
+when the order went out. [Holding a few of these soldiers near
+town](CLASSIC_GUARD.md#what-if-the-attack-runs-out-of-time)
+helped on two fresh maps but cost an entire workforce on a third.
 
 ## Who actually withdrew?
 

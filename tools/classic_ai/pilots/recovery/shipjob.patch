@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -852,7 +852,7 @@
+             if u ~= nil and u.category == "citizen" and u.inside == nil then
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-                        if not z.ship_r2
++                        if not z.ship_r2 or u.action ~= "gather"
+                                 or 10000 * R.d2(u.x, u.y, z.ship_x, z.ship_y) <= z.ship_r2 then
+                             run[#run + 1] = id
+                             break

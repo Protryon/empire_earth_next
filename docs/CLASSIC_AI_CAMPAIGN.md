@@ -45,7 +45,12 @@ seconds. In seven selected positions, on 478 of 548 fast
 danger-zone recalls the worker was already standing inside a
 recall radius when given the job. The [third playtest](CLASSIC_GAME_3.md#what-the-town-could-buy-after-the-last-guard-left)
 also shows how long the home force took to rebuild while
-Classic was saving for Bronze.
+Classic was saving for Bronze. [Keeping up to four soldiers near
+town](CLASSIC_GUARD.md#four-more-maps) helped in two games but cost
+the entire workforce on 496. The [refuge trace](CLASSIC_REFUGES.md)
+follows workers from the move order through first contact and
+death. Most of the linked deaths happened near the original
+attack, even for orders to settlements far away.
 
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short

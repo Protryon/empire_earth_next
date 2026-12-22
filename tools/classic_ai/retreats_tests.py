@@ -1,11 +1,11 @@
-"""Follow only workers omitted from the first changed retreat."""
+"""Follow the same workers across a change in retreat orders."""
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pilots.recovery import recalls, retreats
+from pilots.recovery import recalls, refuges, retreats
 
 
 def order(ms, *workers):
@@ -13,6 +13,54 @@ def order(ms, *workers):
 
 
 class RetreatsTests(unittest.TestCase):
+    def test_exit_requires_identical_members_and_a_different_confirmed_goal(self):
+        control = dict(evacuations=[order(20, 2, 3)])
+        new = dict(order(20, 3, 2), x=12)
+        change = {"n": "2", "from": "8,7", "to": "12,7"}
+        trial = dict(evacuations=[new])
+        self.assertEqual(retreats.cohort(control, trial, 20, change, exits=True), {2, 3})
+        for last in (dict(new, workers=[2, 4]), dict(new, x=8), dict(new, result="refused")):
+            with self.subTest(last=last), self.assertRaises(ValueError):
+                retreats.cohort(control, dict(evacuations=[last]), 20, change, exits=True)
+        with self.assertRaisesRegex(ValueError, "unexpected reroute"):
+            retreats.cohort(control, control, 20, dict(change, to="8,7"), exits=True)
+
+    def test_exit_probe_preserves_focus_and_uses_only_the_changed_seat(self):
+        lines = [
+            "EE-AI 10 p1 - next.print classic_lua militia.focus at=6,5 nearby=42 pulled=1",
+            "EE-AI 10 p1 - next.print classic_lua militia.exit n=1 hit=6,5 from=8,7 to=12,7",
+            "EE-AI 10 p1 - next.print classic_lua militia run citizens=1 raiders=3",
+            "EE-AI 10 p1 next next.cmd move n=1 a=12 b=7 ids=dc first=2 result=ok",
+            "EE-AI 11 p2 - next.print classic_lua militia.exit n=2 hit=6,5 from=8,7 to=12,7",
+            "EE-AI 20 p1 - next.print classic_lua militia.exit n=3 hit=6,5 from=8,7 to=12,7",
+        ]
+        with patch.object(retreats.game_log, "path_lines", return_value=lines):
+            report, changes, _ = retreats.observe(Path("trial"), 1, 19, exits=True)
+        self.assertEqual([(t, c["n"]) for t, c in changes], [(10, "1")])
+        self.assertEqual(report["evacuations"][0]["nearby"], 42)
+
+    def test_shelter_uses_the_order_before_contact_even_if_the_worker_turns_back(self):
+        lines = [
+            "EE-AI 90 p1 - next.print classic_lua militia run citizens=0 raiders=3",
+            "EE-AI 100 p1 - next.print classic_lua militia run citizens=1 raiders=3",
+            "EE-AI 100 p1 next next.cmd move n=1 a=30 b=5 ids=dc first=3 result=ok",
+            "EE-AI 100 p1 - next.print classic_lua militia.shelter kind=drop at=2,5 to=30,5 "
+            "n=1 town=7,5 recent=0 threat=66 class=soldier source=29,5 range=200",
+            "EE-AI 5400 p1 next next.cmd move n=1 a=7 b=5 ids=dc first=3 result=ok",
+            "EE-AI 7200 p1 next next.death unit=citizen x=12 y=5 d=5 epoch=2 "
+            "killer=2:spear:s now=move hit=2100 id=3",
+        ]
+        row, = refuges.observe(lines, 1)
+        self.assertEqual((row["before_contact"], row["before_death"], row["hit_within_5s"]), (1, 0, 1))
+        self.assertEqual((row["died_near_hit"], row["died_near_destination"]), (1, 0))
+        later, = refuges.observe([line.replace("hit=2100", "hit=2099") for line in lines], 1)
+        self.assertEqual(later["hit_within_5s"], 0)
+        self.assertEqual(refuges.observe(lines, 2), [])
+        with self.assertRaisesRegex(ValueError, "accepted move differ"):
+            refuges.observe([line.replace("to=30,5", "to=31,5") for line in lines], 1)
+        with self.assertRaisesRegex(ValueError, "multiple shelter"):
+            refuges.observe(lines + [lines[3]], 1)
+
     def test_recall_uses_matching_radius_and_worker_at_both_ends(self):
         lines = [
             "EE-AI 10 p1 - next.print classic_lua militia.zone at=2,7 source=naval flee=8",
@@ -33,6 +81,35 @@ class RetreatsTests(unittest.TestCase):
             recalls.measure(lines[:4] + lines[5:], 1)
         with self.assertRaisesRegex(ValueError, "recall location"):
             recalls.measure([line.replace("town=8,7", "town=5,7") for line in lines], 1)
+
+    def test_ship_range_at_the_hit_allows_a_margin_and_covers_the_impact(self):
+        def measure(*, worker=9, impact=5, reach=600, action="gather", probe=True, second=False):
+            site = f"at={impact},7"
+            zone = f"EE-AI 10 p1 - next.print classic_lua militia.zone {site} source=naval flee=8"
+            fire = (f"EE-AI 10 p1 - next.print classic_lua recall.fire {site} victim=boat "
+                    f"id=14 ship=8 from=0,7 range={reach}")
+            return recalls.measure([
+                zone,
+                fire if probe else "",
+                *([zone, fire.replace("ship=8 from=0", "ship=3 from=8")] if second else []),
+                "EE-AI 20 p1 next next.cmd gather n=1 a=12 b=0 ids=dc first=3 result=ok",
+                f"EE-AI 30 p1 next next.print classic_lua recall.site worker=3 at={worker},7 "
+                f"action={action} town=8,7 zone={impact},7 since=10 r2=64",
+                "EE-AI 30 p1 next next.cmd move n=1 a=8 b=7 ids=dc first=3 result=ok",
+                "EE-AI 30 p1 next next.print classic_lua flee n=1 zones=1",
+            ], 1, fire=True)
+
+        row = measure()
+        for field in ("naval", "hit_water", "outside_range", "outside_buffer", "outside_gather", "home_closer"):
+            self.assertEqual(row[field], 1, field)
+        self.assertEqual(measure(worker=6)["outside_range"], 0)
+        self.assertEqual(measure(worker=8)["outside_buffer"], 0)
+        self.assertEqual(measure(second=True)["outside_buffer"], 1)
+        self.assertEqual(measure(impact=9)["outside_buffer"], 0)
+        self.assertEqual(measure(action="move")["outside_gather"], 0)
+        self.assertEqual(measure(reach=0)["unknown_range"], 1)
+        with self.assertRaisesRegex(ValueError, "missing firing ship"):
+            measure(probe=False)
 
     def test_full_games_follow_only_the_changed_seat_to_the_shared_cutoff(self):
         position = dict(seed=8, first_sample_ms=1, last_sample_ms=1900)

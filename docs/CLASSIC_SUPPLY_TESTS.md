@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 111 reconstructions matched the original script
+All 124 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -755,10 +755,12 @@ the pursuit limit. The position probes run in `watchzone` alone.
 ```bash
 recall_trials() {
     local schedule=$1 output=$2
-    local src seed seat at end tags tag out
+    local src seed seat at end tags tag out sim
     local -a args=() common
     while read -r src seed seat at end tags
     do
+        sim=$sim292
+        if [[ "$src" == farmcheck ]]; then sim=$sim293; fi
         common=(--incumbent "$danger/current")
         if [[ "$seed" == 1323416794 ]]; then
             common=(--incumbent "$danger/old" --control "$danger/current")
@@ -767,10 +769,10 @@ recall_trials() {
         do
             out="$output/$tag/$seed.$seat.$at"
             python3 -I "$runner/local_trial.py" "$out" --source "$danger/$src/$seed" \
-                --exe "$sim292" "${common[@]}" --candidate-seat "$seat" \
+                --exe "$sim" "${common[@]}" --candidate-seat "$seat" \
                 --candidate "$danger/move-policies/$tag/classic_lua" \
                 --at-ms "${at}000" --until-seconds "$end" || return 1
-            if [[ "$tag" == watchzone ]]; then
+            if [[ "$tag" == watchzone || "$tag" == watchguard || "$tag" == watchfire || "$tag" == watchrefuge ]]; then
                 cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1
             fi
             args+=(--trial "$tag" "$out")
@@ -833,15 +835,16 @@ The same function also works for a single alternative policy.
 opening_jobs() {
     local output=$1 n tag bank
     local -a args=() common
+    local first=${first_opening:-492} last=${last_opening:-495} engine=${opening_sim:-$sim292}
     shift
     for tag in "$@"
     do
-        for n in {492..495}
+        for n in $(seq "$first" "$last")
         do
             bank="$root/bank-$tag/$n"
             mkdir -p "$bank"
             ln -s "$root/base/$n" "$bank/control"
-            common=(--exe "$sim292" --incumbent "$danger/current" --random-civ --seed "$n"
+            common=(--exe "$engine" --incumbent "$danger/current" --random-civ --seed "$n"
                     --seconds 6600 --candidate "$danger/move-policies/$tag/classic_lua")
             python3 -I "$runner/local_duel.py" "$bank/candidate" "${common[@]}" \
                 --candidate-seat 1 || return 1
@@ -851,9 +854,140 @@ opening_jobs() {
         args+=(--bank "$tag" "$root/bank-$tag" --swap "$tag" "$root/swap-$tag")
     done
     python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
-        "${args[@]}" --seeds {492..495} > "$output"
+        "${args[@]}" --seeds $(seq "$first" "$last") > "$output"
 }
 root="$danger/openings"
 opening_jobs "$root/jobs.csv" sparecrew sparebatch || exit 1
 cmp docs/classic_recall_openings.csv "$root/jobs.csv"
+```
+
+## Shortages during a siege and departures during an advance
+
+Use `recall_trials` from the [position checks](#checking-the-workers-position-at-assignment)
+and `opening_jobs` from the [fresh games](#fresh-assignments-after-copper).
+Keep the original seven saves. The [worker schedule](../tools/classic_ai/pilots/recovery/relief.txt)
+adds three Low positions. One is the 7,350-second save on 479.
+Use the [0.293 executable and verified start](CLASSIC_FARM_HEIGHTS.md#repeat-the-check)
+for this position. The two later saves on the same timeline are
+for the engine test only. The [ship trials](../tools/classic_ai/pilots/recovery/ships.txt)
+reuse six of the ten positions. Keep the same simulated opponent
+and use the building counts in log order for these comparisons.
+
+The [early departures](../tools/classic_ai/pilots/recovery/guards.txt)
+use four Low games and the High rematch. The [deadline tests](../tools/classic_ai/pilots/recovery/deadlines.txt)
+add four more Low games. These and the two remaining worker
+positions use 0.292 with the [same setup](CLASSIC_DANGER_SAVES.md#reproducing-the-five-positions).
+
+```bash
+git show 08ccd89c9a:tools/classic_ai/local_bank.py > "$runner/local_bank.py"
+for schedule in relief guards deadlines ships
+do
+    while read -r src seed seat at end tags
+    do
+        [[ "$src" == zstorm || "$src" == gclose || "$src" == guardwin ]] || continue
+        root="$danger/$src"
+        if [[ -s "$root/$seed/resume-${at}000/verified.json" ]]; then continue; fi
+        if [[ "$seed" == 1323416794 ]]; then
+            run_danger_save "$sim292" "$root" "$seed" "$at" "$end" || exit 1
+        else
+            python3 -I "$runner/local_duel.py" "$root/$seed" --exe "$sim292" \
+                --incumbent "$danger/current" --random-civ --seed "$seed" \
+                --seconds "$end" --verify-save-at-ms "${at}000" || exit 1
+        fi
+    done < "$recipes/$schedule.txt"
+    recall_trials "$recipes/$schedule.txt" "$danger/$schedule" || exit 1
+done
+cmp docs/classic_recall_relief.csv "$danger/relief/positions.csv"
+cmp docs/classic_guard_departures.csv "$danger/guards/positions.csv"
+cmp docs/classic_guard_deadlines.csv "$danger/deadlines/positions.csv"
+cmp docs/classic_ship_reach.csv "$danger/ships/positions.csv"
+python3 -I "$recipes/recalls.py" "$danger/ships" --fire > "$danger/ships/orders.csv"
+cmp docs/classic_ship_orders.csv "$danger/ships/orders.csv"
+root="$danger/openings"
+opening_jobs "$root/relief.csv" twojobs || exit 1
+cmp docs/classic_recall_siege.csv "$root/relief.csv"
+opening_jobs "$root/ships.csv" shipreach shipjob || exit 1
+cmp docs/classic_ship_openings.csv "$root/ships.csv"
+opening_jobs "$root/late.csv" latefour || exit 1
+cmp docs/classic_guard_openings.csv "$root/late.csv"
+```
+
+The [four forest checks](CLASSIC_RECALLS.md#choosing-a-different-tree-during-a-raid)
+reuse two saves each from the original and additional positions.
+Read the job probes from the observer for each and count all
+accepted wood orders while a warning was active. The most common
+target is identified by object ID.
+
+```bash
+recall_trials "$recipes/trees.txt" "$danger/trees" || exit 1
+cmp docs/classic_recall_trees.csv "$danger/trees/positions.csv"
+python3 -I - "$danger" "$recipes/trees.txt" <<'PY'
+from collections import Counter
+from pathlib import Path
+import re, sys
+root = Path(sys.argv[1])
+for line in Path(sys.argv[2]).read_text().splitlines():
+    src, seed, seat, at, *_ = line.split()
+    group = "relief" if src == "zstorm" else "recalls"
+    log = root / group / "watchzone" / f"{seed}.{seat}.{at}" / "game.log"
+    jobs = [dict(re.findall(r"(\w+)=([^ ]+)", line))
+            for line in log.read_text().splitlines()
+            if f"p{seat} next next.print classic_lua recall.job " in line and " job=wood " in line]
+    target, orders = Counter(j["target"] for j in jobs).most_common(1)[0]
+    crew = {j["worker"] for j in jobs if j["target"] == target}
+    print(seed, seat, len(jobs), sum(int(j["dest"]) for j in jobs), target, len(crew), orders)
+PY
+```
+
+Test the [small home watch](CLASSIC_GUARD.md#four-more-maps)
+on the next four seeds. These use 0.293 for every game. The Lua
+checks cover group ownership, expiry and conditions that prevent
+a split. Use Lua 5.4 or the same Lua runtime as the other AI tests.
+
+```bash
+lua "$recipes/guard_tests.lua" "$danger/move-policies/latefour/classic_lua/army.lua"
+root="$danger/holdout"
+for n in {496..499}
+do
+    python3 -I "$runner/local_duel.py" "$root/base/$n" --exe "$sim293" \
+        --incumbent "$danger/current" --random-civ --seed "$n" --seconds 6600 || exit 1
+done
+first_opening=496 last_opening=499 opening_sim="$sim293" \
+    opening_jobs "$root/late.csv" latefour || exit 1
+cmp docs/classic_guard_holdout.csv "$root/late.csv"
+```
+
+## Following the retreat to its destination
+
+Use the ten verified [siege positions](#shortages-during-a-siege-and-departures-during-an-advance).
+Match [refuge probes](CLASSIC_REFUGES.md) with accepted moves and
+combat deaths. The second schedule changes orders at six of the
+same saves.
+
+```bash
+recall_trials "$recipes/refuges.txt" "$danger/refuges" || exit 1
+python3 -I "$recipes/refuges.py" "$danger/refuges" > "$danger/refuges/orders.csv"
+cmp docs/classic_refuge_positions.csv "$danger/refuges/positions.csv"
+cmp docs/classic_refuge_orders.csv "$danger/refuges/orders.csv"
+recall_trials "$recipes/escapes.txt" "$danger/escapes" || exit 1
+cmp docs/classic_short_exits.csv "$danger/escapes/positions.csv"
+```
+
+```bash
+args=()
+while read -r src seed seat at end tag
+do
+    args+=(--trial "$tag" "$danger/escapes/$tag/$seed.$seat.$at")
+done < "$recipes/escapes.txt"
+python3 -I "$recipes/retreats.py" --exits "${args[@]}" > "$danger/escapes/workers.csv"
+cmp docs/classic_exit_cohorts.csv "$danger/escapes/workers.csv"
+```
+
+Return to the first four [fresh starts](#starting-the-retreat-tests-from-prehistoric)
+to check whether the rule changes orders.
+
+```bash
+root="$danger/openings"
+opening_jobs "$root/exit.csv" shortexit || exit 1
+cmp docs/classic_exit_openings.csv "$root/exit.csv"
 ```

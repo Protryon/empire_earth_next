@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -691,6 +691,8 @@
+                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+                     add_zone(memory, v.x, v.y, time, "naval", at_home)
++                    print(string.format("classic_lua recall.fire at=%d,%d victim=%s id=%d ship=%d from=%d,%d range=%d",
++                        v.x, v.y, v.category or "-", e.unit, e.attacker, a.x, a.y, a.range or 0))
+                 end
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0

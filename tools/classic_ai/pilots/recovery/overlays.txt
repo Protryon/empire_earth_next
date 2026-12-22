@@ -109,3 +109,16 @@ crewfirst - econ@6d348ef447 +
 sparecrew crewfirst +
 walkclear - militia@6d348ef447 +
 sparebatch - econ@6d348ef447 +
+twojobs sparecrew +
+watchguard - army@6d348ef447 +
+waitsix watchguard +
+keepfour watchguard +
+keepsix keepfour +
+latefour keepfour +
+latehome latefour +
+watchfire watchzone +
+shipreach - militia@6d348ef447 +
+shipjob shipreach +
+safetree - resource@6d348ef447 +
+watchrefuge - militia@6d348ef447 +
+shortexit - militia@6d348ef447 +

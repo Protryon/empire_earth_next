@@ -1,0 +1,6 @@
+seed,seat,policy,first_sample_ms,last_sample_ms,redirected,first_ms,selected,old_goal,new_goal,followed_ms,control_dead_30s,control_dead,control_carriers,control_delivered,control_later_selections,dead_30s,dead,carriers,delivered,later_selections
+491,1,shortexit,6000848,6930005,84,6209639,5,"76,79","65,29",300000,4,5,0,0,14,3,4,1,15,16
+486,2,shortexit,7830548,8550002,44,8114180,19,"40,39","73,36",300000,19,19,0,0,28,10,13,2,27,109
+491,1,shortexit,7170488,7980002,142,7384409,15,"53,35","76,46",300000,15,15,0,0,34,9,15,1,15,57
+490,2,shortexit,6150473,6960044,26,6506666,8,"47,69","67,84",300000,4,6,2,30,21,1,2,2,45,24
+479,1,shortexit,7350893,8250011,11,7456400,11,"35,44","53,75",300000,3,4,1,15,60,0,1,4,72,9

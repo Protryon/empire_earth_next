@@ -246,7 +246,10 @@ soldiers within 30. Against three or more raiders, tower health no longer
 inflates the odds. From Copper onward, only soldiers count toward a
 stand against that many raiders. If workers need to withdraw at home, up
 to four nearby soldiers can cover them. The nearest tower is skipped as
-a refuge when it is isolated or has enemies within eight tiles.
+a refuge when it is isolated or within three tiles of the victim.
+From Copper onward, Classic also skips it if one of the raiders
+counted near the victim is within eight tiles of the tower.
+[Other enemies near the tower](CLASSIC_REFUGES.md) can escape that check.
 
 Every three seconds Classic checks for an armed siege or artillery unit
 within 22 tiles of town. It keeps a reachable target and dispatches up

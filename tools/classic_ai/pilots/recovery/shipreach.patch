@@ -1,0 +1,48 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -691,6 +691,15 @@
+                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+                     add_zone(memory, v.x, v.y, time, "naval", at_home)
++                    -- Use only the firing position known at the hit. Never
++                    -- exclude the impact tile even if the ship has moved.
++                    if targeted_retreat(memory) and (a.range or 0) > 0 then
++                        local zones = R.state(memory).danger
++                        local z = zones[#zones]
++                        local reach = a.range + 200
++                        z.ship_x, z.ship_y = a.x, a.y
++                        z.ship_r2 = math.max(reach * reach, 10000 * R.d2(v.x, v.y, a.x, a.y))
++                    end
+                 end
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0
+@@ -835,6 +844,7 @@
+     if rm.danger == nil or #rm.danger == 0 or view.town_x == nil or view.town_x < 0 then
+         return
+     end
++    local skipped = 0
+     local run = {}
+     for _, r in ipairs(R.RES) do
+         for _, id in ipairs(rm.lists[r]) do
+@@ -842,12 +852,19 @@
+             if u ~= nil and u.category == "citizen" and u.inside == nil then
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-                        run[#run + 1] = id
+-                        break
++                        if not z.ship_r2
++                                or 10000 * R.d2(u.x, u.y, z.ship_x, z.ship_y) <= z.ship_r2 then
++                            run[#run + 1] = id
++                            break
++                        end
++                        skipped = skipped + 1
+                     end
+                 end
+             end
+         end
++    end
++    if skipped > 0 then
++        print(string.format("classic_lua recall.ship skipped=%d selected=%d", skipped, #run))
+     end
+     if #run > 0 then
+         for _, id in ipairs(run) do
