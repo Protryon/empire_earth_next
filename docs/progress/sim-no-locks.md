@@ -117,6 +117,16 @@ outlive the lock. Each step lands on its own.
 3. `ai/` and `netmsg/ai_units.rs`, after the player handles' slice there.
 4. The records become fields, `view` and the two locks go, and `ee_game` publishes a copy for its readers with no World.
 5. The clock.
+
+Readers in `ee_game` with no World at hand:
+
+- For display only: `gamecpp/status.rs`, a copy of the clock, the game speed and "there is a map" that each World edit
+  leaves when it ends. The HUD's clock and the headless driver's own thread read it. The collision spheres flag comes
+  with the frame's render snapshot. Nothing that goes into a message, a save or the simulation may use these.
+- Which players are present: `rts/roster.rs`, one atomic bit for each slot, written by the same edit that changes the
+  roster. ee_net asks while it holds its communications tick lock, which another thread can wait for with the World in
+  hand, so the answer must neither wait nor be late. A debug build stops when the roster and the bits differ.
+- All others get the World passed in.
 ## The minimap
 
 Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is
