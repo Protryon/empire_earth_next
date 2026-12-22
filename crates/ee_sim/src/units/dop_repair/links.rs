@@ -566,7 +566,7 @@ mod tests {
         player.rts.mPlayerID = 1;
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         let saved = 0x0100_0001;
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;

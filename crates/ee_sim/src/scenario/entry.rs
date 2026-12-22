@@ -173,9 +173,10 @@ pub mod game {
             self.scene.owner().deliver_immediate(Output::ScenarioCamera(ScenarioCamera::Save(self.manager)), sim_world);
         }
         fn unselect(&mut self, index: u32, sim_world: &mut crate::World) {
+            let Some(player) = self.view(sim_world).player_key(index as usize) else { return };
             crate::units::player_body::unselect_all_units(
                 &mut crate::units::group_host::GameGroups::for_owner(self.scene.owner()),
-                self.view(sim_world).player_handle(index as usize).unwrap_or(0),
+                player,
                 sim_world,
             );
         }

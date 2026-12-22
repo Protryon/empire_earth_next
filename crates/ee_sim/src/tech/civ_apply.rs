@@ -73,7 +73,7 @@ struct ClassStats(crate::ids::ClassId);
 impl PlayerQuery for ClassStats {
     type Output = Option<EeTechCivStats>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         // Check the requested slot first. For the base values, follow the
         // upgrade's actual class link, which can differ during replacement.
         world.class(self.0)?;
@@ -116,7 +116,7 @@ struct HitPointFactor(crate::ids::ClassId);
 impl PlayerQuery for HitPointFactor {
     type Output = Option<f32>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let id = self.0;
         ClassStats(id).read(world, player)?;
         Some(crate::units::player_civ::variant_factor(world, u32::from(id.raw())))
@@ -581,13 +581,13 @@ mod class_upgrade_tests {
         player.objects.upgrades = vec![0; 8];
         player.objects.upgrades[7] = handle;
         let player = w.register_unplaced_player(player);
-        (w, player, handle)
+        (w, player.raw_u64(), handle)
     }
 
     #[test]
     fn a_class_reads_its_upgrade_and_the_linked_base() {
         let (w, player, _) = fixture();
-        let stats = ClassStats(ClassId::new(7)).read(&w, player).unwrap();
+        let stats = ClassStats(ClassId::new(7)).read(&w, crate::ids::PlayerHandle::from_u64(player)).unwrap();
         assert_eq!((stats.up_attack, stats.class_category), (3.0, 5));
         assert_eq!((stats.up_armor[2], stats.class_gather_times[1]), (4.0, 9));
     }
@@ -595,17 +595,18 @@ mod class_upgrade_tests {
     #[test]
     fn a_class_without_an_upgrade_or_an_unlisted_class_returns_nothing() {
         let (mut w, player, handle) = fixture();
-        assert_eq!(ClassStats(ClassId::new(1)).read(&w, player), None);
+        assert_eq!(ClassStats(ClassId::new(1)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
         w.player_by_handle_mut(player).unwrap().objects.upgrades[6] = handle;
-        assert_eq!(ClassStats(ClassId::new(6)).read(&w, player), None);
+        assert_eq!(ClassStats(ClassId::new(6)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
         drop(w.remove_upgrade(handle));
-        assert_eq!(ClassStats(ClassId::new(7)).read(&w, player), None);
+        assert_eq!(ClassStats(ClassId::new(7)).read(&w, crate::ids::PlayerHandle::from_u64(player)), None);
     }
 
     #[test]
     fn a_stat_change_only_writes_the_current_upgrade() {
         let (mut w, player, handle) = fixture();
-        let write = |change| WriteStat { player: Roster::Player(player), index: 7, change };
+        let write =
+            |change| WriteStat { player: Roster::Player(crate::ids::PlayerHandle::from_u64(player)), index: 7, change };
         let update = write(UpgradeChange::GatherTimes([0, 0, 0, 0, 0, 0, 12]));
         let mut replacement = UnitClassUpgrade::new(Some(ClassId::new(1)));
         replacement.fields.mAttack = 7.;

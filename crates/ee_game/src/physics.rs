@@ -620,7 +620,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
     loop {
         match check.advance(sim_world) {
             VictoryEvent::Departed { slot, player } => {
-                gc::world::publish_departure(frame.owner, slot, player, sim_world)
+                gc::world::publish_departure(frame.owner, slot, player.raw_u64(), sim_world)
             }
             VictoryEvent::Announcement { message, .. } => {
                 let (won, name) = message.announcement();

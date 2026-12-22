@@ -3,7 +3,6 @@
 
 use super::effect_types::TaskTarget;
 use super::run_state::{EeScenarioRunLists, EeScenarioRunState};
-use crate::ids::PlayerHandle;
 use crate::tech::calamity_class::{target_kind, ClassSnapshot, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
 use crate::tech::calamity_record::{CastAdmission, CastOrder, CastTarget};
 
@@ -225,9 +224,7 @@ impl<'a> CalamityChoices<'a> {
 
     fn node(&self, id: i32) -> crate::ids::TechNodeId {
         use crate::units::player::PlayerQuery;
-        crate::tech::nodes::PlayerTechnology(id)
-            .read(self.world, PlayerHandle::opt_u64(self.player))
-            .expect("the tree's tech node")
+        crate::tech::nodes::PlayerTechnology(id).read(self.world, self.player).expect("the tree's tech node")
     }
 
     pub(super) fn collect(&self, state: &mut EeScenarioRunState, kind: CalamityIndex) {

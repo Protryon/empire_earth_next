@@ -1,6 +1,7 @@
 //! One live account per operation. Price inputs are immutable while stock,
 //! income and statistics can change between resource debits.
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::tech::pricing::PreparedCost;
 
 #[derive(Clone, Copy)]
@@ -12,16 +13,16 @@ pub struct Price {
 /// Raw prices do not open an economy capture scope. A caller combining
 /// admission and payment keeps both operations on its current ledger.
 impl Price {
-    fn check(self, world: &crate::World, player: u64, count: i32, check: Afford) -> bool {
+    fn check(self, world: &crate::World, player: Option<PlayerHandle>, count: i32, check: Afford) -> bool {
         self.node != 0 && PriceCheck { price: self, check, count }.read(world, player)
     }
-    pub fn can_afford_scaled(self, world: &crate::World, player: u64, scale: f32, count: i32) -> bool {
+    pub fn can_afford_scaled(self, world: &crate::World, player: Option<PlayerHandle>, scale: f32, count: i32) -> bool {
         self.check(world, player, count, Afford::Scaled(scale))
     }
-    pub fn can_afford_single(self, world: &crate::World, player: u64, count: i32) -> bool {
+    pub fn can_afford_single(self, world: &crate::World, player: Option<PlayerHandle>, count: i32) -> bool {
         self.check(world, player, count, Afford::Single)
     }
-    pub fn can_afford(self, world: &crate::World, player: u64, count: i32) -> bool {
+    pub fn can_afford(self, world: &crate::World, player: Option<PlayerHandle>, count: i32) -> bool {
         self.check(world, player, count, Afford::Either)
     }
 }
@@ -39,7 +40,7 @@ pub(super) struct PriceCheck {
 }
 impl PlayerQuery for PriceCheck {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
         self.check.test(&mut Account::new(world, player, self.price), self.count)
     }
 }
@@ -260,13 +261,13 @@ pub(super) trait Ledger: Funds {
 
 pub(super) struct Account<W> {
     world: W,
-    player: u64,
+    player: Option<PlayerHandle>,
     price: Price,
     prepared: Option<PreparedCost>,
 }
 
 impl<W> Account<W> {
-    pub(super) fn new(world: W, player: u64, price: Price) -> Self {
+    pub(super) fn new(world: W, player: Option<PlayerHandle>, price: Price) -> Self {
         Self { world, player, price, prepared: None }
     }
 }
@@ -317,10 +318,14 @@ const METALLURGY: i32 = crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as
 
 impl Ledger for Account<&mut crate::World> {
     fn take(&mut self, resource: i32, amount: i32) {
-        crate::units::player_kind::charge_resource_in(self.world, self.player, resource, amount);
+        if let Some(player) = self.player {
+            crate::units::player_kind::charge_resource_in(self.world, player, resource, amount);
+        }
     }
     fn add(&mut self, resource: i32, amount: i32) {
-        crate::units::player_kind::add_resource_in(self.world, self.player, resource, amount);
+        if let Some(player) = self.player {
+            crate::units::player_kind::add_resource_in(self.world, player, resource, amount);
+        }
     }
     fn lower_stat(&mut self, series: i32, value: i32) {
         crate::units::player_stats::series(self.player, series).lower_in(self.world, value);

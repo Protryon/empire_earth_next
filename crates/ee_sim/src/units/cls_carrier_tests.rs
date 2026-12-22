@@ -172,7 +172,7 @@ fn return_to_airport_rolls_then_climbs() {
     let (key, plane) = world.units_mut().insert(plane, true);
     assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), None);
     assert_eq!(world.units().get(key).unwrap().waypoints.as_deref().unwrap().locations(), [[1.; 3]]);
-    crate::units::atc::initialize_player(&mut world, player);
+    crate::units::atc::initialize_player(&mut world, player.raw_u64());
     assert_eq!(UnitStep::new(&mut world, plane, false).return_to_airport(Some(class)), Some(at(10.5, 17.5, 3.)));
     let record = world.units().get(key).unwrap();
     assert_eq!(record.waypoints.as_deref().unwrap().locations(), [[10.5, 13.5, 0.5], [10.5, 17.5, 3.5]]);

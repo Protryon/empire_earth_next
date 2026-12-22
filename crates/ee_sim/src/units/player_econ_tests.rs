@@ -183,7 +183,7 @@ fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() 
     pl.saved.mResourceCaps[2] = 5;
     let player = w.register_unplaced_player(pl);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
-    let refs = refs_of(&owner, player).unwrap();
+    let refs = refs_of(&owner, Some(player)).unwrap();
     with_ref(&refs, |p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
@@ -288,20 +288,20 @@ fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
     world.tech_mut().fields_mut(node).mData = Some(data);
     world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
     assert_eq!(
-        crate::units::player::AffordQuote { node: 0, unit_class: 8, count: 1 }.read(&world, handle),
+        crate::units::player::AffordQuote { node: 0, unit_class: 8, count: 1 }.read(&world, Some(handle)),
         (-1, false)
     );
-    let participant = DecisionContext.read(&world, handle);
+    let participant = DecisionContext.read(&world, Some(handle));
     assert!(participant.computer);
     assert!(participant.recording.is_none());
-    let pending = Receipt(Some(node.to_raw())).read(&world, handle);
+    let pending = Receipt(Some(node.to_raw())).read(&world, Some(handle));
     assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
     world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
-    let paid = Receipt(Some(node.to_raw())).read(&world, handle);
+    let paid = Receipt(Some(node.to_raw())).read(&world, Some(handle));
     assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
-    assert_eq!(Receipt(Some(0)).read(&world, handle).technology, Some(-1));
-    assert_eq!(Receipt(None).read(&world, handle).technology, None);
+    assert_eq!(Receipt(Some(0)).read(&world, Some(handle)).technology, Some(-1));
+    assert_eq!(Receipt(None).read(&world, Some(handle)).technology, None);
 }
 
 #[test]

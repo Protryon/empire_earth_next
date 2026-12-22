@@ -47,7 +47,7 @@ fn install(
         let mut handles = Vec::with_capacity(route.ids.len());
         for &raw in &route.ids {
             let saved = SavedUnitId::new(raw);
-            let point = player_unit_in(world, player.as_handle(), raw).ok_or("missing native patrol point")?;
+            let point = player_unit_in(world, player.handle(), raw).ok_or("missing native patrol point")?;
             if saved.player() != Some(seat)
                 || point.rts.mPlayer != Some(seat)
                 || !point.is_complex_alloc()

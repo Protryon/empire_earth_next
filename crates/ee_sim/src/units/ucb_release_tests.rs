@@ -570,7 +570,10 @@ fn rally_tile_follows_target_health_and_retains_the_issued_goal_id() {
     let (id, target) = world.units_mut().insert(unit, false);
     let kind = EEUnitGoalKind::kGoalAttackUnit as u8;
     let goal = world.goals_mut().alloc(kind, false, 0);
-    let attack = crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() };
+    let attack = crate::combat::goal_attack::EeCombatAttackGoal {
+        target: crate::ids::UnitHandle::from_u64(target),
+        ..Default::default()
+    };
     world.goals_mut().set_kind_state(goal, crate::world::GoalKind::AttackUnit(attack));
     world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(goal);
     assert_eq!(crate::units::uc_rest::flight_origin(&world, target), ([4., 0., 0.], Some(goal), kind));

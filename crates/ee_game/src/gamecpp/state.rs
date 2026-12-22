@@ -61,7 +61,9 @@ fn store_player(i: usize, pl: P, initial: Option<StartingResources>, sim_world: 
         let world = &mut *sim_world;
         lists(|l| {
             l.players[i] = pl;
-            ee_sim::units::player_body::StagePlayer { index: i, handle: pl as u64, initial }.stage(world);
+            if let Some(handle) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+                ee_sim::units::player_body::StagePlayer { index: i, handle, initial }.stage(world);
+            }
         });
     });
     #[cfg(test)]
@@ -464,10 +466,9 @@ fn create_loaded(
             let pl = player_at(st, player_index);
             let name_off = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
             let name = wstr::bytes(l.slot.0 + name_off);
-            ({
-                let world = &mut *sim_world;
-                ee_sim::units::player_body::RosterRepair::claim_slot(world, pl as u64, &name);
-            });
+            if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+                ee_sim::units::player_body::RosterRepair::claim_slot(sim_world, player, &name);
+            }
             copy_slot(l.other.0, opt_slot(mine, i));
             {
                 let value = crate::gamecpp::records::options_player(l.slot.0).mType;
@@ -661,7 +662,15 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
     let players = lists(|lists| lists.players.clone());
     let chat = {
         let world = &*sim_world;
-        players.into_iter().map(|player| (player, has_human_ally(world, player as u64))).collect::<Vec<_>>()
+        players
+            .into_iter()
+            .map(|player| {
+                (
+                    player,
+                    ee_sim::ids::PlayerHandle::from_raw(player).is_some_and(|player| has_human_ally(world, player)),
+                )
+            })
+            .collect::<Vec<_>>()
     };
     for (player, has_ally) in chat {
         super::records::with_player_mut(player, |p| p.saved.mChatType = u32::from(has_ally), sim_world);
@@ -739,7 +748,7 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
         while i < player_count(st) {
             let pl = player_at(st, i);
             if !super::records::player_rts(pl, sim_world).mObserverMode {
-                rmap_players.push(pl);
+                rmap_players.push(ee_sim::ids::PlayerHandle::from_raw(pl));
                 if i as i32 == crate::gamecpp::records::state_record(st).mLocalPlayer {
                     local_index = (rmap_players.len() - 1) as u32;
                 }

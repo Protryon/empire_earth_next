@@ -780,7 +780,10 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
         assert_eq!(world.units().holders(target_id), Some(2));
         let goal = c.mActiveGoal.unwrap();
         let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!("missing attack") };
-        assert_eq!((a.attacker, a.target), (complex, target));
+        assert_eq!(
+            (a.attacker, a.target),
+            (crate::ids::UnitHandle::from_u64(complex), crate::ids::UnitHandle::from_u64(target))
+        );
     });
 }
 

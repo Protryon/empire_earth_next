@@ -1,5 +1,6 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
@@ -9,7 +10,7 @@ impl PlayerMutation for StandInUpgrade {
     type Output = u64;
     fn apply_in(self, w: &mut crate::World) -> u64 {
         let class = first_class(|index| {
-            let slot = upgrades::SlotAt(index).read(w, 0);
+            let slot = upgrades::SlotAt(index).read(w, None);
             (index < slot.count).then_some(slot.handle)
         });
         let Some(id) = class.and_then(|h| w.unit_classes().id_of_handle(h)) else { return 0 };
@@ -21,7 +22,7 @@ use crate::units::{patrol_group, player_lists::*, player_save_members as members
 /// Select the slot and apply its record together. A hole in the save
 /// consumes one stand-in record to keep the following fields aligned.
 struct UpgradeRecord {
-    player: u64,
+    player: PlayerHandle,
     index: usize,
     file: SaveFile,
     stand_in: Option<u64>,
@@ -32,7 +33,7 @@ impl PlayerMutation for UpgradeRecord {
     fn apply_in(self, world: &mut crate::World) -> i32 {
         use crate::units::improvement;
         let slot = if self.stand_in.is_some() {
-            upgrades::SlotAt(self.index).read(world, self.player).upgrade
+            upgrades::SlotAt(self.index).read(world, Some(self.player)).upgrade
         } else {
             world.player_by_handle(self.player).and_then(|p| p.objects.upgrades.get(self.index)).copied().unwrap_or(0)
         };
@@ -54,7 +55,7 @@ impl PlayerMutation for UpgradeRecord {
 }
 
 impl PlayerFile {
-    pub fn new(player: u64, file: SaveFile) -> Self {
+    pub fn new(player: PlayerHandle, file: SaveFile) -> Self {
         Self { owner: (), player, file, dummy: 0, queued: None }
     }
 
@@ -83,7 +84,7 @@ impl PlayerFile {
 
 impl ArchiveRecords<'_> {
     pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, ee_base::fs::Error)> {
-        route.publish(self.owner, self.player)
+        route.publish(self.owner, self.player.raw_u64())
     }
 }
 
@@ -113,7 +114,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
     }
     type Tree = crate::ids::TechTreeId;
     fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
-        SavedTree.read(self.owner, self.player)
+        SavedTree.read(self.owner, Some(self.player))
     }
     fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree> {
         ArchiveTree::BeforeDelete { player: self.player, goal_counter }.resolve(self.owner)
@@ -124,7 +125,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         }
     }
     fn create_tech(&mut self) -> Self::Tree {
-        crate::units::player_body::game::CreateTechTree(self.player).apply_in(self.owner)
+        crate::units::player_body::game::CreateTechTree(self.player.raw_u64()).apply_in(self.owner)
     }
     fn load_copied_tech(&mut self) -> i32 {
         let tree = ArchiveTree::AfterCopy { player: self.player }.resolve(self.owner).expect("loaded player tree");
@@ -212,7 +213,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .apply_in(self.owner)
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
-        crate::units::players::load_stances(self.owner, self.player, enemies, send_chat);
+        crate::units::players::load_stances(self.owner, self.player.raw_u64(), enemies, send_chat);
     }
     fn clear_patrols(&mut self) {
         let lists = self
@@ -234,7 +235,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
         lists[PlayerList::Wonders].clear();
     }
     fn patrols(&mut self) -> Vec<PatrolSave> {
-        SavedPatrols.read(self.owner, self.player)
+        SavedPatrols.read(self.owner, Some(self.player))
     }
     fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
         let w = &*self.owner;

@@ -158,7 +158,7 @@ impl Opponent {
 
 impl Drop for Opponent {
     fn drop(&mut self) {
-        let mut step = Some(PlayerRetirement::reset_scripts(self.player.raw_u64()));
+        let mut step = Some(PlayerRetirement::reset_scripts(self.player));
         while let Some(current) = step {
             step = self.store.update(|sim_world| {
                 current.advance(sim_world).continue_value().unwrap().resume(self.store.as_ref(), sim_world)

@@ -105,7 +105,7 @@ impl NativeSetup {
         self.world.sight_updates_enabled = false;
         self.apply_technologies()?;
         for (state, _) in &self.pending.players {
-            let player = self.world.player_handle(state.staged.player.player);
+            let player = self.world.player_key(state.staged.player.player).ok_or("missing native player")?;
             let seat = self.world.player_key(state.staged.player.player).ok_or("missing native civilization owner")?;
             native_technologies::reapply(&mut self.world, seat)?;
             let order = self.owner_order(state.staged.player.player);
@@ -134,7 +134,7 @@ impl NativeSetup {
                 links::Resource::Last.stage(&mut self.world, key)?;
             }
             state.stage_patrols(&mut self.world)?;
-            crate::units::atc::restore_native(&mut self.world, player, &state.air)?;
+            crate::units::atc::restore_native(&mut self.world, player.raw_u64(), &state.air)?;
             state.link_herds(&mut self.world)?;
             state.stage_groups(&mut self.world)?;
             let owner = state.staged.player.player;
@@ -244,7 +244,7 @@ impl NativeSetup {
         let mut checksum = ee_base::error::checksum::ErrorChecksum::new(verbose);
         for (state, _) in &self.pending.players {
             let player = self.player(state.staged.player.player).ok_or("missing native checksum player")?;
-            let pending = crate::units::player_rest::checksum(&self.world, player.as_handle(), &mut checksum);
+            let pending = crate::units::player_rest::checksum(&self.world, player.handle(), &mut checksum);
             for (label, value) in pending.verified() {
                 checksum.add(label, value);
             }
@@ -337,10 +337,9 @@ impl NativePlayers {
                 return Err("missing native controller inputs");
             }
             let handle = state.install(&mut world, seat_difficulty)?;
-            seats.push(handle as usize);
+            seats.push(handle);
             if let Some(ai) = computer {
-                let seat = crate::ids::PlayerHandle::from_u64(handle).expect("registered player");
-                crate::cp::player_game::stage_current(&mut world, seat, ai.town, &ai.fields, ai.running)?;
+                crate::cp::player_game::stage_current(&mut world, handle, ai.town, &ai.fields, ai.running)?;
                 // Preserve the saved AI level, including scenario overrides.
                 let cp =
                     world.player_mut(player.player).and_then(|p| p.computer_mut()).ok_or("missing native computer")?;
@@ -385,7 +384,7 @@ impl NativePlayers {
 }
 
 impl NativePlayerState {
-    fn install(&self, world: &mut World, difficulty: u32) -> Result<u64, &'static str> {
+    fn install(&self, world: &mut World, difficulty: u32) -> Result<crate::ids::PlayerHandle, &'static str> {
         let saved = &self.staged.player;
         let id = saved.player;
         let mut player = Box::new(Player::new());
@@ -397,7 +396,8 @@ impl NativePlayerState {
         player.statistics.mName = WideText::new();
         let kind = if saved.computer { NewKind::Computer } else { NewKind::Human };
         let handle = Construction::new(player, kind, false).stage_native(world, difficulty)?;
-        let (old, tree) = InstallPlayer { slot: Some(id), handle, binding: TreeBinding::Bind }.install(world);
+        let (old, tree) =
+            InstallPlayer { slot: Some(id), handle: Some(handle), binding: TreeBinding::Bind }.install(world);
         if old.is_some() {
             return Err("duplicate native player");
         }
@@ -418,7 +418,7 @@ impl NativePlayerState {
         player.statistics.mName.assign_bytes(&self.statistics_name);
         player.statistics.mEndTime = self.end_time;
         player.stats_store.as_mut().clone_from(&self.statistics);
-        players::load_stances(world, handle, self.saved.mEnemies, self.saved.mSendChatMessage);
+        players::load_stances(world, handle.raw_u64(), self.saved.mEnemies, self.saved.mSendChatMessage);
         world.goals_mut().set_counter(self.staged.goal_counter);
 
         for (&class, input) in &saved.upgrades {
