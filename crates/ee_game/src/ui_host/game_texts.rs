@@ -145,7 +145,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(
                     c.spec_delete(file);
                 }
                 0
-            } else if c.header_load(header, file, sim_world) != 0 {
+            } else if c.header_load(&header, file, sim_world) != 0 {
                 c.spec_delete(file);
                 (which == EE_SCREENS_TEXT_CS_START) as u32
             } else if which == EE_SCREENS_TEXT_CS_SCENARIO_HEADER {
@@ -153,13 +153,12 @@ pub(crate) fn put<C: Cpp + ?Sized>(
                 1
             } else {
                 c.campaign_update_checksum(sim_world);
-                c.intro_media_from_header(header);
+                c.intro_media_from_header(&header);
                 c.intro_prefix_media();
                 c.intro_set_file(file);
                 c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, true);
                 2
             };
-            c.header_delete(header);
             r
         }
         EE_SCREENS_TEXT_CH_CHEAT => {
@@ -218,30 +217,25 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             let r = if c.open_save_game_file(Text::of(p[0]), Text::of(p[1]), OutFile::of(&mut file)).is_err() {
                 0
             } else {
-                c.header_set_major(header);
-                c.header_set_minor(header);
-                if c.header_load(header, file, sim_world) != 0 {
+                c.header_set_versions(&header);
+                if c.header_load(&header, file, sim_world) != 0 {
                     if !file.is_null() {
                         c.spec_delete(file);
                     }
                     1
                 } else {
-                    c.intro_media_from_header(header);
+                    c.intro_media_from_header(&header);
                     c.intro_set_file(file);
                     c.intro_set_flag(crate::ui_host::game_cpp::IntroFlag::Campaign, false);
                     c.load_scenario_name_from_spec(file);
                     2
                 }
             };
-            c.header_delete(header);
             r
         }
         EE_SCREENS_TEXT_LE_OPEN_HEADER => {
             // the load screen's: the header kept for the transfers, the options and the slots
             let p = parts(text);
-            c.lobby_header_delete();
-            c.lobby_header_new(sim_world);
-            c.lobby_file_clear();
             lobby_load(c, p[0], p[1], LobbyLoad::Lobby(arg), sim_world)
         }
         EE_SCREENS_TEXT_LE_CHECK_LOAD => {

@@ -85,12 +85,6 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
 }
 
-/// Load a menu-owned header through the same reader as the game.
-pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
-    use crate::gamecpp::persist_parts;
-    super::fs_direct::with_header(header, |header| persist_parts::load_header_file(header, file, sim_world))
-}
-
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
 // DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
 
@@ -157,9 +151,9 @@ pub(crate) fn display_shim_message() {
     message(&scratch_text(S::kScratchShimMessage), None, true)
 }
 
-/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true)`.
-pub(crate) fn cem_differs_show() {
-    message(&crate::ui_host::str_direct::campaign_message(), None, true)
+/// Warns that the campaign holds another copy of the scenario.
+pub(crate) fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) {
+    message(&crate::ui_host::str_direct::campaign_differs_message(scenario.bytes(), campaign.bytes()), None, true)
 }
 
 /// Only Yes transfers the pending save to the close queue.

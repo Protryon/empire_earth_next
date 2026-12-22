@@ -533,7 +533,7 @@ mod tests {
         let mut world = crate::World::default();
         let (_, first) = world.areas_mut().alloc_herd(9);
         let (_, second) = world.areas_mut().alloc_herd(9);
-        let herds = [second as usize, first as usize];
+        let herds = [second.raw(), first.raw()];
         set_herd_activity(&mut world, &herds, u.mIsInitialized);
         assert!(world.areas().herd_fields(second).unwrap().mIsActive);
         set_herd_activity(&mut world, &herds[..1], false);
