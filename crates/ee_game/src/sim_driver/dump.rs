@@ -538,9 +538,15 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
                 let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);
-                s.push_str(&format!(" g{q}:k{kind}:{}", x8(i64::from(sum))));
+                let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, goal);
+                s.push_str(&format!(" g{q}:k{kind}:{}:a{attempts}", x8(i64::from(sum))));
             }
         }
+        // the current goal decides when the unit gives up on its path
+        let current = unit.complex.mGoalState;
+        let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, current);
+        let kind = world.goals().get(current).map_or(-1, |goal| i32::from(goal.kind));
+        s.push_str(&format!(" current:k{kind}:a{attempts}"));
     })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");

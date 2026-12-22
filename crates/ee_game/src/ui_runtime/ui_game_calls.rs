@@ -6,6 +6,7 @@
 //! the other ops before these.
 
 use crate::ui_host::game_cpp::Cpp;
+use crate::ui_host::ui_calls::pause_graphics;
 use crate::ui_runtime::ui_game::*;
 use ee_base::fs::FileHandle;
 
@@ -29,15 +30,11 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world, world_cell),
         EE_SCREENS_UG_OP_SAVE_SCENARIO => return c.ug_save_scenario(sim_world),
         EE_SCREENS_UG_OP_SAVE_ERROR => c.ug_save_error(),
-        EE_SCREENS_UG_OP_TIMER_RUNNING => return c.ug_timer_running(world_cell) as i64,
         EE_SCREENS_UG_OP_STOP_SOUNDS => c.ug_stop_sounds(),
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(sim_world),
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false, sim_world),
         EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(a != 0, b != 0, sim_world),
-        EE_SCREENS_UG_OP_SERVER_LOST => {
-            return (c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading()) as i64
-        }
         EE_SCREENS_UG_OP_LOBBY_OPEN => return c.ug_lobby_open() as i64,
         EE_SCREENS_UG_OP_QUIT_FLAG => c.set_quit_flag(),
         EE_SCREENS_UG_OP_CREATE_EDITOR => c.ug_create_editor(sim_world),
@@ -49,6 +46,49 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         _ => {}
     }
     0
+}
+
+/// The queue's ops that need no World ([`QueueOp`]): the graphics, the physics' timer, the session. `None` for one that
+/// is not here.
+pub(crate) fn queue_op<C: Cpp + ?Sized>(
+    c: &mut C,
+    op: QueueOp,
+    a: i64,
+    owner: &'static crate::sim_world::WorldCell,
+) -> Option<i64> {
+    Some(match op {
+        QueueOp::Graphics => {
+            if a != 0 {
+                pause_graphics(c);
+            } else {
+                c.ui_resume_graphics();
+            }
+            0
+        }
+        QueueOp::PhysicsPost => {
+            c.ug_physics_post(a as u64, owner);
+            0
+        }
+        QueueOp::TimerRunning => i64::from(c.ug_timer_running(owner)),
+        QueueOp::ServerLost => {
+            i64::from(c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading())
+        }
+        QueueOp::NewServer => {
+            c.delete_communications();
+            c.new_local_server(owner);
+            c.server_start_threads();
+            0
+        }
+        QueueOp::NewClient => {
+            if c.communications() != 0 {
+                c.delete_communications();
+                c.new_client(owner);
+                c.client_start_threads();
+            }
+            0
+        }
+        _ => return None,
+    })
 }
 
 /// A saved game's file ops ([`GameLoader::file_op`](crate::ui_runtime::ui_game::GameLoader::file_op)) on `file`: its
@@ -101,7 +141,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("ug_has_communications", &[1]);
-        assert_eq!(ui_game(&mut fake, EE_SCREENS_UG_OP_SERVER_LOST, 0, 0, sim_world, crate::sim_world::cell()), 0);
+        assert_eq!(queue_op(&mut fake, QueueOp::ServerLost, 0, crate::sim_world::cell()), Some(0));
         assert_eq!(fake.calls(), "ug_has_communications()\nug_is_client()");
     }
 
