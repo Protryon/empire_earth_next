@@ -107,10 +107,11 @@ pub fn ee_sim_driver_after_tick(
     d: &driver::Driver,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
+    map: &mut crate::rts::minimap::WorkingMap,
     sim_world: &mut ee_sim::World,
 ) {
     ee_audio::sound::managerobj::advance_game_clock(i64::from(shared.clock.saved().mGameTime));
-    d.after_tick(owner, shared, sim_world);
+    d.after_tick(owner, shared, map, sim_world);
 }
 
 /// After every physics tick of the headless loop (--dump-tick).

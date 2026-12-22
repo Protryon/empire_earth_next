@@ -61,7 +61,6 @@ pub trait SeaHost {
     fn cliffs(&mut self, area: SeaRect, world: &mut ee_sim::World);
     fn remove_flat(&mut self, area: SeaRect, world: &mut ee_sim::World);
     fn redraw(&mut self, area: SeaRect, world: &mut ee_sim::World);
-    fn refresh(&mut self, world: &mut ee_sim::World);
     fn store_tile(&mut self, world: &mut ee_sim::World);
     fn elevation_changed(&mut self, area: SeaRect, world: &mut ee_sim::World);
     /// The units on the tile (x, y), each the first part of its unit and referenced, with whether it is a path
@@ -216,7 +215,6 @@ impl SePaint {
             h.cliffs(r.cliff_bounds(), sim_world);
             h.redraw(r, sim_world);
         }
-        h.refresh(sim_world);
     }
 
     fn run_elevation<H: SeaHost + ?Sized>(&mut self, h: &mut H, level: i8, sim_world: &mut ee_sim::World) {
@@ -244,7 +242,6 @@ impl SePaint {
         }
         h.store_tile(sim_world);
         h.elevation_changed(region, sim_world);
-        h.refresh(sim_world);
     }
 
     fn run_bulldozer<H: SeaHost + ?Sized>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
@@ -709,9 +706,6 @@ mod tests {
         fn redraw(&mut self, r: SeaRect, _: &mut ee_sim::World) {
             self.log.push(format!("redraw {:?}", [r.left, r.right, r.top, r.bottom]));
         }
-        fn refresh(&mut self, _: &mut ee_sim::World) {
-            self.log.push("refresh".into());
-        }
         fn store_tile(&mut self, _: &mut ee_sim::World) {
             self.log.push("store".into());
         }
@@ -754,7 +748,6 @@ mod tests {
                 "paint [5, 6, 6, 5, 3, 7]",
                 "cliffs [3, 9, 3, 9]",
                 "redraw [5, 6, 6, 5]",
-                "refresh",
             ]
         );
         assert!(p.pending.is_empty());
@@ -830,7 +823,7 @@ mod tests {
         let mut h = Rec::default();
         let mut p = SePaint::new(SePaintKind::Elevation { level: 1 });
         p.run(&mut h, sim_world);
-        assert_eq!(h.log[1..], ["store", "changed [0, 0, 0, 0]", "refresh"]);
+        assert_eq!(h.log[1..], ["store", "changed [0, 0, 0, 0]"]);
     }
 
     #[test]

@@ -8,9 +8,8 @@
 //!   game clock, resource/population labels, unit status box with portrait/HP/secondary bars/stats/upgrades,
 //!   3x3 command grid `78..=86` + Cancel UI Mode `244`, control-group bevel buttons `212..=221`, idle-citizen /
 //!   hidden-units / flare buttons `mgbevels.png`, hover help strip, chat/win-lose overlays).
-//! - Renders the real minimap (control `26`) behind [`MinimapSource`] — currently fed from `EEMiniMap`'s CPU
-//!   cells/terrain shadow (`MinimapSource::CpuPixels`) with 4 camera viewport trapezoid lines, ready for
-//!   Renderer R3.8 to plug in a GPU texture via `MinimapSource::GpuTexture` without changing `hud.rs`.
+//! - Renders the real minimap (control `26`) behind [`MinimapSource`]: the renderer composites the latest
+//!   published snapshot (`crate::rts::minimap`) and the camera's outline into a texture.
 //! - Preserves transparent 3D center-viewport pass-through: [`HudScreen::hit_rects`] / [`is_point_in_rects`]
 //!   report only visible HUD panels and opaque interactive controls (never `SelectUnits` `28`, `CommandUnits`
 //!   `29`, or floating chat/status overlays).

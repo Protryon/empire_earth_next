@@ -93,7 +93,6 @@ pub const EE_SCREENS_SEAX_MINIMAP_SET_MAP: u32 = 3054;
 pub const EE_SCREENS_SEAX_MINIMAP_UPDATE: u32 = 3055;
 pub const EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL: u32 = 3056;
 pub const EE_SCREENS_SEAX_MINIMAP_REDRAW: u32 = 3057;
-pub const EE_SCREENS_SEAX_MINIMAP_REFRESH: u32 = 3058;
 /// The renderer: the scene released; made again; resumed.
 pub const EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE: u32 = 3059;
 pub const EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE: u32 = 3060;
@@ -519,7 +518,6 @@ pub fn sew<H: SeaxHost + ?Sized>(
         EE_SCREENS_SEW_OP_MINIMAP_REDRAW => {
             c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL, 0, 0, &[], sim_world);
             c(h, EE_SCREENS_SEAX_MINIMAP_REDRAW, 0, 0, &[], sim_world);
-            c(h, EE_SCREENS_SEAX_MINIMAP_REFRESH, 0, 0, &[], sim_world);
         }
         EE_SCREENS_SEW_OP_RESUME => {
             c(h, EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE, 0, 0, &[], sim_world);

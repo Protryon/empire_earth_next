@@ -54,8 +54,6 @@ pub const EE_SCREENS_SEUNX_GAME_VIEW: u32 = 72;
 pub const EE_SCREENS_SEUNX_CLEAR_B529066: u32 = 73;
 pub const EE_SCREENS_SEUNX_CLEAR_FOLLOWING: u32 = 74;
 pub const EE_SCREENS_SEUNX_CLEAR_B529068: u32 = 75;
-pub const EE_SCREENS_SEUNX_MINIMAP: u32 = 76;
-pub const EE_SCREENS_SEUNX_MINIMAP_REFRESH: u32 = 77;
 pub const EE_SCREENS_SEUNX_REDRAW_ALL: u32 = 78;
 /// The tab p1's gate and wall `Cancel()`.
 pub const EE_SCREENS_SEUNX_GATE_CANCEL: u32 = 88;
@@ -334,9 +332,6 @@ pub fn compose(
             on(x, EE_SCREENS_SEUNX_CLEAR_B529066, 0);
             on(x, EE_SCREENS_SEUNX_CLEAR_FOLLOWING, 0);
             on(x, EE_SCREENS_SEUNX_CLEAR_B529068, 0);
-            if on(x, EE_SCREENS_SEUNX_MINIMAP, 0) != 0 {
-                on(x, EE_SCREENS_SEUNX_MINIMAP_REFRESH, 0);
-            }
             on(x, EE_SCREENS_SEUNX_REDRAW_ALL, 0);
             0
         }

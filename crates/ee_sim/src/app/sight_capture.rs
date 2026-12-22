@@ -122,8 +122,8 @@ pub(crate) struct Scope {
 
 /// Clone only the live writer. A sight operation can reenter map code.
 pub fn map_recording(view: Option<ArenaView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
-    let display = view?.map()?.as_map().sight_display.as_ref()?;
-    display.recording.active().then(|| display.recording.clone())
+    let recording = view?.map()?.as_map().recording_owner()?;
+    recording.active().then(|| recording.clone())
 }
 
 pub fn whole(

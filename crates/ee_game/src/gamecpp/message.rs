@@ -453,7 +453,6 @@ pub(super) fn apply_selection(
                 let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
-                super::minimap::ee_gamecpp_minimap_refresh(sim_world);
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.

@@ -144,9 +144,6 @@ pub(crate) fn update(
         });
         targets.set_projection(vp, super::orthographic());
         host.apply(|f, h| camera::set_clipping_distances(f, h));
-        if sim_world.shared.minimap.installed() {
-            super::minimap::refresh_view(sim_world);
-        }
         super::globals::set!(gB529066, false);
         targets.set_following(false);
         super::globals::set!(gB529068, false);

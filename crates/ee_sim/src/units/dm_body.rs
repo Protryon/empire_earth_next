@@ -88,8 +88,8 @@ pub trait DmHost {
 pub trait ImageManager: super::dm_dop::ImageRecord {
     fn publish(&mut self, walk: ImageWalk, sim_world: &mut crate::World);
     fn remove_image(&mut self, image: u64, footprint: Footprint, next: Removal<'_>, sim_world: &mut crate::World);
-    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &crate::World);
-    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &crate::World);
+    fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &mut crate::World);
+    fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &mut crate::World);
 }
 #[derive(Clone, Copy)]
 struct ImageSource {
@@ -410,7 +410,14 @@ pub use publication::ImageWalk;
 use publication::{Images, PublicationStep};
 
 /// The minimap removal of a doppelganger at (x, y).
-fn minimap_remove<H: ImageManager + ?Sized>(h: &mut H, d: u64, x: i64, y: i64, wall: bool, sim_world: &crate::World) {
+fn minimap_remove<H: ImageManager + ?Sized>(
+    h: &mut H,
+    d: u64,
+    x: i64,
+    y: i64,
+    wall: bool,
+    sim_world: &mut crate::World,
+) {
     h.remove_marker(d, [x as i32, y as i32], wall, sim_world);
 }
 
@@ -659,7 +666,7 @@ pub mod game {
                 step = walk.resume(self, event, sim_world);
             }
         }
-        fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &crate::World) {
+        fn add_marker(&mut self, image: u64, unit: u64, wall: bool, sim_world: &mut crate::World) {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
@@ -668,7 +675,7 @@ pub mod game {
             #[cfg(test)]
             let _ = (image, unit, wall);
         }
-        fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &crate::World) {
+        fn remove_marker(&mut self, image: u64, at: [i32; 2], wall: bool, sim_world: &mut crate::World) {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};

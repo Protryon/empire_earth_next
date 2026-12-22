@@ -604,6 +604,7 @@ impl Driver {
         &self,
         owner: &crate::sim_world::WorldCell,
         shared: &ee_sim::world::game_hooks::SharedWorld,
+        map: &mut crate::rts::minimap::WorkingMap,
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
@@ -726,7 +727,7 @@ impl Driver {
             // minutes and storms at ten
             if capture && time >= ticks.next_minimap_ms {
                 ticks.next_minimap_ms += 60000;
-                self.game.capture_minute(sim_world, shared);
+                self.game.capture_minute(owner, map, sim_world, shared);
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;

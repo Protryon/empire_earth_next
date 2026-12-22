@@ -73,9 +73,6 @@ impl SeaHost for Host<'_> {
     fn redraw(&mut self, r: SeaRect, world: &mut ee_sim::World) {
         crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
-    fn refresh(&mut self, world: &mut ee_sim::World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
-    }
     fn store_tile(&mut self, world: &mut ee_sim::World) {
         crate::editor::editor_groups_ffi::store_mouse_tile(world);
     }

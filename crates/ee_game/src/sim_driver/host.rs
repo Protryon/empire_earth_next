@@ -104,7 +104,13 @@ pub trait Game: Send + Sync {
         n: i32,
         sim_world: &mut ee_sim::World,
     );
-    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld);
+    fn capture_minute(
+        &self,
+        owner: &crate::sim_world::WorldCell,
+        map: &mut crate::rts::minimap::WorkingMap,
+        sim_world: &mut ee_sim::World,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    );
     fn capture_storms(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -280,8 +286,14 @@ impl Game for CppGame {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }
-    fn capture_minute(&self, sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
-        super::sim_host::capture_minute(sim_world, shared)
+    fn capture_minute(
+        &self,
+        owner: &crate::sim_world::WorldCell,
+        map: &mut crate::rts::minimap::WorkingMap,
+        sim_world: &mut ee_sim::World,
+        shared: &ee_sim::world::game_hooks::SharedWorld,
+    ) {
+        super::sim_host::capture_minute(owner, map, sim_world, shared)
     }
     fn capture_cheats(
         &self,

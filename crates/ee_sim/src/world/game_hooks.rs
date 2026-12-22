@@ -59,7 +59,6 @@ pub struct SharedWorld {
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
-    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Whether the placement ghosts are drawn. The game's section around a walk over them
     /// is `WorldCell::ghost_section`.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
@@ -161,7 +160,6 @@ impl Default for SharedWorld {
             collision: Default::default(),
             environment,
             camera: Default::default(),
-            minimap: Default::default(),
             ghost_units: Default::default(),
         }
     }

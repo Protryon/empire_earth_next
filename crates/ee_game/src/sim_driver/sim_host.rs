@@ -869,12 +869,17 @@ pub(super) fn capture_five_minutes(
     crate::sim_world::check_capture(&shared.recording, sweep.capture(owner, &rates, sim_world));
 }
 
-pub(super) fn capture_minute(sim_world: &mut ee_sim::World, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub(super) fn capture_minute(
+    owner: &crate::sim_world::WorldCell,
+    map: &mut crate::rts::minimap::WorkingMap,
+    sim_world: &mut ee_sim::World,
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+) {
     let recording = shared.recording.as_ref();
-    if recording.active() {
-        shared.minimap.visit(|map| {
-            crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, &map.layers);
-        });
+    if recording.active() && sim_world.minimap.installed() {
+        // The driver's own changes since the tick show as well.
+        map.draw(&owner.minimap, sim_world);
+        crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
     ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, 0, sim_world, |_| {});

@@ -509,9 +509,6 @@ impl GaHost for CommandContext<'_> {
             }
             ViewCommand::Scroll { dx, dy } => self.action_camera(world).scroll(dx, dy, world),
             ViewCommand::StopFollowing => self.action_owner().camera.set_following(false),
-            ViewCommand::RefreshMinimap => {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
-            }
         }
     }
 

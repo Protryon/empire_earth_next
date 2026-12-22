@@ -161,7 +161,7 @@ pub(crate) fn new_local_server<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static 
     c.server_set_load_responses(false);
 }
 
-/// A newly selected unit replaces camera following after the minimap refresh.
+/// A newly selected unit replaces camera following.
 pub(crate) fn center<C: Cpp + ?Sized>(
     c: &mut C,
     camera: &ee_render::camera::GameCamera,
@@ -171,7 +171,6 @@ pub(crate) fn center<C: Cpp + ?Sized>(
 ) {
     c.camera_set_changed(world_cell);
     c.camera_set_location(x, y, z, false, true, sim_world, world_cell);
-    c.mini_map_refresh(sim_world);
     camera.set_following(false);
 }
 

@@ -279,7 +279,6 @@ fn pick_keys_mouse_and_the_rest() {
             EE_SCREENS_SEUNX_CLEAR_B529066,
             EE_SCREENS_SEUNX_CLEAR_FOLLOWING,
             EE_SCREENS_SEUNX_CLEAR_B529068,
-            EE_SCREENS_SEUNX_MINIMAP,
             EE_SCREENS_SEUNX_REDRAW_ALL,
         ]
     );

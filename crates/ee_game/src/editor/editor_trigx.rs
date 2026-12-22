@@ -101,8 +101,6 @@ pub const EE_SCREENS_SETSX_GAME_VIEW_RECT: u32 = 430;
 /// Reset camera tracking, refresh the minimap and request a frame.
 pub const EE_SCREENS_SETSX_CLEAR_529066: u32 = 434;
 pub const EE_SCREENS_SETSX_CLEAR_529068: u32 = 436;
-pub const EE_SCREENS_SETSX_MINIMAP: u32 = 437;
-pub const EE_SCREENS_SETSX_MINIMAP_REFRESH: u32 = 438;
 pub const EE_SCREENS_SETSX_REDRAW_ALL: u32 = 439;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
@@ -602,9 +600,6 @@ pub(crate) fn sets_view(x: &mut Trgx, editor: usize, enter: bool, camera: &ee_re
     st(x, EE_SCREENS_SETSX_CLEAR_529066, [0; 3], [0; 4]);
     camera.set_following(false);
     st(x, EE_SCREENS_SETSX_CLEAR_529068, [0; 3], [0; 4]);
-    if st(x, EE_SCREENS_SETSX_MINIMAP, [0; 3], [0; 4]) != 0 {
-        st(x, EE_SCREENS_SETSX_MINIMAP_REFRESH, [0; 3], [0; 4]);
-    }
     st(x, EE_SCREENS_SETSX_REDRAW_ALL, [0; 3], [0; 4]);
 }
 

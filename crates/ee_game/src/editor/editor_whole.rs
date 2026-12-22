@@ -96,7 +96,7 @@ pub const EE_SCREENS_SEW_OP_INFLUENCE: u32 = 32;
 pub const EE_SCREENS_SEW_OP_CAMERA: u32 = 33;
 /// The minimap given the map (`SetMap`, `EEUIMiniMap::Update`).
 pub const EE_SCREENS_SEW_OP_MINIMAP_SET: u32 = 34;
-/// The minimap redrawn (`RedrawAll`, `Redraw`, `Refresh`).
+/// The minimap redrawn (`RedrawAll`, `Redraw`).
 pub const EE_SCREENS_SEW_OP_MINIMAP_REDRAW: u32 = 35;
 /// The scene released and made again, the renderer resumed.
 pub const EE_SCREENS_SEW_OP_RESUME: u32 = 36;

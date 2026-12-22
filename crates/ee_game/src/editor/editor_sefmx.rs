@@ -128,8 +128,6 @@ pub const EE_SCREENS_SEFMX_VIEW_TOP: u32 = 141;
 pub const EE_SCREENS_SEFMX_VIEW_RIGHT: u32 = 142;
 pub const EE_SCREENS_SEFMX_VIEW_BOTTOM: u32 = 143;
 /// `gMiniMap != NULL`, its `RefreshView()`, `EEUIMiniMap::Update(gMiniMap)`, `gMiniMap->Redraw()`.
-pub const EE_SCREENS_SEFMX_MINIMAP: u32 = 144;
-pub const EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW: u32 = 145;
 pub const EE_SCREENS_SEFMX_MINIMAP_UPDATE: u32 = 146;
 pub const EE_SCREENS_SEFMX_MINIMAP_REDRAW: u32 = 147;
 /// Stop camera movement and open the editor layout.
@@ -289,9 +287,6 @@ pub(crate) fn open_world(
     on(x, EE_SCREENS_SEFMX_B529066_OFF, 0, 0, sim_world);
     camera.set_following(false);
     on(x, EE_SCREENS_SEFMX_B529068_OFF, 0, 0, sim_world);
-    if on(x, EE_SCREENS_SEFMX_MINIMAP, 0, 0, sim_world) != 0 {
-        on(x, EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW, 0, 0, sim_world);
-    }
     on(x, EE_SCREENS_SEFMX_MINIMAP_UPDATE, 0, 0, sim_world);
     saved
 }

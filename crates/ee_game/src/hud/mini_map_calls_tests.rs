@@ -19,7 +19,6 @@ fn hud_event(button: ee_iced::MinimapButton) -> ee_iced::MinimapEvent {
 #[test]
 fn hud_uses_the_visible_map_size_and_captured_modifiers() {
     use ee_iced::MinimapButton;
-    let map = ee_sim::app::minimap_state::MiniMap::default();
     let mut f = Fake::default();
     f.answer("mm_window_width", &[1600, 1600])
         .answer("mm_window_height", &[1200, 1200])
@@ -27,22 +26,21 @@ fn hud_uses_the_visible_map_size_and_captured_modifiers() {
     let size = (128.0 / 800.0, 128.0 / 600.0);
     let click = hud_event(MinimapButton::Right);
     assert_eq!(
-        hud_target(&mut f, &map, click, size, 2.0, &ee_sim::World::new()),
+        hud_target(&mut f, None, click, size, 2.0, &ee_sim::World::new()),
         Some(HudTarget::Queued(MinimapAction::Order { point: Ge2DPoint { x: 31.0, y: 95.0 }, modifiers: 7 }))
     );
     let drag = ee_iced::MinimapEvent { u: -0.5, v: 2.0, drag: true, ..hud_event(MinimapButton::Left) };
     assert_eq!(
-        hud_target(&mut f, &map, drag, size, 2.0, &ee_sim::World::new()),
+        hud_target(&mut f, None, drag, size, 2.0, &ee_sim::World::new()),
         Some(HudTarget::Queued(MinimapAction::Camera(Ge2DPoint { x: 0.0, y: 127.0 })))
     );
     assert!(!f.calls().contains("mm_modifiers"));
     assert!(!f.calls().contains("mm_mouse"));
-    assert_eq!(hud_target(&mut f, &map, click, size, 0.0, &ee_sim::World::new()), None);
+    assert_eq!(hud_target(&mut f, None, click, size, 0.0, &ee_sim::World::new()), None);
 }
 
 #[test]
 fn hud_flare_uses_local_pixels_and_only_targets_valid_tiles() {
-    let map = ee_sim::app::minimap_state::MiniMap::default();
     let mut f = Fake::default();
     f.answer("mm_window_width", &[800; 4])
         .answer("mm_window_height", &[600; 4])
@@ -50,20 +48,24 @@ fn hud_flare_uses_local_pixels_and_only_targets_valid_tiles() {
         .answer("mm_tile_exists", &[1, 0]);
     let click = hud_event(ee_iced::MinimapButton::Left);
     let size = (0.125, 0.125);
-    assert_eq!(hud_target(&mut f, &map, click, size, 1.0, &ee_sim::World::new()), None);
-    map.install();
-    map.visit(|m| {
-        m.layers.pixel_to_map.m[0] = [1., 0., 0., 5.];
-        m.layers.pixel_to_map.m[1] = [0., 2., 0., -3.];
-    })
-    .unwrap();
+    assert_eq!(hud_target(&mut f, None, click, size, 1.0, &ee_sim::World::new()), None);
+    let mut inverse = ee_base::math::types::GeTransformation::default();
+    inverse.m[0] = [1., 0., 0., 5.];
+    inverse.m[1] = [0., 2., 0., -3.];
     assert_eq!(
-        hud_target(&mut f, &map, click, size, 1.0, &ee_sim::World::new()),
+        hud_target(&mut f, Some(&inverse), click, size, 1.0, &ee_sim::World::new()),
         Some(HudTarget::Flare { x: 30, y: 109 })
     );
-    assert_eq!(hud_target(&mut f, &map, click, size, 1.0, &ee_sim::World::new()), None);
+    assert_eq!(hud_target(&mut f, Some(&inverse), click, size, 1.0, &ee_sim::World::new()), None);
     assert_eq!(
-        hud_target(&mut f, &map, ee_iced::MinimapEvent { drag: true, ..click }, size, 1.0, &ee_sim::World::new()),
+        hud_target(
+            &mut f,
+            Some(&inverse),
+            ee_iced::MinimapEvent { drag: true, ..click },
+            size,
+            1.0,
+            &ee_sim::World::new()
+        ),
         None
     );
     assert_eq!(f.calls().matches("mm_tile_exists(30, 109)").count(), 2);

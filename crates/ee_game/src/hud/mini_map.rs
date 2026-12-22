@@ -119,15 +119,13 @@ fn edges([c0, c1, c2, c3]: [[f32; 2]; 4]) -> [[[f32; 2]; 2]; 4] {
 }
 
 pub(crate) fn signal_point(
-    map: &ee_sim::app::minimap_state::EeRtsMiniMapFields,
+    map_to_pixel: &ee_base::math::types::GeTransformation,
+    flare: Option<[f32; 2]>,
     free_camera: bool,
 ) -> Option<[f32; 2]> {
-    if !map.mB12185 || free_camera {
-        return None;
-    }
-    let matrix =
-        crate::hud::mini_map_calls::MM_ENTRIES.map(|(row, col)| map.layers.map_to_pixel.m[row as usize][col as usize]);
-    Some(apply(&matrix, [map.mU1216C.x, map.mU1216C.y]))
+    let tile = flare.filter(|_| !free_camera)?;
+    let matrix = crate::hud::mini_map_calls::MM_ENTRIES.map(|(row, col)| map_to_pixel.m[row as usize][col as usize]);
+    Some(apply(&matrix, tile))
 }
 
 /// Convert logical minimap pixels into fractions of the current game or editor widget.

@@ -129,6 +129,15 @@ impl RwGate {
         st.writer_active = true;
     }
 
+    fn try_enter_write(&self) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.writer_active || st.readers > 0 {
+            return false;
+        }
+        st.writer_active = true;
+        true
+    }
+
     fn leave_write(&self) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         assert!(st.writer_active, "RwGate::leave_write with no active writer");
@@ -158,6 +167,8 @@ pub struct WorldCell {
     pub(crate) ui: crate::ui_runtime::ui_posts::UiRegistration,
     /// The media loader's queue. The simulation, the UI and the loader itself use it.
     pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
+    /// What the minimap shows, for graphics and the UI.
+    pub(crate) minimap: crate::rts::minimap::Published,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
@@ -260,6 +271,7 @@ impl WorldCell {
             ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
+            minimap: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
@@ -295,6 +307,7 @@ impl WorldCell {
             ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
+            minimap: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
@@ -558,6 +571,17 @@ impl WorldScope<'static> {
         Self::for_owner(Some(owner), guard)
     }
 
+    /// The gate for a thread that must not wait for its holder.
+    #[cfg(not(test))]
+    pub(crate) fn try_write_guard() -> Option<Self> {
+        if !is_lock_ready() || is_locked_on_current_thread() || !GATE.try_enter_write() {
+            return None;
+        }
+        COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
+        let guard = Some(AccessMode::Writer);
+        Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard })
+    }
+
     pub(crate) fn read_session(owner: &'static WorldCell) -> Self {
         let guard = is_lock_ready().then(|| {
             read_lock();
@@ -697,6 +721,7 @@ impl WorldCell {
                 self.camera.refresh(&mut world.camera);
                 let result = f(world);
                 crate::gamecpp::game_actions_cpp_host::finish_releases(world);
+                self.minimap.note(world);
                 result
             })
         });
@@ -839,7 +864,7 @@ impl WorldCell {
                     handle,
                 ),
                 #[cfg(not(test))]
-                Output::PlayerAlert(alert) => self.alerts.deliver(alert, &sim_world.shared.minimap),
+                Output::PlayerAlert(alert) => self.alerts.deliver(alert, &mut sim_world.minimap),
                 #[cfg(test)]
                 Output::Effect { .. }
                 | Output::AreaIcon(_)

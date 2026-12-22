@@ -191,8 +191,6 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4], sim_world: &mut ee_sim::World) -> i32
         EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
         EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
-        EE_SCREENS_SETSX_MINIMAP => return sim_world.shared.minimap.installed() as i32,
-        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(sim_world),
         EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
         _ => {}
     }

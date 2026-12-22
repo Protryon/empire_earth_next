@@ -41,6 +41,8 @@ pub struct World {
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    /// What the game has still to draw on the minimap.
+    pub minimap: crate::app::minimap::Changes,
     #[cfg(not(test))]
     pub(super) queued_endpoints: Vec<super::effect_store::offline::QueuedEndpoints>,
     #[cfg(not(test))]
@@ -290,6 +292,7 @@ impl World {
             unit_classes: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            minimap: Default::default(),
             #[cfg(not(test))]
             queued_endpoints: Vec::new(),
             #[cfg(not(test))]
@@ -828,7 +831,7 @@ impl World {
             previous.standalone_influence = None;
         }
         map.standalone_influence = None;
-        map.sight_display = Some(crate::app::minimap::SightDisplay::new(self));
+        map.recording = Some(self.shared.recording.clone());
         let handle = map.as_handle();
         self.maps.push(map);
         handle

@@ -60,7 +60,7 @@ fn reciprocal_stances_reconcile_after_redraw_and_replay_without_a_renderer() {
         live.update(|sim_world| {
             stance.finish(
                 &live,
-                |_, world| {
+                |world| {
                     redrawn = true;
                     let p = world.player_by_handle(source).unwrap();
                     assert_eq!(p.saved.mEnemies[input[0] as usize], input[1] as u32);
@@ -97,7 +97,7 @@ fn queued_orders_resolve_changed_slots_and_ignore_absent_participants() {
     assert!(session.update(|w| order(7, [4, 0]).begin(w)).is_none());
     session.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 3);
     let pending = session.update(|w| queued.begin(w)).unwrap();
-    session.update(|sim_world| pending.finish(&session, |_, _| {}, sim_world));
+    session.update(|sim_world| pending.finish(&session, |_| {}, sim_world));
     session.inspect(|world| {
         let player = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(player.saved.mEnemies[2], 0);
@@ -112,7 +112,7 @@ fn team_reconciliation_samples_the_reciprocal_stance_after_redraw() {
     live.update(|sim_world| {
         pending.finish(
             &live,
-            |_, w| {
+            |w| {
                 assert_eq!(teams_ffi::count_in(w), 2);
                 w.player_mut(PlayerId::new(2).unwrap()).unwrap().saved.mEnemies[1] = 0;
             },

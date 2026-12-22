@@ -115,8 +115,6 @@ pub(crate) fn answer(
             };
         }
         // ---- the mini map
-        EE_SCREENS_SEFMX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
-        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(sim_world),
         EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world),
         EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
         // ---- the units
@@ -373,8 +371,6 @@ pub(crate) fn seunx(
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => session.camera.set_following(false),
         EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
-        EE_SCREENS_SEUNX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
-        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(sim_world),
         EE_SCREENS_SEUNX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }
@@ -404,7 +400,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], sim_world: &mut ee_sim::World) -> Opt
     match op {
         EE_SCREENS_SEPX_POST_ACTION => crate::commands::runtime::post(p[0]),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0], sim_world),
-        EE_SCREENS_SEPX_MINIMAP => return Some(sim_world.shared.minimap.installed() as i32),
+        EE_SCREENS_SEPX_MINIMAP => return Some(sim_world.minimap.installed() as i32),
         EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world),
         _ => return None,
     }

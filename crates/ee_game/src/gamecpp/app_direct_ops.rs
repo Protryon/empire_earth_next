@@ -83,7 +83,7 @@ mod stubs {
     pub(crate) fn screen_release_window(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
-    pub(crate) fn w_create_minimap(_: &ee_sim::app::minimap_state::MiniMap, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn ge_initialize(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) -> i64 {
         0
     }
@@ -151,7 +151,7 @@ mod imp {
         RastActivateScreen(&'a ee_render::renderer::system::Graphics, bool, ee_render::gestate::PixelFormatId),
         ScreenCapture(&'a ee_render::renderer::system::Graphics),
         ScreenReleaseWindow(&'a ee_render::renderer::system::Graphics, u32),
-        WCreateMiniMap(&'a ee_sim::app::minimap_state::MiniMap),
+        WCreateMiniMap(&'a crate::rts::minimap::Published),
         GeInitialize(&'a ee_render::renderer::system::Graphics),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
@@ -306,7 +306,7 @@ mod imp {
             }
             AppCmd::WCreateMiniMap(minimap) => {
                 let map = rec::world_rts(&sim_world.shared).mMap;
-                crate::rts::minimap::install(minimap);
+                crate::rts::minimap::install(minimap, sim_world);
                 super::super::minimap::ee_gamecpp_minimap_set_map(map as P, sim_world);
                 0
             }
@@ -476,7 +476,7 @@ mod imp {
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         st_delete_scenario(owner, crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
     }
-    pub(crate) fn w_create_minimap(minimap: &ee_sim::app::minimap_state::MiniMap, sim_world: &mut ee_sim::World) {
+    pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
     pub(crate) fn ge_initialize(

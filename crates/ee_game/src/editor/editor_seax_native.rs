@@ -101,10 +101,6 @@ pub(crate) fn native(
             crate::gamecpp::map_more::paint(owner?, map(), [l(0), l(1)], l(2), sim_world);
             0
         }
-        EE_SCREENS_SEAX_MINIMAP_REFRESH => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(sim_world);
-            0
-        }
         EE_SCREENS_SEAX_MINIMAP_SET_MAP => {
             crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map(), sim_world);
             0

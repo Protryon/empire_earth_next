@@ -25,7 +25,7 @@ pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
 }
 
 /// Direct world updates from the Players page.
-pub(crate) fn sepl(op: u32, _i: &mut [i32; 4], sim_world: &ee_sim::World) -> Option<i32> {
+pub(crate) fn sepl(op: u32, _i: &mut [i32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::editor::editor_players::*;
     match op {
         EE_SCREENS_SEPL_OP_MINIMAP_RECOLOR => crate::gamecpp::minimap::ee_gamecpp_minimap_recolor(sim_world),

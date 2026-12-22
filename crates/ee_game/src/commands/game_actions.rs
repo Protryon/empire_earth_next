@@ -591,7 +591,6 @@ pub enum ViewCommand {
     Follow(NonZeroUsize),
     Scroll { dx: f32, dy: f32 },
     StopFollowing,
-    RefreshMinimap,
 }
 
 /// The host (`ee_screenscpp_ga`, `action_record`).
@@ -1753,7 +1752,6 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let z = self.mesh_z(x, y, sim_world);
         self.h.change_view(ViewCommand::MarkChanged, sim_world);
         self.camera_to([x, y, z], sim_world);
-        self.h.change_view(ViewCommand::RefreshMinimap, sim_world);
         self.h.change_view(ViewCommand::StopFollowing, sim_world);
     }
 

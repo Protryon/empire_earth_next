@@ -403,7 +403,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         ui_post_update_background();
     }
     super::startup::stop_sounds();
-    crate::rts::minimap::remove(&session.minimap);
+    crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
@@ -688,7 +688,7 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut 
     }
 }
 
-pub(super) fn local_player_out(sim_world: &ee_sim::World) {
+pub(super) fn local_player_out(sim_world: &mut ee_sim::World) {
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
     crate::gamecpp::globals::set!(gLocalPlayerOut, true);
 }
@@ -884,7 +884,7 @@ pub(crate) fn start_game(
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
     progress(19);
-    super::app_direct_ops::w_create_minimap(&owner.shared().minimap, sim_world);
+    super::app_direct_ops::w_create_minimap(&owner.minimap, sim_world);
     progress(20);
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mUsingCarbon = crate::gamecpp::records::state_record(st).mUsingCarbon
@@ -999,13 +999,9 @@ pub(crate) fn start_game(
             )
         });
     }
-    super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     sight_all(owner, true, sim_world);
     super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     progress(24);
     if let Some(block) = saved_regions {
         super::app_direct::continents_restore(owner, &block, sim_world); // port (0.263): the saved regions (it builds them itself if it cannot read them)
@@ -1049,7 +1045,6 @@ pub(crate) fn start_game(
     let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     drop(picker_guard);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     super::app_direct::path_manager_call(5, sim_world, owner);
     progress(27);
     for i in 1..num_players(sim_world) {
@@ -1497,7 +1492,6 @@ pub fn move_to_slot(
         // on a slot transfer; refresh the local player's UI directly.
         crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mCurrentPlayer = index as i32);
         super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-        super::minimap::ee_gamecpp_minimap_refresh(sim_world);
         ({
             let world = &mut *sim_world;
             pb::refresh_terrain_visibility(world, pl as u64);

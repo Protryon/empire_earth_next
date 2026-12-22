@@ -400,13 +400,12 @@ fn the_views_leave_and_enter() {
             EE_SCREENS_SETSX_SET_GAME_VIEW,
             EE_SCREENS_SETSX_CLEAR_529066,
             EE_SCREENS_SETSX_CLEAR_529068,
-            EE_SCREENS_SETSX_MINIMAP,
             EE_SCREENS_SETSX_REDRAW_ALL,
         ]
     );
     assert_eq!(fake.seen[0].f[3], 606.0);
     camera.set_following(true);
-    let (_, fake) = with(&[(EE_SCREENS_SETSX_MINIMAP, 1)], |x| {
+    let (_, fake) = with(&[], |x| {
         sets_view(x, 1, true, &camera);
         None
     });
@@ -416,7 +415,7 @@ fn the_views_leave_and_enter() {
         ops[..3],
         [EE_SCREENS_SETSX_GAME_VIEW_RECT, EE_SCREENS_SETSX_SET_GAME_VIEW, EE_SCREENS_SETSX_CLEAR_529066]
     );
-    assert!(ops.ends_with(&[EE_SCREENS_SETSX_MINIMAP_REFRESH, EE_SCREENS_SETSX_REDRAW_ALL]));
+    assert!(ops.ends_with(&[EE_SCREENS_SETSX_CLEAR_529068, EE_SCREENS_SETSX_REDRAW_ALL]));
     assert_eq!(fake.seen[1].f, [0.0, 0.0, crate::editor::editor_form::editor_width(), 447.0]);
 }
 

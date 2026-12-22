@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-10 files, 45 names.
+9 files, 38 names.
 
 ## Done
 
@@ -22,7 +22,6 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `terrain/field.rs` | visibility counters | cells |
 | `world/effects.rs` | two effect seeds in `SharedWorld` | one atomic word each |
 | `world/game_log.rs` | file, schedule, last selections | below |
-| `app/minimap.rs` | terrain pixels of a map already taken out by its visitor | a cell of the map |
 | `app/ghosts.rs` | a section around walks over the placement ghosts | `WorldCell::ghost_section` in `ee_game`, its only user |
 | `tech/calamity_record.rs` classes | the calamity classes, replaced at a db load | `World::calamity_classes`, which `World::clear` keeps |
 | `app/capture.rs` stream | the capture's file, filters and folded batches | `Recording` sends each record in order through a bounded channel. `capture::Writer` applies the filters, folds the batches and writes, on a thread `ee_game` starts (`sim_world::write_capture`). `Recording::flush` waits for it before a divergence or the end of a run exits |
@@ -32,6 +31,7 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `world/ui_posts.rs` | the UI's queue endpoint, pending chat, the main group's panel flag, the editor's mode and its unit under the mouse | `ee_game::ui_runtime::ui_posts`, owned by `WorldCell`: the UI and the game's threads share it. The simulation's posts are world outputs (`Output::Ui`), so they reach the UI after the edit instead of during it. The editor writes its two values to `World::editor` when they change |
 | `world/camera_targets.rs` | the camera's record, path, viewports and last committed values | `ee_render::camera::GameCamera`, shared by the renderer and `WorldCell`. The simulation uses only the two viewports and the zoom, to place sounds: `WorldCell::update` copies them into `World::camera` when they changed. The followed units and the modes (free, following) are single atomic values that both sides set, still in `SharedWorld` |
 | `world/graphic_effects.rs`, `units/audio.rs` | effect and sound tables, their rows' use counts | a db load appends its rows (`world/appended.rs`, a chain of `OnceLock`s) and nothing changes them later. The db is loaded once in a session, so an effect row now lives as long as its table and the counts are gone. Three single values stay atomic: a sound's volume (the debug page), the kind the graphics sweep lends a row, and the mark of a row used before its media was loaded |
+| `app/minimap_state.rs`, `app/minimap.rs` | the minimap's layers, taken out by one visitor at a time | published snapshots, decided by the user: "The minimap" below |
 | `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
 
 The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
@@ -54,7 +54,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 | `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
-| `app/minimap_state.rs` | the map's layers, taken out by one visitor at a time | physics, graphics, UI | published snapshots: "The minimap" below |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now |
 
 Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
@@ -83,23 +82,37 @@ which many are theirs.
 
 ## The minimap
 
-Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. Not started.
+Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is
+acceptable.
 
-- `ee_sim` keeps no minimap owner. The simulation emits pings and redraw requests as world outputs, in their present
-  order.
-- `ee_game`'s physics thread owns the working map (layers, battle flags) as plain state, without a lock.
-- When a redraw or another visible change finishes, that thread publishes a complete, immutable snapshot (an `Arc`). A
-  small mutex in `ee_game` may guard only the swap of the `Arc`, never drawing, copying pixels or a call out.
-- Graphics (`rts/frame.rs`) and the UI (`iced_ui/bridge`) read the latest snapshot. They never wait for a tick or make
-  one wait. A map one redraw old is acceptable.
-- What the UI and the editor change through `visit` today (corners, flare, `has_map`, `mB12185`, recolour, install and
-  remove) goes to the owner as requests, or stays UI state if only the UI uses it. Check each caller of `visit`: a
-  nested visit on one thread returns None today, and a caller may depend on it.
-- The layers are copied no more often than the map changes. Report how large a snapshot is and how often a real game
-  publishes one.
-- The map must also update where no ticks run: the scenario editor, a paused game, loading and world replacement. A
-  snapshot of a closed world must not appear in the next one.
-- Checks: the windowed tour and an editor check, besides the usual ones.
+- The simulation keeps no map. `World::minimap` (`ee_sim::app::minimap::Changes`) collects what happened since the
+  game last looked: tiles in and out of sight, unit and building dots, battles, the flare, a new extent, the terrain to
+  draw again, a full redraw. It is an output like `World::outputs`, but apart from them: a tick makes thousands, nothing
+  waits for them, and the simulation asks `has_outputs` to know whether it must stop for a delivery. Without an
+  installed map nothing is collected.
+- The physics thread owns the working map (`ee_game::rts::minimap::WorkingMap`), a local of its loop, with no lock. It
+  applies the changes after each tick under the frame gate. A full redraw reads the World when it runs, so the sight,
+  dot and colour changes waiting on either side of the request are dropped: they are in that World already.
+- With no ticks (loading, a pause, the editor) the loop's idle pass draws. `Published::pending` says that there may be
+  something, and the pass only tries the frame gate (`WorldScope::try_write_guard`). It must not wait: the holder may be
+  the UI waiting for this very thread to stop.
+- A cell's pixel is picked once after all the changes of a tick, with the sight as it is then. It used to be picked in
+  the middle of each change, before the tile's new visibility was stored, so a unit could keep its dot in the fog until
+  something else happened in its cell.
+- `Published` holds the latest `Arc<Snapshot>`. Its mutex guards only the exchange of the pointer. A snapshot is
+  published after a full redraw and otherwise only if a pixel, the terrain, the transformations or the flare changed.
+  Its two images are `Arc`s shared with the working map, which copies one only when it changes it while a snapshot
+  still holds it: 8 KiB for the cells, 32 KiB for the terrain (loading and the editor only).
+- `install` and `remove` empty the published snapshot with the World borrowed, and each installed map has a number. So
+  neither a late change nor an old snapshot can show in the next world.
+- Graphics composites a snapshot only when its revision or the camera's outline changed. It used to composite the map
+  and hash its pixels every frame.
+- The camera's outline is computed where it is drawn, from the camera's current projection. The stored corners and the
+  commands that refreshed them are gone.
+- The headless game draws after its ticks only, never in the idle pass, so its capture has the same order in every run.
+  `MMPX` (the terrain) is therefore recorded after the first tick instead of during the load, and once instead of
+  twice.
+- The battle flags are written as before, and nothing reads them. They could go.
 
 ## WorldStore
 

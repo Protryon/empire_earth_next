@@ -89,7 +89,6 @@ impl GaHost for Replay<'_> {
                 (27, 5, 0)
             }
             ViewCommand::StopFollowing => (27, 6, 0),
-            ViewCommand::RefreshMinimap => (28, 1, 0),
         };
         let mut i = [0; 8];
         i[0] = field;

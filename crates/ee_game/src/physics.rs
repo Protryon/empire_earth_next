@@ -1193,10 +1193,6 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                 }
             }
         });
-        let shared = p.shared.clone();
-        frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            crate::gamecpp::minimap::flush_redraw(&shared.minimap, &shared.camera, sim_world)
-        });
     }
     #[cfg(not(test))]
     let check = {
