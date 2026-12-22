@@ -178,8 +178,6 @@ ee_globals! {
     val gScenarioSimDialogs: bool = false => "?gScenarioSimDialogs@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
-    val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
-    val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
     val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
@@ -258,14 +256,13 @@ mod tests {
         assert_eq!(get!(gEELearningChecksum), 1);
         assert_eq!(get!(gBinaryChecksum), 0);
         assert!(!crate::sim_world::shared().camera.free());
-        assert_eq!(get!(gF4BE374), 1.0f32);
         assert!(!crate::sim_world::shared().camera.following() && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 24);
+        assert_eq!(NAMES.len(), 22);
         for retired in [
             "gDataPath",
             "gPhysics",

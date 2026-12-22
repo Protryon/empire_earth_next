@@ -101,21 +101,21 @@ pub fn ee_gamecpp_gfx_handle_message(
     // an edit. Only scene changes and screenshots need the arena.
     match message {
         0x506 => {
-            super::render_object::light_fade(false, p1 as u32);
+            super::render_object::light_fade(owner, false, p1 as u32);
         }
         0x507 => {
-            super::render_object::light_fade(true, p1 as u32);
+            super::render_object::light_fade(owner, true, p1 as u32);
         }
         0x508 => {
-            super::render_object::letterbox(false, p1 as u32);
+            super::render_object::letterbox(owner, false, p1 as u32);
         }
         0x509 => {
-            super::render_object::letterbox(true, p1 as u32);
+            super::render_object::letterbox(owner, true, p1 as u32);
         }
         0x504 => {
             // An empty scene has no effect references to release. Avoid a
             // redundant writer acquisition before the next queue barrier.
-            if super::render_object::scene_initialised() {
+            if super::render_object::scene_initialised(owner) {
                 owner.command(|world| super::render_object::release_scene(owner, world));
             }
         }

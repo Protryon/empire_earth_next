@@ -77,6 +77,7 @@ pub mod farm;
 pub mod ffi_mesh;
 pub mod ffi_scene;
 pub mod fill;
+pub mod game_scene;
 #[cfg(test)]
 pub(crate) mod geffect_table;
 pub mod goal_markers;

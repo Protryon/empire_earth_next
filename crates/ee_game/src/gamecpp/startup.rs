@@ -395,7 +395,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| {
         ee_render::gfx::effect_batch::create_planes(l);
         super::ro_units::ee_gamecpp_ru_load_media(l);
-        super::ro_views::create_sky_model(l);
+        super::ro_views::create_sky_model(l, &graphics.media().scene);
         ee_render::gfx::shadows::create_shadow_model(l);
     });
 }
@@ -407,7 +407,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| {
         ee_render::gfx::effect_batch::release_planes(l);
         ee_render::gfx::ro_units::release_media(l);
-        super::ro_views::release_sky_models(l);
+        super::ro_views::release_sky_models(l, &graphics.media().scene);
         ee_render::gfx::shadows::release_shadow_model(l);
     });
 }

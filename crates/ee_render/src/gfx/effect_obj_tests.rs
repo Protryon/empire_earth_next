@@ -144,7 +144,7 @@ fn world_once() {
                 camera_pitch: || never(),
                 batch_draw: |_, _, _, _| never(),
                 can_modulate_alpha: || never(),
-                lighting_inputs: || never(),
+                lighting_inputs: |_| never(),
             })),
             unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
             storm: crate::gfx::effect_common::EeGfxStormHost {

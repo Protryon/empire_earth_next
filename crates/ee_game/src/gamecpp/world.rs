@@ -1045,7 +1045,7 @@ pub(crate) fn start_game(
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
-    super::render_object::initialise_scene(&sim_world.shared.camera);
+    super::render_object::initialise_scene(owner, &sim_world.shared.camera);
     let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     drop(picker_guard);
