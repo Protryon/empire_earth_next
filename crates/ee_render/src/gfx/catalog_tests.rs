@@ -200,7 +200,9 @@ fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     }
     let catalog = definitions.finish_catalog();
     eprintln!("{} rows, {} models, {:?}", catalog.row_count(), catalog.model_count(), start.elapsed());
-    let mut lists: BTreeMap<Vec<u8>, BTreeMap<Vec<(u32, i32)>, Vec<usize>>> = BTreeMap::new();
+    /// The rows that use a model with each list of shared frames.
+    type FrameLists = BTreeMap<Vec<(u32, i32)>, Vec<usize>>;
+    let mut lists = BTreeMap::<Vec<u8>, FrameLists>::new();
     let mut compared = 0;
     for (index, row) in rows.iter().enumerate().filter(|(_, row)| row.fields.mMediaIndex != 0) {
         let (cache, store) = (ModelCache::new(), CollisionStore::new());
