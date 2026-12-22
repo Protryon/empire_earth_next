@@ -235,7 +235,7 @@ fn mtok(m: Msg) -> String {
 fn status(code: i64) -> Result<(), ProtocolError> {
     Err(match code {
         0 => return Ok(()),
-        1 => ProtocolError::Native(None),
+        1 => ProtocolError::Taken,
         3 => ProtocolError::BadIndex,
         7 => ProtocolError::WouldBlock,
         10 => ProtocolError::IndexRange,

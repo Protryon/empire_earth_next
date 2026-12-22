@@ -8,7 +8,7 @@ use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, Wai
 use ee_net::net::recplay::RecPlay;
 use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError};
+use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketKind, SocketResult};
 use ee_net_tcp::plugin::ProtocolError;
 use ee_net_tcp::{Connection, Server, Tcp};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
@@ -141,63 +141,60 @@ impl Wire {
 }
 
 impl Host for Wire {
-    fn startup(&self) -> bool {
-        true
+    fn startup(&self) -> SocketResult {
+        Ok(())
     }
-    fn cleanup(&self) -> bool {
-        true
+    fn cleanup(&self) -> SocketResult {
+        Ok(())
     }
-    fn last_error(&self) -> Option<SocketError> {
-        Some(SocketError::WouldBlock)
+    fn open(&self, _: SocketKind) -> SocketResult<Sock> {
+        Ok(1)
     }
-    fn open(&self, _: i32) -> Sock {
-        1
+    fn close(&self, _: Sock) -> SocketResult {
+        Ok(())
     }
-    fn close(&self, _: Sock) -> bool {
-        true
+    fn bind(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+        Ok(())
     }
-    fn bind(&self, _: Sock, _: SocketAddrV4) -> bool {
-        true
+    fn listen(&self, _: Sock, _: i32) -> SocketResult {
+        Ok(())
     }
-    fn listen(&self, _: Sock, _: i32) -> bool {
-        true
-    }
-    fn accept(&self, _: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
+    fn accept(&self, _: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
         let mut packets = self.0.lock().unwrap();
         packets.pop_front().map(|(_, from)| (2, from)).ok_or(SocketError::WouldBlock)
     }
-    fn connect(&self, _: Sock, _: SocketAddrV4) -> bool {
-        true
+    fn connect(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+        Ok(())
     }
-    fn local_address(&self, _: Sock) -> Option<SocketAddrV4> {
-        Some(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 33334))
+    fn local_address(&self, _: Sock) -> SocketResult<SocketAddrV4> {
+        Ok(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 33334))
     }
-    fn set_non_blocking(&self, _: Sock, _: bool) -> bool {
-        true
+    fn set_non_blocking(&self, _: Sock, _: bool) -> SocketResult {
+        Ok(())
     }
-    fn set_broadcast(&self, _: Sock, _: bool) -> bool {
-        true
+    fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
+        Ok(())
     }
-    fn send(&self, _: Sock, data: &[u8]) -> Result<usize, SocketError> {
+    fn send(&self, _: Sock, data: &[u8]) -> SocketResult<usize> {
         Ok(data.len())
     }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize> {
         self.recv_from(socket, data).map(|(n, _)| n)
     }
-    fn peek(&self, _: Sock, _: &mut [u8]) -> Result<usize, SocketError> {
+    fn peek(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
         Err(SocketError::WouldBlock)
     }
-    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> Result<usize, SocketError> {
+    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
         Ok(data.len())
     }
-    fn recv_from(&self, _: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
+    fn recv_from(&self, _: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
         let (packet, from) = self.0.lock().unwrap().pop_front().ok_or(SocketError::WouldBlock)?;
         let n = packet.len().min(data.len());
         data[..n].copy_from_slice(&packet[..n]);
         Ok((n, from))
     }
-    fn select_event(&self, _: Sock, _: &Event, _: u32) -> bool {
-        true
+    fn select_event(&self, _: Sock, _: &Event, _: u32) -> SocketResult {
+        Ok(())
     }
     fn host_name(&self) -> Option<Vec<u8>> {
         Some(b"host".to_vec())
@@ -235,8 +232,7 @@ impl Host for Wire {
 pub fn tcp_datagrams(data: &[u8]) {
     let host = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 33334);
     let mut server = Server::new(b"game", b"10.0.0.9", false, true);
-    (server.socket, server.xfer_socket, server.port) = (1, 1, 33334);
-    (server.listening, server.xfer) = (true, true);
+    (server.stream, server.datagram, server.port) = (Some(1), Some(1), 33334);
     let mut buffer = [0u8; 0x200];
 
     let tcp = Tcp::new(Wire::new(data));
@@ -251,7 +247,7 @@ pub fn tcp_datagrams(data: &[u8]) {
         let _ = tcp.accept_for_xfer(&server);
     }
     let tcp = Tcp::new(Wire::new(data));
-    let connection = Connection { socket: 1, address: host, state: 0 };
+    let connection = Connection { socket: 1, address: host, kind: SocketKind::Datagram };
     while !tcp.host.0.lock().unwrap().is_empty() {
         let _ = tcp.receive(&connection, &mut buffer);
     }
@@ -410,7 +406,9 @@ impl ClientHost for Engine {
     }
     fn xfer_receive(&self, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
         let mut script = self.script.lock().unwrap();
-        let Some(Some(mut bytes)) = script.pop_front() else { return Err(ProtocolError::Native(None)) };
+        let Some(Some(mut bytes)) = script.pop_front() else {
+            return Err(ProtocolError::Socket(SocketError::ConnectionReset));
+        };
         if bytes.is_empty() {
             return Err(ProtocolError::Unavailable);
         }

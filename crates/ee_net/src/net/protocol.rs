@@ -167,7 +167,7 @@ pub fn shutdown() {
 pub(crate) mod tests {
     use super::*;
     use crate::runtime::NetRuntime;
-    use ee_net_tcp::host::{Adapter, Event, Sock, SocketError};
+    use ee_net_tcp::host::{Adapter, Event, Sock, SocketError, SocketKind, SocketResult};
     use std::net::{Ipv4Addr, SocketAddrV4};
 
     type Log = Arc<Mutex<Vec<String>>>;
@@ -192,61 +192,62 @@ pub(crate) mod tests {
     }
 
     impl Host for Fake {
-        fn startup(&self) -> bool {
+        fn startup(&self) -> SocketResult {
             self.say("startup");
-            self.starts
+            if self.starts {
+                Ok(())
+            } else {
+                Err(SocketError::NetworkDown)
+            }
         }
-        fn cleanup(&self) -> bool {
+        fn cleanup(&self) -> SocketResult {
             self.say("cleanup");
-            true
+            Ok(())
         }
-        fn last_error(&self) -> Option<SocketError> {
-            None
+        fn open(&self, _: SocketKind) -> SocketResult<Sock> {
+            Ok(1)
         }
-        fn open(&self, _: i32) -> Sock {
-            1
+        fn close(&self, _: Sock) -> SocketResult {
+            Ok(())
         }
-        fn close(&self, _: Sock) -> bool {
-            true
+        fn bind(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
-        fn bind(&self, _: Sock, _: SocketAddrV4) -> bool {
-            false
+        fn listen(&self, _: Sock, _: i32) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
-        fn listen(&self, _: Sock, _: i32) -> bool {
-            false
-        }
-        fn accept(&self, _: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
+        fn accept(&self, _: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
             Err(SocketError::WouldBlock)
         }
-        fn connect(&self, _: Sock, _: SocketAddrV4) -> bool {
-            false
+        fn connect(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
-        fn local_address(&self, _: Sock) -> Option<SocketAddrV4> {
-            None
+        fn local_address(&self, _: Sock) -> SocketResult<SocketAddrV4> {
+            Err(SocketError::NotASocket)
         }
-        fn set_non_blocking(&self, _: Sock, _: bool) -> bool {
-            false
+        fn set_non_blocking(&self, _: Sock, _: bool) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
-        fn set_broadcast(&self, _: Sock, _: bool) -> bool {
-            false
+        fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
-        fn send(&self, _: Sock, _: &[u8]) -> Result<usize, SocketError> {
+        fn send(&self, _: Sock, _: &[u8]) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
-        fn recv(&self, _: Sock, _: &mut [u8]) -> Result<usize, SocketError> {
+        fn recv(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
-        fn peek(&self, _: Sock, _: &mut [u8]) -> Result<usize, SocketError> {
+        fn peek(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
-        fn send_to(&self, _: Sock, _: &[u8], _: SocketAddrV4) -> Result<usize, SocketError> {
+        fn send_to(&self, _: Sock, _: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
             Err(SocketError::NotConnected)
         }
-        fn recv_from(&self, _: Sock, _: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
+        fn recv_from(&self, _: Sock, _: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
             Err(SocketError::WouldBlock)
         }
-        fn select_event(&self, _: Sock, _: &Event, _: u32) -> bool {
-            false
+        fn select_event(&self, _: Sock, _: &Event, _: u32) -> SocketResult {
+            Err(SocketError::NotASocket)
         }
         fn host_name(&self) -> Option<Vec<u8>> {
             None

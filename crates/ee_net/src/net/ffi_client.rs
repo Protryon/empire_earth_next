@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::{Arc, Weak};
 
 use ee_base::fs::{self, FileHandle};
+use ee_net_tcp::host::SocketKind;
 use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
@@ -71,9 +72,6 @@ pub trait ClientServices: Send + Sync {
 
 /// The service the game searches for
 const SERVICE: &[u8] = b"EEService";
-/// The plug-in's kinds of connection: a file transfer's and the game's
-const STREAM: i32 = 1;
-const DATAGRAM: i32 = 2;
 
 /// The game's client: the game's [`ClientServices`], its session's network plug-in, the engine's clock, events and
 /// threads.
@@ -193,10 +191,10 @@ impl ClientHost for ClFfiHost {
         event: &native::Event,
         timeout: u32,
     ) -> Result<Connection, ProtocolError> {
-        self.plugin.connect(name, host, address, DATAGRAM, event, timeout)
+        self.plugin.connect(name, host, address, SocketKind::Datagram, event, timeout)
     }
     fn connect_for_xfer(&self, connection: Connection, event: &native::Event) -> Result<Connection, ProtocolError> {
-        self.plugin.connect_for_xfer(Some(&connection), STREAM, event)
+        self.plugin.connect_for_xfer(&connection, event)
     }
     fn conn_close(&self, connection: Connection) -> Result<(), ProtocolError> {
         self.plugin.close_connection(connection)

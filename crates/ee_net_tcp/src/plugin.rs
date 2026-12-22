@@ -6,7 +6,7 @@
 //! thread is a Rust thread woken by a channel instead of TSEvents, and it no longer sets the FPU mode.
 
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -21,8 +21,10 @@ use crate::host::*;
 /// Why an NPIM entry point did not do its work; [`code`](Self::code) is the number the engine passes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtocolError {
-    /// A socket call failed, with its error if the system gave one.
-    Native(Option<SocketError>),
+    /// A socket call failed.
+    Socket(SocketError),
+    /// The LAN has a game at this address already.
+    Taken,
     /// No such client or detected game.
     BadIndex,
     /// Nothing has arrived yet.
@@ -38,7 +40,7 @@ pub enum ProtocolError {
 impl ProtocolError {
     pub const fn code(self) -> i32 {
         match self {
-            Self::Native(_) => 1,
+            Self::Socket(_) | Self::Taken => 1,
             Self::BadIndex => 3,
             Self::WouldBlock => 7,
             Self::Unavailable => 9,
@@ -53,7 +55,7 @@ impl From<SocketError> for ProtocolError {
     fn from(error: SocketError) -> Self {
         match error {
             SocketError::WouldBlock => Self::WouldBlock,
-            error => Self::Native(Some(error)),
+            error => Self::Socket(error),
         }
     }
 }
@@ -61,8 +63,8 @@ impl From<SocketError> for ProtocolError {
 impl std::fmt::Display for ProtocolError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Native(Some(error)) => return write!(f, "a socket call failed: {error}"),
-            Self::Native(None) => "a socket call failed",
+            Self::Socket(error) => return write!(f, "a socket call failed: {error}"),
+            Self::Taken => "a game has this address already",
             Self::BadIndex => "no such client or game",
             Self::WouldBlock => "nothing has arrived yet",
             Self::Unavailable => "not available",
@@ -106,8 +108,7 @@ pub struct Connection {
     pub socket: Sock,
     /// The peer address (read back by `connect_for_xfer`, whose "host" is the client's game connection).
     pub address: SocketAddrV4,
-    /// 1 = stream.
-    pub state: i32,
+    pub kind: SocketKind,
 }
 
 /// What a game is published with (`NPIMPublish`).
@@ -131,12 +132,12 @@ pub struct Publication<'a> {
 
 /// A hosted server (`TCPServer`). The threads of its game share it.
 pub struct Server {
-    pub socket: Sock,
-    pub xfer_socket: Sock,
+    /// The socket that takes stream connections, when the game was published with one.
+    pub stream: Option<Sock>,
+    /// The socket of the clients' datagrams, when the game was published with one.
+    pub datagram: Option<Sock>,
     /// The bound port.
     pub port: u16,
-    pub listening: bool,
-    pub xfer: bool,
     pub name: Vec<u8>,
     pub address: Vec<u8>,
     pub allow_duplicates: bool,
@@ -159,11 +160,9 @@ impl Server {
     /// A server with no sockets yet that takes new clients.
     pub fn new(name: &[u8], address: &[u8], allow_duplicates: bool, announce: bool) -> Self {
         Server {
-            socket: SOCK_INVALID,
-            xfer_socket: SOCK_INVALID,
+            stream: None,
+            datagram: None,
             port: 0,
-            listening: false,
-            xfer: false,
             name: name.to_vec(),
             address: address.to_vec(),
             allow_duplicates,
@@ -245,12 +244,15 @@ struct Searcher {
 pub struct Tcp<H: Host> {
     pub host: H,
     detected: Mutex<Vec<DetectedGame>>,
-    socket_lock: Mutex<()>,
+    /// One search at a time: each binds the game's port to hear the answers.
+    search_lock: Mutex<()>,
     cipher: Mutex<Cipher>,
     random: Mutex<Option<URandom>>,
     valid: AtomicBool,
-    xfer_socket: AtomicIsize,
-    listen_socket: AtomicIsize,
+    /// This client's transfer connection.
+    xfer_socket: Mutex<Option<Sock>>,
+    /// Where the clients' transfer connections come in.
+    listen_socket: Mutex<Option<Sock>>,
     adapter_index: AtomicU32,
     searcher: Mutex<Option<Searcher>>,
 }
@@ -274,12 +276,12 @@ impl<H: Host> Tcp<H> {
         Tcp {
             host,
             detected: Mutex::new(Vec::new()),
-            socket_lock: Mutex::new(()),
+            search_lock: Mutex::new(()),
             cipher: Mutex::new(Cipher::new()),
             random: Mutex::new(None),
             valid: AtomicBool::new(false),
-            xfer_socket: AtomicIsize::new(SOCK_INVALID),
-            listen_socket: AtomicIsize::new(SOCK_INVALID),
+            xfer_socket: Mutex::new(None),
+            listen_socket: Mutex::new(None),
             adapter_index: AtomicU32::new(0),
             searcher: Mutex::new(None),
         }
@@ -297,17 +299,12 @@ impl<H: Host> Tcp<H> {
         (i32::from(port) + offset) as u16
     }
 
-    /// The failure of the host's last call.
-    fn last_failure(&self) -> ProtocolError {
-        ProtocolError::Native(self.host.last_error())
-    }
-
     /// A datagram send's result code.
     fn sent_code(&self, sent: Result<usize, SocketError>, size: usize) -> Status {
         match sent {
             Ok(count) if count == size => Ok(()),
             Ok(_) => Err(ProtocolError::Unavailable),
-            Err(error) => Err(ProtocolError::Native(Some(error))),
+            Err(error) => Err(ProtocolError::Socket(error)),
         }
     }
 
@@ -334,14 +331,9 @@ impl<H: Host> Tcp<H> {
 
     /// `NPIMActivate`.
     pub fn activate(&self) -> Status {
-        if !self.host.startup() {
-            return Err(self.last_failure());
-        }
-        let probe = self.host.open(SOCK_STREAM);
-        if probe == SOCK_INVALID {
-            return Err(ProtocolError::Unavailable);
-        }
-        self.host.close(probe);
+        self.host.startup().map_err(ProtocolError::Socket)?;
+        let probe = self.host.open(SocketKind::Stream).map_err(|_| ProtocolError::Unavailable)?;
+        self.close_unused(probe);
         self.valid.store(true, Ordering::Relaxed);
         *self.random.lock() = Some(URandom::new(self.host.time_ms()));
         self.get_status();
@@ -350,9 +342,7 @@ impl<H: Host> Tcp<H> {
 
     /// `NPIMDeactivate`.
     pub fn deactivate(&self) -> Status {
-        if !self.host.cleanup() {
-            return Err(self.last_failure());
-        }
+        self.host.cleanup().map_err(ProtocolError::Socket)?;
         self.cipher.lock().clear();
         *self.random.lock() = None;
         self.valid.store(false, Ordering::Relaxed);
@@ -372,99 +362,88 @@ impl<H: Host> Tcp<H> {
 
     /// Closes a server's sockets and the transfer listener: the result says whether all closed.
     pub fn close_server(&self, server: &Server) -> Status {
-        let stream = if server.listening { self.close_socket(server.socket) } else { Ok(()) };
-        let datagram = if server.xfer { self.close_socket(server.xfer_socket) } else { Ok(()) };
+        let stream = server.stream.map_or(Ok(()), |socket| self.close_socket(socket));
+        let datagram = server.datagram.map_or(Ok(()), |socket| self.close_socket(socket));
         let listener = self.close_listener();
         stream.and(datagram).and(listener)
     }
 
     fn close_listener(&self) -> Status {
-        self.close_socket(self.listen_socket.load(Ordering::Relaxed))
+        let listener = self.listen_socket.lock().take();
+        listener.map_or(Ok(()), |socket| self.close_socket(socket))
     }
 
     fn close_socket(&self, socket: Sock) -> Status {
-        if self.host.close(socket) {
-            Ok(())
-        } else {
-            Err(self.last_failure())
-        }
+        self.host.close(socket).map_err(ProtocolError::Socket)
+    }
+
+    /// Closes a socket that did its work or whose own call failed: only that call's result counts.
+    fn close_unused(&self, socket: Sock) {
+        let _ = self.host.close(socket);
     }
 
     pub fn accept(&self, server: &Server) -> Result<Connection, ProtocolError> {
-        if !server.listening {
-            return Err(ProtocolError::Unavailable);
-        }
-        let (socket, _) = self.host.accept(server.socket)?;
-        Ok(Connection { socket, address: ANY, state: 1 })
+        let listener = server.stream.ok_or(ProtocolError::Unavailable)?;
+        let (socket, _) = self.host.accept(listener)?;
+        Ok(Connection { socket, address: ANY, kind: SocketKind::Stream })
     }
 
     /// A client's file transfer connection, given to its client (by address; the port is not compared).
     pub fn accept_for_xfer(&self, server: &Server) -> Result<Connection, ProtocolError> {
-        let listener = self.listen_socket.load(Ordering::Relaxed);
+        let listener = (*self.listen_socket.lock()).ok_or(ProtocolError::Unavailable)?;
         let (socket, peer) = self.host.accept(listener)?;
-        let connection = Connection { socket, address: ANY, state: 1 };
+        let connection = Connection { socket, address: ANY, kind: SocketKind::Stream };
         if !server.bind_transfer(*peer.ip(), connection) {
-            self.host.close(socket);
+            self.close_unused(socket);
             return Err(ProtocolError::BadTransfer);
         }
         Ok(connection)
     }
 
-    /// `NPIMConnect`. `kind` 1 = stream, otherwise datagram; 0 is [`ProtocolError::Unavailable`].
+    /// `NPIMConnect`.
     pub fn connect(
         &self,
         name: &[u8],
         host_name: &[u8],
         address: &[u8],
-        kind: i32,
+        kind: SocketKind,
         event: &Event,
         adapter: u32,
     ) -> Result<Connection, ProtocolError> {
-        if kind == 0 {
-            return Err(ProtocolError::Unavailable);
-        }
         self.adapter_index.store(self.find_adapter_address_index(adapter), Ordering::Relaxed);
         let (socket, target) = self.resolve_address(name, host_name, address, kind)?;
-        if kind == 1 && !self.host.connect(socket, target) {
-            let code = Err(self.last_failure());
-            self.host.close(socket);
-            return code;
-        }
-        let _lock = self.socket_lock.lock();
-        if self.host.bind(socket, ANY) {
-            self.host.select_event(socket, event, EVENT_READ);
-            Ok(Connection { socket, address: target, state: kind })
-        } else {
-            let error = self.last_failure();
-            self.host.close(socket);
-            Err(error)
-        }
+        let ready = match kind {
+            SocketKind::Stream => self.host.connect(socket, target),
+            SocketKind::Datagram => Ok(()),
+        };
+        self.or_close(socket, ready.and_then(|()| self.host.bind(socket, ANY)))?;
+        self.signal_on(socket, event, EVENT_READ);
+        Ok(Connection { socket, address: target, kind })
     }
 
     /// `NPIMConnectForXfer`: `host` is the client's game connection.
-    pub fn connect_for_xfer(
-        &self,
-        host: Option<&Connection>,
-        mode: i32,
-        event: &Event,
-    ) -> Result<Connection, ProtocolError> {
-        let Some(host) = host.filter(|_| mode == 1) else {
-            return Err(ProtocolError::BadTransfer);
-        };
-        self.xfer_socket.store(SOCK_INVALID, Ordering::Relaxed);
-        let socket = self.host.open(SOCK_STREAM);
-        if socket == SOCK_INVALID {
-            return Err(self.last_failure());
-        }
+    pub fn connect_for_xfer(&self, host: &Connection, event: &Event) -> Result<Connection, ProtocolError> {
+        *self.xfer_socket.lock() = None;
+        let socket = self.host.open(SocketKind::Stream).map_err(ProtocolError::Socket)?;
         let address = SocketAddrV4::new(*host.address.ip(), self.port(XFER_PORT));
-        if !self.host.connect(socket, address) {
-            let error = self.last_failure();
-            self.host.close(socket);
-            return Err(error);
-        }
-        self.xfer_socket.store(socket, Ordering::Relaxed);
-        self.host.select_event(socket, event, EVENT_READ);
-        Ok(Connection { socket, address, state: 1 })
+        self.or_close(socket, self.host.connect(socket, address))?;
+        *self.xfer_socket.lock() = Some(socket);
+        self.signal_on(socket, event, EVENT_READ);
+        Ok(Connection { socket, address, kind: SocketKind::Stream })
+    }
+
+    /// The result of the calls that prepared a new socket; a failure closes it.
+    fn or_close(&self, socket: Sock, result: SocketResult) -> Status {
+        result.map_err(|error| {
+            self.close_unused(socket);
+            ProtocolError::Socket(error)
+        })
+    }
+
+    /// Has `event` set when `socket` is ready for what `mask` names. A socket that cannot signal says so again at its
+    /// next call.
+    fn signal_on(&self, socket: Sock, event: &Event, mask: u32) {
+        let _ = self.host.select_event(socket, event, mask);
     }
 
     /// The socket for a connection to a game and the game's address; else the result code.
@@ -473,22 +452,22 @@ impl<H: Host> Tcp<H> {
         name: &[u8],
         host_name: &[u8],
         address: &[u8],
-        kind: i32,
+        kind: SocketKind,
     ) -> Result<(Sock, SocketAddrV4), ProtocolError> {
         let detected = self.detected.lock();
-        let socket = self.host.open(if kind == 1 { SOCK_STREAM } else { SOCK_DGRAM });
-        if socket == SOCK_INVALID {
-            return Err(self.last_failure());
-        }
+        let socket = self.host.open(kind).map_err(ProtocolError::Socket)?;
         if !detected.is_empty() {
             let found = detected.iter().find(|g| g.name == name && g.host == host_name && g.address == address);
             match found {
                 Some(game) => {
-                    let found = if kind == 1 { game.stream_address } else { game.datagram_address };
+                    let found = match kind {
+                        SocketKind::Stream => game.stream_address,
+                        SocketKind::Datagram => game.datagram_address,
+                    };
                     Ok((socket, SocketAddrV4::new(*found.ip(), self.port(GAME_PORT))))
                 }
                 None => {
-                    self.host.close(socket);
+                    self.close_unused(socket);
                     Err(ProtocolError::BadIndex)
                 }
             }
@@ -501,7 +480,7 @@ impl<H: Host> Tcp<H> {
             match found {
                 Some(ip) => Ok((socket, SocketAddrV4::new(ip, self.port(GAME_PORT)))),
                 None => {
-                    self.host.close(socket); // the C++ leaked it here
+                    self.close_unused(socket);
                     Err(ProtocolError::Unavailable)
                 }
             }
@@ -565,22 +544,20 @@ impl<H: Host> Tcp<H> {
             .and_then(|name| self.local_addresses(&name).get(index as usize).copied())
             .unwrap_or(Ipv4Addr::UNSPECIFIED);
         if local.is_unspecified() {
-            let socket = self.host.open(SOCK_DGRAM);
-            if socket != SOCK_INVALID {
+            if let Ok(socket) = self.host.open(SocketKind::Datagram) {
                 let remote = SocketAddrV4::new(Ipv4Addr::new(128, 127, 126, 125), 7);
-                if self.host.connect(socket, remote) {
-                    if let Some(bound) = self.host.local_address(socket) {
-                        local = *bound.ip();
-                    }
+                let bound = self.host.connect(socket, remote).and_then(|()| self.host.local_address(socket));
+                if let Ok(bound) = bound {
+                    local = *bound.ip();
                 }
-                self.host.close(socket);
+                self.close_unused(socket);
             }
         }
         local.to_string().into_bytes()
     }
 
     pub fn is_alive(&self, connection: &Connection) -> bool {
-        if connection.state != 1 {
+        if connection.kind == SocketKind::Datagram {
             return true;
         }
         let mut byte = [0u8; 1];
@@ -592,31 +569,24 @@ impl<H: Host> Tcp<H> {
 
     /// Creates a non-blocking stream or datagram socket bound to `port` (restarting the plug-in first, as the C++
     /// `CreateSocket` does): the socket and its bound port.
-    fn create_socket(&self, kind: i32, port: u16) -> Result<(Sock, u16), ProtocolError> {
+    fn create_socket(&self, kind: SocketKind, port: u16) -> Result<(Sock, u16), ProtocolError> {
         // (a failure shows in the socket call below)
         let _ = self.deactivate();
         let _ = self.activate();
-        let socket = self.host.open(kind);
-        if socket == SOCK_INVALID {
-            return Err(self.last_failure());
-        }
-        let ready = || {
-            if !self.host.set_non_blocking(socket, true)
-                || !self.host.bind(socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))
-            {
-                return None;
-            }
+        let socket = self.host.open(kind).map_err(ProtocolError::Socket)?;
+        let ready = || -> SocketResult<u16> {
+            self.host.set_non_blocking(socket, true)?;
+            self.host.bind(socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port))?;
             let bound = self.host.local_address(socket)?.port();
-            (kind != SOCK_STREAM || self.host.listen(socket, MAX_BACKLOG)).then_some(bound)
-        };
-        match ready() {
-            Some(bound) => Ok((socket, bound)),
-            None => {
-                let error = self.last_failure();
-                self.host.close(socket);
-                Err(error)
+            if kind == SocketKind::Stream {
+                self.host.listen(socket, MAX_BACKLOG)?;
             }
-        }
+            Ok(bound)
+        };
+        ready().map(|bound| (socket, bound)).map_err(|error| {
+            self.close_unused(socket);
+            ProtocolError::Socket(error)
+        })
     }
 
     /// `NPIMPublish`: the game's sockets, and the listener for its clients' file transfers.
@@ -626,19 +596,13 @@ impl<H: Host> Tcp<H> {
             && self.query_games(game.name).is_ok()
             && self.detected.lock().iter().any(|g| g.address == game.address)
         {
-            return Err(ProtocolError::Native(None));
+            return Err(ProtocolError::Taken);
         }
         self.adapter_index.store(self.find_adapter_address_index(game.adapter), Ordering::Relaxed);
         let mut server = Server::new(game.name, game.address, game.allow_duplicates, game.announce);
-        (server.listening, server.xfer) = (game.listening, game.xfer);
         self.open_sockets(&mut server, game, port)?;
         if let Err(error) = self.open_transfer_listener(game) {
-            if server.listening {
-                self.host.close(server.socket);
-            }
-            if server.xfer {
-                self.host.close(server.xfer_socket);
-            }
+            server.stream.into_iter().chain(server.datagram).for_each(|socket| self.close_unused(socket));
             return Err(error);
         }
         Ok(server)
@@ -647,19 +611,17 @@ impl<H: Host> Tcp<H> {
     /// The server's stream socket and then its datagram socket, on the port the first one got.
     fn open_sockets(&self, server: &mut Server, game: &Publication, mut port: u16) -> Status {
         if game.listening {
-            let (socket, bound) = self.create_socket(SOCK_STREAM, port)?;
+            let (socket, bound) = self.create_socket(SocketKind::Stream, port)?;
             port = bound;
-            (server.socket, server.port) = (socket, bound);
-            self.host.select_event(socket, game.data_event, EVENT_READ);
+            (server.stream, server.port) = (Some(socket), bound);
+            self.signal_on(socket, game.data_event, EVENT_READ);
         }
         if game.xfer {
-            let (socket, bound) = self.create_socket(SOCK_DGRAM, port).inspect_err(|_| {
-                if server.socket != SOCK_INVALID {
-                    self.host.close(server.socket);
-                }
-            })?;
-            (server.xfer_socket, server.port) = (socket, bound);
-            self.host.select_event(socket, game.data_event, EVENT_READ);
+            let (socket, bound) = self
+                .create_socket(SocketKind::Datagram, port)
+                .inspect_err(|_| server.stream.into_iter().for_each(|socket| self.close_unused(socket)))?;
+            (server.datagram, server.port) = (Some(socket), bound);
+            self.signal_on(socket, game.data_event, EVENT_READ);
         }
         // (only the datagram socket takes new clients)
         server.allow_new_connections(game.xfer);
@@ -667,27 +629,25 @@ impl<H: Host> Tcp<H> {
     }
 
     fn open_transfer_listener(&self, game: &Publication) -> Status {
-        let listener = self.host.open(SOCK_STREAM);
-        self.listen_socket.store(listener, Ordering::Relaxed);
+        let listener = self.host.open(SocketKind::Stream).map_err(ProtocolError::Socket)?;
         let local = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.port(XFER_PORT));
-        if listener == SOCK_INVALID
-            || !self.host.set_non_blocking(listener, true)
-            || !self.host.bind(listener, local)
-            || !self.host.listen(listener, MAX_BACKLOG)
-        {
-            let error = self.last_failure();
-            self.host.close(listener);
-            self.listen_socket.store(SOCK_INVALID, Ordering::Relaxed);
-            return Err(error);
+        let ready = self
+            .host
+            .set_non_blocking(listener, true)
+            .and_then(|()| self.host.bind(listener, local))
+            .and_then(|()| self.host.listen(listener, MAX_BACKLOG));
+        self.or_close(listener, ready)?;
+        if let Some(earlier) = self.listen_socket.lock().replace(listener) {
+            self.close_unused(earlier);
         }
-        self.host.select_event(listener, game.listen_event, EVENT_READ);
-        self.host.select_event(listener, game.accept_event, EVENT_ACCEPT);
+        self.signal_on(listener, game.listen_event, EVENT_READ);
+        self.signal_on(listener, game.accept_event, EVENT_ACCEPT);
         Ok(())
     }
 
     /// `NPIMReceive`: the bytes received. A datagram's discovery packets are dropped and other senders skipped.
     pub fn receive(&self, connection: &Connection, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
-        if connection.state == 1 {
+        if connection.kind == SocketKind::Stream {
             return Self::read_result(self.host.recv(connection.socket, buffer));
         }
         loop {
@@ -715,10 +675,8 @@ impl<H: Host> Tcp<H> {
     /// other strangers' packets are dropped ([`ProtocolError::WouldBlock`]); a new client the server does not take
     /// reads as 0 bytes from client 0.
     pub fn receive_from(&self, server: &Server, buffer: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
-        if !server.xfer {
-            return Err(ProtocolError::Unavailable);
-        }
-        let (n, from) = self.receive_datagram(server.xfer_socket, buffer)?;
+        let socket = server.datagram.ok_or(ProtocolError::Unavailable)?;
+        let (n, from) = self.receive_datagram(socket, buffer)?;
         if n == QUERY_PACKET_SIZE && buffer[1] == QUERY_PACKET_TYPE {
             if c_field(&buffer[2..2 + NAME_FIELD]) == server.name.as_slice()
                 && server.allows_new_connections()
@@ -739,10 +697,7 @@ impl<H: Host> Tcp<H> {
     }
 
     fn send_announcement(&self, server: &Server, mut from: SocketAddrV4) {
-        let socket = self.host.open(SOCK_DGRAM);
-        if socket == SOCK_INVALID {
-            return;
-        }
+        let Ok(socket) = self.host.open(SocketKind::Datagram) else { return };
         let mut packet = [0u8; ANNOUNCEMENT_PACKET_SIZE];
         packet[1] = ANNOUNCEMENT_PACKET_TYPE;
         copy_c_string(&mut packet[2..2 + NAME_FIELD], &server.name);
@@ -752,17 +707,17 @@ impl<H: Host> Tcp<H> {
         self.encipher(&mut packet[1..], key);
         from.set_port(self.port(GAME_PORT));
         let _ = self.host.send_to(socket, &packet, from);
-        self.host.close(socket);
+        self.close_unused(socket);
     }
 
     /// `NPIMSend`.
     pub fn send(&self, connection: &Connection, data: &mut [u8]) -> Status {
-        if connection.state == 1 {
+        if connection.kind == SocketKind::Stream {
             let mut remaining = data;
             while !remaining.is_empty() {
                 match self.host.send(connection.socket, remaining) {
                     Ok(count) => remaining = &mut remaining[count..],
-                    Err(error) => return Err(ProtocolError::Native(Some(error))),
+                    Err(error) => return Err(ProtocolError::Socket(error)),
                 }
             }
             return Ok(());
@@ -777,25 +732,20 @@ impl<H: Host> Tcp<H> {
 
     /// `NPIMSendTo`.
     pub fn send_to(&self, server: &Server, index: u32, data: &mut [u8]) -> Status {
-        if !server.xfer {
-            return Err(ProtocolError::Unavailable);
-        }
+        let socket = server.datagram.ok_or(ProtocolError::Unavailable)?;
         let client = server.client(index).ok_or(ProtocolError::IndexRange)?;
         if !data.is_empty() {
             let key = self.new_key();
             data[0] = key;
             self.encipher(&mut data[1..], key);
         }
-        self.sent_code(self.host.send_to(server.xfer_socket, data, client.address), data.len())
+        self.sent_code(self.host.send_to(socket, data, client.address), data.len())
     }
 
     /// `NPIMSendSingle`: one datagram from a temporary socket. `Ok` when the socket could not even be opened, as the
     /// C++ does.
     pub fn send_single(&self, host_name: &[u8], port: u16, data: &[u8]) -> Status {
-        let socket = self.host.open(SOCK_DGRAM);
-        if socket == SOCK_INVALID {
-            return Ok(());
-        }
+        let Ok(socket) = self.host.open(SocketKind::Datagram) else { return Ok(()) };
         let mut result = Ok(());
         let mut addresses = self.local_addresses(host_name);
         if addresses.is_empty() {
@@ -815,19 +765,19 @@ impl<H: Host> Tcp<H> {
             result = Err(ProtocolError::Unavailable);
         }
         if result.is_ok() {
-            if self.host.bind(socket, ANY) {
-                result = self.sent_code(self.host.send_to(socket, data, to), data.len());
-            } else {
-                result = Err(self.last_failure());
-            }
+            result = match self.host.bind(socket, ANY) {
+                Ok(()) => self.sent_code(self.host.send_to(socket, data, to), data.len()),
+                Err(error) => Err(ProtocolError::Socket(error)),
+            };
         }
-        self.host.close(socket);
+        self.close_unused(socket);
         result
     }
 
     /// The bytes that came on this client's transfer connection.
     pub fn xfer_receive(&self, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
-        Self::read_result(self.host.recv(self.xfer_socket.load(Ordering::Relaxed), buffer))
+        let socket = (*self.xfer_socket.lock()).ok_or(ProtocolError::Unavailable)?;
+        Self::read_result(self.host.recv(socket, buffer))
     }
 
     /// The bytes on a client's transfer connection, all of them: waits while its buffer is full, holding no lock.
@@ -839,7 +789,7 @@ impl<H: Host> Tcp<H> {
             match self.host.send(socket, remaining) {
                 Ok(count) => remaining = &remaining[count..],
                 Err(SocketError::WouldBlock) => self.host.sleep_ms(1),
-                Err(error) => return Err(ProtocolError::Native(Some(error))),
+                Err(error) => return Err(ProtocolError::Socket(error)),
             }
         }
         Ok(())
@@ -850,39 +800,28 @@ impl<H: Host> Tcp<H> {
         if name.is_empty() {
             return Ok(());
         }
-        let _lock = self.socket_lock.lock();
-        let send_socket = self.host.open(SOCK_DGRAM);
-        if send_socket == SOCK_INVALID {
-            return Err(self.last_failure());
-        }
+        let _one_search = self.search_lock.lock();
+        let send_socket = self.host.open(SocketKind::Datagram).map_err(ProtocolError::Socket)?;
         let result = self.query_games_with(send_socket, name);
-        self.host.close(send_socket);
+        self.close_unused(send_socket);
         result
     }
 
     fn query_games_with(&self, send_socket: Sock, name: &[u8]) -> Status {
         let to = SocketAddrV4::new(Ipv4Addr::BROADCAST, self.port(GAME_PORT));
-        if !self.host.set_broadcast(send_socket, true) {
-            return Err(self.last_failure());
-        }
+        self.host.set_broadcast(send_socket, true).map_err(ProtocolError::Socket)?;
         let local = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, self.port(GAME_PORT));
-        let receive_socket = self.host.open(SOCK_DGRAM);
-        if !self.host.bind(receive_socket, local) || !self.host.set_non_blocking(receive_socket, true) {
-            let code = Err(self.last_failure());
-            self.host.close(receive_socket);
-            return code;
-        }
+        let receive_socket = self.host.open(SocketKind::Datagram).map_err(ProtocolError::Socket)?;
+        let ready =
+            self.host.bind(receive_socket, local).and_then(|()| self.host.set_non_blocking(receive_socket, true));
+        self.or_close(receive_socket, ready)?;
         let mut query = [0u8; QUERY_PACKET_SIZE];
         query[1] = QUERY_PACKET_TYPE;
         copy_c_string(&mut query[2..2 + NAME_FIELD], name);
         let key = self.new_key();
         query[0] = key;
         self.encipher(&mut query[1..], key);
-        if let Err(error) = self.host.send_to(send_socket, &query, to) {
-            let code = Err(ProtocolError::Native(Some(error)));
-            self.host.close(receive_socket);
-            return code;
-        }
+        self.or_close(receive_socket, self.host.send_to(send_socket, &query, to).map(drop))?;
         let mut found: Vec<DetectedGame> = Vec::new();
         self.host.collect_datagrams(receive_socket, 1000, &mut |packet, from| {
             let key = packet[0];
@@ -901,7 +840,7 @@ impl<H: Host> Tcp<H> {
             }
         });
         *self.detected.lock() = found;
-        self.host.close(receive_socket);
+        self.close_unused(receive_socket);
         Ok(())
     }
 
@@ -944,8 +883,8 @@ impl<H: Host> Tcp<H> {
     }
 
     #[cfg(test)]
-    pub(crate) fn listen_socket(&self) -> Sock {
-        self.listen_socket.load(Ordering::Relaxed)
+    pub(crate) fn listen_socket(&self) -> &Mutex<Option<Sock>> {
+        &self.listen_socket
     }
 
     #[cfg(test)]

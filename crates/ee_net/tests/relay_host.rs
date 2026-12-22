@@ -22,7 +22,7 @@ fn event_new(manual: bool) -> Event {
 }
 use ee_net::net::relay_host::{virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
-use ee_net_tcp::host::{Host, ANY, SOCK_STREAM};
+use ee_net_tcp::host::{Host, SocketKind, ANY};
 use ee_net_tcp::plugin::{Connection, ProtocolError, Publication, Server, Status, Tcp};
 use url::Url;
 
@@ -166,7 +166,8 @@ fn a_host_and_two_clients_play_over_the_relay() {
         .iter()
         .zip(&client_evs)
         .map(|(tcp, evs)| {
-            let connection = tcp.connect(b"203.0.113.7", b"", b"", 2, &evs[0], 0).expect("a connection");
+            let connection =
+                tcp.connect(b"203.0.113.7", b"", b"", SocketKind::Datagram, &evs[0], 0).expect("a connection");
             assert_eq!(connection.address, SocketAddrV4::new(virtual_address(HOST_PEER), 33334));
             connection
         })
@@ -210,7 +211,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
     // The transfer streams: each client connects, the host accepts it into the client's slot.
     let mut xfers = Vec::new();
     for (slot, (tcp, connection)) in clients.iter().zip(&connections).enumerate() {
-        xfers.push(tcp.connect_for_xfer(Some(connection), 1, &client_evs[slot][1]).expect("a transfer connection"));
+        xfers.push(tcp.connect_for_xfer(connection, &client_evs[slot][1]).expect("a transfer connection"));
         let accepted = until_ready(&accept_ev, "a transfer connect", || host.accept_for_xfer(&server));
         assert!(host.is_alive(&accepted.expect("an accepted transfer")));
         assert!(server.client(slot as u32).is_some_and(|client| client.transfer.is_some()));
@@ -219,7 +220,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
     let accepted: Vec<Connection> =
         [0, 1].map(|slot| server.client(slot).and_then(|client| client.transfer).expect("accepted")).to_vec();
     for connection in &accepted {
-        assert!(host.host.select_event(connection.socket, &host_xfer_ev, ee_net_tcp::host::EVENT_READ));
+        assert_eq!(host.host.select_event(connection.socket, &host_xfer_ev, ee_net_tcp::host::EVENT_READ), Ok(()));
     }
 
     // Host to clients: more than a relay frame, interleaved; each client gets its own bytes, whole and in order.
@@ -276,8 +277,8 @@ fn a_client_transfer_connect_waits_for_the_host() {
     let client =
         RelayHost::open(&rt.net_handle(), &relay.launch(&game, 1), RelayOptions::default()).expect("the relay opens");
     // Datagrams sent before the host is there wait for it.
-    let game_socket = client.open(ee_net_tcp::host::SOCK_DGRAM);
-    assert!(client.bind(game_socket, ANY));
+    let game_socket = client.open(SocketKind::Datagram).expect("a socket");
+    assert_eq!(client.bind(game_socket, ANY), Ok(()));
     let host_game = SocketAddrV4::new(virtual_address(HOST_PEER), 33334);
     assert_eq!(client.send_to(game_socket, b"early", host_game), Ok(5));
 
@@ -287,18 +288,18 @@ fn a_client_transfer_connect_waits_for_the_host() {
         std::thread::sleep(Duration::from_millis(300));
         RelayHost::open(&handle, &launch, RelayOptions::default()).expect("the host's relay opens")
     });
-    let stream = client.open(SOCK_STREAM);
+    let stream = client.open(SocketKind::Stream).expect("a socket");
     let started = Instant::now();
-    assert!(client.connect(stream, SocketAddrV4::new(virtual_address(HOST_PEER), 33335)));
+    assert_eq!(client.connect(stream, SocketAddrV4::new(virtual_address(HOST_PEER), 33335)), Ok(()));
     assert!(started.elapsed() >= Duration::from_millis(250), "the connect waited for the host");
     let host = opener.join().expect("the opener");
 
     // The host's session is not made yet: the open and the bytes after it wait for its listener.
     assert_eq!(client.send(stream, b"early bytes"), Ok(11));
     std::thread::sleep(Duration::from_millis(100));
-    let listener = host.open(SOCK_STREAM);
-    assert!(host.bind(listener, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33335)));
-    assert!(host.listen(listener, 4));
+    let listener = host.open(SocketKind::Stream).expect("a socket");
+    assert_eq!(host.bind(listener, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33335)), Ok(()));
+    assert_eq!(host.listen(listener, 4), Ok(()));
     let (accepted, _) = host.accept(listener).expect("the held open is accepted");
     let mut buffer = [0u8; 16];
     let deadline = Instant::now() + WAIT;
@@ -312,9 +313,9 @@ fn a_client_transfer_connect_waits_for_the_host() {
     assert_eq!(&buffer[..n], b"early bytes");
 
     // The early datagram waited for the host's game socket too.
-    let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
-    assert!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)));
-    assert!(host.select_event(host_socket, &event_new(true), ee_net_tcp::host::EVENT_READ));
+    let host_socket = host.open(SocketKind::Datagram).expect("a socket");
+    assert_eq!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)), Ok(()));
+    assert_eq!(host.select_event(host_socket, &event_new(true), ee_net_tcp::host::EVENT_READ), Ok(()));
     let deadline = Instant::now() + WAIT;
     let (n, from) = loop {
         if let Ok(read @ (1.., _)) = host.recv_from(host_socket, &mut buffer) {
@@ -336,14 +337,14 @@ fn a_holding_host_admits_its_clients_only_when_asked() {
         RelayHost::open(&rt.net_handle(), &relay.launch(&game, HOST_PEER), RelayOptions::default()).expect("host");
     host.hold_peers();
     let client = RelayHost::open(&rt.net_handle(), &relay.launch(&game, 1), RelayOptions::default()).expect("client");
-    let host_socket = host.open(ee_net_tcp::host::SOCK_DGRAM);
-    assert!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)));
+    let host_socket = host.open(SocketKind::Datagram).expect("a socket");
+    assert_eq!(host.bind(host_socket, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 33334)), Ok(()));
     // an event: the socket does not block (the game's server reads it so)
     let event = event_new(true);
-    assert!(host.select_event(host_socket, &event, ee_net_tcp::host::EVENT_READ));
+    assert_eq!(host.select_event(host_socket, &event, ee_net_tcp::host::EVENT_READ), Ok(()));
 
-    let game_socket = client.open(ee_net_tcp::host::SOCK_DGRAM);
-    assert!(client.bind(game_socket, ANY));
+    let game_socket = client.open(SocketKind::Datagram).expect("a socket");
+    assert_eq!(client.bind(game_socket, ANY), Ok(()));
     let host_game = SocketAddrV4::new(virtual_address(HOST_PEER), 33334);
     assert_eq!(client.send_to(game_socket, b"request", host_game), Ok(7));
 

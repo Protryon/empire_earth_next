@@ -136,7 +136,8 @@ impl FarmTransport {
             }
             Self::Client(weak) => {
                 if let Some(client) = weak.upgrade() {
-                    client.process_user_input(message(), 0xff, false);
+                    // (one the throttle drops has been given back)
+                    client.process_user_input(message(), 0xff, false).ok();
                 }
             }
         }
