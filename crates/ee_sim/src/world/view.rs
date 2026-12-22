@@ -1513,11 +1513,11 @@ impl<'t> WorldView<'t> {
     }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
-        self.rts().get().mNumPlayers as u64
+        self.records.with_rts(|r| r.mNumPlayers) as u64
     }
     /// `mCurrentPlayer` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        self.fields().get().mCurrentPlayer as i64
+        self.records.with_fields(|f| f.mCurrentPlayer) as i64
     }
     /// Read an installed slot by index, even when a different player is published there.
     pub fn player_in(&self, world: &'t crate::World, index: usize) -> Option<PlayerView<'t>> {
@@ -1540,7 +1540,7 @@ impl<'t> WorldView<'t> {
     }
     /// Published identity only. Reading a handle never follows a pointer.
     pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(*self.rts().get().mPlayers.get(index)?)
+        PlayerHandle::from_raw(self.records.with_rts(|r| r.mPlayers.get(index).copied())?)
     }
     /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
@@ -1550,24 +1550,24 @@ impl<'t> WorldView<'t> {
         self.player_handle(usize::try_from(self.current_player_index()).ok()?)
     }
     pub fn map_handle(&self) -> Option<u64> {
-        let handle = self.rts().get().mMap as u64;
+        let handle = self.records.with_rts(|r| r.mMap) as u64;
         (handle != 0).then_some(handle)
     }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
-        self.rts().get().mGameSpeed
+        self.records.with_rts(|r| r.mGameSpeed)
     }
     /// `mPopulationLimit`
     pub fn population_limit(&self) -> i64 {
-        self.rts().get().mPopulationLimit as i64
+        self.records.with_rts(|r| r.mPopulationLimit) as i64
     }
     /// `mPlayerPopulationLimit`
     pub fn player_population_limit(&self) -> i64 {
-        self.rts().get().mPlayerPopulationLimit as i64
+        self.records.with_rts(|r| r.mPlayerPopulationLimit) as i64
     }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
-        self.fields().get().mNumberOfWondersToWin as u64
+        self.records.with_fields(|f| f.mNumberOfWondersToWin) as u64
     }
     pub fn game_options(&self) -> HeaderValue<EeAppOptionsFields> {
         HeaderValue(self.records.game_options())
@@ -1576,36 +1576,40 @@ impl<'t> WorldView<'t> {
         HeaderValue(self.records.lobby_options())
     }
     pub fn victory_enabled(&self) -> bool {
-        self.fields().get().mVictoryEnabled
+        self.records.with_fields(|f| f.mVictoryEnabled)
     }
     pub fn game_screen_active(&self) -> bool {
-        self.fields().get().mGameScreenActive
+        self.records.with_fields(|f| f.mGameScreenActive)
     }
     pub fn loading_saved_game(&self) -> bool {
-        self.fields().get().mLoadingSavedGame
+        self.records.with_fields(|f| f.mLoadingSavedGame)
     }
     pub fn cheats_enabled(&self) -> bool {
-        self.fields().get().mCheatsEnabled
+        self.records.with_fields(|f| f.mCheatsEnabled)
     }
     pub fn in_cinematic(&self) -> bool {
-        self.fields().get().mInCinematic
+        self.records.with_fields(|f| f.mInCinematic)
     }
     pub fn user_paused(&self) -> bool {
-        self.fields().get().mUserPaused
+        self.records.with_fields(|f| f.mUserPaused)
     }
     pub fn using_carbon(&self) -> bool {
-        self.fields().get().mUsingCarbon
+        self.records.with_fields(|f| f.mUsingCarbon)
     }
     pub fn teams_locked(&self) -> bool {
-        self.fields().get().mTeamsLocked
+        self.records.with_fields(|f| f.mTeamsLocked)
     }
     /// `mClearing`
     pub fn clearing(&self) -> bool {
-        self.fields().get().mClearing
+        self.records.with_fields(|f| f.mClearing)
     }
     /// Take a fresh copy so callbacks cannot retain the clock lock.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
         self.clock?.snapshot()
+    }
+
+    pub(crate) fn observes_clock(&self, clock: &crate::units::physics_save::SessionClock) -> bool {
+        self.clock.is_some_and(|bound| bound.observes(clock))
     }
 
     /// `gPhysics->mGameTime` (0 before the physics exists)
@@ -1645,6 +1649,9 @@ impl<'t> std::ops::Deref for ArenaView<'t> {
 impl<'t> ArenaView<'t> {
     pub fn header(self) -> WorldView<'t> {
         self.header
+    }
+    pub(crate) fn world(&self) -> &'t crate::World {
+        self.arena
     }
     /// Nonempty published slots in RTS order. During setup this order can
     /// differ from the installed simulation roster. Read the header once.

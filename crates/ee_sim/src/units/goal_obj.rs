@@ -1966,9 +1966,16 @@ mod tests {
         use super::super::rust_goal::{GoalBase, GoalUpdate};
         let owner = crate::units::rust_goal::TEST_GOAL_OWNER;
         assert!(goal_b1c(goal, sim_world));
-        let fields =
-            GoalBase { action: 7, b1c: false, id: 99, b1d: true, start_time: 5, creation_time: 6, path_attempts: 4 };
-        GoalUpdate::Active(false).apply(goal, sim_world);
+        let fields = GoalBase {
+            action: 7,
+            b1c: false,
+            id: 99,
+            b1d: true,
+            start_time: 5,
+            creation_time: 6,
+            path_attempts: 4,
+            inactive: true,
+        };
         GoalUpdate::Restore(fields).apply(goal, sim_world);
         assert!(!goal_base(goal, sim_world).unwrap().is_active);
         assert_eq!(GoalOrder::read_for(owner, goal, sim_world).base.map(GoalBase::from), Some(fields));

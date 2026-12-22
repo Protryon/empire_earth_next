@@ -1,0 +1,27 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -391,4 +391,8 @@
+
+ local function repair_buildings(view, memory)
++    -- Still try the first repair. When a crew was sent last pass
++    -- and the enemy is still attacking, wait one pass for relief.
++    local last = memory.civ.repairs or {}
++    memory.civ.repairs = {}
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -421,5 +425,5 @@
+         end
+         if best ~= nil then
+-            local a = firing(view, memory, b)
++            local a = last[b.id] and firing(view, memory, b)
+             if a then
+                 print(string.format("classic_lua repair.fire worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
+@@ -428,5 +432,7 @@
+             else
+                 table.remove(workers, bk)
+-                ai.repair({best.id}, b.id)
++                if ai.repair({best.id}, b.id) == "ok" then
++                    memory.civ.repairs[b.id] = true
++                end
+             end
+         end

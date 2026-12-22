@@ -1004,7 +1004,7 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
 /// one. Only a session with no RTS header uses the installed map directly.
 pub(crate) fn restore_map(world: &crate::World) -> u64 {
     match crate::world::WorldView::from_world(world) {
-        Some(view) => view.rts().get().mMap as u64,
+        Some(view) => view.map_handle().unwrap_or(0),
         None => world.map().map_or(0, |map| map.as_handle()),
     }
 }

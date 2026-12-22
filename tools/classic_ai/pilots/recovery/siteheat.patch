@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -883,4 +883,8 @@
+             if code ~= "ok" then
+                 return false
++            end
++            if view.era >= ERA.copper then
++                print(string.format("classic_lua build.site id=%d class=%s pos=%d,%d worker=%d threat=%d",
++                    id, class, x, y, w.id, ai.danger(x, y)))
+             end
+         end

@@ -555,6 +555,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             if sim {
                 sim_preferences();
             }
+            session.shared.sounds.set_unheard(ee_audio::sound::managerobj::unheard());
             world.command(super::startup::update_data_paths);
             // the original tests the constant 1 here
             if !sim {
