@@ -1807,7 +1807,7 @@ impl PlayerMutation for Arrange {
         };
         let slots = formations::place_at_in(world, center, group, yaw)
             .into_iter()
-            .map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading })
+            .map(|s| Slot { position: s.position, unit: world.units().handle_of_opt(s.unit), heading: s.heading })
             .collect();
         let active = world.groups().get(group).expect("live group");
         let members = active

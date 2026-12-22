@@ -23,11 +23,6 @@ mod sys {
     pub(crate) use ee_sim::units::pm::ee_units_pm_step0;
 }
 
-#[inline]
-fn cptr<T>(h: usize) -> *const T {
-    core::ptr::with_exposed_provenance(h)
-}
-
 /// Direct Rust answers for [`EeFixtureOp`] cases that previously bounced through `EETestFixture.cpp`'s
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(
@@ -308,11 +303,11 @@ pub(super) fn ally(
     other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    if player == 0 || other == 0 {
+    if other == 0 {
         return;
     }
+    let Some(refs) = ee_sim::units::player::refs_of(owner, player as u64) else { return };
     let has_map = gc::records::world_rts(&sim_world.shared).mMap != 0;
-    let refs = ee_sim::units::player::ee_units_player_refs(owner, cptr(player));
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
