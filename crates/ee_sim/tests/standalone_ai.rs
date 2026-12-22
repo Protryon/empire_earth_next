@@ -2030,7 +2030,15 @@ fn installed_production_queues_pay_cancel_and_reuse_the_refund() {
             let archive = UnitArchive::decode(&bytes).unwrap();
             store.update(|world| archive.restore(world)).unwrap();
             let mut host = Game::for_owner(store.as_ref());
-            store.update(|sim_world| remove_research(&mut host, building, i64::from(citizen), 0, sim_world));
+            store.update(|sim_world| {
+                remove_research(
+                    &mut host,
+                    ee_sim::ids::UnitHandle::from_u64(building),
+                    i64::from(citizen),
+                    0,
+                    sim_world,
+                )
+            });
             store.inspect(|world| {
                 assert!(world.units().get_by_handle(building).unwrap().complex.mBuildQueue.is_empty());
                 assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 7);

@@ -202,13 +202,7 @@ pub(crate) mod game {
         fn can_reach_tile(&mut self, sim_world: &mut crate::World) -> bool {
             let [x, y] = self.ground.expect("attack ground has a point");
             let (x, y) = ground_tile(x, y);
-            crate::units::cu_world::can_reach_tile(
-                &mut Game::for_owner(self.owner),
-                UnitHandle::opt_u64(self.unit),
-                x,
-                y,
-                sim_world,
-            )
+            crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y, sim_world)
         }
         type Surface = crate::units::ucs_impact::PreparedImpact;
         fn finish_impact(&mut self, surface: Self::Surface, sim_world: &mut crate::World) -> bool {
@@ -232,7 +226,7 @@ pub(crate) mod game {
         fn set_animation(&mut self, index: i32, sim_world: &mut crate::World) {
             crate::units::cu_body::set_animation(
                 &mut Game::for_owner(self.owner),
-                UnitHandle::opt_u64(self.unit),
+                self.unit,
                 i64::from(index),
                 -1,
                 false,

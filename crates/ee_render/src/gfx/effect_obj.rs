@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
 
 use crate::gfx::draw_list::DrawList;
@@ -276,9 +276,9 @@ pub type SharedOwner = dyn tests::MockEffectOwner + Sync;
 fn release_endpoint(owner: &EffectOwner, unit: u64, sim_world: &mut ee_sim::World) {
     // The legacy marching-line endpoints are stored without generation IDs.
     #[cfg(not(test))]
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
-    owner.release_effect_unit(unit, None, sim_world);
+    owner.release_effect_unit(UnitHandle::from_u64(unit), None, sim_world);
 }
 
 /// Which retained unit supplies the remembered silhouette on a hidden tile.
@@ -510,7 +510,7 @@ impl EffectId {
     ) {
         let w = world();
         let units = effect_units(self);
-        let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit, sim_world) };
+        let unit_id = if unit == 0 { None } else { units.retain_effect_unit(UnitHandle::from_u64(unit), sim_world) };
         let slot = EffectUnitSlot::held(unit, unit_id);
         let media = graphic_effect.map(|g| EffectMedia::attach(token, g.handle()));
         let replaced = arena::with(self, |fx| {
@@ -585,7 +585,7 @@ impl EffectId {
             Retirement::Queued(units, links, farm) => {
                 // The simulation is done with the field now, not when the renderer has drawn it.
                 if let Some(farm) = farm {
-                    farm.end(ee_sim::ids::UnitHandle::from_u64(links.unit.handle()), sim_world);
+                    farm.end(UnitHandle::from_u64(links.unit.handle()), sim_world);
                 }
                 release_targets(units, &links, sim_world);
                 release_attachment(units, &links, sim_world);
@@ -629,7 +629,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
     }
     if k == kind::FARM {
         if let Some(farm) = fx.farm.take() {
-            farm.end(ee_sim::ids::UnitHandle::from_u64(fx.head.unit.handle()), sim_world);
+            farm.end(UnitHandle::from_u64(fx.head.unit.handle()), sim_world);
         }
         models[1] = fx.record.farm.ground;
         models[2] = fx.record.farm.ground_copy;
@@ -664,7 +664,7 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
 fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     // a saved target holds no generation: nothing to release
     if let EffectUnitSlot::Held { handle, id } = h.target {
-        units.release_effect_unit(handle.get(), id, sim_world);
+        units.release_effect_unit(UnitHandle::from_u64(handle.get()), id, sim_world);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
@@ -677,7 +677,7 @@ fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_
 
 fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     if let EffectUnitSlot::Held { handle, id } = h.unit {
-        units.release_effect_unit(handle.get(), id, sim_world);
+        units.release_effect_unit(UnitHandle::from_u64(handle.get()), id, sim_world);
     }
 }
 
@@ -1056,8 +1056,8 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::Wor
     let keeps = fx.record.keeps_unit;
     let h = &mut fx.head;
     if h.unit.handle() == old && !keeps {
-        units.release_effect_unit(h.unit.handle(), h.unit.id(), sim_world);
-        h.unit = EffectUnitSlot::held(new, units.retain_effect_unit(new, sim_world));
+        units.release_effect_unit(UnitHandle::from_u64(h.unit.handle()), h.unit.id(), sim_world);
+        h.unit = EffectUnitSlot::held(new, units.retain_effect_unit(UnitHandle::from_u64(new), sim_world));
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -1068,11 +1068,11 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::Wor
         };
         if moves && old == end.handle() {
             if i == 2 {
-                units.release_effect_unit(end.handle(), end.id(), sim_world);
+                units.release_effect_unit(UnitHandle::from_u64(end.handle()), end.id(), sim_world);
             } else {
                 release_endpoint(units, end.handle(), sim_world);
             }
-            let held = units.retain_effect_unit(new, sim_world);
+            let held = units.retain_effect_unit(UnitHandle::from_u64(new), sim_world);
             // the ends keep no generation (their releases are by handle)
             *end = EffectUnitSlot::held(new, if i == 2 { held } else { None });
         }
@@ -1265,12 +1265,12 @@ impl EffectId {
         }
         let mut res = 0;
         let id = arena::with(self, |fx| fx.head.unit.saved_value());
-        let (unit, unit_id) = if id == 0xffff_ffff { (0, None) } else { units.restore_effect_unit(id, sim_world) };
-        if id != 0xffff_ffff && unit == 0 {
+        let (unit, unit_id) = if id == 0xffff_ffff { (None, None) } else { units.restore_effect_unit(id, sim_world) };
+        if id != 0xffff_ffff && unit.is_none() {
             res = REMOVE;
         }
         let (regions, tile, is_2d, target, ends) = arena::with(self, |fx| {
-            fx.head.unit = EffectUnitSlot::held(unit, unit_id);
+            fx.head.unit = EffectUnitSlot::held(UnitHandle::opt_u64(unit), unit_id);
             let h = &fx.head;
             (fx.record.region_table, (fx.record.tile_x, fx.record.tile_y), h.is_2d, h.target, [h.from_unit, h.to_unit])
         });
@@ -1285,14 +1285,14 @@ impl EffectId {
         if k == kind::TRACER_BEAM {
             let (target, target_id) = if res == 0 && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
                 let restored = units.restore_effect_unit(target.saved_value(), sim_world);
-                if restored.0 == 0 {
+                if restored.0.is_none() {
                     res = REMOVE;
                 }
                 restored
             } else {
-                (0, None)
+                (None, None)
             };
-            arena::with(self, |fx| fx.head.target = EffectUnitSlot::held(target, target_id));
+            arena::with(self, |fx| fx.head.target = EffectUnitSlot::held(UnitHandle::opt_u64(target), target_id));
             return res;
         }
         if k == kind::MARCHING_LINE {

@@ -256,7 +256,7 @@ impl Action {
                     }
                 }
                 PendingPass::Release => {
-                    if let Some(release) = FinalRelease::take(w, unit) {
+                    if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit)) {
                         return Self::PendingRelease { cursor, release };
                     }
                 }
@@ -309,7 +309,7 @@ impl Action {
                 Self::prepare_kill(w, player, next)
             }
             Self::Release { unit, index } => {
-                if let Some(release) = FinalRelease::take(w, unit.handle) {
+                if let Some(release) = FinalRelease::take(w, crate::ids::UnitHandle::from_u64(unit.handle)) {
                     return Self::FinalizeKilled { release, index };
                 }
                 Self::Next(index).advance(w, Some(player))
@@ -760,7 +760,7 @@ mod tests {
         let player = w.register_unplaced_player(pl);
         let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, Some(player));
         let PendingRelease { cursor, release } = action else { panic!("missing final release") };
-        assert_eq!(release.unit, first);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(first));
         assert_eq!(release.release, super::super::cu_records::Release::Simple);
         w.units_mut().remove(a).unwrap();
         w.units_mut().add_holder(b);
@@ -786,7 +786,7 @@ mod tests {
         let mut walk = RosterWalk::single(player, BeginKills);
         assert!(walk.advance(&mut world));
         let Some((_, PendingRelease { cursor, release })) = walk.current.take() else { panic!("last pending unit") };
-        assert_eq!(release.unit, unit);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(unit));
         world.units_mut().remove(key);
         walk.current = Some((Some(player), Pending(cursor)));
         assert!(!walk.advance(&mut world));

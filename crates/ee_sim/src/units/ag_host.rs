@@ -392,7 +392,12 @@ impl AgHost for AgGame<'_> {
         cu_misc::clear_goal_queue(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q), sim_world);
     }
     fn clear_goals(&mut self, u: u64, q: u32, sim_world: &mut crate::World) {
-        super::cu_life::clear_goals(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(q as i32), sim_world);
+        super::cu_life::clear_goals(
+            &mut ComplexUnitGame::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(u),
+            i64::from(q as i32),
+            sim_world,
+        );
     }
     fn queue_goal(&mut self, u: u64, entry: QueueEntry, sim_world: &mut crate::World) {
         goals::queue_and_refresh(
@@ -416,19 +421,29 @@ impl AgHost for AgGame<'_> {
         goals::change_timer_in(self.owner, u, 1, goals::TimerUpdate::Extend { delay: 1 }, sim_world);
     }
     fn act(&mut self, u: u64, action: i32, sim_world: &mut crate::World) {
-        super::cu_body::start_action(&mut ComplexUnitGame::for_owner(self.owner), u, i64::from(action), sim_world);
+        super::cu_body::start_action(
+            &mut ComplexUnitGame::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(u),
+            i64::from(action),
+            sim_world,
+        );
         super::uck_kinds::game::current_action(self.owner, u, true, sim_world);
     }
     fn squadron(&mut self, u: u64, goal: Option<GoalId>, flag: bool, queued: bool, sim_world: &mut crate::World) {
         let mut game = ComplexUnitGame::for_owner(self.owner);
         if queued {
-            cu_world::queue_squadron_goals(&mut game, u, goal, flag, sim_world);
+            cu_world::queue_squadron_goals(&mut game, crate::ids::UnitHandle::from_u64(u), goal, flag, sim_world);
         } else {
-            cu_world::set_squadron_goals(&mut game, u, goal, flag, sim_world);
+            cu_world::set_squadron_goals(&mut game, crate::ids::UnitHandle::from_u64(u), goal, flag, sim_world);
         }
     }
     fn clear_gathered(&mut self, u: u64, sim_world: &mut crate::World) {
-        cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), u, 0, sim_world);
+        cu_misc::set_gathered_resource(
+            &mut ComplexUnitGame::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(u),
+            None,
+            sim_world,
+        );
     }
     fn set_special_attack(&mut self, u: u64, v: bool, sim_world: &mut crate::World) {
         EditTarget::Direct(u).edit(

@@ -1372,7 +1372,7 @@ pub mod game {
             crate::units::cu_misc::replace_resource(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
                 crate::units::step::StepUnit::Live(unit),
-                0,
+                None,
                 sim_world,
             );
         }
@@ -1528,7 +1528,7 @@ pub mod game {
             let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize, sim_world);
             crate::units::cu_misc::finish_queue_clear(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                actor,
+                crate::ids::UnitHandle::from_u64(actor),
                 index,
                 sim_world,
             );
@@ -1826,7 +1826,13 @@ pub mod game {
                 y,
                 player_id,
                 |complex, sim_world| {
-                    crate::units::cu_body::game::complete_building(self.owner, complex, false, true, sim_world);
+                    crate::units::cu_body::game::complete_building(
+                        self.owner,
+                        crate::ids::UnitHandle::from_u64(complex),
+                        false,
+                        true,
+                        sim_world,
+                    );
                 },
                 sim_world,
             )

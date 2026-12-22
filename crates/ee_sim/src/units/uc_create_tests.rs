@@ -809,7 +809,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     let ArmResult::Release(link, last) = launch.advance(UnitStep::for_tick(&mut w, shot), ArmStage::Launcher) else {
         panic!("expected final release");
     };
-    assert_eq!(last.unit, old);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(old));
     let c = &w.units().get(id).unwrap().complex;
     assert_eq!(c.mOwner, Some(previous));
     assert_eq!(c.mLauncherClass, Some(crate::ids::ClassId::new(3)));

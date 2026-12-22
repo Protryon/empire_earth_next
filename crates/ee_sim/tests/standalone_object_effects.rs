@@ -3129,7 +3129,12 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
     s.owner.update(|sim_world| {
-        start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64, sim_world)
+        start_action(
+            &mut Game::for_owner(&s.owner),
+            ee_sim::ids::UnitHandle::from_u64(actor),
+            kActionGetNextPatrolPoint as i64,
+            sim_world,
+        )
     });
     assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());

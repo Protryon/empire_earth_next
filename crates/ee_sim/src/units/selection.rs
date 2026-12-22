@@ -6,6 +6,7 @@
 //! selection (`mActiveGroup`, an `EESelectedGroup`) is the one these members change; `mSelectedGroup` is the network
 //! selection.
 
+use crate::ids::UnitHandle;
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
 
 /// Selection decisions use the same generation for the unit, fog of war and player.
@@ -107,7 +108,7 @@ impl ViewReplacement {
             let group = world.selection_pair(self.player).active;
             self.group = Some(group);
             let old = world.viewed_unit(self.player);
-            if let Some(last) = super::cu_records::FinalRelease::take(world, old) {
+            if let Some(last) = super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)) {
                 return Err(last);
             }
             group
@@ -514,9 +515,9 @@ impl super::step::UnitStep<'_> {
     pub(super) fn install_view(mut self, player: u64) {
         let unit = self.handle;
         super::player::with_player_mut_in(self.world, player, |p| {
-            p.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(unit as usize);
+            p.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
         });
-        if unit != 0 {
+        if unit.is_some() {
             self.retain();
         }
     }
@@ -767,7 +768,7 @@ impl UpgradeBatch {
                     .rescale_flight_time(self.before.flight, self.after.flight);
             }
             if self.before.kind != self.after.kind {
-                self.effects = Some(super::cu_world::UnitEffects::rebuild(complex));
+                self.effects = Some(super::cu_world::UnitEffects::rebuild(crate::ids::UnitHandle::from_u64(complex)));
             }
         }
     }
@@ -901,7 +902,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;
     assert!(
-        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == handle)
+        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(handle))
     );
     assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
     let unit = world.units_mut().get_mut(second).unwrap();
@@ -909,7 +910,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     // No second panel. The area-effect callback changed the next member's health.
     unit.unit.mHitPoints = 3;
     assert!(
-        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == other)
+        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == UnitHandle::from_u64(other))
     );
     let unit = world.units().get(second).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
@@ -928,7 +929,7 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     pl.objects.mViewedUnit = RtsUnitHandle::from_raw(old as usize);
     let player = world.register_unplaced_player(pl);
     let mut change = ViewReplacement::new(player.raw_u64(), next);
-    assert_eq!(change.advance(&mut world).unwrap_err().unit, old);
+    assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));
     assert_eq!(world.viewed_unit(player.raw_u64()), old);
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the

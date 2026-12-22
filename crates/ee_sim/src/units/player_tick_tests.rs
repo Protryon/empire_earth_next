@@ -514,7 +514,7 @@ fn growth_releases_parent_before_reading_the_next_young_member() {
     else {
         panic!("release parent")
     };
-    assert_eq!(release.unit, p);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(p));
     assert_eq!(world.units().get(child).unwrap().reference_count, 1);
     let cx = &world.units().get(child).unwrap().complex;
     assert!(cx.mHolder.is_none());

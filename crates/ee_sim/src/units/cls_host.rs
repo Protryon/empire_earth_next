@@ -535,11 +535,11 @@ impl CondHost for ClsGame<'_> {
         )
     }
     fn condition_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
-        crate::units::cu_world::condition_target(
+        crate::ids::UnitHandle::opt_u64(crate::units::cu_world::condition_target(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             sim_world,
-        )
+        ))
     }
     fn distance_3d(&mut self, unit: u64, point: [f32; 3], sim_world: &crate::World) -> f32 {
         crate::units::uc_rest::game::distance_3d(self.owner, unit, point, sim_world)

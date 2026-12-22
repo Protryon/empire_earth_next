@@ -51,7 +51,7 @@ fn start_doors(
 pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     use crate::units::player_units::{queue_kill_key, Roster};
     let world = &mut *step.world;
-    let player = Roster::OwnerOf(step.handle).resolve(world);
+    let player = Roster::OwnerOf(crate::ids::UnitHandle::opt_u64(step.handle)).resolve(world);
     let mut current = step.key;
     while let Some(key) = current {
         current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);
@@ -349,7 +349,12 @@ impl ActionReads<'_> {
             self.host.step(
                 |mut step| {
                     if let Some(point) = step.height_point(height) {
-                        let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
+                        let value = ucn_noted::height_at_in(
+                            step.world,
+                            self.host.class,
+                            crate::ids::UnitHandle::opt_u64(step.handle),
+                            point,
+                        );
                         step.finish_height(height, value);
                     }
                 },

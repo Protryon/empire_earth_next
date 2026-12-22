@@ -310,7 +310,12 @@ impl Restore for Context<'_> {
 impl Loader for Context<'_> {
     fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
         if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
-            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value, sim_world);
+            crate::units::cu_body::start_action(
+                &mut Game::for_owner(self.owner),
+                crate::ids::UnitHandle::from_u64(self.unit),
+                value,
+                sim_world,
+            );
         }
     }
     fn release_attacker(&mut self, sim_world: &mut crate::World) {

@@ -529,7 +529,9 @@ impl Flight {
         let world = &*step.world;
         let route = match self {
             Self::CarrierApproach(_) | Self::CarrierTakeoff => FlightRoute::Carrier,
-            Self::Approach(_) | Self::Takeoff => Airfield::route_in(world, unit, landing),
+            Self::Approach(_) | Self::Takeoff => {
+                Airfield::route_in(world, crate::ids::UnitHandle::opt_u64(unit), landing)
+            }
         };
         match route {
             FlightRoute::Assign(control) => FlightPlan::Assign(control),
@@ -537,9 +539,9 @@ impl Flight {
                 let mut n =
                     note(world, if landing { CaptureTag::ApproachRunway } else { CaptureTag::TakeOffFromRunway });
                 if n.is_on() {
-                    n.c(world, class).s(world, unit);
+                    n.c(world, class).s(world, crate::ids::UnitHandle::opt_u64(unit));
                     if landing {
-                        n.home(world, unit);
+                        n.home(world, crate::ids::UnitHandle::opt_u64(unit));
                     }
                     n.i(i64::from(dx)).i(i64::from(dy));
                 }
@@ -549,7 +551,9 @@ impl Flight {
                 let mut n =
                     note(world, if landing { CaptureTag::ApproachCarrier } else { CaptureTag::TakeOffFromCarrier });
                 if n.is_on() {
-                    n.c(world, class).s(world, unit).home(world, unit);
+                    n.c(world, class)
+                        .s(world, crate::ids::UnitHandle::opt_u64(unit))
+                        .home(world, crate::ids::UnitHandle::opt_u64(unit));
                 }
                 if let Self::Approach(steep) | Self::CarrierApproach(steep) = self {
                     n.i(i64::from(steep));

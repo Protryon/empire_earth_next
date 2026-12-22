@@ -103,7 +103,12 @@ impl Edit {
                     if crate::world::UnitView::from_world_handle(w, unit).is_some_and(|u| u.is_complex()) {
                         w.emit_effect(EffectRequest {
                             graphic_effect: effect.raw() as u64,
-                            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                            place: EffectPlace::Unit {
+                                unit: crate::ids::UnitHandle::opt_u64(unit),
+                                keeps_unit: false,
+                                tag_point: 0,
+                                goal_index: 0,
+                            },
                         });
                     }
                 }

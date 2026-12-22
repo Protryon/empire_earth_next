@@ -1007,8 +1007,8 @@ pub(crate) mod game {
         fn embark(&mut self, carrier: u64, aircraft: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_fighter(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                carrier,
-                aircraft,
+                UnitHandle::from_u64(carrier),
+                UnitHandle::from_u64(aircraft),
                 sim_world,
             );
         }

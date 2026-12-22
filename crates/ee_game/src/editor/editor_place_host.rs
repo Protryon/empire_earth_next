@@ -40,7 +40,14 @@ fn class_media(owner: &WorldCell, player: PlayerId, class: ClassId, request: Req
 fn load(owner: &WorldCell, unit: usize, transport: usize, world: &mut World) {
     let unit = crate::gamecpp::records::complex_of_in(unit, world);
     let game = &mut Game::for_owner(owner);
-    ee_sim::units::cu_cargo::load_cargo(game, transport as u64, unit as u64, false, false, world);
+    ee_sim::units::cu_cargo::load_cargo(
+        game,
+        ee_sim::ids::UnitHandle::from_u64(transport as u64),
+        ee_sim::ids::UnitHandle::from_u64(unit as u64),
+        false,
+        false,
+        world,
+    );
     let selected = crate::gamecpp::records::try_with_unit_in(transport, |unit| unit.rts.mIsEditorSelected, world);
     if selected != Some(true) {
         crate::editor::editor_calls::run_form_command(FormCommand::Select(transport), world);
@@ -170,9 +177,23 @@ impl PlacementHost for Host<'_> {
         let on_tile = |world: &World| with_unit_in(unit, |unit| unit.rts.mTileNode.is_some(), world);
         if on_tile(world) && class_is_land_building(class, world) {
             let complex = crate::gamecpp::records::complex_of_in(unit, world) as u64;
-            ee_sim::units::cu_body::game::set_built(owner, complex, true, false, true, world);
+            ee_sim::units::cu_body::game::set_built(
+                owner,
+                ee_sim::ids::UnitHandle::from_u64(complex),
+                true,
+                false,
+                true,
+                world,
+            );
             let game = &mut Game::for_owner(owner);
-            ee_sim::units::cu_body::set_animation(game, complex, animation.into(), -1, false, world);
+            ee_sim::units::cu_body::set_animation(
+                game,
+                ee_sim::ids::UnitHandle::from_u64(complex),
+                animation.into(),
+                -1,
+                false,
+                world,
+            );
         }
         if on_tile(world) {
             crate::gamecpp::records::edit_unit_in(

@@ -1067,8 +1067,8 @@ impl QueuePass {
         if enable {
             pass.after = AfterQueue::Enable;
         }
-        let callback = (&mut pass).apply(step.world, step.handle);
-        (step.handle, pass, callback)
+        let callback = (&mut pass).apply(step.world, crate::ids::UnitHandle::opt_u64(step.handle));
+        (crate::ids::UnitHandle::opt_u64(step.handle), pass, callback)
     }
 
     pub(super) fn abandon(index: usize) -> Self {
@@ -1209,7 +1209,7 @@ impl QueuePass {
                 Phase::Reselect => {
                     if index == 0 {
                         use super::cu_records::{Change, Field};
-                        Change::Field(Field::ClearActiveGoal).apply(world, unit);
+                        Change::Field(Field::ClearActiveGoal).apply(world, crate::ids::UnitHandle::from_u64(unit));
                     }
                     refresh_both_in(world, unit);
                     if let Some(goal) = front {

@@ -492,7 +492,7 @@ impl EventRoster for crate::World {
         (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
     }
     fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
-        let progress = AnimationProgress::read(self, unit, Some(class))?;
+        let progress = AnimationProgress::read(self, crate::ids::UnitHandle::from_u64(unit), Some(class))?;
         (self.upgrade(upgrade.raw_u64())?.fields.mMediaCount as u32 > 0).then_some(progress)
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {

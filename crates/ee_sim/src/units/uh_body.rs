@@ -178,10 +178,8 @@ impl super::unit_queries::Target<'_> {
     pub(super) fn town_patrol_point(&self, capture: crate::astar::area_ops::GeometryCapture) -> Option<u32> {
         use super::cu_records::RecordQuery;
         let unit = self.unit()?;
-        let town = super::cu_world::NearestTown(capture).resolve(self.world, self.handle);
-        if town == 0 {
-            return None;
-        }
+        let handle = crate::ids::UnitHandle::from_u64(self.handle);
+        let town = super::cu_world::NearestTown(capture).resolve(self.world, handle)?;
         let patrol = self.world.towns().get(town)?.town.mPatrolGroup?;
         let units = self.world.units();
         let point = self

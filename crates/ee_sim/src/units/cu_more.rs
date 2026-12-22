@@ -3,6 +3,7 @@
 //! single-precision operation order for yaw, height and tile calculations.
 
 use crate::app::capture_record::Record;
+use crate::ids::UnitHandle;
 use crate::terrain::ground::SlopeAxis;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{ClassField, FloatField, Query};
@@ -21,20 +22,32 @@ pub enum TargetPoint {
 /// Research, model and terrain operations used by complex units.
 pub trait CuMoreHost: CuHost {
     #[cfg(test)]
-    fn effect_top(&mut self, unit: u64, current_frame: bool, sim_world: &mut crate::World) -> f32;
-    fn location_transform(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation;
+    fn effect_top(&mut self, unit: Option<UnitHandle>, current_frame: bool, sim_world: &mut crate::World) -> f32;
+    fn location_transform(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation;
     #[cfg(test)]
-    fn ground_point(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) -> [f32; 3];
+    fn ground_point(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) -> [f32; 3];
     #[cfg(test)]
     fn terrain_tilt(&mut self, transform: &GeTransformation, axis: SlopeAxis, sim_world: &mut crate::World) -> f32;
-    fn target_point(&mut self, target: u64, sim_world: &crate::World) -> TargetPoint;
-    fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3];
-    fn face(&mut self, unit: u64, mut transform: GeTransformation, yaw: f32, sim_world: &mut crate::World) {
+    fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint;
+    fn project_target(&mut self, target: Option<UnitHandle>, point: [f32; 3], sim_world: &crate::World) -> [f32; 3];
+    fn face(
+        &mut self,
+        unit: Option<UnitHandle>,
+        mut transform: GeTransformation,
+        yaw: f32,
+        sim_world: &mut crate::World,
+    ) {
         transform.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         self.set_unit_transformation(unit, unit, &transform.m, sim_world);
     }
     #[cfg(test)]
-    fn queue_uncaptured(&mut self, unit: u64, technology: i32, front: bool, sim_world: &mut crate::World);
+    fn queue_uncaptured(
+        &mut self,
+        unit: Option<UnitHandle>,
+        technology: i32,
+        front: bool,
+        sim_world: &mut crate::World,
+    );
 }
 
 pub(super) fn research_prefix(
@@ -58,7 +71,7 @@ pub(super) fn research_prefix(
 /// technology, front flag and the queue's size before and after). The caller commits the returned record.
 pub fn queue_research<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     technology: i32,
     front: bool,
     owner: Option<std::sync::Arc<crate::app::capture::Recording>>,
@@ -77,7 +90,7 @@ pub fn queue_research<H: CuMoreHost + ?Sized>(
 /// `AddCenterOffset(x, y)`: a tile position to the centre of the unit's footprint.
 pub fn add_center_offset<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: f32,
     y: f32,
     sim_world: &mut crate::World,
@@ -101,7 +114,7 @@ pub(crate) struct EffectHeight {
 }
 
 impl EffectHeight {
-    pub(crate) fn read(world: &crate::World, unit: u64, record: Option<&crate::world::Unit>) -> Self {
+    pub(crate) fn read(world: &crate::World, unit: Option<UnitHandle>, record: Option<&crate::world::Unit>) -> Self {
         use super::cu_records::RecordQuery;
         let graphic = record.map_or(0, |u| {
             let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -138,7 +151,7 @@ impl EffectHeight {
 #[cfg(not(test))]
 pub fn effect_height<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     current_frame: bool,
     sim_world: &crate::World,
 ) -> f32 {
@@ -150,7 +163,7 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(
 #[cfg(test)]
 pub fn effect_height<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     current_frame: bool,
     sim_world: &mut crate::World,
 ) -> f32 {
@@ -173,7 +186,12 @@ pub(crate) fn place_on_ground(world: &mut crate::World, unit: impl Into<super::s
 }
 
 #[cfg(test)]
-pub fn place_on_ground<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+pub fn place_on_ground<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) {
     let geometry = Geometry {
         transform: h.location_transform(unit, sim_world),
         point: h.ground_point(unit, point, sim_world),
@@ -235,7 +253,12 @@ impl super::step::UnitStep<'_> {
 }
 
 /// `FaceToward(point)`: level, facing the point.
-pub fn face_toward<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+pub fn face_toward<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) {
     let transform = h.location_transform(unit, sim_world);
     let l = [transform.m[0][3], transform.m[1][3]];
     let dy = point[1] - l[1];
@@ -246,7 +269,7 @@ pub fn face_toward<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]
 /// `FaceTowardSquare(x, y, size)`: level, facing the centre of the square of tiles.
 pub fn face_toward_square<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: i32,
     y: i32,
     size: i32,
@@ -262,7 +285,12 @@ pub fn face_toward_square<H: CuMoreHost + ?Sized>(
 }
 
 /// `FaceTarget(target)`: a large target's footprint centre, else its scaled top point (or its position).
-pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
+pub fn face_target<H: CuMoreHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     let size = h.read_peer(unit, target, Query::Class(ClassField::TileSize), sim_world) as i32;
     if size > 1 {
         let x = h.read_peer(unit, target, Query::TileX, sim_world) as i32;
@@ -275,8 +303,8 @@ pub fn face_target<H: CuMoreHost + ?Sized>(h: &mut H, unit: u64, target: u64, si
 
 pub(super) fn face_point_target<H: CuMoreHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     let point = match h.target_point(target, sim_world) {
@@ -332,25 +360,30 @@ pub mod game {
 
     use crate::units::host_fwd::unit_transform;
     impl CuMoreHost for Game<'_> {
-        fn location_transform(&mut self, unit: u64, sim_world: &crate::World) -> GeTransformation {
-            GeTransformation { m: unit_transform(self.world_owner(), unit, sim_world) }
+        fn location_transform(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
+            GeTransformation { m: unit_transform(self.world_owner(), UnitHandle::opt_u64(unit), sim_world) }
         }
-        fn target_point(&mut self, target: u64, sim_world: &crate::World) -> TargetPoint {
+        fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;
             let mut ops = crate::units::uu_cases::OwnedOps(self.world_owner());
             ops.read(
                 |r| {
-                    if r.has_complex(target) {
-                        if let Some(top) = r.top_point(target) {
+                    if r.has_complex(UnitHandle::opt_u64(target)) {
+                        if let Some(top) = r.top_point(UnitHandle::opt_u64(target)) {
                             return TargetPoint::ModelTop(top);
                         }
                     }
-                    TargetPoint::Position(r.position(target))
+                    TargetPoint::Position(r.position(UnitHandle::opt_u64(target)))
                 },
                 sim_world,
             )
         }
-        fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
+        fn project_target(
+            &mut self,
+            target: Option<UnitHandle>,
+            point: [f32; 3],
+            sim_world: &crate::World,
+        ) -> [f32; 3] {
             let loc = crate::units::unit_queries::UnitQueries { unit: target, class: None }.inspect_link_for(
                 self.world_owner(),
                 |world, source| {
@@ -365,14 +398,14 @@ pub mod game {
     }
 
     /// EEMap::PlaceUnitOnGround only settles placed, non-camera units.
-    pub fn place_unit_on_ground(world: &mut crate::World, unit: u64) {
+    pub fn place_unit_on_ground(world: &mut crate::World, unit: Option<UnitHandle>) {
         crate::units::step::UnitStep::for_tick(world, unit).settle_on_ground(None);
     }
 
     /// Safe internal entry for `AddCenterOffset`.
     pub(crate) fn center_offset(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         x: f32,
         y: f32,
         sim_world: &mut crate::World,

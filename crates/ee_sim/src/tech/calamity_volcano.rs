@@ -102,7 +102,7 @@ impl Move {
     pub(super) fn idle(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(owner),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );

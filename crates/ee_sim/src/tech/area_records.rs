@@ -748,7 +748,7 @@ impl AreaRecords {
         mut step: crate::units::step::UnitStep<'_>,
         effect: AreaEffectHandle,
     ) -> Option<AreaEffectHandle> {
-        let owner = AreaOwnerHandle::from_raw(step.handle as usize)?;
+        let owner = AreaOwnerHandle::from_raw(step.handle?.raw())?;
         step.retain()?;
         let player = crate::world::UnitView::from_world_handle(step.world, step.handle)
             .and_then(|v| v.player_in(step.world).map(|p| p.id() as i32))
@@ -824,7 +824,9 @@ impl AreaRecords {
                 }
                 pair
             };
-            let last = unit.and_then(|u| crate::units::FinalRelease::take(world, u.raw() as u64));
+            let last = unit.and_then(|u| {
+                crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(u.raw() as u64))
+            });
             if last.is_some() || links != Default::default() || world.has_outputs() {
                 return Some(Pause::Destructor(links, last));
             }

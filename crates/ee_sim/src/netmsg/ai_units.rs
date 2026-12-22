@@ -158,10 +158,20 @@ impl Orders {
             }
             Action::Research(unit, change) => {
                 match change {
-                    Research::Toggle => cu_cargo::toggle_jit(&mut Game::for_owner(owner), unit, sim_world),
+                    Research::Toggle => cu_cargo::toggle_jit(
+                        &mut Game::for_owner(owner),
+                        crate::ids::UnitHandle::from_u64(unit),
+                        sim_world,
+                    ),
                     Research::Remove { technology, count } => {
                         for _ in 0..count {
-                            cu_cargo::remove_research(&mut Game::for_owner(owner), unit, technology, 0, sim_world);
+                            cu_cargo::remove_research(
+                                &mut Game::for_owner(owner),
+                                crate::ids::UnitHandle::from_u64(unit),
+                                technology,
+                                0,
+                                sim_world,
+                            );
                         }
                     }
                 }

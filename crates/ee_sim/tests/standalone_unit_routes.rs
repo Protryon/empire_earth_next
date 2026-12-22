@@ -992,8 +992,22 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
         (handle, w.units().get_by_saved(victim_id()).unwrap().as_handle())
     });
     let mut game = Game::for_owner(&source);
-    source.update(|sim_world| set_last_resource(&mut game, worker, target, sim_world));
-    source.update(|sim_world| set_gathered_resource(&mut game, worker, target, sim_world));
+    source.update(|sim_world| {
+        set_last_resource(
+            &mut game,
+            ee_sim::ids::UnitHandle::from_u64(worker),
+            ee_sim::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
+    });
+    source.update(|sim_world| {
+        set_gathered_resource(
+            &mut game,
+            ee_sim::ids::UnitHandle::from_u64(worker),
+            ee_sim::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
+    });
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
@@ -1015,8 +1029,11 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
     // Stop the command first, so no waiting worker search is necessary.
     restored.update(|w| w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand = None);
     let mut game = Game::for_owner(&restored);
-    restored.update(|sim_world| set_gathered_resource(&mut game, worker, 0, sim_world));
-    restored.update(|sim_world| set_last_resource(&mut game, worker, 0, sim_world));
+    restored.update(|sim_world| {
+        set_gathered_resource(&mut game, ee_sim::ids::UnitHandle::from_u64(worker), None, sim_world)
+    });
+    restored
+        .update(|sim_world| set_last_resource(&mut game, ee_sim::ids::UnitHandle::from_u64(worker), None, sim_world));
     restored.update(|sim_world| UnitSweepHost(&restored).order(worker, Order::Move([2., 3., 0.]), sim_world));
     restored.inspect(|w| {
         assert_eq!(w.units().holders(resource), Some(1));
@@ -1402,7 +1419,14 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
     }
     let store = WorldStore::new(dest);
     for _ in 0..2 {
-        store.update(|sim_world| release_cargo(&mut Game::for_owner(&store), handles[0], handles[2], sim_world));
+        store.update(|sim_world| {
+            release_cargo(
+                &mut Game::for_owner(&store),
+                ee_sim::ids::UnitHandle::from_u64(handles[0]),
+                ee_sim::ids::UnitHandle::from_u64(handles[2]),
+                sim_world,
+            )
+        });
         store.inspect(|w| {
             let hold = &w.units().get(carrier).unwrap().complex;
             assert_eq!(hold.mCargo, [Some(first)]);
@@ -1623,7 +1647,17 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let mut game = Game::for_owner(&source);
     for (a, b) in [(rider, other), (rider, passenger), (carrier, rider)] {
-        assert_eq!(source.update(|sim_world| load_cargo(&mut game, a, b, false, false, sim_world)), 0);
+        assert_eq!(
+            source.update(|sim_world| load_cargo(
+                &mut game,
+                ee_sim::ids::UnitHandle::from_u64(a),
+                ee_sim::ids::UnitHandle::from_u64(b),
+                false,
+                false,
+                sim_world
+            )),
+            0
+        );
     }
     source.update(|sim_world| ee_sim::app::active::update_active_units(&source, sim_world));
     let bytes = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
@@ -1649,7 +1683,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(w.units().get(inner).unwrap().complex.mContainer, Some(outer));
         assert_eq!(w.units().get(first).unwrap().complex.mContainer, Some(inner));
     });
-    store.update(|sim_world| release_cargo(&mut game, a, b, sim_world));
+    store.update(|sim_world| {
+        release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(a), ee_sim::ids::UnitHandle::from_u64(b), sim_world)
+    });
     store.update(|sim_world| set_location_xy(&mut game, b, 17., 25., true, sim_world));
     store.inspect(|w| {
         assert_eq!(w.units().holders(outer), Some(3));
@@ -1661,7 +1697,9 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(unit.complex.mCargo[1], Some(first));
         assert_eq!(w.player(owner()).unwrap().lists.as_ref().unwrap().off_map.len(), 2);
     });
-    store.update(|sim_world| release_cargo(&mut game, b, c, sim_world));
+    store.update(|sim_world| {
+        release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(b), ee_sim::ids::UnitHandle::from_u64(c), sim_world)
+    });
     store.inspect(|w| {
         assert_eq!(w.units().holders(inner), Some(2));
         assert_eq!(w.units().get(inner).unwrap().complex.mCargoRoom, 7);

@@ -371,7 +371,7 @@ impl GraphSearch {
         keep: bool,
     ) -> Option<(crate::units::FinalRelease, Box<Self>)> {
         let walker = world.graph_searches.get(h)?.goal.unit;
-        if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(walker)) {
+        if let Some(last) = crate::units::FinalRelease::take(world, walker) {
             let (_, machine) = world.graph_searches.take(h)?;
             return Some((last, Box::new(machine)));
         }

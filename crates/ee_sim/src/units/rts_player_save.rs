@@ -403,7 +403,7 @@ impl PlayerRecordIo for PlayerRecord {
             repair.finish(owner, sim_world);
         }
         super::unit_calls::game::clear(owner, unit, sim_world);
-        super::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+        super::cu_fwd_view::release_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
     type Pause = super::unit_file::SavePause;
     type Resume = super::unit_file::Resume;

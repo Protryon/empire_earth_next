@@ -319,8 +319,8 @@ pub(super) struct SoundClass(pub DispatchClass, pub u64);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
     type Value = [f32; 3];
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
+    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Self::Value {
+        SpatialSound::read(world, crate::ids::UnitHandle::opt_u64(unit), self.0).parameters(world, self.1)
     }
 }
 
@@ -658,7 +658,7 @@ pub mod game {
                         Boundary::Done(remaining_region(world, unit))
                     }
                     TileWork::Release { last, remaining, fixed_map } => {
-                        resume = Some((last.unit, remaining, fixed_map));
+                        resume = Some((crate::ids::UnitHandle::opt_u64(last.unit), remaining, fixed_map));
                         Boundary::Release(last)
                     }
                 }

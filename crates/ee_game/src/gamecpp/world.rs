@@ -1203,7 +1203,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
             let Some(unit) = next else { break };
             ee_sim::units::cu_world::make_area_effects(
                 &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                unit,
+                ee_sim::ids::UnitHandle::from_u64(unit),
                 sim_world,
             );
         }

@@ -251,7 +251,8 @@ fn attack_goal(world: &crate::World, unit: u64, id: GoalId) -> Option<AttackGoal
                 || Query::ComplexDisabled.get(world, target) == 0
                 || Query::ComplexProtected.get(world, target) != 0),
         friendly: target != 0
-            && (Query::SamePlayer(target).get(world, unit) != 0 || Query::Stance(target).get(world, unit) == 0),
+            && (Query::SamePlayer(UnitHandle::from_u64(target)).get(world, unit) != 0
+                || Query::Stance(UnitHandle::from_u64(target)).get(world, unit) == 0),
         conversion: attack.convert != 0,
     })
 }
