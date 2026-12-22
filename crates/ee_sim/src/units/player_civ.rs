@@ -105,6 +105,8 @@ pub struct EeGameCivFields {
     pub mMaxPoints: u32,
     pub mNoPointsAdded: bool,
     pub mUnchanged: bool,
+    /// the units a mod's traits put in the place of others, in their order (saved)
+    pub mReplacedUnits: Vec<crate::tech::traits::ReplacedUnit>,
 }
 
 impl EeGameCivFields {
@@ -124,10 +126,17 @@ impl EeGameCivFields {
             let mut old = ee_base::ustring::ByteText::new();
             let r = old.load(f);
             self.mName.assign_bytes(old.bytes());
-            r
+            r?;
         } else {
-            self.mName.load(f)
+            self.mName.load(f)?;
         }
+        if crate::save_versions::EESaveHasReplacedUnits(major, minor) {
+            for _ in 0..f.read_u32()? {
+                let (old, new) = (f.read_i32()?, f.read_i32()?);
+                self.mReplacedUnits.push(crate::tech::traits::ReplacedUnit { old, new });
+            }
+        }
+        Ok(())
     }
 
     /// `Save`: as `Load`, stopping at the first failed upgrade write; the first write error.
@@ -141,7 +150,13 @@ impl EeGameCivFields {
         f.write_u32(self.mMaxPoints)?;
         f.write_bool(self.mNoPointsAdded)?;
         f.write_bool(self.mUnchanged)?;
-        self.mName.save(f)
+        self.mName.save(f)?;
+        f.write_u32(self.mReplacedUnits.len() as u32)?;
+        for unit in &self.mReplacedUnits {
+            f.write_i32(unit.old)?;
+            f.write_i32(unit.new)?;
+        }
+        Ok(())
     }
 }
 
@@ -156,6 +171,7 @@ impl Default for EeGameCivFields {
             mMaxPoints: 0,
             mNoPointsAdded: false,
             mUnchanged: false,
+            mReplacedUnits: Vec::new(),
         }
     }
 }
@@ -169,6 +185,7 @@ pub fn ee_civ_upgrades_clear(list: &mut EeCivUpgradeList) {
 pub fn ee_civ_free(civilization: &mut EeGameCivFields) {
     civilization.mPurchasedUpgrades.free();
     civilization.mDeferredUpgrades.free();
+    civilization.mReplacedUnits = Vec::new();
 }
 
 #[cfg(test)]
@@ -189,11 +206,19 @@ mod tests {
         civ.mPurchasedUpgrades.push(0x10017);
         civ.mPurchasedUpgrades.push(0x30001);
         civ.mName.assign_bytes(b"Rome");
+        civ.mReplacedUnits.push(crate::tech::traits::ReplacedUnit { old: 27, new: 412 });
         let file = GameFile::of_memory(&mut data);
         assert_eq!(civ.save(file), Ok(()));
         assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut loaded = EeGameCivFields { mName: WideText::new(), ..Default::default() };
-        assert_eq!(loaded.load(0, 268, file), Ok(()));
+        let (major, minor) = crate::save_versions::CURRENT;
+        assert_eq!(loaded.load(major, minor, file), Ok(()));
+        assert_eq!(loaded.mReplacedUnits, civ.mReplacedUnits);
+        // an older file ends with the name
+        assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
+        let mut older = EeGameCivFields { mName: WideText::new(), ..Default::default() };
+        assert_eq!(older.load(0, 295, file), Ok(()));
+        assert!(older.mReplacedUnits.is_empty() && older.mName.bytes() == b"Rome");
         assert_eq!(loaded.mPurchasedUpgrades.as_slice(), &[0x10017, 0x30001]);
         assert_eq!((loaded.mAvailablePoints, loaded.mMaxPoints), (u32::MAX, 31));
         assert!(loaded.mUnchanged && !loaded.mNoPointsAdded);

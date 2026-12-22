@@ -52,6 +52,8 @@ pub struct EeTechClassTable {
 pub struct TechNodeData {
     pub fields: EeTechNodeDataFields,
     pub classes: EeTechClassTable,
+    /// One node's own, no part of the database (`TechStore::own_data`).
+    pub own: bool,
 }
 
 impl TechNodeData {
@@ -235,6 +237,16 @@ impl TechStore {
     pub fn node_data_mut(&mut self, id: TechNodeId) -> Option<&mut TechNodeData> {
         let d = self.nodes.get(id)?.fields.mData?;
         self.data.get_mut(d)
+    }
+    /// The node's data to change for its player alone: a copy, unless it is one.
+    pub(crate) fn own_data(&mut self, id: TechNodeId) -> &mut TechNodeData {
+        let node = &mut self.nodes.get_mut(id).expect("live tech node").fields;
+        let shared = node.mData.expect("node data");
+        if !self.data.get(shared).expect("live node data").own {
+            let copy = TechNodeData { own: true, ..self.data.get(shared).expect("live node data").clone() };
+            node.mData = Some(self.data.insert(copy));
+        }
+        self.data.get_mut(node.mData.expect("node data")).expect("live node data")
     }
     /// The node's plain members and its data's together, mutably (None: no data).
     pub fn node_and_data_mut(&mut self, id: TechNodeId) -> Option<(&mut EeTechNodeFields, &mut TechNodeData)> {

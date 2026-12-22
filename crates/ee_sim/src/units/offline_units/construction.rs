@@ -43,7 +43,7 @@ impl Construction {
         let class = w.class(id).ok_or("missing building class")?;
         if self.target_type != class.fields.mUnitType as i32
             || self.scale != class.fields.mTileSize
-            || self.technology != building_technology_in(w, class)
+            || self.technology != building_technology_in(w, player, class)
         {
             return Err("mismatched building class");
         }
