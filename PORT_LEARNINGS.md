@@ -48767,6 +48767,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
   wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
   of one mutable record are state themselves: save who shares, not only the values.
+- Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
+  the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
+  now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
 - `EE_AI_RELOAD=1` never ran a micro step, so games that must match passed without testing it: the first deadline was
   kept only while a script host stood. Before trusting a comparison, look in the trace for the thing it should test.
 

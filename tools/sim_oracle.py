@@ -54,6 +54,7 @@ chain's expectations).
 """
 import argparse
 import concurrent.futures
+import hashlib
 import io
 import os
 import pathlib
@@ -361,6 +362,13 @@ def selftest():
         a, b = pathlib.Path(tmp, "a"), pathlib.Path(tmp, "b")
         a.mkdir()
         b.mkdir()
+        script = pathlib.Path(tmp, "data", "ai", "main.lua")
+        script.parent.mkdir(parents=True)
+        digests = []
+        for text in ("return 1", "return 2", "return 1"):
+            script.write_text(text)
+            digests.append(data_digest(pathlib.Path(tmp, "data")))
+        checks.append(("changed data", digests[0] == digests[2] != digests[1]))
         rows = [line.format(k, 14 * k, 14 * k, 350 * k, "00000000") for k in range(1, 6)]
         trace, full_run, reload = (a / name for name in ("native", "full", "reload"))
         full_run.write_text("".join(rows))
@@ -558,6 +566,24 @@ def scripts(a):
     """scripts: each engine's games with the scripts of the first folder and with those of each other. -> the exit
     code."""
     return compare_kinds(a, {folder.name: {"EE_AI_SCRIPTS": str(folder.resolve())} for folder in a.folders})
+
+
+def data_digest(data=ROOT / "data"):
+    """The tables and scripts that tools/sim.py copies from the checkout into every game's stage."""
+    digest = hashlib.sha256()
+    for path in sorted(p for part in ("ai", "db") for p in (data / part).rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(data)).encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def with_steady_data(play, a):
+    """The command's exit code; a failure if the data changed between its first game and its last (a merge, an edit)."""
+    before = data_digest()
+    code = play(a)
+    if data_digest() == before:
+        return code
+    print(f"{a.cmd}: FAIL: data/ai or data/db changed during the run, so its games played different data")
+    return 1
 
 
 def compare_kinds(a, kinds):
@@ -785,11 +811,11 @@ def main():
     if a.cmd == "native":
         return native(a)
     if a.cmd == "reload":
-        return reload(a)
+        return with_steady_data(reload, a)
     if a.cmd == "scripts":
-        return scripts(a)
+        return with_steady_data(scripts, a)
     if a.cmd == "saveload":
-        return saveload(a)
+        return with_steady_data(saveload, a)
     if a.cmd == "run":
         bad = 0
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
