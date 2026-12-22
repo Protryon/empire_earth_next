@@ -26,7 +26,6 @@ use ee_base::math::types::Ge3DPoint;
 use crate::computer_menu::ComputerChoice;
 use crate::hud::attributes::EeScreensHudUnit;
 use crate::hud::icon_bar::IconUnit;
-use crate::hud::main_form::*;
 use crate::hud::main_group::{PanelUnit, UnitTraits};
 
 use crate::input::hot_keys::*;
@@ -411,54 +410,64 @@ pub(crate) fn group_unit_type(t: &WorldScope, index: u32) -> Option<i64> {
     Some(unit_type(&unit) as i64)
 }
 
-/// The mouse modes' reads of the picked unit (`picked`, an `EEUnit*`) and of the first selected unit (`first`, an
-/// `EEComplexUnit*`): `EE_SCREENS_MF_OP_MD_UNIT` and `EE_SCREENS_MF_OP_MD_FIRST_FIELD`'s plain fields (the main game
-/// form's `EEMouseModeOp`; the visibility, attack, wonder set, range and caster reads stay the C++'s).
-pub(crate) fn mouse_mode(
-    call: &crate::hud::hud_direct::FormCallHead,
-    op: u32,
-    a: i64,
-    sim_world: &ee_sim::World,
-) -> Option<i64> {
-    use crate::input::mouse_modes::*;
-    let picked = || UnitView::from_world_id(sim_world, call.o.mPicked?);
-    let first = || UnitView::from_world_id(sim_world, call.o.mFirst?);
-    let complex = || picked().and_then(|u| u.complex_unit());
-    let capacity = |u: &UnitView<'_>| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity);
-    let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
-    Some(match (op, a) {
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_ID) => picked().map_or(0, |u| u.id() as i64),
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_FAMILY) => {
-            picked().and_then(|u| u.class()).map_or(0, |c| c.family() as u32 as i64)
-        }
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_IS_WALL) => {
-            picked().and_then(|u| u.class()).is_some_and(|c| c.wall()) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_TILE_X) => picked().map_or(0, |u| u.tile_xy().0),
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_TILE_Y) => picked().map_or(0, |u| u.tile_xy().1),
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_HAS_COMPLEX) => complex().is_some() as i64,
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_COMPLEX_BUILT) => complex().is_some_and(|u| u.is_built()) as i64,
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_COMPLEX_CAPACITY) => {
-            complex().is_some_and(|u| capacity(&u) != 0) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_COMPLEX_ROOM) => {
-            complex().is_some_and(|u| capacity(&u) != u.complex_fields().mGarrisonCount) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_UNIT, EE_SCREENS_MF_UNIT_SAME_PLAYER) => {
-            let first = first().and_then(|u| u.complex_unit());
-            (player(first) == player(complex())) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_ALIVE) => {
-            first().is_some_and(|u| u.hit_points() > 0) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_HAS_COMPLEX) => {
-            first().is_some_and(|u| u.complex_unit_handle() != 0) as i64
-        }
-        (EE_SCREENS_MF_OP_MD_FIRST_FIELD, EE_SCREENS_MF_FIRST_CAN_RALLY) => {
-            first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint) as i64
-        }
-        _ => return None,
-    })
+/// The mouse modes' plain reads of the picked unit and of the first selected unit, both held by `call`.
+pub(crate) struct Targets<'a, 'scope> {
+    pub(crate) call: &'a crate::hud::hud_direct::FormCallHead<'scope>,
+    pub(crate) world: &'a ee_sim::World,
+}
+
+impl<'a> Targets<'a, '_> {
+    fn picked(&self) -> Option<UnitView<'a>> {
+        UnitView::from_world_id(self.world, self.call.o.mPicked?)
+    }
+    fn first(&self) -> Option<UnitView<'a>> {
+        UnitView::from_world_id(self.world, self.call.o.mFirst?)
+    }
+    fn picked_complex(&self) -> Option<UnitView<'a>> {
+        self.picked().and_then(|u| u.complex_unit())
+    }
+    fn capacity(u: &UnitView<'_>) -> i32 {
+        u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity)
+    }
+
+    pub(crate) fn picked_id(&self) -> i32 {
+        self.picked().map_or(0, |u| u.id() as i32)
+    }
+    pub(crate) fn picked_family(&self) -> i64 {
+        self.picked().and_then(|u| u.class()).map_or(0, |c| i64::from(c.family() as u32))
+    }
+    pub(crate) fn picked_is_wall(&self) -> bool {
+        self.picked().and_then(|u| u.class()).is_some_and(|c| c.wall())
+    }
+    pub(crate) fn picked_tile(&self) -> [i64; 2] {
+        self.picked().map_or([0, 0], |u| u.tile_xy().into())
+    }
+    pub(crate) fn picked_has_complex(&self) -> bool {
+        self.picked_complex().is_some()
+    }
+    pub(crate) fn picked_built(&self) -> bool {
+        self.picked_complex().is_some_and(|u| u.is_built())
+    }
+    pub(crate) fn picked_garrisons(&self) -> bool {
+        self.picked_complex().is_some_and(|u| Self::capacity(&u) != 0)
+    }
+    pub(crate) fn picked_has_room(&self) -> bool {
+        self.picked_complex().is_some_and(|u| Self::capacity(&u) != u.complex_fields().mGarrisonCount)
+    }
+    /// The first selected and the picked complex unit have the same player, or neither has one.
+    pub(crate) fn picked_same_player(&self) -> bool {
+        let player = |u: Option<UnitView<'_>>| u.and_then(|u| u.player()).map_or(0, |p| p.handle());
+        player(self.first().and_then(|u| u.complex_unit())) == player(self.picked_complex())
+    }
+    pub(crate) fn first_alive(&self) -> bool {
+        self.first().is_some_and(|u| u.hit_points() > 0)
+    }
+    pub(crate) fn first_has_complex(&self) -> bool {
+        self.first().is_some_and(|u| u.complex_unit_handle() != 0)
+    }
+    pub(crate) fn first_can_rally(&self) -> bool {
+        self.first().and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mCanSetRallyPoint)
+    }
 }
 
 pub(crate) fn own_live(handle: usize, sim_world: &ee_sim::World) -> bool {
@@ -512,20 +521,22 @@ pub(crate) fn command_units(op: u32, a: i64, sim_world: &ee_sim::World) -> Optio
     }
 }
 
-/// The main game form's host (`EEUIFMainGame::HostOp`): its reads of the world and the local player.
-pub(crate) fn main_form(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
-    Some(match op {
-        EE_SCREENS_MF_OP_HAS_PLAYER => current(t).is_some() as i64,
-        EE_SCREENS_MF_OP_GROUP_HAS_FIRST => group(t).is_some_and(|g| g.first_unit_handle() != 0) as i64,
-        EE_SCREENS_MF_OP_HAS_VIEWED => current(t).is_some_and(|p| p.selected_viewed_unit_handle() != 0) as i64,
-        EE_SCREENS_MF_OP_RESOURCE => {
-            current(t).map_or(0, |p| p.player().saved.mResourceCaps[(a + 2).clamp(0, 6) as usize] as i64)
-        }
-        EE_SCREENS_MF_OP_VICTORY_ENABLED => ScreenWorld::new(t).hud().is_some_and(|w| w.victory_enabled()) as i64,
-        EE_SCREENS_MF_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
-        EE_SCREENS_MF_OP_GAME_RESULT => current(t).map_or(0, |p| p.player().saved.mGameResult as i64),
-        _ => return None,
-    })
+pub(crate) fn has_player(t: &WorldScope) -> bool {
+    current(t).is_some()
+}
+
+/// The current player's `mResourceCaps[resource + 2]`, kept in the table.
+pub(crate) fn resource(t: &WorldScope, resource: i64) -> i32 {
+    current(t).map_or(0, |p| p.player().saved.mResourceCaps[(resource + 2).clamp(0, 6) as usize])
+}
+
+pub(crate) fn victory_enabled(t: &WorldScope) -> bool {
+    ScreenWorld::new(t).hud().is_some_and(|w| w.victory_enabled())
+}
+
+/// The current player's `mGameResult`.
+pub(crate) fn game_result(t: &WorldScope) -> i32 {
+    current(t).map_or(0, |p| p.player().saved.mGameResult as i32)
 }
 
 /// `ee_screenscpp_hot_key_units`' snapshot: the current player's units (its `mFirstUnit` list) as the hot keys see
@@ -734,29 +745,6 @@ impl ScreenWorld<'_> {
 fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
     PlayerGroups::in_world(sim_world, player.handle())
         .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
-}
-
-/// The main game form `form`'s toolkit calls of its host (`EEUIFMainGame::HostOp`), on the toolkit's Rust objects.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn main_form_toolkit(form: usize, op: u32, a: i64, b: i64) -> Option<i64> {
-    Some(match op {
-        EE_SCREENS_MF_OP_SET_MODE => {
-            crate::iced_ui::hud_model::record_visible(a as u32, b == 1);
-            0
-        }
-        // Chat uses its own FormHost. This form only asks about the scenario message.
-        EE_SCREENS_MF_OP_MODE => {
-            debug_assert_eq!(a, EE_SCREENS_MF_CTL_DIALOG_MESSAGE);
-            crate::iced_ui::hud_model::dialog::shown() as i64
-        }
-        // The HUD refreshes the minimap every frame.
-        EE_SCREENS_MF_OP_SET_DIRTY => 0,
-        EE_SCREENS_MF_OP_IS_CURRENT => {
-            let current = world_stack::current_key();
-            (FormKey::word(current) == form) as i64
-        }
-        _ => return None,
-    })
 }
 
 /// `kFormSplash` (ee/EEUIManager.h).

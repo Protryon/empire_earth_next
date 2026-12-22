@@ -522,7 +522,7 @@ pub(crate) struct Research {
 }
 
 #[cfg(not(test))]
-pub(crate) use super::status_button_ffi::{dispatch_live_click, hud_command_help, refresh_commands};
+pub(crate) use super::status_button_ffi::{dispatch_live_click, hud_command_help};
 
 /// `IDS_TRADE_BUY`, `IDS_TRADE_SELL`, `IDS_TRADE_FOR`, `IDS_RESOURCE_NAME_BASE`, `IDS_RESOURCE_NAME_GOLD`,
 /// `IDS_IMPROVEMENT_POWER`, `IDS_POP_COST`.

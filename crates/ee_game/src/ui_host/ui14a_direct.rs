@@ -979,16 +979,8 @@ pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     rec.o.mMedia = media
 }
 /// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
-pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) {
-    use crate::hud::main_form::{EE_SCREENS_MF_FIELD_MEDIA_ID, EE_SCREENS_MF_OP_FIELD};
-    let id = main_form_ffi::op(
-        rec,
-        EE_SCREENS_MF_OP_FIELD,
-        EE_SCREENS_MF_FIELD_MEDIA_ID,
-        0,
-        &mut Default::default(),
-        sim_world,
-    );
+pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
+    let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }

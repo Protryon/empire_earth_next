@@ -16,11 +16,11 @@ impl UiHost for MessageHost<'_> {
         self.0.session.ui.take_chat(entry)
     }
 
-    fn show_chat(&mut self, line: &crate::menu::chat_log::ChatLogEntry, sim_world: &mut ee_sim::World) {
+    fn show_chat(&mut self, line: &crate::menu::chat_log::ChatLogEntry, _: &mut ee_sim::World) {
         if crate::ui_runtime::ui_message_calls::main_form(&mut crate::ui_host::game_cpp::Ffi) != 0 {
             let name = String::from_utf8_lossy(&line.name).into_owned();
             let text = String::from_utf8_lossy(&line.text).into_owned();
-            crate::iced_ui::hud_model::chat::post(name, text, line.colour, line.time, sim_world);
+            crate::iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
         }
     }
 

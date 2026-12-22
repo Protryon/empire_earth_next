@@ -3,6 +3,7 @@
 //! floats and answer; after the call the records) and a few scripted modes.
 
 use super::*;
+use crate::hud::main_form::golden::{mouse_mode, Field, Io, Op, Trace};
 
 const GOLDEN: &str = include_str!("../golden_mouse_modes.txt");
 
@@ -10,23 +11,20 @@ fn hex(s: &str) -> f32 {
     f32::from_bits(u32::from_str_radix(s, 16).unwrap())
 }
 
-/// One logged host op: the op, a, b (or the wall preview's tiles), the io in; the answer, the io out.
+/// One logged host call: its number, a, b (or the wall preview's tiles), the io in; the answer, the io out.
 #[derive(Debug)]
-struct Op {
+struct Call {
     op: u32,
     a: i64,
     b: Option<i64>,
     tiles: Vec<[i32; 2]>,
-    io_in: EeScreensMainFormIo,
+    io_in: Io,
     ret: i64,
-    io_out: EeScreensMainFormIo,
+    io_out: Io,
 }
 
-fn io(t: &[&str]) -> EeScreensMainFormIo {
-    EeScreensMainFormIo {
-        f: [hex(t[0]), hex(t[1]), hex(t[2]), hex(t[3])],
-        n: [t[4].parse().unwrap(), t[5].parse().unwrap()],
-    }
+fn io(t: &[&str]) -> Io {
+    Io { f: [hex(t[0]), hex(t[1]), hex(t[2]), hex(t[3])], n: [t[4].parse().unwrap(), t[5].parse().unwrap()] }
 }
 
 fn wall_of(t: &[&str]) -> EeScreensBuildWallFields {
@@ -69,53 +67,59 @@ fn the_placements_made() {
     assert_eq!((g.tile_x, g.tile_y, g.direction, g.technology, g.editor), (-99, -99, 2, 100_000, false));
 }
 
-/// The host replaying a call's logged ops in order.
+/// The host replaying a mode's logged calls in order.
 struct Replay {
-    ops: std::vec::IntoIter<Op>,
+    calls: std::vec::IntoIter<Call>,
+    /// The mode's mouse location.
+    at: [f32; 2],
 }
 
 impl Replay {
-    fn next(&mut self, op: u32) -> Op {
-        let o = self.ops.next().unwrap_or_else(|| panic!("op {op} past the log"));
-        assert_eq!(o.op, op, "{o:?}");
-        o
+    fn next(&mut self, op: Op) -> Call {
+        let call = self.calls.next().unwrap_or_else(|| panic!("{op:?} past the log"));
+        assert_eq!(call.op, op as u32, "{op:?}, not {call:?}");
+        call
     }
 }
 
-impl FormHost for Replay {
-    fn op(&mut self, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo, _sim_world: &mut ee_sim::World) -> i64 {
-        let o = self.next(op);
-        assert_eq!((o.a, o.b, o.io_in), (a, Some(b), *io), "{o:?}");
-        *io = o.io_out;
-        o.ret
+impl Trace for Replay {
+    fn op(&mut self, op: Op, a: i64, b: i64, io: &mut Io) -> i64 {
+        let call = self.next(op);
+        assert_eq!((call.a, call.b, call.io_in), (a, Some(b), *io), "{call:?}");
+        *io = call.io_out;
+        call.ret
     }
-    fn set_text(&mut self, _: &[u8]) {
+    fn text_set(&mut self, _: &[u8]) {
         panic!("no texts in the modes");
     }
-    fn text(&mut self) -> Vec<u8> {
+    fn text_get(&mut self) -> Vec<u8> {
         panic!("no texts in the modes");
     }
-    fn preview_wall(&mut self, tiles: &[[i32; 2]], _sim_world: &mut ee_sim::World) {
-        let o = self.next(EE_SCREENS_MF_OP_PREVIEW_WALL);
-        assert_eq!((o.a, o.tiles.as_slice()), (tiles.len() as i64, tiles), "{o:?}");
+    fn wall_tiles(&mut self, tiles: &[[i32; 2]]) {
+        let call = self.next(Op::PreviewWall);
+        assert_eq!((call.a, call.tiles.as_slice()), (tiles.len() as i64, tiles), "{call:?}");
+    }
+    fn mouse_location(&self) -> [f32; 2] {
+        self.at
     }
 }
 
 #[test]
 fn replays_the_golden() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     let mut lines = GOLDEN.lines().peekable();
-    let (mut calls, mut placements, mut ops_seen) = (0, 0, 0);
+    let (mut modes, mut placements, mut calls_seen) = (0, 0, 0);
     while let Some(line) = lines.next() {
         let t: Vec<&str> = line.split(' ').collect();
         assert_eq!(t[0], ">", "{line}");
-        let (x, y) = (hex(t[3 - (t[1] != "M") as usize]), hex(t[4 - (t[1] != "M") as usize]));
-        let mut ops = Vec::new();
+        let first = if t[1] == "M" { 3 } else { 2 };
+        let at = [hex(t[first]), hex(t[first + 1])];
+        let mut calls = Vec::new();
         while lines.peek().is_some_and(|l| l.starts_with("o ")) {
             let t: Vec<&str> = lines.next().unwrap().split(' ').collect();
             let op: u32 = t[1].parse().unwrap();
             let a = t[2].parse().unwrap();
-            let (b, tiles, rest) = if op == EE_SCREENS_MF_OP_PREVIEW_WALL {
+            let (b, tiles, rest) = if op == Op::PreviewWall as u32 {
                 let tiles = if t[4] == "-" {
                     Vec::new()
                 } else {
@@ -127,7 +131,7 @@ fn replays_the_golden() {
                 (Some(t[3].parse().unwrap()), Vec::new(), &t[4..])
             };
             assert_eq!(rest[6], "=");
-            ops.push(Op {
+            calls.push(Call {
                 op,
                 a,
                 b,
@@ -137,233 +141,236 @@ fn replays_the_golden() {
                 io_out: io(&rest[8..14]),
             });
         }
-        ops_seen += ops.len();
+        calls_seen += calls.len();
         let end: Vec<&str> = lines.next().unwrap().split(' ').collect();
         assert_eq!(end[0], "=");
-        let mut host = Replay { ops: ops.into_iter() };
+        let mut host = Replay { calls: calls.into_iter(), at };
         match t[1] {
             "M" => {
-                let res = mouse(&mut host, t[2].parse().unwrap(), x, y, sim_world);
-                assert_eq!(res, end[1].parse::<i64>().unwrap());
-                calls += 1;
+                mouse(&mut host, mouse_mode(t[2].parse().unwrap()), at, world);
+                assert_eq!(end[1], "0", "every mode answered 0");
+                modes += 1;
             }
             "W" => {
                 let wall = Placement::new(wall_of(&t[4..]));
-                wall_update(&mut host, &wall, x, y, sim_world);
+                wall_update(&mut host, &wall, at, world);
                 assert_eq!(wall.snapshot(), wall_of(&end[1..]), "{line}");
                 placements += 1;
             }
             _ => {
                 let gate = Placement::new(gate_from(&t[4..]));
-                gate_update(&mut host, &gate, x, y, sim_world);
+                gate_update(&mut host, &gate, at, world);
                 assert_eq!(gate.snapshot(), gate_from(&end[1..]), "{line}");
                 placements += 1;
             }
         }
-        assert!(host.ops.next().is_none(), "{line}: ops left");
+        assert!(host.calls.next().is_none(), "{line}: calls left");
     }
     assert!(
-        calls > 1000 && placements > 100 && ops_seen > 5000,
-        "{calls} calls, {placements} placements, {ops_seen} ops"
+        modes > 1000 && placements > 100 && calls_seen > 5000,
+        "{modes} modes, {placements} placements, {calls_seen} calls"
     );
 }
 
-/// A host answering ops from a table of (op, a, b, answer), `i64::MIN` matching any a or b (unlisted ops answer
-/// 0), and recording every op.
+/// A host answering calls from a table of (call, a, b, answer), `i64::MIN` matching any a or b (unlisted calls
+/// answer 0), and recording every call.
 #[derive(Default)]
 struct Script {
-    answers: Vec<(u32, i64, i64, i64)>,
-    log: Vec<(u32, i64, i64)>,
+    answers: Vec<(Op, i64, i64, i64)>,
+    log: Vec<(Op, i64, i64)>,
 }
 
-impl FormHost for Script {
-    fn op(&mut self, op: u32, a: i64, b: i64, _: &mut EeScreensMainFormIo, _sim_world: &mut ee_sim::World) -> i64 {
+impl Script {
+    fn asked(&self, op: Op) -> bool {
+        self.log.iter().any(|call| call.0 == op)
+    }
+}
+
+impl Trace for Script {
+    fn op(&mut self, op: Op, a: i64, b: i64, _: &mut Io) -> i64 {
         self.log.push((op, a, b));
         let hit = |x: i64, y: i64| x == y || x == i64::MIN;
         self.answers.iter().find(|w| w.0 == op && hit(w.1, a) && hit(w.2, b)).map_or(0, |w| w.3)
     }
-    fn set_text(&mut self, _: &[u8]) {}
-    fn text(&mut self) -> Vec<u8> {
+    fn text_set(&mut self, _: &[u8]) {}
+    fn text_get(&mut self) -> Vec<u8> {
         Vec::new()
     }
-    fn preview_wall(&mut self, _: &[[i32; 2]], _sim_world: &mut ee_sim::World) {}
+    fn wall_tiles(&mut self, _: &[[i32; 2]]) {}
 }
 
-fn run(h: &mut Script, mode: i64, sim_world: &mut ee_sim::World) {
-    assert_eq!(mouse(h, mode, 1.0, 2.0, sim_world), 0);
+fn run(h: &mut Script, mode: MouseMode, world: &mut World) {
+    mouse(h, mode, [1.0, 2.0], world);
 }
+
+// the recorded bits of the mouse buttons and the keys
+const LEFT_PRESSED: i64 = 1;
+const LEFT_RELEASED: i64 = 4;
+const RIGHT_PRESSED: i64 = 8;
+const RIGHT_RELEASED: i64 = 32;
+const KEY_FOUND: i64 = 1;
+const KEY_HELD: i64 = 2;
+const KEY_JUST_PRESSED: i64 = 4;
+// what the recorded ghost and cinematic calls ask
+const GHOST_CAN_PLACE: i64 = 0;
+const GHOST_TYPE: i64 = 1;
+const CINE_END: i64 = 0;
+const CINE_ENDING: i64 = 1;
+const CINE_PAUSE: i64 = 2;
+const CINE_SCREENSHOT: i64 = 3;
+const BASE_UPDATE_MOUSE: i64 = 5;
+const BASE_UPDATE_KEYBOARD: i64 = 6;
 
 #[test]
 fn the_none_mode_asks_nothing() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     let mut h = Script::default();
-    run(&mut h, EE_SCREENS_MF_MODE_NONE, sim_world);
-    run(&mut h, 99, sim_world);
+    run(&mut h, MouseMode::None, world);
     assert!(h.log.is_empty());
 }
 
 #[test]
 fn a_captured_mouse_only_locks_the_cursor_in_the_flare_mode() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Script { answers: vec![(EE_SCREENS_MF_OP_MD_CAPTURED, 0, 0, 1)], ..Default::default() };
-    run(&mut h, EE_SCREENS_MF_MODE_FLARE, sim_world);
+    let world = &mut World::new();
+    let mut h = Script { answers: vec![(Op::MdCaptured, 0, 0, 1)], ..Default::default() };
+    run(&mut h, MouseMode::Flare, world);
     assert_eq!(
         h.log,
         [
-            (EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1),
-            (EE_SCREENS_MF_OP_MD_POINTER, EE_SCREENS_MM_PTR_FLARE, 0),
-            (EE_SCREENS_MF_OP_MD_CAPTURED, 0, 0),
+            (Op::SetField, Field::CursorLocked as i64, 1),
+            (Op::MdPointer, EE_SCREENS_MM_PTR_FLARE.into(), 0),
+            (Op::MdCaptured, 0, 0),
         ]
     );
 }
 
 #[test]
 fn a_quick_shift_placement_builds_once_and_keeps_the_ghost() {
-    let mut world = ee_sim::World::new();
+    let mut world = World::new();
     let mut h = Script {
         answers: vec![
-            (EE_SCREENS_MF_OP_MD_BUTTONS, 0, 0, EE_SCREENS_MF_BTN_L_PRESSED | EE_SCREENS_MF_BTN_L_RELEASED),
-            (EE_SCREENS_MF_OP_MD_SHIFT, 0, 0, 1),
-            (EE_SCREENS_MF_OP_MD_GHOST, -1, 0, 1),
-            (EE_SCREENS_MF_OP_MD_GHOST, 0, EE_SCREENS_MF_GHOST_CAN_PLACE, 1),
+            (Op::MdButtons, 0, 0, LEFT_PRESSED | LEFT_RELEASED),
+            (Op::MdShift, 0, 0, 1),
+            (Op::MdGhost, -1, 0, 1),
+            (Op::MdGhost, 0, GHOST_CAN_PLACE, 1),
         ],
         ..Default::default()
     };
-    run(&mut h, EE_SCREENS_MF_MODE_BUILD, &mut world);
-    let builds: Vec<_> = h.log.iter().copied().filter(|e| e.0 == EE_SCREENS_MF_OP_MD_BUILD).collect();
-    assert_eq!(builds, [(EE_SCREENS_MF_OP_MD_BUILD, 1, 0)]);
-    assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_CLEAR_GHOSTS));
+    run(&mut h, MouseMode::Build, &mut world);
+    let builds: Vec<_> = h.log.iter().copied().filter(|e| e.0 == Op::MdBuild).collect();
+    assert_eq!(builds, [(Op::MdBuild, 1, 0)]);
+    assert!(!h.asked(Op::ClearGhosts));
 }
 
 #[test]
 fn a_quick_cancel_clears_the_ghost_without_building() {
-    let mut h = Script {
-        answers: vec![(EE_SCREENS_MF_OP_MD_BUTTONS, 0, 0, EE_SCREENS_MF_BTN_R_PRESSED | EE_SCREENS_MF_BTN_R_RELEASED)],
-        ..Default::default()
-    };
-    run(&mut h, EE_SCREENS_MF_MODE_BUILD, &mut ee_sim::World::new());
-    assert!(h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_CLEAR_GHOSTS));
-    assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_MD_BUILD));
+    let mut h = Script { answers: vec![(Op::MdButtons, 0, 0, RIGHT_PRESSED | RIGHT_RELEASED)], ..Default::default() };
+    run(&mut h, MouseMode::Build, &mut World::new());
+    assert!(h.asked(Op::ClearGhosts));
+    assert!(!h.asked(Op::MdBuild));
 }
 
 #[test]
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     for (count, ty, built) in [(2, EE_SCREENS_MF_TYPE_FARM, true), (1, EE_SCREENS_MF_TYPE_FARM, false), (2, 7, false)] {
         let mut h = Script {
             answers: vec![
-                (EE_SCREENS_MF_OP_MD_BUTTONS, 0, 0, EE_SCREENS_MF_BTN_L_RELEASED),
-                (EE_SCREENS_MF_OP_MD_GHOST, -1, 0, count),
-                (EE_SCREENS_MF_OP_MD_GHOST, i64::MIN, EE_SCREENS_MF_GHOST_TYPE, ty),
+                (Op::MdButtons, 0, 0, LEFT_RELEASED),
+                (Op::MdGhost, -1, 0, count),
+                (Op::MdGhost, i64::MIN, GHOST_TYPE, ty.into()),
             ],
             ..Default::default()
         };
-        run(&mut h, EE_SCREENS_MF_MODE_BUILD, sim_world);
-        assert_eq!(h.log.iter().any(|o| o.0 == EE_SCREENS_MF_OP_MD_BUILD), built, "{count} {ty}");
+        run(&mut h, MouseMode::Build, world);
+        assert_eq!(h.asked(Op::MdBuild), built, "{count} {ty}");
     }
 }
 
-fn key(k: i64, bits: i64) -> (u32, i64, i64, i64) {
-    (EE_SCREENS_MF_OP_MD_KEY, k, 0, bits)
+fn key(k: u32, bits: i64) -> (Op, i64, i64, i64) {
+    (Op::MdKey, k.into(), 0, bits)
 }
 
-const DOWN: i64 = EE_SCREENS_MF_KEY_FOUND | EE_SCREENS_MF_KEY_HELD | EE_SCREENS_MF_KEY_JUST_PRESSED;
-const JUST: i64 = EE_SCREENS_MF_KEY_FOUND | EE_SCREENS_MF_KEY_JUST_PRESSED;
+const DOWN: i64 = KEY_FOUND | KEY_HELD | KEY_JUST_PRESSED;
+const JUST: i64 = KEY_FOUND | KEY_JUST_PRESSED;
 
 /// The cinematic's calls of one keyboard update with these answers.
-fn cinematic(answers: Vec<(u32, i64, i64, i64)>, sim_world: &mut ee_sim::World) -> Vec<i64> {
+fn cinematic(answers: Vec<(Op, i64, i64, i64)>, world: &mut World) -> Vec<i64> {
     let mut h = Script { answers, ..Default::default() };
-    assert_eq!(update_keyboard(&mut h, EE_SCREENS_MF_KEYBOARD_CINEMATIC, sim_world), 0);
-    assert!(!h.log.iter().any(|o| o.0 == EE_SCREENS_MF_OP_BASE), "the cinematic takes the keys");
-    h.log
-        .iter()
-        .filter(|o| o.0 == EE_SCREENS_MF_OP_MD_CINEMATIC && o.1 != EE_SCREENS_MF_CINE_ENDING)
-        .map(|o| o.1)
-        .collect()
+    assert_eq!(update_keyboard(&mut h, KeyboardMode::Cinematic, world), 0);
+    assert!(!h.asked(Op::Base), "the cinematic takes the keys");
+    h.log.iter().filter(|o| o.0 == Op::MdCinematic && o.1 != CINE_ENDING).map(|o| o.1).collect()
 }
 
 #[test]
 fn the_cinematic_keys() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     // Escape or F1 held and just pressed ends it, unless paused (then F3 may pause)
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN)], sim_world), [EE_SCREENS_MF_CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F1, DOWN)], sim_world), [EE_SCREENS_MF_CINE_END]);
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, JUST)], sim_world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F1, DOWN)], world), [CINE_END]);
+    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_ESCAPE, JUST)], world), [] as [i64; 0]);
     assert_eq!(
         cinematic(
-            vec![
-                key(EE_SCREENS_MF_KEY_ESCAPE, DOWN),
-                (EE_SCREENS_MF_OP_COMMS_PAUSED, 0, 0, 1),
-                key(EE_SCREENS_MF_KEY_F3, JUST)
-            ],
-            sim_world
+            vec![key(EE_SCREENS_MF_KEY_ESCAPE, DOWN), (Op::CommsPaused, 0, 0, 1), key(EE_SCREENS_MF_KEY_F3, JUST)],
+            world
         ),
-        [EE_SCREENS_MF_CINE_PAUSE]
+        [CINE_PAUSE]
     );
     // F3 just pressed pauses unless the cinematic is ending; then F9 takes a screenshot
-    assert_eq!(
-        cinematic(vec![key(EE_SCREENS_MF_KEY_F3, JUST), key(EE_SCREENS_MF_KEY_F9, JUST)], sim_world),
-        [EE_SCREENS_MF_CINE_PAUSE]
-    );
+    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F3, JUST), key(EE_SCREENS_MF_KEY_F9, JUST)], world), [CINE_PAUSE]);
     assert_eq!(
         cinematic(
             vec![
                 key(EE_SCREENS_MF_KEY_F3, JUST),
-                (EE_SCREENS_MF_OP_MD_CINEMATIC, EE_SCREENS_MF_CINE_ENDING, 0, 1),
+                (Op::MdCinematic, CINE_ENDING, 0, 1),
                 key(EE_SCREENS_MF_KEY_F9, JUST)
             ],
-            sim_world
+            world
         ),
-        [EE_SCREENS_MF_CINE_SCREENSHOT]
+        [CINE_SCREENSHOT]
     );
-    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F9, EE_SCREENS_MF_KEY_JUST_PRESSED)], sim_world), [] as [i64; 0]);
+    assert_eq!(cinematic(vec![key(EE_SCREENS_MF_KEY_F9, KEY_JUST_PRESSED)], world), [] as [i64; 0]);
     // held but not just pressed: neither F3 nor F9
-    let held = EE_SCREENS_MF_KEY_FOUND | EE_SCREENS_MF_KEY_HELD;
+    let held = KEY_FOUND | KEY_HELD;
     assert_eq!(
-        cinematic(vec![key(EE_SCREENS_MF_KEY_F3, held), key(EE_SCREENS_MF_KEY_F9, held)], sim_world),
+        cinematic(vec![key(EE_SCREENS_MF_KEY_F3, held), key(EE_SCREENS_MF_KEY_F9, held)], world),
         [] as [i64; 0]
     );
 }
 
 #[test]
 fn the_other_keyboard_modes_are_the_forms() {
-    let sim_world = &mut ee_sim::World::new();
-    for mode in [0, 1] {
-        let mut h = Script {
-            answers: vec![(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_UPDATE_KEYBOARD, 0, 7)],
-            ..Default::default()
-        };
-        assert_eq!(update_keyboard(&mut h, mode, sim_world), 7);
-        assert_eq!(h.log, [(EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_UPDATE_KEYBOARD, 0)]);
+    let world = &mut World::new();
+    for mode in [KeyboardMode::Form, KeyboardMode::Nothing] {
+        let mut h = Script { answers: vec![(Op::Base, BASE_UPDATE_KEYBOARD, 0, 7)], ..Default::default() };
+        assert_eq!(update_keyboard(&mut h, mode, world), 7);
+        assert_eq!(h.log, [(Op::Base, BASE_UPDATE_KEYBOARD, 0)]);
     }
 }
 
 #[test]
 fn update_mouse_runs_the_hack_the_controls_then_the_mode_read_after_them() {
-    let sim_world = &mut ee_sim::World::new();
-    let base = (EE_SCREENS_MF_OP_BASE, EE_SCREENS_MF_BASE_UPDATE_MOUSE, 0);
+    let world = &mut World::new();
+    let base = (Op::Base, BASE_UPDATE_MOUSE, 0);
     // no scrolling: only the flag cleared
     let mut h = Script {
-        answers: vec![(EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_UI_STATE, 0, EE_SCREENS_MF_STATE_NO_SCROLL)],
+        answers: vec![(Op::Field, Field::UiState as i64, 0, EE_SCREENS_MF_STATE_NO_SCROLL)],
         ..Default::default()
     };
-    assert_eq!(update_mouse(&mut h, sim_world), 0);
+    assert_eq!(update_mouse(&mut h, world), 0);
     assert_eq!(h.log.len(), 2);
     // captured: the controls' result
-    let mut h = Script {
-        answers: vec![(EE_SCREENS_MF_OP_MOUSE_CAPTURED, 0, 0, 1), (base.0, base.1, 0, 4)],
-        ..Default::default()
-    };
-    assert_eq!(update_mouse(&mut h, sim_world), 4);
-    assert_eq!(h.log[3..], [(EE_SCREENS_MF_OP_MD_HACK, 2, 0), (EE_SCREENS_MF_OP_MOUSE_CAPTURED, 0, 0), base]);
+    let mut h = Script { answers: vec![(Op::MouseCaptured, 0, 0, 1), (base.0, base.1, 0, 4)], ..Default::default() };
+    assert_eq!(update_mouse(&mut h, world), 4);
+    assert_eq!(h.log[3..], [(Op::MdHack, 2, 0), (Op::MouseCaptured, 0, 0), base]);
     // free: the mode (none here) after the controls, its answer 0
     let mut h = Script {
-        answers: vec![(EE_SCREENS_MF_OP_MD_MOUSE_AT, 0, 0, EE_SCREENS_MF_MODE_NONE), (base.0, base.1, 0, 4)],
+        answers: vec![(Op::MdMouseAt, 0, 0, MouseMode::None as i64), (base.0, base.1, 0, 4)],
         ..Default::default()
     };
-    assert_eq!(update_mouse(&mut h, sim_world), 0);
-    assert_eq!(h.log.iter().filter(|o| o.0 == EE_SCREENS_MF_OP_MD_MOUSE_AT).count(), 2);
-    assert_eq!(*h.log.last().unwrap(), (EE_SCREENS_MF_OP_MD_MOUSE_AT, 0, 0));
+    assert_eq!(update_mouse(&mut h, world), 0);
+    assert_eq!(h.log.iter().filter(|o| o.0 == Op::MdMouseAt).count(), 2);
+    assert_eq!(*h.log.last().unwrap(), (Op::MdMouseAt, 0, 0));
 }
 
 #[test]

@@ -1,705 +1,1046 @@
-//! The main game form's host cases (`EEUIFMainGame::HostOp` and the mouse modes' `EEMouseModeOp`,
-//! `User Interface Thread/EEUIFMainGame.cpp`) in Rust (UI lane round 7): each case that was more than one C++
-//! statement, over the one-statement shims of [`Cpp`] (`game_cpp.rs`) on the host's call record (`rec`, an
-//! `EEUIFMGFormCall*`). The host's adapter (`main_form_ffi.rs`) asks [`call`] before the C++ host.
+//! The main game form's live host ([`FormHost`], [`StatusHost`], [`MouseHost`]) over the form's call record and the
+//! one-statement shims of [`Cpp`] (`game_cpp.rs`).
 
 use crate::hud::hud_direct::FormCallHead;
+use crate::hud::hud_sends;
+use crate::hud::hud_views::{self, Targets};
 use crate::hud::main_form::*;
+use crate::hud::main_form_fields::EeScreensMainFormFields;
 use crate::hud::main_game::EE_SCREENS_MG_PAUSE;
 use crate::hud::statistics::STATISTICS_PANEL;
+use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
+use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
+use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::{ui_objects, world_form, world_stack};
+use ee_audio::sound::managerobj::current as sound_manager;
+use ee_sim::World;
 
-/// Preview the current placement or the form's wall with the caller's tile slice.
-pub(crate) fn preview_wall(c: &mut impl Cpp, rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
-    c.mf_tiles_clear();
-    for &[x, y] in tiles {
-        c.mf_tile_x(i64::from(x));
-        c.mf_tile_y(i64::from(y));
-        c.mf_tiles_add();
+/// One call on the form: its record (the form, the picked unit, the held text, the dialog message) and the shims.
+pub(crate) struct Host<'a, 'scope, C: Cpp> {
+    pub(crate) c: &'a mut C,
+    pub(crate) rec: &'a mut FormCallHead<'scope>,
+}
+
+impl<'scope, C: Cpp> Host<'_, 'scope, C> {
+    fn form(&self) -> usize {
+        self.rec.o.mForm
     }
-    if c.mf_has_wall(rec) {
-        c.mf_preview_wall_call(rec, sim_world);
-    } else {
-        c.mf_preview_wall_form(rec, sim_world);
+    /// A read of the form's record; the default for a form that is gone.
+    fn read<R: Default>(&mut self, read: impl FnOnce(&EeScreensMainFormFields) -> R) -> R {
+        self.rec.with_fields(|fields| read(fields)).unwrap_or_default()
+    }
+    fn write(&mut self, write: impl FnOnce(&mut EeScreensMainFormFields)) {
+        self.rec.with_fields(write);
+    }
+    fn view<R>(&self, world: &mut World, view: impl FnOnce(&WorldScope) -> R) -> R {
+        view(&WorldScope::borrowed(world, self.rec.owner))
+    }
+    fn targets<'b>(&'b self, world: &'b World) -> Targets<'b, 'scope> {
+        Targets { call: self.rec, world }
+    }
+    /// The placement previews and the ghosts belong to a running session. A stale form leaves another's alone.
+    fn has_session(&self) -> bool {
+        self.rec.session.is_some()
+    }
+    fn post_event(&mut self, event: Option<EventKey>) {
+        if let Some(event) = event {
+            self.c.post_event(event);
+            self.c.event_dereference(event);
+        }
+    }
+    fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
+        if let (Some(owner), Some(session)) = (self.rec.owner, &self.rec.session) {
+            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &session.camera);
+            act(&mut camera, world);
+        }
+    }
+    #[cfg(not(test))]
+    fn cancel_drags(&self) {
+        crate::ui_host::ui14a_direct::cancel_selection();
+        crate::ui_host::ui14a_direct::cancel_command();
+    }
+    #[cfg(test)]
+    fn cancel_drags(&self) {}
+}
+
+impl<C: Cpp> StatusHost for Host<'_, '_, C> {
+    fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
+        self.rec.owner.map(|owner| crate::civilization::wonder_countdowns(owner, world)).unwrap_or_default()
     }
 }
 
-/// The case `op` (its arguments a, b and the io record), `None` for one that is not here.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn call<C: Cpp + ?Sized>(
-    c: &mut C,
-    rec: &mut FormCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    io: &mut EeScreensMainFormIo,
-    sim_world: &mut ee_sim::World,
-    world_cell: &crate::sim_world::WorldCell,
-) -> Option<i64> {
-    if rec.session.is_none()
-        && matches!(
-            op,
-            EE_SCREENS_MF_OP_PREVIEW_PLACEMENT
-                | EE_SCREENS_MF_OP_MD_PREVIEW
-                | EE_SCREENS_MF_OP_MD_GATE_PREVIEW
-                | EE_SCREENS_MF_OP_PREVIEW_GATE
-                | EE_SCREENS_MF_OP_GHOST
-                | EE_SCREENS_MF_OP_GHOST_LOCK
-                | EE_SCREENS_MF_OP_CLEAR_GHOSTS
-        )
-    {
-        return Some(0);
+impl<C: Cpp> FormHost for Host<'_, '_, C> {
+    // ---- the held text and the labels
+
+    fn set_text(&mut self, text: &[u8]) {
+        self.rec.text.assign_bytes(text);
     }
-    let (x, y) = (io.f[0], io.f[1]);
-    Some(match op {
-        // ---- the mouse modes' (mouse_modes.rs)
-        EE_SCREENS_MF_OP_MD_UI_STATE => {
-            if b == 0 {
-                c.mf_set_ui_state(rec, a as i32, sim_world);
-            } else if c.mf_has_wall(rec) {
-                c.mf_wall_cancel(rec, sim_world);
-            } else {
-                c.mf_gate_cancel(rec, sim_world);
+    fn text(&mut self) -> Vec<u8> {
+        self.rec.text.bytes().to_vec()
+    }
+    fn hold_string(&mut self, id: i64) {
+        crate::hud::hud_direct::hold_string(self.rec, id);
+    }
+    fn hold_game_time(&mut self) {
+        self.c.mf_text_time(self.rec);
+    }
+    fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
+        self.c.mf_wonder_format();
+        self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
+    }
+    fn hold_epoch_title(&mut self, world: &mut World) {
+        self.c.mf_text_epoch_title(self.rec, world);
+    }
+    fn label_number(&mut self, label: u32) -> i32 {
+        hud_model::resource_count(label)
+    }
+    fn set_label_number(&mut self, label: u32, value: i32) {
+        hud_model::record_label(label, value.to_string().as_bytes());
+    }
+    fn label_differs(&mut self, label: u32) -> bool {
+        hud_model::label_changed(label, self.rec.text.bytes())
+    }
+    fn show_text(&mut self, label: u32) {
+        hud_model::record_label(label, self.rec.text.bytes());
+    }
+    fn show_title(&mut self) {
+        self.show_text(EE_SCREENS_MF_CTL_TITLE);
+    }
+    fn color_label(&mut self, label: u32, player: i64, world: &mut World) {
+        self.c.mf_label_player_color(self.rec, label.into(), player, world);
+    }
+    fn color_lag_icon(&mut self, icon: u32, index: i64, world: &mut World) {
+        self.c.mf_lag_color(self.rec, icon.into(), index, world);
+    }
+    fn set_shown(&mut self, control: u32, shown: bool) {
+        hud_model::record_visible(control, shown);
+    }
+
+    // ---- the local player and the selection
+
+    fn has_player(&mut self, world: &mut World) -> bool {
+        self.view(world, hud_views::has_player)
+    }
+    fn resource(&mut self, resource: i64, world: &mut World) -> i32 {
+        self.view(world, |t| hud_views::resource(t, resource))
+    }
+    fn population(&mut self, world: &mut World) -> i32 {
+        self.c.mf_population(world) as i32
+    }
+    fn population_limit(&mut self, world: &mut World) -> i32 {
+        self.c.mf_population_limit(self.rec, world) as i32
+    }
+    fn game_result(&mut self, world: &mut World) -> i32 {
+        self.view(world, hud_views::game_result)
+    }
+    fn has_technologies(&mut self, world: &mut World) -> bool {
+        self.c.mf_has_techs(world)
+    }
+    fn selected_count(&mut self, world: &mut World) -> u32 {
+        self.c.mf_selected_count(world) as u32
+    }
+
+    // ---- the form's record
+
+    fn elapsed(&mut self) -> u32 {
+        self.read(|r| r.mElapsed)
+    }
+    fn set_elapsed(&mut self, ticks: u32) {
+        self.write(|r| r.mElapsed = ticks);
+    }
+    fn refresh_group_wanted(&mut self) -> bool {
+        self.read(|r| r.mRefreshGroup)
+    }
+    fn set_refresh_group_wanted(&mut self, wanted: bool) {
+        self.write(|r| r.mRefreshGroup = wanted);
+    }
+    fn refresh_main_form(&mut self) {
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+    }
+    fn ui_state(&mut self) -> i64 {
+        self.read(|r| r.mUIState).into()
+    }
+    fn set_ui_state_field(&mut self, state: i64) {
+        self.write(|r| r.mUIState = state as i32);
+    }
+    fn clock_mode(&mut self) -> i32 {
+        hud_model::clock_mode(None) as i32
+    }
+    fn set_clock_mode(&mut self, mode: u32) {
+        hud_model::clock_mode(Some(mode));
+    }
+    fn cursor_locked(&mut self) -> bool {
+        self.read(|r| r.mIsCursorLocked)
+    }
+    fn set_cursor_locked(&mut self, locked: bool) {
+        self.write(|r| r.mIsCursorLocked = locked);
+    }
+    fn info_blinking(&mut self) -> bool {
+        self.read(|r| r.mInfoBlinking)
+    }
+    fn set_info_blinking(&mut self, blinking: bool) {
+        self.write(|r| r.mInfoBlinking = blinking);
+    }
+    fn button_blinking(&mut self) -> bool {
+        self.read(|r| r.mIsButtonBlinking)
+    }
+    fn set_button_blinking(&mut self, blinking: bool) {
+        self.write(|r| r.mIsButtonBlinking = blinking);
+    }
+    fn set_tooltip_shadow(&mut self, shadow: bool) {
+        self.c.mf_set_tooltip_shadow(self.rec, shadow);
+    }
+    fn entity_group(&mut self) -> Option<i64> {
+        self.read(|r| r.mEntityGroupSet.then_some(i64::from(r.mEntityGroup)))
+    }
+    fn set_entity_group_field(&mut self, group: i64) {
+        self.write(|r| {
+            r.mEntityGroupSet = true;
+            r.mEntityGroup = group as i32;
+        });
+    }
+    fn clear_entity_group(&mut self) {
+        self.write(|r| r.mEntityGroup = 0);
+    }
+    fn clear_entity_group_set(&mut self) {
+        self.write(|r| r.mEntityGroupSet = false);
+    }
+    fn set_current_group(&mut self, group: u32) {
+        self.write(|r| r.mCurrentGroup = group);
+    }
+    fn set_media_id(&mut self, media: i32) {
+        self.write(|r| r.mMediaID = media);
+    }
+    fn set_b5f0(&mut self, value: bool) {
+        self.write(|r| r.mB5F0 = value);
+    }
+    fn hot_key_mode(&mut self) -> u32 {
+        self.read(|r| r.mHotKeyMode)
+    }
+    fn set_hot_key_mode_field(&mut self, mode: u32) {
+        self.write(|r| r.mHotKeyMode = mode);
+    }
+    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode) {
+        self.write(|r| r.mMouseModes[state] = mode);
+    }
+    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode) {
+        self.write(|r| r.mKeyboardModes[state] = mode);
+    }
+    fn set_build_technology(&mut self, technology: i64) {
+        self.c.mf_set_build_tech(self.rec, technology);
+    }
+
+    // ---- the frame
+
+    fn poll(&mut self) -> u32 {
+        self.c.mf_poll(self.rec) as u32
+    }
+    fn base_copy_data(&mut self) -> i64 {
+        0
+    }
+    fn mouse_captured(&mut self) -> bool {
+        hud_model::world_capture()
+    }
+    fn scroll_at_edges(&mut self, world: &mut World) {
+        self.c.mf_scroll(self.rec, world);
+    }
+    fn update_cursor(&mut self, world: &mut World) {
+        self.c.mf_update_cursor(self.rec, world);
+    }
+    fn is_current(&mut self) -> bool {
+        world_form::FormKey::word(world_stack::current_key()) == self.form()
+    }
+    fn is_visible(&mut self) -> bool {
+        world_stack::is_visible(world_form::FormKey::from_word(self.form()))
+    }
+    fn redraw_controls(&mut self) {
+        crate::frame::request_redraw();
+    }
+    fn redraw_all(&mut self) {
+        crate::frame::request_redraw();
+    }
+    fn force_ui_update(&mut self) {
+        world_stack::request_input_update();
+    }
+    fn update_jit(&mut self) {
+        ui_objects::UiSignal::RefreshGroup.post();
+    }
+
+    // ---- the panel groups. Chat, diplomacy, options and civilization panels have none of these calls.
+
+    fn reset_group(&mut self, _: &mut World) {
+        if self.c.mf_current_group(self.rec) == 0 {
+            self.c.mf_group_reset(self.rec);
+        }
+    }
+    fn refresh_group(&mut self, world: &mut World) {
+        match self.c.mf_current_group(self.rec) {
+            0 => self.c.mf_group_refresh(self.rec, world),
+            STATISTICS_PANEL => self.c.refresh_statistics(world),
+            _ => {}
+        }
+    }
+    fn group_wants_refresh(&mut self, world: &mut World) -> bool {
+        self.c.mf_current_group(self.rec) == 0 && self.c.mf_group_wants_refresh(self.rec, world)
+    }
+    fn select_group(&mut self, world: &mut World) {
+        if self.c.mf_current_group(self.rec) == STATISTICS_PANEL {
+            self.c.select_statistics(world);
+        }
+    }
+    fn open_main_group(&mut self, world: &mut World) {
+        self.c.mf_main_group_open(self.rec, world);
+    }
+    fn clear_main_group_kind(&mut self) {
+        self.c.mf_main_group_clear_l20(self.rec);
+    }
+
+    // ---- the previews
+
+    fn pick_under_mouse(&mut self, world: &mut World) -> Picked {
+        if self.c.mf_pick(self.rec, world) == 0 {
+            Picked::Nothing
+        } else if self.c.mf_picked_is_wall(self.rec, world) {
+            Picked::Wall
+        } else {
+            Picked::Unit
+        }
+    }
+    fn picked_tile(&mut self, world: &mut World) -> [i64; 2] {
+        [self.c.mf_picked_tile_x(self.rec, world), self.c.mf_picked_tile_y(self.rec, world)]
+    }
+    fn release_picked(&mut self, world: &mut World) {
+        self.c.mf_picked_dereference(self.rec, world);
+        self.c.mf_picked_clear(self.rec);
+    }
+    fn mouse_tile(&mut self, world: &mut World) -> [i64; 2] {
+        let (mut x, mut y) = (0, 0);
+        self.c.mouse_tile(OutL::of(&mut x), OutL::of(&mut y), world);
+        [x.into(), y.into()]
+    }
+    fn gate_direction(&mut self) -> i64 {
+        self.c.mf_gate_direction(self.rec)
+    }
+    fn set_gate_direction(&mut self, direction: i64) {
+        self.c.mf_set_gate_direction(self.rec, direction);
+    }
+    fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, world: &mut World) -> Option<i64> {
+        self.c.mf_tile_x(tile[0]);
+        self.c.mf_tile_y(tile[1]);
+        let mut direction = direction as i32;
+        let owner = self.rec.owner.expect("main form session");
+        self.c.mf_find_gate_wall(OutL::of(&mut direction), world, owner).then_some(direction.into())
+    }
+    fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64 {
+        if !self.has_session() {
+            return direction;
+        }
+        let mut direction = direction as i32;
+        self.c.mf_form_gate_create_ghost(self.rec, world);
+        self.c.gate_preview_at_mouse(self.rec, OutL::of(&mut direction), world);
+        direction.into()
+    }
+    fn lock_ghosts(&mut self) {
+        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
+            owner.ghost_section.enter();
+        }
+    }
+    fn unlock_ghosts(&mut self) {
+        if let (true, Some(owner)) = (self.has_session(), self.rec.owner) {
+            owner.ghost_section.leave();
+        }
+    }
+    fn clear_ghosts(&mut self, world: &mut World) {
+        if self.has_session() {
+            self.c.mf_clear_ghosts(self.rec, world);
+        }
+    }
+    fn wall_state(&mut self) -> i64 {
+        self.c.mf_wall_state(self.rec)
+    }
+    fn wall_start(&mut self) -> [f32; 2] {
+        [self.c.mf_wall_start_x(self.rec), self.c.mf_wall_start_y(self.rec)]
+    }
+    fn preview_wall(&mut self, tiles: &[[i32; 2]], world: &mut World) {
+        self.c.mf_tiles_clear();
+        for &[x, y] in tiles {
+            self.c.mf_tile_x(x.into());
+            self.c.mf_tile_y(y.into());
+            self.c.mf_tiles_add();
+        }
+        if self.c.mf_has_wall(self.rec) {
+            self.c.mf_preview_wall_call(self.rec, world);
+        } else {
+            self.c.mf_preview_wall_form(self.rec, world);
+        }
+    }
+    fn preview_placement(&mut self, world: &mut World) {
+        if self.has_session() {
+            self.c.mf_preview_placement_mouse(self.rec, world);
+        }
+    }
+
+    // ---- the game's state
+
+    fn victory_enabled(&mut self, world: &mut World) -> bool {
+        self.view(world, hud_views::victory_enabled)
+    }
+    fn in_cinematic(&mut self, world: &mut World) -> bool {
+        hud_views::in_cinematic(world)
+    }
+    fn frames_per_second(&mut self) -> f32 {
+        self.c.mf_fps(self.rec)
+    }
+    fn has_communications(&mut self) -> bool {
+        self.c.gv_comms()
+    }
+    fn game_paused(&mut self) -> bool {
+        self.c.mf_comms_paused()
+    }
+    fn user_paused(&mut self, world: &mut World) -> bool {
+        self.c.mf_user_paused(world)
+    }
+    fn is_server(&mut self) -> bool {
+        self.c.gv_is_server()
+    }
+    fn unpause(&mut self) {
+        let server = self.c.server_dynamic();
+        self.c.server_unpause(server);
+        self.c.post_pause_information(false);
+    }
+    fn has_teams(&mut self, world: &mut World) -> bool {
+        self.rec.owner.is_some() && World::has_teams(world)
+    }
+    fn lag_status(&mut self, world: &mut World) -> u16 {
+        self.c.mf_lag_status(world) as u16
+    }
+    fn has_instructions(&mut self, world: &mut World) -> bool {
+        self.c.mf_has_instructions(world)
+    }
+    #[cfg(not(test))]
+    fn log_entries(&mut self) -> u32 {
+        crate::menu::chat_log_ffi::ee_screens_chat_log_count() as u32
+    }
+    /// (the log's list is absent from a test build)
+    #[cfg(test)]
+    fn log_entries(&mut self) -> u32 {
+        0
+    }
+    fn show_result(&mut self, victory: bool, world: &mut World) {
+        self.c.mf_pause_text(self.rec, victory.into(), world);
+    }
+
+    // ---- the sound manager
+
+    fn set_muted(&mut self, muted: bool) {
+        if let Some(m) = sound_manager() {
+            m.set_muted(muted);
+        }
+    }
+    fn muted(&mut self) -> bool {
+        sound_manager().and_then(|m| m.muted()).unwrap_or(false)
+    }
+    fn set_sound_latency(&mut self, milliseconds: u32) {
+        if let Some(m) = sound_manager() {
+            let _ = m.set_latency(milliseconds);
+        }
+    }
+    fn apply_master_volume(&mut self) {
+        self.c.mf_master_volume();
+    }
+    fn play_sound(&mut self, sound: i64) {
+        self.c.mf_play_sound(sound);
+    }
+    fn play_time(&mut self, sample: u32) -> i32 {
+        sound_manager().and_then(|m| m.total_play_time(sample)).unwrap_or(-1)
+    }
+
+    // ---- the dialog message
+
+    fn has_message_text(&mut self) -> bool {
+        self.form() != 0 && hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE)
+    }
+    fn show_message_text(&mut self) {
+        self.c.mf_info_set_text(self.rec);
+        hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE, true);
+    }
+    fn has_message_portrait(&mut self) -> bool {
+        self.form() != 0 && hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT)
+    }
+    fn message_has_button(&mut self, world: &mut World) -> bool {
+        self.c.mf_info_has_button(self.rec, world)
+    }
+    fn show_message_portrait(&mut self, world: &mut World) {
+        hud_model::record_dialog_portrait(self.c.mf_info_portrait_id(self.rec, world));
+    }
+    fn load_message_sound(&mut self) -> MessageSound {
+        let mut sound = MessageSound { sample: 0, length: 0 };
+        self.c.mf_info_load_sound(self.rec, OutUL::of(&mut sound.sample), OutUL::of(&mut sound.length));
+        sound
+    }
+    fn message_duration(&mut self) -> u32 {
+        self.c.mf_info_duration(self.rec) as u32
+    }
+    fn scroll_message(&mut self, time: u32, delay: u32) {
+        hud_model::dialog::start(time, delay);
+    }
+    fn message_bottom_and_top(&mut self) -> [f32; 2] {
+        let [_, top, _, bottom] = hud_model::dialog::rect();
+        [bottom, top]
+    }
+    fn message_shown(&mut self) -> bool {
+        hud_model::dialog::shown()
+    }
+    fn stop_message(&mut self) {
+        hud_model::dialog::stop();
+    }
+    fn pause_message(&mut self, paused: bool) {
+        hud_model::dialog::set_paused(paused);
+    }
+    fn move_chat(&mut self, top: i64, world: &mut World) {
+        self.c.mf_chat_top(self.rec, top, world);
+    }
+    #[cfg(not(test))]
+    fn set_chat_offset(&mut self, _line: u32, offset: i64) {
+        hud_model::set_chat_offset(offset as i32);
+    }
+    #[cfg(test)]
+    fn set_chat_offset(&mut self, _line: u32, _offset: i64) {}
+    fn hide_messages(&mut self, world: &mut World) {
+        self.c.mf_hide_messages(self.rec, world);
+    }
+    fn post_show_dialog(&mut self) {
+        self.c.sc_mg_show_dialog();
+    }
+
+    // ---- the construction
+
+    fn create_group(&mut self, index: i64) {
+        self.c.mf_create_group(self.rec, index);
+    }
+    fn create_unit_hack(&mut self, world: &mut World) {
+        self.c.mf_new_unit_hack(self.rec, world);
+    }
+    fn fill_unit_hack(&mut self) {
+        self.c.mf_fill_hack(self.rec);
+    }
+    fn start_poll(&mut self, milliseconds: u32) {
+        self.c.mf_poll_new(self.rec, milliseconds);
+        self.c.mf_poll_start(self.rec);
+    }
+    fn game_size(&mut self) -> [u32; 2] {
+        [self.c.game_size_width() as u32, self.c.game_size_height() as u32]
+    }
+    fn window_size(&mut self) -> [u32; 2] {
+        [self.c.game_window_width() as u32, self.c.game_window_height() as u32]
+    }
+    fn create_scroll(&mut self, edges: [f32; 4]) {
+        self.c.mf_scroll_new(self.rec);
+        self.set_scroll_edges(edges);
+    }
+    fn set_scroll_edges(&mut self, [left, top, right, bottom]: [f32; 4]) {
+        self.c.mf_scroll_set_edges(self.rec, left, top, right, bottom);
+    }
+    fn create_action(&mut self, action: FormAction) {
+        match action {
+            FormAction::MouseClick => self.c.mf_mouse_click_new(self.rec),
+            FormAction::Lasso => self.c.mf_lasso_new(self.rec),
+            FormAction::Build => self.c.mf_build_new(self.rec),
+            FormAction::Calamity => self.c.mf_calamity_new(self.rec),
+        }
+    }
+    fn add_hot_key(&mut self, key: &FormHotKey) {
+        let events =
+            key.events.map(|code| if code == EE_SCREENS_MF_NO_EVENT { None } else { self.c.screen_event_new(code) });
+        let [m1, m2, m3] = key.modifiers.map(u32::from);
+        // (every one of the form's own keys is in the first group)
+        self.c.mf_add_hot_key(self.rec, key.key.into(), m1, m2, m3, events, 0, key.always);
+    }
+    #[cfg_attr(test, allow(unused_variables))]
+    fn enable_hot_keys(&mut self, group: usize, enabled: bool) {
+        #[cfg(not(test))]
+        crate::input::hud_shortcuts::live::Shortcuts::for_owner(self.form()).enable(group, enabled);
+    }
+    fn enable_entity_group(&mut self, group: i64, enabled: bool) {
+        hud_model::record_group(group as u32, enabled);
+    }
+    fn show_background(&mut self, id: u32, shown: bool) {
+        hud_model::record_background(id, shown);
+    }
+    fn refresh_saved_group(&mut self, control: u32, world: &mut World) {
+        crate::menu::shells_saved::refresh(self.c, control, false, hud_model::record_saved_group, world);
+    }
+    fn update_icon_bar(&mut self, world: &mut World) {
+        self.c.hud_icon_bar_update(world);
+    }
+
+    // ---- the build, gate, wall and calamity modes
+
+    fn hold_node(&mut self, technology: i64, world: &mut World) -> bool {
+        self.c.mf_node_load(self.rec, technology, world);
+        self.c.mf_has_node(self.rec)
+    }
+    fn node_has_class(&mut self, world: &mut World) -> bool {
+        self.c.mf_has_node(self.rec) && self.c.mf_node_class_exists(self.rec, world)
+    }
+    fn node_calamity(&mut self, world: &mut World) -> i32 {
+        self.c.mf_node_calamity(self.rec, world) as i32
+    }
+    fn hold_unit(&mut self, unit: i64, world: &mut World) -> HeldUnit {
+        self.c.mf_unit_load(self.rec, unit as u32, world);
+        let unit = self.c.mf_unit(self.rec, world);
+        if unit == 0 {
+            HeldUnit::Missing
+        } else if self.c.unit_has_complex(unit, world) {
+            HeldUnit::Complex
+        } else {
+            HeldUnit::Simple
+        }
+    }
+    fn can_produce(&mut self, technology: i64, world: &mut World) -> bool {
+        self.c.mf_can_produce(self.rec, technology, world) != 0
+    }
+    fn log_held_text(&mut self) {
+        self.c.mf_chat_log_error(self.rec);
+    }
+    fn ghost_of_node(&mut self, world: &mut World) {
+        if self.has_session() {
+            self.c.mf_ghost_of_node(self.rec, world);
+        }
+    }
+    fn ghost_of_calamity(&mut self, world: &mut World) {
+        if self.has_session() {
+            self.c.mf_ghost_of_calamity(self.rec, world);
+        }
+    }
+    fn begin_gate(&mut self, technology: i64, world: &mut World) {
+        self.c.mf_gate_set_technology(self.rec, technology as i32);
+        self.c.mf_gate_wall_type_from_node(self.rec, world);
+        self.c.mf_gate_class_from_node(self.rec, world);
+        self.c.mf_gate_initialize(self.rec, world);
+    }
+    fn begin_wall(&mut self, technology: i64, world: &mut World) {
+        self.c.mf_wall_set_technology(self.rec, technology as i32);
+        self.c.mf_wall_initialize(self.rec, world);
+    }
+    fn end_gate(&mut self, world: &mut World) {
+        self.c.mf_gate_terminate(self.rec, world);
+    }
+    fn end_wall(&mut self, world: &mut World) {
+        self.c.mf_wall_terminate(self.rec, world);
+    }
+    fn hold_caster(&mut self, world: &mut World) -> bool {
+        if self.c.selected_count(world) != 0 {
+            self.c.mf_caster_first(self.rec, world);
+        } else {
+            self.c.mf_caster_clear(self.rec);
+        }
+        self.c.mf_has_caster(self.rec)
+    }
+    fn hold_calamity(&mut self, calamity: i32) -> bool {
+        self.c.mf_calamity_load(self.rec, calamity.into());
+        self.c.mf_has_calamity(self.rec)
+    }
+    fn set_calamity(&mut self, technology: i64, world: &mut World) -> i32 {
+        self.c.mf_calamity_set(self.rec, technology as i32);
+        self.c.mf_calamity_set_caster(self.rec, world);
+        self.c.mf_calamity_target_kind(self.rec) as i32
+    }
+    fn cast_calamity(&mut self, world: &mut World) {
+        self.c.mf_calamity_cast(self.rec, world);
+    }
+
+    // ---- the form opened, activated and closed
+
+    fn base_activate(&mut self) {
+        if let Some(form) = world_form::get_by_key(self.form()) {
+            form.activate();
+        }
+    }
+    fn base_deactivate(&mut self) {
+        self.cancel_drags();
+    }
+    fn base_open(&mut self) {
+        if let Some(form) = world_form::get_by_key(self.form()) {
+            form.open();
+        }
+    }
+    fn base_close(&mut self) {
+        self.cancel_drags();
+    }
+    fn freeze_mouse(&mut self, frozen: bool) {
+        self.c.sc_cam_freeze(frozen);
+    }
+    fn reset_mouse(&mut self, [left, top, right, bottom]: [f32; 4]) {
+        self.c.mouse_shift_off();
+        self.c.mouse_set_pointer(0);
+        self.c.mouse_set_bounds(left, top, right, bottom);
+    }
+    fn place_mouse(&mut self, [x, y]: [f32; 2]) {
+        self.c.mf_mouse_position(x, y);
+    }
+    fn post_ui_render_object(&mut self) {
+        if self.c.graphics() != 0 {
+            self.c.gfx_clear_render_objects();
+            self.c.gfx_push_ui_render_object();
+        }
+    }
+    fn fade_in(&mut self) {
+        self.c.post_graphics_all();
+        self.c.gfx_fade_in(0);
+    }
+    fn blink_civ_builder_button(&mut self, blinking: bool, world: &mut World) {
+        self.c.civ_builder_button_blinking(blinking, world);
+    }
+    fn blink_briefing(&mut self, blinking: bool) {
+        crate::menu::sci_calls::get(self.c);
+        crate::menu::sci_calls::set_blinking(self.c, blinking);
+    }
+    fn hold_old_media(&mut self) -> bool {
+        self.c.mf_media_old_load(self.rec);
+        self.c.mf_has_media_old(self.rec)
+    }
+    fn player_media(&mut self, world: &mut World) -> i32 {
+        self.c.mf_player_media_id(world) as i32
+    }
+    fn uses_carbon(&mut self, world: &mut World) -> bool {
+        self.c.mf_using_carbon(world)
+    }
+    fn hold_media(&mut self, media: i32) -> bool {
+        self.c.mf_media_get(self.rec, media.into());
+        self.c.mf_has_media(self.rec)
+    }
+    fn load_media(&mut self) {
+        self.c.mf_media_load(self.rec);
+    }
+    fn unload_old_media(&mut self) {
+        self.c.mf_old_media_unload(self.rec);
+    }
+}
+
+impl<C: Cpp> MouseHost for Host<'_, '_, C> {
+    // ---- the mouse and the keys
+
+    fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
+        let at = [self.c.mf_mouse_x(self.rec), self.c.mf_mouse_y(self.rec)];
+        let mode = self.read(|r| {
+            usize::try_from(r.mUIState).ok().and_then(|state| r.mMouseModes.get(state)).copied().unwrap_or_default()
+        });
+        (at, mode)
+    }
+    fn buttons(&mut self) -> MouseButtons {
+        MouseButtons {
+            left: ButtonState {
+                pressed: self.c.mouse_left_just_pressed(),
+                held: self.c.mouse_left_down(),
+                released: self.c.mouse_left_just_unpressed(),
+            },
+            right: ButtonState {
+                pressed: self.c.mouse_right_just_pressed(),
+                held: self.c.mouse_right_down(),
+                released: self.c.mouse_right_just_unpressed(),
+            },
+        }
+    }
+    fn shift(&mut self) -> i32 {
+        self.c.map_shift_value()
+    }
+    fn key(&mut self, code: u32) -> Option<KeyState> {
+        self.c
+            .key_exists(code)
+            .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
+    }
+    fn set_pointer(&mut self, pointer: i32) {
+        self.c.sc_mg_pointer(pointer);
+    }
+    #[cfg(not(test))]
+    fn update_controls(&mut self, world: &mut World) -> i64 {
+        use crate::ui_host::ui14a_direct::{update_command, update_selection};
+        if !hud_model::world_capture() {
+            crate::input::camera_ffi::pointer(crate::input::camera::View::Game, world);
+            return 0;
+        }
+        let owner = self.rec.owner.or(self.rec.scope.owner);
+        if hud_model::world_selection().active() {
+            update_selection(owner.expect("captured selection world"), self.form(), false, world);
+        } else {
+            update_command(owner.expect("command session"), self.form(), None, world);
+        }
+        0
+    }
+    #[cfg(test)]
+    fn update_controls(&mut self, _: &mut World) -> i64 {
+        0
+    }
+    #[cfg_attr(test, allow(unused_variables))]
+    fn update_shortcuts(&mut self, world: &mut World) -> i64 {
+        #[cfg(not(test))]
+        {
+            use crate::input::hud_shortcuts::live::{Owner, Shortcuts};
+            Owner::Hud(Shortcuts::for_owner(self.form())).dispatch(world);
+        }
+        0
+    }
+
+    // ---- the view and the map
+
+    fn in_view(&mut self, [x, y]: [f32; 2]) -> bool {
+        self.c.view_contains(x, y)
+    }
+    fn in_screen_view(&mut self, [x, y]: [f32; 2]) -> bool {
+        self.c.rasterizer_view_contains(x, y)
+    }
+    fn in_game_view(&mut self, [x, y]: [f32; 2]) -> bool {
+        self.c.md_in_game_view(self.rec, x, y)
+    }
+    fn point(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [f32; 3]) {
+        self.c.md_point_reset();
+        let found = self.c.md_point(self.rec, x, y, world);
+        (found, [self.c.md_point_x(), self.c.md_point_y(), self.c.md_point_z()])
+    }
+    fn point_tile(&mut self, [x, y]: [f32; 2], world: &mut World) -> (bool, [i64; 2]) {
+        let (mut tile_x, mut tile_y) = (-10000, -10000);
+        let found = self.c.md_point_xy(self.rec, x, y, OutL::of(&mut tile_x), OutL::of(&mut tile_y), world);
+        (found, [tile_x.into(), tile_y.into()])
+    }
+    fn tile_seen(&mut self, world: &mut World) -> bool {
+        self.c.md_tile_seen(self.rec, world)
+    }
+
+    // ---- the picked unit
+
+    fn pick(&mut self, [x, y]: [f32; 2], world: &mut World) -> bool {
+        self.c.md_pick(self.rec, x, y, world)
+    }
+    fn picked_id(&mut self, world: &mut World) -> i32 {
+        self.targets(world).picked_id()
+    }
+    fn picked_hostile_seen(&mut self, world: &mut World) -> bool {
+        !self.c.picked_owned_by_current(self.rec, world)
+            && self.c.picked_owner_hostile(self.rec, world)
+            && self.c.picked_seen_by_current(self.rec, world)
+    }
+    fn picked_family(&mut self, world: &mut World) -> i64 {
+        self.targets(world).picked_family()
+    }
+    fn picked_can_be_attacked(&mut self, world: &mut World) -> bool {
+        self.c.md_can_be_attacked(self.rec, world)
+    }
+    fn picked_is_wall(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_is_wall()
+    }
+    fn picked_position(&mut self, world: &mut World) -> [i64; 2] {
+        self.targets(world).picked_tile()
+    }
+    fn picked_has_complex(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_has_complex()
+    }
+    fn picked_built(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_built()
+    }
+    fn picked_garrisons(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_garrisons()
+    }
+    fn picked_has_room(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_has_room()
+    }
+    fn picked_in_wonder_set(&mut self, world: &mut World) -> bool {
+        self.c.md_in_wonder_set(self.rec, world)
+    }
+    fn picked_same_player(&mut self, world: &mut World) -> bool {
+        self.targets(world).picked_same_player()
+    }
+    fn damage_factor(&mut self, family: i64, column: i64, world: &mut World) -> f32 {
+        self.c.md_damage(self.rec, family, column, world)
+    }
+
+    // ---- the first selected unit
+
+    fn hold_first(&mut self, world: &mut World) -> FirstSelected {
+        self.c.mf_first_clear(self.rec);
+        let found = self.c.mf_first_selected(self.rec, world);
+        FirstSelected { found, present: self.c.mf_has_first(self.rec) }
+    }
+    fn hold_first_of_group(&mut self, world: &mut World) -> bool {
+        self.c.mf_first_from_group(self.rec, world)
+    }
+    fn first_alive(&mut self, world: &mut World) -> bool {
+        self.targets(world).first_alive()
+    }
+    fn first_has_complex(&mut self, world: &mut World) -> bool {
+        self.targets(world).first_has_complex()
+    }
+    fn first_in_range(&mut self, [x, y, z]: [f32; 3], world: &mut World) -> bool {
+        let distance = self.c.first_distance_squared(self.rec, x, y, z, world);
+        let range = self.c.first_min_range(self.rec, world);
+        distance >= range * range
+    }
+    fn first_can_rally(&mut self, world: &mut World) -> bool {
+        self.targets(world).first_can_rally()
+    }
+    fn first_is_caster(&mut self, world: &mut World) -> bool {
+        self.c.md_is_caster(self.rec, world)
+    }
+    fn can_convert(&mut self, unit: u32, in_range: bool, world: &mut World) -> ConversionCheck {
+        self.c.md_in_range_set(in_range);
+        let converts = self.c.md_can_convert(self.rec, unit.into(), world);
+        ConversionCheck { converts, in_range: self.c.md_in_range() }
+    }
+
+    // ---- the orders
+
+    fn send_airport(&mut self, command: AirportCommand, at: [f32; 2], target: i32, queued: bool) {
+        self.c.hud_send(&hud_sends::airport(command, at, target, queued));
+    }
+    fn send_attack_ground(&mut self, at: [f32; 2]) {
+        self.c.hud_send(&hud_sends::attack_ground(at));
+    }
+    fn send_load_garrison(&mut self, world: &mut World) {
+        self.c.md_send_load_garrison(self.rec, world);
+    }
+    fn send_unload(&mut self, [x, y]: [i64; 2], world: &mut World) {
+        self.c.md_send_unload(self.rec, x, y, world);
+    }
+    fn send_heal(&mut self, world: &mut World) {
+        self.c.md_send_heal(self.rec, world);
+    }
+    fn send_convert(&mut self, queued: bool, world: &mut World) {
+        self.c.md_send_convert(self.rec, queued, world);
+    }
+    fn send_rally(&mut self, [x, y]: [f32; 2], target: i32, queued: bool, world: &mut World) {
+        self.c.md_send_rally(self.rec, x, y, target.into(), queued.into(), world);
+    }
+    fn send_flare(&mut self, tile: [i64; 2]) {
+        self.c.hud_send(&hud_sends::flare(tile));
+    }
+    fn show_order(&mut self, [x, y]: [f32; 2], target: OrderTarget, world: &mut World) {
+        match target {
+            OrderTarget::Picked => self.c.md_order_at_picked(self.rec, x, y, world),
+            OrderTarget::PickedComplex if self.c.md_has_picked(self.rec) => {
+                self.c.md_order_at_complex(self.rec, x, y, world);
             }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_BUTTONS => {
-            let bits = [
-                c.mouse_left_just_pressed(),
-                c.mouse_left_down(),
-                c.mouse_left_just_unpressed(),
-                c.mouse_right_just_pressed(),
-                c.mouse_right_down(),
-                c.mouse_right_just_unpressed(),
-            ];
-            bits.iter().enumerate().map(|(i, on)| (*on as i64) << i).sum()
-        }
-        EE_SCREENS_MF_OP_MD_SHIFT => c.map_shift_value() as i64,
-        EE_SCREENS_MF_OP_MD_VIEW => {
-            if a != 0 {
-                c.rasterizer_view_contains(x, y) as i64
-            } else {
-                c.view_contains(x, y) as i64
-            }
-        }
-        EE_SCREENS_MF_OP_MD_UNIT if a == EE_SCREENS_MF_UNIT_HOSTILE_SEEN => {
-            (!c.picked_owned_by_current(rec, sim_world)
-                && c.picked_owner_hostile(rec, sim_world)
-                && c.picked_seen_by_current(rec, sim_world)) as i64
-        }
-        EE_SCREENS_MF_OP_MD_FIRST => {
-            if a != 0 {
-                return Some(c.mf_first_from_group(rec, sim_world) as i64);
-            }
-            c.mf_first_clear(rec);
-            let found = c.mf_first_selected(rec, sim_world);
-            (found as i64) | ((c.mf_has_first(rec) as i64) << 1)
-        }
-        EE_SCREENS_MF_OP_MD_FIRST_FIELD if a == EE_SCREENS_MF_FIRST_IN_RANGE => {
-            let d = c.first_distance_squared(rec, io.f[0], io.f[1], io.f[2], sim_world);
-            let r = c.first_min_range(rec, sim_world);
-            (d >= r * r) as i64
-        }
-        EE_SCREENS_MF_OP_MD_EVENT => {
-            c.player_add_event(io.n[0], io.n[1], a as i32, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_GHOST => {
-            if a < 0 {
-                return Some(c.ghost_count(rec, sim_world) as i64);
-            }
-            let g = a as u32;
-            match b {
-                EE_SCREENS_MF_GHOST_CAN_PLACE => c.ghost_can_place(rec, g, sim_world) as i64,
-                EE_SCREENS_MF_GHOST_TYPE => c.ghost_type(rec, g, sim_world) as i64,
-                EE_SCREENS_MF_GHOST_TILE_X => c.ghost_tile_x(rec, g, sim_world),
-                _ => c.ghost_tile_y(rec, g, sim_world),
-            }
-        }
-        EE_SCREENS_MF_OP_MD_BUILD => {
-            c.build_set_queued(rec, a != 0);
-            c.build_at(rec, x, y, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_CAMERA => {
-            if let (Some(owner), Some(session)) = (rec.owner, &rec.session) {
-                let mut camera =
-                    crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
-                if a == 0 {
-                    camera.clear_targets(sim_world);
-                } else {
-                    camera.stop_following(sim_world);
-                }
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_HACK => {
-            match a {
-                2 => c.hack_update(rec, x, y, sim_world),
-                0 => c.hack_point(rec, x, y),
-                _ => c.hack_place(rec, x, y, sim_world),
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_MOUSE_AT => {
-            io.f[0] = c.mf_mouse_x(rec);
-            io.f[1] = c.mf_mouse_y(rec);
-            c.mf_mouse_mode(rec)
-        }
-        EE_SCREENS_MF_OP_MD_KEY => {
-            if !c.key_exists(a as u32) {
-                return Some(0);
-            }
-            1 | (c.key_value(a as u32) as i64) << 1 | (c.key_just_pressed(a as u32) as i64) << 2
-        }
-        EE_SCREENS_MF_OP_MD_CINEMATIC => {
-            if a == EE_SCREENS_MF_CINE_ENDING {
-                return Some(c.cinematic_ending(sim_world) as i64);
-            }
-            if a == EE_SCREENS_MF_CINE_SCREENSHOT {
-                c.post_cinematic_screen_shot();
-                return Some(0);
-            }
-            let event = if a == EE_SCREENS_MF_CINE_END {
-                c.end_cinematic_event_new()
-            } else {
-                c.screen_event_new(EE_SCREENS_MG_PAUSE)
-            };
-            if let Some(event) = event {
-                c.post_event(event);
-                c.event_dereference(event);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_START => {
-            if a == 0 {
-                c.mf_start_selection(rec, sim_world);
-            } else {
-                c.mf_start_command(rec, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_BUILD_WALL => {
-            if a == 0 {
-                c.mf_wall_build(rec, sim_world);
-            } else {
-                c.mf_gate_build(rec, x, y, b as i32, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_GATE_PREVIEW => {
-            let mut direction = io.n[0] as i32;
-            c.mf_gate_create_ghost(rec, sim_world);
-            c.gate_preview(rec, x, y, OutL::of(&mut direction), sim_world);
-            io.n[0] = direction as i64;
-            0
-        }
-        EE_SCREENS_MF_OP_MD_PLACEMENT => {
-            if a == 0 {
-                c.mf_wall_update(rec, sim_world);
-            } else {
-                c.mf_gate_update(rec, sim_world);
-            }
-            0
-        }
-        // ---- the form's (main_form.rs)
-        // The HUD model owns the sole diagnostic line under the mailbox lock. Preserve the original
-        // construction, open and copy traces without a critical section or an invisible list.
-        EE_SCREENS_MF_OP_ERROR_LOCK
-        | EE_SCREENS_MF_OP_CREATE_ERROR_LOCK
-        | EE_SCREENS_MF_OP_LOG_LINE
-        | EE_SCREENS_MF_OP_LOG_APPEND => 0,
-        // Chat, diplomacy, options and civilization panels have no group callbacks.
-        EE_SCREENS_MF_OP_GROUP => {
-            let kind = c.mf_current_group(rec);
-            match (kind, a) {
-                (0, EE_SCREENS_MF_GROUP_RESET) => c.mf_group_reset(rec),
-                (0, EE_SCREENS_MF_GROUP_REFRESH) => c.mf_group_refresh(rec, sim_world),
-                (0, EE_SCREENS_MF_GROUP_WANTS_REFRESH) => return Some(c.mf_group_wants_refresh(rec, sim_world) as i64),
-                (STATISTICS_PANEL, EE_SCREENS_MF_GROUP_REFRESH) => c.refresh_statistics(sim_world),
-                (STATISTICS_PANEL, EE_SCREENS_MF_GROUP_SELECT) => c.select_statistics(sim_world),
-                _ => {}
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_PICK => {
-            if c.mf_pick(rec, sim_world) == 0 {
-                0
-            } else if c.mf_picked_is_wall(rec, sim_world) {
-                2
-            } else {
-                1
-            }
-        }
-        EE_SCREENS_MF_OP_PICKED_TILE => {
-            io.n[0] = c.mf_picked_tile_x(rec, sim_world);
-            io.n[1] = c.mf_picked_tile_y(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MOUSE_TILE => {
-            let (mut tx, mut ty): (i32, i32) = (0, 0);
-            c.mouse_tile(OutL::of(&mut tx), OutL::of(&mut ty), sim_world);
-            io.n[0] = tx as i64;
-            io.n[1] = ty as i64;
-            0
-        }
-        EE_SCREENS_MF_OP_RELEASE => {
-            c.mf_picked_dereference(rec, sim_world);
-            c.mf_picked_clear(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_PREVIEW_GATE => {
-            let mut direction = io.n[0] as i32;
-            c.mf_form_gate_create_ghost(rec, sim_world);
-            c.gate_preview_at_mouse(rec, OutL::of(&mut direction), sim_world);
-            io.n[0] = direction as i64;
-            0
-        }
-        EE_SCREENS_MF_OP_GHOST_LOCK => {
-            if let Some(owner) = rec.owner {
-                if a != 0 {
-                    owner.ghost_section.enter()
-                } else {
-                    owner.ghost_section.leave()
-                }
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_WALL_START => {
-            io.f[0] = c.mf_wall_start_x(rec);
-            io.f[1] = c.mf_wall_start_y(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_SET_TEXT => {
-            c.mf_info_set_text(rec);
-            crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_HAS_BUTTON => c.mf_info_has_button(rec, sim_world) as i64,
-        EE_SCREENS_MF_OP_INFO_PORTRAIT => {
-            let id = c.mf_info_portrait_id(rec, sim_world);
-            crate::iced_ui::hud_model::record_dialog_portrait(id);
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_SOUND => {
-            let (mut sample, mut length): (u32, u32) = (0, 0);
-            c.mf_info_load_sound(rec, OutUL::of(&mut sample), OutUL::of(&mut length));
-            io.n[0] = sample as i64;
-            io.n[1] = length as i64;
-            0
-        }
-        EE_SCREENS_MF_OP_NEW_POLL => {
-            c.mf_poll_new(rec, a as u32);
-            c.mf_poll_start(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_WINDOW_SIZE => {
-            if a == 0 {
-                io.n[0] = c.game_size_width() as i64;
-                io.n[1] = c.game_size_height() as i64;
-            } else {
-                io.n[0] = c.game_window_width() as i64;
-                io.n[1] = c.game_window_height() as i64;
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_NEW_SCROLL => {
-            c.mf_scroll_new(rec);
-            c.mf_scroll_set_edges(rec, io.f[0], io.f[1], io.f[2], io.f[3]);
-            0
-        }
-        EE_SCREENS_MF_OP_SCROLL_EDGES => {
-            c.mf_scroll_set_edges(rec, io.f[0], io.f[1], io.f[2], io.f[3]);
-            0
-        }
-        EE_SCREENS_MF_OP_NEW_ACTION => {
-            match a {
-                0 => c.mf_mouse_click_new(rec),
-                1 => c.mf_lasso_new(rec),
-                2 => c.mf_build_new(rec),
-                _ => c.mf_calamity_new(rec),
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_ADD_HOT_KEY => {
-            let mut events = [None; 4];
-            for (i, e) in events.iter_mut().enumerate() {
-                let code = ((io.n[i / 2] as u64) >> (i % 2 * 32)) as u32;
-                *e = if code == EE_SCREENS_MF_NO_EVENT { None } else { c.screen_event_new(code) };
-            }
-            let keys = [a & 0xffff, a >> 16 & 0xffff, a >> 32 & 0xffff, a >> 48 & 0xffff].map(|k| k as u32);
-            c.mf_add_hot_key(rec, keys[0], keys[1], keys[2], keys[3], events, b as u32, (b >> 32) != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_UNIT => {
-            c.mf_unit_load(rec, a as u32, sim_world);
-            let unit = c.mf_unit(rec, sim_world);
-            if unit == 0 {
-                0
-            } else if !c.unit_has_complex(unit, sim_world) {
-                1
-            } else {
-                2
-            }
-        }
-        EE_SCREENS_MF_OP_GHOST => {
-            if a == 0 {
-                c.mf_ghost_of_node(rec, sim_world);
-            } else {
-                c.mf_ghost_of_calamity(rec, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_GATE_BEGIN => {
-            c.mf_gate_set_technology(rec, a as i32);
-            c.mf_gate_wall_type_from_node(rec, sim_world);
-            c.mf_gate_class_from_node(rec, sim_world);
-            c.mf_gate_initialize(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_WALL_BEGIN => {
-            c.mf_wall_set_technology(rec, a as i32);
-            c.mf_wall_initialize(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_CASTER => {
-            if c.selected_count(sim_world) != 0 {
-                c.mf_caster_first(rec, sim_world);
-            } else {
-                c.mf_caster_clear(rec);
-            }
-            c.mf_has_caster(rec) as i64
-        }
-        EE_SCREENS_MF_OP_CALAMITY_SET => {
-            c.mf_calamity_set(rec, a as i32);
-            c.mf_calamity_set_caster(rec, sim_world);
-            c.mf_calamity_target_kind(rec)
-        }
-        EE_SCREENS_MF_OP_MOUSE_RESET => {
-            c.mouse_shift_off();
-            c.mouse_set_pointer(0);
-            c.mouse_set_bounds(io.f[0], io.f[1], io.f[2], io.f[3]);
-            0
-        }
-        EE_SCREENS_MF_OP_UNPAUSE => {
-            let server = c.server_dynamic();
-            c.server_unpause(server);
-            c.post_pause_information(false);
-            0
-        }
-        EE_SCREENS_MF_OP_GRAPHICS_UI => {
-            if c.graphics() != 0 {
-                c.gfx_clear_render_objects();
-                c.gfx_push_ui_render_object();
-            }
-            0
-        }
-        // Both releases are bound by the HUD's action_for_control_click.
-        EE_SCREENS_MF_OP_CANCEL_EVENT => 0,
-        EE_SCREENS_MF_OP_BLINKING => {
-            if a == 0 {
-                c.civ_builder_button_blinking(b != 0, sim_world);
-            } else {
-                crate::menu::sci_calls::get(c);
-                crate::menu::sci_calls::set_blinking(c, b != 0);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MAIN_GROUP => {
-            if a == 0 {
-                c.mf_main_group_open(rec, sim_world);
-            } else {
-                c.mf_main_group_clear_l20(rec);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_POST_GRAPHICS => {
-            c.post_graphics_all();
-            c.gfx_fade_in(0);
-            0
-        }
-        EE_SCREENS_MF_OP_MEDIA_LOAD => {
-            if a != 0 {
-                c.mf_media_load(rec);
-            } else {
-                c.mf_old_media_unload(rec);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH => crate::menu::shells_saved::refresh(
-            c,
-            a as u32,
-            false,
-            crate::iced_ui::hud_model::record_saved_group,
-            sim_world,
-        ) as i64,
-        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => c.hud_icon_bar_update(sim_world) as i64,
-        EE_SCREENS_MF_OP_FPS => {
-            io.f[0] = c.mf_fps(rec);
-            0
-        }
-        // ---- the rest of the original host (UI lane round 9): with these EEUIFMainGame::HostOp and the mouse
-        // modes' EEMouseModeOp are gone
-        EE_SCREENS_MF_OP_FIELD | EE_SCREENS_MF_OP_SET_FIELD => {
-            // (the fields of EeScreensMainFormFields are main_form_fields.rs')
-            let set = op == EE_SCREENS_MF_OP_SET_FIELD;
-            match a {
-                EE_SCREENS_MF_FIELD_GATE_DIRECTION => {
-                    if set {
-                        c.mf_set_gate_direction(rec, b);
-                    }
-                    c.mf_gate_direction(rec)
-                }
-                EE_SCREENS_MF_FIELD_WALL_STATE => {
-                    if set {
-                        c.mf_set_wall_state(rec, b);
-                    }
-                    c.mf_wall_state(rec)
-                }
-                EE_SCREENS_MF_FIELD_TOOLTIP_SHADOW => {
-                    if set {
-                        c.mf_set_tooltip_shadow(rec, b != 0);
-                    }
-                    c.mf_tooltip_shadow(rec) as i64
-                }
-                EE_SCREENS_MF_FIELD_BUILD_TECH => {
-                    if set {
-                        c.mf_set_build_tech(rec, b);
-                    }
-                    c.mf_build_tech(rec)
-                }
-                _ => 0,
-            }
-        }
-        EE_SCREENS_MF_OP_POLL => c.mf_poll(rec),
-        EE_SCREENS_MF_OP_SCROLL => {
-            c.mf_scroll(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_FIND_GATE_WALL => {
-            // the wall at tile (a, b) and its direction (io.n[0] in and out)
-            c.mf_tile_x(a);
-            c.mf_tile_y(b);
-            let mut direction = io.n[0] as i32;
-            let found = c.mf_find_gate_wall(OutL::of(&mut direction), sim_world, world_cell);
-            io.n[0] = direction as i64;
-            found as i64
-        }
-        EE_SCREENS_MF_OP_CLEAR_GHOSTS => {
-            c.mf_clear_ghosts(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_PREVIEW_PLACEMENT => {
-            c.mf_preview_placement_mouse(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_POPULATION => c.mf_population(sim_world),
-        EE_SCREENS_MF_OP_POPULATION_LIMIT => c.mf_population_limit(rec, sim_world),
-        EE_SCREENS_MF_OP_LABEL_PLAYER_COLOR => {
-            c.mf_label_player_color(rec, a, b, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_TEXT_WONDER => {
-            c.mf_wonder_format();
-            c.mf_wonder_print(rec, a, b, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_TEXT_TIME => {
-            c.mf_text_time(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_HAS_COMMS => c.gv_comms() as i64,
-        EE_SCREENS_MF_OP_COMMS_PAUSED => c.mf_comms_paused() as i64,
-        EE_SCREENS_MF_OP_HAS_TEAMS => i64::from(rec.owner.is_some_and(|_owner| ee_sim::World::has_teams(sim_world))),
-        EE_SCREENS_MF_OP_PAUSE_TEXT => {
-            c.mf_pause_text(rec, a, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_LAG_STATUS => c.mf_lag_status(sim_world),
-        EE_SCREENS_MF_OP_LAG_COLOR => {
-            c.mf_lag_color(rec, a, b, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_HAS_INSTRUCTIONS => c.mf_has_instructions(sim_world) as i64,
-        EE_SCREENS_MF_OP_UPDATE_CURSOR => {
-            c.mf_update_cursor(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_DURATION => c.mf_info_duration(rec),
-        EE_SCREENS_MF_OP_CHAT_TOP => {
-            c.mf_chat_top(rec, a, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_HIDE_MESSAGES => {
-            c.mf_hide_messages(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_CREATE_GROUP => {
-            c.mf_create_group(rec, a);
-            0
-        }
-        EE_SCREENS_MF_OP_NEW_UNIT_HACK => {
-            c.mf_new_unit_hack(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_BUILD_TERMINATE => {
-            if a == 0 {
-                c.mf_wall_terminate(rec, sim_world);
-            } else {
-                c.mf_gate_terminate(rec, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_NODE => {
-            c.mf_node_load(rec, a, sim_world);
-            c.mf_has_node(rec) as i64
-        }
-        EE_SCREENS_MF_OP_NODE_CLASS => (c.mf_has_node(rec) && c.mf_node_class_exists(rec, sim_world)) as i64,
-        EE_SCREENS_MF_OP_CAN_PRODUCE => c.mf_can_produce(rec, a, sim_world),
-        EE_SCREENS_MF_OP_PLAY_SOUND => {
-            c.mf_play_sound(a);
-            0
-        }
-        EE_SCREENS_MF_OP_CHAT_LOG_ERROR => {
-            c.mf_chat_log_error(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_SELECTED_COUNT => c.mf_selected_count(sim_world),
-        EE_SCREENS_MF_OP_NODE_CALAMITY => c.mf_node_calamity(rec, sim_world),
-        EE_SCREENS_MF_OP_CALAMITY_CLASS => {
-            c.mf_calamity_load(rec, a);
-            c.mf_has_calamity(rec) as i64
-        }
-        EE_SCREENS_MF_OP_CALAMITY_CAST => {
-            c.mf_calamity_cast(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MOUSE_FREEZE => {
-            c.sc_cam_freeze(a != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_USER_PAUSED => c.mf_user_paused(sim_world) as i64,
-        EE_SCREENS_MF_OP_IS_SERVER => c.gv_is_server() as i64,
-        EE_SCREENS_MF_OP_MASTER_VOLUME => {
-            c.mf_master_volume();
-            0
-        }
-        EE_SCREENS_MF_OP_MOUSE_POSITION => {
-            c.mf_mouse_position(x, y);
-            0
-        }
-        EE_SCREENS_MF_OP_FILL_HACK => {
-            c.mf_fill_hack(rec);
-            0
-        }
-        EE_SCREENS_MF_OP_HAS_TECHS => c.mf_has_techs(sim_world) as i64,
-        EE_SCREENS_MF_OP_TEXT_EPOCH_TITLE => {
-            c.mf_text_epoch_title(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MEDIA_OLD => {
-            c.mf_media_old_load(rec, sim_world);
-            c.mf_has_media_old(rec) as i64
-        }
-        EE_SCREENS_MF_OP_PLAYER_MEDIA_ID => c.mf_player_media_id(sim_world),
-        EE_SCREENS_MF_OP_USING_CARBON => c.mf_using_carbon(sim_world) as i64,
-        EE_SCREENS_MF_OP_MEDIA => {
-            c.mf_media_get(rec, a);
-            c.mf_has_media(rec) as i64
-        }
-        EE_SCREENS_MF_OP_POST_SHOW_DIALOG => {
-            c.sc_mg_show_dialog();
-            0
-        }
-        // the mouse modes' (mouse_modes.rs): the picked unit, the first selected unit and the pointed tile held in
-        // the call; io.f[0..2] the mouse location where an op takes one
-        EE_SCREENS_MF_OP_MD_POINTER => {
-            c.sc_mg_pointer(a as i32);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_POINT => {
-            if a == 0 {
-                c.md_point_reset();
-                let found = c.md_point(rec, x, y, sim_world);
-                io.f[0] = c.md_point_x();
-                io.f[1] = c.md_point_y();
-                io.f[2] = c.md_point_z();
-                found as i64
-            } else {
-                let (mut tx, mut ty): (i32, i32) = (-10000, -10000);
-                let found = c.md_point_xy(rec, x, y, OutL::of(&mut tx), OutL::of(&mut ty), sim_world);
-                io.n[0] = tx as i64;
-                io.n[1] = ty as i64;
-                found as i64
-            }
-        }
-        EE_SCREENS_MF_OP_MD_TILE_SEEN => c.md_tile_seen(rec, sim_world) as i64,
-        EE_SCREENS_MF_OP_MD_PICK => c.md_pick(rec, x, y, sim_world) as i64,
-        // (the unit's plain fields, and the first unit's, are hud_views.rs mouse_mode's)
-        EE_SCREENS_MF_OP_MD_UNIT => match a {
-            EE_SCREENS_MF_UNIT_CAN_BE_ATTACKED => c.md_can_be_attacked(rec, sim_world) as i64,
-            EE_SCREENS_MF_UNIT_IN_WONDER_SET => c.md_in_wonder_set(rec, sim_world) as i64,
-            _ => 0,
-        },
-        EE_SCREENS_MF_OP_MD_DAMAGE => {
-            io.f[0] = c.md_damage(rec, a, b, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_FIRST_FIELD => {
-            if a == EE_SCREENS_MF_FIRST_IS_CASTER {
-                c.md_is_caster(rec, sim_world) as i64
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_MF_OP_MD_CAN_CONVERT => {
-            c.md_in_range_set(b != 0);
-            let found = c.md_can_convert(rec, a, sim_world);
-            (found as i64) | ((c.md_in_range() as i64) << 1)
-        }
-        EE_SCREENS_MF_OP_MD_SEND => {
-            // (the airport's, the attack ground's and the flare's are hud_sends.rs')
-            match a {
-                EE_SCREENS_MF_SEND_LOAD_GARRISON => c.md_send_load_garrison(rec, sim_world),
-                EE_SCREENS_MF_SEND_UNLOAD => c.md_send_unload(rec, io.n[0], io.n[1], sim_world),
-                EE_SCREENS_MF_SEND_HEAL => c.md_send_heal(rec, sim_world),
-                EE_SCREENS_MF_SEND_CONVERT => c.md_send_convert(rec, b != 0, sim_world),
-                _ => c.md_send_rally(rec, x, y, io.n[0], io.n[1], sim_world),
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_ORDER_AT => {
-            // no unit, the picked unit or the picked unit's complex one
-            match a {
-                0 => c.md_order_at_none(x, y, sim_world),
-                1 => c.md_order_at_picked(rec, x, y, sim_world),
-                _ if c.md_has_picked(rec) => c.md_order_at_complex(rec, x, y, sim_world),
-                _ => c.md_order_at_none(x, y, sim_world),
-            }
-            0
-        }
-        EE_SCREENS_MF_OP_MD_CALAMITY_EFFECT => {
-            c.md_calamity_effect(rec, x, y, io.f[2], sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_PREVIEW => {
-            c.md_preview(rec, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_CALAMITY_CHECK => c.md_calamity_check(rec, x, y, sim_world),
-        EE_SCREENS_MF_OP_MD_IN_GAME_VIEW => c.md_in_game_view(rec, x, y) as i64,
-        EE_SCREENS_MF_OP_MD_ENTITY_ENABLED => c.md_entity_enabled(rec, a) as i64,
-        EE_SCREENS_MF_OP_MD_SET_ENTITY_GROUP => {
-            c.md_set_entity_group(rec, a, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_MD_GATE_CLEAR => {
-            c.md_gate_clear(rec, sim_world);
-            0
-        }
-        _ => return None,
-    })
+            OrderTarget::Ground | OrderTarget::PickedComplex => self.c.md_order_at_none(x, y, world),
+        }
+    }
+    fn add_event(&mut self, [x, y]: [i64; 2], message: i32, world: &mut World) {
+        self.c.player_add_event(x, y, message, world);
+    }
+
+    // ---- the ghosts, the building and the calamity
+
+    fn preview_ghosts(&mut self, world: &mut World) {
+        if self.has_session() {
+            self.c.md_preview(self.rec, world);
+        }
+    }
+    fn ghost_count(&mut self, world: &mut World) -> u32 {
+        self.c.ghost_count(self.rec, world)
+    }
+    fn ghost_can_place(&mut self, ghost: u32, world: &mut World) -> bool {
+        self.c.ghost_can_place(self.rec, ghost, world)
+    }
+    fn ghost_type(&mut self, ghost: u32, world: &mut World) -> u32 {
+        self.c.ghost_type(self.rec, ghost, world)
+    }
+    fn ghost_tile(&mut self, ghost: u32, world: &mut World) -> [i64; 2] {
+        [self.c.ghost_tile_x(self.rec, ghost, world), self.c.ghost_tile_y(self.rec, ghost, world)]
+    }
+    fn build(&mut self, queued: bool, [x, y]: [f32; 2], world: &mut World) {
+        self.c.build_set_queued(self.rec, queued);
+        self.c.build_at(self.rec, x, y, world);
+    }
+    fn check_calamity(&mut self, [x, y]: [f32; 2], world: &mut World) -> i32 {
+        self.c.md_calamity_check(self.rec, x, y, world) as i32
+    }
+    fn show_calamity_effect(&mut self, [x, y, z]: [f32; 3], world: &mut World) {
+        self.c.md_calamity_effect(self.rec, x, y, z, world);
+    }
+
+    // ---- the form
+
+    fn switch_ui_state(&mut self, state: i64, world: &mut World) {
+        self.c.mf_set_ui_state(self.rec, state as i32, world);
+    }
+    fn cancel_placement(&mut self, world: &mut World) {
+        if self.c.mf_has_wall(self.rec) {
+            self.c.mf_wall_cancel(self.rec, world);
+        } else {
+            self.c.mf_gate_cancel(self.rec, world);
+        }
+    }
+    fn entity_group_enabled(&mut self, group: i64) -> bool {
+        self.c.md_entity_enabled(self.rec, group)
+    }
+    fn select_entity_group(&mut self, group: i64, world: &mut World) {
+        self.c.md_set_entity_group(self.rec, group, world);
+    }
+    fn clear_camera_targets(&mut self, world: &mut World) {
+        self.camera(world, |camera, world| camera.clear_targets(world));
+    }
+    fn stop_following(&mut self, world: &mut World) {
+        self.camera(world, |camera, world| camera.stop_following(world));
+    }
+    fn update_unit_hack(&mut self, [x, y]: [f32; 2], world: &mut World) {
+        self.c.hack_update(self.rec, x, y, world);
+    }
+    fn point_unit_hack(&mut self, [x, y]: [f32; 2]) {
+        self.c.hack_point(self.rec, x, y);
+    }
+    fn place_unit_hack(&mut self, [x, y]: [f32; 2], world: &mut World) {
+        self.c.hack_place(self.rec, x, y, world);
+    }
+    fn start_selection(&mut self, world: &mut World) {
+        self.c.mf_start_selection(self.rec, world);
+    }
+    fn start_command(&mut self, world: &mut World) {
+        self.c.mf_start_command(self.rec, world);
+    }
+
+    // ---- the wall and gate placements
+
+    fn update_wall(&mut self, world: &mut World) {
+        self.c.mf_wall_update(self.rec, world);
+    }
+    fn update_gate(&mut self, world: &mut World) {
+        self.c.mf_gate_update(self.rec, world);
+    }
+    fn build_wall(&mut self, world: &mut World) {
+        self.c.mf_wall_build(self.rec, world);
+    }
+    fn build_gate(&mut self, [x, y]: [f32; 2], direction: i64, world: &mut World) {
+        self.c.mf_gate_build(self.rec, x, y, direction as i32, world);
+    }
+    fn clear_gate_ghosts(&mut self, world: &mut World) {
+        self.c.md_gate_clear(self.rec, world);
+    }
+    fn preview_gate(&mut self, [x, y]: [f32; 2], direction: i64, world: &mut World) -> i64 {
+        if !self.has_session() {
+            return direction;
+        }
+        let mut direction = direction as i32;
+        self.c.mf_gate_create_ghost(self.rec, world);
+        self.c.gate_preview(self.rec, x, y, OutL::of(&mut direction), world);
+        direction.into()
+    }
+
+    // ---- the cinematic
+
+    fn end_cinematic(&mut self) {
+        let event = self.c.end_cinematic_event_new();
+        self.post_event(event);
+    }
+    fn cinematic_ending(&mut self, world: &mut World) -> bool {
+        self.c.cinematic_ending(world)
+    }
+    fn pause_cinematic(&mut self) {
+        let event = self.c.screen_event_new(EE_SCREENS_MG_PAUSE);
+        self.post_event(event);
+    }
+    fn take_screenshot(&mut self) {
+        self.c.post_cinematic_screen_shot();
+    }
 }
 
 #[cfg(test)]

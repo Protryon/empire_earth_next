@@ -14,12 +14,11 @@ use crate::commands::game_actions::{
     EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_INT, EE_SCREENS_GA_VALUE_POINT,
 };
 use crate::hud::icon_bar::Order;
-use crate::hud::main_form::EeScreensMainFormIo;
 use crate::hud::main_game::*;
 use crate::hud::portrait::Cancellation;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
-use crate::input::mouse_modes::*;
+use crate::input::mouse_modes::AirportCommand;
 use crate::menu::chat::EE_SCREENS_GAME_CH_CHAT_TYPE;
 use crate::menu::diplomacy::{
     EE_SCREENS_GAME_DS_CHAT, EE_SCREENS_GAME_DS_COMPUTER, EE_SCREENS_GAME_DS_RESOURCES, EE_SCREENS_GAME_DS_STANCE,
@@ -203,17 +202,18 @@ pub(crate) fn status_button(message: ButtonMessage) -> Option<Msg> {
     }
 }
 
-/// The main form's mouse modes' `EE_SCREENS_MF_OP_MD_SEND` of the kind `which` (`EE_SCREENS_MF_SEND_*`): the ones
-/// of the op's arguments (the picked unit's and the first selected unit's stay the C++'s).
-pub(crate) fn mouse_mode(which: i64, b: i64, io: &EeScreensMainFormIo) -> Option<Msg> {
-    match which {
-        EE_SCREENS_MF_SEND_AIRPORT => {
-            msg(MSG_SET_AIRPORT_COMMAND, &[point(io.f[0], io.f[1]), long(b), long(io.n[0]), byte(io.n[1])])
-        }
-        EE_SCREENS_MF_SEND_ATTACK_GROUND => msg(MSG_ATTACK_GROUND, &[float(io.f[0]), float(io.f[1])]),
-        EE_SCREENS_MF_SEND_FLARE => msg(MSG_SEND_FLARE, &[long(io.n[0]), long(io.n[1])]),
-        _ => None,
-    }
+/// The mouse modes' airport order: the command at the point, its target unit (-1 for none), queued or not.
+pub(crate) fn airport(command: AirportCommand, [x, y]: [f32; 2], target: i32, queued: bool) -> Msg {
+    let values = vec![point(x, y), long(command as i64), long(target.into()), byte(queued.into())];
+    Msg { kind: MSG_SET_AIRPORT_COMMAND, values }
+}
+
+pub(crate) fn attack_ground([x, y]: [f32; 2]) -> Msg {
+    Msg { kind: MSG_ATTACK_GROUND, values: vec![float(x), float(y)] }
+}
+
+pub(crate) fn flare([x, y]: [i64; 2]) -> Msg {
+    Msg { kind: MSG_SEND_FLARE, values: vec![long(x), long(y)] }
 }
 
 /// Sends `m` to the local input (`ProcessLocalUserInput(message, kSlotNone)`): the input's result.
