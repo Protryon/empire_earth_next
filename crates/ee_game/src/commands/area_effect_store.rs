@@ -10,12 +10,11 @@ pub(super) mod fixture {
         template: AreaTemplate,
         fields: EeAreaEffectFields,
     ) -> AreaEffectHandle {
-        let id = world.area_effects.effects.insert(AreaEffectHead {
+        world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields,
-        });
-        id
+        })
     }
 
     pub(crate) fn template(world: &ee_sim::World, fields: EeAreaEffectTemplateFields) -> AreaTemplate {

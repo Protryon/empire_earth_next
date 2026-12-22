@@ -41,7 +41,6 @@ fn shutdown_releases_retained_pool_entries() {
                 count: EeAreaEffectCount { mReferenceCount: 2 },
                 fields: EeAreaEffectFields { mUnit: AreaOwnerHandle::from_raw(owner as usize), ..Default::default() },
             });
-            let effect = effect;
             let units = sim_world.units_mut();
             let cx = &mut units.get_by_handle_mut(retained).unwrap().complex;
             cx.mAffectingAreaEffects.items.push(effect);

@@ -120,7 +120,7 @@ impl GraphicEffects {
     }
 
     pub fn read<T>(&self, handle: usize, f: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
-        self.rows.read().unwrap().records.get(&handle).map(|r| f(r))
+        self.rows.read().unwrap().records.get(&handle).map(f)
     }
     pub fn set_kind(&self, handle: usize, kind: GraphicKind) {
         if let Some(record) = self.rows.write().unwrap().records.get_mut(&handle) {
