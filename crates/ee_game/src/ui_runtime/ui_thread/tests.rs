@@ -115,6 +115,26 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
 /// the server picker.
 const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
 
+/// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
+/// 16 the redraw) as `take_capture` makes them now.
+fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
+    let calls = fake.calls();
+    let made: Vec<[i64; 5]> = calls
+        .lines()
+        .filter_map(|call| match call.split_once('(').unwrap().0 {
+            "uim_reset_gfx_values" => Some([35, 0, 0, 0, 0]),
+            "uim_capture_post" => Some([36, capture, 0, 0, 0]),
+            "uim_post_gfx_all" => Some([37, 0, 0, 0, 0]),
+            "request_redraw" => Some([16, 0, 0, 0, 0]),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(made, recorded);
+}
+
 /// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
 /// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
 /// left the game (2026-11-17): nothing posts them, and the thread ignores them. The window events, the `E` lines, are
@@ -127,6 +147,10 @@ fn golden_ui_thread() {
         let mut parts = line.split('|');
         let head: Vec<&str> = parts.next().unwrap().split(' ').collect();
         let rest: Vec<&str> = parts.collect();
+        // The loop takes these five itself, with the World released (ui_game's replays).
+        if matches!(head[1], "1032" | "1040" | "1041" | "1042" | "1064") {
+            continue;
+        }
         let message: u32 = head[1].parse().unwrap();
         let mut recorded = if RETIRED.contains(&message) { Vec::new() } else { ops(&rest) };
         if head[1] == "1031" {
@@ -134,6 +158,11 @@ fn golden_ui_thread() {
         }
         if matches!(head[1], "1031" | "1034" | "1090" | "1091") {
             recorded = splash_by_id(recorded);
+        }
+        if message == 0x41b {
+            capture_as_recorded(&recorded, head[2].parse().unwrap(), head[3].parse::<i64>().unwrap() > 0);
+            messages += 1;
+            continue;
         }
         let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
         handle_message(&mut h, message, head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
@@ -154,9 +183,9 @@ fn golden_reaches_every_message() {
         seen.insert(line.split(' ').nth(1).unwrap().parse::<u32>().unwrap());
     }
     for m in [
-        0x12, 0x401, 0x403, 0x404, 0x407, 0x408, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x410, 0x411, 0x412, 0x413,
-        0x414, 0x415, 0x416, 0x417, 0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x428,
-        0x429, 0x430, 0x432, 0x435, 0x436, 0x437, 0x438, 0x439, 0x442, 0x443,
+        0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
+        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x432, 0x435, 0x436,
+        0x437, 0x438, 0x439, 0x442, 0x443,
     ] {
         assert!(seen.contains(&m), "message {m:#x} never in the golden");
     }
