@@ -1,12 +1,36 @@
 //! Typed projections of an archived match for the post-game summary.
 
-use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord};
+use super::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, StatsServer};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText};
+use crate::ui_host::texts_calls::{decrypted, out_text};
 use ee_sim::app::statistics::StatsHistory;
 use ee_sim::units::player_stats::{EeUnitsStatPoint, STATS_RECORD_CLEAR};
 
 const EPOCHS: usize = 12;
 const TERRITORY: usize = 24;
 const INCREASES: usize = 15;
+
+/// The stats server's report file in the install directory (0x563108), encrypted.
+const REPORT_FILE: &[u8] = b"B7B226CDB7B226CD2C112D1E2C99B50E9C2355F6C48226BEB7B2086D";
+
+/// The stats server of the report file; none without the file or a session.
+pub(crate) fn stats_server<C: Cpp + ?Sized>(c: &mut C) -> Option<StatsServer> {
+    let file = decrypted(REPORT_FILE);
+    let spec = c.spec_new();
+    c.spec_set_volume_startup(spec);
+    c.tt_spec_installed_directory(spec);
+    c.spec_set_file(spec, EeScreensShimText::of(&file));
+    if c.tt_spec_fopen_read(spec).is_err() || !c.gv_comms() {
+        c.spec_delete(spec);
+        return None;
+    }
+    c.tt_spec_scan_server(spec);
+    c.spec_close(spec);
+    c.spec_delete(spec);
+    let host = out_text(|out| c.tt_server_host(out));
+    let port = out_text(|out| c.tt_server_port(out));
+    Some(StatsServer::new(&host, &port))
+}
 
 /// The summary displays only the first NUL-terminated field.
 pub(crate) fn name(bytes: &[u8]) -> Vec<u8> {
@@ -69,8 +93,25 @@ pub(crate) fn record(archive: &StatsHistory, index: usize) -> EeScreensPgsRecord
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_host::game_cpp::Fake;
     use ee_sim::app::statistics::ArchivedPlayer;
     use std::sync::Arc;
+
+    #[test]
+    fn the_stats_server_is_missing_without_its_file_or_a_session() {
+        let mut f = Fake::default();
+        f.answer("spec_new", &[9]).answer("tt_spec_fopen_read", &[1]);
+        assert_eq!(stats_server(&mut f), None);
+        assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
+        let mut f = Fake::default();
+        f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
+        f.text("tt_server_host", b"h").text("tt_server_port", b"80");
+        assert_eq!(stats_server(&mut f), Some(StatsServer { host: b"h".to_vec(), port: 80 }));
+        assert!(f
+            .calls()
+            .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
+        assert!(!decrypted(REPORT_FILE).is_empty());
+    }
 
     #[test]
     fn display_names_stop_at_the_first_nul() {

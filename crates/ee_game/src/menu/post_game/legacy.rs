@@ -2,13 +2,44 @@
 //! graph response. No toolkit object is allocated, and this module is absent in game builds.
 
 use super::*;
-use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL, EE_SCREENS_TEXT_STRING};
+use crate::menu::menus::{EE_SCREENS_OP_SHOW, EE_SCREENS_TEXT_LABEL};
 use crate::menu::scenario_screens::EE_SCREENS_OP_REMOVE_BACKGROUND;
 use crate::menu::settings_form::{
     EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_CONTROL_ID, EE_SCREENS_OP_GROUP,
     EE_SCREENS_OP_LABEL_NUMBER,
 };
 use std::sync::Mutex;
+
+/// The numbered calls of the captured form, over the typed ones.
+pub(super) trait LegacyHost: PostGameHost {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32;
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32;
+}
+
+/// The numbers of calls that are methods now: the recording's, and those `ui_host`'s replays name.
+pub(crate) mod numbers {
+    /// (page) `gGamePreferences.mSettings.mLastOpenPostGameStatsPage = page`.
+    pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
+    /// `NEProtocol::GetProtocol(0)` for the reports.
+    pub const EE_SCREENS_GAME_PGS_PROTOCOL: u32 = 0x2f6;
+    /// The end-game screenshots' setting.
+    pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;
+    /// `EEUISCIFormManager::Get()->DeleteObjects()`.
+    pub const EE_SCREENS_GAME_PGS_SCI_DELETE: u32 = 0x2f9;
+    /// `gGamePreferences.Save()`; WON's `RejoinRoom(false)` when there is WON.
+    pub const EE_SCREENS_GAME_PGS_SAVE: u32 = 0x2fb;
+    pub const EE_SCREENS_GAME_PGS_REJOIN: u32 = 0x2fc;
+    /// The campaign manager set from its loaded campaign; its name, first scenario and description cleared.
+    pub const EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP: u32 = 0x2fd;
+    pub const EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR: u32 = 0x2fe;
+    /// The stats server's file ("host\0port").
+    pub const EE_SCREENS_TEXT_PGS_SERVER: u32 = 0x8a;
+    /// Put: "host\0payload" sent with the protocol's `SendSingle`.
+    pub const EE_SCREENS_TEXT_PGS_SEND: u32 = 0x8f;
+    /// Put: the campaign loaded -> 1 when it loads; its name set on the campaign manager.
+    pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD: u32 = 0x90;
+    pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME: u32 = 0x91;
+}
 
 /// (control, coordinate 0 left, 1 top, 2 right, 3 bottom) -> its rectangle's coordinate (float bits).
 pub const EE_SCREENS_OP_PGS_RECT: u32 = 0x2d2;
@@ -139,8 +170,14 @@ impl PostGame {
     }
 }
 
-fn string<H: PostGameHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    h.text(EE_SCREENS_TEXT_STRING, id, sim_world).unwrap_or_default()
+fn string<H: LegacyHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
+    h.string(id)
+}
+fn op<H: LegacyHost + ?Sized>(h: &mut H, op: u32, a: u32) -> u32 {
+    h.call(op, a, 0, 0, 0)
+}
+fn op2<H: LegacyHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32) -> u32 {
+    h.call(op, a, b, 0, 0)
 }
 fn f(bits: u32) -> f32 {
     f32::from_bits(bits)
@@ -154,42 +191,42 @@ pub(super) fn truncate(value: f32) -> i32 {
     }
 }
 /// A control's rectangle (left, top, right, bottom).
-fn rect<H: PostGameHost + ?Sized>(h: &mut H, control: u32, sim_world: &mut ee_sim::World) -> [f32; 4] {
+fn rect<H: LegacyHost + ?Sized>(h: &mut H, control: u32, sim_world: &mut ee_sim::World) -> [f32; 4] {
     let mut r = [0.0; 4];
     for (k, v) in r.iter_mut().enumerate() {
-        *v = f(op2(h, EE_SCREENS_OP_PGS_RECT, control, k as u32, sim_world));
+        *v = f(op2(h, EE_SCREENS_OP_PGS_RECT, control, k as u32));
     }
     r
 }
-fn set_rect<H: PostGameHost + ?Sized>(h: &mut H, control: u32, r: [f32; 4], sim_world: &mut ee_sim::World) {
+fn set_rect<H: LegacyHost + ?Sized>(h: &mut H, control: u32, r: [f32; 4], sim_world: &mut ee_sim::World) {
     load_r(h, r, sim_world);
-    op(h, EE_SCREENS_OP_PGS_APPLY_R, control, sim_world);
+    op(h, EE_SCREENS_OP_PGS_APPLY_R, control);
 }
-fn load_r<H: PostGameHost + ?Sized>(h: &mut H, r: [f32; 4], sim_world: &mut ee_sim::World) {
+fn load_r<H: LegacyHost + ?Sized>(h: &mut H, r: [f32; 4], sim_world: &mut ee_sim::World) {
     for (k, v) in r.iter().enumerate() {
-        op2(h, EE_SCREENS_OP_PGS_SET_R, k as u32, v.to_bits(), sim_world);
+        op2(h, EE_SCREENS_OP_PGS_SET_R, k as u32, v.to_bits());
     }
 }
-fn show<H: PostGameHost + ?Sized>(h: &mut H, control: u32, mode: u32, sim_world: &mut ee_sim::World) {
-    op2(h, EE_SCREENS_OP_SHOW, control, mode, sim_world);
+fn show<H: LegacyHost + ?Sized>(h: &mut H, control: u32, mode: u32, sim_world: &mut ee_sim::World) {
+    op2(h, EE_SCREENS_OP_SHOW, control, mode);
 }
-fn colour_op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, control: u32, c: [f32; 3], sim_world: &mut ee_sim::World) {
-    h.call(op, control, c[0].to_bits(), c[1].to_bits(), c[2].to_bits(), sim_world);
+fn colour_op<H: LegacyHost + ?Sized>(h: &mut H, op: u32, control: u32, c: [f32; 3], sim_world: &mut ee_sim::World) {
+    h.call(op, control, c[0].to_bits(), c[1].to_bits(), c[2].to_bits());
 }
 
 /// `SetTabOpacity`: the 16 player name labels' background opacity, each redrawn.
-fn tab_opacity<H: PostGameHost + ?Sized>(h: &mut H, opacity: f32, sim_world: &mut ee_sim::World) {
+fn tab_opacity<H: LegacyHost + ?Sized>(h: &mut H, opacity: f32, sim_world: &mut ee_sim::World) {
     for i in 1..17 {
-        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, i, opacity.to_bits(), sim_world);
-        op(h, EE_SCREENS_OP_PGS_DIRTY, i, sim_world);
+        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, i, opacity.to_bits());
+        op(h, EE_SCREENS_OP_PGS_DIRTY, i);
     }
 }
 
 /// `HideTabs`: every tab's group hidden; in a scenario the Economy tab hidden and the Summary, Military and Society
 /// tabs moved into the Time Line, Epoch and Misc tabs' columns; the name labels transparent.
-fn hide_tabs<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+fn hide_tabs<H: LegacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     for i in 1..=7 {
-        h.call(EE_SCREENS_OP_GROUP, i, 0, 0, 0, sim_world);
+        h.call(EE_SCREENS_OP_GROUP, i, 0, 0, 0);
     }
     if h.history(sim_world).is_scenario {
         show(h, PGS_TAB_ECONOMY, PGS_HIDDEN, sim_world);
@@ -208,8 +245,8 @@ fn hide_tabs<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World)
 
 /// A tab's event: the page remembered, the title "Post Game Statistics - TAB", the tabs hidden, the page's group
 /// shown (the time line's names tinted).
-fn tab<H: PostGameHost + ?Sized>(h: &mut H, page: u32, sim_world: &mut ee_sim::World) {
-    op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page, sim_world);
+fn tab<H: LegacyHost + ?Sized>(h: &mut H, page: u32, sim_world: &mut ee_sim::World) {
+    op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page);
     let summary = string(h, PGS_IDS_POST_GAME_STATISTICS, sim_world);
     let separator = string(h, PGS_IDS_SPACED_DASH, sim_world);
     let name = string(h, PGS_IDS_TABS[page as usize - 1], sim_world);
@@ -218,33 +255,33 @@ fn tab<H: PostGameHost + ?Sized>(h: &mut H, page: u32, sim_world: &mut ee_sim::W
     title.extend_from_slice(&separator);
     title.push(b' ');
     title.extend_from_slice(&name);
-    h.put_text(EE_SCREENS_TEXT_LABEL, PGS_MAIN_TITLE, &title, sim_world);
+    h.put_text(EE_SCREENS_TEXT_LABEL, PGS_MAIN_TITLE, &title);
     hide_tabs(h, sim_world);
-    h.call(EE_SCREENS_OP_GROUP, page, 1, 0, 0, sim_world);
+    h.call(EE_SCREENS_OP_GROUP, page, 1, 0, 0);
     if page == 2 {
         tab_opacity(h, PGS_BAR_OPACITY, sim_world);
     }
 }
 
 /// `SetSeriesEnabled`: one player's series shown or hidden on the shown graph and the 30 statistics graphs.
-fn series_enabled<H: PostGameHost + ?Sized>(h: &mut H, series: u32, enabled: bool, sim_world: &mut ee_sim::World) {
-    h.call(EE_SCREENS_OP_PGS_SERIES_ENABLED, PGS_GRAPH_SHOWN, series, enabled as u32, 0, sim_world);
+fn series_enabled<H: LegacyHost + ?Sized>(h: &mut H, series: u32, enabled: bool, sim_world: &mut ee_sim::World) {
+    h.call(EE_SCREENS_OP_PGS_SERIES_ENABLED, PGS_GRAPH_SHOWN, series, enabled as u32, 0);
     for i in 1..31 {
-        h.call(EE_SCREENS_OP_PGS_SERIES_ENABLED, i, series, enabled as u32, 0, sim_world);
+        h.call(EE_SCREENS_OP_PGS_SERIES_ENABLED, i, series, enabled as u32, 0);
     }
-    op(h, EE_SCREENS_OP_PGS_DIRTY, PGS_LINE_GRAPH, sim_world);
+    op(h, EE_SCREENS_OP_PGS_DIRTY, PGS_LINE_GRAPH);
 }
 
 /// `HideBars`: every name, check box and team number, every bar and star, the epoch labels hidden.
-fn hide_bars<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
+fn hide_bars<H: LegacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     for i in 1..17 {
         show(h, i, PGS_HIDDEN, sim_world);
         show(h, i + 16, PGS_HIDDEN, sim_world);
         show(h, i + 0x5eb, PGS_HIDDEN, sim_world);
     }
     for i in 0x32..=0x315 {
-        let star = op(h, EE_SCREENS_OP_PGS_IS_BITMAP, i + 0x2e4, sim_world) != 0;
-        let bar = op(h, EE_SCREENS_OP_PGS_IS_BAR, i, sim_world) != 0;
+        let star = op(h, EE_SCREENS_OP_PGS_IS_BITMAP, i + 0x2e4) != 0;
+        let bar = op(h, EE_SCREENS_OP_PGS_IS_BAR, i) != 0;
         if bar {
             show(h, i, PGS_HIDDEN, sim_world);
         }
@@ -253,7 +290,7 @@ fn hide_bars<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World)
         }
     }
     for i in 0x208..=0x216 {
-        if op(h, EE_SCREENS_OP_PGS_EXISTS, i, sim_world) != 0 {
+        if op(h, EE_SCREENS_OP_PGS_EXISTS, i) != 0 {
             show(h, i, PGS_HIDDEN, sim_world);
         }
     }
@@ -261,7 +298,7 @@ fn hide_bars<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World)
 
 /// `BuildGraphs`: the 30 statistics graphs from each player's history and the totals (collected, net spent, the
 /// speed rating, the scores); graph 0x17 as 0x0e combined with 0x0d, shown; the time line's first and last epochs.
-fn build_graphs<H: PostGameHost + ?Sized>(h: &mut H, state: &mut PostGame, sim_world: &mut ee_sim::World) {
+fn build_graphs<H: LegacyHost + ?Sized>(h: &mut H, state: &mut PostGame, sim_world: &mut ee_sim::World) {
     let history = h.history(sim_world);
     let mut last: u32 = 0;
     let mut first_time: u32 = 15;
@@ -305,17 +342,17 @@ fn build_graphs<H: PostGameHost + ?Sized>(h: &mut H, state: &mut PostGame, sim_w
                 spent = spent.wrapping_add(record.resources[kind]);
                 produced = produced.wrapping_add(history.levels[level]);
             }
-            op2(h, EE_SCREENS_GAME_PGS_ADD_SERIES, i, j, sim_world);
+            op2(h, EE_SCREENS_GAME_PGS_ADD_SERIES, i, j);
             let name = string(h, j + PGS_IDS_STATISTIC_SERIES_FIRST, sim_world);
             let over = string(h, PGS_IDS_OVER_TIME, sim_world);
             let mut title = name.clone();
             title.push(b' ');
             title.extend_from_slice(&over);
-            h.put_text(EE_SCREENS_TEXT_PGS_TITLE, j, &title, sim_world);
+            h.put_text(EE_SCREENS_TEXT_PGS_TITLE, j, &title);
             let label = string(h, PGS_IDS_GAME_TIME_MINUTES_SECONDS, sim_world);
-            h.put_text(EE_SCREENS_TEXT_PGS_Y_LABEL, j, &name, sim_world);
-            h.put_text(EE_SCREENS_TEXT_PGS_X_LABEL, j, &label, sim_world);
-            op(h, EE_SCREENS_OP_PGS_PRUNE, j, sim_world);
+            h.put_text(EE_SCREENS_TEXT_PGS_Y_LABEL, j, &name);
+            h.put_text(EE_SCREENS_TEXT_PGS_X_LABEL, j, &label);
+            op(h, EE_SCREENS_OP_PGS_PRUNE, j);
         }
         gathered = gathered.wrapping_add(tribute);
         let net = produced.wrapping_sub(spent).wrapping_add(gathered) as i32;
@@ -330,22 +367,22 @@ fn build_graphs<H: PostGameHost + ?Sized>(h: &mut H, state: &mut PostGame, sim_w
             (PGS_GRAPH_MILITARY_SCORE, record.military_score as u32),
             (PGS_GRAPH_SOCIETY_SCORE, record.tech_score as u32),
         ] {
-            op(h, EE_SCREENS_OP_PGS_SERIES_CLEAR, 0, sim_world);
-            op2(h, EE_SCREENS_OP_PGS_SERIES_POINT, 0, value, sim_world);
-            op(h, EE_SCREENS_OP_PGS_SERIES_ADD, graph, sim_world);
+            op(h, EE_SCREENS_OP_PGS_SERIES_CLEAR, 0);
+            op2(h, EE_SCREENS_OP_PGS_SERIES_POINT, 0, value);
+            op(h, EE_SCREENS_OP_PGS_SERIES_ADD, graph);
         }
     }
-    op(h, EE_SCREENS_GAME_PGS_COMBINE, 0, sim_world);
+    op(h, EE_SCREENS_GAME_PGS_COMBINE, 0);
     state.first_time = first_time;
     state.last_time = last;
-    op(h, EE_SCREENS_OP_PGS_AXES, 0, sim_world);
-    op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x17, sim_world);
+    op(h, EE_SCREENS_OP_PGS_AXES, 0);
+    op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x17);
 }
 
 /// `AddStatusBar`: player `player`'s bar beside the template bar (made on first use, then moved), its value (or the
 /// text) on it; the best value gets a gold star (the lowest for the losses' bars); a time line bar is full and flat.
 #[allow(clippy::too_many_arguments)]
-fn add_status_bar<H: PostGameHost + ?Sized>(
+fn add_status_bar<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &mut PostGame,
     template: u32,
@@ -356,11 +393,11 @@ fn add_status_bar<H: PostGameHost + ?Sized>(
     text: &[u8],
     sim_world: &mut ee_sim::World,
 ) {
-    let window_height = op(h, EE_SCREENS_GAME_PGS_WINDOW, 0, sim_world);
-    let designed_height = op(h, EE_SCREENS_OP_PGS_DESIGNED, 0, sim_world);
-    let template_index = op(h, EE_SCREENS_OP_PGS_INDEX, template, sim_world);
+    let window_height = op(h, EE_SCREENS_GAME_PGS_WINDOW, 0);
+    let designed_height = op(h, EE_SCREENS_OP_PGS_DESIGNED, 0);
+    let template_index = op(h, EE_SCREENS_OP_PGS_INDEX, template);
     let bar = template_index.wrapping_add(player).wrapping_sub(1);
-    let exists = op(h, EE_SCREENS_OP_PGS_IS_BAR, bar, sim_world) != 0;
+    let exists = op(h, EE_SCREENS_OP_PGS_IS_BAR, bar) != 0;
     let mut r = rect(h, template, sim_world);
     let height = r[3] - r[1];
     let series = player.wrapping_sub(1);
@@ -368,50 +405,49 @@ fn add_status_bar<H: PostGameHost + ?Sized>(
     r[3] = r[1] + height;
     load_r(h, r, sim_world);
     let bar = if !exists {
-        let index = h.call(EE_SCREENS_OP_PGS_NEW_BAR, template, player, group, 0, sim_world);
+        let index = h.call(EE_SCREENS_OP_PGS_NEW_BAR, template, player, group, 0);
         state.controls.push((index, group));
         index
     } else {
-        op(h, EE_SCREENS_OP_PGS_APPLY_R, bar, sim_world);
+        op(h, EE_SCREENS_OP_PGS_APPLY_R, bar);
         bar
     };
-    let bar_index = op(h, EE_SCREENS_OP_PGS_INDEX, bar, sim_world);
+    let bar_index = op(h, EE_SCREENS_OP_PGS_INDEX, bar);
     let time_line = (0x226..=0x315).contains(&bar_index);
     let low_is_best = template_index == 0x42 || template_index == 0x62;
-    op2(h, EE_SCREENS_OP_PGS_TEXT_STYLE, template, bar, sim_world);
-    let value = op2(h, EE_SCREENS_OP_PGS_SERIES_MAX_Y, graph, series, sim_world) as i32;
+    op2(h, EE_SCREENS_OP_PGS_TEXT_STYLE, template, bar);
+    let value = op2(h, EE_SCREENS_OP_PGS_SERIES_MAX_Y, graph, series) as i32;
     let shown = if !text.is_empty() { text.to_vec() } else { value.to_string().into_bytes() };
-    h.put_text(EE_SCREENS_TEXT_PGS_BAR, bar, &shown, sim_world);
+    h.put_text(EE_SCREENS_TEXT_PGS_BAR, bar, &shown);
     let star = bar_index.wrapping_add(0x2e5);
-    let has_star = op(h, EE_SCREENS_OP_PGS_IS_BITMAP, star, sim_world) != 0;
+    let has_star = op(h, EE_SCREENS_OP_PGS_IS_BITMAP, star) != 0;
     if has_star {
         show(h, star, PGS_HIDDEN, sim_world);
     }
     if !time_line {
-        let max = op(h, EE_SCREENS_OP_PGS_MAX_Y, graph, sim_world) as i32;
+        let max = op(h, EE_SCREENS_OP_PGS_MAX_Y, graph) as i32;
         let best = (!low_is_best && value == max && value != 0)
-            || (low_is_best && value == op(h, EE_SCREENS_OP_PGS_MIN_Y, graph, sim_world) as i32);
-        if best && op(h, EE_SCREENS_OP_PGS_IS_BITMAP, PGS_GOLD_STAR, sim_world) != 0 {
-            let id =
-                op(h, EE_SCREENS_OP_CONTROL_ID, PGS_GOLD_STAR, sim_world).wrapping_add(bar_index).wrapping_sub(0x31);
+            || (low_is_best && value == op(h, EE_SCREENS_OP_PGS_MIN_Y, graph) as i32);
+        if best && op(h, EE_SCREENS_OP_PGS_IS_BITMAP, PGS_GOLD_STAR) != 0 {
+            let id = op(h, EE_SCREENS_OP_CONTROL_ID, PGS_GOLD_STAR).wrapping_add(bar_index).wrapping_sub(0x31);
             let bar_rect = rect(h, bar, sim_world);
             let side = bar_rect[3] - bar_rect[1];
             let star_rect = [r[0], r[1], r[0] + side, r[1] + side];
             if !has_star {
-                h.call(EE_SCREENS_OP_PGS_NEW_STAR, id, star, group, 0, sim_world);
+                h.call(EE_SCREENS_OP_PGS_NEW_STAR, id, star, group, 0);
                 state.controls.push((star, group));
             }
             set_rect(h, star, star_rect, sim_world);
             show(h, star, PGS_SHOWN, sim_world);
         }
-        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, bar, PGS_BAR_OPACITY.to_bits(), sim_world);
-        op2(h, EE_SCREENS_OP_PGS_BAR_OPACITY, bar, PGS_BAR_OPACITY.to_bits(), sim_world);
-        h.call(EE_SCREENS_OP_PGS_BAR_RANGE, bar, max as u32, value as u32, 0, sim_world);
+        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, bar, PGS_BAR_OPACITY.to_bits());
+        op2(h, EE_SCREENS_OP_PGS_BAR_OPACITY, bar, PGS_BAR_OPACITY.to_bits());
+        h.call(EE_SCREENS_OP_PGS_BAR_RANGE, bar, max as u32, value as u32, 0);
     } else {
-        let opacity = op(h, EE_SCREENS_OP_PGS_GET_BG_OPACITY, template, sim_world);
-        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, bar, opacity, sim_world);
-        op2(h, EE_SCREENS_OP_PGS_BAR_OPACITY, bar, opacity, sim_world);
-        h.call(EE_SCREENS_OP_PGS_BAR_RANGE, bar, 1, 1, 0, sim_world);
+        let opacity = op(h, EE_SCREENS_OP_PGS_GET_BG_OPACITY, template);
+        op2(h, EE_SCREENS_OP_PGS_BG_OPACITY, bar, opacity);
+        op2(h, EE_SCREENS_OP_PGS_BAR_OPACITY, bar, opacity);
+        h.call(EE_SCREENS_OP_PGS_BAR_RANGE, bar, 1, 1, 0);
     }
     colour_op(h, EE_SCREENS_OP_PGS_BAR_COLOUR, bar, colour, sim_world);
     show(h, bar, PGS_SHOWN, sim_world);
@@ -419,7 +455,7 @@ fn add_status_bar<H: PostGameHost + ?Sized>(
 
 /// The bars of a tab: `count` templates from `first` 16 apart, each with its graph (`None`: skipped), in `group`.
 #[allow(clippy::too_many_arguments)]
-fn show_bars<H: PostGameHost + ?Sized>(
+fn show_bars<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &mut PostGame,
     first: u32,
@@ -432,7 +468,7 @@ fn show_bars<H: PostGameHost + ?Sized>(
 ) {
     for (i, &graph) in graphs.iter().enumerate() {
         let template = first + i as u32 * 16;
-        if op(h, EE_SCREENS_OP_PGS_EXISTS, template, sim_world) == 0 {
+        if op(h, EE_SCREENS_OP_PGS_EXISTS, template) == 0 {
             continue;
         }
         let text = texts(h, i as u32);
@@ -441,7 +477,7 @@ fn show_bars<H: PostGameHost + ?Sized>(
 }
 
 /// `ShowMilitary`: the military tab's six bars; the units killed and lost into the player's report.
-fn show_military<H: PostGameHost + ?Sized>(
+fn show_military<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &mut PostGame,
     colour: [f32; 3],
@@ -451,11 +487,11 @@ fn show_military<H: PostGameHost + ?Sized>(
     let graphs = [3, 4, 2, 1, 5, 0x0d];
     for (i, &graph) in graphs.iter().enumerate() {
         let template = 0x32 + i as u32 * 16;
-        if op(h, EE_SCREENS_OP_PGS_EXISTS, template, sim_world) == 0 {
+        if op(h, EE_SCREENS_OP_PGS_EXISTS, template) == 0 {
             continue;
         }
         if i < 2 {
-            let value = op2(h, EE_SCREENS_OP_PGS_SERIES_MAX_Y, graph, player.wrapping_sub(1), sim_world) as i32;
+            let value = op2(h, EE_SCREENS_OP_PGS_SERIES_MAX_Y, graph, player.wrapping_sub(1)) as i32;
             let report = &mut state.reports[player as usize - 1];
             if i == 0 {
                 report.units_killed = value;
@@ -469,15 +505,15 @@ fn show_military<H: PostGameHost + ?Sized>(
 
 /// `ShowEpochs`: the epoch tab's bars and labels spread over the epochs reached, each bar labelled with when the
 /// player reached that epoch ("N/A" when it did not).
-fn show_epochs<H: PostGameHost + ?Sized>(
+fn show_epochs<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &mut PostGame,
     colour: [f32; 3],
     player: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    let window_width = op(h, EE_SCREENS_GAME_PGS_WINDOW, 1, sim_world);
-    let designed_width = op(h, EE_SCREENS_OP_PGS_DESIGNED, 1, sim_world);
+    let window_width = op(h, EE_SCREENS_GAME_PGS_WINDOW, 1);
+    let designed_width = op(h, EE_SCREENS_OP_PGS_DESIGNED, 1);
     let scale = window_width as f32 / designed_width as f32;
     let left = scale * 250.0f32;
     let right = scale * 945.0f32;
@@ -493,14 +529,14 @@ fn show_epochs<H: PostGameHost + ?Sized>(
         let mut text = string(h, PGS_IDS_N, sim_world);
         let x0 = i as f32 * step + left;
         let x1 = i.wrapping_add(1) as f32 * step + left;
-        if op(h, EE_SCREENS_OP_PGS_EXISTS, bar, sim_world) != 0 {
-            if op(h, EE_SCREENS_OP_PGS_SERIES_COUNT, 0x0c, sim_world) > series {
-                let points = op2(h, EE_SCREENS_OP_PGS_POINT_COUNT, 0x0c, series, sim_world);
+        if op(h, EE_SCREENS_OP_PGS_EXISTS, bar) != 0 {
+            if op(h, EE_SCREENS_OP_PGS_SERIES_COUNT, 0x0c) > series {
+                let points = op2(h, EE_SCREENS_OP_PGS_POINT_COUNT, 0x0c, series);
                 for j in 0..points {
-                    if h.call(EE_SCREENS_OP_PGS_POINT, 0x0c, series, j, 1, sim_world) != epoch {
+                    if h.call(EE_SCREENS_OP_PGS_POINT, 0x0c, series, j, 1) != epoch {
                         continue;
                     }
-                    let time = h.call(EE_SCREENS_OP_PGS_POINT, 0x0c, series, j, 0, sim_world);
+                    let time = h.call(EE_SCREENS_OP_PGS_POINT, 0x0c, series, j, 0);
                     let hours = if time >= 3600000 { time / 3600000 } else { 0 };
                     let minutes =
                         if time >= 60000 { time.wrapping_sub(hours.wrapping_mul(3600000)) / 60000 } else { 0 };
@@ -514,7 +550,7 @@ fn show_epochs<H: PostGameHost + ?Sized>(
             set_rect(h, bar, [x0, r[1], x1, r[3]], sim_world);
             add_status_bar(h, state, bar, 0x0c, colour, player, 5, &text, sim_world);
         }
-        if op(h, EE_SCREENS_OP_PGS_EXISTS, label, sim_world) != 0 {
+        if op(h, EE_SCREENS_OP_PGS_EXISTS, label) != 0 {
             let r = rect(h, label, sim_world);
             set_rect(h, label, [x0, r[1], x1, r[3]], sim_world);
             show(h, label, PGS_SHOWN, sim_world);
@@ -524,35 +560,35 @@ fn show_epochs<H: PostGameHost + ?Sized>(
 }
 
 /// `ShowName`: the player's name in its colour with its check box, its team number when it has one.
-fn show_name<H: PostGameHost + ?Sized>(
+fn show_name<H: LegacyHost + ?Sized>(
     h: &mut H,
     record: &EeScreensPgsRecord,
     name: &[u8],
     player: u32,
     sim_world: &mut ee_sim::World,
 ) {
-    h.put_text(EE_SCREENS_TEXT_LABEL, player, name, sim_world);
+    h.put_text(EE_SCREENS_TEXT_LABEL, player, name);
     colour_op(h, EE_SCREENS_OP_PGS_BG_COLOUR, player, record.colour, sim_world);
     if record.team > 0 {
         let value = player + 0x5eb;
-        op2(h, EE_SCREENS_OP_LABEL_NUMBER, value, record.team, sim_world);
+        op2(h, EE_SCREENS_OP_LABEL_NUMBER, value, record.team);
         show(h, value, PGS_SHOWN, sim_world);
-        op(h, EE_SCREENS_OP_PGS_DIRTY, value, sim_world);
+        op(h, EE_SCREENS_OP_PGS_DIRTY, value);
     }
     show(h, player, PGS_SHOWN, sim_world);
     show(h, player + 16, PGS_SHOWN, sim_world);
-    op(h, EE_SCREENS_OP_PGS_DIRTY, player, sim_world);
-    op(h, EE_SCREENS_OP_PGS_DIRTY, player + 16, sim_world);
+    op(h, EE_SCREENS_OP_PGS_DIRTY, player);
+    op(h, EE_SCREENS_OP_PGS_DIRTY, player + 16);
 }
 
 /// `EEUIEPGSEOpen`: the graphs built, each player's name and bars on every tab, the reports sent to the stats server
 /// (a victory game with several humans, from the server's slot, every player with a result), the victory or defeat
 /// backdrop, the end-game screenshot, the last page's tab checked.
-fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world: &mut ee_sim::World) {
+fn open<H: LegacyHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world: &mut ee_sim::World) {
     let mut s = std::mem::take(&mut *state.lock().unwrap());
     s.graph_index = 0;
     s.controls.clear();
-    op(h, EE_SCREENS_GAME_PGS_NEW_MANAGER, 0, sim_world);
+    op(h, EE_SCREENS_GAME_PGS_NEW_MANAGER, 0);
     hide_tabs(h, sim_world);
     hide_bars(h, sim_world);
     build_graphs(h, &mut s, sim_world);
@@ -562,7 +598,7 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world:
     s.reports.clear();
     for i in 1..=players {
         let record = h.record(i);
-        let name = h.text(EE_SCREENS_TEXT_PGS_NAME, i, sim_world).unwrap_or_default();
+        let name = h.player_name(i);
         s.reports.push(s.game.add_player(&record, name.clone()));
         show_name(h, &record, &name, i, sim_world);
         show_military(h, &mut s, record.colour, i, sim_world);
@@ -627,47 +663,47 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world:
         );
     }
     if history.victory_enabled && history.current_slot == 0xfe && s.game.humans > 1 {
-        if let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world) {
+        if let Some(server) = h.stats_server() {
             if (1..=players).all(|i| h.record(i).result != 0) {
-                send_reports(h, &server, &s.game, &s.reports, sim_world);
+                send_reports(h, &server, &s.game, &s.reports);
             }
         }
     }
     // (back before the tab's radio button fires its tab event)
     *state.lock().unwrap() = s;
     let result = h.record(history.current_record as u32).result;
-    h.call(EE_SCREENS_OP_BACKGROUND, 0x87, (result == 1) as u32, 0, 0, sim_world);
-    h.call(EE_SCREENS_OP_BACKGROUND, 0x8e, (result != 1) as u32, 0, 0, sim_world);
-    op(h, EE_SCREENS_OP_REMOVE_BACKGROUND, (-2i32) as u32, sim_world);
-    if op(h, EE_SCREENS_GAME_PGS_SCREENSHOTS, 0, sim_world) != 0 && (result == 1 || result == 2) {
-        op(h, EE_SCREENS_GAME_PGS_SCREENSHOT, 0, sim_world);
+    h.call(EE_SCREENS_OP_BACKGROUND, 0x87, (result == 1) as u32, 0, 0);
+    h.call(EE_SCREENS_OP_BACKGROUND, 0x8e, (result != 1) as u32, 0, 0);
+    op(h, EE_SCREENS_OP_REMOVE_BACKGROUND, (-2i32) as u32);
+    if op(h, EE_SCREENS_GAME_PGS_SCREENSHOTS, 0) != 0 && (result == 1 || result == 2) {
+        op(h, EE_SCREENS_GAME_PGS_SCREENSHOT, 0);
     }
-    let page = op(h, EE_SCREENS_GAME_PGS_PAGE, 0, sim_world);
+    let page = op(h, EE_SCREENS_GAME_PGS_PAGE, 0);
     let mut tab = page.wrapping_add(0x21);
     tab = tab.clamp(0x22, 0x28);
     if tab == 0x25 && h.history(sim_world).is_scenario {
         tab = 0x22;
     }
-    op(h, EE_SCREENS_OP_CHECK_RADIO, tab, sim_world);
-    op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0, sim_world);
+    op(h, EE_SCREENS_OP_CHECK_RADIO, tab);
+    op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0);
 }
 
 /// `EEUIEPGSEClose`: the statistics graphs emptied, the bars and stars the summary added removed and deleted, the
 /// preferences saved, WON's room rejoined.
-fn close<H: PostGameHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world: &mut ee_sim::World) {
+fn close<H: LegacyHost + ?Sized>(h: &mut H, state: &Mutex<PostGame>, sim_world: &mut ee_sim::World) {
     for i in 1..31 {
-        op(h, EE_SCREENS_OP_PGS_CLEAR_GRAPH, i, sim_world);
+        op(h, EE_SCREENS_OP_PGS_CLEAR_GRAPH, i);
     }
     let controls = std::mem::take(&mut state.lock().unwrap().controls);
     for (index, group) in controls {
-        op2(h, EE_SCREENS_OP_PGS_REMOVE, index, group, sim_world);
+        op2(h, EE_SCREENS_OP_PGS_REMOVE, index, group);
     }
-    op(h, EE_SCREENS_GAME_PGS_SAVE, 0, sim_world);
-    op(h, EE_SCREENS_GAME_PGS_REJOIN, 0, sim_world);
+    op(h, EE_SCREENS_GAME_PGS_SAVE, 0);
+    op(h, EE_SCREENS_GAME_PGS_REJOIN, 0);
 }
 
 /// One of the summary's events; `None` for another form's, else its `ProcessEvent` result (always 0).
-pub(super) fn dispatch<H: PostGameHost + ?Sized>(
+pub(super) fn dispatch<H: LegacyHost + ?Sized>(
     h: &mut H,
     state: &Mutex<PostGame>,
     event: u32,
@@ -683,9 +719,9 @@ pub(super) fn dispatch<H: PostGameHost + ?Sized>(
         EE_SCREENS_PGS_NEXT_GRAPH => {
             let index = state.lock().unwrap().graph_index;
             match index {
-                0 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x0d, sim_world),
-                1 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x0e, sim_world),
-                2 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x17, sim_world),
+                0 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x0d),
+                1 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x0e),
+                2 => op(h, EE_SCREENS_OP_PGS_SHOW_GRAPH, 0x17),
                 _ => 0,
             };
             state.lock().unwrap().graph_index = (index + 1) % 3;

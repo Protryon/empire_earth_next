@@ -13,9 +13,13 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::legacy::{dispatch, PostGame};
+use super::legacy::{dispatch, LegacyHost, PostGame};
 use super::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
+use crate::menu::menus::{
+    EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_TEXT_STRING,
+};
+use crate::menu::scenario_screens::{EE_SCREENS_CS_CLOSE, EE_SCREENS_CS_OPEN};
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use std::sync::Mutex;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_post_game.txt");
@@ -82,19 +86,8 @@ impl Replay {
     }
 }
 
-impl PostGameHost for Replay {
-    fn has_campaign_scenario_form(&self) -> bool {
-        // The recorded C++ driver had a real form 33, including both event installations.
-        true
-    }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        let r = self.answers.pop_front().expect("more calls than the log");
-        for v in [b'c' as u64, op as u64, a as u64, b as u64, c as u64, d as u64, r as u64] {
-            self.mix(v);
-        }
-        r
-    }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+impl Replay {
+    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
         let text = if which == EE_SCREENS_TEXT_STRING {
             Some(format!("S{arg}").into_bytes())
         } else {
@@ -112,7 +105,17 @@ impl PostGameHost for Replay {
         }
         text
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+}
+
+impl LegacyHost for Replay {
+    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        let r = self.answers.pop_front().expect("more calls than the log");
+        for v in [b'c' as u64, op as u64, a as u64, b as u64, c as u64, d as u64, r as u64] {
+            self.mix(v);
+        }
+        r
+    }
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
         let r = self.answers.pop_front().expect("more puts than the log");
         for v in [b'p' as u64, which as u64, arg as u64, text.len() as u64, r as u64] {
             self.mix(v);
@@ -121,6 +124,67 @@ impl PostGameHost for Replay {
             self.mix(c as u64);
         }
         r
+    }
+}
+
+impl PostGameHost for Replay {
+    fn page(&mut self) -> u32 {
+        self.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0)
+    }
+    fn set_page(&mut self, page: u32) {
+        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0);
+    }
+    fn save_preferences(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_SAVE, 0, 0, 0, 0);
+    }
+    fn rejoin(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_REJOIN, 0, 0, 0, 0);
+    }
+    fn stats_server(&mut self) -> Option<StatsServer> {
+        let server = self.text(EE_SCREENS_TEXT_PGS_SERVER, 0)?;
+        let mut parts = server.splitn(2, |&c| c == 0);
+        Some(StatsServer::new(parts.next().unwrap(), parts.next().unwrap_or_default()))
+    }
+    fn start_protocol(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_PROTOCOL, 0, 0, 0, 0);
+    }
+    fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
+        let text = [&server.host[..], &[0], message].concat();
+        self.put_text(EE_SCREENS_TEXT_PGS_SEND, server.port, &text);
+    }
+    fn clear_scenario(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_SCI_DELETE, 0, 0, 0, 0);
+    }
+    fn campaign_name(&mut self) -> Vec<u8> {
+        self.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0).unwrap_or_default()
+    }
+    fn load_campaign(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, name) != 0
+    }
+    fn set_campaign_name(&mut self, name: &[u8]) {
+        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, name);
+    }
+    fn prepare_campaign(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, 0, 0, 0);
+    }
+    fn clear_campaign(&mut self) {
+        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, 0, 0, 0);
+    }
+    fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
+        // The recorded C++ driver had a real form 33: its events were hung first. The screen runs its own now.
+        assert_eq!(id, PGS_FORM_CAMPAIGN_SELECT);
+        self.call(EE_SCREENS_OP_OPEN_EVENT, id, EE_SCREENS_CS_OPEN, 0, 0);
+        self.call(EE_SCREENS_OP_CLOSE_EVENT, id, EE_SCREENS_CS_CLOSE, 0, 0);
+        self.call(EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0);
+    }
+    fn close_screen(&mut self) {
+        self.call(EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0);
+    }
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.text(EE_SCREENS_TEXT_STRING, id).unwrap()
+    }
+    fn player_name(&mut self, index: u32) -> Vec<u8> {
+        self.text(EE_SCREENS_TEXT_PGS_NAME, index).unwrap_or_default()
     }
     fn history(&mut self, _sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         self.mix(b'h' as u64);

@@ -366,18 +366,34 @@ impl crate::menu::chat::ChatHost for RealAuditHost {
 }
 
 impl crate::menu::post_game::PostGameHost for RealAuditHost {
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn page(&mut self) -> u32 {
         0
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
-            Some(self.real_str(arg).into_bytes())
-        } else {
-            Some(format!("Player {}", arg + 1).into_bytes())
-        }
+    fn set_page(&mut self, _: u32) {}
+    fn save_preferences(&mut self) {}
+    fn rejoin(&mut self) {}
+    fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
+        None
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        0
+    fn start_protocol(&mut self) {}
+    fn send_report(&mut self, _: &crate::menu::post_game::StatsServer, _: &[u8]) {}
+    fn clear_scenario(&mut self) {}
+    fn campaign_name(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+        false
+    }
+    fn set_campaign_name(&mut self, _: &[u8]) {}
+    fn prepare_campaign(&mut self) {}
+    fn clear_campaign(&mut self) {}
+    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) {}
+    fn close_screen(&mut self) {}
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.real_str(id).into_bytes()
+    }
+    fn player_name(&mut self, _: u32) -> Vec<u8> {
+        Vec::new()
     }
     fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
         crate::menu::post_game::EeScreensPgsHistory {

@@ -16,9 +16,6 @@ use crate::menu::menus::{
     EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION, EE_SCREENS_TEXT_CAMPAIGN_FIRST, EE_SCREENS_TEXT_CAMPAIGN_NAME,
     EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER,
 };
-use crate::menu::post_game::{
-    EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, EE_SCREENS_TEXT_PGS_SERVER,
-};
 use crate::menu::save_load::{
     EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVE_ACTION,
     EE_SCREENS_TEXT_SAVE_MESSAGE, EE_SCREENS_TEXT_SAVE_QUESTION,
@@ -36,18 +33,17 @@ use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_host::game_texts::parts;
 
-/// The loading screen's encrypted title and copyright lines, and the stats server's report file (0x563108).
+/// The loading screen's encrypted title and copyright lines.
 const TT_TITLE: &[u8] = b"B7B2265DB7B2265D2C11B5F7AC114576B5A95DCC84F90596C4116DB6D6B115C626B327BEB7B274D5";
 const TT_COPYRIGHT: &[u8] =
     b"B7B227FDB7B227FD1CC12D1714F15D2EFC610D9EB419BD94242B2506FCD147BEA49B253E24C9BD96AC19859696B327BEB7B25FB5";
-const TT_REPORT_FILE: &[u8] = b"B7B226CDB7B226CD2C112D1E2C99B50E9C2355F6C48226BEB7B2086D";
 /// The engine choices (`ee/EECPEngine.h`) and the lobby's string of the first ("Classic", then "Random").
 const TT_ENGINE_CLASSIC: u32 = 0;
 const TT_ENGINE_RANDOM: u32 = 1;
 const TT_ENGINE_CLASSIC_STRING: u32 = 33170;
 
 /// A decrypted line (`UEDecryptUString` into a `UString`: up to its first 0).
-fn decrypted(text: &[u8]) -> Vec<u8> {
+pub(crate) fn decrypted(text: &[u8]) -> Vec<u8> {
     // Loading lines historically display the decoded bytes even when the
     // stored checksum is wrong.
     let (mut out, _) = ee_base::codec::encryption::decrypt_ustring(text);
@@ -58,7 +54,7 @@ fn decrypted(text: &[u8]) -> Vec<u8> {
 }
 
 /// A shim's out text.
-fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
+pub(crate) fn out_text(f: impl FnOnce(Out)) -> Vec<u8> {
     let mut t = Vec::new();
     f(Out::of(&mut t));
     t
@@ -86,26 +82,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(
         // the loading screen's (splash.rs): the decrypted lines
         EE_SCREENS_TEXT_SS_TITLE => decrypted(TT_TITLE),
         EE_SCREENS_TEXT_SS_COPYRIGHT => decrypted(TT_COPYRIGHT),
-        // the post-game summary's (post_game.rs): the stats server's host and port from the report file in the
-        // install directory ("host\0port"; missing without the file or a session)
-        EE_SCREENS_TEXT_PGS_SERVER => {
-            let file = decrypted(TT_REPORT_FILE);
-            let spec = c.spec_new();
-            c.spec_set_volume_startup(spec);
-            c.tt_spec_installed_directory(spec);
-            c.spec_set_file(spec, Text::of(&file));
-            if c.tt_spec_fopen_read(spec).is_err() || !c.gv_comms() {
-                c.spec_delete(spec);
-                return Some(None);
-            }
-            c.tt_spec_scan_server(spec);
-            c.spec_close(spec);
-            c.spec_delete(spec);
-            let mut out = out_text(|o| c.tt_server_host(o));
-            out.push(0);
-            c.tt_server_port(Out::of(&mut out));
-            out
-        }
         // the custom campaign form's (custom_campaign.rs): the files of data\Campaigns with the campaign extension
         EE_SCREENS_TEXT_CAMPAIGN_FILES => {
             c.tt_cf_files_clear();
@@ -264,16 +240,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_le_send_map_type(arg, t);
             0
         }
-        // the post-game summary's (post_game.rs)
-        EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
-            c.tp_pgs_file_name(t);
-            c.tp_pgs_error_clear();
-            c.tp_pgs_campaign_load(sim_world)
-        }
-        EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME => {
-            c.tp_pgs_campaign_name(t);
-            0
-        }
         EE_SCREENS_TEXT_CE_QUESTION => {
             c.tp_ce_question(form, arg % 5, t);
             0
@@ -299,7 +265,6 @@ mod tests {
         let title = text(&mut f, 0, EE_SCREENS_TEXT_SS_TITLE, 0, sim_world).unwrap().unwrap();
         assert!(!title.is_empty() && !title.contains(&0));
         assert!(f.log.is_empty());
-        assert!(!decrypted(TT_REPORT_FILE).is_empty());
     }
 
     #[test]
@@ -312,22 +277,6 @@ mod tests {
         assert!(!decrypt_ustring(&line).1);
         assert_eq!(decrypted(&line), b"abtail");
         assert!(decrypted(b"").is_empty());
-    }
-
-    #[test]
-    fn the_stats_server_is_missing_without_its_file_or_a_session() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        f.answer("spec_new", &[9]).answer("tt_spec_fopen_read", &[1]);
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world), Some(None));
-        assert!(f.calls().ends_with("tt_spec_fopen_read(FileHandle(9))\nspec_delete(FileHandle(9))"));
-        let mut f = Fake::default();
-        f.answer("spec_new", &[9]).answer("gv_comms", &[1]);
-        f.text("tt_server_host", b"h").text("tt_server_port", b"80");
-        assert_eq!(text(&mut f, 0, EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world), Some(Some(b"h\x0080".to_vec())));
-        assert!(f
-            .calls()
-            .contains("tt_spec_scan_server(FileHandle(9))\nspec_close(FileHandle(9))\nspec_delete(FileHandle(9))"));
     }
 
     #[test]
@@ -391,9 +340,6 @@ mod tests {
         put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_ACTION, 0, b"a\0b", sim_world);
         put(&mut f, 0x10, EE_SCREENS_TEXT_SAVE_QUESTION, 5, b"s", sim_world);
         assert_eq!(f.calls(), "tp_save_action(\"a\", \"b\")\ntp_save_question(1, \"s\")");
-        let mut f = Fake::default();
-        f.answer("tp_pgs_campaign_load", &[1]);
-        assert_eq!(put(&mut f, 0, EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, b"c", sim_world), Some(1));
         for which in [
             EE_SCREENS_TEXT_PLAYER,
             EE_SCREENS_TEXT_RASTERIZER_SETTING,
@@ -413,7 +359,6 @@ mod tests {
             EE_SCREENS_TEXT_SAVE_MESSAGE,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
-            EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME,
             EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();

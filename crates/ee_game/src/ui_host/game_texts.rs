@@ -13,7 +13,6 @@ use crate::menu::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::menu::menus::{
     EE_SCREENS_TEXT_CAMPAIGN_LOAD, EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING, EE_SCREENS_TEXT_STRING_CHECKED,
 };
-use crate::menu::post_game::EE_SCREENS_TEXT_PGS_SEND;
 use crate::menu::save_load::{
     EE_SCREENS_TEXT_FILE_EXISTS, EE_SCREENS_TEXT_LOAD_POST, EE_SCREENS_TEXT_LOAD_SAVED_GAME,
     EE_SCREENS_TEXT_SCENARIO_INTRO,
@@ -248,13 +247,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             // the start's check of the chosen file (its own header, freed after)
             let p = parts(text);
             lobby_load(c, p[0], p[1], LobbyLoad::Start, sim_world)
-        }
-        EE_SCREENS_TEXT_PGS_SEND => {
-            // "host\0payload" to the stats server
-            let host = text.iter().position(|b| *b == 0).unwrap_or(text.len());
-            let payload = if host < text.len() { &text[host + 1..] } else { &text[text.len()..] };
-            c.pgs_send(Text::of(&text[..host]), arg, Text::of(payload));
-            0
         }
         EE_SCREENS_TEXT_PDCS_LOAD => {
             c.pdcs_name_reset();

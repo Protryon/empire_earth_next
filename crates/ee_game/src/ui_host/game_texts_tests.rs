@@ -232,12 +232,6 @@ fn the_rest() {
     );
     assert!(f.calls().is_empty());
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host\0pay\0load", sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "pgs_send(\"host\", 80, \"pay\\0load\")");
-    let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_PGS_SEND, 80, b"host", sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "pgs_send(\"host\", 80, \"\")");
-    let mut f = Fake::default();
     f.answer("pdcs_load", &[4]);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_PDCS_LOAD, 0, b"civ", sim_world, crate::sim_world::cell()), Some(4));
     assert_eq!(f.calls(), "pdcs_name_reset()\npdcs_upgrades_clear()\npdcs_load(\"civ\")");
