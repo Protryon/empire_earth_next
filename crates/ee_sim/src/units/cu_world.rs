@@ -1214,14 +1214,11 @@ pub fn pop_build_target<H: CuHost + ?Sized>(
     }
     #[cfg(test)]
     loop {
-        let next = (h.read_record(unit, Query::TargetCount, sim_world) > 0).then(|| {
+        let (target, valid) = (h.read_record(unit, Query::TargetCount, sim_world) > 0).then(|| {
             let target = h.read_record(unit, LinkedUnit::BuildTarget(0), sim_world);
             h.write_record(unit, Change::Field(Field::RemoveTarget(0)), sim_world);
             (target, h.read_peer(unit, target, Query::Valid, sim_world) != 0)
-        });
-        let Some((target, valid)) = next else {
-            return None;
-        };
+        })?;
         h.dereference(unit, target, sim_world);
         if valid && target.is_some() {
             return target;

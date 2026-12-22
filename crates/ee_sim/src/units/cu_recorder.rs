@@ -810,9 +810,7 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     }
     fn release_gatherer(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> Option<Option<UnitHandle>> {
         use crate::units::cu_records::{LinkedUnit, Query};
-        if self.read_record(unit, LinkedUnit::Gathered, sim_world).is_none() {
-            return None;
-        }
+        self.read_record(unit, LinkedUnit::Gathered, sim_world)?;
         self.record(Trace::SetGathering, unit, 0, 0, 0, &mut [0.; 4], sim_world);
         Some(
             if self.read_record(unit, Query::GatheredValid, sim_world) != 0
