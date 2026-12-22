@@ -731,7 +731,6 @@ impl WorldScope<'static> {
     }
 
     /// The gate for a thread that must not wait for its holder.
-    #[cfg(not(test))]
     pub(crate) fn try_write_guard() -> Option<Self> {
         if !is_lock_ready() || is_locked_on_current_thread() || !GATE.try_enter_write() {
             return None;

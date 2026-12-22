@@ -205,8 +205,7 @@ fn load_game(
         if clear_world {
             // `gGraphics->PostReleaseScene()`
             #[cfg(not(test))]
-            crate::gamecpp::scenario_host::graphics_post(0x504, 0);
-            crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
+            crate::gamecpp::graphics::release_scene_and_wait(owner);
             let _scope = crate::sim_world::WorldScope::write_guard();
             owner.command(|sim_world| crate::gamecpp::world::clear_g_world(owner, sim_world));
             owner.physics().clear_server_messages();

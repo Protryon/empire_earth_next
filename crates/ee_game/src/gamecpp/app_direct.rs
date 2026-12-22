@@ -188,8 +188,3 @@ pub(crate) fn boot_client_action(string_id: i32) -> P {
 pub(crate) fn server_migration_action() -> P {
     action_new(crate::commands::game_actions::ActionKind::Migration, |_| ())
 }
-
-/// `world->mLock->WriteLock()` (`lock`) or `WriteUnlock()` via [`crate::sim_world::WorldCell`].
-pub(crate) fn world_write_lock(_w: P, lock: bool) {
-    super::world_write_lock(lock);
-}
