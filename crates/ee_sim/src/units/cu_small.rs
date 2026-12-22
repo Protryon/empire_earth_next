@@ -53,7 +53,7 @@ pub(super) struct ModelPlacement {
 pub(super) enum ModelChange {
     Placement,
     Scaled,
-    Farm(Option<crate::world::unit::ModelVolumes>),
+    Farm(Option<crate::world::unit::BuiltModel>),
     Frame(u32),
     Animation { frame: u32, paused: bool },
 }
@@ -81,9 +81,9 @@ impl ModelChange {
         match self {
             Self::Placement => (),
             Self::Scaled => unit.physical_model.scale = scale,
-            Self::Farm(volumes) => {
+            Self::Farm(built) => {
                 unit.physical_model.scale = scale;
-                unit.physical_model.built_volumes = volumes;
+                unit.physical_model.built = built;
             }
             Self::Frame(frame) => unit.physical_model.frame = frame,
             Self::Animation { frame, paused } => {
@@ -122,7 +122,7 @@ impl ModelPlacement {
     pub(super) fn install(self, unit: &mut crate::world::Unit) {
         unit.physical_model.model = self.model;
         unit.physical_model.collision_model = self.collision;
-        unit.physical_model.built_volumes = None;
+        unit.physical_model.built = None;
     }
 }
 
@@ -669,17 +669,17 @@ mod tests {
         publish(&mut world, id, ModelChange::Placement);
         publish(&mut world, id, ModelChange::Scaled);
         assert_eq!(world.units().get(id).unwrap().physical_model.scale, 0.);
-        let volumes = crate::world::unit::ModelVolumes {
-            collision_model: CollisionModelId::NULL,
-            center: Default::default(),
-            radius: 3.0,
-            bbox: Default::default(),
-        };
-        publish(&mut world, id, ModelChange::Farm(Some(volumes)));
+        let volumes =
+            crate::world::unit::ModelVolumes { center: Default::default(), radius: 3.0, bbox: Default::default() };
+        publish(
+            &mut world,
+            id,
+            ModelChange::Farm(Some(crate::world::unit::BuiltModel { volumes, mesh: Default::default() })),
+        );
         publish(&mut world, other, ModelChange::Farm(None));
-        assert_eq!(world.units().get(id).unwrap().physical_model.built_volumes, Some(volumes));
+        assert_eq!(world.units().get(id).unwrap().physical_model.built_volumes(), Some(volumes));
         publish(&mut world, id, ModelChange::Farm(None));
-        assert!(world.units().get(id).unwrap().physical_model.built_volumes.is_none());
+        assert!(world.units().get(id).unwrap().physical_model.built.is_none());
         publish(&mut world, other, ModelChange::Animation { frame: 2, paused: true });
         let u = world.units().get(id).unwrap();
         assert_eq!((u.physical_model.frame, u.complex.mAnimationTime), (9, 42));

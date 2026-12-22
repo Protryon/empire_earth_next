@@ -3,6 +3,7 @@
 use super::next_scan::Roster;
 use super::units_state::*;
 use super::CpHandle;
+use crate::ids::PlayerHandle;
 use crate::world::{ClassView, PlayerView, UnitView};
 use crate::World;
 
@@ -65,7 +66,7 @@ impl Notification<'_> {
         let Some((me, mut event)) = self.resolve(world, view) else { return };
         let now = view.map_or(0, Roster::time);
         let gaia = match &mut event {
-            Event::Unit(_, Notice::Status(_)) | Event::Swaps(_) => Some(0),
+            Event::Unit(_, Notice::Status(_)) | Event::Swaps(_) => Some(None),
             Event::Unit(_, notice) => view.map(|header| {
                 if let Notice::Damage { attacker_player, amount, lost } = notice {
                     if *attacker_player > 0
@@ -73,13 +74,13 @@ impl Notification<'_> {
                         && PlayerView::from_world_handle(world, me.0).is_some_and(|owner| {
                             header
                                 .player(*attacker_player as usize)
-                                .is_some_and(|p| p.handle() != owner.handle() && owner.enemy(p.id() as usize) != 0)
+                                .is_some_and(|p| p.key() != owner.key() && owner.enemy(p.id() as usize) != 0)
                         })
                     {
                         *lost = *amount;
                     }
                 }
-                header.player(0).map_or(0, |p| p.handle())
+                header.player(0).map(|p| p.key())
             }),
         };
         event.deliver(world, me, gaia, now);
@@ -87,7 +88,7 @@ impl Notification<'_> {
 }
 
 impl Event<'_> {
-    fn deliver(self, world: &mut World, me: CpHandle, gaia: Option<u64>, now: i32) {
+    fn deliver(self, world: &mut World, me: CpHandle, gaia: Option<Option<PlayerHandle>>, now: i32) {
         if let Self::Unit(handle, Notice::Damage { .. }) = &self {
             let cp =
                 world.player_by_handle_mut(me.0).expect("registered player").computer_mut().expect("computer player");
@@ -101,7 +102,7 @@ impl Event<'_> {
         }
     }
 
-    pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: u64, now: i32) {
+    pub(super) fn record(self, world: &mut World, cp: CpHandle, gaia: Option<PlayerHandle>, now: i32) {
         match self {
             Self::Swaps(swaps) => {
                 let Some(state_id) = cp.units_key(world) else { return };
@@ -111,7 +112,7 @@ impl Event<'_> {
                     .filter_map(|&(old, new)| {
                         let old = UnitView::from_world_handle(world, old)?;
                         let new = UnitView::from_world_handle(world, new)?;
-                        let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == cp.0);
+                        let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.key() == cp.0);
                         let new_mine = mine(new);
                         if !new_mine && !mine(old) {
                             return None;
@@ -150,7 +151,7 @@ impl AttackOrders {
                 continue;
             }
             let Some(receiver) = world.player_by_handle(cp.0) else { continue };
-            if cp.0 != target.handle() && target.enemy(receiver.raw_id() as usize) != 0 {
+            if cp.0 != target.key() && target.enemy(receiver.raw_id() as usize) != 0 {
                 orders.enemies.push(cp);
             } else {
                 orders.allies.push(cp);
@@ -178,7 +179,12 @@ pub(crate) fn attack_players(world: &mut World, slot: usize, defend: bool) {
 
 /// Resolve the receiving AI only after its flare has been shown. That
 /// notification may replace a player or leave it in observer mode.
-pub(crate) fn receive_flare(world: &mut World, player: u64, from: u64, (x, y): (i32, i32)) {
+pub(crate) fn receive_flare(
+    world: &mut World,
+    player: Option<PlayerHandle>,
+    from: Option<PlayerHandle>,
+    (x, y): (i32, i32),
+) {
     let Some(p) = world.player_by_handle(player) else { return };
     let roster = Roster::current(world);
     let computer = match roster {
@@ -188,7 +194,7 @@ pub(crate) fn receive_flare(world: &mut World, player: u64, from: u64, (x, y): (
     if !computer || p.rts.mObserverMode {
         return;
     }
-    let Some(key) = CpHandle(player).units_key(world) else { return };
+    let Some(key) = CpHandle(p.handle()).units_key(world) else { return };
     let sender = PlayerView::from_world_handle(world, from).map_or(0, |p| p.id() as i32);
     let now = roster.map_or(0, Roster::time);
     if let Some(state) = world.ai_units_states_mut().get_mut(key) {
@@ -200,7 +206,13 @@ fn on_map(world: &World, u: &UnitView<'_>) -> bool {
     u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()
 }
 
-fn attacker_id(world: &World, me: &PlayerView<'_>, gaia: u64, victim: Option<UnitView<'_>>, living_only: bool) -> i32 {
+fn attacker_id(
+    world: &World,
+    me: &PlayerView<'_>,
+    gaia: Option<PlayerHandle>,
+    victim: Option<UnitView<'_>>,
+    living_only: bool,
+) -> i32 {
     let Some(a) = victim.and_then(|u| u.last_attacker_id()).and_then(|id| UnitView::from_world_id(world, id)) else {
         return 0;
     };
@@ -209,7 +221,7 @@ fn attacker_id(world: &World, me: &PlayerView<'_>, gaia: u64, victim: Option<Uni
     }
     let friendly = a
         .player_in(world)
-        .is_some_and(|p| p.handle() == me.handle() || (p.handle() != gaia && me.enemy(p.id() as usize) == 0));
+        .is_some_and(|p| p.key() == me.key() || (Some(p.key()) != gaia && me.enemy(p.id() as usize) == 0));
     if friendly
         || (a.tile_xy().0 != NO_TILE
             && a.tile_in(world).is_some_and(|t| t.visibility(me.id() as usize) > 1 || me.sees_all()))
@@ -221,7 +233,14 @@ fn attacker_id(world: &World, me: &PlayerView<'_>, gaia: u64, victim: Option<Uni
 }
 
 impl Notice {
-    pub(super) fn record(self, world: &mut World, cp: CpHandle, unit: crate::ids::UnitId, gaia: u64, now: i32) {
+    pub(super) fn record(
+        self,
+        world: &mut World,
+        cp: CpHandle,
+        unit: crate::ids::UnitId,
+        gaia: Option<PlayerHandle>,
+        now: i32,
+    ) {
         let Some(u) = UnitView::from_world_id(world, unit) else { return };
         let Some(player) = world.player_by_handle(cp.0) else { return };
         let Some(key) = player.computer().and_then(|c| c.objects.mUnitsState) else { return };
@@ -240,7 +259,7 @@ impl Notice {
             }
             Self::Dealt(amount) => {
                 let Some(p) = u.player_in(world) else { return };
-                if p.handle() == me.handle() || p.handle() == gaia || me.enemy(p.id() as usize) == 0 {
+                if p.key() == me.key() || Some(p.key()) == gaia || me.enemy(p.id() as usize) == 0 {
                     return;
                 }
                 let (x, y) = u.tile_xy();
@@ -253,7 +272,7 @@ impl Notice {
                 // Kill calls UnitTaken before setting hit points to zero. A live
                 // unit has only converted if its owner has already changed.
                 let killer = attacker_id(world, &me, gaia, u.is_complex().then_some(u), false);
-                let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.handle() != me.handle());
+                let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.key() != me.key());
                 let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type() as i32);
                 if let Some(s) = world.ai_units_states_mut().get_mut(key) {
                     s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, now);
@@ -287,7 +306,7 @@ mod tests {
     fn swapped_handles_follow_ownership_and_order_before_callbacks() {
         let mut world = World::new();
         let mut player = Box::new(Player::new_computer());
-        let cp = CpHandle(world.name_player(&mut player));
+        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
         let me = PlayerId::new(1).unwrap();
         world.set_player(me, player);
         let mut add = |id, owner| {
@@ -301,11 +320,11 @@ mod tests {
         let b = add(42, Some(me));
         let c = add(43, None);
         let swaps = [(0, a), (c, c), (a, b), (b, c)];
-        Event::Swaps(&swaps).record(&mut world, cp, 0, 1);
+        Event::Swaps(&swaps).record(&mut world, cp, None, 1);
         assert!(cp.units_in(&world).is_none());
         let key = cp.ensure_units(&mut world);
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(41);
-        Event::Swaps(&swaps).record(&mut world, cp, 0, 2);
+        Event::Swaps(&swaps).record(&mut world, cp, None, 2);
         let state = cp.units_in(&world).unwrap();
         assert!(state.held.is_empty());
         assert_eq!(
@@ -317,13 +336,16 @@ mod tests {
     #[test]
     fn damage_always_stamps_the_player_even_when_there_is_no_unit_to_notify() {
         let mut world = World::new();
-        let cp = CpHandle(world.register_unplaced_player(Box::new(Player::new_computer())));
+        let cp = CpHandle(
+            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new_computer())))
+                .unwrap(),
+        );
         let hit = |unit| Event::Unit(unit, Notice::Damage { attacker_player: 0, amount: 2, lost: 0 });
         hit(0).deliver(&mut world, cp, None, -8);
         assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, -8);
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
-        hit(0).deliver(&mut world, cp, Some(0), 42);
+        hit(0).deliver(&mut world, cp, Some(None), 42);
         assert_eq!(world.player_by_handle(cp.0).unwrap().computer().unwrap().fields.mLastDamagedTime, 42);
         assert!(cp.units_in(&world).unwrap().events.is_empty());
     }
@@ -334,8 +356,8 @@ mod tests {
         let mut world = World::new();
         let slot = PlayerId::new(2).unwrap();
         let mut player = Box::new(Player::new_computer());
-        let cp = CpHandle(world.name_player(&mut player));
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
+        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
         world.set_player(slot, player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
@@ -361,19 +383,19 @@ mod tests {
     fn player_events_keep_flare_coordinates_and_ignore_observers_and_absent_state() {
         let mut world = World::new();
         let mut receiver = Box::new(Player::new_computer());
-        let cp = CpHandle(world.name_player(&mut receiver));
+        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut receiver)).unwrap());
         world.set_player(PlayerId::new(1).unwrap(), receiver);
         world.set_standalone_rate(1, 1.);
         let mut sender = Box::new(Player::new());
         sender.rts.mPlayerID = 3;
         let from = world.name_player(&mut sender);
         world.set_player(PlayerId::new(3).unwrap(), sender);
-        receive_flare(&mut world, cp.0, from, (11, 12));
+        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (11, 12));
         assert!(cp.units_in(&world).is_none());
         cp.ensure_units(&mut world);
-        receive_flare(&mut world, cp.0, from, (17, 41));
+        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (17, 41));
         world.player_by_handle_mut(cp.0).unwrap().rts.mObserverMode = true;
-        receive_flare(&mut world, cp.0, from, (1, 2));
+        receive_flare(&mut world, Some(cp.0), PlayerHandle::from_u64(from), (1, 2));
         let events = &cp.units_in(&world).unwrap().events;
         assert_eq!(events.len(), 1);
         assert_eq!((events[0].kind, events[0].other, events[0].unit_type, events[0].amount), (EV_FLARE, 3, 17, 41));
@@ -405,10 +427,10 @@ mod tests {
                     p.saved.mEnemies[enemy] = 1;
                 }
             }
-            let cp = CpHandle(w.name_player(&mut p));
+            let cp = CpHandle(crate::ids::PlayerHandle::from_u64(w.name_player(&mut p)).unwrap());
             if published {
-                p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0 as usize);
-                header.rts.mPlayers[i] = cp.0 as usize;
+                p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.0.raw());
+                header.rts.mPlayers[i] = cp.0.raw();
             }
             w.set_player(PlayerId::new(i as u8).unwrap(), p);
             cp.ensure_units(&mut w);
@@ -445,7 +467,7 @@ mod tests {
         let mut player = Box::new(Player::new_computer());
         player.rts.mPlayerID = 1;
         player.saved.mEnemies[2] = 1;
-        let cp = CpHandle(world.name_player(&mut player));
+        let cp = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
         world.set_player(me, player);
         let mut other = Box::new(Player::new());
         other.rts.mPlayerID = 2;
@@ -482,7 +504,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
 
-        Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, 0, 10);
+        Event::Unit(handle, Notice::Status(EV_IDLE)).record(&mut world, cp, None, 10);
         world.set_standalone_rate(1, 1.);
         let notify = |world: &mut World, time, event: Notification<'_>| {
             let mut saved = world.physics_snapshot(None);
@@ -496,7 +518,7 @@ mod tests {
         notify(&mut world, 20, Notification::To(cp, Event::Unit(handle, hit)));
         notify(&mut world, 30, dealt(8));
         notify(&mut world, 40, taken());
-        Notice::Status(EV_IDLE).record(&mut world, cp, id, 0, 50);
+        Notice::Status(EV_IDLE).record(&mut world, cp, id, None, 50);
         world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(enemy);
         notify(&mut world, 60, dealt(5));
         notify(&mut world, 70, taken());
