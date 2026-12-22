@@ -471,8 +471,8 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
     })(sim_world))
 }
 
-fn minimap_matrix() -> [f32; 6] {
-    let m = crate::gamecpp::global_objects::minimap_transformation().m;
+fn minimap_matrix(session: &SharedWorld) -> [f32; 6] {
+    let m = session.minimap.pixel_to_map().m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
@@ -517,9 +517,9 @@ impl GaHost for CommandContext<'_> {
         self.action_session().camera.zoom()
     }
 
-    fn minimap_point(&mut self, action: &mut EeScreensGaFields, _: &mut ee_sim::World) -> (f32, f32) {
+    fn minimap_point(&mut self, action: &mut EeScreensGaFields, sim_world: &mut ee_sim::World) -> (f32, f32) {
         let p = action.data.point;
-        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(), [p.x, p.y]);
+        let [x, y] = crate::hud::mini_map::apply(&minimap_matrix(&sim_world.shared), [p.x, p.y]);
         (x, y)
     }
 
@@ -599,7 +599,7 @@ pub(crate) fn run_minimap(
     session: &SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
-    let matrix = minimap_matrix();
+    let matrix = minimap_matrix(session);
     dispatch_queued(owner, crate::sim_world::WorldScope::outputs(sim_world), session, |h| {
         Ga::hud_minimap(h, action, matrix, sim_world)
     });

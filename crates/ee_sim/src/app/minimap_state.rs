@@ -48,6 +48,9 @@ impl EeRtsMiniMapFields {
 #[derive(Default)]
 pub struct MiniMap {
     active: Mutex<Option<InstalledMap>>,
+    /// Screen to map, as the interface last laid the minimap out. A click queued before the map was replaced or
+    /// removed still uses it, so it is not part of the installed map.
+    pixel_to_map: Mutex<Option<GeTransformation>>,
 }
 
 struct InstalledMap {
@@ -130,6 +133,16 @@ impl MiniMap {
         let owner = self.active.lock().unwrap().as_ref()?.owner.clone();
         owner.visit(visit)
     }
+    pub fn set_pixel_to_map(&self, inverse: GeTransformation) {
+        *self.pixel_to_map.lock().unwrap() = Some(inverse);
+    }
+    /// The identity until the interface lays a minimap out.
+    pub fn pixel_to_map(&self) -> GeTransformation {
+        const IDENTITY: GeTransformation = GeTransformation {
+            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        };
+        self.pixel_to_map.lock().unwrap().unwrap_or(IDENTITY)
+    }
     pub fn ping(&self, [x, y]: [f32; 2]) {
         self.visit(|m| ping(m, Ge2DPoint { x, y }));
     }
@@ -161,6 +174,18 @@ fn ping(m: &mut EeRtsMiniMapFields, point: Ge2DPoint) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_laid_out_transformation_outlives_the_installed_map() {
+        let minimap = MiniMap::default();
+        assert_eq!(minimap.pixel_to_map().m, identity().m);
+        let mut inverse = identity();
+        inverse.m[0][3] = 7.0;
+        minimap.install();
+        minimap.set_pixel_to_map(inverse);
+        minimap.remove();
+        assert_eq!(minimap.pixel_to_map().m, inverse.m);
+    }
 
     fn identity() -> GeTransformation {
         let mut m = [[0.0f32; 4]; 4];
