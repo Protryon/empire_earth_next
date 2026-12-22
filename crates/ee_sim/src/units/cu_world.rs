@@ -174,7 +174,7 @@ impl ReplacementWalk {
 #[cfg(not(test))]
 pub(super) fn replace_player_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     pairs: &[(u64, u64)],
     sim_world: &mut crate::World,
 ) -> Option<crate::ids::GroupId> {
@@ -186,7 +186,7 @@ pub(super) fn replace_player_units(
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
     while let Some(next) = (|world: &crate::World| {
-        selection.get_or_insert_with(|| world.selection_pair(player).active);
+        selection.get_or_insert_with(|| world.selection_pair(player.raw_u64()).active);
         if pairs.is_empty() {
             return None;
         }
@@ -2308,7 +2308,8 @@ impl ReloadTimer {
     /// change the firing mode, so sample it again before the second draw.
     pub(crate) fn commit(self, step: &mut super::step::UnitStep<'_>) -> Option<Reload> {
         step.change(Change::ReloadTimer { owner: self.owner, timer: self.timer });
-        if self.check_high && crate::combat::world::high_shot(step.world, step.handle) {
+        if self.check_high && crate::combat::world::high_shot(step.world, crate::ids::UnitHandle::from_u64(step.handle))
+        {
             Reload::prepare(step, crate::combat::world::ReloadSource::HighShot, Reload::range)
         } else {
             None
@@ -2332,11 +2333,12 @@ impl Reload {
         let (time, check_high) = match source {
             ReloadSource::Goal(time) => (time, false),
             _ => {
-                let unit = store::unit_of_in(step.world, step.handle).unwrap_or_default();
+                let unit =
+                    store::unit_of_in(step.world, crate::ids::UnitHandle::from_u64(step.handle)).unwrap_or_default();
                 // An ordinary shot with time still on its clock skips the
                 // first draw. Its high-shot check needs no new borrow.
                 let source = if matches!(source, ReloadSource::Expired) && unit.reload_timer != 0 {
-                    if !crate::combat::world::high_shot(step.world, step.handle) {
+                    if !crate::combat::world::high_shot(step.world, crate::ids::UnitHandle::from_u64(step.handle)) {
                         return None;
                     }
                     ReloadSource::HighShot

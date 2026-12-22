@@ -83,7 +83,7 @@ pub(super) struct AirTraffic(pub usize);
 
 impl super::player::PlayerQuery for AirTraffic {
     type Output = Snapshot;
-    fn read(self, world: &crate::World, player: u64) -> Snapshot {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Snapshot {
         let id =
             world.player_by_handle(player).and_then(|p| p.objects.mAirTraffic[self.0]).expect("player air traffic");
         let control = world.atcs().get(id).expect("live air traffic");
@@ -232,7 +232,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.objects.mAirTraffic[0] = Some(control);
         let player = world.register_unplaced_player(p);
-        let snapshot = AirTraffic(0).read(&world, player);
+        let snapshot = AirTraffic(0).read(&world, Some(player));
         drop(world);
         let mut f = File::default();
         assert_eq!(snapshot.save(&mut f), OK);

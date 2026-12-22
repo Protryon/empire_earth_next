@@ -557,11 +557,14 @@ pub(crate) mod tests {
         let bytes = recorded_on("player", world.shared.recording.clone(), move |_| {
             world.set_player(id, player);
             let handle = world.player_handle(id);
-            assert_eq!(ViewedUnits::Begin(19).read(&world, handle), (false, false));
+            assert_eq!(ViewedUnits::Begin(19).read(&world, crate::ids::PlayerHandle::from_u64(handle)), (false, false));
             // A recheck after unview must not record the player a second time.
-            assert_eq!(ViewedUnits::AfterUnview.read(&world, handle), (false, false));
+            assert_eq!(
+                ViewedUnits::AfterUnview.read(&world, crate::ids::PlayerHandle::from_u64(handle)),
+                (false, false)
+            );
             world.clear();
-            assert_eq!(ViewedUnits::Begin(20).read(&world, handle), (false, false));
+            assert_eq!(ViewedUnits::Begin(20).read(&world, crate::ids::PlayerHandle::from_u64(handle)), (false, false));
         });
         assert_eq!(bytes.len(), 88);
         assert_eq!(&bytes[..4], b"PLST");

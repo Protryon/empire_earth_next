@@ -1,0 +1,9 @@
+pair,seed,seat,policy,last_sample_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+openraid,730,1,pushwatch,4680044,,13,13,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0
+openraid,730,1,openraid,4680044,,0,0,0,0,0,0,0,0,0,13,0,2,0,0,0,0,0,0,0,0,0,0,0,0
+smalldrive,730,1,pushwatch,4680044,,13,13,0,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0
+smalldrive,730,1,smalldrive,4680044,3640069,0,0,0,0,0,0,0,0,0,0,0,3,1,16,1,1,0,1,0,0,1,16,10,0
+openraid,734,2,pushwatch,5760023,3986868,87,67,0,0,0,0,0,0,0,0,0,7,2,47,0,2,0,0,2,0,2,47,27,0
+openraid,734,2,openraid,5760023,3986868,0,0,0,0,0,0,0,0,0,39,0,8,2,55,0,1,0,0,1,0,1,27,11,0
+smalldrive,734,2,pushwatch,5730041,3986868,87,67,0,0,0,0,0,0,0,0,0,6,2,47,0,2,0,0,2,0,1,27,11,0
+smalldrive,734,2,smalldrive,5730041,3986868,0,0,0,0,0,0,0,0,0,0,0,6,3,60,2,2,0,0,2,0,2,44,23,0

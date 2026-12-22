@@ -282,7 +282,7 @@ impl<'a> CreationView<'a> {
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
         crate::tech::nodes::PlayerTechnology(tech)
-            .read(world, owner.raw_u64())
+            .read(world, Some(owner))
             .and_then(|n| world.tech().node_data(n))
             .is_some_and(|d| d.fields.mKind == 6)
     }
@@ -759,7 +759,7 @@ mod live {
         units::uu_ffi::plan_wall_in(
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
-            (class, owner.raw_u64()),
+            (class, owner),
             units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
             true,
             &mut run.wall_pieces,
@@ -940,13 +940,9 @@ mod live {
                     Spawn::Prepare(request, unit, Creation::Oriented)
                 }
                 SpawnAction::Publish(object, unit, recipient) => {
-                    units::player_units::add_pending_units(
-                        scene.owner(),
-                        PlayerHandle::opt_u64(recipient),
-                        false,
-                        true,
-                        sim_world,
-                    );
+                    if let Some(recipient) = recipient {
+                        units::player_units::add_pending_units(scene.owner(), recipient, false, true, sim_world);
+                    }
                     units::placement::flush_in(scene.owner(), sim_world);
                     Spawn::Ground(object, unit)
                 }

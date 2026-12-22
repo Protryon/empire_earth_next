@@ -48829,3 +48829,31 @@ first, its stack walk can fault again before ASan can resolve the original acces
   (`nav_pop_swapped`), then swaps the HUD itself. And a frame without a map draws only the user interface.
 - **How to find the next one:** make the load fail (another process on the game's port) and read the log's
   `pushed (screen stack, over forms [..])` lines: a screen that replaces the game must name no form 11.
+
+## The end of a network session waits for threads that want the World (2026-12-22)
+
+- **Seen:** by reading (docs/progress/rust-game1.md, hang 2), then in a test. Deleting a session waits without a time
+  limit for its threads, mostly with the World held: a load, a restart, a cancelled join, a failed launch, a host that
+  becomes a client. A thread that had just got a message waited for the World to handle it, so neither went on.
+- **Fix:** the threads give way, not the callers, because most callers start the next session in the same edit and it
+  needs the old one's port. A session has a `Closing`. Its callbacks enter the World with `WorldCell::command_until` and
+  `inspect_until`, which wait at the frame gate, and `Closing::close` wakes them there: they return without an edit.
+  Whoever closes under the World knows that no message of the old session is handled after that.
+- **For a new callback of ee_net:** never plain `command` or `WorldScope::read_guard` on a network thread. The message
+  decoder was one of these too (a transfer's file, made on the receive thread).
+- The gate is taken before the World's own mutex, so the wait is at the gate. A caller that holds only the mutex, with the
+  gate let go, is not covered.
+
+## Leaving a multiplayer match entered the World twice on one thread (2026-12-22)
+
+- **Seen:** `lan_game.py --share-file saved` and `internet_game.py`: "nested World access on same thread", with
+  `ui_game.rs`'s interface update as the outer access. The queued actions ran inside that one edit.
+- **The host leaves (or boots a player):** the server looks up where to send, and asked the World for each player's slot.
+  A finished edict vote broadcasts the same way. `rts/roster.rs` now publishes the send slots beside the mask of the
+  players present, at the end of every edit.
+- **A client loses its host:** the migration first plays the ticks still owed, and each tick takes the World.
+  `Actions::process` now stops a batch before such an action, lets the World go, prepares the action and goes on.
+  `run_owed_ticks` takes a `ReleasedWorld`, so a call from inside an edit does not compile.
+- **The other callbacks of ee_net's server and client** that take the World run on a network thread, or come from a call
+  that `net::before_local_delivery` holds back until the edit is over. A new call into the server from an edit needs one
+  of the two: a published answer or the queue.

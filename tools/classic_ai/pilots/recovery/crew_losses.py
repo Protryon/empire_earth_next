@@ -7,7 +7,9 @@ from pathlib import Path
 import sys
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (2, 3)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_log
+import granary_pairs
 import territory_rows
 import worker_orders
 
@@ -117,6 +119,15 @@ def rows(runs, trial, reader=measure):
         yield dict(seed=seed, seat=seat, policy=policy, from_ms=start, through_ms=end, **score)
 
 
+def paired_rows(scores, reader=measure):
+    """Use the selected seat and shared cutoff even if one game ended earlier."""
+    for pair in granary_pairs.score_pairs(scores):
+        for row, path in pair:
+            seat, end = int(row["seat"]), int(row["last_sample_ms"])
+            yield dict(seed=int(row["seed"]), seat=seat, policy=row["policy"], from_ms=0,
+                       through_ms=end, **reader(path.parent, seat, end))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -124,8 +135,10 @@ if __name__ == "__main__":
                         help="full local_duel.py game, include all deaths through the end")
     source.add_argument("--trial", action="append", nargs=2, metavar=("LABEL", "FOLDER"),
                         help="local_trial.py result, compare through the last common sample")
+    source.add_argument("--scores", action="append", nargs=3, type=Path, metavar=("CSV", "CONTROL", "TRIAL"),
+                        help="paired full games, compare through the common sample in the scores")
     args = parser.parse_args()
-    data = list(rows(args.game or args.trial, bool(args.trial)))
+    data = list(paired_rows(args.scores) if args.scores else rows(args.game or args.trial, bool(args.trial)))
     writer = csv.DictWriter(sys.stdout, fieldnames=data[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(data)

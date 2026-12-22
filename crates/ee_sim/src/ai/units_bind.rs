@@ -2743,14 +2743,14 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let offer = s.command().execute(|sim_world| {
         crate::units::player::PlayerEdit::run(
             s.command().state().owner,
-            g.me_handle.0.raw_u64(),
+            g.me_handle.0,
             |edit| {
                 let class = class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?;
                 let player = edit.world.player_by_handle(g.me_handle.0);
                 let tech = edit.world.technology_of(player, class.unit_class());
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
-                    g.me_handle.0.raw_u64(),
+                    Some(g.me_handle.0),
                     (tech as i32, ee_data::known::unit::CITIZEN as _, 1),
                     true,
                     3,
@@ -3455,7 +3455,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     count: 1,
                 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
-                    || crate::units::player_econ::game::affordable(world, g.me_handle.0.raw_u64(), query)
+                    || crate::units::player_econ::game::affordable(world, Some(g.me_handle.0), query)
             });
         Some((unit_type, tech, tiles, affordable))
     });

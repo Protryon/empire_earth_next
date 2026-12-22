@@ -468,7 +468,7 @@ impl PlacementServices for Mock {
 fn research_uses_the_registered_nodes_own_class() {
     let mut world = crate::World::new();
     use crate::units::player::PlayerQuery;
-    assert!(ResearchOptions(1).read(&world, 0).is_none());
+    assert!(ResearchOptions(1).read(&world, None).is_none());
     let node = world.tech_mut().new_node(false);
     assert!(!ResearchProperties::from_node(&world, node).hero);
     let data = world.tech_mut().new_data();

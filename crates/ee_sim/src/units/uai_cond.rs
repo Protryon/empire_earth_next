@@ -4,7 +4,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -21,11 +21,15 @@ impl super::step::UnitStep<'_> {
         let observer = player_for(self.handle);
         let other = player_for(target);
         if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
-            super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
-                if player.saved.mCombatState == 0 {
-                    player.saved.mCombatState = 1;
-                }
-            });
+            super::player::with_player_mut_in(
+                self.world,
+                super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(observer)),
+                |player| {
+                    if player.saved.mCombatState == 0 {
+                        player.saved.mCombatState = 1;
+                    }
+                },
+            );
         }
     }
 }

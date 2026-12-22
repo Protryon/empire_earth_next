@@ -170,7 +170,7 @@ impl Session {
             // Taking a unit off the map deselects it from both live groups.
             let owner = world.name_player(&mut player);
             let mut selection = || {
-                let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
+                let group = Group { player: owner.raw_u64(), kind: GroupKind::Selected, ..Default::default() };
                 Some(world.groups_mut().alloc(group))
             };
             player.objects.mActiveGroup = selection();
@@ -226,7 +226,7 @@ impl Session {
             header.spells.push(spell);
         }
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         if publish {
             let publication = PublishedWorld::new(
                 WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
@@ -1539,7 +1539,15 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
         session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
         session.advance_casts(1.);
         let player = session.store.inspect(|world| world.player(seat).unwrap().as_handle());
-        session.store.update(|sim_world| add_pending_units(&session.store, player, false, true, sim_world));
+        session.store.update(|sim_world| {
+            add_pending_units(
+                &session.store,
+                ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
+                false,
+                true,
+                sim_world,
+            )
+        });
         session.store.inspect(|world| {
             assert_eq!(world.unit_count(), 4);
             let (key, storm) = world.units().iter().find(|(_, u)| u.unit.mUnitClass == Some(class)).unwrap();

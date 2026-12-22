@@ -150,7 +150,7 @@ pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>
     let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
     let target = match (goal.kind, &goal.state) {
         (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
-        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
+        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => crate::ids::UnitHandle::opt_u64(a.target),
         _ => return None,
     };
     UnitView::from_world_handle(world, target)
@@ -167,7 +167,10 @@ fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
     let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
     world.goals_mut().get_mut(goal).unwrap().state =
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: prey, ..Default::default() });
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(prey),
+            ..Default::default()
+        });
     let citizen = UnitView::from_world_handle(&world, citizen).unwrap();
     assert_eq!(citizen_target(&world, &citizen).unwrap().handle(), prey);
     assert!(citizen_target(&crate::World::new(), &citizen).is_none());

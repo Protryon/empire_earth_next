@@ -3,6 +3,7 @@
 //! (at most 100) for the scenario editor's Undo and Redo. The host retains game actions by ID and dispatches
 //! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
 
+use crate::sim_world::ReleasedWorld;
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::world::game_hooks::SharedWorld;
 use std::collections::VecDeque;
@@ -78,6 +79,12 @@ pub trait ActionHost {
     fn undoable(&mut self, action: Action) -> bool;
     fn undo(&mut self, action: Action, sim_world: &mut ee_sim::World);
     fn with_batch(&mut self, run: impl FnOnce(&mut Self));
+    /// The action has a part that takes the World itself ([`Self::prepare`]).
+    fn needs_preparation(&mut self, _: Action) -> bool {
+        false
+    }
+    /// That part, right before the action runs.
+    fn prepare(&mut self, _: Action, _: &mut ReleasedWorld<'_>) {}
 }
 
 /// The three queues, each locked only around its own push or pop (never across a host call: running or releasing an
@@ -147,21 +154,49 @@ impl Actions {
 
     /// `ProcessActions`: when actions wait, under the locks, each run in turn; one not undoable released; an undoable
     /// one clears the redo list and goes on the undo list (released instead when it is the undo list's last action
-    /// already), the oldest released past 100.
-    pub fn process<H: ActionHost + ?Sized>(
+    /// already), the oldest released past 100. The locks are let go once more before an action that needs preparation.
+    pub(crate) fn process<H: ActionHost + ?Sized>(
         &self,
         h: &mut H,
         owner: &'static crate::sim_world::WorldCell,
         session: &SharedWorld,
-        sim_world: &mut ee_sim::World,
+        world: &mut ReleasedWorld<'_>,
     ) {
         if len(&self.queue) == 0 {
             return;
         }
+        let last = self.undo.lock().unwrap().back().map(HeldAction::id);
+        let mut prepared = None;
+        loop {
+            let waiting =
+                world.command(|sim_world| self.process_batch(h, owner, session, last, prepared.take(), sim_world));
+            let Some(action) = waiting else { return };
+            h.prepare(action.id(), world);
+            prepared = Some(action);
+        }
+    }
+
+    /// The queued actions, `prepared` first, up to one that needs preparation, which is handed back.
+    fn process_batch<H: ActionHost + ?Sized>(
+        &self,
+        h: &mut H,
+        owner: &'static crate::sim_world::WorldCell,
+        session: &SharedWorld,
+        last: Option<Action>,
+        prepared: Option<HeldAction>,
+        sim_world: &mut ee_sim::World,
+    ) -> Option<HeldAction> {
+        let mut waiting = None;
         h.with_batch(|h| {
-            let last = self.undo.lock().unwrap().back().map(HeldAction::id);
-            while let Some(pending) = pop_front(&self.queue) {
+            let mut prepared = prepared.map(Pending::Action);
+            loop {
+                let ready = prepared.is_some();
+                let Some(pending) = prepared.take().or_else(|| pop_front(&self.queue)) else { break };
                 let action = match pending {
+                    Pending::Action(action) if !ready && h.needs_preparation(action.id()) => {
+                        waiting = Some(action);
+                        break;
+                    }
                     Pending::Action(action) => action,
                     Pending::Sim(action) => {
                         action.run(owner, session, sim_world);
@@ -196,6 +231,7 @@ impl Actions {
                 }
             }
         });
+        waiting
     }
 
     /// `Undo`: the last undoable action undone onto the redo list; `EE_SCREENS_ACTION_NONE` when there is none.

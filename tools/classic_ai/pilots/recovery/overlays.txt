@@ -427,3 +427,64 @@ brassline brassfour +
 minutebar twobar +
 armedbar quickbar +
 minebar singlebar +
+pushwatch homecare +
+openraid homecare +
+smalldrive homecare +
+edgepush homecare +
+pairpush homecare +
+dryedgepush dryraid +edgepush
+drypairpush dryraid +pairpush
+coastwatch baywatch +
+crosssight crosscrew +coastwatch
+leadwatch baywatch +pushwatch
+loosecrew crosscrew +openraid
+smallcrew crosscrew +smalldrive
+edgecrew crosscrew +edgepush
+paircrew crosscrew +pairpush
+gunwatch crosscrew +pushwatch +
+ramlead paircrew +
+ramedge paircrew +
+rollcall crosscrew +
+rollpair paircrew +rollcall
+rolllead ramlead +rollcall
+rolledge ramedge +rollcall
+worktrace - civ@1bf0016232 resource@1bf0016232 build@1bf0016232 econ@1bf0016232 +
+jobwatch worktrace militia@1bf0016232 +
+singlefix - civ@1bf0016232 +
+fallenfix - civ@1bf0016232 militia@1bf0016232 +
+awayfix - civ@1bf0016232 +
+goalwatch - civ@1bf0016232 +
+fixdest - civ@1bf0016232 +
+onecrew - civ@1bf0016232 +
+zonefix - civ@1bf0016232 +
+walkzone onecrew +
+followfix onecrew +
+joinfix onecrew +
+frontbuild followfix +
+frontstore followfix +
+huntwatch - militia@1bf0016232 +
+herdfall - militia@1bf0016232 +
+herdshot - militia@1bf0016232 +
+fixnote - civ@1bf0016232 +
+fixtower - civ@1bf0016232 +
+fixwalk - civ@1bf0016232 +
+campfixnote herdshot civ@1bf0016232 +fixnote
+campfixtower herdshot civ@1bf0016232 +fixtower
+campfixwalk herdshot civ@1bf0016232 +fixwalk
+herdtrack worktrace militia@1bf0016232 +herdshot +
+campfieldtrace herdshot econ@1bf0016232 +fieldtrace
+campfieldwait herdshot econ@1bf0016232 +fieldwait
+campfieldstall herdshot econ@1bf0016232 +fieldstall
+pricewatch - econ@1bf0016232 +
+priceplot - econ@1bf0016232 +
+workplot - econ@1bf0016232 +
+paidplot - econ@1bf0016232 +
+clearacre - econ@1bf0016232 +
+keepacre - econ@1bf0016232 +
+thinacre - econ@1bf0016232 +
+satedacre - econ@1bf0016232 +
+slowacre - econ@1bf0016232 +
+nearacre - econ@1bf0016232 +
+lightguard quickbar +
+lastguard quickbar +
+savepriests - units@1bf0016232 +

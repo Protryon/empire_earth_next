@@ -380,15 +380,15 @@ pub fn flare(
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local_player(sim_world);
     let spot = first_building(player, sim_world);
-    if human == 0 || spot == 0 {
+    let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
-    }
+    };
     (|world: &mut ee_sim::World| {
         let Some(unit) = world.units().get_by_handle(spot as u64) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
-        let count = ee_sim::units::player_events::notify_flare(world, human as u64, (x, y));
+        let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
     })(sim_world)
 }
@@ -776,8 +776,8 @@ fn missile_sweep(
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
-                if owner != 0 {
-                    ee_sim::units::player_units::add_pending_units(arena, owner as u64, false, true, sim_world);
+                if let Some(owner) = ee_sim::ids::PlayerHandle::from_raw(owner) {
+                    ee_sim::units::player_units::add_pending_units(arena, owner, false, true, sim_world);
                 }
                 let mut t = 0;
                 while t < 120
@@ -849,9 +849,11 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::player_at(&sim_world.shared, (n - 1) as usize) as u64;
-        ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
-        ee_sim::units::tile_sight_host::fog_seen_in(arena, last, sim_world);
+        let last = crate::gamecpp::records::player_at(&sim_world.shared, (n - 1) as usize);
+        if let Some(last) = ee_sim::ids::PlayerHandle::from_raw(last) {
+            ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
+        }
+        ee_sim::units::tile_sight_host::fog_seen_in(arena, last as u64, sim_world);
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;

@@ -151,7 +151,11 @@ impl Cast {
         let limit = range.wrapping_mul(range) as f32;
         if let Held::Object(t) = self.target {
             return if range == 0 {
-                crate::combat::leaves::goal_contact(world, unit, t)
+                crate::combat::leaves::goal_contact(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(t),
+                )
             } else {
                 distance_squared_to_unit_of_in(world, unit, t) <= limit
             };
@@ -413,13 +417,18 @@ impl CastCondition {
                 let (caster, class) = super::rec::unit_and_class_in(world, unit).expect("a live unit");
                 let class = class.expect("a unit's class").as_handle();
                 let at = match order.target {
-                    Held::Object(t) => AimAt::Target(t),
+                    Held::Object(t) => AimAt::Target(crate::ids::UnitHandle::from_u64(t)),
                     _ => {
                         let [x, y, _] = order.goal_location_in(world);
                         AimAt::Point([x, y])
                     }
                 };
-                return Self::Facing(Box::new(Aim::read(world, (Some(class), unit), caster, at)));
+                return Self::Facing(Box::new(Aim::read(
+                    world,
+                    (Some(class), crate::ids::UnitHandle::from_u64(unit)),
+                    caster,
+                    at,
+                )));
             }
             #[cfg(test)]
             CastTrigger::ValidTarget | CastTrigger::Facing => false,

@@ -24,7 +24,7 @@ enum Event {
     ActionChanged,
     Remains,
     Ground([f32; 3], bool),
-    Retarget(Option<GoalId>, u64),
+    Retarget(Option<GoalId>, Option<UnitHandle>),
     BaseAction,
     Population(i32),
     Hide,
@@ -173,7 +173,7 @@ impl Shot<'_> {
     pub(super) fn attack_ground(&mut self, at: [f32; 3], _sim_world: &mut crate::World) {
         self.events.push(Ground(at, false));
     }
-    pub(super) fn retarget(&mut self, goal: Option<GoalId>, target: u64, _sim_world: &mut crate::World) {
+    pub(super) fn retarget(&mut self, goal: Option<GoalId>, target: Option<UnitHandle>, _sim_world: &mut crate::World) {
         self.events.push(Retarget(goal, target));
     }
     pub(super) fn base_action(&mut self, _sim_world: &mut crate::World) {
@@ -335,12 +335,17 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
 fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() {
     for (missile, health, want) in [
         (false, 0, vec![Ground([4., 7., 2.5], false)]),
-        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
+        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), UnitHandle::from_raw(97))]),
         (true, 0, vec![Start(A_DYING), ActionChanged]),
-        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
+        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), UnitHandle::from_raw(97))]),
     ] {
         let mut m = Shot::new(A_SELECT_NEW_TARGET);
-        m.target = AttackTarget { goal: Some(GoalId::fixture(61)), health, tile: [4., 7., 2.5], container: 97 };
+        m.target = AttackTarget {
+            goal: Some(GoalId::fixture(61)),
+            health,
+            tile: [4., 7., 2.5],
+            container: UnitHandle::from_raw(97),
+        };
         if missile {
             m.run(missile_action)
         } else {
@@ -459,7 +464,7 @@ fn the_heal_goal_works_each_second() {
 fn the_shots_plain_reads_come_from_the_unit_store() {
     let mut world = crate::World::new();
     world.combat_records.put_unit(crate::combat::store::EeCombatStoredUnit {
-        object: 0x700,
+        object: UnitHandle::from_raw(0x700),
         command: 6002,
         location: [1.0f32.to_bits(), 2.0f32.to_bits(), (-0.5f32).to_bits()],
         goal_kind: -1,
@@ -471,12 +476,12 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
         cloak_timer: 0x8000_0005,
         ..Default::default()
     });
-    let record = Flight::read(&world, 0x700);
+    let record = Flight::read(&world, UnitHandle::from_raw(0x700));
     assert_eq!(record.command, 6002);
     assert_eq!(record.location, [1., 2., -0.5]);
     assert_eq!((record.goal, record.unit_type, record.health), (-1, 0x2d5, 12));
     assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
-    assert_eq!(Flight::read(&world, 0x701).command, 0);
+    assert_eq!(Flight::read(&world, UnitHandle::from_raw(0x701)).command, 0);
 }
 
 #[test]

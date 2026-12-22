@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -350,7 +350,7 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
         crate::world::GoalKind::AttackUnit(attack)
             if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
         {
-            super::rec::unit_in(world, attack.target)
+            super::rec::unit_in(world, UnitHandle::opt_u64(attack.target))
         }
         _ => None,
     });
