@@ -816,7 +816,7 @@ end
 -- StartBuilding: a site and a builder; -> whether the request is done
 
 local DROP_WITHOUT_BUILDER = {}
-local function start_building(view, memory, req)
+local function start_building(view, memory, req, epoch_queue)
     local class = req.class
     if (class:find("^b_wall") ~= nil) then
         return true   -- walls go to the wall manager (not ported yet)
@@ -837,6 +837,11 @@ local function start_building(view, memory, req)
         -- so a town stood at its first granary's 3 farms from the Copper Age on (the C++ classic keeps the request)
         if class == C.farm or class == C.robotic_farm then
             return true
+        end
+        -- Earlier requests can consume the whole step's site budget before
+        -- the last Granary search. Give it one fresh turn ahead of them.
+        if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
+            memory.bm.granary_first = epoch_queue
         end
         -- no site: with the claim range a farm, granary or settlement claims more land
         if memory.t.personality.claim_range and (class == C.farm or class == C.granary or class == C.settlement) then
@@ -1019,12 +1024,25 @@ function M.update(view, memory)
     cancel_stalled(view, memory)
     local tried, started = 0, false
     local priority, index = first_dock(view, memory, bm)
+    local retry
+    if not priority and bm.granary_first then
+        local list = bm.q[bm.granary_first]
+        bm.granary_first = nil
+        for i, req in ipairs(list) do
+            if req.class == C.granary then
+                priority, index, retry = list, i, req
+                break
+            end
+        end
+    end
     for e = priority and 0 or 1, view.epoch + 1 do
         if started or tried >= 4 then
             break
         end
         local list = e == 0 and priority or bm.q[e]
         local left = e == 0 and 1 or #list
+        -- A failed priority request rotated to the back of its normal queue.
+        if e > 0 and retry and list == priority and list[left] == retry then left = left - 1 end
         while left > 0 and not started and tried < 4 do
             left = left - 1
             local req = table.remove(list, e == 0 and index or 1)
@@ -1045,7 +1063,7 @@ function M.update(view, memory)
                 break
             else
                 tried = tried + 1
-                if start_building(view, memory, req) then
+                if start_building(view, memory, req, e) then
                     print(string.format("classic_lua build.start %s", req.class))
                     R.remove_costs(memory, U().ledger_cost(req.class), 1)
                     started = true
