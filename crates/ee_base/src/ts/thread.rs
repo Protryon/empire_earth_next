@@ -84,7 +84,7 @@ struct Native {
     join: Option<JoinHandle<()>>,
     /// The kernel's thread id, once the thread runs (Linux).
     #[cfg(target_os = "linux")]
-    tid: libc::pid_t,
+    tid: Option<rustix::thread::Pid>,
 }
 
 /// A thread of the scheduler's registry: its message-id queue (under the message lock, which callers may hold too),
@@ -181,8 +181,8 @@ impl MessageThread {
         }
         let native = lock(&self.native);
         #[cfg(target_os = "linux")]
-        if native.tid != 0 {
-            os::apply_tid(native.tid, value);
+        if let Some(tid) = native.tid {
+            os::apply_tid(tid, value);
         }
         #[cfg(windows)]
         if let Some(join) = &native.join {
@@ -196,7 +196,7 @@ impl MessageThread {
         let _ = self.id.set(std::thread::current().id());
         #[cfg(target_os = "linux")]
         {
-            lock(&self.native).tid = os::tid();
+            lock(&self.native).tid = Some(rustix::thread::gettid());
         }
         let value = self.priority();
         if value != ThreadPriority::Normal {
@@ -231,12 +231,7 @@ impl MessageThread {
 #[cfg(target_os = "linux")]
 mod os {
     use super::ThreadPriority;
-
-    /// The calling thread's kernel id.
-    pub fn tid() -> libc::pid_t {
-        // SAFETY: the gettid system call takes no arguments.
-        unsafe { libc::syscall(libc::SYS_gettid) as libc::pid_t }
-    }
+    use rustix::thread::{gettid, Pid};
 
     /// The nice value for a priority.
     pub fn nice_of(priority: ThreadPriority) -> i32 {
@@ -247,16 +242,14 @@ mod os {
         }
     }
 
-    pub fn apply_tid(tid: libc::pid_t, priority: ThreadPriority) {
+    pub fn apply_tid(tid: Pid, priority: ThreadPriority) {
         // A per-thread nice value: lowering always works, raising above the start value needs privileges (ignored).
-        // SAFETY: setpriority takes plain integers; a thread that has ended makes it fail harmlessly.
-        unsafe {
-            libc::setpriority(libc::PRIO_PROCESS, tid as libc::id_t, nice_of(priority));
-        }
+        // A thread that has ended makes it fail harmlessly.
+        let _ = rustix::process::setpriority_process(Some(tid), nice_of(priority));
     }
 
     pub fn apply_current(priority: ThreadPriority) {
-        apply_tid(tid(), priority);
+        apply_tid(gettid(), priority);
     }
 
     pub fn with_com(body: Box<dyn FnOnce() + Send>) {
