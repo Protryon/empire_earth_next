@@ -142,6 +142,8 @@ Beside the statics:
   gone; the UCRT's golden rows run on `utf8.rs`.
 - **Code nobody called is gone**: the UTF-16, UTF-32 and to-1252 conversions, FILETIME, the quantized vector's index,
   `retry_replace`, the volume map and others.
+- **The `unsafe` left** (27 blocks and one `Send`) are calls of the operating system that neither `std` nor a crate in use
+  offers, most of them on Windows only. Each has its SAFETY note.
 
 Left, in other lanes' files: `util::fp::set_precision` does nothing on the systems we build for and has about 20
 callers; `fs::effect_file::EffectFile` has integer statuses and out parameters, with its users in about 50 files of
