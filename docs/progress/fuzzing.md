@@ -120,8 +120,11 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 
 ## Sessions
 
-On the merged tree, 2026-12-21, Windows, stable 1.99.1: no new failure in any of them. "Open" is the share of the
-1,000,000 cases that match an open finding, a measure of what is hidden until it is fixed.
+After the fixes, 2026-12-22, Windows, stable 1.99.1: all 29 targets, dev profile, 50,000 cases each, seed 400. No
+failure, and no input was stepped past, as `KNOWN` is empty. There has been no release session since the fixes.
+
+Before the last ten fixes, 2026-12-21, on the merged tree: no new failure in any of them. "Open" is the share of the
+1,000,000 cases that matched a finding open then, so those inputs did not count. All are fixed now.
 
 | Target | Dev: cases, seed | Release: cases, seed | Open |
 | --- | --- | --- | ---: |
@@ -155,11 +158,9 @@ On the merged tree, 2026-12-21, Windows, stable 1.99.1: no new failure in any of
 | `lobby_json` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 | `relay_frame` | 200,000, 100 | 1,000,000, 200 | 0.0% |
 
-- `recording` and `numbers` have no release session: their open findings are panics, which the release profile cannot
-  step past.
-- The runner steps past a glTF text with a number from 2^19 to 2^40 in it, and a table text with one from 4,096 to
-  2^24, whether or not the number is a count. That is wider than the findings.
-- `gltf` and `glb` are allowed 64 KiB per byte: a 65,535-vertex accessor without a view, 255 bytes, is
-  `gltf-declared-counts` at a harmless size.
+- `recording` and `numbers` had no release session: their findings were panics, which the release profile cannot step
+  past.
+- The runner does not see growth below its allowance: 64 KiB for each input byte in `gltf` and `glb`, 128 KiB in `png`,
+  and 144 MiB for any table in `db_tables` (the 65,536 rows a text may leave out).
 - "Clean" is only as deep as the seeds. `tests/seeds.rs` checks that the readers accept the seeds of the saves,
   storages, pictures, models, tables and rules. It does not check the network, archive, compression and lobby seeds.
