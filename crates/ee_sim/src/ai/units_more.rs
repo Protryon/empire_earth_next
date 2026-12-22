@@ -361,6 +361,8 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
     set_bool(l, c"building", building);
     set_int(l, c"size", f.mTileSize);
+    // Tower spacing uses the class range before bonuses and improvements.
+    set_int(l, c"base_range", centi(f.mRange));
     set_int(l, c"garrison", f.mGarrisonCapacity);
     set_int(l, c"transport", f.mTransportCapacity);
     set_bool(l, c"can_garrison", f.mCanGarrison);

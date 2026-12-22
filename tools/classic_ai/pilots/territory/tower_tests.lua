@@ -33,7 +33,10 @@ local tower = {id=1,type=class,attack=5,built=true,x=18,y=20,range=400}
 local records = {tower,mine}
 local crew,allowed,danger,connected,claimed = 6,true,false,true,true
 ai = {}
-function ai.class() return {size=1,range=400} end
+function ai.class()
+    if not arg[1] then return {size=1,base_range=400,range=500} end
+    return {size=1,range=400}
+end
 function ai.unit(id) return records[id] end
 function ai.units() return {1} end
 function ai.gatherers() return {[2]=crew} end
@@ -63,6 +66,16 @@ if policy == "crew_guard" then
     memory.rm.danger=nil
     local x,y=site(fn)
     assert(x == 28 and y == 20)
+    if not arg[1] then
+        -- Five tiles fits the original four-tile spacing but would
+        -- fail a six-tile test calculated from the live range.
+        tower.x, tower.range = 23, 500
+        x,y=site(fn)
+        assert(x == 28 and y == 20, "crew guard keeps the covered approach")
+        local reach, range = helper(B.find_site, "tower_reach2")(class)
+        assert(reach == 36 and range == 4, "coast, gate and choke use class reach")
+        tower.x, tower.range = 18, 400
+    end
     assert(not fn(view,memory,class,1234))
     claimed = false
     assert(not site(fn))
