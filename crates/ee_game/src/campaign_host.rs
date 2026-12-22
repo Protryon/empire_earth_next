@@ -3,7 +3,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use ee_base::fs::FileHandle;
-use ee_base::ustring::{startup_path, UString};
+use ee_base::ustring::startup_path;
 
 use crate::campaign::{path_find_file, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
@@ -148,8 +148,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>, sim_world: &mut 
             0
         }
         O::ArchiveStatus(name, archived) => {
-            let name = UString::from_bytes(name.to_bytes());
-            with_data_path(|path| path.archive_status(&name, archived));
+            with_data_path(|path| path.archive_status(name.to_bytes(), archived));
             0
         }
         O::BuiltInName(index) => {

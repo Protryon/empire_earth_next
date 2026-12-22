@@ -6,7 +6,7 @@ use crate::menu::file_archive;
 use ee_base::fs::path_obj::{self, FsPath};
 use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
-use ee_base::ustring::{load_text, save_wide_text, ByteText, UString};
+use ee_base::ustring::{load_text, save_wide_text, ByteText};
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::sync::Mutex;
@@ -224,8 +224,8 @@ fn archive_member(archive: P, name: &CStr) -> Result<ee_base::fs::MemoryBuffer, 
 
 /// Hold each record through archive creation. Only the path up to the first
 /// NUL was part of the old name. Ordering and duplicates are significant.
-fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<UString> {
-    names.into_iter().map(|s| UString::from_bytes(list_name(s))).collect()
+fn archive_names<'a>(names: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<ByteText> {
+    names.into_iter().map(|s| ByteText::from_bytes(s)).collect()
 }
 
 fn create_archive<'a>(archive: P, directory: &FileSpec, names: impl IntoIterator<Item = &'a Vec<u8>>) -> i32 {
@@ -831,7 +831,7 @@ fn new_spec(directory: &[u8], file: &[u8]) -> FileHandle {
     let spec = path_obj::spec_object_new();
     spec.with(|f| {
         let spec = f.spec_mut();
-        spec.volume.assign(&ee_base::ustring::startup_path(false));
+        spec.volume = ee_base::ustring::startup_path(false);
         spec.directory.assign_bytes(list_name(directory));
         spec.file.assign_bytes(list_name(file));
     });

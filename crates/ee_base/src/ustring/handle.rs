@@ -9,7 +9,6 @@
 
 use std::borrow::Cow;
 use std::ffi::CStr;
-use std::sync::{LazyLock, RwLock};
 
 use crate::fs::{FsFile, FsWrite};
 use crate::ustring::fileio::{ustring_load, ustring_save, uwstring_load, uwstring_save};
@@ -192,20 +191,6 @@ impl Clone for UString {
     fn clone(&self) -> Self {
         UString(self.rec().map(|r| Box::new(r.clone_record())))
     }
-}
-
-/// `gStartupVolume` (`directory` false) and `gStartupDirectory` (true): `UString(256)`s for the process.
-static STARTUP_PATHS: LazyLock<[RwLock<UString>; 2]> =
-    LazyLock::new(|| [RwLock::new(UString::with_capacity(256)), RwLock::new(UString::with_capacity(256))]);
-
-/// A copy of the startup volume (`false`) or directory (`true`).
-pub fn startup_path(directory: bool) -> UString {
-    STARTUP_PATHS[usize::from(directory)].read().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Replaces the startup volume (`false`) or directory (`true`).
-pub fn set_startup_path(directory: bool, value: UString) {
-    *STARTUP_PATHS[usize::from(directory)].write().unwrap_or_else(|e| e.into_inner()) = value;
 }
 
 // ------------------------------------------------------------------------------------------- UWideString
@@ -429,15 +414,6 @@ mod tests {
         let mut t = UString::from_bytes(b"x");
         t.assign(&UString::unallocated());
         assert_eq!(t.bytes(), b"x");
-    }
-
-    #[test]
-    fn the_startup_paths_are_copies() {
-        let mut copy = startup_path(true);
-        assert!(copy.is_allocated());
-        let before = copy.bytes().to_vec();
-        copy.append_str("\\ELSEWHERE\\");
-        assert_eq!(startup_path(true).bytes(), before);
     }
 
     #[test]

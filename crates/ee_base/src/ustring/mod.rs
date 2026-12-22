@@ -27,6 +27,7 @@ mod golden_store;
 mod golden_wide;
 mod handle;
 mod record;
+mod startup;
 mod wide;
 
 pub use byte_text::ByteText;
@@ -36,6 +37,7 @@ pub use handle::*;
 use record::set_default_allocation;
 use record::Record;
 pub use record::{compare, compare_count, CopySpan};
+pub use startup::{set_startup_path, startup_path};
 #[cfg(test)]
 use wide::set_wide_default_allocation;
 use wide::WideRecord;

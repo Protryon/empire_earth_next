@@ -878,7 +878,7 @@ pub fn read_new_music() -> ee_base::fs::Result<ee_data::tables::DbMusic> {
     let startup = TempSpec::startup();
     let mut file = TempSpec::new();
     // the original's "Data\Music\\" (sic: "\M" is an M)
-    directory.0.directory.append_str("DataMusic\\");
+    directory.0.directory.append_bytes(b"DataMusic\\");
     directory.0.first_file(c"New Music.txt", &mut file.0, &startup.0.volume, &startup.0.directory)?;
     file.0.fopen(c"r")?;
     let (name, reverb) = scan_new_music(&file.0.read_stream());
