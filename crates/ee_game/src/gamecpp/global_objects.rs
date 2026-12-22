@@ -1261,11 +1261,11 @@ mod tests {
     }
 
     // A standalone player and a slot in the options array use the same field accessors.
-    // The optional computer difficulty moves the aligned name from byte 40 to byte 48.
+    // 38 bytes of plain fields, the optional computer difficulty last, put the aligned name at byte 40.
     #[test]
     fn player_slot_and_standalone_player_share_the_name_offset_and_stride() {
         let offset = opt_slot_name(0, 1) - opt_slot(0, 1);
-        assert_eq!(offset, 48);
+        assert_eq!(offset, 40);
         assert_eq!(offset, offset_of!(GameOptionsPlayerM, mName));
         assert_eq!(opt_slot(0, 2) - opt_slot(0, 1), core::mem::size_of::<GameOptionsPlayerM>());
     }
