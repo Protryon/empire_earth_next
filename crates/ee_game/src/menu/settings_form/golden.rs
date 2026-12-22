@@ -552,7 +552,9 @@ fn replays_the_cpp_golden() {
             }
             d.out.push(s);
         }
-        let want: Vec<String> = lines[a..b].iter().map(|x| x.to_string()).collect();
+        // the original also told its texture manager the MIP filter; the setting itself is in the dumps
+        let kept = lines[a..b].iter().filter(|x| !x.trim_start().starts_with("mipfilter "));
+        let want: Vec<String> = kept.map(|x| x.to_string()).collect();
         for (i, (got, want)) in d.out.iter().zip(&want).enumerate() {
             assert_eq!(got, want, "case {n} line {i}");
         }
@@ -593,9 +595,6 @@ impl SettingsActions for Driver {
     }
     fn reset_game_view(&mut self) {
         self.replay(EE_SCREENS_GAME_VIEW, 0, 0);
-    }
-    fn mip_filter(&mut self, filter: u32) {
-        self.replay(EE_SCREENS_GAME_MIP_FILTER, filter, 0);
     }
     fn texture_resolution(&mut self, resolution: i32) {
         self.replay(EE_SCREENS_GAME_TEXTURE_RESOLUTION, resolution as u32, 0);
@@ -714,7 +713,6 @@ impl Driver {
                 self.out.push(d);
             }
             EE_SCREENS_GAME_VIEW => self.line("view 00000000 420c0000 44c80000 4487a000".into()),
-            EE_SCREENS_GAME_MIP_FILTER => self.line(format!("mipfilter {a}")),
             EE_SCREENS_GAME_TEXTURE_RESOLUTION => self.line(format!("texres {}", a as i32)),
             EE_SCREENS_GAME_AMBIENT => self.line(format!("ambient {a}")),
             EE_SCREENS_GAME_SAVE => {

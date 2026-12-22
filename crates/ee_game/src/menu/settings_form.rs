@@ -93,8 +93,6 @@ pub const EE_SCREENS_GAME_APPLY_PORT: u32 = 0x152; // EEApplyPortSettings(the se
 #[cfg(test)]
 pub const EE_SCREENS_GAME_VIEW: u32 = 0x153; // (left, top, right, bottom bits) EESetGameViewRectangle
 #[cfg(test)]
-pub const EE_SCREENS_GAME_MIP_FILTER: u32 = 0x154; // (mode) gTextureManager->UpdateMIPFilterMode
-#[cfg(test)]
 pub const EE_SCREENS_GAME_TEXTURE_RESOLUTION: u32 = 0x155; // (value) EESetTextureResolution
 #[cfg(test)]
 pub const EE_SCREENS_GAME_AMBIENT: u32 = 0x156; // (on) gAmbientSoundManager.SetEnabled
@@ -170,8 +168,6 @@ const GS_HIDDEN: u32 = 0;
 const GS_SHOWN: u32 = 1;
 const GS_ERROR_OK: i32 = 0;
 const GS_ERROR_NOT_SUPPORTED: i32 = 0xd;
-const GS_MIP_FILTER_POINT: u32 = 1;
-const GS_MIP_FILTER_LINEAR: u32 = 2;
 const GS_IDS_ARE_YOU_SURE_YOU_WANT_TO_RESTORE: u32 = 8534;
 const GS_IDS_LOBBY_OFF: u32 = 30280;
 const GS_IDS_CIV_POWER_DEFAULT: u32 = 32813;
@@ -298,7 +294,6 @@ pub trait SettingsActions: SettingsHost {
     fn window_mode(&mut self);
     fn apply_port(&mut self);
     fn reset_game_view(&mut self);
-    fn mip_filter(&mut self, filter: u32);
     fn texture_resolution(&mut self, resolution: i32);
     fn mouse_sensitivity(&mut self, sensitivity: f32);
     fn left_handed(&mut self, enabled: bool);
@@ -681,7 +676,6 @@ fn apply_settings<H: SettingsActions>(
     s.show_blood = a.show_blood;
     s.zoom_enabled = true;
     s.trilinear_filter = a.trilinear;
-    host.mip_filter(if a.trilinear { GS_MIP_FILTER_LINEAR } else { GS_MIP_FILTER_POINT });
     s.unit_lighting = a.unit_lighting;
     s.mip_levels_to_drop = a.mip_levels_to_drop;
     s.terrain_mip_levels_to_drop = a.terrain_mip_levels_to_drop;

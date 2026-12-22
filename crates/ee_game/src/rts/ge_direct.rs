@@ -25,17 +25,6 @@ pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
     checked(surface).surface().desc
 }
 
-/// The surface locked (`lock`) or unlocked through the caller's GX.
-pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: bool) {
-    let surface = checked(surface);
-    let mut object = surface.surface();
-    if lock {
-        object.lock(&mut gx, &mut RawHost);
-    } else {
-        object.unlock(&mut gx, &mut RawHost);
-    }
-}
-
 /// Select an existing rasterizer screen without handing out a mutable reference
 /// to its whole state across subsequent graphics calls.
 pub(crate) fn rs(rasterizer: Option<RasterizerId>, screen: u32) -> crate::gamecpp::rast::Rast {
@@ -127,9 +116,6 @@ pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
     let surface = checked(surface);
     [surface.logical_size(false), surface.logical_size(true)]
 }
-pub(crate) fn surf_pixels(graphics: &ee_render::renderer::system::Graphics, surface: SurfaceShell) -> Option<Vec<u32>> {
-    graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
-}
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
 pub fn surf_copy(
     gx: &mut dyn Gx,
@@ -167,50 +153,6 @@ pub fn mouse_input_enter() {
 /// `gMouse->mInputLock->Leave()`.
 pub fn mouse_input_leave() {
     live_mouse_owner().expect("a live mouse").input.leave();
-}
-
-// ---- texture files (the texture manager's search path; FSFileSpec's members: its record, ee_base fs cppfile.rs)
-
-/// A file found on a texture path, released through the file system when dropped (disk files and archive
-/// members alike, including after a failed decode).
-pub struct TextureFile {
-    file: ee_base::fs::FileHandle,
-}
-
-impl TextureFile {
-    fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
-        self.file.with(read)
-    }
-}
-
-impl Drop for TextureFile {
-    fn drop(&mut self) {
-        self.file.free();
-    }
-}
-
-/// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
-pub fn find_in_manager(
-    manager: Option<ee_render::ge::cppobj::ManagerShell>,
-    name: &core::ffi::CStr,
-) -> Result<TextureFile, i32> {
-    let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    let file = TextureFile { file: spec };
-    match status {
-        0 if spec.is_null() => Err(3),
-        0 => Ok(file),
-        error => Err(error),
-    }
-}
-
-/// `inSurface->Load(*inFile, kImageFilePNG)`, locking through the caller's GX.
-pub fn surf_load_png(mut gx: &mut dyn Gx, surface: Option<SurfaceShell>, file: &TextureFile) -> i32 {
-    let Some(surface) = surface else { return 9 };
-    file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(&mut gx, &mut checked(surface).surface(), f)
-            .err()
-            .unwrap_or(0)
-    })
 }
 
 /// The capture retains its surface until completion. Failed render requests
