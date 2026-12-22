@@ -149,11 +149,35 @@ fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
     directory_checksum(FsFileMut::Spec(&mut directory.0), pattern)
 }
 
+/// What this build and its data are, as the LAN and the lobby compare them between machines.
+#[derive(Debug)]
+pub struct BuildIdentity {
+    /// The game version's text: `v1.00` and the checksum's low 13 bits once the data is summed.
+    pub version: std::borrow::Cow<'static, [u8]>,
+    /// The build's commit, the db tables, the unit AI scripts, the models and the computer players' AIs, summed.
+    pub checksum: u32,
+}
+
+/// The identity before the network's start sums the data (the original's initial values).
+pub(crate) const UNSUMMED_IDENTITY: &BuildIdentity =
+    &BuildIdentity { version: std::borrow::Cow::Borrowed(b"2002.8.17.v1.00"), checksum: 0 };
+
+impl BuildIdentity {
+    /// The version from its `v` on, with the checksum's suffix.
+    fn summed(checksum: u32) -> Self {
+        let whole = &UNSUMMED_IDENTITY.version;
+        let start = whole.iter().position(|&c| c == b'v').unwrap_or(whole.len());
+        let mut version = whole[start..].to_vec();
+        version.extend_from_slice(entry_version_suffix(checksum).as_bytes());
+        Self { version: version.into(), checksum }
+    }
+}
+
 /// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
 /// registered, then the lobby checksum (the build's commit, the db tables, the unit AI scripts, the models, the
 /// computer players' AIs and the archives' timestamps), its low 13 bits appended to the game version. The executable
-/// is not summed.
-pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
+/// is not summed. The session keeps the result (`WorldCell::build_identity`).
+pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(result == ENTRY_OK, 1578);
     ee_base::util::system::register_shutdown(empty_shutdown);
@@ -184,21 +208,13 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     })
     .expect("the data path is made at startup");
     ee_base::time::current_time();
-    crate::gamecpp::globals::set!(gBinaryChecksum, checksum);
-    let mut version = gobj::GAME_VERSION.write();
-    if let Some(pos) = version.iter().position(|&c| c == b'v') {
-        version.drain(..pos);
-    } else {
-        version.clear();
-    }
-    version.extend_from_slice(entry_version_suffix(checksum).as_bytes());
+    cell.set_build_identity(BuildIdentity::summed(checksum));
 }
 
 /// What an Internet game's players must share (MODERNIZATION_PLAN G7/G8): the build's commit and the lobby checksum
-/// the LAN compares (`gBinaryChecksum`: the commit, the db, the AI scripts, the models), as eight hex digits. Read
-/// after [`ee_gamecpp_entry_initialize_network`] summed it.
-pub fn lobby_identity() -> ee_lobby_api::Identity {
-    let checksum: u32 = crate::gamecpp::globals::get!(gBinaryChecksum);
+/// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits.
+pub fn lobby_identity(build: &BuildIdentity) -> ee_lobby_api::Identity {
+    let checksum = build.checksum;
     ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods: None }
 }
 
@@ -714,6 +730,14 @@ mod tests {
         // build.rs sets the commit: 40 hex digits in a checkout, `unknown` without one
         let hex = ENTRY_COMMIT.len() >= 40 && ENTRY_COMMIT.bytes().all(|c| c.is_ascii_hexdigit());
         assert!(ENTRY_COMMIT == "unknown" || hex);
+    }
+
+    #[test]
+    fn the_summed_version_starts_at_its_v() {
+        let build = BuildIdentity::summed(0x2000 + 1234);
+        assert_eq!(&*build.version, b"v1.00.1234");
+        assert_eq!(build.checksum, 0x2000 + 1234);
+        assert_eq!(UNSUMMED_IDENTITY.checksum, 0);
     }
 
     #[test]

@@ -314,8 +314,8 @@ pub fn initialize_services(
             return false;
         }
         configure_thread_precision();
-        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone());
-        crate::iced_ui::start_lobby_service(&net_handle);
+        super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
+        crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
         configure_thread_precision();
         load_database(cell, &session.shared, sim_world);
         configure_thread_precision();

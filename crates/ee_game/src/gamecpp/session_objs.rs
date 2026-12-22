@@ -18,6 +18,7 @@ use ee_sim::world::game_hooks::SharedWorld;
 use parking_lot::ReentrantMutex;
 use std::sync::{Arc, Weak};
 
+use super::entry::{BuildIdentity, UNSUMMED_IDENTITY};
 use super::net::Net;
 use super::server::SS_SLOT_NONE;
 use super::server_direct as sd;
@@ -173,6 +174,16 @@ fn detach(id: SessionId) {
 /// after it closes, when its lookups find nothing.
 pub(crate) fn current() -> Option<SessionId> {
     sessions().current
+}
+
+/// The build this session compares its peers with: its game's (the unsummed one after the session has closed).
+pub(super) fn build_identity(id: SessionId) -> &'static BuildIdentity {
+    let owner = sessions().live.get(&id).and_then(|session| session.owner);
+    owner.map_or(UNSUMMED_IDENTITY, |owner| owner.build_identity())
+}
+
+pub(super) fn current_build_identity() -> &'static BuildIdentity {
+    current().map_or(UNSUMMED_IDENTITY, build_identity)
 }
 
 /// No session is current any more.

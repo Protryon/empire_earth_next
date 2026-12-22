@@ -234,10 +234,10 @@ impl SessHost for session_objs::Frame {
         session_objs::citizens_default()
     }
     fn version_match(&self) -> bool {
-        sd::mbs_equal(&self.version, &sd::game_version())
+        sd::mbs_equal(&self.version, &session_objs::build_identity(self.comms).version)
     }
     fn binary_checksum(&self) -> u32 {
-        super::globals::get!(gBinaryChecksum)
+        session_objs::build_identity(self.comms).checksum
     }
     fn current_ct(&self) -> u32 {
         n(self).current_ct()
@@ -732,8 +732,8 @@ impl SessHost for session_objs::Frame {
             let versions = how == Leave::Versions;
             if versions {
                 let host = crate::lle::netrecord::string(message as P, 4);
-                let ours = sd::game_version();
-                sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(&ours)]);
+                let ours = &session_objs::build_identity(self.comms).version;
+                sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(ours)]);
             }
             let shown = if versions { text.0 } else { format.0 };
             sd::display_message(&wstr::bytes(shown), false, true);

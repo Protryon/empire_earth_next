@@ -10,19 +10,10 @@ use std::sync::{Mutex, MutexGuard};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::startup_path;
 
-#[cfg(not(test))]
-use super::globals::get;
 use super::wstr;
 use super::P;
 use crate::editor::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::ui_runtime::{world_form::FormKey, world_stack};
-
-/// `gGameVersion`'s text.
-pub(crate) fn game_version() -> Vec<u8> {
-    let mut out = Vec::new();
-    crate::ui_host::str_direct::gt_game_version(crate::ui_host::game_cpp::EeScreensShimOut::of(&mut out));
-    out
-}
 
 // PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
 // Use the same platform comparisons on bounded slices.
@@ -50,13 +41,15 @@ pub(crate) fn player_name_copy(to: P, from: P) {
 
 // ---- the messages (NEMRecord, EEMRecord)
 
-/// The firewall flag, version, player name and checksum travel in wire order.
+/// The current session asks its host for a seat. The firewall flag, version, player name and checksum travel in
+/// wire order.
 #[cfg(not(test))]
 pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
+    let build = super::session_objs::current_build_identity();
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
-        &[i64::from(behind_firewall), i64::from(get!(gBinaryChecksum))],
-        &[&game_version(), name],
+        &[i64::from(behind_firewall), i64::from(build.checksum)],
+        &[&build.version, name],
     )
 }
 
@@ -72,7 +65,7 @@ pub(crate) fn new_connection_response(
     crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
         &[i64::from(error as u32), i64::from(second as u8), i64::from(first as u8), i64::from(ct)],
-        &[&game_version()],
+        &[&super::session_objs::build_identity(server).version],
     )
 }
 

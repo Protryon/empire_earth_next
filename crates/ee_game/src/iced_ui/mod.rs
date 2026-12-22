@@ -91,11 +91,11 @@ pub fn lobby_game_returned() {
 }
 
 /// The Internet lobby service behind its screens (once, at the network start-up).
-pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle) {
+pub fn start_lobby_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
     #[cfg(not(test))]
-    lobby_screens::protocol_live::start_service(handle);
+    lobby_screens::protocol_live::start_service(handle, build);
     #[cfg(test)]
-    let _ = handle;
+    let _ = (handle, build);
 }
 pub mod lobby_dialogs;
 pub mod lobby_internet;

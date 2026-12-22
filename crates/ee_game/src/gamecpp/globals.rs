@@ -154,7 +154,6 @@ macro_rules! ee_globals {
 
 ee_globals! {
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
     val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
@@ -214,14 +213,13 @@ mod tests {
     #[test]
     fn initial_values() {
         // the original's .data values (EELoadNetworkSettings' defaults, the space heights); the rest zero
-        assert_eq!(get!(gBinaryChecksum), 0);
         assert!(!crate::sim_world::shared().camera.free());
         assert!(!crate::sim_world::shared().camera.following());
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 4);
+        assert_eq!(NAMES.len(), 3);
         for retired in [
             "gDataPath",
             "gPhysics",

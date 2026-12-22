@@ -81,7 +81,6 @@ pub const gCampaignAOCAsian: &[u8] = b"AOCAsian";
 pub const gCampaignEEDemo: &[u8] = b"EEDemo";
 pub const gCampaignEELearning: &[u8] = b"EELearningCampaign";
 pub const gU52A280: &[u8] = b"een1ve1s_";
-pub(crate) static GAME_VERSION: LazyLock<RwLock<Vec<u8>>> = LazyLock::new(|| RwLock::new(b"2002.8.17.v1.00".to_vec()));
 
 static MINI_MAP_TRANSFORMATION: std::sync::Mutex<ee_base::math::types::GeTransformation> =
     std::sync::Mutex::new(ee_base::math::types::GeTransformation {
