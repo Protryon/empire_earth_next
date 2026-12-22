@@ -13,6 +13,7 @@ use ee_fuzz::{find, mutate, targets::TARGETS, Target};
 use std::alloc::System;
 use std::fs;
 use std::io::{Seek, Write};
+use std::ops::Range;
 use std::process::{Command, ExitCode};
 use std::time::Instant;
 
@@ -28,10 +29,10 @@ fn allocated() -> usize {
     ALLOCATOR.total_allocated()
 }
 
-fn child(target: &'static Target, seed: u64, from: u64, to: u64, progress: &str) {
+fn child(target: &'static Target, seed: u64, cases: Range<u64>, progress: &str) {
     runner::install_panic_hook();
     let mut progress = fs::File::create(progress).expect("the progress file");
-    let report = runner::run(target, seed, from..to, allocated, |event| match event {
+    let report = runner::run(target, seed, cases, allocated, |event| match event {
         Event::Begin(case) => {
             progress.rewind().expect("the progress file");
             progress.write_all(&case.to_le_bytes()).expect("the progress file");
@@ -98,7 +99,7 @@ fn main() -> ExitCode {
     let target = |i: usize| args.get(i).and_then(|name| find(name)).expect("a target's name");
     match args.first().map(String::as_str) {
         Some("--child") => {
-            runner::on_game_stack(|| child(target(1), number(2, 0), number(3, 0), number(4, 0), &args[5]));
+            runner::on_game_stack(|| child(target(1), number(2, 0), number(3, 0)..number(4, 0), &args[5]));
         }
         Some("--input") => {
             let data = fs::read(&args[2]).expect("the input file");
