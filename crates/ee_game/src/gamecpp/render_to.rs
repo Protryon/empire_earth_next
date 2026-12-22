@@ -141,15 +141,22 @@ fn camera_to(owner: &WorldCell, session: &SharedWorld, location: Ge3DPoint) {
     move_camera(owner, session, |camera, sim_world| camera.set_location(location, false, true, sim_world));
 }
 
-/// The World's gate and the frame's lock held together over the tiles of a map, so that nothing moves between them.
+/// The game window's pixels as a view.
+fn whole_window() -> GeRectangle {
+    let (width, height) = super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight));
+    GeRectangle { bottom: height as f32, left: 0.0, right: width as f32, top: 0.0 }
+}
+
+/// The World's gate and the frame's lock held together while a capture has a view of its own: over the tiles of a map
+/// nothing moves between them, and no other frame is drawn with that view.
 /// The gate alone keeps the other threads out: the World itself is not borrowed, and every frame and camera move
 /// enters it. Another thread may hold either lock while it waits for the other, so this one never does.
-struct TileGuards {
+struct ViewGuards {
     _gate: WorldScope<'static>,
     _frame: FrameGuard,
 }
 
-impl TileGuards {
+impl ViewGuards {
     fn hold() -> Self {
         loop {
             let gate = WorldScope::write_guard();
@@ -209,7 +216,9 @@ pub(crate) fn render_to(
     mut frame: impl FnMut(bool),
 ) -> Option<FrameImage> {
     let targets = &owner.camera;
-    let tiles = (capture.width != -1).then(TileGuards::hold);
+    // a capture with a view of its own keeps every other thread's frames and camera moves out
+    let own_view = capture.width != -1 || !capture.interface;
+    let guards = own_view.then(ViewGuards::hold);
     let the_zoom = targets.zoom();
     let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
@@ -218,8 +227,19 @@ pub(crate) fn render_to(
 
     targets.set_counts_own_frames(true);
     let picture = if capture.width == -1 {
+        // The game's view is the part between the interface's bars. Without the interface it fills the window: the
+        // picture would show the last frame's bars outside it.
+        let view = super::rast::game_viewport().view_rectangle;
+        if !capture.interface {
+            super::viewport_set_view_rect(targets, &whole_window());
+            targets.set_scene_current(false);
+            targets.set_following(false);
+            targets.set_lists_current(false);
+        }
         frame(capture.interface);
-        owner.graphics().access(|g| g.read_frame())
+        let picture = owner.graphics().access(|g| g.read_frame());
+        super::viewport_set_view_rect(targets, &view);
+        picture
     } else {
         let saved_location = CameraIoHost::new(owner.shared(), owner, targets).location();
         let saved_view = super::rast::game_viewport().view_rectangle;
@@ -392,7 +412,7 @@ pub(crate) fn render_to(
     targets.set_following(false);
     targets.set_lists_current(false);
     targets.set_counts_own_frames(counted_own_frames);
-    drop(tiles);
+    drop(guards);
     picture
 }
 
@@ -419,6 +439,7 @@ mod tests {
 
     #[test]
     fn a_captures_frames_are_drawn_as_it_was_asked_for() {
+        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let owner = WorldCell::isolated();
         for interface in [true, false] {
             let id = ScreenCapture::request(-1, interface);
@@ -431,10 +452,29 @@ mod tests {
     }
 
     #[test]
+    fn only_a_capture_without_the_interface_is_drawn_over_the_whole_window() {
+        let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = WorldCell::isolated();
+        let view = || super::super::rast::game_viewport().view_rectangle;
+        let before = view();
+        let game = GeRectangle { bottom: 694.0, left: 0.0, right: 1024.0, top: 22.0 };
+        super::super::viewport_set_view_rect(&owner.camera, &game);
+        assert_ne!(whole_window(), game);
+        for (interface, drawn) in [(true, game), (false, whole_window())] {
+            let id = ScreenCapture::request(-1, interface);
+            let mut views = Vec::new();
+            render_to(&owner, &mut ScreenCapture::get(id).unwrap(), &owner.shared(), |_| views.push(view()));
+            assert_eq!((views, view()), (vec![drawn], game));
+            ScreenCapture::remove(id);
+        }
+        super::super::viewport_set_view_rect(&owner.camera, &before);
+    }
+
+    #[test]
     fn a_maps_tiles_keep_the_locks_but_leave_the_world_unborrowed() {
         let _alone = crate::frame::LOCK_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let owner = WorldCell::isolated();
-        let guards = TileGuards::hold();
+        let guards = ViewGuards::hold();
         assert!(!std::thread::spawn(|| FrameGuard::try_hold().is_some()).join().unwrap());
         owner.command(|_| ());
         owner.inspect(std::panic::Location::caller(), |_| ());
