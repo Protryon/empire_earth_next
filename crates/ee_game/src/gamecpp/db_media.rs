@@ -17,10 +17,11 @@ use std::ffi::CString;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
+use super::database;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::GeColor;
 use ee_base::ustring::ByteText;
-use ee_data::db_tables::{animals, buttons, Animal};
+use ee_data::db_tables::Button;
 use ee_data::media::{self, MediaUse};
 use ee_data::tables::{
     animal_fields, button_file_name, cliff_terrain_fields, cliff_terrain_name, terrain_default, terrain_extra,
@@ -589,7 +590,7 @@ fn preview_name(terrain: &EeGameTerrain, sim_world: &ee_sim::World) -> Option<St
     if button == 0 {
         return None;
     }
-    stem(&buttons().lookup(button)?.name().to_string_lossy())
+    stem(&database::data().button(button)?.name().to_string_lossy())
 }
 
 fn load_texture(t: TerrainIndex, n: i32) -> Option<AnimatedTextureId> {
@@ -645,7 +646,7 @@ pub fn cliff_unload() -> i32 {
 // ---- the button images
 
 pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
-    buttons().lookup(button).map(|row| row.fields())
+    database::data().button(button).map(|row| row.fields())
 }
 
 fn new_button(record: &[u8]) -> EeGameButton {
@@ -660,31 +661,28 @@ fn new_button(record: &[u8]) -> EeGameButton {
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
 pub fn button_load(file: FileHandle) -> i32 {
-    read_records(
+    let mut images: Vec<std::sync::Arc<dyn Button>> = Vec::new();
+    let status = read_records(
         file,
         ee_data::tables::DbButton::SIZE,
-        &mut |count| {
-            buttons().reset(count as usize);
-            true
-        },
+        &mut |_| true,
         &mut |_| {},
-        &mut |i, record| {
-            let button = new_button(record);
-            buttons().set(i as usize, button);
-        },
+        &mut |_, record| images.push(std::sync::Arc::new(new_button(record))),
         true,
-    ) as i32
+    );
+    database::set_buttons(images);
+    status as i32
 }
 
 /// EEButtonObject::Unload: every button image destroyed, the table emptied.
 pub fn button_unload() {
-    buttons().reset(0);
+    database::set_buttons(Vec::new());
 }
 
 /// EEButtonObject::DumpAllLoadedMedia: each referenced button image.
 pub fn button_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
     print(file, b"\n\n**********Button Database Table*********\n\n", sim_world);
-    for row in buttons().snapshot() {
+    for row in database::buttons() {
         let count = row.count() as i32;
         if count != 0 {
             let mut line = b"\t".to_vec();
@@ -695,7 +693,7 @@ pub fn button_dump(file: FileHandle, sim_world: &mut ee_sim::World) {
     }
 }
 
-impl ee_data::db_tables::Button for EeGameButton {
+impl Button for EeGameButton {
     fn fields(&self) -> EeDataButtonFields {
         self.fields
     }
@@ -722,50 +720,33 @@ impl ee_data::db_tables::Button for EeGameButton {
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one's media and up to three sounds loaded.
 pub fn animal_load(file: FileHandle) -> i32 {
     animal_unload();
-    read_records(
+    let (mut animals, mut held) = (Vec::new(), Vec::new());
+    let status = read_records(
         file,
         ee_data::tables::DbAnimal::SIZE,
         &mut |_| true,
         &mut |_| {},
         &mut |_, record| {
-            let mut animal = Animal::default();
             let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
-            animal.fields = fields;
-            if m.media >= 0 {
-                let media = crate::preload_media::media_get(m.media as u32 as u64);
-                animal.media = media;
-                if media != 0 {
-                    crate::preload_media::media_load(media, true);
-                }
+            let media = |index: i32| u64::try_from(index).map_or(0, crate::preload_media::media_get);
+            animals.push((fields, media(m.media)));
+            for media in [m.media, m.sounds[0], m.sounds[1], m.sounds[2]].map(media).into_iter().filter(|&m| m != 0) {
+                crate::preload_media::media_load(media, true);
+                held.push(media);
             }
-            for k in 0..3 {
-                let sound =
-                    if m.sounds[k] >= 0 { crate::preload_media::media_get(m.sounds[k] as u32 as u64) } else { 0 };
-                if sound != 0 {
-                    crate::preload_media::media_load(sound, true);
-                    animal.sounds.push(sound);
-                }
-            }
-            for k in 0..4 {
-                if m.list[k] > 0 {
-                    animal.list.push(m.list[k] as i32);
-                }
-            }
-            animals().push(animal);
         },
         false,
-    ) as i32
+    );
+    database::hold_animal_media(held);
+    database::edit(|data| data.animals = animals);
+    status as i32
 }
 
 /// EEAnimal::Unload: every animal type destroyed (last first), the table emptied.
 pub fn animal_unload() {
-    for animal in animals().take().into_iter().rev() {
-        for sound in animal.sounds.into_iter().rev() {
-            crate::preload_media::media_load(sound, false);
-        }
-        if animal.media != 0 {
-            crate::preload_media::media_load(animal.media, false);
-        }
+    database::edit(|data| data.animals.clear());
+    for media in database::take_animal_media().into_iter().rev() {
+        crate::preload_media::media_load(media, false);
     }
 }
 
@@ -835,28 +816,25 @@ mod tests {
 
     #[test]
     fn command_metadata_is_copied_before_its_texture_owner_retires() {
-        use ee_data::tables::DbButton;
-        let mut row = vec![0; ee_data::tables::DbButton::SIZE];
+        // (the only test that loads command images)
+        let mut row = vec![0; DbButton::SIZE];
         let id = offset_of!(DbButton, mID);
         row[id..id + 4].copy_from_slice(&417i32.to_le_bytes());
-        let table = ee_data::db_tables::ButtonTable::default();
-        table.reset(2);
-        table.set(0, new_button(&row));
-        let handle = table.at(0);
-        let reader = table.lookup(handle).unwrap();
+        database::set_buttons(vec![std::sync::Arc::new(new_button(&row))]);
+        let key = database::data().button_handle(0);
+        let reader = database::data().button(key).unwrap();
         let copy = reader.fields();
-        assert_eq!(table.at(1), 0);
-        table.set(0, new_button(&row));
-        assert!(table.lookup(handle).is_none());
-        table.reset(0);
-        assert!(table.snapshot().is_empty());
-        assert_eq!(reader.fields().mID, 417);
-        assert_eq!(copy.mID, 417);
+        assert_eq!(database::data().button_handle(1), 0);
+        database::set_buttons(vec![std::sync::Arc::new(new_button(&row))]);
+        assert!(database::data().button(key).is_none());
+        assert_ne!(database::data().button_handle(0), key, "a key is never given again");
+        database::set_buttons(Vec::new());
+        assert!(database::buttons().is_empty());
+        assert_eq!((reader.fields().mID, copy.mID), (417, 417));
     }
 
     #[test]
     fn a_button_counts_its_uses() {
-        use ee_data::db_tables::Button;
         let button = new_button(&vec![0; ee_data::tables::DbButton::SIZE]);
         assert_eq!((button.load_media(false), button.count()), (0, 0));
         assert_eq!((button.load_media(true), button.load_media(true), button.count()), (0, 0, 2));

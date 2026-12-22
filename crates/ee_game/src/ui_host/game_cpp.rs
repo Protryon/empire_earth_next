@@ -1902,8 +1902,7 @@ shims! {
     @world_cell: &crate::sim_world::WorldCell; fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_stop_sounds() = crate::gamecpp::startup::stop_sounds;
     @sim_world: &ee_sim::World; fn ug_options_defaults() = uit_world::ug_options_defaults;
-    fn ug_file_name_length(file: FileHandle) -> u64 = ui15a_direct::ug_file_name_length;
-    fn ug_file_scenario_at(file: FileHandle) -> u64 = ui15a_direct::ug_file_scenario_at;
+    fn ug_file_is_scenario(file: FileHandle) -> bool = ui15a_direct::ug_file_is_scenario;
     fn ug_delete_file(file: FileHandle) = fs_direct::spec_delete;
     fn ug_sim_run() -> bool = ui15a_direct::ug_sim_run;
     fn ug_has_communications() -> bool = uit_globals::ug_has_communications;

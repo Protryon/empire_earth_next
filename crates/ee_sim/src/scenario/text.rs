@@ -220,8 +220,7 @@ fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
                         e.texts.push(std::mem::take(&mut text));
                         result = if e.texts.len() != e.lines.len() { 9 } else { 0 };
                     }
-                    let (first, last) = tokens[0];
-                    e.lines.push(read[first as usize..=last as usize].to_vec());
+                    e.lines.push(tokens[0].to_vec());
                     text.clear();
                     in_entry = true;
                 } else if tokens.len() <= 2 && in_entry {
@@ -247,10 +246,7 @@ fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
 /// position) and the name after `skip` characters (None when the tag ends the line: the caller's name kept); None
 /// when the tag is not in the line after its first byte.
 fn parse(line: &[u8], tag: &[u8], skip: usize) -> Option<(i32, Option<Vec<u8>>)> {
-    let index = ee_base::ustring::find(line, tag, 0) as usize;
-    if index == 0 || index >= line.len() {
-        return None;
-    }
+    let index = ee_base::ustring::find(line, tag, 0).filter(|&index| index != 0)?;
     let id = atoi(&line[..utf8::bytes_of_chars(line, index)]) as i32;
     let rest = (index + 1 < line.len()).then(|| line[utf8::bytes_of_chars(line, index + skip)..].to_vec());
     Some((id, rest))
@@ -342,7 +338,7 @@ fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec
             None => (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, id, Vec::new()),
             Some(e) if t.effect(e).and_then(effect_slot).is_some() => {
                 let n = t.name(e);
-                if utf8::compare(name, &n) == 0 {
+                if *name == n {
                     return None;
                 }
                 (EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, n)
@@ -355,7 +351,7 @@ fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec
             None => (EE_SCENARIO_TEXT_ERROR_CONDITION_ID, id, Vec::new()),
             Some(c) if t.condition_type(c) == Some(CONDITION_CHAT) => {
                 let n = t.name(c);
-                if utf8::compare(name, &n) == 0 {
+                if *name == n {
                     return None;
                 }
                 (EE_SCENARIO_TEXT_ERROR_CONDITION_NAME, 0, n)

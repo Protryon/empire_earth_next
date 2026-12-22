@@ -280,7 +280,7 @@ impl ServerHost for SvFfiHost {
         native::sleep_real(ms)
     }
     fn sim_mode(&self) -> bool {
-        ee_base::plat_core::sim::SIM_MODE.get() != 0
+        ee_base::plat_core::sim::SIM_MODE.get()
     }
     fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
         self

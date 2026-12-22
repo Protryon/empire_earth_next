@@ -13,7 +13,7 @@ use crate::plat_core::utf8;
 /// The returned file owns its name and any decompressed member bytes.
 pub fn path_find(
     directories: &[TempSpec],
-    archives: &[Box<ArchiveFile>],
+    archives: &[ArchiveFile],
     name: &[u8],
     out_directory: Option<&mut FileSpec>,
 ) -> Result<TempSpec> {
@@ -25,7 +25,7 @@ pub fn path_find(
         let root = startup_directory();
         for d in directories {
             let mut directory = TempSpec::clone_from(&d.0);
-            if directory.0.first_file(&pattern, &mut found.0, &volume, &root).is_ok() {
+            if directory.0.first_file(&pattern, &mut found.0, volume, root).is_ok() {
                 if let Some(out) = out_directory {
                     out.assign(&found.0);
                 }
