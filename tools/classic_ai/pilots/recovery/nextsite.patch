@@ -1,0 +1,57 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -606,4 +606,16 @@
+ end
+
++-- Is an enemy in position to hit a new building before the
++-- builder gets there? Count only visible units that can damage it.
++local function under_fire(view, class, x, y)
++    if view.era < ERA.copper then return end
++    for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, 12}}) do
++        local a = R.unit(id)
++        if a and not a.inside and (a.hp or 0) > 0 and (a.attack or 0) > 0
++            and d2(a.x, a.y, x, y) * 10000 <= ((a.range or 0) + 200)^2
++            and ai.can_hurt(a.type, class) then return a end
++    end
++end
++
+ -- FindCenterSite: a settlement at a centre without a drop site; a temple, university or hospital at one with a drop
+ -- site (those within 20 tiles of the town first). DEVIATION: the area effects' order is not ported
+@@ -629,5 +641,10 @@
+     nearest_home_first(view, list)
+     return R.scan_sites(memory, "centre_" .. class, list, function(c)
+-        return R.find_site(class, c.x, c.y, {min = 2, max = math.min(30, radius(memory) + 5), margin = true})
++        local x, y = R.find_site(class, c.x, c.y, {min = 2, max = math.min(30, radius(memory) + 5), margin = true})
++        if x and under_fire(view, class, x, y) then
++            print(string.format("classic_lua build.alternate class=%s pos=%d,%d", class, x, y))
++            return nil
++        end
++        return x, y
+     end)
+ end
+@@ -645,5 +662,7 @@
+     for _, c in ipairs(list) do
+         local x, y = centre_production_site(view, memory, c, class)
+-        if x ~= nil then
++        if x and under_fire(view, class, x, y) then
++            print(string.format("classic_lua build.alternate class=%s pos=%d,%d", class, x, y))
++        elseif x then
+             return x, y
+         end
+@@ -827,16 +846,4 @@
+
+ local DROP_WITHOUT_BUILDER = {}
+--- Is an enemy in position to hit a new building before the
+--- builder gets there? Count only visible units that can damage it.
+-local function under_fire(view, class, x, y)
+-    if view.era < ERA.copper then return end
+-    for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, 12}}) do
+-        local a = R.unit(id)
+-        if a and not a.inside and (a.hp or 0) > 0 and (a.attack or 0) > 0
+-            and d2(a.x, a.y, x, y) * 10000 <= ((a.range or 0) + 200)^2
+-            and ai.can_hurt(a.type, class) then return a end
+-    end
+-end
+-
+ local function start_building(view, memory, req, epoch_queue)
+     local class = req.class

@@ -1,0 +1,8 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -382,4 +382,5 @@
+ local function firing(view, memory, b)
+     if not b.attacker or view.era < ERA.copper then return end
++    if not (b.type:find("^b_wall_") or b.type:find("^b_gate_")) then return end
+     local a = ai.unit(b.attacker)
+     if not a or not a.player or a.player <= 0 or a.player == memory.me or (memory.allies or {})[a.player]

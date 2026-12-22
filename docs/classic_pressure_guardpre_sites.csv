@@ -1,0 +1,11 @@
+seed,seat,policy,through_ms,decision_ms,repair,builds,repairs,repairs_after_hit,lost,enemy_lost,unfinished,unfinished_farms,unfinished_builds,repeat_lost,repeat_unfinished,repeat_support,identified,after_gather,after_attack,after_build,after_repair,recent_build,recent_repair,after_hit_repair,after_wall_repair,build_flags,home_starts,alternate_skips,repair_flags,flagged_repairs,flagged_walls,after_flagged_repair,after_flagged_wall,after_flag,gather_after_flag,relief,sent,production_starts,production_used,unfinished_production,support_starts,unfinished_support,producers,producers_last_10m,recruits,recruits_last_10m,tracked_sites,exposed_sites,unfinished_exposed
+600,2,control,9000017,3930686,redirected,115,318,63,156,141,79,55,24,23,18,10,85,39,3,8,34,7,24,19,3,0,0,0,0,0,0,0,0,0,0,0,0,17,6,8,30,11,6,1,154,18,0,0,0
+600,2,fixguard,9000017,3930686,redirected,132,273,17,194,181,76,42,34,32,25,19,105,69,6,12,16,10,9,5,5,0,0,0,65,0,29,0,0,0,0,0,0,15,6,4,49,26,6,1,191,10,0,0,0
+605,1,control,9000017,3201846,redirected,62,435,143,87,87,19,16,3,1,0,0,223,139,9,3,65,2,60,44,14,0,0,0,0,0,0,0,0,0,0,0,0,8,6,1,9,1,6,4,130,17,0,0,0
+605,1,fixguard,9000017,3201846,redirected,127,259,18,117,87,16,7,9,8,7,4,93,83,1,2,5,2,4,4,1,0,0,0,61,0,22,0,0,0,0,0,0,16,8,2,25,5,8,0,122,0,0,0,0
+610,1,control,9000017,3455178,withheld,92,885,71,140,127,25,13,12,16,10,1,114,76,5,4,27,4,24,8,0,0,0,0,0,0,0,0,0,0,0,0,0,23,8,8,18,2,8,4,229,17,0,0,0
+610,1,fixguard,9000017,3455178,withheld,59,672,43,70,61,10,5,5,3,2,1,125,102,4,2,17,1,15,4,0,0,0,0,91,0,38,0,0,1,0,0,0,15,9,2,6,2,9,3,242,17,0,0,0
+615,2,control,9000017,3804020,withheld,85,690,51,27,17,1,1,0,0,0,0,60,32,1,1,23,1,12,21,18,0,0,0,0,0,0,0,0,0,0,0,0,12,11,0,11,0,11,5,334,18,0,0,0
+615,2,fixguard,9000017,3804020,withheld,143,686,14,84,67,52,0,52,55,52,15,8,7,1,0,0,0,0,0,0,0,0,0,33,0,26,0,0,0,0,0,0,45,10,30,27,18,10,7,324,37,0,0,0
+1323416794,2,control,5400011,4311197,withheld,56,140,11,19,13,3,1,2,2,2,1,55,39,7,3,6,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,9,6,1,13,1,6,5,126,43,0,0,0
+1323416794,2,fixguard,5400011,4311197,withheld,54,149,0,10,6,2,0,2,0,0,0,60,50,8,2,0,1,0,0,0,0,0,0,6,0,0,0,0,0,0,0,0,10,6,2,11,0,6,5,98,14,0,0,0
