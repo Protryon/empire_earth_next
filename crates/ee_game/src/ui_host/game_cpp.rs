@@ -588,7 +588,6 @@ use crate::input::input_direct;
 #[cfg(not(test))]
 use crate::lobby::lobby_form;
 #[cfg(not(test))]
-use crate::menu::form_managers;
 #[cfg(not(test))]
 use crate::ui_host::cpp_direct;
 #[cfg(not(test))]
@@ -693,16 +692,18 @@ shims! {
     fn server_paused(server: usize) -> bool = es_direct::server_paused;
     fn server_pause(server: usize) = es_direct::server_pause;
     fn post_pause_information(paused: bool) = es_direct::post_pause_information;
-    fn intro_set_flag(flag: IntroFlag, value: bool) = es_direct::intro_set_flag;
-    fn intro_get_sound(spec: FileHandle) = es_direct::intro_get_sound;
+    fn intro_set_flag(flag: IntroFlag, value: bool) = crate::menu::scenario_intro::live::set_flag;
+    fn intro_get_sound(spec: FileHandle) = crate::menu::scenario_intro::live::sound_into;
     fn spec_new() -> FileHandle = fs_direct::spec_new;
     fn spec_file(spec: FileHandle, out: EeScreensShimOut) = fs_direct::spec_file;
     fn spec_delete(spec: FileHandle) = fs_direct::spec_delete;
     fn sound_set_latency(milliseconds: u32) = es_direct::sound_set_latency;
     fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut, id: EeScreensShimULongOut) = ui15a_direct::load_sound;
     fn sound_register_one_shot(sample: u32, id: u32) = es_direct::sound_register_one_shot;
-    fn intro_get_map(spec: FileHandle) = es_direct::intro_get_map;
-    fn intro_open_map() -> bool = es_direct::intro_open_map;
+    fn intro_get_map(spec: FileHandle) = crate::menu::scenario_intro::live::map_into;
+    fn intro_open_map() -> bool = crate::menu::scenario_intro::live::open_map;
+    fn intro_open_sound() -> bool = crate::menu::scenario_intro::live::open_sound;
+    fn intro_delete_files() = crate::menu::scenario_intro::live::delete_files;
     @sim_world: &ee_sim::World; fn options_write_lock() = es_direct::options_write_lock;
     @sim_world: &ee_sim::World; fn options_write_unlock() = es_direct::options_write_unlock;
     @sim_world: &ee_sim::World; fn options_read_lock() = es_direct::options_read_lock;
@@ -783,8 +784,8 @@ shims! {
     fn header_set_versions(header: &SaveHeader) = crate::gamecpp::server::set_header_versions;
     @sim_world: &mut ee_sim::World; fn campaign_update_checksum() = es_direct::campaign_update_checksum;
     fn intro_media_from_header(header: &SaveHeader) = ui15a_direct::intro_media_from_header;
-    fn intro_prefix_media() = es_direct::intro_prefix_media;
-    fn intro_set_file(spec: FileHandle) = form_managers::intro_set_file;
+    fn intro_prefix_media() = crate::menu::scenario_intro::live::prefix_media;
+    fn intro_set_file(spec: FileHandle) = crate::menu::scenario_intro::live::set_scenario;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, parameter: EeScreensShimLongOut) = ui15a_direct::parse_cheat;
     fn send_cheat(code: std::num::NonZeroI32, parameter: i32) = es_direct::send_cheat;
     fn last_auto_save(out: EeScreensShimOut) = es_direct::last_auto_save;
@@ -1333,10 +1334,10 @@ shims! {
     fn gv_blue(player: u32) -> f32 = es_direct::gv_blue;
     fn gv_campaign_checksum() -> u32 = es_direct::gv_campaign_checksum;
     fn gv_all_scenarios_open() -> bool = es_direct::gv_all_scenarios_open;
-    fn gv_intro_in_game() -> bool = es_direct::gv_intro_in_game;
-    fn gv_intro_loading() -> bool = es_direct::gv_intro_loading;
-    fn gv_intro_campaign() -> bool = es_direct::gv_intro_campaign;
-    fn gv_intro_scroll() -> bool = es_direct::gv_intro_scroll;
+    fn gv_intro_in_game() -> bool = crate::menu::scenario_intro::live::in_game;
+    fn gv_intro_loading() -> bool = crate::menu::scenario_intro::live::loading;
+    fn gv_intro_campaign() -> bool = crate::menu::scenario_intro::live::campaign;
+    fn gv_intro_scroll() -> bool = crate::menu::scenario_intro::live::scroll_to_end;
     fn gt_rasterizer_name(out: EeScreensShimOut) = es_direct::gt_rasterizer_name;
     fn gt_default_rasterizer_name(out: EeScreensShimOut) = es_direct::gt_default_rasterizer_name;
     fn gt_audio_device(out: EeScreensShimOut) = es_direct::gt_audio_device;
@@ -1359,9 +1360,9 @@ shims! {
     fn gt_campaign_civilization(out: EeScreensShimOut) = es_direct::gt_campaign_civilization;
     fn gt_campaign_name(out: EeScreensShimOut) = es_direct::gt_campaign_name;
     fn gt_campaign_form_description(out: EeScreensShimOut) = es_direct::gt_campaign_form_description;
-    fn gt_intro_briefing(out: EeScreensShimOut) = form_managers::gt_intro_briefing;
-    fn gt_intro_hints(out: EeScreensShimOut) = form_managers::gt_intro_hints;
-    fn gt_intro_history(out: EeScreensShimOut) = form_managers::gt_intro_history;
+    fn gt_intro_briefing(out: EeScreensShimOut) = crate::menu::scenario_intro::live::briefing;
+    fn gt_intro_hints(out: EeScreensShimOut) = crate::menu::scenario_intro::live::hints;
+    fn gt_intro_history(out: EeScreensShimOut) = crate::menu::scenario_intro::live::history;
     @sim_world: &ee_sim::World; fn gt_player(index: u32) -> usize = es_direct::gt_player;
     @sim_world: &ee_sim::World; fn gt_player_name_of(player: usize, out: EeScreensShimOut) = es_direct::gt_player_name_of;
     @sim_world: &ee_sim::World; fn gt_player_civilization(player: usize, out: EeScreensShimOut) = es_direct::gt_player_civilization;
@@ -1651,29 +1652,6 @@ shims! {
     fn sh_line_direction_y() -> f32 = obj_direct::sh_line_direction_y;
     fn sh_line_direction_z() -> f32 = obj_direct::sh_line_direction_z;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
-    fn sci_map(m: usize) -> FileHandle = scr_rec::sci_map;
-    fn sci_file(m: usize) -> FileHandle = scr_rec::sci_file;
-    fn sci_sound(m: usize) -> FileHandle = scr_rec::sci_sound;
-    fn sci_delete_map(m: usize) = form_managers::sci_delete_map;
-    fn sci_delete_file(m: usize) = form_managers::sci_delete_file;
-    fn sci_delete_sound(m: usize) = form_managers::sci_delete_sound;
-    fn sci_map_null(m: usize) = scr_rec::sci_map_null;
-    fn sci_file_null(m: usize) = scr_rec::sci_file_null;
-    fn sci_sound_null(m: usize) = scr_rec::sci_sound_null;
-    fn sci_manager() -> usize = scr_direct::sci_manager;
-    fn sci_map_name(m: usize, out: EeScreensShimOut) = form_managers::sci_map_name;
-    fn sci_sound_name(m: usize, out: EeScreensShimOut) = form_managers::sci_sound_name;
-    fn sci_file_name(m: usize, out: EeScreensShimOut) = scr_rec::sci_file_name;
-    fn sci_open_map(m: usize, name: EeScreensShimText) -> ee_base::fs::Result<()> = form_managers::sci_open_map;
-    fn sci_open_file(m: usize, name: EeScreensShimText) -> ee_base::fs::Result<()> = form_managers::sci_open_file;
-    fn sci_find_file(m: usize, name: EeScreensShimText) -> ee_base::fs::Result<()> = scr_rec::sci_find_file;
-    fn sci_open_sound(m: usize, name: EeScreensShimText) -> ee_base::fs::Result<()> = form_managers::sci_open_sound;
-    fn sci_spec_from_map(m: usize, spec: FileHandle) = scr_rec::sci_spec_from_map;
-    fn sci_spec_from_file(m: usize, spec: FileHandle) = scr_rec::sci_spec_from_file;
-    fn sci_spec_from_sound(m: usize, spec: FileHandle) = scr_rec::sci_spec_from_sound;
-    fn sci_has_instructions(m: usize) -> bool = form_managers::sci_has_instructions;
-    fn sci_has_hints(m: usize) -> bool = form_managers::sci_has_hints;
-    fn sci_has_history(m: usize) -> bool = form_managers::sci_has_history;
     fn sci_main_form() -> usize = scr_direct::sci_main_form;
     fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
@@ -1930,10 +1908,7 @@ shims! {
     @sim_world: &ee_sim::World; fn uh_has_scenario() -> bool = es_direct::uh_has_scenario;
     @sim_world: &ee_sim::World; fn uh_is_campaign() -> bool = es_direct::uh_is_campaign;
     @sim_world: &ee_sim::World; fn uh_intro_media_copy() = ui15a_direct::uh_intro_media_copy;
-    fn uh_intro_media_prefix() = form_managers::uh_intro_media_prefix;
-    fn uh_intro_has_media() -> bool = es_direct::uh_intro_has_media;
-    fn uh_intro_set_loading_from_game(value: bool) = es_direct::uh_intro_set_loading_from_game;
-    fn uh_intro_set_in_game(value: bool) = es_direct::uh_intro_set_in_game;
+    fn uh_intro_has_media() -> bool = crate::menu::scenario_intro::live::has_media;
     @sim_world: &mut ee_sim::World; fn uh_switch_to_form(id: u32) = es_direct::uh_switch_to_form;
     @sim_world: &mut ee_sim::World; fn uh_open_form(id: u32) = es_direct::uh_open_form;
     fn uh_current_form_is(id: u32) -> bool = es_direct::uh_current_form_is;

@@ -6,7 +6,7 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' numbers stay)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_host::game_cpp::{IntroFlag, PlayerInformation};
+use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::FileHandle;
@@ -395,77 +395,6 @@ pub fn server_abort_xfer(id: u32) {
     if let Some(s) = server() {
         s.abort_xfer(id).ok();
     }
-}
-
-// ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
-
-use crate::hud::hud_fields::EeScreensSciFormFields as SciF;
-use crate::menu::form_managers::with_sci_fields;
-use crate::menu::sci_calls::ffi as sci;
-
-/// `EEUISCIFormManager::Get()`'s record over `f`.
-fn with_intro<R>(f: impl FnOnce(&mut SciF) -> R) -> R {
-    let m = sci::ee_screens_sci_get();
-    with_sci_fields(m, f)
-}
-
-/// `->mIsInGame`.
-pub fn gv_intro_in_game() -> bool {
-    with_intro(|r| r.mIsInGame)
-}
-
-/// `->mIsLoadingFromGame`.
-pub fn gv_intro_loading() -> bool {
-    with_intro(|r| r.mIsLoadingFromGame)
-}
-
-/// `->mIsCampaign`.
-pub fn gv_intro_campaign() -> bool {
-    with_intro(|r| r.mIsCampaign)
-}
-
-/// `->mScrollBriefingToEnd`.
-pub fn gv_intro_scroll() -> bool {
-    with_intro(|r| r.mScrollBriefingToEnd)
-}
-
-/// `->mIsLoadingFromGame = value`.
-pub fn uh_intro_set_loading_from_game(value: bool) {
-    with_intro(|r| r.mIsLoadingFromGame = value)
-}
-
-/// `->mIsInGame = value`.
-pub fn uh_intro_set_in_game(value: bool) {
-    with_intro(|r| r.mIsInGame = value)
-}
-
-pub(crate) fn intro_set_flag(flag: IntroFlag, value: bool) {
-    with_intro(|r| match flag {
-        IntroFlag::InGame => r.mIsInGame = value,
-        IntroFlag::LoadingFromGame => r.mIsLoadingFromGame = value,
-        IntroFlag::Campaign => r.mIsCampaign = value,
-        IntroFlag::ScrollToEnd => r.mScrollBriefingToEnd = value,
-    })
-}
-
-/// `ee_screens_sci_get_map(Get(), spec)`.
-pub fn intro_get_map(spec: FileHandle) {
-    sci::ee_screens_sci_get_map(sci::ee_screens_sci_get(), spec);
-}
-
-/// `ee_screens_sci_get_sound(Get(), spec)`.
-pub fn intro_get_sound(spec: FileHandle) {
-    sci::ee_screens_sci_get_sound(sci::ee_screens_sci_get(), spec);
-}
-
-/// `ee_screens_sci_open_map(Get())`.
-pub fn intro_open_map() -> bool {
-    sci::ee_screens_sci_open_map(sci::ee_screens_sci_get())
-}
-
-/// `ee_screens_sci_has_media(Get())`.
-pub fn uh_intro_has_media() -> bool {
-    sci::ee_screens_sci_has_media(sci::ee_screens_sci_get())
 }
 
 // ---- the chat log's system lines (`gUserInterface->AddChatLogEntry(text, y)`: EEUserInterface.h, Rust's)
@@ -1368,12 +1297,6 @@ pub fn tt_spec_installed_directory(spec: FileHandle) {
     spec.with(|f| f.spec_mut().directory.assign_bytes(&directory));
 }
 
-/// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
-pub fn intro_prefix_media() {
-    #[cfg(not(test))]
-    crate::ui_host::game_cpp::Cpp::uh_intro_media_prefix(&mut crate::ui_host::game_cpp::Ffi);
-}
-
 // ---- the random map generators, the save checks and the world's media dump (LLE/UI round 12: were EEScreens.cpp's
 // shims): ee_sim rmap's and gamecpp's own exports
 
@@ -1485,7 +1408,7 @@ pub fn options_map_type_from_intro(sim_world: &ee_sim::World) {
 /// `ee_screens_sci_get_scenario(EEUISCIFormManager::Get(), &EEScratch<FSFileSpec>(kScratchScenario))`.
 pub fn rc_si_get_scenario() -> u32 {
     let spec = crate::ui_host::fs_direct::spec_slot(crate::ui_host::scratch::SpecSlot::kScratchScenario);
-    sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
+    crate::menu::scenario_intro::live::scenario_into(spec) as u32
 }
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.

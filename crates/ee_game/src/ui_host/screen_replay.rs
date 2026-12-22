@@ -220,7 +220,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            pgs_sci_delete(c);
+            c.intro_delete_files();
             0
         }
         EE_SCREENS_GAME_PGS_SAVE => {
@@ -342,11 +342,11 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_SI_BLINK_OFF => {
-            si_blink_off(c);
+            blink_briefing(c, false);
             0
         }
-        EE_SCREENS_GAME_SI_OPEN_MAP => si_open_map(c),
-        EE_SCREENS_GAME_SI_OPEN_SOUND => si_open_sound(c),
+        EE_SCREENS_GAME_SI_OPEN_MAP => c.intro_open_map().into(),
+        EE_SCREENS_GAME_SI_OPEN_SOUND => c.intro_open_sound().into(),
         EE_SCREENS_GAME_SI_GET_SCENARIO => si_get_scenario(c),
         EE_SCREENS_GAME_SI_POST_LOAD => {
             si_post_load(c);

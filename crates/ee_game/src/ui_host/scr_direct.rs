@@ -18,12 +18,6 @@ fn out(o: EeScreensShimOut, bytes: &[u8]) {
 
 // ---- forms and the manager
 
-/// The scenario intro's manager (`EEUISCIFormManager::Get()`'s: the screens' runtime owns it, the intro screen being
-/// model-backed), as the shims take it.
-pub(crate) fn sci_manager() -> usize {
-    crate::iced_ui::sci_form_manager()
-}
-
 /// Read the model's row before suppressing the intro track for an in-game transition.
 pub(crate) fn form_music(form: u32, o: EeScreensShimOut) {
     let music = crate::iced_ui::ScreenId::from_form(form).map(crate::iced_ui::row_music).unwrap_or_default();

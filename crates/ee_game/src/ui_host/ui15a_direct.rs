@@ -22,7 +22,6 @@ use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
-use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
 use crate::ui_host::game_cpp::{
@@ -307,18 +306,10 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
-fn copy_intro_media(media: [Vec<u8>; 7]) {
-    let intro = crate::menu::sci_calls::ffi::ee_screens_sci_get() as usize;
-    with_sci(intro, |form| {
-        for (dst, src) in form.mMediaStrings.iter_mut().zip(media) {
-            *dst = crate::menu::form_managers::CampaignManager::text(&src);
-        }
-    });
-}
-
-/// `sci->mMediaStrings = header->mMediaStrings`.
+/// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    copy_intro_media(header.media(|media| media.each_ref().map(|s| s.bytes().to_vec())));
+    let media = header.media(|media| media.each_ref().map(|s| s.bytes().to_vec()));
+    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -1769,7 +1760,7 @@ pub(crate) fn music_pause() {
     crate::gamecpp::music_io::request_pause();
 }
 
-/// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
+/// The running scenario's media strings, for the introduction.
 pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
         crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
@@ -1781,7 +1772,7 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
         world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
     };
     if let Some(media) = media {
-        copy_intro_media(media);
+        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
     }
 }
 

@@ -191,10 +191,10 @@ impl IntroView for Form {
         game_view::intro_flags(&mut Ffi)
     }
     fn open_map(&mut self) -> bool {
-        game_calls::si_open_map(&mut Ffi) != 0
+        Ffi.intro_open_map()
     }
     fn open_sound(&mut self) -> bool {
-        game_calls::si_open_sound(&mut Ffi) != 0
+        Ffi.intro_open_sound()
     }
 }
 
@@ -258,7 +258,7 @@ impl IntroHost for Form {
         ui_objects_ffi::close_form();
     }
     fn stop_blinking(&mut self) {
-        game_calls::si_blink_off(&mut Ffi);
+        game_calls::blink_briefing(&mut Ffi, false);
     }
     fn sleep(&mut self, milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds);
