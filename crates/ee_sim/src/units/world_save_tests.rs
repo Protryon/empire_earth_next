@@ -852,3 +852,57 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
         }
     }
 }
+
+/// The groups of a player's orders share the selection's formation, so an order turns it for the paths of the others.
+/// A load gave each group a copy.
+#[test]
+fn groups_that_shared_a_formation_share_it_after_a_load() {
+    use crate::formations::units::{formation_fields_in, formation_fields_mut_in, replace_group_in, FormationSource};
+    use crate::units::group_obj::EeUnitsPlayerGroups;
+    use crate::{ids::PlayerId, world::group::GroupKind, world::Group, world::Player};
+    let seat = PlayerId::from_index(2).unwrap();
+    // The selection, a hot-key group, two running groups and a pending one. The load gives each its own formation.
+    let build = || {
+        let mut w = crate::World::new();
+        let mut player = Box::new(Player::new());
+        let ids: [_; 5] = std::array::from_fn(|i| {
+            let kind = [GroupKind::Selected, GroupKind::Saved, GroupKind::Active][i.min(2)];
+            let id = w.groups_mut().alloc(Group { kind, ..Default::default() });
+            replace_group_in(&mut w, id, FormationSource::New(3));
+            id
+        });
+        player.objects.mActiveGroup = Some(ids[0]);
+        player.objects.mGroups[4] = Some(ids[1]);
+        player.group_lists =
+            Some(EeUnitsPlayerGroups { running: vec![ids[2], ids[3]], pending: vec![ids[4]], ..Default::default() });
+        w.set_player(seat, player);
+        (w, ids)
+    };
+    let formation = |w: &crate::World, id| w.groups().get(id).unwrap().formation;
+    for (feature, kept) in [(SaveFeature::PlayerRules, false), (SaveFeature::SharedFormations, true)] {
+        let (mut played, ids) = build();
+        let shared = formation(&played, ids[0]);
+        for id in [ids[2], ids[4]] {
+            replace_group_in(&mut played, id, FormationSource::Shared(shared));
+        }
+        let fields = formation_fields_mut_in(&mut played, shared);
+        (fields.mCenter, fields.mHeading, fields.mMinRadius) = ([77.5, 37.5, 0.25], 1.5, 2.);
+        fields.mOrientation[0][1] = -0.5;
+        let fields = *fields;
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut played);
+        let (mut loaded, ids) = build();
+        load_live(&mut file, &mut loaded);
+        assert!(file.file.is_empty());
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::SharedFormations(_))) {
+            assert!(pending.apply(&mut loaded).is_none());
+        }
+        let shared = formation(&loaded, ids[0]);
+        assert_eq!([ids[2], ids[4]].map(|id| formation(&loaded, id) == shared), [kept; 2]);
+        assert!([ids[1], ids[3]].iter().all(|&id| formation(&loaded, id) != shared));
+        assert_eq!(*formation_fields_in(&loaded, shared) == fields, kept);
+        // The groups hold the only references.
+        assert_eq!(loaded.formations.snapshot(shared).unwrap().1, if kept { 3 } else { 1 });
+    }
+}

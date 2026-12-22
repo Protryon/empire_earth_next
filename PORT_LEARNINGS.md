@@ -48764,6 +48764,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   and when a load fills something in, ask who fills it in play.
 - A citizen carries its load home after the resource is used up, and the drop site's bonus depends on that resource. It
   is one more holder of a dead unit that `gather_ghosts` did not list.
+- Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
+  wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
+  of one mutable record are state themselves: save who shares, not only the values.
 - `EE_AI_RELOAD=1` never ran a micro step, so games that must match passed without testing it: the first deadline was
   kept only while a script host stood. Before trusting a comparison, look in the trace for the thing it should test.
 

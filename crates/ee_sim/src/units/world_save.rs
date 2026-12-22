@@ -23,6 +23,7 @@ use crate::ids::{UnitClassHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
+use crate::units::shared_formations::SharedFormations;
 use std::fmt::Write as _;
 
 #[path = "native_header.rs"]
@@ -118,6 +119,7 @@ pub enum SaveFeature {
     TileTypes,
     GhostScale,
     PlayerRules,
+    SharedFormations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,6 +193,8 @@ pub enum Pending {
     PlayerUnitOrder(Vec<Vec<u32>>),
     /// each player's rules, after the load's own passes gave it those of its civilization
     PlayerRules(Vec<PlayerRules>),
+    /// which groups hold one formation together, after the active groups are back
+    SharedFormations(SharedFormations),
 }
 
 /// The players a save lists. A headerless world can have gaps: its list goes through the last installed player.
@@ -835,6 +839,12 @@ pub fn load_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
             Err(_) => return,
         }
     }
+    if h.has(SaveFeature::SharedFormations) {
+        match SharedFormations::load(h) {
+            Ok(state) => h.after_load(Pending::SharedFormations(state), sim_world),
+            Err(_) => return,
+        }
+    }
     if h.has(SaveFeature::TileTypes) {
         h.load_part(WorldPart::TileTypes, false, sim_world);
     }
@@ -1152,6 +1162,9 @@ pub fn save_live<H: WorldHost + ?Sized>(h: &mut H, sim_world: &mut crate::World)
     if h.has(SaveFeature::PlayerRules) {
         PlayerRules::save(&PlayerRules::capture(sim_world), h);
     }
+    if h.has(SaveFeature::SharedFormations) {
+        SharedFormations::capture(sim_world, player_slots(sim_world)).save(h);
+    }
     if h.has(SaveFeature::TileTypes) {
         h.save_part(WorldPart::TileTypes, sim_world);
     }
@@ -1433,6 +1446,13 @@ impl Pending {
                 }
             }
             Self::PlayerRules(rows) => PlayerRules::restore(&rows, world),
+            Self::SharedFormations(state) => {
+                if !state.restore(world) {
+                    warnings.push_str(
+                        "EEPWorldHelper: a player's loaded groups are not the saved ones: each keeps its own formation\n",
+                    );
+                }
+            }
             Self::PlayerUnitOrder(orders) => {
                 let count = crate::world::WorldView::from_world(world)
                     .map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);

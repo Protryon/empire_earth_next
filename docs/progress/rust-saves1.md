@@ -13,6 +13,7 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A unit's roll, its packed mark and the mark of a build queued with Shift | 0.297 |
 | A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.298 |
 | The lock on an epoch under research (`ai.tech_allowed`), and the next epoch's technologies came out as available | 0.298 |
+| Which groups hold one formation together. The groups of a player's orders share the selection's, and each order turns it, so a path that arrives after a later order is laid out with that order's facing. The load gave each group a copy | 0.299 |
 | A calamity whose caster or target had died was dropped | saves written since the fix, no new version |
 | The exhausted resource whose load a citizen still carries, which decides the drop site's bonus | saves written since the fix, no new version |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
@@ -68,6 +69,7 @@ Everything not listed is saved.
 
 | Field | Why a load may leave it out |
 |---|---|
+| The formation of `mSelectedGroup` | Only the interface reads it |
 | `live_influence` | Sums of the placed units per region, built again by the placement |
 | `collision_period` | Sampled again at the start of each tick |
 | `voting` | Only a later proposal reads it, to refuse a second one |
