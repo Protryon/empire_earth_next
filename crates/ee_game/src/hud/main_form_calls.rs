@@ -421,7 +421,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     #[cfg(not(test))]
     fn log_entries(&mut self) -> u32 {
-        crate::menu::chat_log_ffi::ee_screens_chat_log_count() as u32
+        crate::menu::chat_log_ffi::ee_screens_chat_log_count()
     }
     /// (the log's list is absent from a test build)
     #[cfg(test)]
@@ -531,10 +531,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_poll_start(self.rec);
     }
     fn game_size(&mut self) -> [u32; 2] {
-        [self.c.game_size_width() as u32, self.c.game_size_height() as u32]
+        [self.c.game_size_width(), self.c.game_size_height()]
     }
     fn window_size(&mut self) -> [u32; 2] {
-        [self.c.game_window_width() as u32, self.c.game_window_height() as u32]
+        [self.c.game_window_width(), self.c.game_window_height()]
     }
     fn create_scroll(&mut self, edges: [f32; 4]) {
         self.c.mf_scroll_new(self.rec);

@@ -264,7 +264,9 @@ impl Event {
 pub(super) fn observed_blink(step: &mut UnitSpell<'_>, sim_world: &mut crate::World) {
     let mut phase = Phase::Blink;
     let owner = step.owner;
-    let Some(Event::Observe(event)) = phase.advance(sim_world, step, 1.) else { panic!("blink observer") };
+    let Some(Event::Observe(event)) = owner.update_in(sim_world, |world| phase.advance(world, step, 1.)) else {
+        panic!("blink observer")
+    };
     event.emit(owner, sim_world);
     assert!(phase.advance(sim_world, step, 1.).is_none());
 }

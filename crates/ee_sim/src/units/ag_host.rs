@@ -277,12 +277,12 @@ impl AgGame<'_> {
     fn advance_order(&mut self, plan: &mut ag::Plan, mut assignment: Option<Assignment>, sim_world: &mut crate::World) {
         use std::ops::ControlFlow;
         let call = loop {
-            let edit = (|world: &mut crate::World| {
+            let edit = self.owner.update_in(sim_world, |world| {
                 if let Some(call) = assignment.as_mut().and_then(|order| order.advance(world, plan.group)) {
                     return ControlFlow::Continue(call);
                 }
                 ControlFlow::Break(prepare_order(world, plan))
-            })(sim_world);
+            });
             match edit {
                 ControlFlow::Break(call) => break call,
                 ControlFlow::Continue(pending) => {
@@ -332,12 +332,12 @@ impl AgHost for AgGame<'_> {
         scan: &mut ag::FormationScan,
         sim_world: &mut crate::World,
     ) -> Option<ag::FormationStep> {
-        (|world: &mut crate::World| {
+        self.owner.update_in(sim_world, |world| {
             if let Some(held) = scan.held_aircraft(world, group, center, facing) {
                 return Some(held);
             }
             go::Arrange { group, center, facing }.apply_in(world).map(ag::FormationStep::Ready)
-        })(sim_world)
+        })
     }
     fn join_split(
         &mut self,
@@ -353,8 +353,7 @@ impl AgHost for AgGame<'_> {
         // Both seeds have inert constructors. Copy the source formation,
         // read the leader and publish the new goal before starting the plan.
         let mut plan = ag::Plan::new(ng);
-        let (player, call) = {
-            let world = &mut *sim_world;
+        let (player, call) = self.owner.update_in(sim_world, |world| {
             use super::goal_obj::GoalSeed;
             use crate::formations::units::{replace_group_in, FormationSource};
             if !matches!(goal, ag::SplitGoal::Attack { inherit: false, .. }) {
@@ -380,7 +379,7 @@ impl AgHost for AgGame<'_> {
             .flatten()
             .expect("live player for group lists");
             (player, prepare_order(world, &mut plan))
-        };
+        });
         plan.location = call.map(|call| call.location_for_owner(self.owner, sim_world));
         ag::plan_from(self, plan, sim_world);
         self.send_command(ng, marker, sim_world);
@@ -442,8 +441,7 @@ impl AgHost for AgGame<'_> {
         (index, rank): (u32, i32),
         sim_world: &mut crate::World,
     ) -> (ag::FormationPlace, Option<GoalId>) {
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             let place = ag::FormationPlace::read(world, slot.unit, group, index);
             UnitEdit::Formation { slot: place.slot, rank }.apply_in(world, slot.unit);
             let goal = place.location(slot).map(|l| {
@@ -452,7 +450,7 @@ impl AgHost for AgGame<'_> {
                     .expect("a location needs no targets")
             });
             (place, goal)
-        }
+        })
     }
     fn can_convert(&mut self, u: u64, target: u64, sim_world: &mut crate::World) -> bool {
         // Group planning only uses eligibility. The cursor also consumes the shield state.
@@ -502,12 +500,11 @@ impl AgHost for AgGame<'_> {
         carrier: Option<(u64, u32)>,
         sim_world: &mut crate::World,
     ) -> bool {
-        {
-            let world = &mut *sim_world;
+        self.owner.update_in(sim_world, |world| {
             crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Formation { behind })
                 .apply_in(world.goals_mut(), goal);
             carrier.is_some_and(|(unit, queue)| ag::AgRecords::queued_goal(world, unit, queue).is_none())
-        }
+        })
     }
     fn set_gather_storage(&mut self, goal: GoalId, storage: u64, sim_world: &mut crate::World) {
         super::goal_obj::invoke_in(

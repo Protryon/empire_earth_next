@@ -227,11 +227,11 @@ pub(super) trait RecordUpdate<Target = u64>: Sized {
     fn apply(self, world: &mut World, target: Target) -> Self::Output;
     fn commit_in(
         self,
-        _owner: &dyn crate::world::game_hooks::GameWorld,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         target: Target,
         sim_world: &mut crate::World,
     ) -> Self::Output {
-        self.apply(sim_world, target)
+        owner.update_in(sim_world, |world| self.apply(world, target))
     }
 }
 

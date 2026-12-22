@@ -1886,14 +1886,13 @@ impl<'w> From<WorldView<'w>> for ScenarioContext<'w> {
 }
 impl<'w> ScenarioContext<'w> {
     pub(super) fn edit<R>(self, apply: impl FnOnce(ScenarioEdit<'_, '_>) -> R, sim_world: &mut crate::World) -> R {
-        {
-            let world = &mut *sim_world;
+        self.owner().update_in(sim_world, |world| {
             apply(ScenarioEdit {
                 continents: self.inputs.continents,
                 offline: self.offline,
                 ..ScenarioEdit::new(world, self.view)
             })
-        }
+        })
     }
 
     #[cfg(not(test))]

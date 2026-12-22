@@ -1022,15 +1022,14 @@ impl<H: WorldHost> ShotHost for Stored<'_, H> {
         let class = self.combat_class();
         let mut events = events.peekable();
         while events.peek().is_some() {
-            let sample = {
-                let world = &mut *sim_world;
+            let sample = self.action_session().update_in(sim_world, |world| {
                 let mut step = crate::units::step::UnitStep::for_tick(world, unit);
                 if ShotEvent::advance(&mut step, class, &mut events) && step.capture {
                     ActionSample::read(step.world, unit, shot_target_in(step.world, unit))
                 } else {
                     None
                 }
-            };
+            });
             if let Some(sample) = sample {
                 sample.commit(EE_COMBAT_XA_FIRE_SHOT, 0);
             }

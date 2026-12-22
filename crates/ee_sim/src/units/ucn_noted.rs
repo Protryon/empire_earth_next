@@ -806,7 +806,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
     }
     fn run(mut self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> (u64, Option<u64>) {
         loop {
-            self = match self.advance(sim_world, unit) {
+            self = match owner.update_in(sim_world, |world| self.advance(world, unit)) {
                 SearchPause::Clear(group) => {
                     super::group_obj::clear(&mut super::group_host::GameGroups::for_owner(owner), group, sim_world);
                     Self::Storage(super::rust_goal::StorageRequest::Cleared)

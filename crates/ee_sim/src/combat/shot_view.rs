@@ -362,7 +362,8 @@ impl Shot<'_> {
         if matches!(end, ShotEnd::Action) {
             return ShotResult::default();
         }
-        let committed = end.commit(UnitStep::for_tick(sim_world, self.unit), capture);
+        let committed =
+            self.owner.update_in(sim_world, |world| end.commit(UnitStep::for_tick(world, self.unit), capture));
         #[cfg(not(test))]
         if let Some(dot) = committed.dot {
             dot.apply(crate::app::minimap::live::Movement::Hide, sim_world);

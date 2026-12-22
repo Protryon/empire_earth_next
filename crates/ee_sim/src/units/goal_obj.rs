@@ -523,10 +523,10 @@ pub(crate) trait GoalMutation: Sized {
 
     fn commit_for(
         self,
-        _owner: &dyn crate::world::game_hooks::GameWorld,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         sim_world: &mut crate::World,
     ) -> Self::Pending {
-        self.prepare_in(sim_world)
+        owner.update_in(sim_world, |world| self.prepare_in(world))
     }
 }
 

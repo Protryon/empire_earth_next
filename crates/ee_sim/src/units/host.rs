@@ -822,7 +822,7 @@ pub mod game {
             out: &mut Vec<u32>,
             sim_world: &mut crate::World,
         ) {
-            let notes = search.collect(sim_world, out);
+            let notes = self.owner.update_in(sim_world, |world| search.collect(world, out));
             notes.publish(sim_world);
         }
 
@@ -916,11 +916,11 @@ pub mod game {
         ) -> Option<GoalHandle> {
             use crate::units::goal_obj::GoalMutation;
             use crate::units::goal_spec::{finish, Order};
-            let prepared = (|w: &mut crate::World| {
+            let prepared = self.owner.update_in(sim_world, |w| {
                 member_ids(w, group, ids);
                 let first = *ids.first()?;
                 Order::Spec(&EeGoalSpec::Unload { first, tile, b1c: false }).prepare_in(w)
-            })(sim_world)?;
+            })?;
             GoalHandle::live(Some(finish(self.owner, prepared, sim_world)))
         }
         fn read_group(

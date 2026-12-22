@@ -2964,12 +2964,12 @@ impl PathManager {
     /// remaining work in place, without publishing or reclaiming anything.
     fn publish<T>(
         &mut self,
-        _owner: &dyn crate::world::game_hooks::GameWorld,
+        owner: &dyn crate::world::game_hooks::GameWorld,
         destination: Destination<'_>,
         prepare: impl FnOnce(&mut crate::World, &mut Self) -> Option<T>,
         sim_world: &mut crate::World,
     ) -> Option<T> {
-        (|world: &mut crate::World| {
+        owner.update_in(sim_world, |world| {
             if matches!(destination, Destination::Detached) {
                 debug_assert!(self.installation.is_none());
                 return prepare(world, self);
@@ -2987,7 +2987,7 @@ impl PathManager {
                 installed.manager = Some(std::mem::take(self));
             }
             Some(value)
-        })(sim_world)
+        })
     }
 
     /// A nested search sees the live queues, including the current pin.
@@ -3535,7 +3535,7 @@ fn open_path<'a, B, I, T>(
     sim_world: &mut crate::World,
 ) -> std::ops::ControlFlow<B, (I, Option<Prepared<'a, T>>)> {
     use std::ops::ControlFlow::Continue;
-    (|world: &mut crate::World| {
+    owner.update_in(sim_world, |world| {
         // A dropped capture cannot borrow World during unwinding. Retire
         // its pins before the next operation on this installation.
         if let Some(installed) = &mut world.path_manager {
@@ -3562,7 +3562,7 @@ fn open_path<'a, B, I, T>(
             Some((running, inputs))
         });
         Continue((input, Some(Prepared { host, queues })))
-    })(sim_world)
+    })
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,

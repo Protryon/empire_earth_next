@@ -618,8 +618,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed) as u32,
-            tick: physics.map_or(0, |physics| physics.mCurrentTick) as u32,
+            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            tick: physics.map_or(0, |physics| physics.mCurrentTick),
             selection: session_objs::with_current_client(|client| client.mFastSelectionID),
         }
     }
@@ -732,7 +732,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn detected_count(&mut self) -> u32 {
         // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0) as u32
+        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
     }
     fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
         let (name, service, address) = net::global().client?.detected_game(index).ok()?;
@@ -924,7 +924,7 @@ impl EditorHost for CommandContext<'_> {
     fn button_sound(&mut self, sound: EESoundID) {
         let sample = crate::preload_media::sound_sample_id(crate::preload_media::sound_get(sound as u32));
         if let Some(manager) = ee_audio::sound::managerobj::current() {
-            manager.play(sample as u32, 1.0, 0.0, 1.0, false);
+            manager.play(sample, 1.0, 0.0, 1.0, false);
         }
     }
 
