@@ -1,6 +1,6 @@
 //! The data gate's driver (`ee_data_gate`, tools/eedata/cppgate.py): compiles every table of a text tree, the edited
-//! parity cases, the rules parity cases, the float sweep, and the content dumps, for comparison with the C++ compiler
-//! (until it is deleted) and with the Python importer (always).
+//! parity cases, the rules cases, the float sweep, and the content dump, for comparison with the Python compiler
+//! and the recorded results.
 
 use crate::content::{text_extension, Content, Reader};
 use crate::dump::dump_table;
@@ -103,26 +103,17 @@ fn rules_dump_line(rules: &Rules, json: &mut Vec<u8>) {
     }
 }
 
-fn dump_tree(text: bool, dir: &str, out: &str) -> i32 {
+/// The whole tree as the game loads it, rules included, dumped to `out`.
+fn dump_tree(dir: &str, out: &str) -> i32 {
     let mut c = Content::new(text_reader(PathBuf::from(dir)));
     let mut json: Vec<u8> = b"{".to_vec();
     let mut first = true;
     for t in TABLES.iter().filter(|t| !t.text_only) {
-        let data = if text {
-            match c.compile(t) {
-                Ok(d) => d,
-                Err(e) => {
-                    eprintln!("{}", String::from_utf8_lossy(&e.text));
-                    return 1;
-                }
-            }
-        } else {
-            match fs::read(Path::new(dir).join(format!("{}.dat", t.name))) {
-                Ok(d) => d,
-                Err(_) => {
-                    eprintln!("{}.dat: cannot be read", t.name);
-                    return 1;
-                }
+        let data = match c.compile(t) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("{}", String::from_utf8_lossy(&e.text));
+                return 1;
             }
         };
         if !first {
@@ -135,20 +126,9 @@ fn dump_tree(text: bool, dir: &str, out: &str) -> i32 {
         }
     }
     let mut rules = Rules::default();
-    if text {
-        if let Err(e) = rules.load(&mut c) {
-            eprintln!("{}", String::from_utf8_lossy(&e.text));
-            return 1;
-        }
-    } else {
-        let Ok(raw) = fs::read(Path::new(dir).join("dbmusic.dat")) else {
-            eprintln!("dbmusic.dat: cannot be read");
-            return 1;
-        };
-        if !music_from_dat(&raw, &mut rules) {
-            eprintln!("dbmusic.dat: cannot be read");
-            return 1;
-        }
+    if let Err(e) = rules.load(&mut c) {
+        eprintln!("{}", String::from_utf8_lossy(&e.text));
+        return 1;
     }
     rules_dump_line(&rules, &mut json);
     json.extend_from_slice(b"}\n");
@@ -158,25 +138,6 @@ fn dump_tree(text: bool, dir: &str, out: &str) -> i32 {
     let dumped = TABLES.iter().filter(|t| !t.text_only).count();
     println!("{dumped} tables -> {out} ({} bytes)", json.len());
     0
-}
-
-fn music_from_dat(data: &[u8], rules: &mut Rules) -> bool {
-    let t = table("dbmusic");
-    let Some(f) = t.find_field("mInEpoch") else { return false };
-    if data.len() < 4 {
-        return false;
-    }
-    let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
-    let size = t.record.size as usize;
-    if data.len() < 4 + n * size {
-        return false;
-    }
-    for r in 0..n {
-        let flags: Vec<bool> =
-            (0..(f.count as usize).min(64)).map(|k| data[4 + r * size + f.offset as usize + k] != 0).collect();
-        rules.set_music_from_flags(r as i32, &flags);
-    }
-    true
 }
 
 /// Edited rules documents: `<case>__<doc>.yaml`; each -> `<case>.out` (the rules dump) or `<case>.err`.
@@ -232,8 +193,7 @@ pub fn run(args: &[String]) -> i32 {
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match refs.as_slice() {
         ["--batch", dir, textdir] => batch(dir, textdir),
-        ["--dump-text", dir, out] => dump_tree(true, dir, out),
-        ["--dump-dat", dir, out] => dump_tree(false, dir, out),
+        ["--dump-text", dir, out] => dump_tree(dir, out),
         ["--rules-batch", dir, textdir] => rules_batch(dir, textdir),
         ["--floats", input, output] => floats(input, output),
         [text, want] => compile_tree(text, want),
@@ -247,7 +207,6 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap as Map;
 
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("ee_data_gate_{}_{name}", std::process::id()));
@@ -288,12 +247,5 @@ mod tests {
         let err = fs::read_to_string(cases.join("bad.err")).unwrap();
         assert_eq!(err, "combat line 2: minimum: 'x' is not an integer");
         let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn music_from_dat_reports_short_files() {
-        let mut r = Rules::default();
-        assert!(!music_from_dat(&[1, 0], &mut r));
-        let _unused: Map<i32, i32> = Map::new();
     }
 }
