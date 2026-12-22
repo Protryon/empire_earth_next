@@ -1,5 +1,7 @@
 -- Run from the repository root. Drive the actual militia and patrol
 -- managers with deterministic positions, visibility and order receipts.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -62,7 +64,7 @@ function ai.move(list, x, y, opts)
 end
 function R.drops() return {{built=true, x=4, y=8}} end
 local function fresh(town)
-    return {me=1, town_x=town, town_y=10, cp={epoch=2}, t={personality={militia=true, militia_towers=true}}}
+    return {me=1, town_x=town, town_y=10, cp={epoch=2, era=ERA.copper}, t={epoch_count=ERA.space + 1, personality={militia=true, militia_towers=true}}}
 end
 local function hit(m, ms)
     orders = {}
@@ -210,7 +212,7 @@ do
 
     for _, why in ipairs({"stone", "deathmatch", "rejected"}) do
         test = fresh(10)
-        if why == "stone" then test.cp.epoch = 1 end
+        if why == "stone" then test.cp.epoch, test.cp.era = 1, ERA.stone end
         test.t.deathmatch = why == "deathmatch"
         rejected = why == "rejected"
         hit(test, 0)
@@ -261,7 +263,7 @@ local distant = fresh(46)
 hit(distant, 0)
 assert(not distant.militia.home_evacuation, "a distant mine should not hold the entire pool")
 local early = fresh(10)
-early.cp.epoch = 1
+early.cp.epoch, early.cp.era = 1, ERA.stone
 hit(early, 0)
 assert(not early.militia.home_evacuation, "Stone has its own scouting party")
 raiders = {12, 11, 10}
@@ -295,7 +297,7 @@ class("artillery", 11, 16)
 class("medic", 12, 0)
 function ai.class(kind) return classes[kind] end
 function R.unit(id) return records[id] end
-local view = {time=0, epoch=3, town_x=10, town_y=10}
+local view = {time=0, epoch=3, era=ERA.bronze, town_x=10, town_y=10}
 add(4, "sword", 17, 10)
 add(5, "horse", 11, 10).action = "attack"
 add(6, "knight", 11, 10)
@@ -465,14 +467,14 @@ blocked[24] = true
 patrol(1, 46, 16)
 blocked[24], threat = nil, false
 patrol(1, 46, 16)
-view.epoch = 1
+view.epoch, view.era = 1, ERA.stone
 patrol(1, 46)
 
 -- Six workers are one above the share for a ten-slot game. Keep
 -- the idle worker until the army actually needs the population slot.
 visited = {}
 local make_room = assert(find(army.step, "kill_for_military"))
-local staff = {t={behavior={citizen_percentage_k=450}, personality={demand_split=true}}}
+local staff = {t={epoch_count=ERA.space + 1, behavior={citizen_percentage_k=450}, personality={demand_split=true}}}
 local town = {time=0, population=9, population_cap=10}
 local removed
 function ai.units(q)

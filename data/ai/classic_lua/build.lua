@@ -329,16 +329,18 @@ function M.tower_near(view, x, y, r2)
     return false
 end
 
+-- Give the upgrade to the existing defensive line. Spacing the next
+-- tower farther away also leaves more of the approach to a mine exposed.
+local function tower_layout_range(cls)
+    return cls and (cls.base_range or cls.range or 0) // 100 or 0
+end
+
 -- FindBuildSite(tower): by a worked centre's gold and iron (and its food while active: the port's rule of the C++
 -- classic), ring by ring from 2 to below the tower's range, a site not within the tower spacing of another tower and
 -- with no enemy near (CanBuildAt's HasEnemyNear: ai.enemy_near). DEVIATION: the first placeable tile of each ring
 -- (the classic tries every tile of the ring, nearest the drop site first, skipping the nearest three)
 local function centre_tower_site(view, memory, c, class)
-    local cls = ai.class(class)
-    local range = cls ~= nil and (cls.range or 0) // 100 or 0
-    if range < 3 then
-        range = 3
-    end
+    local range = math.max(3, tower_layout_range(ai.class(class)))
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000
     for _, id in ipairs(c.u) do
         local u = R.unit(id)
@@ -359,11 +361,7 @@ end
 -- continent's shore tiles); the gate's and choke point's site is the first placeable tile (ai.find_site), not a
 -- random one
 local function tower_reach2(class)
-    local cls = ai.class(class)
-    local range = cls ~= nil and (cls.range or 0) // 100 or 0
-    if range < 3 then
-        range = 3
-    end
+    local range = math.max(3, tower_layout_range(ai.class(class)))
     return (range * 3 // 2) * (range * 3 // 2), range
 end
 
@@ -471,7 +469,7 @@ local function crew_tower_site(view, memory, class, request)
         return
     end
     local info = R.class_of(class)
-    local range = (info.range or 0) // 100
+    local range = tower_layout_range(info)
     if range < 3 then return end
     local offset = (info.size or 0) // 2
     local spacing = T.b(memory, "tower_spacing_k") * range // 1000

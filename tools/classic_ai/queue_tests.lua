@@ -1,4 +1,6 @@
 -- Run from the repository root. Optional argument selects an earlier units.lua.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -8,7 +10,7 @@ local U = dofile(arg[1] or (root .. "units.lua"))
 package.loaded["classic_lua.units"] = U
 local opening = dofile(root .. "spears.lua")
 
-local view = {time=4629257, epoch=2, population=100, population_cap=500, boats=0}
+local view = {time=4629257, epoch=2, era=ERA.copper, population=100, population_cap=500, boats=0}
 local tech = {
     spear={epoch=1, id=2024, producers={"barracks"}},
     samson={epoch=1, id=2004, producers={"barracks"}},
@@ -42,7 +44,7 @@ end
 
 local function start(ids)
     R.begin_step(view)
-    roster, queues, accepted, memory, reject = ids, {}, {}, {}, nil
+    roster, queues, accepted, memory, reject = ids, {}, {}, {t={epoch_count=ERA.space + 1}}, nil
     for _, id in ipairs(ids) do queues[id] = {} end
 end
 
@@ -90,8 +92,8 @@ assert(U.in_production(view, "mace") and R.unit(1).queue == 2)
 -- The economy checks the dock just after the production pass. On
 -- 504 p2 one new boat was in training when the opening checked
 -- whether to fill the rest of a three-boat fleet.
-view.epoch, view.boats = 1, 1
-local boat = T.fishing_boat_class(view.epoch)
+view.epoch, view.era, view.boats = 1, ERA.stone, 1
+local boat = T.fishing_boat_class(view.era)
 tech[boat] = {epoch=1, id=2000, producers={T.C.dock}}
 start({33554504})
 memory.spears = {}

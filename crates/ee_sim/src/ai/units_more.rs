@@ -367,6 +367,8 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     push_cost(l, &g, node, TYPE_TOWN_CENTER_L, 0);
     set_bool(l, c"building", building);
     set_int(l, c"size", f.mTileSize);
+    // Tower spacing uses the class range before bonuses and improvements.
+    set_int(l, c"base_range", centi(f.mRange));
     set_int(l, c"garrison", f.mGarrisonCapacity);
     set_int(l, c"transport", f.mTransportCapacity);
     set_bool(l, c"can_garrison", f.mCanGarrison);
@@ -2015,7 +2017,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 }
 
 /// `ai.wall_route_result(handle)` -> nil while it runs, the tiles {{x, y}, ...} when done (empty: no way), false for
-/// a handle it does not hold (read already, or a loaded game)
+/// a handle it does not hold (already read, superseded, or from an older save)
 pub(super) fn lua_wall_route_result(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let s = StateRef::charged(l, me_handle, COST_CALL);
@@ -2144,7 +2146,7 @@ fn route_request(
         return 0;
     }
     s.with_mut(|st| {
-        st.next_route += 1;
+        st.next_route = st.next_route.checked_add(1).unwrap_or(1);
         let handle = i64::from(st.next_route);
         st.routes.insert(handle, r);
         handle
