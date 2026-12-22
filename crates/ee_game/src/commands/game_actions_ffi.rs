@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
-use ee_base::time::{current_time, SystemClock};
+use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -555,16 +555,16 @@ impl ViewHost for CommandContext<'_> {
         action.data.edges
     }
     fn scroll_timer_running(&mut self, action: &EeScreensGaFields) -> bool {
-        action.data.poll.running
+        action.data.poll.is_running()
     }
     fn scroll_timer_poll(&mut self, action: &mut EeScreensGaFields) -> u32 {
-        action.data.poll.poll(&ee_base::time::TIME, &SystemClock)
+        action.data.poll.poll()
     }
     fn scroll_timer_start(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.start(&SystemClock);
+        action.data.poll.start();
     }
     fn scroll_timer_stop(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.running = false;
+        action.data.poll.stop();
     }
 }
 

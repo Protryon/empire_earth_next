@@ -1,17 +1,11 @@
 //! ASCII case-insensitive compares for the directory search: `PlatPosix::CompareNoCase` / `WildcardMatch` of the C++
 //! (NTFS orders names close to an upper-case ordinal compare). Used on POSIX only; tested on every system.
 
-/// ASCII case-insensitive compare, as `strcmp` over `toupper`ed bytes.
-pub fn compare_no_case(left: &[u8], right: &[u8]) -> i32 {
-    let mut i = 0;
-    loop {
-        let a = left.get(i).copied().unwrap_or(0).to_ascii_uppercase() as i32;
-        let b = right.get(i).copied().unwrap_or(0).to_ascii_uppercase() as i32;
-        if a != b || a == 0 {
-            return a - b;
-        }
-        i += 1;
-    }
+use std::cmp::Ordering;
+
+/// The order of two names by their bytes, ASCII letters as upper case.
+pub fn compare_no_case(left: &[u8], right: &[u8]) -> Ordering {
+    left.iter().map(u8::to_ascii_uppercase).cmp(right.iter().map(u8::to_ascii_uppercase))
 }
 
 /// Case-insensitive match of a name against a Windows pattern (`*` and `?`; `*.*` matches everything).
@@ -86,12 +80,12 @@ mod tests {
 
     #[test]
     fn compare_orders_case_insensitively() {
-        assert_eq!(compare_no_case(b"Hello", b"hELLO"), 0);
-        assert!(compare_no_case(b"abc", b"ABD") < 0);
-        assert!(compare_no_case(b"b", b"A") > 0);
-        assert!(compare_no_case(b"ab", b"abc") < 0);
-        assert!(compare_no_case(b"abc", b"ab") > 0);
+        assert_eq!(compare_no_case(b"Hello", b"hELLO"), Ordering::Equal);
+        assert_eq!(compare_no_case(b"abc", b"ABD"), Ordering::Less);
+        assert_eq!(compare_no_case(b"b", b"A"), Ordering::Greater);
+        assert_eq!(compare_no_case(b"ab", b"abc"), Ordering::Less);
+        assert_eq!(compare_no_case(b"abc", b"ab"), Ordering::Greater);
         // upper-casing: '_' (0x5f) sorts after 'A'..'Z' (0x41..0x5a)
-        assert!(compare_no_case(b"_", b"a") > 0);
+        assert_eq!(compare_no_case(b"_", b"a"), Ordering::Greater);
     }
 }

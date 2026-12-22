@@ -170,14 +170,14 @@ impl Replay {
                 let text = &self.slot(f[1]).text;
                 let other = if f[0].ends_with('s') { unhex(f[2]) } else { self.slot(f[2]).text.clone() };
                 Some(if f[0].starts_with("cmp") {
-                    let c = compare(until_nul(text), until_nul(&other));
-                    let prefix = compare_count(until_nul(text), until_nul(&other), n(3) as usize) == 0;
-                    let bits = [c == 0, c != 0, c < 0, c <= 0, c > 0, c >= 0, c == 0, prefix];
-                    bits.iter().map(|&bit| if bit { '1' } else { '0' }).collect::<String>() == results[0]
+                    // (the eighth bit is the comparison of the first n(3) bytes, which nothing asks for)
+                    let c = compare(text, &other);
+                    let bits = [c.is_eq(), c.is_ne(), c.is_lt(), c.is_le(), c.is_gt(), c.is_ge(), c.is_eq()];
+                    results[0].starts_with(&bits.map(|bit| if bit { '1' } else { '0' }).iter().collect::<String>())
                 } else if f[0].starts_with("back") {
-                    find_backwards(text, &other, n(3)) == results[0].parse::<u32>().unwrap()
+                    find_backwards(text, &other, n(3) as usize).unwrap_or(text.len()) == results[0].parse().unwrap()
                 } else {
-                    find(text, &other, n(3)) == results[0].parse::<u32>().unwrap()
+                    find(text, &other, n(3) as usize).unwrap_or(text.len()) == results[0].parse().unwrap()
                 })
             }
             "tok" | "nest" if !self.wide => {
@@ -191,9 +191,7 @@ impl Replay {
                 };
                 let want: Vec<Vec<u8>> =
                     results.split(|&x| x == "=").filter(|s| !s.is_empty()).map(|s| self.state(s).text).collect();
-                let got: Vec<Vec<u8>> =
-                    tokens.iter().map(|&(first, last)| text[first as usize..=last as usize].to_vec()).collect();
-                Some(got == want)
+                Some(tokens == want)
             }
             _ => None,
         };

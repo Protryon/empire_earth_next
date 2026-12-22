@@ -99,7 +99,7 @@ mod imp {
     }
 
     pub fn show(title: &CStr, text: &CStr, flags: u32) {
-        let simulated = SIM_MODE.get() != 0;
+        let simulated = SIM_MODE.get();
         if simulated || mirror_to_stderr() {
             // the game's bytes unconverted
             write_stderr(&message_line(title.to_bytes(), text.to_bytes(), flags));
@@ -154,7 +154,7 @@ mod imp {
     pub fn show(title: &CStr, text: &CStr, flags: u32) {
         // the headless simulation: stderr (as on Windows), never a box (it has no display, and a box would wait for
         // ever)
-        let handler = if crate::plat_core::sim::SIM_MODE.get() != 0 { None } else { handler() };
+        let handler = if crate::plat_core::sim::SIM_MODE.get() { None } else { handler() };
         if let Some(handler) = handler {
             handler(title, text, flags);
             return;
@@ -316,10 +316,10 @@ mod tests {
         #[test]
         fn simulation_mode_writes_no_message_box() {
             let _guard = crate::plat_core::test_globals();
-            SIM_MODE.set(1);
+            SIM_MODE.set(true);
             // a real MessageBoxA would block the test run for ever; the simulation branch writes one line to stderr
             imp::show(c"title", c"text", 0x10);
-            SIM_MODE.set(0);
+            SIM_MODE.set(false);
         }
     }
 
@@ -339,9 +339,9 @@ mod tests {
             set_message_handler(Some(handler));
             imp::show(c"", c"x", 7);
             // the headless simulation never calls the handler (no box): the line goes to stderr
-            crate::plat_core::sim::SIM_MODE.set(1);
+            crate::plat_core::sim::SIM_MODE.set(true);
             imp::show(c"title", c"text", 7);
-            crate::plat_core::sim::SIM_MODE.set(0);
+            crate::plat_core::sim::SIM_MODE.set(false);
             set_message_handler(None);
             assert_eq!(CALLS.load(Ordering::SeqCst), 1);
         }

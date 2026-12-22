@@ -100,12 +100,10 @@ pub fn orbital_speed(name: &[u8]) -> f32 {
     } else {
         return 0.0;
     };
-    let end = ee_base::ustring::find_backwards(name, b"_", u32::MAX);
-    let count = end.wrapping_sub(prefix.len() as u32);
-    if count == 0 || count >= end {
+    let end = name.iter().rposition(|&byte| byte == b'_');
+    let Some(field) = end.and_then(|end| name.get(prefix.len()..end)).filter(|field| !field.is_empty()) else {
         return 0.0;
-    }
-    let field = &name[prefix.len()..prefix.len() + count as usize];
+    };
     let Some(degrees) = scan_f32(field) else { return 0.0 };
     let magnitude = if degrees < 0.0 { -degrees } else { degrees };
     let degrees = if prefix == ORBITAL_CW { -magnitude } else { magnitude };

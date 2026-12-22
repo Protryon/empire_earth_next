@@ -1,0 +1,87 @@
+//! The loaded database: the tables and rules every reader sees, and the media only the game's unload releases.
+//!
+//! The tables are a published snapshot. A reader takes the current one and holds no lock while it uses it; a loader
+//! replaces what it changes. The simulation gets its own reference at the load ([`ee_sim::World::install_data`]).
+
+use ee_data::db_tables::{Button, ButtonKey};
+use ee_data::keys::KeyIssuer;
+use ee_data::rules::Overrides;
+use ee_data::tables::SimulationData;
+use parking_lot::RwLock;
+use std::sync::{Arc, LazyLock};
+
+#[derive(Default)]
+struct Database {
+    tables: Arc<SimulationData>,
+    /// The command images `tables` names weakly.
+    buttons: Vec<Arc<dyn Button>>,
+    button_keys: KeyIssuer<ButtonKey>,
+    /// The media the animal types hold, in load order.
+    animal_media: Vec<usize>,
+    /// EE-SIM's `--set` values, for the rules documents the loader reads.
+    overrides: Overrides,
+}
+
+static DATABASE: LazyLock<RwLock<Database>> = LazyLock::new(RwLock::default);
+
+/// The tables and rules as the last load left them.
+pub(crate) fn data() -> Arc<SimulationData> {
+    DATABASE.read().tables.clone()
+}
+
+/// Changes the published tables. `change` must not read them itself.
+pub(crate) fn edit<R>(change: impl FnOnce(&mut SimulationData) -> R) -> R {
+    change(Arc::make_mut(&mut DATABASE.write().tables))
+}
+
+/// Replaces the command images. An old one gives its texture back after the lock is released.
+pub(crate) fn set_buttons(images: Vec<Arc<dyn Button>>) {
+    let old = {
+        let mut db = DATABASE.write();
+        let db = &mut *db;
+        let rows = images.iter().map(|image| Some((db.button_keys.issue().raw(), Arc::downgrade(image)))).collect();
+        Arc::make_mut(&mut db.tables).buttons = rows;
+        std::mem::replace(&mut db.buttons, images)
+    };
+    drop(old);
+}
+
+pub(crate) fn buttons() -> Vec<Arc<dyn Button>> {
+    DATABASE.read().buttons.clone()
+}
+
+/// The media references the loaded animal types hold.
+pub(crate) fn hold_animal_media(media: Vec<usize>) {
+    DATABASE.write().animal_media = media;
+}
+
+pub(crate) fn take_animal_media() -> Vec<usize> {
+    std::mem::take(&mut DATABASE.write().animal_media)
+}
+
+pub(crate) fn overrides() -> Overrides {
+    DATABASE.read().overrides.clone()
+}
+
+/// The values as a load left them, each with what became of it.
+pub(crate) fn set_overrides(overrides: Overrides) {
+    DATABASE.write().overrides = overrides;
+}
+
+pub(crate) fn add_override(spec: &[u8]) -> Result<(), ee_data::text::Failure> {
+    DATABASE.write().overrides.add(spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reader_keeps_the_tables_it_took_and_sees_the_next_ones() {
+        let took = data();
+        edit(|data| data.media = vec![0, 7]);
+        assert_eq!((took.media_handle(1), data().media_handle(1), data().media_handle(2)), (0, 7, 0));
+        edit(|data| data.media.clear());
+        assert_eq!(data().media_handle(1), 0);
+    }
+}
