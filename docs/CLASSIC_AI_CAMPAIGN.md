@@ -135,6 +135,11 @@ One fewer town reached Middle. The [independent repair and recall
 tests](CLASSIC_SECOND_TOWER.md#fresh-maps-681696) on these openings
 did not earn a change to the default.
 
+[A live Priest conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+revealed that a group of two soldiers still counted both after
+one switched sides. The group now drops that soldier even if
+the other can still see him.
+
 ## Retreat destinations and repairs
 
 On [665–680](CLASSIC_SECOND_TOWER.md#new-openings-665680), a second
