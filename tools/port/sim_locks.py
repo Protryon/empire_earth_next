@@ -36,7 +36,6 @@ LOCK = re.compile(
 
 ALLOWED = {
     'app/capture.rs': 3,
-    'app/ghosts.rs': 1,
     'app/minimap_state.rs': 7,
     'app/sight_capture.rs': 2,
     'geom/collision.rs': 3,
@@ -49,7 +48,7 @@ ALLOWED = {
     'units/upgrade_media.rs': 8,
     "units/uu_note.rs": 2,
     'world/camera_targets.rs': 6,
-    'world/game_hooks.rs': 5,
+    "world/game_hooks.rs": 5,
     'world/graphic_effects.rs': 5,
     'world/preload.rs': 5,
     'world/ui_posts.rs': 5,
