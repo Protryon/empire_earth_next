@@ -573,8 +573,8 @@ pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.key_shift_value() as u32
 }
 
-pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> u32 {
-    c.sc_ch_mouse_inside(form) as u32
+pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> bool {
+    c.sc_ch_mouse_inside(form)
 }
 
 pub(crate) fn cl_unpause<C: Cpp + ?Sized>(c: &mut C) {

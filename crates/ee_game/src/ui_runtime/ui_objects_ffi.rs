@@ -106,13 +106,9 @@ pub(crate) fn open_civ_builder() {
 }
 
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::menu::{chat::*, save_load::*};
+    use crate::menu::save_load::*;
     use crate::menu::{settings_form::*, splash::*};
     Some(match op {
-        EE_SCREENS_GAME_CH_CLOSE => {
-            UiSignal::CloseForm(ui_objects::main_game_form()).post();
-            0
-        }
         EE_SCREENS_OP_DISPLAY_CHANGED => {
             UiSignal::DisplayChanged.post();
             0

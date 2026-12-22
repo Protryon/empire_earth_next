@@ -9,7 +9,6 @@ use crate::lobby::lobby_calls::{lobby_load, options_of, LobbyLoad};
 use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_CHECK_LOAD, EE_SCREENS_TEXT_LE_MAP_DISPLAY, EE_SCREENS_TEXT_LE_OPEN_HEADER,
 };
-use crate::menu::chat::EE_SCREENS_TEXT_CH_CHEAT;
 use crate::menu::menus::{EE_SCREENS_TEXT_SERVER, EE_SCREENS_TEXT_STRING, EE_SCREENS_TEXT_STRING_CHECKED};
 use crate::menu::settings_form::{
     EE_SCREENS_TEXT_DISPLAY_RASTERIZER, EE_SCREENS_TEXT_DISPLAY_SCREEN, EE_SCREENS_TEXT_RASTERIZER_NAME,
@@ -104,14 +103,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
 ) -> Option<u32> {
     let t = Text::of(text);
     Some(match which {
-        EE_SCREENS_TEXT_CH_CHEAT => {
-            let (mut code, mut parameter): (i32, i32) = (0, 0);
-            c.parse_cheat(t, OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
-            if let Some(code) = std::num::NonZeroI32::new(code) {
-                c.send_cheat(code, parameter);
-            }
-            0
-        }
         EE_SCREENS_TEXT_SERVER => {
             // the random map's local server (the old communications deleted) and the human's connection request
             new_local_server(c, world_cell);
@@ -138,6 +129,20 @@ pub(crate) fn put<C: Cpp + ?Sized>(
         }
         _ => return None,
     })
+}
+
+/// The cheat `line` spells, if it does, sent.
+pub(crate) fn send_cheat<C: Cpp + ?Sized>(
+    c: &mut C,
+    line: &[u8],
+    sim_world: &mut ee_sim::World,
+    world_cell: &'static crate::sim_world::WorldCell,
+) {
+    let (mut code, mut parameter): (i32, i32) = (0, 0);
+    c.parse_cheat(Text::of(line), OutL::of(&mut code), OutL::of(&mut parameter), sim_world, world_cell);
+    if let Some(code) = std::num::NonZeroI32::new(code) {
+        c.send_cheat(code, parameter);
+    }
 }
 
 /// The campaign `name` loaded from the data path; the reason why not is the campaign error's.

@@ -177,7 +177,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_HK_SHIFT => hk_shift(c),
-        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form),
+        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form).into(),
         EE_SCREENS_GAME_CL_UNPAUSE => {
             cl_unpause(c);
             0

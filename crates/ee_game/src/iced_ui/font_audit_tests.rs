@@ -344,24 +344,18 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     }
 }
 
-impl crate::menu::chat::ChatHost for RealAuditHost {
-    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == crate::menu::chat::ChatOp::LogCount {
-            2
-        } else {
-            0
-        }
-    }
-    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            crate::menu::chat::ChatText::Sender(row) => format!("Player {}", row + 1).into_bytes(),
-            crate::menu::chat::ChatText::Message(row) => format!("Attack at dawn ({})!", row + 1).into_bytes(),
-            _ => b"Attack at dawn (1)!".to_vec(),
-        }
-    }
-    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl crate::menu::chat::ChatInputView for RealAuditHost {
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
+    }
+    fn typed(&mut self) -> Vec<u8> {
+        b"Attack at dawn (1)!".to_vec()
+    }
+    fn observer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn checked(&mut self, _: chat_input::Recipient) -> bool {
+        false
     }
 }
 
@@ -626,11 +620,10 @@ fn audit_every_screen(
     // 9. chat_log (real English string-table texts + 2 chat lines)
     let s = chat_log::ChatLogDialog::new(
         chat_log::Assets::synthetic(),
-        chat_log::Texts::read(
-            &mut *host,
+        chat_log::Texts::localized(
+            |id| host.real_str(id),
             b"  [Player 1] Attack at dawn (1)!\n  [Player 2] Attack at dawn (2)!\n",
             false,
-            sim_world,
         ),
     );
     a.screen("chat_log", s.view::<AuditR>(SIZE), 4);

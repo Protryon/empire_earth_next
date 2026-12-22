@@ -85,11 +85,11 @@ fn the_campaign_archive_and_header() {
 fn the_cheats() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"nothing", sim_world, crate::sim_world::cell());
+    send_cheat(&mut f, b"nothing", sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "parse_cheat(\"nothing\", out, out)");
     let mut f = Fake::default();
     f.out("parse_cheat", 12).out("parse_cheat", -3);
-    put(&mut f, FORM, EE_SCREENS_TEXT_CH_CHEAT, 0, b"code", sim_world, crate::sim_world::cell());
+    send_cheat(&mut f, b"code", sim_world, crate::sim_world::cell());
     assert_eq!(f.log[1], "send_cheat(12, -3)");
 }
 

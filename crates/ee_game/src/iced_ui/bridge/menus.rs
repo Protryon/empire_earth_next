@@ -61,7 +61,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
                 (m.label(chat_log::CTL_LOG), m.label_centered(chat_log::CTL_LOG))
             })
             .unwrap_or_default();
-            OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered, sim_world))
+            OpenedTexts::ChatLog(chat_log::Texts::localized(menu_string, &log, centered))
         }
         ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(
             &mut crate::menu::post_game_ffi::GameHost::new(sim_world),

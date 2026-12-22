@@ -324,6 +324,15 @@ impl Form {
     pub(crate) fn view_flag(&mut self, op: u32, a: u32, sim_world: &ee_sim::World) -> bool {
         self.view(op, a, 0, sim_world).is_some_and(|answer| answer != 0)
     }
+    /// A text of the shared view, on the world trace's record; `None` for one the view does not answer.
+    pub(crate) fn view_text(&mut self, which: u32, arg: u32, sim_world: &ee_sim::World) -> Option<Vec<u8>> {
+        let begun = crate::ui_host::sgvw::begin();
+        let t = crate::ui_host::game_view::text(self, which, arg, sim_world)?;
+        if let Some(g) = begun {
+            crate::ui_host::sgvw::record(g, &format!("T {which} {arg} -> {}", crate::ui_host::sgvw::quote(&t)));
+        }
+        Some(t)
+    }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         // no form: a model-backed screen's edit box (the chat input's line)
@@ -344,11 +353,7 @@ impl Form {
                 return Some(control_call(form, control, call).text());
             }
         }
-        let begun = crate::ui_host::sgvw::begin();
-        if let Some(t) = crate::ui_host::game_view::text(self, which, arg, sim_world) {
-            if let Some(g) = begun {
-                crate::ui_host::sgvw::record(g, &format!("T {which} {arg} -> {}", crate::ui_host::sgvw::quote(&t)));
-            }
+        if let Some(t) = self.view_text(which, arg, sim_world) {
             return Some(t);
         }
         if let Some(t) =

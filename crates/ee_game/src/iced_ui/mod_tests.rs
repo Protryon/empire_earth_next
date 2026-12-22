@@ -1146,16 +1146,18 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::menu::chat::ChatHost for RealStringHost {
-        fn call(&mut self, _op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
-            0
+    impl crate::menu::chat::ChatInputView for RealStringHost {
+        fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+            self.resolve(id).into_bytes()
         }
-        fn text(&mut self, _which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        fn typed(&mut self) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
-        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-            self.resolve(id).into_bytes()
+        fn observer(&mut self, _: &ee_sim::World) -> bool {
+            false
+        }
+        fn checked(&mut self, _: chat_input::Recipient) -> bool {
+            false
         }
     }
 
@@ -1500,7 +1502,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
     let _ = chat_input::Snapshot::read(&mut host, sim_world);
-    let _ = chat_log::Texts::read(&mut host, b"", true, sim_world);
+    let _ = chat_log::Texts::localized(|id| host.resolve(id), b"", true);
     let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
     let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());

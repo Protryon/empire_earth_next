@@ -27,8 +27,6 @@ fn the_hot_keys_and_chat() {
     assert!(!camera.following());
     let mut f = Fake::default();
     f.answer("hot_key_new", &[7]).answer("screen_event_new", &[8]);
-    assert_eq!(run(&mut f, EE_SCREENS_OP_CH_SEND_KEYS, 0x33, 0, 0, 0, sim_world), None);
-    assert!(f.calls().is_empty());
     replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),

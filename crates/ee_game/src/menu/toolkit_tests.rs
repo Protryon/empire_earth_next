@@ -1,6 +1,6 @@
 use super::*;
 use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
-use crate::menu::{chat::*, settings_form::*};
+use crate::menu::settings_form::*;
 
 #[test]
 fn retired_settings_operations_stay_out_of_the_toolkit() {
@@ -54,14 +54,7 @@ fn unknown_controls_answer_as_missing_ones() {
 #[test]
 fn keyboard_focus_belongs_to_the_models() {
     let sim_world = &mut ee_sim::World::new();
-    for operation in [
-        EE_SCREENS_OP_CH_KEYBOARD_CAPTURED,
-        EE_SCREENS_OP_CH_KEYBOARD_EVENT,
-        EE_SCREENS_OP_CH_TAB_STOP,
-        EE_SCREENS_OP_GROUP,
-    ] {
-        assert_eq!(op(operation, 1, 1, sim_world), None, "{operation:#x}");
-    }
+    assert_eq!(op(EE_SCREENS_OP_GROUP, 1, 1, sim_world), None);
     assert_eq!(op(EE_SCREENS_OP_CONTROL_ID, 1, 0, sim_world), None);
 }
 
@@ -87,9 +80,7 @@ fn control_events_belong_to_screen_models() {
         EE_SCREENS_OP_CONTROL_ID,
         EE_SCREENS_OP_ENTITY_INDEX,
         EE_SCREENS_OP_SHOW,
-        EE_SCREENS_OP_CH_TABBED_TO,
         EE_SCREENS_OP_HOT_KEY,
-        EE_SCREENS_OP_CH_HOT_KEY,
     ] {
         assert_eq!(op(operation, 1, 2, sim_world), None, "{operation:#x}");
     }

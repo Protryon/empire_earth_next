@@ -8,7 +8,6 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
 };
 use crate::menu::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
-use crate::menu::chat::EE_SCREENS_TEXT_CH_CHAT;
 use crate::menu::menus::{EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER};
 use crate::menu::save_load::{EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME};
 use crate::menu::settings_form::{
@@ -173,10 +172,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_message(t, arg != 0);
             0
         }
-        EE_SCREENS_TEXT_CH_CHAT => {
-            c.tp_ch_chat(t);
-            0
-        }
         // the load and save screens' (save_load.rs)
         EE_SCREENS_TEXT_LOAD_SAVED_NAME => {
             c.tp_load_saved_name(Text::of(parts(text)[0]));
@@ -298,7 +293,6 @@ mod tests {
             EE_SCREENS_TEXT_AUDIO_DEVICE,
             EE_SCREENS_TEXT_QUESTION,
             EE_SCREENS_TEXT_MESSAGE,
-            EE_SCREENS_TEXT_CH_CHAT,
             EE_SCREENS_TEXT_LOAD_SAVED_NAME,
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
