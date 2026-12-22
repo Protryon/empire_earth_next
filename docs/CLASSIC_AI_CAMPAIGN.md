@@ -52,6 +52,11 @@ two cutters fared better but their town lost 26 more
 citizens in combat in five minutes. The [short replays](CLASSIC_RECRUITS_UNDER_FIRE.md#keeping-the-new-trees-inside-town)
 test whether to restrict these assignments to the home
 area and separate fishing losses from land casualties.
+Across [all 32 Low starts](CLASSIC_RECRUITS_UNDER_FIRE.md#all-32-low-starts),
+15 of 30 first workers returned wood before another order,
+up from seven. The towns lost 34 additional land citizens
+and collected 0.84% less outside wood. The rule remains
+available for experiments.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
