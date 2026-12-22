@@ -2,8 +2,7 @@
 //! close events, its 13 control events, the deferred save and the "save before ..." questions' and the delete
 //! question's callbacks) over a host ([`CampaignEditorHost`]) whose calls are each one toolkit call or one call of the
 //! editor's model (the original's `EECampaignEditorBehavior`, Rust's whole in `campaign_model.rs`). The form keeps no state of its own; the original's `dynamic_cast` checks are the
-//! host's [`ControlOp::IsKind`], asked before each control's read or write, as the original asked them; the calls on
-//! the form's controls are typed [`ControlOp`]s ([`CampaignEditorHost::control`]).
+//! host's [`EditorControls::is_kind`], asked before each control's read or write, as the original asked them.
 
 use crate::iced_ui::nav::Model;
 use crate::menu::campaign_model::{CampaignList, Field};
@@ -61,11 +60,7 @@ pub fn event_for_control(id: u32) -> u32 {
     }
 }
 
-pub const EE_SCREENS_TEXT_CE_QUESTION: u32 = 0x30a; // put (CE_ASK_*) the question on the event's form
-pub const EE_SCREENS_TEXT_CE_TRANSLATE: u32 = 0x30d; // put: EETranslateString, kept
-pub const EE_SCREENS_TEXT_CE_TRANSLATED: u32 = 0x30e; // the kept translation
-
-/// [`ControlOp::IsKind`]'s classes.
+/// [`EditorControls::is_kind`]'s classes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlKind {
     Edit,
@@ -73,12 +68,6 @@ pub enum ControlKind {
     List,
     Combo,
 }
-/// The questions ([`EE_SCREENS_TEXT_CE_QUESTION`]): before opening, creating, the main screen, the editor; delete.
-pub const EE_SCREENS_CE_ASK_OPEN: u32 = 0;
-pub const EE_SCREENS_CE_ASK_NEW: u32 = 1;
-pub const EE_SCREENS_CE_ASK_MAIN: u32 = 2;
-pub const EE_SCREENS_CE_ASK_EDITOR: u32 = 3;
-pub const EE_SCREENS_CE_ASK_DELETE: u32 = 4;
 
 // the form's controls (ee/EEUIManager.h EECampaignEditorControl) and strings (ee/EEStringIDs.h)
 const NAME_EDIT: u32 = 2;
@@ -103,7 +92,6 @@ const IDS_SAVE_BEFORE_EXITING: u32 = 7162;
 const IDS_SELECT_CAMPAIGN_FIRST: u32 = 7208;
 const IDS_DELETE_SELECTED_FILE: u32 = 10013;
 const IDS_PLEASE_WAIT: u32 = 31842;
-const NONE: u32 = u32::MAX;
 
 /// The class of the editor's control `control` as its form row made it, `None` for the
 /// controls the events never ask about: what the original's `dynamic_cast` found on the form.
@@ -161,137 +149,106 @@ pub(crate) fn background_lines(names: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     lines
 }
 
-/// A call of the editor's events on one of its form's controls, typed: what the toolkit's control did, done on the
-/// screen's model (`iced_ui::nav::Model`, form 24 never being made): [`CampaignEditorHost::control`]; [`apply`]
-/// does it on the model.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ControlOp<'a> {
-    /// `dynamic_cast` to the expected control class
-    IsKind(ControlKind),
-    /// the background combo box made again from the scenarios' pictures (`lines`), its "none" line (`none`) put
-    /// first and selected: the open's set-up of the box (`setup`: its search path and extensions too) and a
-    /// background that is no file (the host lists the files)
-    FillBackgrounds {
-        setup: bool,
-        lines: Vec<Vec<u8>>,
-        none: Vec<u8>,
-    },
-    /// a list box's `GetCurrentSelection` when it succeeds (`u32::MAX` otherwise), its line count and a line
-    ListSelected,
-    ListCount,
-    ListLine(u32),
-    /// `AppendStringArray`: the texts
-    ListAppend(&'a [Vec<u8>]),
-    /// `ChangeSelectionIndex(line, false, scroll)`: no event
-    ListSelect {
-        line: u32,
-        scroll: bool,
-    },
-    ListClearSelection,
-    ListClear,
-    /// a combo box's selection (`u32::MAX` for none), line count, line and `SetCurrentSelection`
-    ComboSelection,
-    ComboCount,
-    ComboLine(u32),
-    ComboSelect(u32),
-    /// the combo box's line `index` equals the text with the case folded (`EqualsIgnoreCase`)
-    ComboEquals(u32, &'a [u8]),
-    /// an entity group's `Enable` / `Disable`
-    Group(bool),
-    /// an edit box's first line (`GetLine(0)`) and whole text (`GetAllText`; a model keeps no wrapped lines: both its
-    /// text), its `SetText`, a label's `SetText`
-    EditText,
-    AllText,
-    SetEditText(&'a [u8]),
-    SetLabel(&'a [u8]),
+/// What the editor's events do with the controls of their form, as the toolkit's controls did it.
+pub trait EditorControls {
+    /// The original's `dynamic_cast` to the control's expected class.
+    fn is_kind(&mut self, control: u32, kind: ControlKind) -> bool;
+    /// A list box's selected line, when it has one.
+    fn list_selected(&mut self, control: u32) -> Option<u32>;
+    fn list_count(&mut self, control: u32) -> u32;
+    fn list_line(&mut self, control: u32, line: u32) -> Vec<u8>;
+    fn list_append(&mut self, control: u32, lines: &[Vec<u8>]);
+    /// Selects `line` without the list's event; `scroll` brings it into view.
+    fn list_select(&mut self, control: u32, line: u32, scroll: bool);
+    fn list_clear_selection(&mut self, control: u32);
+    fn list_clear(&mut self, control: u32);
+    fn combo_selection(&mut self, control: u32) -> Option<u32>;
+    fn combo_count(&mut self, control: u32) -> u32;
+    fn combo_line(&mut self, control: u32, line: u32) -> Vec<u8>;
+    /// (no event hangs on the background combo box)
+    fn combo_select(&mut self, control: u32, line: u32);
+    /// Whether the combo box's `line` equals `text` with the case folded.
+    fn combo_equals(&mut self, control: u32, line: u32, text: &[u8]) -> bool;
+    fn enable_group(&mut self, group: u32, enabled: bool);
+    /// An edit box's first line.
+    fn first_line(&mut self, control: u32) -> Vec<u8>;
+    /// An edit box's whole text.
+    fn all_text(&mut self, control: u32) -> Vec<u8>;
+    fn set_edit_text(&mut self, control: u32, text: &[u8]);
+    fn set_label(&mut self, control: u32, text: &[u8]);
 }
 
-/// The answer of a [`ControlOp`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ControlAnswer {
-    Value(u32),
-    Text(Vec<u8>),
+/// On the screen's model (`iced_ui::nav::Model`: form 24 is never made). It keeps no wrapped lines, so an edit box's
+/// first line is its whole text, and no scroll position: `scroll` does nothing here.
+impl EditorControls for Model {
+    fn is_kind(&mut self, control: u32, kind: ControlKind) -> bool {
+        control_kind(control) == Some(kind)
+    }
+    fn list_selected(&mut self, control: u32) -> Option<u32> {
+        self.list_selection_checked(control).filter(|_| Model::list_count(self, control) > 0)
+    }
+    fn list_count(&mut self, control: u32) -> u32 {
+        Model::list_count(self, control)
+    }
+    fn list_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+        Model::list_line(self, control, line)
+    }
+    fn list_append(&mut self, control: u32, lines: &[Vec<u8>]) {
+        for line in lines {
+            Model::list_append(self, control, line);
+        }
+    }
+    fn list_select(&mut self, control: u32, line: u32, _scroll: bool) {
+        Model::list_select(self, control, line, false);
+    }
+    fn list_clear_selection(&mut self, control: u32) {
+        Model::list_clear_selection(self, control);
+    }
+    fn list_clear(&mut self, control: u32) {
+        Model::list_clear(self, control);
+    }
+    fn combo_selection(&mut self, control: u32) -> Option<u32> {
+        self.combo_selection_checked(control)
+    }
+    fn combo_count(&mut self, control: u32) -> u32 {
+        self.combo_lines(control).len() as u32
+    }
+    fn combo_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+        self.combo_lines(control).get(line as usize).cloned().unwrap_or_default()
+    }
+    fn combo_select(&mut self, control: u32, line: u32) {
+        Model::combo_select(self, control, line);
+    }
+    fn combo_equals(&mut self, control: u32, line: u32, text: &[u8]) -> bool {
+        let line = EditorControls::combo_line(self, control, line);
+        crate::civilization::civ_list::compare_no_case(&line, text) == std::cmp::Ordering::Equal
+    }
+    fn enable_group(&mut self, group: u32, enabled: bool) {
+        self.set_group_enabled(group, enabled);
+    }
+    fn first_line(&mut self, control: u32) -> Vec<u8> {
+        self.edit_text(control)
+    }
+    fn all_text(&mut self, control: u32) -> Vec<u8> {
+        self.edit_text(control)
+    }
+    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+        Model::set_edit_text(self, control, &edit_box_text(control, text));
+    }
+    fn set_label(&mut self, control: u32, text: &[u8]) {
+        Model::set_label(self, control, text);
+    }
 }
 
-impl ControlAnswer {
-    pub(crate) fn value(self) -> u32 {
-        match self {
-            ControlAnswer::Value(v) => v,
-            ControlAnswer::Text(_) => 0,
-        }
-    }
-    pub(crate) fn text(self) -> Vec<u8> {
-        match self {
-            ControlAnswer::Text(t) => t,
-            ControlAnswer::Value(_) => Vec::new(),
-        }
-    }
-}
-
-/// `call` on control `control` of the editor's model `m`.
-pub(crate) fn apply(m: &mut Model, control: u32, call: ControlOp<'_>) -> ControlAnswer {
-    use ControlAnswer::{Text, Value};
-    match call {
-        ControlOp::IsKind(kind) => Value((control_kind(control) == Some(kind)) as u32),
-        ControlOp::FillBackgrounds { lines, none, .. } => {
-            m.combo_fill(control, lines);
-            m.combo_insert(control, &none, 0);
-            m.combo_select(control, 0);
-            Value(0)
-        }
-        ControlOp::ListSelected => {
-            Value(m.list_selection_checked(control).filter(|_| m.list_count(control) > 0).unwrap_or(NONE))
-        }
-        ControlOp::ListCount => Value(m.list_count(control)),
-        ControlOp::ListLine(line) => Text(m.list_line(control, line)),
-        ControlOp::ListAppend(text) => {
-            for line in text {
-                m.list_append(control, line);
-            }
-            Value(0)
-        }
-        ControlOp::ListSelect { line, .. } => {
-            m.list_select(control, line, false);
-            Value(0)
-        }
-        ControlOp::ListClearSelection => {
-            m.list_clear_selection(control);
-            Value(0)
-        }
-        ControlOp::ListClear => {
-            m.list_clear(control);
-            Value(0)
-        }
-        ControlOp::ComboSelection => Value(m.combo_selection_checked(control).unwrap_or(NONE)),
-        ControlOp::ComboCount => Value(m.combo_lines(control).len() as u32),
-        ControlOp::ComboLine(line) => Text(m.combo_lines(control).get(line as usize).cloned().unwrap_or_default()),
-        ControlOp::ComboSelect(line) => {
-            // (no event hangs on the background combo box)
-            m.combo_select(control, line);
-            Value(0)
-        }
-        ControlOp::ComboEquals(line, text) => {
-            let line = m.combo_lines(control).get(line as usize).cloned().unwrap_or_default();
-            Value((crate::civilization::civ_list::compare_no_case(&line, text) == std::cmp::Ordering::Equal) as u32)
-        }
-        ControlOp::Group(enabled) => {
-            m.set_group_enabled(control, enabled);
-            Value(0)
-        }
-        ControlOp::EditText | ControlOp::AllText => Text(m.edit_text(control)),
-        ControlOp::SetEditText(text) => {
-            m.set_edit_text(control, &edit_box_text(control, text));
-            Value(0)
-        }
-        ControlOp::SetLabel(text) => {
-            m.set_label(control, text);
-            Value(0)
-        }
-    }
+/// The background combo box made again: the pictures' `lines` with the "none" line put first and selected.
+pub(crate) fn fill_backgrounds(m: &mut Model, lines: Vec<Vec<u8>>, none: &[u8]) {
+    m.combo_fill(BACKGROUND_COMBO, lines);
+    m.combo_insert(BACKGROUND_COMBO, none, 0);
+    m.combo_select(BACKGROUND_COMBO, 0);
 }
 
 /// The toolkit's and the model's calls, on the event's form. Texts are the game's UTF-8 bytes.
-pub trait CampaignEditorHost {
+pub trait CampaignEditorHost: EditorControls {
     fn launch_scenario_editor(&mut self, world: &mut ee_sim::World);
     fn post_save_continuation(&mut self);
     fn close_screen(&mut self);
@@ -317,45 +274,25 @@ pub trait CampaignEditorHost {
     fn translate(&mut self, text: &[u8]) -> Vec<u8>;
     fn message(&mut self, text: &[u8], close: bool);
     fn none_found(&mut self, text: &[u8]);
-    /// A call on the form's control `control`.
-    fn control(&mut self, control: u32, call: ControlOp<'_>) -> ControlAnswer;
-}
-
-/// The background combo box's refill, its files and "none" line the host's to find.
-fn fill_backgrounds(setup: bool) -> ControlOp<'static> {
-    ControlOp::FillBackgrounds { setup, lines: Vec::new(), none: Vec::new() }
-}
-
-fn is<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, kind: ControlKind) -> bool {
-    h.control(control, ControlOp::IsKind(kind)).value() != 0
-}
-/// A list box's selection (`GetCurrentSelection` is `kErrorOK`).
-fn selection<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32) -> Option<u32> {
-    let s = h.control(control, ControlOp::ListSelected).value();
-    (s != NONE).then_some(s)
-}
-fn list_line<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, line: u32) -> Vec<u8> {
-    h.control(control, ControlOp::ListLine(line)).text()
-}
-fn select<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, line: u32, scroll: bool) {
-    h.control(control, ControlOp::ListSelect { line, scroll });
+    /// The background combo box filled again with the scenarios' pictures, its "none" line first and selected; `setup`:
+    /// by the form's open, which set the box's search path and extensions first.
+    fn fill_backgrounds(&mut self, setup: bool);
 }
 
 /// An edit box's first line, or with `all` its whole text; `None` when the control is not an edit box.
 fn read_edit<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32, all: bool) -> Option<Vec<u8>> {
-    if !is(h, control, ControlKind::Edit) {
+    if !h.is_kind(control, ControlKind::Edit) {
         return None;
     }
-    Some(h.control(control, if all { ControlOp::AllText } else { ControlOp::EditText }).text())
+    Some(if all { h.all_text(control) } else { h.first_line(control) })
 }
 
 /// `ReadAuthor`: the background combo box's selected file (empty for none); `None` when it is not one.
 fn read_background<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8>> {
-    if !is(h, BACKGROUND_COMBO, ControlKind::Combo) {
+    if !h.is_kind(BACKGROUND_COMBO, ControlKind::Combo) {
         return None;
     }
-    let s = h.control(BACKGROUND_COMBO, ControlOp::ComboSelection).value();
-    Some(if s != NONE { h.control(BACKGROUND_COMBO, ControlOp::ComboLine(s)).text() } else { Vec::new() })
+    Some(h.combo_selection(BACKGROUND_COMBO).map_or_else(Vec::new, |line| h.combo_line(BACKGROUND_COMBO, line)))
 }
 
 /// `ReadForm`: the form's fields into the model in the original's order, stopping at the first missing control.
@@ -385,39 +322,39 @@ fn read_form<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
 
 /// A text into an edit box and its read-only label, each if it is one.
 fn show_edit_and_label<H: CampaignEditorHost + ?Sized>(h: &mut H, edit: u32, label: u32, text: &[u8]) {
-    if is(h, edit, ControlKind::Edit) {
-        h.control(edit, ControlOp::SetEditText(text));
+    if h.is_kind(edit, ControlKind::Edit) {
+        h.set_edit_text(edit, text);
     }
-    if is(h, label, ControlKind::Label) {
-        h.control(label, ControlOp::SetLabel(text));
+    if h.is_kind(label, ControlKind::Label) {
+        h.set_label(label, text);
     }
 }
 
 fn show_password<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
-    if is(h, PASSWORD_EDIT, ControlKind::Edit) {
-        h.control(PASSWORD_EDIT, ControlOp::SetEditText(text));
+    if h.is_kind(PASSWORD_EDIT, ControlKind::Edit) {
+        h.set_edit_text(PASSWORD_EDIT, text);
     }
 }
 
 /// `ShowAuthor`: the background selected by name (case-insensitive), else a new "none" line; its label.
 fn show_background<H: CampaignEditorHost + ?Sized>(h: &mut H, text: &[u8]) {
     let mut found = false;
-    if is(h, BACKGROUND_COMBO, ControlKind::Combo) {
+    if h.is_kind(BACKGROUND_COMBO, ControlKind::Combo) {
         let mut i = 0;
-        while i < h.control(BACKGROUND_COMBO, ControlOp::ComboCount).value() {
-            if h.control(BACKGROUND_COMBO, ControlOp::ComboEquals(i, text)).value() != 0 {
+        while i < h.combo_count(BACKGROUND_COMBO) {
+            if h.combo_equals(BACKGROUND_COMBO, i, text) {
                 found = true;
-                h.control(BACKGROUND_COMBO, ControlOp::ComboSelect(i));
+                h.combo_select(BACKGROUND_COMBO, i);
                 break;
             }
             i += 1;
         }
         if !found {
-            h.control(BACKGROUND_COMBO, fill_backgrounds(false));
+            h.fill_backgrounds(false);
         }
     }
-    if is(h, BACKGROUND_LABEL, ControlKind::Label) {
-        h.control(BACKGROUND_LABEL, ControlOp::SetLabel(if found { text } else { b"" }));
+    if h.is_kind(BACKGROUND_LABEL, ControlKind::Label) {
+        h.set_label(BACKGROUND_LABEL, if found { text } else { b"" });
     }
 }
 
@@ -430,14 +367,14 @@ fn show_list<H: CampaignEditorHost + ?Sized>(
     sim_world: &mut ee_sim::World,
 ) {
     let lines = h.campaign_list(list, sim_world);
-    if !is(h, control, ControlKind::List) {
+    if !h.is_kind(control, ControlKind::List) {
         return;
     }
-    let kept = selection(h, control);
-    h.control(control, ControlOp::ListClear);
-    h.control(control, ControlOp::ListAppend(&lines));
+    let kept = h.list_selected(control);
+    h.list_clear(control);
+    h.list_append(control, &lines);
     if let Some(line) = kept {
-        select(h, control, line, true);
+        h.list_select(control, line, true);
     }
 }
 
@@ -445,9 +382,9 @@ fn show_list<H: CampaignEditorHost + ?Sized>(
 fn show_scenario_list<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let lines = h.campaign_list(CampaignList::ScenarioList, sim_world);
     let ok = h.list_ok();
-    if is(h, ASSETS_LIST, ControlKind::List) {
-        h.control(ASSETS_LIST, ControlOp::ListClear);
-        h.control(ASSETS_LIST, ControlOp::ListAppend(&lines));
+    if h.is_kind(ASSETS_LIST, ControlKind::List) {
+        h.list_clear(ASSETS_LIST);
+        h.list_append(ASSETS_LIST, &lines);
     }
     if !ok {
         let text = h.error();
@@ -464,9 +401,9 @@ fn show_scenario_lists<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mu
 /// `RefreshForm`: the model's fields and every list, then the page for its lock state.
 fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let name = h.field(Field::Name);
-    if is(h, NAME_EDIT, ControlKind::Edit) {
+    if h.is_kind(NAME_EDIT, ControlKind::Edit) {
         let text = h.translate(&name);
-        h.control(NAME_EDIT, ControlOp::SetEditText(&text));
+        h.set_edit_text(NAME_EDIT, &text);
     }
     let author = h.field(Field::Author);
     show_edit_and_label(h, AUTHOR_EDIT, AUTHOR_LABEL, &author);
@@ -483,11 +420,11 @@ fn refresh<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wo
     show_list(h, CampaignList::Campaigns, FILE_LIST, sim_world);
     show_scenario_lists(h, sim_world);
     // the editing page, or the password page for a locked campaign
-    h.control(2, ControlOp::Group(false));
-    h.control(1, ControlOp::Group(true));
+    h.enable_group(2, false);
+    h.enable_group(1, true);
     if !h.unlocked() {
-        h.control(1, ControlOp::Group(false));
-        h.control(2, ControlOp::Group(true));
+        h.enable_group(1, false);
+        h.enable_group(2, true);
     }
 }
 
@@ -509,8 +446,8 @@ fn unsaved<H: CampaignEditorHost + ?Sized>(h: &mut H) -> bool {
 fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
     let mut r = h.new_campaign();
     if r == 0 {
-        if is(h, FILE_LIST, ControlKind::List) {
-            h.control(FILE_LIST, ControlOp::ListClearSelection);
+        if h.is_kind(FILE_LIST, ControlKind::List) {
+            h.list_clear_selection(FILE_LIST);
             show_password(h, b"");
             refresh(h, sim_world);
         } else {
@@ -522,11 +459,11 @@ fn new_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_si
 
 /// `GetSelectedCampaign`: the selected campaign's file name (with the campaign extension).
 fn selected_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8>> {
-    if !is(h, FILE_LIST, ControlKind::List) {
+    if !h.is_kind(FILE_LIST, ControlKind::List) {
         return None;
     }
-    let line = selection(h, FILE_LIST)?;
-    let mut name = list_line(h, FILE_LIST, line);
+    let line = h.list_selected(FILE_LIST)?;
+    let mut name = h.list_line(FILE_LIST, line);
     // ((const char*) of the line: up to a 0 byte)
     if let Some(end) = name.iter().position(|&b| b == 0) {
         name.truncate(end);
@@ -537,11 +474,11 @@ fn selected_campaign<H: CampaignEditorHost + ?Sized>(h: &mut H) -> Option<Vec<u8
 
 /// The selected line of a scenario list; the available list's must not be empty.
 fn selected_scenario<H: CampaignEditorHost + ?Sized>(h: &mut H, control: u32) -> Option<Vec<u8>> {
-    if !is(h, control, ControlKind::List) {
+    if !h.is_kind(control, ControlKind::List) {
         return None;
     }
-    let line = selection(h, control)?;
-    let name = list_line(h, control, line);
+    let line = h.list_selected(control)?;
+    let name = h.list_line(control, line);
     (control != AVAILABLE_LIST || !name.is_empty()).then_some(name)
 }
 
@@ -580,10 +517,10 @@ fn save_now<H: CampaignEditorHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::W
 
 /// `MoveSelection`: the campaign's scenario list's selection moved (not above the top).
 fn move_selection<H: CampaignEditorHost + ?Sized>(h: &mut H, delta: i32) -> bool {
-    if !is(h, SCENARIOS_LIST, ControlKind::List) {
+    if !h.is_kind(SCENARIOS_LIST, ControlKind::List) {
         return false;
     }
-    let Some(line) = selection(h, SCENARIOS_LIST) else {
+    let Some(line) = h.list_selected(SCENARIOS_LIST) else {
         return false;
     };
     // (long)(inDelta + unsigned long): 32-bit, wrapping
@@ -591,19 +528,18 @@ fn move_selection<H: CampaignEditorHost + ?Sized>(h: &mut H, delta: i32) -> bool
     if index < 0 {
         return false;
     }
-    select(h, SCENARIOS_LIST, index as u32, true);
+    h.list_select(SCENARIOS_LIST, index as u32, true);
     true
 }
 
 /// The prompt selects both the localized text and its callback pair.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
 pub enum CampaignPrompt {
-    Open = EE_SCREENS_CE_ASK_OPEN,
-    New = EE_SCREENS_CE_ASK_NEW,
-    Main = EE_SCREENS_CE_ASK_MAIN,
-    Editor = EE_SCREENS_CE_ASK_EDITOR,
-    Delete = EE_SCREENS_CE_ASK_DELETE,
+    Open,
+    New,
+    Main,
+    Editor,
+    Delete,
 }
 fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, prompt: CampaignPrompt) {
     let id = match prompt {
@@ -623,7 +559,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
     }
     Some(match event {
         EE_SCREENS_CE_OPEN => {
-            h.control(BACKGROUND_COMBO, fill_backgrounds(true));
+            h.fill_backgrounds(true);
             h.reset(sim_world);
             let r = new_campaign(h, sim_world);
             refresh(h, sim_world);
@@ -724,11 +660,11 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
         }
         EE_SCREENS_CE_SAVE_BEFORE_OPEN => {
             // a save that adds a file to the list moves the selection down a line first
-            let count = h.control(FILE_LIST, ControlOp::ListCount).value();
+            let count = h.list_count(FILE_LIST);
             if save_now(h, sim_world) == 0 {
-                if count < h.control(FILE_LIST, ControlOp::ListCount).value() {
-                    if let Some(line) = selection(h, FILE_LIST) {
-                        select(h, FILE_LIST, line.wrapping_add(1), false);
+                if count < h.list_count(FILE_LIST) {
+                    if let Some(line) = h.list_selected(FILE_LIST) {
+                        h.list_select(FILE_LIST, line.wrapping_add(1), false);
                     }
                 }
                 open_campaign(h, sim_world);
@@ -838,23 +774,23 @@ mod tests {
 
     #[test]
     fn the_control_calls_on_the_model() {
-        let mut m = Model::default();
-        apply(&mut m, AVAILABLE_LIST, ControlOp::ListAppend(&[b"Scen1".to_vec(), b"Scen2".to_vec()]));
-        assert_eq!(m.list_lines(AVAILABLE_LIST), [b"Scen1".to_vec(), b"Scen2".to_vec()]);
-        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelected).value(), NONE);
-        apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelect { line: 9, scroll: true });
-        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListSelected).value(), 1, "past the end: the last line");
-        assert_eq!(apply(&mut m, AVAILABLE_LIST, ControlOp::ListLine(1)).text(), b"Scen2");
-        let fill =
-            ControlOp::FillBackgrounds { setup: true, lines: vec![b"rome.jpg".to_vec()], none: b"<NONE>".to_vec() };
-        apply(&mut m, BACKGROUND_COMBO, fill);
-        assert_eq!(m.combo_lines(BACKGROUND_COMBO), [b"<NONE>".to_vec(), b"rome.jpg".to_vec()]);
-        assert_eq!(apply(&mut m, BACKGROUND_COMBO, ControlOp::ComboSelection).value(), 0);
-        assert_eq!(apply(&mut m, BACKGROUND_COMBO, ControlOp::ComboEquals(1, b"ROME.JPG")).value(), 1);
-        assert_eq!(apply(&mut m, PASSWORD_EDIT, ControlOp::IsKind(ControlKind::List)).value(), 0);
-        apply(&mut m, NAME_EDIT, ControlOp::SetEditText(b"Odyssey"));
-        assert_eq!(apply(&mut m, NAME_EDIT, ControlOp::AllText).text(), b"Odyssey");
-        apply(&mut m, 2, ControlOp::Group(false));
-        assert_eq!(m.group_enabled(2), Some(false));
+        let mut model = Model::default();
+        let m: &mut dyn EditorControls = &mut model;
+        m.list_append(AVAILABLE_LIST, &[b"Scen1".to_vec(), b"Scen2".to_vec()]);
+        assert_eq!(m.list_count(AVAILABLE_LIST), 2);
+        assert_eq!(m.list_selected(AVAILABLE_LIST), None);
+        m.list_select(AVAILABLE_LIST, 9, true);
+        assert_eq!(m.list_selected(AVAILABLE_LIST), Some(1), "past the end: the last line");
+        assert_eq!(m.list_line(AVAILABLE_LIST, 0), b"Scen1");
+        assert_eq!(m.list_line(AVAILABLE_LIST, 1), b"Scen2");
+        assert!(!m.is_kind(PASSWORD_EDIT, ControlKind::List));
+        m.set_edit_text(NAME_EDIT, b"Odyssey");
+        assert_eq!(m.all_text(NAME_EDIT), b"Odyssey");
+        m.enable_group(2, false);
+        fill_backgrounds(&mut model, vec![b"rome.jpg".to_vec()], b"<NONE>");
+        assert_eq!(model.combo_lines(BACKGROUND_COMBO), [b"<NONE>".to_vec(), b"rome.jpg".to_vec()]);
+        assert_eq!(EditorControls::combo_selection(&mut model, BACKGROUND_COMBO), Some(0));
+        assert!(model.combo_equals(BACKGROUND_COMBO, 1, b"ROME.JPG"));
+        assert_eq!(model.group_enabled(2), Some(false));
     }
 }

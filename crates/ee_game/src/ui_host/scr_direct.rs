@@ -175,6 +175,7 @@ pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
 pub(crate) fn tp_go_question(yes_event: u32, t: EeScreensShimText) {
     question(text(t), [Some(crate::menu::dialog::request::Question::Options(yes_event)), None])
 }
-pub(crate) fn tp_ce_question(_form: usize, index: u32, t: EeScreensShimText) {
-    question(text(t), crate::menu::question_answers_ffi::campaign(index))
+/// One of the campaign editor's questions.
+pub(crate) fn campaign_question(prompt: crate::menu::campaign_editor::CampaignPrompt, text: &[u8]) {
+    question(text, crate::menu::question_answers_ffi::campaign(prompt))
 }

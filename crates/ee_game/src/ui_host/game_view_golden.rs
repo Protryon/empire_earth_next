@@ -122,6 +122,9 @@ impl ViewHost for Replay {
 /// `EE_SCREENS_OP_LE_PLAYER_COLOUR`, the lobby's form's (gone with the form).
 const LOBBY_PLAYER_COLOUR: u32 = 0x1ca;
 
+/// `EE_SCREENS_TEXT_CE_TRANSLATED`, which the campaign editor's host reads itself (`menu::campaign_editor_ffi`).
+const EDITOR_TRANSLATION: u32 = 0x30e;
+
 /// The replay of a trace; the number of ops and texts checked.
 fn replay(trace: &str, sim_world: &ee_sim::World) -> (usize, usize) {
     let mut h = Replay::default();
@@ -153,6 +156,7 @@ fn replay(trace: &str, sim_world: &ee_sim::World) -> (usize, usize) {
                 assert_eq!(h.calls, want, "line {n}: {line}");
                 ops += 1;
             }
+            "text" if num(1) == EDITOR_TRANSLATION => {}
             "text" => {
                 assert_eq!(text(&mut h, num(1), num(2), sim_world), Some(unhex(w[3])), "line {n}: {line}");
                 texts += 1;

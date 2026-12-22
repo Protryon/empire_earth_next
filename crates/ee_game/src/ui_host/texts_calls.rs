@@ -7,7 +7,6 @@ use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME,
     EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
 };
-use crate::menu::campaign_editor::{EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_TEXT_CE_TRANSLATE};
 use crate::menu::menus::{EE_SCREENS_TEXT_MESSAGE, EE_SCREENS_TEXT_PLAYER};
 use crate::menu::save_load::{EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME};
 use crate::menu::settings_form::{
@@ -190,14 +189,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_le_send_map_type(arg, t);
             0
         }
-        EE_SCREENS_TEXT_CE_QUESTION => {
-            c.tp_ce_question(form, arg % 5, t);
-            0
-        }
-        EE_SCREENS_TEXT_CE_TRANSLATE => {
-            crate::ui_runtime::ui_helpers::translate(c, text);
-            0
-        }
         _ => return None,
     })
 }
@@ -205,7 +196,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::menu::campaign_editor::EE_SCREENS_CE_ASK_MAIN;
     use crate::ui_host::game_cpp::Fake;
 
     #[test]
@@ -276,15 +266,6 @@ mod tests {
     }
 
     #[test]
-    fn questions_keep_the_answer_and_callback_data_without_a_manager() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut f = Fake::default();
-        put(&mut f, 0x10, EE_SCREENS_TEXT_CE_QUESTION, 7, b"q", sim_world);
-        put(&mut f, 0, EE_SCREENS_TEXT_CE_QUESTION, EE_SCREENS_CE_ASK_MAIN, b"m", sim_world);
-        assert_eq!(f.calls(), "tp_ce_question(16, 2, \"q\")\ntp_ce_question(0, 2, \"m\")");
-    }
-
-    #[test]
     fn each_put_is_one_call() {
         let sim_world = &mut ee_sim::World::new();
         for which in [
@@ -297,7 +278,6 @@ mod tests {
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
-            EE_SCREENS_TEXT_CE_TRANSLATE,
         ] {
             let mut f = Fake::default();
             assert!(put(&mut f, 0, which, 0, b"t", sim_world).is_some(), "{which}");
