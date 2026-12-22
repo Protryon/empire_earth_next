@@ -326,7 +326,8 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
     }
-    let params = h.sound_parameters(UnitSound { class, unit, sound }, sim_world);
+    let params =
+        if audio.catalog.unheard() { [0.; 3] } else { h.sound_parameters(UnitSound { class, unit, sound }, sim_world) };
     audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
     steps
 }
