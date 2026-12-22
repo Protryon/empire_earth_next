@@ -45,6 +45,12 @@ pub trait Game: Send + Sync {
     fn click(&self, form: u32, control: u32, sim_world: &mut ee_sim::World) -> i32;
     fn combo_lines(&self, control: i32) -> Option<(Vec<String>, i32)>;
     fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool;
+    /// The lobby is on top and set up: a pick holds as soon as it is made.
+    fn lobby_ready(&self) -> bool;
+    /// The interface has handled everything posted to it, and what that posted in turn (waits for it).
+    fn interface_idle(&self) -> bool;
+    /// The new game runs, and the threads that loaded it have nothing left to do for it (waits for them).
+    fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool;
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
@@ -169,6 +175,15 @@ impl Game for CppGame {
     }
     fn combo_select(&self, control: i32, index: u32, sim_world: &mut ee_sim::World) -> bool {
         super::sim_host::combo_select(control, index, sim_world)
+    }
+    fn lobby_ready(&self) -> bool {
+        super::sim_host::lobby_ready()
+    }
+    fn interface_idle(&self) -> bool {
+        super::sim_host::interface_idle()
+    }
+    fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool {
+        super::sim_host::loading_settled(owner)
     }
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)> {
         super::sim_host::list_lines(which)

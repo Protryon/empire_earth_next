@@ -78,6 +78,32 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     })
 }
 
+/// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
+/// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
+pub fn lobby_ready() -> bool {
+    let _lock = UiLock::hold();
+    crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
+}
+
+/// Twice through the interface's queue: the second time takes what handling the first posted.
+pub fn interface_idle() -> bool {
+    use crate::ui_runtime::ui_objects::wait_for_queue;
+    wait_for_queue(10_000) && wait_for_queue(10_000)
+}
+
+/// The server runs the game, the tick that started it is over, and the pre-loader and the interface have handled
+/// what the loading posted to them. Before this, a late input of theirs would reach a tick that depends on the
+/// threads' timing.
+pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
+    use ee_net::net::{ffi_server::EeNetSvGet, server::STATE_RUNNING};
+    let net = gc::net::global();
+    if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
+        return false;
+    }
+    let tick_over = net.server.and_then(|s| s.with_communications_tick(|| ())).is_some();
+    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
+}
+
 /// Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
     let _lock = UiLock::hold();

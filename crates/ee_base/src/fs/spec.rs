@@ -675,6 +675,24 @@ impl FileSpec {
         if !self.is_directory() {
             return Err(Error::Failed);
         }
+        self.first_match(pattern, out, startup_volume, startup_directory)
+    }
+
+    /// [`first_file`](Self::first_file) that leaves a missing directory to the search, which then has no match (a
+    /// name that ends in a separator can only match inside a directory).
+    pub(super) fn first_match(
+        &mut self,
+        pattern: &CStr,
+        out: &mut FileSpec,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
+    ) -> Result<()> {
+        if !self.file.is_empty() || !fits(&[&self.volume, &self.directory]) {
+            return Err(Error::Failed);
+        }
+        if !self.directory.ends_with(b"\\") && !self.is_directory() {
+            return Err(Error::Failed);
+        }
         let mut p = path(&[&self.volume, &self.directory]);
         p.extend_from_slice(pattern.to_bytes());
         // FSFileSpec theSpec(thePath): only its volume and directory are read

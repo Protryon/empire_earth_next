@@ -7,9 +7,11 @@
 //! answers these members have always given without one.
 
 use super::session_objs::{self, SessionId};
+use ee_net::msgid::NEMessageID;
 use ee_net::net::ffi_client::ClientId;
 use ee_net::net::ffi_comms::{CommsId, EeNetCommsField};
-use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet, ServerId};
+use ee_net::net::ffi_server::{EeNetSvEvent, EeNetSvGet, EeNetSvSet, ServerId};
+use ee_net::net::server::STATE_CLOSED;
 use ee_net::net::NetError;
 
 /// The handles of a communications object: its fields, and its server or client (never both).
@@ -95,8 +97,18 @@ impl Input {
                 Ok(())
             }
             Self::Local(net, message, player, guaranteed) => {
+                let starts = crate::lle::nemsg::message_type(message.0) == NEMessageID::kNetMessageStartGame as u8;
                 let result = match (net.server, net.client) {
-                    (Some(s), _) => s.process_local_user_input(message.0, player),
+                    (Some(s), _) => {
+                        let result = s.process_local_user_input(message.0, player);
+                        // The headless simulation's lobby and loading do not wait for the next send interval. An
+                        // input made while the game starts waits for the game's own first tick, as in any game.
+                        let before_play = starts || net.sv_get(EeNetSvGet::GameState) <= u32::from(STATE_CLOSED);
+                        if before_play && ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+                            s.set_event(EeNetSvEvent::ForceNextCt).ok();
+                        }
+                        result
+                    }
                     (None, Some(c)) => c.process_user_input(message.0, player, guaranteed),
                     (None, None) => Err(NetError::Gone),
                 };
