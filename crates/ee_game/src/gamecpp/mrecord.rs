@@ -15,7 +15,7 @@ use ee_sim::netmsg::records::{
     EE_NETMSG_RECORD_FIELD_NONE, EE_NETMSG_RECORD_FIELD_STRING,
 };
 
-use crate::commands::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
+use crate::commands::game_actions::ActionValue;
 
 use super::P;
 use crate::lle::nemsg::MessageHeader;
@@ -417,24 +417,21 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &[u8]) -> P {
     new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
 }
 
-/// A game action's record value (`EeScreensGaValue`) as the sender's (were EEARust.cpp's EEMRecordValue
+/// A game action's record value (`ActionValue`) as the sender's (were EEARust.cpp's EEMRecordValue
 /// conversions): a point (`EEMRecordValue(GE2DPoint)`) and a float (`EEMRecordValue(double)`) are float values, an
 /// integer an integer.
-pub fn ga_value(v: &EeScreensGaValue) -> EeGamecppMrValue<'static> {
-    match v.kind {
-        EE_SCREENS_GA_VALUE_POINT => {
-            EeGamecppMrValue { floats: [v.f[0], v.f[1], 0.0], is_float: true, ..EeGamecppMrValue::integer(0) }
-        }
-        EE_SCREENS_GA_VALUE_FLOAT => {
-            EeGamecppMrValue { floats: [v.f[0], 0.0, 0.0], is_float: true, ..EeGamecppMrValue::integer(0) }
-        }
-        _ => EeGamecppMrValue::integer(v.i),
-    }
+pub fn ga_value(v: &ActionValue) -> EeGamecppMrValue<'static> {
+    let floats = match *v {
+        ActionValue::Int(v) => return EeGamecppMrValue::integer(v),
+        ActionValue::Float(v) => [v, 0.0, 0.0],
+        ActionValue::Point([x, y]) => [x, y, 0.0],
+    };
+    EeGamecppMrValue { floats, is_float: true, ..EeGamecppMrValue::integer(0) }
 }
 
 /// Game action messages carry at most seven fields, in wire order.
 #[cfg(not(test))]
-pub(crate) fn action_record(kind: u32, values: &[EeScreensGaValue]) -> P {
+pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> P {
     let fields: Vec<_> = values.iter().take(7).map(ga_value).collect();
     new_record(kind as u8, &fields)
 }
@@ -620,11 +617,11 @@ mod tests {
 
     #[test]
     fn a_game_action_value_is_a_senders_value() {
-        let point = ga_value(&EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_POINT, i: 9, f: [1.5, 2.5] });
+        let point = ga_value(&ActionValue::Point([1.5, 2.5]));
         assert_eq!((point.integer, point.is_float, point.floats), (0, true, [1.5, 2.5, 0.0]));
-        let float = ga_value(&EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_FLOAT, i: 9, f: [3.0, 4.0] });
+        let float = ga_value(&ActionValue::Float(3.0));
         assert_eq!(value_forms(&float), (3, 3.0, true));
-        let int = ga_value(&EeScreensGaValue { kind: 0, i: -4, f: [3.0, 4.0] });
+        let int = ga_value(&ActionValue::Int(-4));
         assert_eq!((value_forms(&int), int.is_float), ((-4, -4.0, true), false));
     }
 

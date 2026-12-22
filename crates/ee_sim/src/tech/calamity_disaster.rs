@@ -50,11 +50,7 @@ fn sound_delay(random: f32) -> f32 {
 }
 
 #[cfg(not(test))]
-fn meteor_storm(
-    step: &mut DisasterStep<'_>,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut crate::World,
-) -> i32 {
+fn meteor_storm(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -> i32 {
     match meteor_tick(&step.fields, step.class.lifetime) {
         MeteorTick::Finished => return 7,
         MeteorTick::Waiting => return 0,
@@ -64,8 +60,8 @@ fn meteor_storm(
     if step.capture {
         OrderObservation::LaunchMeteor.emit(owner, sim_world);
     }
-    calamity_meteor::launch(owner, step.class, &step.links, random, sim_world);
-    let draw = random.generate();
+    calamity_meteor::launch(owner, step.class, &step.links, sim_world);
+    let draw = sim_world.draw();
     if step.capture {
         OrderObservation::RandomGenerate(draw).emit(owner, sim_world);
     }
@@ -74,7 +70,7 @@ fn meteor_storm(
     if step.fields.mFloatPlaceHolder2 < time {
         step.commit(sim_world);
         OrderMedia::PlayAtTarget { handle: step.handle }.emit(owner, sim_world);
-        let delay = sound_delay(random.generate());
+        let delay = sound_delay(sim_world.draw());
         if step.capture {
             OrderObservation::RandomRange(delay).emit(owner, sim_world);
         }
@@ -92,12 +88,7 @@ fn volcano_result(class: &ClassSnapshot, time: f32, effect: i32) -> i32 {
 }
 
 #[cfg(not(test))]
-pub(super) fn update(
-    step: &mut DisasterStep<'_>,
-    elapsed: f32,
-    random: &ee_base::random::RandomStream,
-    sim_world: &mut crate::World,
-) -> i32 {
+pub(super) fn update(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World) -> i32 {
     let time = step.fields.mTimeAlive + elapsed;
     if step.class.kind == kind::VOLCANO {
         OrderMedia::UpdateSound { handle: step.handle, secondary: false }.emit(step.owner, sim_world);
@@ -106,7 +97,7 @@ pub(super) fn update(
     match step.class.kind {
         kind::METEOR_STORM => {
             step.commit(sim_world);
-            meteor_storm(step, random, sim_world)
+            meteor_storm(step, sim_world)
         }
         kind::VOLCANO => {
             let effect = storm::bind_target(step, storm::Target::CheckVolcano, sim_world);

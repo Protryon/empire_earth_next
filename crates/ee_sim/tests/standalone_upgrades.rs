@@ -58,7 +58,7 @@ fn fixture_after(serial: u32) -> (World, [u64; 2]) {
     first.next_unit = 2;
     Roster { seats: vec![first, Seat::human(player(3))], teams: vec![] }.install(&mut world).unwrap();
     world.set_standalone_rate(4, 1.);
-    world.shared.random.set_seed(741);
+    world.restore_gameplay_seed(741);
     world.start_offline_projectiles();
     let handles = bind(&mut world);
     drop(world.take_outputs());

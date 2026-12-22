@@ -55,10 +55,9 @@ fn the_step_routes_moves_lingers_and_ends() {
     // Installed and published maps can diverge during editor transitions.
     world.install_map(Box::new(crate::world::Map::new(1.)));
     let session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.restore_gameplay_seed(6000);
     let owner = &TestOwner(std::sync::Mutex::new(world));
-    let random = &session.shared.random;
     let recording = &session.shared.recording;
-    random.set_seed(6000);
     let mut expected = ee_base::random::URandom::new(6000);
     let handle = request::new(owner, 1, 0, [1, 0], [10, 0], &[true; 17]);
     let mut s = StormState {
@@ -74,7 +73,7 @@ fn the_step_routes_moves_lingers_and_ends() {
         owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
         let step = (owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| {
-                crate::world::environment::Storms::step_storms(owner, 1, time, recording, random, None, sim_world)
+                crate::world::environment::Storms::step_storms(owner, 1, time, recording, None, sim_world)
             })
             .pop()
             .unwrap();
@@ -111,7 +110,7 @@ fn the_step_routes_moves_lingers_and_ends() {
     tick(&mut snow, 5);
     let stay = expected.generate_range(15000., 45000.);
     assert_eq!((snow.fields.mState, snow.fields.mNextMoveTime), (7, ee_base::math::um::lrintf(stay * 2.) as u32 + 5));
-    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
     snow.fields.mState = 2;
     snow.restore([5, 5], &[[5, 5]]);
     assert_eq!(snow.fields.mState, 8);
@@ -143,7 +142,7 @@ fn the_route_costs() {
 #[test]
 fn storm_roll_and_wind_share_the_ordered_stream() {
     use storm::{advance_wind, roll_for_rain, WindChange};
-    let random = ee_base::random::RandomStream::default();
+    let mut random = ee_base::random::RandomStream::default();
     random.set_seed(17);
     let mut expected = ee_base::random::URandom::new(17);
     assert!(!roll_for_rain(|| random.generate(), 3, 3));

@@ -414,7 +414,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
             assert_eq!(child.unit.mHitPoints, 70);
             let pos = child.rts.mTile.unwrap();
             assert!(world.map().unwrap().tile_at_pos(pos).unwrap().unit_snapshot().contains(&child.as_handle()));
-            (pos, world.shared.random.seed())
+            (pos, world.gameplay_seed())
         })
     });
     assert_eq!(points[0], points[1]);

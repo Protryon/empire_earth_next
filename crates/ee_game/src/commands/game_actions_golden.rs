@@ -1,11 +1,17 @@
 //! The golden replay of the game's actions (`golden_game_actions.txt`): the host ops the new side made in the
 //! actions round's golden driver (`build/ga/drv`, the original units against `EEARust` over one fake world), replayed
 //! against `game_actions.rs`: each call's record loaded, the call made, every op and record message checked in order
-//! and answered from the log, the record compared after it; the destructor's ops after the last call.
+//! and answered from the log, the record compared after it; the destructor's ops after the last call. The log has the
+//! original's numbers (`game_actions_numbers.rs`), less what the game never read of them ([`read_arguments`]).
 
 use std::collections::HashMap;
 
+use ee_base::math::types::GeRectangle;
+use ee_sim::ids::UnitHandle;
+use ee_sim::message_ids::EEMessageID;
+
 use crate::commands::game_actions::*;
+use crate::commands::game_actions_numbers::*;
 
 pub(crate) const GOLDEN: &str = include_str!("golden_game_actions.txt");
 
@@ -56,90 +62,104 @@ fn floats(f: &[f32]) -> String {
 
 /// The host: the expected lines of one call, answered in order.
 struct Replay<'a> {
-    lines: Vec<&'a str>,
+    lines: Vec<String>,
     next: usize,
     handles: &'a mut Handles,
     case: String,
+    pointed: Pointed,
 }
 
-impl Replay<'_> {
+impl<'a> Replay<'a> {
+    fn new(lines: &[&str], handles: &'a mut Handles, case: String) -> Self {
+        let mut firewall = None;
+        let lines = lines
+            .iter()
+            .filter_map(|l| if l.starts_with("o ") { read_arguments(l, &mut firewall) } else { Some(l.to_string()) })
+            .collect();
+        Self { lines, next: 0, handles, case, pointed: Pointed::default() }
+    }
+
     fn take(&mut self) -> &str {
         assert!(self.next < self.lines.len(), "{}: an op more than the log's", self.case);
-        let l = self.lines[self.next];
+        let l = &self.lines[self.next];
         self.next += 1;
         l
     }
 }
 
-// Translate the original camera and minimap calls at the trace boundary.
-// No production command needs to know these numeric keys or scratch slots.
-impl GaHost for Replay<'_> {
-    fn change_view(&mut self, command: ViewCommand, world: &mut ee_sim::World) {
-        let mut f = [0.0; 8];
-        let (op, field, handle) = match command {
-            ViewCommand::SetLocation(position) => {
-                f[..3].copy_from_slice(&position);
-                (27, 0, 0)
-            }
-            ViewCommand::PreserveZoom => (27, 1, 0),
-            ViewCommand::MarkChanged => (27, 2, 0),
-            ViewCommand::Follow(unit) => (27, 3, unit.get()),
-            ViewCommand::Scroll { dx, dy } => {
-                f[..2].copy_from_slice(&[dx, dy]);
-                (27, 5, 0)
-            }
-            ViewCommand::StopFollowing => (27, 6, 0),
+/// The original passed these to a host that never read them, or asked for what is gone. What the log's line asks
+/// without them (`None`: nothing).
+fn read_arguments(line: &str, firewall: &mut Option<String>) -> Option<String> {
+    let mut parts: Vec<String> = line.split('|').map(str::to_string).collect();
+    let mut head: Vec<String> = parts[0].split_whitespace().map(str::to_string).collect();
+    let op: u32 = head[1].parse().unwrap();
+    head.resize(11, "0".to_string());
+    let (object, i) = head[2..].split_first_mut().unwrap();
+    let field: i64 = i[0].parse().unwrap_or(-1);
+    match (op, field) {
+        // the EE1 lobby's room; its answer about a firewall came back in the connection request
+        (NET, N_LOBBY_REJOIN) => return None,
+        (NET, N_FIREWALL) => {
+            *firewall = Some(parts[2].clone());
+            return None;
+        }
+        (NET, N_REQUEST) => {
+            assert_eq!(Some(&i[1]), firewall.as_ref(), "{line}");
+            i[1] = "0".into();
+        }
+        // a new client, "after a server"
+        (NET, N_NEW_CLIENT) => i[1] = "0".into(),
+        // the players' list is the action's own (`reset_players`)
+        (EDITOR, E_RESET_COUNT) => return None,
+        // whether the object is the complex unit, for a member that is the same of both
+        (UNIT, field) if ![U_BUILT, U_CONTAINER, U_POSITION].contains(&field) => i[1] = "0".into(),
+        (CLASS, _) => i[1] = "0".into(),
+        // one id read in two ways
+        (PLAYER, P_CURRENT_ID) => i[0] = P_ID.to_string(),
+        // what the tile, the unit and the place were before the call
+        (FIRST_SELECTED, _) => i[0] = "0".into(),
+        (POINT_TILE, _) => i[1..].fill("0".into()),
+        // the world point is every class's
+        (CALAMITY, A_WORLD_POINT) => *object = "0".into(),
+        _ => {}
+    }
+    while head.len() > 3 && head.last().is_some_and(|v| v == "0") {
+        head.pop();
+    }
+    let object = head[2].clone();
+    parts[0] = format!("o {op} {object} {}", head[3..].join(" "));
+    Some(parts.join("|"))
+}
+
+impl Numbered for Replay<'_> {
+    fn view(&mut self, command: ViewCommand) {
+        let (field, unit, f) = match command {
+            ViewCommand::SetLocation(position) => (0, 0, position),
+            ViewCommand::PreserveZoom => (1, 0, [0.0; 3]),
+            ViewCommand::MarkChanged => (2, 0, [0.0; 3]),
+            ViewCommand::Follow(unit) => (3, unit.raw(), [0.0; 3]),
+            ViewCommand::Scroll { dx, dy } => (5, 0, [dx, dy, 0.0]),
+            ViewCommand::StopFollowing => (6, 0, [0.0; 3]),
         };
-        let mut i = [0; 8];
-        i[0] = field;
-        self.op(op, &mut EeScreensGaFields::zeroed(ActionKind::Unbound), handle, &mut i, &mut f, world);
+        self.call(CAMERA, unit, &[field], &f);
     }
-
-    fn camera_zoom(&mut self, world: &mut ee_sim::World) -> f32 {
-        let mut f = [0.0; 8];
-        let mut i = [0; 8];
-        i[0] = 4;
-        self.op(27, &mut EeScreensGaFields::zeroed(ActionKind::Unbound), 0, &mut i, &mut f, world);
-        f[0]
+    fn zoom(&mut self) -> f32 {
+        self.call(CAMERA, 0, &[4], &[]).2[0]
     }
-
-    fn minimap_point(&mut self, action: &mut EeScreensGaFields, world: &mut ee_sim::World) -> (f32, f32) {
-        let mut f = [0.0; 8];
-        self.op(28, action, 0, &mut [0; 8], &mut f, world);
-        (f[0], f[1])
-    }
-
-    fn select_units(
-        &mut self,
-        r: &mut EeScreensGaFields,
-        _: ee_base::math::types::GeRectangle,
-        ty: i32,
-        kind: u8,
-        sim_world: &mut ee_sim::World,
-    ) -> usize {
+    fn select(&mut self, _: GeRectangle, unit_type: i32, kind: EEMessageID) -> usize {
         // The recorded host logged the input rectangle by its symbolic address.
         let rect = self.handles.value("rect") as usize;
-        let mut i = [i64::from(kind), i64::from(ty), 0, 0, 0, 0, 0, 0];
-        self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, rect, &mut i, &mut [0.; 8], sim_world) as usize
+        self.ask(SELECT_UNITS, rect, &[kind as i64, unit_type.into()]) as usize
+    }
+    fn editor(&mut self, call: EditorCall) -> i64 {
+        unreachable!("the log has no {call:?}")
+    }
+    fn pointed(&mut self) -> &mut Pointed {
+        &mut self.pointed
     }
 
-    fn op(
-        &mut self,
-        op: u32,
-        r: &mut EeScreensGaFields,
-        p: usize,
-        i: &mut [i64; 8],
-        f: &mut [f32; 8],
-        _sim_world: &mut ee_sim::World,
-    ) -> i64 {
-        let quick_save = op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_SAVE;
-        // The trace recorded the quick write on its file, which the host now reads from mFile.
-        let p = if op == EE_SCREENS_GA_OP_EDITOR && i[0] == EE_SCREENS_GA_E_QUICK_WRITE {
-            r.mFile.map_or(0, ee_base::fs::FileHandle::raw)
-        } else {
-            p
-        };
-        let got = format!("o {op} {} {}|{}", self.handles.name(p as i64), ints(self.handles, i), floats(f));
+    fn op(&mut self, op: u32, object: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+        let got = format!("o {op} {} {}|{}", self.handles.name(object as i64), ints(self.handles, i), floats(f));
         let case = self.case.clone();
         let line = self.take().to_string();
         let parts: Vec<&str> = line.split('|').collect();
@@ -154,30 +174,17 @@ impl GaHost for Replay<'_> {
         for (k, t) in parts[4].split_whitespace().enumerate() {
             f[k] = hex(t);
         }
-        if quick_save {
-            // The recorded answer is the new memory file, which the host keeps in mFile.
-            r.mFile = (ret != 0).then(|| ee_base::fs::FileHandle::from_raw(ret as usize));
-        }
         ret
     }
-    fn editor_call(&mut self, call: GaEditorCall, sim_world: &mut ee_sim::World) -> i64 {
-        // The trace recorded the memory file's delete as the editor op 18 on the file.
-        const DELETE_FILE: i64 = 18;
-        let GaEditorCall::DeleteFile(file) = call else { return 0 };
-        let mut i = [DELETE_FILE, 0, 0, 0, 0, 0, 0, 0];
-        self.op(
-            EE_SCREENS_GA_OP_EDITOR,
-            &mut EeScreensGaFields::zeroed(ActionKind::Unbound),
-            file.raw(),
-            &mut i,
-            &mut [0.0; 8],
-            sim_world,
-        )
-    }
-    fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize {
+    fn message(&mut self, kind: u32, values: &[ActionValue]) -> usize {
         let mut got = format!("R {kind} {}", values.len());
         for v in values {
-            got += &format!(" {}:{}:{:08x}:{:08x}", v.kind, v.i, v.f[0].to_bits(), v.f[1].to_bits());
+            let (kind, i, [x, y]) = match *v {
+                ActionValue::Int(v) => (0, v, [0.0; 2]),
+                ActionValue::Float(v) => (1, 0, [v, 0.0]),
+                ActionValue::Point(at) => (2, 0, at),
+            };
+            got += &format!(" {kind}:{i}:{:08x}:{:08x}", x.to_bits(), y.to_bits());
         }
         let case = self.case.clone();
         let line = self.take().to_string();
@@ -343,7 +350,7 @@ fn call(
     }
     // Historic replays read the class bound as their first lasso operation.
     let selection_type = if (kind, a[0]) == (ActionKind::Lasso, "L") {
-        let count = host.op(EE_SCREENS_GA_OP_CLASS_COUNT, rec, 0, &mut [0; 8], &mut [0.; 8], sim_world);
+        let count = host.ask(CLASS_COUNT, 0, &[]);
         lasso_type(n(6) as u32, count as usize)
     } else {
         None
@@ -352,11 +359,19 @@ fn call(
     match (kind, a[0]) {
         (_, "V") => g.run(sim_world),
         (ActionKind::MouseClick, "X") => {
-            g.click_execute(x(1), x(2), n(3) != 0, n(4) as u32, n(5) != 0, x(6), n(7) != 0, sim_world);
+            let click = Click {
+                at: [x(1), x(2)],
+                moves: n(3) != 0,
+                modifiers: n(4) as u32,
+                rotating: n(5) != 0,
+                facing: x(6),
+                force: n(7) != 0,
+            };
+            g.click_execute(click, sim_world);
         }
         (ActionKind::MouseClick, "M") => g.select_at_mouse(n(1) as u32, sim_world),
         (ActionKind::Lasso, "L") => g.lasso_select(
-            ee_base::math::types::GeRectangle { left: x(1), top: x(2), right: x(3), bottom: x(4) },
+            GeRectangle { left: x(1), top: x(2), right: x(3), bottom: x(4) },
             n(5) as i32,
             selection_type,
             n(7) as i32,
@@ -365,22 +380,31 @@ fn call(
         (ActionKind::Build, "B") => g.build(x(1), x(2), sim_world),
         (ActionKind::Build, "G") => g.build_gate(x(1), x(2), n(3) as i32, sim_world),
         (ActionKind::Build, "W") => g.build_wall(x(1), x(2), x(3), x(4), sim_world),
-        (ActionKind::Calamity, "C") => g.cast((x(1), x(2)), sim_world),
+        (ActionKind::Calamity, "C") => g.cast([x(1), x(2)], sim_world),
         (ActionKind::Calamity, "K") => {
             // (the answer is mValid, compared with the record)
-            g.check((x(1), x(2)), sim_world);
+            g.check([x(1), x(2)], sim_world);
         }
         (ActionKind::CenterCamera, "L") => g.set_location(n(1) as i32, n(2) as i32, sim_world),
         (ActionKind::CenterCamera, "U") => {
             let k = n(1);
-            g.set_unit(if (0..8).contains(&k) { lookup(&format!("u{k}")) } else { 0 }, sim_world);
+            if (0..8).contains(&k) {
+                g.set_unit(UnitHandle::from_raw(lookup(&format!("u{k}"))).unwrap(), sim_world);
+            }
         }
         (ActionKind::Scroll, "U") => {
             // (the answer is the edge flags, compared with the record)
-            g.scroll_update((x(5), x(6)), sim_world);
+            g.scroll_update([x(5), x(6)]);
         }
         _ => panic!("an unknown call {line}"),
     }
+}
+
+/// The players a logged reset went over: the count it was answered, each by its place in the list.
+fn reset_players(ops: &[&str]) -> Vec<u32> {
+    let asked = format!("o {EDITOR} 0 {E_RESET_COUNT}||");
+    let count = ops.iter().find_map(|l| l.strip_prefix(&asked)).and_then(|answer| answer.split('|').next());
+    (0..count.map_or(0, |count| count.parse().unwrap())).collect()
 }
 
 /// Every case of the log replayed; the number of calls.
@@ -408,7 +432,8 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
             while !lines[k].starts_with("r ") {
                 k += 1;
             }
-            let ops: Vec<&str> = lines[start..k].to_vec();
+            let ops = &lines[start..k];
+            r.data.players = reset_players(ops);
             let after = lines[k];
             k += 1;
             let case = format!("{head} {call_line}");
@@ -421,7 +446,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
                 })
                 .collect();
             let lookup = |n: &str| units.iter().find(|(m, _)| m == n).unwrap().1;
-            let mut host = Replay { lines: ops, next: 0, handles: &mut handles, case: case.clone() };
+            let mut host = Replay::new(ops, &mut handles, case.clone());
             call(&mut r, &mut host, lookup, call_line, sim_world);
             assert_eq!(host.next, host.lines.len(), "{case}: ops the log has and the call did not make");
             assert_eq!(show(&handles, &r), after[2..], "{case}: the record after");
@@ -435,8 +460,7 @@ pub(crate) fn replay(golden: &str, sim_world: &mut ee_sim::World) -> usize {
         }
         if let Some(after) = last {
             let mut r = load(&mut handles, &after);
-            let mut host =
-                Replay { lines: lines[start..k].to_vec(), next: 0, handles: &mut handles, case: head.to_string() };
+            let mut host = Replay::new(&lines[start..k], &mut handles, head.to_string());
             Ga::new(&mut r, &mut host).free(sim_world);
             assert_eq!(host.next, host.lines.len(), "{head}: the destructor's ops");
         }
@@ -470,7 +494,7 @@ fn hud_minimap_actions_replay_the_camera_and_order_effects() {
         let apply = effects.iter().position(|l| l.starts_with("o 28 0 ||")).unwrap();
         effects.remove(apply);
         let mut handles = Handles::default();
-        let mut host = Replay { lines: effects, next: 0, handles: &mut handles, case: event.into() };
+        let mut host = Replay::new(&effects, &mut handles, event.into());
         Ga::hud_minimap(&mut host, action, [0.25, 0.0, -3.0, 0.0, 0.5, 1.0], sim_world);
         assert_eq!(host.next, host.lines.len(), "{event}");
         checked += 1;

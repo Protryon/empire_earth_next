@@ -572,7 +572,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
             assert_eq!(fields.mNextPopulationTime, ai.running.next_population_time);
         }
         assert_eq!(repaired.physics_tick(), clock.saved_physics().mCurrentTick);
-        assert_eq!(repaired.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(repaired.gameplay_seed(), clock.gameplay_seed());
         assert_eq!(
             repaired.apply_first_tick_repairs().err(),
             Some("native repairs require terrain and unit overrides")
@@ -585,7 +585,7 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         let prepared = chunks.prepare(candidate, catalog, &database.tech, &database.engines, DISPLAY_WEATHER).unwrap();
         assert_eq!(prepared.save_checksum(chunks.seed, chunks.checksum.verbose).unwrap(), actual);
         assert_eq!(prepared.physics_tick(), clock.saved_physics().mCurrentTick);
-        assert_eq!(prepared.gameplay_seed(), clock.shared.random.seed());
+        assert_eq!(prepared.gameplay_seed(), clock.gameplay_seed());
         assert_eq!(prepared.ai_schedule(), header.schedule);
         assert!(prepared.weather().is_some());
         let world_save::SavedOrder::Units { chain: ready, steps: lists } = prepared.unit_order() else {
@@ -887,7 +887,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
     // comes from the physics chunk, alongside the current tick and debt.
     let counters = source.restore_native_clock(&physics, speed).unwrap();
     assert_eq!(counters[7], source.shared.clock.saved().mCurrentTick);
-    assert_eq!(source.shared.random.seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
+    assert_eq!(source.gameplay_seed(), u32::from_le_bytes(physics[..4].try_into().unwrap()));
     let clock = source.checkpoint_clock().unwrap();
     target.restore_clock(&clock).unwrap();
     assert_eq!(target.checkpoint_clock().unwrap(), clock);
@@ -920,7 +920,7 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
             assert!(path.len() > 1);
             resume_repairs(&source, &target, repairs, deadline);
             let now = source.shared().clock.saved().mGameTime as u32;
-            let before = source.shared().random.seed();
+            let before = source.inspect(|world| world.gameplay_seed());
             for (store, manager, sweep) in [(&source, 1, &mut schedule), (&target, 2, &mut restored)] {
                 let shared = store.shared();
                 assert!(store.update(|sim_world| ee_sim::world::environment::Storms::advance_storms(
@@ -928,15 +928,14 @@ fn replay(path: &std::path::Path, bytes: &[u8], catalog: Option<&Catalog>) {
                     manager,
                     now,
                     &shared.recording,
-                    &shared.random,
                     sweep,
                     sim_world
                 )
                 .is_empty()));
             }
             assert_eq!(schedule, restored);
-            assert_ne!(source.shared().random.seed(), before);
-            assert_eq!(source.shared().random.seed(), target.shared().random.seed());
+            assert_ne!(source.inspect(|world| world.gameplay_seed()), before);
+            assert_eq!(source.inspect(|world| world.gameplay_seed()), target.inspect(|world| world.gameplay_seed()));
             assert_eq!(schedule.next_step, now + ee_base::math::um::lrintf(speed * schedule.interval as f32) as u32);
             return;
         }

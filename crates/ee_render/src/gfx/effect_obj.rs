@@ -1096,14 +1096,14 @@ impl EffectId {
 /// The 2D parts as `effect_state.rs`' Load and Save use them: a loaded part takes the effect's graphic object and is
 /// kept when its media loads.
 struct LoadParts<'a> {
-    media: Option<EffectMediaSetup<'a>>,
+    media: Option<(EffectMediaSetup<'a>, &'a mut ee_sim::World)>,
     parts: &'a mut Vec<Part>,
 }
 
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
-        let Some(media) = &self.media else { return 10 };
-        let object = media.select() as u64;
+        let Some((media, sim_world)) = &mut self.media else { return 10 };
+        let object = media.select(sim_world) as u64;
         let res = (world().media_load)(object);
         if res == 0 {
             self.parts.push(Part {
@@ -1176,7 +1176,7 @@ impl EffectId {
         }
         let base = arena::with(self, |fx| {
             let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
-            let mut parts = LoadParts { media, parts: &mut fx.parts };
+            let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
@@ -1314,7 +1314,12 @@ impl EffectId {
 
 /// `CreateParts`: one sprite part per tag point of the effect's kind on the unit's model (else one at the unit, tag
 /// 10000), a buried position lifted by `lift`; the position and the height (the farthest part plus the effect's size).
-fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_world: &ee_sim::World) -> EeGfx2DPlace {
+fn create_parts(
+    token: EffectScope<'_>,
+    ask: &EeGfxEffectAsk,
+    lift: f32,
+    sim_world: &mut ee_sim::World,
+) -> EeGfx2DPlace {
     let w = world();
     let mut position = Ge3DPoint::default();
     let mut height = 1.0f32;
@@ -1362,7 +1367,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = media.select() as u64;
+                    let object = media.select(sim_world) as u64;
                     (w.media_load)(object);
                     let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
                     let start = Gobj::of(&token.session.graphics, object as usize)
@@ -1385,7 +1390,7 @@ fn create_parts(token: EffectScope<'_>, ask: &EeGfxEffectAsk, lift: f32, sim_wor
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = media.select() as u64;
+                let object = media.select(sim_world) as u64;
                 (w.media_load)(object);
                 let start = Gobj::of(&token.session.graphics, object as usize)
                     .as_ref()
@@ -1546,9 +1551,9 @@ pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
-pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
+pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
-    let object = media.select() as u64;
+    let object = media.select(sim_world) as u64;
     ask.head().graphic_object = object;
     (world().media_load)(object)
 }
@@ -1560,10 +1565,10 @@ pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     (world().media_load)(object)
 }
 /// the icon's set-up: the new object loaded, then the one it replaces unloaded (shared media stays loaded)
-pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
+pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
     let previous = ask.head().graphic_object;
-    let object = media.select() as u64;
+    let object = media.select(sim_world) as u64;
     ask.head().graphic_object = object;
     let res = (world().media_load)(object);
     if previous != 0 {
@@ -1593,7 +1598,7 @@ pub(super) fn a_create_parts(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     lift: f32,
-    sim_world: &ee_sim::World,
+    sim_world: &mut ee_sim::World,
 ) -> EeGfx2DPlace {
     create_parts(token, ask, lift, sim_world)
 }

@@ -6,7 +6,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::main_form::*;
-use crate::ui_runtime::ui_objects;
 
 /// `kFormSplash`, its `kSplashLoadLabel` (ee/EEUIManager.h).
 const FORM_SPLASH: u32 = 23;
@@ -52,25 +51,7 @@ pub(crate) fn options_button_blink() {
     crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, true);
 }
 
-/// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) on the main game form's toolkit objects and record.
-pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::hud::main_game::*;
-    use crate::menu::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF;
-    let main = ui_objects::main_game_word;
-    match op {
-        EE_SCREENS_GAME_MG_REFRESH_GROUP => {
-            crate::hud::main_form_fields::with_fields(main(), |r| r.mRefreshGroup = true);
-        }
-        EE_SCREENS_GAME_MG_CLOSE_BEHAVIORS => {
-            // the behaviours' panel (entity group 9, background 0x97) closed
-            crate::iced_ui::hud_model::record_group(9, false);
-            crate::iced_ui::hud_model::record_background(0x97, false);
-        }
-        EE_SCREENS_GAME_MG_COPY_BITMAPS => crate::iced_ui::hud_model::copy_command_sprites(a, b),
-        EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF => {
-            crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, false);
-        }
-        _ => return None,
-    }
-    Some(0)
+/// The options button stops asking for attention.
+pub(crate) fn options_button_seen() {
+    crate::iced_ui::hud_model::record_blink(crate::iced_ui::hud::CTL_OPTIONS, false);
 }

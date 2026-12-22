@@ -10,11 +10,9 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::commands::game_actions::{
-    EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_INT, EE_SCREENS_GA_VALUE_POINT,
-};
+use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
-use crate::hud::main_game::*;
+use crate::hud::main_game::MainGameMessage;
 use crate::hud::portrait::Cancellation;
 use crate::hud::status_button::ButtonMessage;
 use crate::input::hot_keys::{GroupAction, Selection};
@@ -69,39 +67,39 @@ const MSG_COMPUTER_AI: u8 = 0xaf;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Msg {
     pub kind: u8,
-    pub values: Vec<EeScreensGaValue>,
+    pub values: Vec<ActionValue>,
 }
 
-fn msg(kind: u8, values: &[EeScreensGaValue]) -> Option<Msg> {
+fn msg(kind: u8, values: &[ActionValue]) -> Option<Msg> {
     Some(Msg { kind, values: values.to_vec() })
 }
 
 /// An integer member (`long long`).
-pub(crate) fn int(v: i64) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_INT, i: v, f: [0.0; 2] }
+pub(crate) fn int(v: i64) -> ActionValue {
+    ActionValue::Int(v)
 }
 
 /// `(long)v`: the low bits as a C `long` (32 bits on Windows).
-pub(crate) fn long(v: i64) -> EeScreensGaValue {
+pub(crate) fn long(v: i64) -> ActionValue {
     int(v as i32 as i64)
 }
 
 /// `(unsigned char)v`.
-pub(crate) fn byte(v: i64) -> EeScreensGaValue {
+pub(crate) fn byte(v: i64) -> ActionValue {
     int(v as u8 as i64)
 }
 
 /// `v != 0`.
-pub(crate) fn flag(v: i64) -> EeScreensGaValue {
+pub(crate) fn flag(v: i64) -> ActionValue {
     int((v != 0) as i64)
 }
 
-fn float(v: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_FLOAT, i: 0, f: [v, 0.0] }
+fn float(v: f32) -> ActionValue {
+    ActionValue::Float(v)
 }
 
-fn point(x: f32, y: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_POINT, i: 0, f: [x, y] }
+fn point(x: f32, y: f32) -> ActionValue {
+    ActionValue::Point([x, y])
 }
 
 /// Construct the record from the shortcut's typed action. Group numbers
@@ -122,17 +120,11 @@ pub(crate) fn shortcut(selection: Selection) -> Msg {
     Msg { kind, values }
 }
 
-/// The game screens' host (`ee_screenscpp_call`, `EEScreens.cpp`): its sends of their arguments (unsigned 32-bit;
-/// `current` the world's `mCurrentPlayer`, read only by `MG_ATTACK`).
-pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32, current: impl FnOnce() -> i64) -> Option<Msg> {
+/// The messages of the chat, diplomacy and options screens, by their operation; the arguments are unsigned 32-bit.
+pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<Msg> {
     let (a, b, c, d) = (a as i64, b as i64, c as i64, d as i64);
     match op {
         EE_SCREENS_GAME_CH_CHAT_TYPE => msg(MSG_SELECT_PLAYER_CHAT_TYPE, &[long(a)]),
-        EE_SCREENS_GAME_MG_RALLY => msg(MSG_INCREMENT_RALLY_TIMER, &[byte(a)]),
-        EE_SCREENS_GAME_MG_KILL => msg(MSG_KILL_UNIT, &[flag(a)]),
-        EE_SCREENS_GAME_MG_ATTACK => msg(MSG_ATTACK_PLAYERS, &[long(current()), flag(a)]),
-        EE_SCREENS_GAME_MG_SEND_SPEED => msg(MSG_GAME_SPEED, &[float(f32::from_bits(a as u32))]),
-        EE_SCREENS_GAME_MG_BEHAVIOR => msg(MSG_SET_UNIT_BEHAVIOR, &[long(a)]),
         EE_SCREENS_GAME_DS_RESOURCES => msg(MSG_ADD_REMOVE_RESOURCES, &[int(c), int(a), long(b), byte(d)]),
         EE_SCREENS_GAME_DS_STANCE => msg(MSG_SET_DIPLOMATIC_STANCE, &[long(a), long(b)]),
         EE_SCREENS_GAME_DS_CHAT => msg(MSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, &[long(a), flag(b)]),
@@ -142,9 +134,16 @@ pub(crate) fn screens(op: u32, a: u32, b: u32, c: u32, d: u32, current: impl FnO
     }
 }
 
-/// Whether the screens' op answers the input's result (`MG_KILL`, `MG_ATTACK`: `(uint32_t)` of it); the others 0.
-pub(crate) fn screens_answers(op: u32) -> bool {
-    op == EE_SCREENS_GAME_MG_KILL || op == EE_SCREENS_GAME_MG_ATTACK
+/// The main game's events' messages; `player` is the current one.
+pub(crate) fn main_game(message: MainGameMessage, player: i64) -> Msg {
+    let (kind, values) = match message {
+        MainGameMessage::IncrementRallyTimer(timer) => (MSG_INCREMENT_RALLY_TIMER, vec![byte(timer as i64)]),
+        MainGameMessage::KillUnits { all } => (MSG_KILL_UNIT, vec![flag(all.into())]),
+        MainGameMessage::AttackPlayers { allies } => (MSG_ATTACK_PLAYERS, vec![long(player), flag(allies.into())]),
+        MainGameMessage::GameSpeed(speed) => (MSG_GAME_SPEED, vec![float(speed)]),
+        MainGameMessage::SetBehavior(behavior) => (MSG_SET_UNIT_BEHAVIOR, vec![long(behavior.number().into())]),
+    };
+    Msg { kind, values }
 }
 
 /// `EEMPayTribute` to player `to` of the diplomacy form's amounts (food, wood, gold, stone, iron: the members are

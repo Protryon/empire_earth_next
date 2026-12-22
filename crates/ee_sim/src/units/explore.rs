@@ -1064,10 +1064,10 @@ mod tests {
         let (key, _) = world.units_mut().insert(actor, true);
         let mut search = Explore::default();
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
-        let seed = world.shared.random.seed();
+        let seed = world.gameplay_seed();
         let scan = search.rings_in(&world, &u).unwrap();
         assert_eq!((scan.center, scan.maximum, scan.sight), ((7, 9), 30, 3.));
-        assert_eq!(world.shared.random.seed(), seed);
+        assert_eq!(world.gameplay_seed(), seed);
         world.player_mut(id).unwrap().rts.mSeesAll = true;
         let u = crate::world::UnitView::from_world_id(&world, key).unwrap();
         assert!(search.rings_in(&world, &u).is_none());

@@ -423,7 +423,7 @@ impl Driver {
         let mut effects = EffectStore::new();
         effects.activate(&shared.effect_handles);
         if fresh {
-            shared.random.set_seed(seed);
+            world.restore_gameplay_seed(seed);
             world.set_physics_rate(1, 1.0);
             let mut s = world.shared.clock.saved();
             s.mGameClock = 238_000.;
@@ -641,15 +641,19 @@ impl Driver {
                     let [source, near] = passengers;
                     self.store.update(|sim_world| fire.infect(owner, source, Cast::default(), sim_world));
                     let params = fire.fields.params(false);
-                    let spread = self.store.inspect(|world| {
+                    let spread = self.store.update(|world| {
                         let player = |handle| world.units().get_by_handle(handle).unwrap().rts.mPlayer;
+                        let allied = player(source) == player(near);
+                        let can_infect = fire.can_infect_in(world, near);
+                        // The distance is read only after a lucky draw.
+                        let world = std::cell::RefCell::new(world);
                         contagion::infects(
-                            fire.can_infect_in(world, near),
-                            player(source) == player(near),
+                            can_infect,
+                            allied,
                             params.chance,
                             params.radius * params.radius,
-                            || shared.random.generate(),
-                            || contagion_store::held_distance_in(world, source, near),
+                            || world.borrow_mut().draw(),
+                            || contagion_store::held_distance_in(&world.borrow(), source, near),
                         )
                     });
                     if spread.takes {
@@ -724,7 +728,7 @@ impl Driver {
             resources_due,
             area_due,
             shift_due,
-            seed: shared.random.seed(),
+            seed: world.gameplay_seed(),
             stock: world.player_by_handle(self.player).unwrap().saved.mResourceCaps[2],
             reservations: self.reservations,
             purchase,

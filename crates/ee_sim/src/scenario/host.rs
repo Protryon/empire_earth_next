@@ -125,7 +125,7 @@ pub trait Host {
         &mut self,
         kind: super::condition::PlayerSelector,
         single: bool,
-        sim_world: &crate::World,
+        sim_world: &mut crate::World,
     ) -> (i32, Vec<i32>);
 
     #[cfg(test)]
@@ -315,9 +315,9 @@ impl Host for EeScenarioHost<'_> {
         &mut self,
         kind: super::condition::PlayerSelector,
         single: bool,
-        sim_world: &crate::World,
+        sim_world: &mut crate::World,
     ) -> (i32, Vec<i32>) {
-        self.scene.player_choice(kind, sim_world).resolve(single, |low, high| self.scene.draw(low, high))
+        self.scene.player_choice(kind, sim_world).resolve(single, |low, high| self.scene.draw(low, high, sim_world))
     }
 
     fn read(&mut self, op: ScenarioRead, sim_world: &mut crate::World) -> i64 {

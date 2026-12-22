@@ -90,7 +90,7 @@ pub(super) trait CaptureWorld {
         self.commit(record);
     }
 
-    fn seed(&mut self) -> u32;
+    fn seed(&mut self, sim_world: &crate::World) -> u32;
     fn scene(&mut self) -> CaptureScene;
     fn player_count(&mut self, sim_world: &crate::World) -> usize;
 }
@@ -138,8 +138,8 @@ impl<'w, W: CaptureWorld> R<'w, W> {
     fn new(w: &'w mut W, name: &[u8; 4]) -> Self {
         R { w, r: Record::payload(tag(name)) }
     }
-    fn seed(&mut self) -> u32 {
-        self.w.seed()
+    fn seed(&mut self, sim_world: &crate::World) -> u32 {
+        self.w.seed(sim_world)
     }
     fn u32(&mut self, v: u32) {
         self.r.u32(v);
@@ -284,7 +284,7 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
 /// SMCE: a condition's Evaluate.
 pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32, sim_world: &crate::World) {
     let m = w.scene().manager;
-    let now = w.seed();
+    let now = w.seed(sim_world);
     emit(
         w,
         b"SMCE",
@@ -393,7 +393,7 @@ pub(super) fn object_end<W: CaptureWorld>(
     sim_world: &crate::World,
 ) {
     let manager = w.scene().manager;
-    let now = w.seed();
+    let now = w.seed(sim_world);
     emit(
         w,
         b"SMOB",
@@ -473,7 +473,7 @@ pub(super) fn players<W: CaptureWorld>(
     let n = r.w.player_count(sim_world);
     r.u32(n as u32);
     r.u32(seed);
-    let now = r.seed();
+    let now = r.seed(sim_world);
     r.u32(now);
     r.commit();
 }
@@ -530,7 +530,7 @@ pub(super) fn effect<W: CaptureWorld>(
     sim_world: &mut crate::World,
 ) {
     let scene = w.scene();
-    let now = w.seed();
+    let now = w.seed(sim_world);
     emit(
         w,
         b"SMEX",
@@ -878,7 +878,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     r.i32(mode as i32);
     r.i32(amount as i32);
     r.u32(seed);
-    let now = r.seed();
+    let now = r.seed(sim_world);
     r.u32(now);
     let slot = usize::try_from(player)
         .ok()
@@ -908,12 +908,12 @@ pub(super) fn player_attribute<W: CaptureWorld>(
 }
 
 /// SMTK: a message's tokens expanded.
-pub(super) fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32) {
+pub(super) fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], seed: u32, sim_world: &crate::World) {
     let mut r = R::new(w, b"SMTK");
     r.u64(fnv(FNV_BASIS, text));
     r.u64(fnv(FNV_BASIS, result));
     r.u32(seed);
-    let now = r.seed();
+    let now = r.seed(sim_world);
     r.u32(now);
     r.commit();
 }
@@ -931,7 +931,7 @@ pub(super) fn placement<W: CaptureWorld>(
     sim_world: &crate::World,
 ) {
     let manager = w.scene().manager;
-    let now = w.seed();
+    let now = w.seed(sim_world);
     emit(
         w,
         b"SMFP",
@@ -972,7 +972,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
         r.i32(*a as i32);
     }
     r.u32(seed);
-    let now = r.seed();
+    let now = r.seed(sim_world);
     r.u32(now);
     let unit = match target {
         ChangeTarget::Unit(None) => {
