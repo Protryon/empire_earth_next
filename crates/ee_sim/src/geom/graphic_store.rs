@@ -105,9 +105,10 @@ pub struct GraphicRow {
 }
 
 impl GraphicRow {
-    /// A row whose media nobody uses has no models. A row of a world without media always has them.
+    /// The row's models, whether or not its media is loaded: what the simulation reads does not depend on the
+    /// renderer. None in a table without installed models.
     pub fn models(&self) -> Option<&CatalogRow> {
-        self.catalog.row(self.index).filter(|_| self.media.is_none() || self.usage.count() != 0)
+        self.catalog.row(self.index)
     }
 
     /// Mounts are immutable for this row even if the active catalog changes.

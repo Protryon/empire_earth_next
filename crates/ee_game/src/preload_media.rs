@@ -1596,9 +1596,10 @@ mod tests {
         assert!(library.take_retired().is_empty());
     }
 
-    /// The simulation's models are there from the start: a placement neither waits for a pending load nor runs it.
+    /// The simulation's models do not depend on the media: they are there before the first load and after the last
+    /// release, and a placement neither waits for a pending load nor runs it.
     #[test]
-    fn a_reserved_graphic_has_its_models_before_its_media_load() {
+    fn a_graphic_has_its_models_whether_or_not_its_media_is_loaded() {
         use ee_sim::geom::{catalog::CatalogBuilder, graphic::ModelKey, model_store::CemModel, model_tree::ModelTree};
         #[derive(Default)]
         struct Counting(AtomicU32);
@@ -1624,18 +1625,18 @@ mod tests {
         drop(library.replace(table, |_| {}));
         let row = library.lookup(handle).unwrap();
         let handle = handle as u64;
-        assert_eq!(library.main(handle), None);
+        let model = library.main(handle);
+        assert!(model.is_some());
         with_graphic_loads_deferred(&library, || {
             graphic_request(&library, row.clone(), true);
-            let model = std::thread::scope(|scope| scope.spawn(|| library.model(handle, 7)).join().unwrap());
-            assert!(model.is_some());
-            assert_eq!(library.main(handle), model);
+            let placed = std::thread::scope(|scope| scope.spawn(|| library.model(handle, 7)).join().unwrap());
+            assert_eq!(placed, model);
             assert!(row.usage.is_loading());
             assert_eq!(loader.0.load(Ordering::Relaxed), 0);
         });
         assert_eq!((row.usage.count(), loader.0.load(Ordering::Relaxed)), (1, 1));
         graphic_request(&library, row.clone(), false);
-        assert_eq!(library.main(handle), None);
+        assert_eq!((row.usage.count(), library.main(handle)), (0, model));
     }
 
     #[test]
