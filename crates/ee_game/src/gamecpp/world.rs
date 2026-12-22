@@ -329,9 +329,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     };
     if !ee_base::util::system::shutdown_in_progress() && map(sim_world) != 0 {
         super::world_stats::record_statistics(w, sim_world);
-        let picker_guard = super::picker::lock_default();
         crate::gamecpp::sim_calls::picker_reset(owner);
-        drop(picker_guard);
     }
     if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
         super::ui_editor_clear_selection(sim_world);
@@ -1039,9 +1037,7 @@ pub(crate) fn start_game(
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
     super::render_object::initialise_scene(owner, &owner.camera);
-    let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
-    drop(picker_guard);
     super::app_direct::path_manager_call(5, sim_world, owner);
     progress(27);
     for i in 1..num_players(sim_world) {
