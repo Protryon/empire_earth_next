@@ -126,7 +126,7 @@ def paths(lines, seat, start, end):
         exposed = "near" in b and int(b["near"]) <= 64
         origin = b.get("at")
         before = [o for o in orders if hit is None or o["ms"] < hit]
-        yield dict(worker=worker, born_ms=t, at=origin, free=worker in free, outcome=outcome,
+        yield dict(worker=worker, born_ms=t, at=origin, free=worker in free, outcome=outcome, orders=orders,
                    town=b.get("home"), stop_ms=stop, hit_ms=hit,
                    first_repair=bool(orders and orders[0]["action"] == "repair"),
                    first_gather=bool(orders and orders[0]["action"] == "gather"),

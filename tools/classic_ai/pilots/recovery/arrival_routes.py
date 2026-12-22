@@ -12,6 +12,25 @@ import game_log
 import worker_orders
 
 
+def first_exposure(steps, worker):
+    """Compare the last accepted order with the preceding position sample."""
+    hit = worker["hit_ms"] or worker["stop_ms"]
+    seen = next((i for i, (t, d) in enumerate(steps) if t < hit and int(d["foes"]) > 0), None)
+    # Exclude workers exposed in their first sample and contacts first
+    # observed at the same time as damage.
+    if not seen:
+        return dict(clear_then_foe_before_hit=0, gather_before_foe=0, gathering_prior_sample=0,
+                    tree_prior_sample=0, far_tree_prior_sample=0)
+    t = steps[seen][0]
+    order = next((o for o in reversed(worker["orders"]) if o["ms"] < t), None)
+    prior = steps[seen - 1][1]
+    gathering = prior["doing"] == "gather"
+    tree = gathering and prior["job"].startswith("tree_")
+    far = tree and arrival_paths.distance(worker["at"], prior["job"].rsplit(":", 1)[1]) > 12 ** 2
+    return dict(clear_then_foe_before_hit=1, gather_before_foe=bool(order and order["action"] == "gather"),
+                gathering_prior_sample=gathering, tree_prior_sample=tree, far_tree_prior_sample=far)
+
+
 def locations(lines, seat, start, end):
     samples = defaultdict(list)
     queues = defaultdict(list)
@@ -71,7 +90,8 @@ def locations(lines, seat, start, end):
             clear_then_uncovered=not exposed and exposed_later,
             clear_then_uncovered_before_hit=not exposed and any(t < hit and uncovered(d) for t, d in steps[1:]),
             ever_uncovered=uncovered(first) or exposed_later,
-            job_seen=first_job is not None, first_tree=wood, first_farm=farm, first_build=building, far_job=far_job)
+            job_seen=first_job is not None, first_tree=wood, first_farm=farm, first_build=building, far_job=far_job,
+            **first_exposure(steps, worker))
 
 
 def rows(folder):
@@ -83,7 +103,8 @@ def rows(folder):
     if not groups:
         raise ValueError(f"no positions in {folder}")
     for name, totals in groups.items():
-        yield case | dict(group=name) | dict(totals)
+        # Counter.update retains booleans for groups of one.
+        yield case | dict(group=name) | {key: int(value) for key, value in totals.items()}
 
 
 if __name__ == "__main__":

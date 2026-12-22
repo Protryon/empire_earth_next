@@ -28,6 +28,25 @@ def sample(ms, *, foes=0, towers=0, army=0, action="idle", target="-", at="3,4")
 class ArrivalRoutes(unittest.TestCase):
     queue = "EE-AI 10 p1 next next.print classic_lua arrival.queue id=16 at=3,5 mid=4,6 queue=0 foes=0 army=4"
 
+    def test_gather_before_foe_tracks_orders_and_actions_separately(self):
+        lines = [birth(), sample(500), "EE-AI 510 p1 next next.cmd gather first=3 a=100 b=0 n=1 result=ok",
+                 sample(5500, action="gather", target="tree_03_oak:16,4"),
+                 "EE-AI 10500 p1 next next.cmd move first=3 a=1 b=1 n=1 result=ok", sample(10500, foes=1)]
+        (_, r), = routes.locations(lines, 1, 0, 12000)
+        self.assertTrue(r["clear_then_foe_before_hit"] and r["gather_before_foe"])
+        self.assertTrue(r["tree_prior_sample"] and r["far_tree_prior_sample"])
+        lines.insert(-2, "EE-AI 7000 p1 next next.cmd move first=3 a=1 b=1 n=1 result=ok")
+        (_, r), = routes.locations(lines, 1, 0, 12000)
+        self.assertTrue(r["gathering_prior_sample"])
+        self.assertFalse(r["gather_before_foe"])
+
+    def test_exclude_exposed_starts_and_damage_on_the_first_sighting(self):
+        for lines in ([birth(), sample(500, foes=1), sample(5500), sample(10500, foes=1)],
+                      [birth(), sample(500), sample(5500, foes=1),
+                       "EE-AI 5500 p2 combat hit source=21 victim=3 owner=1 x=3 y=4 hp=4"]):
+            (_, r), = routes.locations(lines, 1, 0, 12000)
+            self.assertFalse(r["clear_then_foe_before_hit"])
+
     def test_coverage_and_first_job_only_until_delivery(self):
         lines = [self.queue, birth(), sample(500), sample(5500, foes=2, army=1),
                  sample(10500, foes=1, action="gather", target="tree_03_oak:13,18"),
