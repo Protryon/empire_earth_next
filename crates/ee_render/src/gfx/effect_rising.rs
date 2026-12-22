@@ -192,7 +192,7 @@ pub type VolcanoBuild = fn(
 /// The C++'s answers for an `EEE3DRust`.
 pub struct EeGfxEffect3DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
-    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
+    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk<'a>,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,
     /// the effect's members the Rust answers read (effect_reads.rs: the graphic objects, tag points and physical

@@ -17,6 +17,8 @@ pub struct GameMedia {
     pub built_counts: Arc<BuiltCounts>,
     /// What the 3D scene keeps between frames.
     pub scene: Arc<crate::gfx::game_scene::GameScene>,
+    /// The effects alive, their map regions and render queues.
+    pub effects: Arc<crate::gfx::effect_arena::LiveEffects>,
     /// The render fill's capture (`EE_RENDER_CAPTURE`).
     pub fill_capture: Arc<crate::gfx::rfil::FillCapture>,
 }

@@ -203,7 +203,7 @@ pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render:
         return;
     }
     scene.reset();
-    ee_render::gfx::effect_obj::reset_scene_queues();
+    owner.graphics().media().effects.reset_queues();
     camera.set_scene_current(false);
     camera.set_following(false);
     camera.set_lists_current(false);
@@ -227,7 +227,7 @@ pub fn release_scene(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         return;
     }
     super::world_read_lock(true);
-    ee_render::gfx::effect_obj::queues_clear(sim_world);
+    owner.graphics().media().effects.clear_queues(None, sim_world);
     unload_render_objects();
     unload_render_units();
     clear_lists();

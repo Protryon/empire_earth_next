@@ -66,10 +66,10 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         crate::gfx::effect_obj::current_next(effect, self.token.world)
     }
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
-        crate::gfx::effect_obj::with_key_record(effect, |r| test(r)).unwrap_or(false)
+        crate::gfx::effect_obj::with_key_record(self.token, effect, |r| test(r)).unwrap_or(false)
     }
     fn renew(&mut self, effect: usize) {
-        crate::gfx::effect_obj::with_key_record(effect, |r| r.ambient.age = 0.0);
+        crate::gfx::effect_obj::with_key_record(self.token, effect, |r| r.ambient.age = 0.0);
     }
     fn height(&mut self, point: &Ge3DPoint, sim_world: &ee_sim::World) -> f32 {
         crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)

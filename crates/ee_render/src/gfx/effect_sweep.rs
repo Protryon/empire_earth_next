@@ -311,7 +311,7 @@ fn sweep_case(
     for _ in 0..3 {
         m.update(token.world, (obj::world().tick)(token), sim_world);
     }
-    let made = m.find(handle);
+    let made = m.find(handle).map(|id| m.effect(id));
     let (mut load, mut repair) = (-1, -1);
     let mut lengths = [0u32; 2];
     let mut hashes = [mgr::FNV_START; 2];
@@ -319,10 +319,10 @@ fn sweep_case(
     if let Some(made) = made {
         let first = (w.memory_file)();
         made.save(token, &first, w.save_version, sim_world);
-        let copy = obj::EffectId::new_loaded(
+        let copy = obj::EffectRef::new_loaded(
             (obj::world().regions)(sim_world),
             obj::effect_units(made),
-            token.graphics.clone(),
+            token.graphics,
             kind,
         );
         let second = (w.memory_file)();

@@ -298,18 +298,13 @@ pub fn destroy(handle: u32, sim_world: &ee_sim::World) {
     }
 }
 
-/// FindEffect: the live effect with `handle`.
-pub fn find(handle: u32, sim_world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectId> {
-    current(sim_world)?.find(handle)
-}
-
 /// Attach presentation to a slot already reserved by the storm simulation.
 /// A low-detail session leaves the slot without a visual effect.
 pub(super) fn create_storm(
     shape: &ee_sim::app::storm::StormFootprint,
     graphic: Option<GraphicEffectId>,
     sim_world: &mut ee_sim::World,
-) -> Option<ee_render::gfx::effect_obj::EffectId> {
+) -> Option<ee_render::gfx::effect_obj::EffectLink> {
     let manager = current(sim_world)?;
     let args = weather_args(&shape.tiles, Some(graphic?));
     let slot = ee_sim::world::effects::EffectHandle(shape.handle);
@@ -328,10 +323,10 @@ fn weather_args(tiles: &[[i32; 2]], graphic: Option<GraphicEffectId>) -> EeGfxEf
     }
 }
 
-/// EEEffect::SetLocalTo on the effect [`find`] returned: shown only to `player`, not saved.
-pub fn set_local(effect: Option<ee_render::gfx::effect_obj::EffectId>, player: i32) {
-    if let Some(e) = effect {
-        ee_render::gfx::manager_obj::set_local_to(e, player);
+/// EEEffect::SetLocalTo on the live effect with `handle`: shown only to `player`, not saved.
+pub fn set_local(handle: u32, player: i32, sim_world: &ee_sim::World) {
+    if let Some(manager) = current(sim_world) {
+        manager.set_local(handle, player);
     }
 }
 

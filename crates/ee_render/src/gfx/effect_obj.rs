@@ -16,7 +16,7 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::gfx::effect_arena as arena;
+use crate::gfx::effect_arena::{self as arena, LiveEffects};
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
 use std::cell::RefCell;
@@ -207,7 +207,7 @@ pub(crate) struct Effect {
     pub regions: Vec<(i64, i64)>,
 }
 
-pub use crate::gfx::effect_arena::EffectId;
+pub use crate::gfx::effect_arena::{EffectId, EffectLink, EffectRef};
 
 pub use ee_sim::world::effect_store::EffectTick as EeGfxEffectTick;
 
@@ -223,9 +223,9 @@ pub enum EffectArg {
 
 /// One operation's context for the C++ answers (`EEEffectHost.cpp`'s `Ask`: the effect, the operation, the
 /// constructor's argument), lending them the effect's head, 2D parts and farm while its record is the operation's.
-pub struct EeGfxEffectAsk {
+pub struct EeGfxEffectAsk<'e> {
     pub owner: &'static dyn ee_sim::world::game_hooks::GameWorld,
-    pub effect: EffectId,
+    pub effect: EffectRef<'e>,
     pub op: EeGfxEffect3DOp,
     pub arg: EffectArg,
     pub(crate) tick: Option<EeGfxEffectTick>,
@@ -237,7 +237,7 @@ pub struct EeGfxEffectAsk {
     pub(crate) farm: RefCell<Option<Box<ee_sim::geom::farm::FarmGeometry>>>,
 }
 
-impl EeGfxEffectAsk {
+impl EeGfxEffectAsk<'_> {
     /// Only initialization and restoration may select fallback media. A
     /// queue, draw, step or save must reuse the media already on the effect.
     fn media_setup<'a>(&self, token: EffectScope<'a>) -> Option<EffectMediaSetup<'a>> {
@@ -402,8 +402,8 @@ pub(crate) fn world() -> &'static EeGfxEffectWorld {
 
 // ---- the object
 
-pub(super) fn effect_units(e: EffectId) -> &'static EffectOwner {
-    arena::with(e, |fx| units_of(fx))
+pub(super) fn effect_units(e: EffectRef<'_>) -> &'static EffectOwner {
+    e.with(|fx| units_of(fx))
 }
 
 pub(super) fn units_of(fx: &Effect) -> &'static EffectOwner {
@@ -411,30 +411,30 @@ pub(super) fn units_of(fx: &Effect) -> &'static EffectOwner {
 }
 
 /// The effect's graphic effect (`mGraphicEffect`).
-pub(crate) fn graphic_effect_of(e: EffectId) -> Option<GraphicEffectId> {
-    arena::with(e, |fx| fx.head.graphic_effect)
+pub(crate) fn graphic_effect_of(e: EffectRef<'_>) -> Option<GraphicEffectId> {
+    e.with(|fx| fx.head.graphic_effect)
 }
 
 /// Whether the effect is of a 2D kind.
-pub(crate) fn is_2d_of(e: EffectId) -> bool {
-    arena::with(e, |fx| fx.head.is_2d)
+pub(crate) fn is_2d_of(e: EffectRef<'_>) -> bool {
+    e.with(|fx| fx.head.is_2d)
 }
 
 /// `f` over a live effect's record (`None`: the effect is gone).
-pub fn with_record<R>(e: EffectId, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> Option<R> {
-    arena::try_with(e, |fx| f(&mut fx.record))
+pub fn with_record<R>(e: EffectRef<'_>, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> Option<R> {
+    e.try_with(|fx| f(&mut fx.record))
 }
 
-impl EffectId {
+impl<'a> EffectRef<'a> {
     /// A new effect (zeroed: the port's `operator new`), its record a new one's (`Init`'s values, kind 0), one
     /// reference.
     pub fn new(
         region_table: Option<EffectRegionsId>,
         units: &'static EffectOwner,
-        graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
-    ) -> EffectId {
-        arena::insert(Effect {
-            graphics,
+        graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
+    ) -> Self {
+        graphics.media().effects.insert(Effect {
+            graphics: graphics.clone(),
             units,
             queued_draws: 0,
             head: EeGfxEffectHead { references: 1, ..EeGfxEffectHead::default() },
@@ -447,12 +447,12 @@ impl EffectId {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// The kind's class: a 2D kind (`EEEffect2D`'s constructor) references its shared plane model, the ground plane for
     /// the shockwave's, confirmation's, pulse wave's, ripple's, vortex's and decal's, else the standing one; the 2D
     /// particle's motion, age, look and timing cleared (`EEE2DParticle::Clear`).
     pub fn begin(self, kind: EffectKind) {
-        arena::with(self, |fx| begin_in(fx, kind))
+        self.with(|fx| begin_in(fx, kind))
     }
 }
 
@@ -491,7 +491,7 @@ fn release_model(graphics: &crate::gfx::raster::Graphics, m: EeGfxModel, system:
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// The original base constructor's part (`EEEffect` 0x10258e: `Init`, both pointers referenced, the kind, the
     /// keeps-unit flag, the media load on demand unless a save is loading), then the kind's class.
     pub fn attach(
@@ -508,7 +508,7 @@ impl EffectId {
         let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit, sim_world) };
         let slot = EffectUnitSlot::held(unit, unit_id);
         let media = graphic_effect.map(|g| EffectMedia::attach(token, g.handle()));
-        let replaced = arena::with(self, |fx| {
+        let replaced = self.with(|fx| {
             fx.record.init();
             fx.head.unit = slot;
             fx.head.graphic_effect = graphic_effect;
@@ -533,14 +533,14 @@ impl EffectId {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `UReferenceCounter::Reference`.
     pub fn reference(self) {
-        arena::with(self, |fx| fx.head.references += 1);
+        self.with(|fx| fx.head.references += 1);
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// Manager retirement is the last point at which a live effect needs its units.
     /// A queued draw already has its own snapshot. Keep its media until queue clear,
     /// but release unit references in the same order as an unqueued effect.
@@ -550,7 +550,7 @@ impl EffectId {
             Destroy,
             Queued(&'static EffectOwner, EeGfxEffectHead),
         }
-        let retirement = arena::with(self, |fx| {
+        let retirement = self.with(|fx| {
             fx.head.references -= 1;
             if fx.head.references != 0 {
                 return Retirement::Live;
@@ -588,15 +588,15 @@ impl EffectId {
 }
 
 /// A retired effect out of the arena and destroyed (`system`: the held graphics system its built models go back to).
-fn destroy_removed(e: EffectId, system: Option<&mut System>, sim_world: &mut ee_sim::World) {
-    let cell = arena::remove(e).expect("a live effect");
+fn destroy_removed(e: EffectRef<'_>, system: Option<&mut System>, sim_world: &mut ee_sim::World) {
+    let cell = e.remove().expect("a live effect");
     arena::with_removed(&cell, |fx| destroy(e, fx, system, sim_world));
 }
 
 /// The destructor: the leaves' parts (the marching line's regions, the sounds, the rain's sound media, the storms',
 /// the farm's and the earthquake's models, the kept graphic objects, the tracer beam's target, the marching line's
 /// ends), the 2D parts and plane model (`EEEffect2D` 0x1042cf), then the base's.
-fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
+fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
     let w = world();
     let units = fx.units;
     let k = fx.record.kind;
@@ -670,18 +670,18 @@ fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut 
     }
 }
 
-fn leave_region(e: EffectId, fx: &mut Effect) {
+fn leave_region(e: EffectRef<'_>, fx: &mut Effect) {
     let (x, y) = fx.record.display_region();
     fx.record.particle_view = None;
     fx.record.marching.lists = None;
     if x != -1 && y != -1 {
-        regions_remove(fx.record.region_table, x as i64, y as i64, e);
+        e.leave_list(fx.record.region_table, x as i64, y as i64);
     }
 }
 
 /// The base's release (`EEEffect`'s destructor 0x102600 and `ReleaseResources` 0x102e61): the graphic effect unloaded
 /// and released, the map region left, the unit released (not a failed load's saved id).
-fn release_base(e: EffectId, fx: &mut Effect, sim_world: &mut ee_sim::World) {
+fn release_base(e: EffectRef<'_>, fx: &mut Effect, sim_world: &mut ee_sim::World) {
     if fx.head.graphic_effect.is_some() {
         drop(fx.media.take());
         fx.head.graphic_effect = None;
@@ -692,12 +692,12 @@ fn release_base(e: EffectId, fx: &mut Effect, sim_world: &mut ee_sim::World) {
     h.unit = EffectUnitSlot::Empty;
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `ReleaseResources`: what the destructor releases without destroying the effect (the particles' graphic object,
     /// the marching line's regions, the 2D parts and plane model, the base's).
     pub fn release_resources(self, sim_world: &mut ee_sim::World) {
         let w = world();
-        arena::with(self, |fx| {
+        self.with(|fx| {
             let k = fx.record.kind;
             if (k == kind::PARTICLE_3D || k == kind::PARTICLE_2D) && fx.head.graphic_object != 0 {
                 (w.media_unload)(fx.head.graphic_object);
@@ -830,70 +830,76 @@ impl EeGfxEffectRegions {
 
 pub use ee_sim::world::map::EffectRegionsId;
 
-/// The maps' region tables by id (id n: the (n - 1)th slot; a freed one's slot is reused).
-static REGION_TABLES: parking_lot::Mutex<BTreeMap<u32, EeGfxEffectRegions>> = parking_lot::Mutex::new(BTreeMap::new());
+/// The maps' region tables by their id. An id is never used again: an effect may outlive its map, and must not remove
+/// itself from another map's lists.
+#[derive(Default)]
+pub(crate) struct RegionTables {
+    tables: BTreeMap<std::num::NonZeroU32, EeGfxEffectRegions>,
+    /// the last id given
+    last: u32,
+}
 
-/// The maps' effect region tables.
-pub struct EffectRegions;
-
-impl EffectRegions {
+impl LiveEffects {
     /// A map's effect regions: `count` regions per side of `size` tiles (`EEMap`'s `new EEEffectsTable(this, 10)`).
-    pub fn create(count: u32, size: i32) -> EffectRegionsId {
+    pub fn create_regions(&self, count: u32, size: i32) -> EffectRegionsId {
         let n = u64::from(count);
         let table = EeGfxEffectRegions { size, count: n, cells: vec![Vec::new(); (n * n) as usize] };
-        // Effects may outlive their map. Reusing an id would let an old
-        // effect remove itself from an unrelated map's region lists.
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-        let id = NEXT
-            .try_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| {
-                n.checked_add(1)
-            })
-            .expect("effect region ids exhausted");
-        REGION_TABLES.lock().insert(id, table);
-        EffectRegionsId(std::num::NonZeroU32::new(id).expect("one-based"))
+        let mut regions = self.regions.lock();
+        regions.last = regions.last.checked_add(1).expect("effect region ids exhausted");
+        let id = EffectRegionsId(std::num::NonZeroU32::new(regions.last).expect("one-based"));
+        regions.tables.insert(id.0, table);
+        id
     }
 
     /// The regions freed (none or a freed id: nothing).
-    pub fn free(id: Option<EffectRegionsId>) {
+    pub fn free_regions(&self, id: Option<EffectRegionsId>) {
         let Some(id) = id else { return };
-        let removed = REGION_TABLES.lock().remove(&id.0.get());
+        let removed = self.regions.lock().tables.remove(&id.0);
         drop(removed);
+    }
+
+    fn with_regions<R>(
+        &self,
+        table: Option<EffectRegionsId>,
+        f: impl FnOnce(&mut EeGfxEffectRegions) -> R,
+    ) -> Option<R> {
+        self.regions.lock().tables.get_mut(&table?.0).map(f)
     }
 }
 
-fn with_regions<R>(table: Option<EffectRegionsId>, f: impl FnOnce(&mut EeGfxEffectRegions) -> R) -> Option<R> {
-    REGION_TABLES.lock().get_mut(&table?.0.get()).map(f)
-}
-
-fn regions_remove(table: Option<EffectRegionsId>, x: i64, y: i64, e: EffectId) {
-    with_regions(table, |t| {
-        if let Some(list) = t.region(x, y) {
-            if let Some(i) = list.iter().position(|&o| o == e) {
-                list.remove(i);
+impl EffectRef<'_> {
+    /// Out of the region's list.
+    fn leave_list(self, table: Option<EffectRegionsId>, x: i64, y: i64) {
+        self.effects.with_regions(table, |t| {
+            if let Some(list) = t.region(x, y) {
+                if let Some(i) = list.iter().position(|&o| o == self.id()) {
+                    list.remove(i);
+                }
             }
-        }
-    });
-}
+        });
+    }
 
-fn regions_add(table: Option<EffectRegionsId>, x: i64, y: i64, e: EffectId) {
-    with_regions(table, |t| {
-        if let Some(list) = t.region(x, y) {
-            list.push(e);
-        }
-    });
+    /// Last in the region's list.
+    fn join_list(self, table: Option<EffectRegionsId>, x: i64, y: i64) {
+        self.effects.with_regions(table, |t| {
+            if let Some(list) = t.region(x, y) {
+                list.push(self.id());
+            }
+        });
+    }
 }
 
 /// `MoveToRegion`: to the region under (x, y) when it changed (the old region's list left, the new one's joined).
-pub(crate) fn move_to_region(e: EffectId, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
-    let Some(size) = with_regions(r.region_table, |t| t.size) else { return };
+pub(crate) fn move_to_region(e: EffectRef<'_>, r: &mut EeGfxEffectRecord, x: f32, y: f32) {
+    let Some(size) = e.effects.with_regions(r.region_table, |t| t.size) else { return };
     let (rx, ry) = EeGfxEffectRecord::region_of(x, y, size);
     let (old_x, old_y) = r.display_region();
     if (rx, ry) == (old_x, old_y) {
         return;
     }
-    regions_remove(r.region_table, old_x as i64, old_y as i64, e);
+    e.leave_list(r.region_table, old_x as i64, old_y as i64);
     r.set_display_region((rx, ry));
-    regions_add(r.region_table, rx as i64, ry as i64, e);
+    e.join_list(r.region_table, rx as i64, ry as i64);
 }
 
 /// `U2DPoint::GetLineTiles(to, step)`: the tiles a line from `from` to `to` crosses, `to` last.
@@ -923,8 +929,8 @@ pub(crate) fn line_tiles(from: (i64, i64), to: (i64, i64), step: f32) -> Vec<(i6
 }
 
 /// The marching line's regions along it from `from` to `to` but its ends' and its own (`AddRegions`).
-fn add_regions(e: EffectId, fx: &mut Effect, from: Ge3DPoint, to: Ge3DPoint) {
-    let Some(size) = with_regions(fx.record.region_table, |t| t.size as i64) else { return };
+fn add_regions(e: EffectRef<'_>, fx: &mut Effect, from: Ge3DPoint, to: Ge3DPoint) {
+    let Some(size) = e.effects.with_regions(fx.record.region_table, |t| t.size as i64) else { return };
     let start = (um::floor(from.x) as i64 / size, um::floor(from.y) as i64 / size);
     let end = (um::floor(to.x) as i64 / size, um::floor(to.y) as i64 / size);
     let own = (fx.record.tile_x as i64, fx.record.tile_y as i64);
@@ -934,26 +940,26 @@ fn add_regions(e: EffectId, fx: &mut Effect, from: Ge3DPoint, to: Ge3DPoint) {
             continue;
         }
         fx.regions.push(tile);
-        regions_add(fx.record.region_table, tile.0, tile.1, e);
+        e.join_list(fx.record.region_table, tile.0, tile.1);
     }
 }
 
 /// The marching line's regions left (`RemoveRegions`).
-fn remove_regions(e: EffectId, fx: &mut Effect) {
+fn remove_regions(e: EffectRef<'_>, fx: &mut Effect) {
     let regions = std::mem::take(&mut fx.regions);
     for &(x, y) in regions.iter().rev() {
-        regions_remove(fx.record.region_table, x, y, e);
+        e.leave_list(fx.record.region_table, x, y);
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `MoveToPoint`: to the region under the point (the marching line: its regions along it again).
     pub fn move_to_point(self, at: Ge3DPoint) {
-        arena::with(self, |fx| move_to_point_in(self, fx, at));
+        self.with(|fx| move_to_point_in(self, fx, at));
     }
 }
 
-fn move_to_point_in(e: EffectId, fx: &mut Effect, at: Ge3DPoint) {
+fn move_to_point_in(e: EffectRef<'_>, fx: &mut Effect, at: Ge3DPoint) {
     let march = fx.record.kind == kind::MARCHING_LINE;
     if march {
         remove_regions(e, fx);
@@ -965,20 +971,20 @@ fn move_to_point_in(e: EffectId, fx: &mut Effect, at: Ge3DPoint) {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `SetPosition` (the 2D kinds'): the position, then its region.
     pub fn set_position(self, at: Ge3DPoint) {
-        arena::with(self, |fx| {
+        self.with(|fx| {
             fx.record.position = at;
             move_to_point_in(self, fx, at);
         });
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `SetTransformation` (the 3D kinds'): the transformation, then the region under its translation.
     pub fn set_transformation(self, t: GeTransformation) {
-        arena::with(self, |fx| {
+        self.with(|fx| {
             fx.record.transformation = t;
             move_to_point_in(self, fx, Ge3DPoint { x: t.x(), y: t.y(), z: t.z() });
         });
@@ -987,7 +993,7 @@ impl EffectId {
 
 /// `SetTransformation` during one of the effect's own operations, on the record the operation holds (a 3D kind:
 /// not the marching line).
-pub(crate) fn set_transformation_in(e: EffectId, r: &mut EeGfxEffectRecord, t: GeTransformation) {
+pub(crate) fn set_transformation_in(e: EffectRef<'_>, r: &mut EeGfxEffectRecord, t: GeTransformation) {
     debug_assert_ne!(r.kind, kind::MARCHING_LINE);
     r.transformation = t;
     move_to_region(e, r, t.x(), t.y());
@@ -998,10 +1004,10 @@ pub fn set_transformation_for(ask: &EeGfxEffectAsk, r: &mut EeGfxEffectRecord, t
     set_transformation_in(ask.effect, r, t);
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `SetFrom` / `SetTo` (the marching line's ends, set unless the end follows a unit): whether it was set.
     pub fn set_end(self, to: bool, at: Ge3DPoint) -> bool {
-        arena::with(self, |fx| {
+        self.with(|fx| {
             let unit = if to { fx.head.to_unit } else { fx.head.from_unit };
             if unit.is_set() {
                 return false;
@@ -1016,10 +1022,10 @@ impl EffectId {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `SetLocation` (the icon's and goal's): a fixed one moves to `at`; others ignore it.
     pub fn set_location(self, at: Ge3DPoint) {
-        arena::with(self, |fx| {
+        self.with(|fx| {
             let r = &mut fx.record;
             if (r.kind == kind::ICON || r.kind == kind::GOAL) && !r.icon.follow_unit {
                 r.icon.location = at;
@@ -1028,11 +1034,11 @@ impl EffectId {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `ReplaceUnit`: the effect on `old` moves to `new` unless it keeps its unit; the marching line's ends and the
     /// tracer beam's target (unless it keeps its unit) too; the farm's is empty.
     pub fn replace_unit(self, old: u64, new: u64, sim_world: &mut ee_sim::World) {
-        arena::with(self, |fx| replace_unit(fx, old, new, sim_world));
+        self.with(|fx| replace_unit(fx, old, new, sim_world));
     }
 }
 
@@ -1068,7 +1074,7 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::Wor
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// The farm's `ElevationChanged`: rebuilt on its unit when the changed rectangle overlaps its field.
     pub fn elevation_changed(
         self,
@@ -1079,7 +1085,7 @@ impl EffectId {
         top: i64,
         sim_world: &mut ee_sim::World,
     ) {
-        let Some(a) = arena::with(self, |fx| (fx.record.kind == kind::FARM).then_some(fx.record.farm.area)) else {
+        let Some(a) = self.with(|fx| (fx.record.kind == kind::FARM).then_some(fx.record.farm.area)) else {
             return;
         };
         // GERectangle(inLeft, inTop, inRight, inBottom) from longs: floats
@@ -1127,7 +1133,7 @@ impl EffectParts for LoadParts<'_> {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `Load`: the base's state (the graphic effect, whose media loads, the region, the saved unit id, the handle, the
     /// keeps-unit flag; its result ignored by every class), then the 3D kinds' transformation and radius or the 2D kinds'
     /// position, radius and parts, then the kind's own; the command confirmation is never saved, the explosion has no
@@ -1139,16 +1145,16 @@ impl EffectId {
         version: SaveVersion,
         sim_world: &mut ee_sim::World,
     ) -> i32 {
-        let k = arena::with(self, |fx| fx.record.kind);
+        let k = self.with(|fx| fx.record.kind);
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None, sim_world);
         }
         let mut loaded = EeGfxEffectLoaded::default();
-        arena::with(self, |fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
+        self.with(|fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
             let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
             let media = g.map(|g| EffectMedia::attach(token, g.handle()));
-            let replaced = arena::with(self, |fx| {
+            let replaced = self.with(|fx| {
                 fx.head.graphic_effect = g;
                 media.and_then(|m| fx.media.replace(m))
             });
@@ -1159,13 +1165,13 @@ impl EffectId {
                 }
             }
         }
-        let is_2d = arena::with(self, |fx| {
+        let is_2d = self.with(|fx| {
             let saved = if loaded.has_unit { loaded.unit_id } else { fx.head.unit.saved_value() };
             fx.head.unit = EffectUnitSlot::Saved(saved);
             fx.head.is_2d
         });
         if !is_2d {
-            let base = arena::with(self, |fx| {
+            let base = self.with(|fx| {
                 let base = effect_state::load_3d(&mut fx.record, &mut File(f));
                 if k == kind::TRACER_BEAM {
                     fx.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED);
@@ -1174,13 +1180,13 @@ impl EffectId {
             });
             return file_op(token, self, EeGfxEffect3DOp::Load, f, base, version, sim_world);
         }
-        let base = arena::with(self, |fx| {
+        let base = self.with(|fx| {
             let media = token.world.effect_media_setup(token.session, graphic_handle(fx.head.graphic_effect));
             let mut parts = LoadParts { media: media.map(|media| (media, &mut *sim_world)), parts: &mut fx.parts };
             effect_state::load_2d(&mut fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
-            return arena::with(self, |fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
+            return self.with(|fx| crate::gfx::effect_common::load_damaged(&mut fx.record, f, version));
         }
         if k == kind::EXPLOSION {
             return base;
@@ -1189,7 +1195,7 @@ impl EffectId {
     }
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `Save`: the base's state (the graphic effect's id, the region, the unit's id or -1, the handle, the keeps-unit
     /// flag; its result ignored), then the 3D kinds' or the 2D kinds' (the particle where it was drawn), then the kind's
     /// own (the marching icons stop at the 2D part's error); the command confirmation is never saved.
@@ -1201,31 +1207,28 @@ impl EffectId {
         sim_world: &mut ee_sim::World,
     ) -> i32 {
         let (k, position, drawn) =
-            arena::with(self, |fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
+            self.with(|fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Save, EffectArg::None, sim_world);
         }
         if k == kind::PARTICLE_2D && position != drawn {
             self.set_position(drawn);
         }
-        let (graphic_effect, has_unit, unit, is_2d) = arena::with(self, |fx| {
-            (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d)
-        });
+        let (graphic_effect, has_unit, unit, is_2d) = self
+            .with(|fx| (fx.head.graphic_effect, fx.head.unit.is_set(), attached_unit(token, &fx.head), fx.head.is_2d));
         let g = token.graphic(graphic_effect);
         let unit_id = if has_unit { unit.read(sim_world, |_, u| u.id()) } else { 0xffff_ffff };
-        arena::with(self, |fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
+        self.with(|fx| effect_state::save_base(&fx.record, &mut File(f), g.fields().mID as i32, unit_id));
         if !is_2d {
-            let base = arena::with(self, |fx| effect_state::save_3d(&fx.record, &mut File(f)));
+            let base = self.with(|fx| effect_state::save_3d(&fx.record, &mut File(f)));
             return file_op(token, self, EeGfxEffect3DOp::Save, f, base, version, sim_world);
         }
-        let base = arena::with(self, |fx| {
+        let base = self.with(|fx| {
             let mut parts = LoadParts { media: None, parts: &mut fx.parts };
             effect_state::save_2d(&fx.record, &mut File(f), &mut parts)
         });
         if k == kind::DAMAGED {
-            return arena::with(self, |fx| {
-                crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1).is_some())
-            });
+            return self.with(|fx| crate::gfx::effect_common::save_damaged(&mut fx.record, f, g.linked(1).is_some()));
         }
         if k == kind::EXPLOSION
             || ((k == kind::MARCHING_ICONS_SQUARE || k == kind::MARCHING_ICONS_CIRCULAR) && base != 0)
@@ -1243,27 +1246,27 @@ fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> u64) -> [Effec
     })
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `RepairPointers`: the saved unit id back to the unit (7 when it is gone) and the map region joined (not the
     /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
     /// glow's set-up again.
     pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
-        let (units, k) = arena::with(self, |fx| (fx.units, fx.record.kind));
+        let (units, k) = self.with(|fx| (fx.units, fx.record.kind));
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None, sim_world);
         }
         let mut res = 0;
-        let id = arena::with(self, |fx| fx.head.unit.saved_value());
+        let id = self.with(|fx| fx.head.unit.saved_value());
         let (unit, unit_id) = if id == 0xffff_ffff { (0, None) } else { units.restore_effect_unit(id, sim_world) };
         if id != 0xffff_ffff && unit == 0 {
             res = REMOVE;
         }
-        let (regions, tile, is_2d, target, ends) = arena::with(self, |fx| {
+        let (regions, tile, is_2d, target, ends) = self.with(|fx| {
             fx.head.unit = EffectUnitSlot::held(unit, unit_id);
             let h = &fx.head;
             (fx.record.region_table, (fx.record.tile_x, fx.record.tile_y), h.is_2d, h.target, [h.from_unit, h.to_unit])
         });
-        regions_add(regions, tile.0 as i64, tile.1 as i64, self);
+        self.join_list(regions, tile.0 as i64, tile.1 as i64);
         if is_2d {
             return if k == kind::LIGHT_GLOW && res == 0 {
                 call_op(token, self, EeGfxEffect3DOp::SetUp, EffectArg::None, sim_world)
@@ -1281,7 +1284,7 @@ impl EffectId {
             } else {
                 (0, None)
             };
-            arena::with(self, |fx| fx.head.target = EffectUnitSlot::held(target, target_id));
+            self.with(|fx| fx.head.target = EffectUnitSlot::held(target, target_id));
             return res;
         }
         if k == kind::MARCHING_LINE {
@@ -1300,7 +1303,7 @@ impl EffectId {
                 // port: a failed repair drops the effect; its ends are ids, not units
                 [EffectUnitSlot::Empty; 2]
             };
-            arena::with(self, |fx| [fx.head.from_unit, fx.head.to_unit] = repaired);
+            self.with(|fx| [fx.head.from_unit, fx.head.to_unit] = repaired);
         }
         if res != 0 {
             res
@@ -1436,7 +1439,7 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
 // ---- one operation by the kind's class
 
 /// The effect's refs for the answers (`effect_reads.rs`).
-fn refs(ask: &EeGfxEffectAsk) -> EeGfxEffectRefs<'_> {
+fn refs<'a>(ask: &'a EeGfxEffectAsk<'_>) -> EeGfxEffectRefs<'a> {
     EeGfxEffectRefs { head: &ask.head, unit_graphic: world().unit_graphic }
 }
 
@@ -1774,8 +1777,12 @@ pub(crate) fn current_next(key: usize, world: &ee_sim::world::WorldRead<'_>) -> 
 }
 
 /// `f` over the record of the effect under store key `key` (`None`: no such effect).
-pub(crate) fn with_key_record<R>(key: usize, f: impl FnOnce(&mut EeGfxEffectRecord) -> R) -> Option<R> {
-    with_record(EffectId::from_key(key)?, f)
+pub(crate) fn with_key_record<R>(
+    token: EffectScope<'_>,
+    key: usize,
+    f: impl FnOnce(&mut EeGfxEffectRecord) -> R,
+) -> Option<R> {
+    with_record(token.graphics.media().effects.at(EffectId::from_key(key)?), f)
 }
 
 /// the rain's three sound objects' media (`EEE3DRain::Virtual64`)
@@ -1908,7 +1915,7 @@ fn attached_unit<'a>(token: EffectScope<'a>, h: &EeGfxEffectHead) -> EffectUnit<
 /// One operation by the kind's class (`arg`: a constructor's unit, point or line, for the answers that need it).
 pub fn call_op(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     op: EeGfxEffect3DOp,
     arg: EffectArg,
     sim_world: &mut ee_sim::World,
@@ -1918,7 +1925,7 @@ pub fn call_op(
 
 pub(super) fn step_at(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     tick: EeGfxEffectTick,
     sim_world: &mut ee_sim::World,
 ) -> (i32, Option<Ge3DPoint>) {
@@ -1926,13 +1933,13 @@ pub(super) fn step_at(
 }
 
 /// The ask of one operation on the borrowed effect: its head, parts and farm lent to the answers until [`restore`].
-fn lend(
-    e: EffectId,
+fn lend<'e>(
+    e: EffectRef<'e>,
     fx: &mut Effect,
     op: EeGfxEffect3DOp,
     arg: EffectArg,
     tick: Option<EeGfxEffectTick>,
-) -> EeGfxEffectAsk {
+) -> EeGfxEffectAsk<'e> {
     EeGfxEffectAsk {
         owner: fx.units,
         effect: e,
@@ -1958,11 +1965,11 @@ fn restore(fx: &mut Effect, ask: EeGfxEffectAsk) -> Vec<(u32, u64)> {
 /// `f` over an operation's ask and the effect's record (the tests' way into the answers).
 #[cfg(test)]
 pub(crate) fn with_ask<R>(
-    e: EffectId,
+    e: EffectRef<'_>,
     op: EeGfxEffect3DOp,
     f: impl FnOnce(&EeGfxEffectAsk, &mut EeGfxEffectRecord) -> R,
 ) -> R {
-    arena::with(e, |fx| {
+    e.with(|fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
         let res = f(&ask, &mut fx.record);
         restore(fx, ask);
@@ -1974,7 +1981,7 @@ pub(crate) fn with_ask<R>(
 /// outside it and replayed under one lock ([`EeGfxRaster::effect`]).
 fn call_at(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     op: EeGfxEffect3DOp,
     arg: EffectArg,
     tick: EeGfxEffectTick,
@@ -1982,7 +1989,7 @@ fn call_at(
     sim_world: &mut ee_sim::World,
 ) -> (i32, Option<Ge3DPoint>) {
     let w = world();
-    let result = arena::try_with(e, |fx| {
+    let result = e.try_with(|fx| {
         if op == EeGfxEffect3DOp::Queue && fx.head.references == 0 {
             return (REMOVE, None);
         }
@@ -2039,14 +2046,14 @@ fn drawn_by<T>(
 /// `Load` or `Save` of the kind's class after the base's (`base`: the 3D base's result).
 fn file_op(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     op: EeGfxEffect3DOp,
     f: &EeGfxEffectFile,
     base: i32,
     version: SaveVersion,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    arena::with(e, |fx| {
+    e.with(|fx| {
         let ask = lend(e, fx, op, EffectArg::None, None);
         let (unit, is_2d) = {
             let h = ask.head();
@@ -2065,7 +2072,7 @@ fn file_op(
     })
 }
 
-impl EffectId {
+impl EffectRef<'_> {
     /// `SetUp`.
     pub fn set_up(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
         call_op(token, self, EeGfxEffect3DOp::SetUp, EffectArg::None, sim_world)
@@ -2078,7 +2085,7 @@ impl EffectId {
 /// effect state (`record`, `parts`, or sub-record heap lists).
 #[derive(Clone, Debug)]
 struct QueuedEffect {
-    /// The effect, holding the queue's reference until `queues_clear`.
+    /// The effect, holding the queue's reference until [`LiveEffects::clear_queues`].
     effect: EffectId,
     is_2d: bool,
     graphic_object: Option<Gobj>,
@@ -2096,7 +2103,7 @@ struct QueuedEffect {
 impl QueuedEffect {
     fn snapshot(
         token: EffectScope<'_>,
-        e: EffectId,
+        e: EffectRef<'_>,
         fx: &mut Effect,
         facts: EeGfxGraphicFacts,
         sim_world: &ee_sim::World,
@@ -2124,7 +2131,7 @@ impl QueuedEffect {
             };
         let h = &fx.head;
         Self {
-            effect: e,
+            effect: e.id(),
             is_2d: h.is_2d,
             graphic_object: Gobj::of(&token.session.graphics, h.graphic_object as usize),
             unit_model: Gobj::of(&token.session.graphics, h.unit_model as usize),
@@ -2158,15 +2165,11 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
 /// One pass's render queue: the [`QueuedEffect`]s grouped under their texture (one batch each), the groups in the
 /// order their texture was first queued and each group's effects in queue order.
 #[derive(Debug, Default)]
-struct RenderQueue {
+pub(crate) struct RenderQueue {
     groups: Vec<(u64, VecDeque<Arc<QueuedEffect>>)>,
 }
 
 impl RenderQueue {
-    const fn new() -> Self {
-        Self { groups: Vec::new() }
-    }
-
     fn push(&mut self, texture: u64, entry: Arc<QueuedEffect>) {
         match self.groups.iter_mut().find(|(t, _)| *t == texture) {
             Some((_, effects)) => effects.push_back(entry),
@@ -2189,12 +2192,9 @@ impl RenderQueue {
     }
 }
 
-/// The effects' render queues, one per pass (the original's `gEffectQueues[5]`), each effect referenced while queued.
-static QUEUES: parking_lot::Mutex<[RenderQueue; 5]> = parking_lot::Mutex::new([const { RenderQueue::new() }; 5]);
-
 fn queue_snapshot(
     token: EffectScope<'_>,
-    e: EffectId,
+    e: EffectRef<'_>,
     fx: &mut Effect,
     g: EeGfxGraphicFacts,
     pending: Vec<(u32, u64)>,
@@ -2212,42 +2212,41 @@ fn queue_snapshot(
     }
     fx.queued_draws += pending.len();
     let snapshot = Arc::new(snapshot);
-    let mut queues = QUEUES.lock();
+    let mut queues = e.effects.queues.lock();
     for (index, texture) in pending {
         queues[index as usize].push(texture, Arc::clone(&snapshot));
     }
 }
 
-/// Start a scene with empty queues. The previous scene has already released
-/// its effects. No simulation edit is needed to discard the snapshots.
-pub fn reset_scene_queues() {
-    for queue in QUEUES.lock().iter_mut() {
-        queue.clear();
-    }
-}
-
-/// Drop queued snapshots and release the effects they retained.
-pub fn queues_clear(sim_world: &mut ee_sim::World) {
-    clear_queues(None, sim_world);
-}
-
-/// Return retired models to the held graphics system when available.
-fn clear_queues(mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
-    let queued: Vec<EffectId> = {
-        let mut q = QUEUES.lock();
-        let all = q.iter().flat_map(RenderQueue::effects).collect();
-        for m in q.iter_mut() {
-            m.clear();
+impl LiveEffects {
+    /// Start a scene with empty queues. The previous scene has already released
+    /// its effects. No simulation edit is needed to discard the snapshots.
+    pub fn reset_queues(&self) {
+        for queue in self.queues.lock().iter_mut() {
+            queue.clear();
         }
-        all
-    };
-    for e in queued {
-        let retired = arena::with(e, |fx| {
-            fx.queued_draws -= 1;
-            fx.queued_draws == 0 && fx.head.references == 0
-        });
-        if retired {
-            destroy_removed(e, system.as_deref_mut(), sim_world);
+    }
+
+    /// Drop queued snapshots and release the effects they retained. Their retired
+    /// models go back to the held graphics system (`system`) when there is one.
+    pub fn clear_queues(&self, mut system: Option<&mut System>, sim_world: &mut ee_sim::World) {
+        let queued: Vec<EffectId> = {
+            let mut q = self.queues.lock();
+            let all = q.iter().flat_map(RenderQueue::effects).collect();
+            for m in q.iter_mut() {
+                m.clear();
+            }
+            all
+        };
+        for id in queued {
+            let e = self.at(id);
+            let retired = e.with(|fx| {
+                fx.queued_draws -= 1;
+                fx.queued_draws == 0 && fx.head.references == 0
+            });
+            if retired {
+                destroy_removed(e, system.as_deref_mut(), sim_world);
+            }
         }
     }
 }
@@ -2258,9 +2257,10 @@ fn clear_queues(mut system: Option<&mut System>, sim_world: &mut ee_sim::World) 
 /// holds (`system`): the effects' lists and the retired effects' releases; nothing locks it.
 pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]], sim_world: &mut ee_sim::World) {
     // the previous queues hold references until this pass clears them
-    clear_queues(Some(&mut *system), sim_world);
+    let live = &token.graphics.media().effects;
+    live.clear_queues(Some(&mut *system), sim_world);
     let table = (world().regions)(sim_world);
-    let Some(size) = with_regions(table, |t| t.size as i64) else { return };
+    let Some(size) = live.with_regions(table, |t| t.size as i64) else { return };
     let mut keyed: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
     for &row in rows {
         let r = row.map(i64::from);
@@ -2273,11 +2273,12 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     let frame = (world().tick)(token);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
-            let Some(effects) = with_regions(table, |t| t.region(x, key).map(|l| l.clone())).flatten() else {
+            let Some(effects) = live.with_regions(table, |t| t.region(x, key).map(|l| l.clone())).flatten() else {
                 continue;
             };
-            for e in effects {
-                if arena::try_with(e, |fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
+            for id in effects {
+                let e = live.at(id);
+                if e.try_with(|fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
                     continue;
                 }
                 call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame, Some(&mut *system), sim_world);
@@ -2464,7 +2465,7 @@ fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffec
 /// One pass's draws over its queue (2..6: queues 0..4), batched per texture but the units' overlays (pass 3), in the
 /// graphics system the caller holds (nothing here locks it).
 /// Draws purely from Pass 0's immutable [`QueuedEffect`] snapshots without touching `World` or live tick-mutated
-/// effect records (the queued effects' references keep their media until `queues_clear`).
+/// effect records (the queued effects' references keep their media until [`LiveEffects::clear_queues`]).
 pub fn queues_draw(system: &mut System, pass: u32) {
     let index = (pass - 2) as usize;
     let op = match pass {
@@ -2474,15 +2475,16 @@ pub fn queues_draw(system: &mut System, pass: u32) {
         5 => EeGfxEffect3DOp::DrawPass5,
         _ => EeGfxEffect3DOp::DrawPass6,
     };
+    let effects = system.renderer().media().effects.clone();
     let entries: Vec<(u64, Vec<Arc<QueuedEffect>>)> =
-        QUEUES.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
+        effects.queues.lock()[index].groups.iter().map(|(t, d)| (*t, d.iter().cloned().collect())).collect();
     let raster = world().raster;
-    for (texture, effects) in entries {
+    for (texture, queued_effects) in entries {
         if pass != 3 {
             let texture = resolve_texture(AnimatedTextureId::from_raw(texture));
             system.renderer().effect_batches_mut().begin(texture);
         }
-        for queued in &effects {
+        for queued in &queued_effects {
             draw_queued_effect(system, queued, op, raster);
         }
         if pass != 3 {

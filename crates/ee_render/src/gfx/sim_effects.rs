@@ -86,7 +86,8 @@ impl RenderEffects {
         handle: EffectHandle,
         f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
     ) -> Option<R> {
-        crate::gfx::effect_obj::with_record(fm::current(world)?.find(handle.0)?, f)
+        let manager = fm::current(world)?;
+        crate::gfx::effect_obj::with_record(manager.effect(manager.find(handle.0)?), f)
     }
 
     pub fn create(

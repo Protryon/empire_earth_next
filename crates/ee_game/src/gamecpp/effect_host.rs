@@ -86,7 +86,7 @@ const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
 // ---- reads
 
 /// The effect's head as its operation lends it (no answer of the same effect while it is held).
-fn head(ask: &EeGfxEffectAsk) -> std::cell::RefMut<'_, EeGfxEffectHead> {
+fn head<'a>(ask: &'a EeGfxEffectAsk<'_>) -> std::cell::RefMut<'a, EeGfxEffectHead> {
     ask.head()
 }
 

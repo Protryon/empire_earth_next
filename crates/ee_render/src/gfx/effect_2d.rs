@@ -42,7 +42,7 @@ use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 /// The C++'s answers for an `EEE2DRust`.
 pub struct EeGfxEffect2DHost<'a> {
     pub(super) world: &'a mut ee_sim::World,
-    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk,
+    pub(super) call: &'a crate::gfx::effect_obj::EeGfxEffectAsk<'a>,
     pub(super) is_confirm: bool,
     /// The effect's unit, or zero if absent or awaiting pointer repair.
     pub unit: crate::gfx::effect_reads::EffectUnit<'a>,

@@ -78,21 +78,19 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, g, _o) = setup();
+    let graphics = &std::sync::Arc::<crate::gfx::raster::Graphics>::default();
     world_once();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
-        graphics: &Default::default(),
+        graphics,
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
         session: session.effect_resources(),
     };
     session.graphic_effects.set_detail(0xff);
     let baseline = std::sync::Arc::strong_count(&session);
-    let m = Box::new(EeGfxEffectManager::new(
-        &obj::tests::MockUnits,
-        Default::default(),
-        session.effect_resources().clone(),
-    ));
+    let m =
+        Box::new(EeGfxEffectManager::new(&obj::tests::MockUnits, graphics.clone(), session.effect_resources().clone()));
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     // a kind the unit entry does not make: refused, nothing made
@@ -107,7 +105,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());
     assert_ne!(first, second);
     assert_eq!((m.first(), m.next(second)), (Some(second), Some(first)));
-    let refs = crate::gfx::effect_arena::with(first, |fx| (fx.head.references, fx.record.handle));
+    let refs = m.effect(first).with(|fx| (fx.head.references, fx.record.handle));
     assert_eq!(refs, (2, 1), "the store's reference");
     m.destroy(1);
     assert_eq!(m.count(true), 1);
