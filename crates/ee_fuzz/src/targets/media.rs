@@ -1,5 +1,6 @@
 //! Models and pictures, from the game's folder or a mod's.
 
+use ee_base::jpeg::{decode_argb, SliceInput};
 use ee_base::png::{png_to_picture, png_to_texture};
 use ee_models::model_store::SharedFrames;
 
@@ -12,6 +13,13 @@ pub fn png(data: &[u8]) {
     }
     if let Ok(picture) = png_to_picture(data) {
         assert_eq!(picture.bgra.len(), picture.width as usize * picture.height as usize * 4);
+    }
+}
+
+/// A JPEG's pixels (a campaign's or scenario's pictures, the screens' backgrounds).
+pub fn jpeg(data: &[u8]) {
+    if let Ok((width, height, pixels)) = decode_argb(&mut SliceInput { data, pos: 0 }) {
+        assert_eq!(pixels.len(), width as usize * height as usize);
     }
 }
 

@@ -2,6 +2,7 @@
 //!
 //!     cargo run -p ee_fuzz --example session -- <target | all> [cases] [seed]
 //!     cargo run -p ee_fuzz --example session -- --input <target> <file>     # one input, in this process
+//!     cargo run -p ee_fuzz --example session -- --corpus <dir>              # the seeds and words for cargo-fuzz
 //!
 //! Each target runs in a child process, which writes the number of the case it is about to run. When a case ends the
 //! child (an abort, a stack overflow, a refused allocation, no return in 30 s) the parent reports it and goes on after
@@ -14,6 +15,7 @@ use std::alloc::System;
 use std::fs;
 use std::io::{Seek, Write};
 use std::ops::Range;
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Instant;
 
@@ -93,6 +95,21 @@ fn session(target: &'static Target, seed: u64, cases: u64) -> bool {
     clean
 }
 
+/// Each target's seeds as `<dir>/<target>/seed-<n>`, and its words as `<dir>/<target>.dict` (libFuzzer's dictionary).
+fn corpus(dir: &Path) -> std::io::Result<()> {
+    for target in TARGETS {
+        let folder = dir.join(target.name);
+        fs::create_dir_all(&folder)?;
+        for (n, seed) in (target.seeds)().iter().enumerate() {
+            fs::write(folder.join(format!("seed-{n}")), seed)?;
+        }
+        let quoted = |word: &&str| word.bytes().map(|b| format!("\\x{b:02x}")).collect::<String>();
+        let words: String = target.words.iter().map(|word| format!("\"{}\"\n", quoted(word))).collect();
+        fs::write(dir.join(format!("{}.dict", target.name)), words)?;
+    }
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |i: usize, default: u64| args.get(i).map_or(default, |a| a.parse().expect("a number"));
@@ -105,6 +122,7 @@ fn main() -> ExitCode {
             let data = fs::read(&args[2]).expect("the input file");
             println!("{:?}", runner::on_game_stack(|| runner::check(target(1), &data, allocated)));
         }
+        Some("--corpus") => corpus(Path::new(&args[1])).expect("the corpus is written"),
         Some("all") => {
             let results: Vec<bool> = TARGETS.iter().map(|t| session(t, number(2, 1), number(1, 20_000))).collect();
             return ExitCode::from(u8::from(results.contains(&false)));

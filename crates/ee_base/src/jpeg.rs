@@ -32,7 +32,7 @@ pub enum JpegError {
     Malformed,
     /// A segment longer than the file.
     PastEnd,
-    /// More than [`MAX_SAMPLES`] samples.
+    /// More than [`MAX_SAMPLES`] samples, or far more than the file has bytes for.
     TooLarge,
 }
 
@@ -53,6 +53,12 @@ type R<T> = Result<T, JpegError>;
 /// The samples a picture may have: 2^30, as a PNG's (`png.rs`). A header of a few bytes can claim 65500 x 65500
 /// pixels, and the planes are allocated from it before any of their data is read.
 const MAX_SAMPLES: u64 = 1 << 30;
+
+/// And more than so many for each byte of the file, past the first [`FREE_SAMPLES`]: a picture cut short is still shown,
+/// but some hundred bytes may not claim gigabytes. Huffman coding takes a bit or more for each block of 64, one block
+/// standing for up to 171 samples of a picture (4 x 4 luma, two colours), so a whole picture stays far below.
+const SAMPLES_PER_BYTE: u64 = 4096;
+const FREE_SAMPLES: u64 = 1 << 24;
 
 /// The file's bytes and how far they are read.
 pub struct SliceInput<'a> {
@@ -619,7 +625,9 @@ impl<'a, 'd> Dec<'a, 'd> {
         if self.comps.iter().any(|c| !(1..=4).contains(&c.h) || !(1..=4).contains(&c.v)) {
             return Err(JpegError::Malformed);
         }
-        if u64::from(self.width) * u64::from(self.height) * self.comps.len() as u64 > MAX_SAMPLES {
+        let samples = u64::from(self.width) * u64::from(self.height) * self.comps.len() as u64;
+        let justified = FREE_SAMPLES.max(self.input.data.len() as u64 * SAMPLES_PER_BYTE);
+        if samples > MAX_SAMPLES.min(justified) {
             return Err(JpegError::TooLarge);
         }
         self.max_h = self.comps.iter().map(|c| c.h).max().unwrap_or(1);

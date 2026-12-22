@@ -7,14 +7,25 @@ use ee_base::fs::field_io::BufferIo;
 use ee_base::fs::{Archive, Chunk, FatEntry, FsWrite, MemoryBuffer};
 use ee_data::generated::specs_gen::TABLES;
 use ee_data::spec::{Table, Type};
+use ee_sim::ai::lua_value::{self, OwnedKey, Value};
+use ee_sim::ai::next_save;
+use ee_sim::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsMark, EeAiUnitsRemembered, UnitsSave};
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
+use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::netmsg::classes::TYPES;
 use ee_sim::netmsg::codec::Input;
 use ee_sim::netmsg::engine::{EE_NETMSG_NE_XFER_MESSAGE, ENGINE_TYPES};
 use ee_sim::netmsg::ffi::{self, Member, Outgoing};
+use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
+use ee_sim::units::kinds::EE_OBJECT_UNIT;
+use ee_sim::units::player_objects::UnitPtrHandle;
+use ee_sim::units::tick_driver::offline::{MatchArchive, MatchSections, MatchUnits, Roster, Seat, Server};
+use ee_sim::world::game_hooks::WorldStore;
+use ee_sim::world::Unit;
+use ee_sim::World;
 
 // ------------------------------------------------------------------------------------------------- network
 
@@ -62,6 +73,15 @@ pub fn unit_lists() -> Vec<Vec<u8>> {
         seeds.push([&[size][..], &packed[..usize::from(size)]].concat());
     }
     seeds
+}
+
+/// A box selection (its packed units: the owner, then two runs) and an unload.
+pub fn commands() -> Vec<Vec<u8>> {
+    const SELECT_UNITS: u8 = 0x4e;
+    const UNLOAD: u8 = 0x95;
+    [(SELECT_UNITS, &b"\x01\x02\x05\x06\x81\x12\x34\x07"[..]), (UNLOAD, b"")]
+        .map(|(kind, list)| [&[1, kind], &[1; EE_NETMSG_RECORD_BYTES][..], list].concat())
+        .to_vec()
 }
 
 /// Datagrams from senders: `[sender][length][bytes]`.
@@ -444,6 +464,90 @@ pub fn graph_storage() -> Vec<Vec<u8>> {
         .to_vec()
 }
 
+pub fn save_effects() -> Vec<Vec<u8>> {
+    // the last handle, no effects, one handle to destroy
+    let mut out = Vec::new();
+    words(&mut out, &[9, 0, 1, 7]);
+    vec![vec![0; 12], out]
+}
+
+/// `[block][bytes]`: a script's memory, the two states of a computer player, and the checkpoint of none.
+pub fn ai_blocks() -> Vec<Vec<u8>> {
+    let mut memory = Vec::new();
+    let list = Value::Array(vec![Value::Bool(true), Value::Int(-1)]);
+    let pairs = vec![(OwnedKey::Int(2), Value::Str(b"x".to_vec())), (OwnedKey::Str(b"b".to_vec()), list)];
+    lua_value::encode(&Value::Map(pairs), &mut memory);
+    let next = next_save::NextSave {
+        epoch: 3,
+        events: vec![next_save::EeAiNextEvent { kind: 1, unit_type: 7, count: 2 }],
+        results: vec![next_save::OrderResult { verb: b"train".to_vec(), code: 1, reason: -1, count: 4 }],
+        memory: memory.clone(),
+        spots: vec![next_save::EeAiNextSpot { player: 2, x: 3, y: 4, time: 5, unit: 0 }],
+        ..Default::default()
+    };
+    let units = UnitsSave {
+        held: vec![3, 9],
+        events: vec![EeAiUnitsEvent { kind: 2, unit: 5, other: 6, unit_type: 7, amount: -1, time: 1000 }],
+        forward: vec![[4, 8, 600]],
+        memory: vec![EeAiUnitsRemembered { id: 40, player: 2, unit_type: 3, building: 1, ..Default::default() }],
+        hurt: vec![[65537, 99]],
+        marks: vec![EeAiUnitsMark { x: 1, y: 2, r: 3, value: 4, until: 5 }],
+        trades: vec![[1, 2, 3, 4]],
+        ..Default::default()
+    };
+    [(0, memory), (1, next_save::encode(&next)), (2, units_save::encode(&units))]
+        .map(|(block, bytes)| [&[block][..], &bytes].concat())
+        .to_vec()
+}
+
+/// A turn without inputs, and a tape of it (`ee_sim::units::tick_driver::offline` has the layouts).
+pub fn input_batches() -> Vec<Vec<u8>> {
+    let mut batch = b"EEIB\x01".to_vec();
+    words(&mut batch, &[0]);
+    batch.extend([1, 1]);
+    words(&mut batch, &[10]);
+    batch.extend([0, 0xff]);
+    words(&mut batch, &[0]);
+    let mut tape = b"EEIT\x01".to_vec();
+    words(&mut tape, &[0, batch.len() as u32]);
+    tape.extend(&batch);
+    words(&mut tape, &[0, 0]);
+    vec![batch, tape]
+}
+
+/// One player with one unit, between two turns; with and without the player's progress.
+pub fn match_archive() -> Vec<Vec<u8>> {
+    let me = PlayerId::new(1).expect("a player's number");
+    let mut world = World::new();
+    let mut seat = Seat::human(me);
+    seat.next_unit = 77;
+    Roster { seats: vec![seat], teams: vec![vec![me]] }.install(&mut world).expect("one seat");
+    let mut unit = Box::new(Unit::new(false));
+    unit.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+    unit.rts.mUnitID = SavedUnitId::from_parts(me, 1).raw();
+    unit.rts.mPlayer = Some(me);
+    unit.unit.mHitPoints = 50;
+    let (_, handle) = world.units_mut().insert(unit, false);
+    let player = world.player_mut(me).expect("the seat's player");
+    player.rts.mUnitCount = 1;
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    player.objects.mLastUnit = player.objects.mFirstUnit;
+    player.buckets[1].first = handle as usize;
+    player.buckets[1].count = 1;
+    world.set_standalone_rate(4, 1.);
+    world.shared.random.set_seed(741);
+    world.start_offline_projectiles();
+    drop(world.take_outputs());
+    let mut server = Server { time_of_day: 0.25, yaw: 0.75, ..Default::default() };
+    server.cursor.selection[1] = 9;
+    let store = WorldStore::new(world);
+    let sections = || MatchSections { terrain: false, units: MatchUnits::All, round: None, ai: false };
+    vec![
+        MatchArchive::save_with_progress(&store, &server, sections()).expect("a small match"),
+        MatchArchive::save(&store, &server, sections()).expect("a small match"),
+    ]
+}
+
 pub fn civ_file() -> Vec<Vec<u8>> {
     let mut old = Vec::new();
     words(&mut old, &[5]);
@@ -768,6 +872,32 @@ fn triangle_bytes() -> Vec<u8> {
     let mut out: Vec<u8> = floats.iter().flat_map(|v| v.to_le_bytes()).collect();
     out.extend([0, 0, 1, 0, 2, 0]);
     out
+}
+
+/// Small pictures of a fixed pattern: colour and grey, baseline with restarts and progressive.
+pub fn jpeg() -> Vec<Vec<u8>> {
+    use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+    [
+        (ColorType::Rgb, SamplingFactor::F_2_2, false),
+        (ColorType::Rgb, SamplingFactor::F_1_1, true),
+        (ColorType::Rgb, SamplingFactor::F_2_1, false),
+        (ColorType::Luma, SamplingFactor::F_1_1, false),
+        (ColorType::Luma, SamplingFactor::F_1_1, true),
+    ]
+    .map(|(color, sampling, progressive)| {
+        let mut out = Vec::new();
+        let mut encoder = Encoder::new(&mut out, 60);
+        encoder.set_sampling_factor(sampling);
+        encoder.set_progressive(progressive);
+        if !progressive {
+            encoder.set_restart_interval(2);
+        }
+        let samples = if matches!(color, ColorType::Luma) { 1 } else { 3 };
+        let pixels: Vec<u8> = (0..21 * 18 * samples).map(|i| (i * i / 7) as u8).collect();
+        encoder.encode(&pixels, 21, 18, color).expect("a picture");
+        out
+    })
+    .to_vec()
 }
 
 pub fn gltf() -> Vec<Vec<u8>> {
