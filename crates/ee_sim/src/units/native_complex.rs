@@ -65,6 +65,7 @@ impl NativeQueue {
                 } else {
                     0
                 },
+                inactive: crate::save_versions::EESaveHasInactiveGoals(version.0, version.1) && file.flag()?,
             };
             let order = match kind {
                 GOAL_LOCATION => NativeOrder::Location(EeUnitsLocationGoal {

@@ -204,7 +204,7 @@ impl PmHost for World {
     fn noting(&mut self) -> bool {
         true
     }
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
+    fn note(&mut self, kind: u32, id: u32, words: &[u32], _: &crate::World) {
         self.notes.push((kind, id, words.len()));
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {

@@ -259,7 +259,7 @@ impl Storms {
         use std::ops::ControlFlow::{Break, Continue};
         let start = |world: &crate::World, index: usize| {
             let mut entry = world.storms.managers[&manager][index].clone();
-            let input = entry.state.prepare_step(time, recording);
+            let input = entry.state.prepare_step(world, time, recording);
             (entry, false, input)
         };
         let mut initial = true;
@@ -352,7 +352,7 @@ impl Storms {
                 continue;
             };
             let input = match action {
-                StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(recording, i) },
+                StormAction::Tile(i) => StormInput::Clip { index: i, at: snapshot.state.candidate(sim_world, i) },
                 StormAction::Draw { moved: changed } => {
                     moved = changed;
                     let moving = snapshot.state.fields.mState == 3;

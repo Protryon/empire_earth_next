@@ -594,7 +594,7 @@ pub(crate) fn ee_ai_next_naval_flee(
     let NavalFlight { origin: (x, y), docks } = flight;
     let boat = docks.is_some();
     let refuge = if let Some(search) = docks {
-        search.capture.record();
+        search.capture.record(sim_world);
         let Some(tile) = search.refuge else { return };
         tile
     } else {

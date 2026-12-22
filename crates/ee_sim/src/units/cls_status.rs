@@ -108,7 +108,7 @@ impl From<&EeUnitsComplexUnitFields> for StatusFields {
 
 /// Read together before consulting the clock or applying any events.
 pub struct CamouflageStart {
-    pub capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    pub capture: bool,
     pub id: u32,
     pub unit_type: u64,
     pub timer: u32,
@@ -125,13 +125,11 @@ pub(super) trait StatusHost {
     fn apply_events(&mut self, events: &[CamouflageEvent]);
     fn cloak_source(&self) -> Option<CloakSource>;
     fn camouflage_start(&mut self) -> CamouflageStart;
-    fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>);
+    fn fade(&mut self, capitol: bool, capture: Option<u32>);
     fn cloaked_enemy(&self) -> bool;
     fn mini_map_move(&mut self, show: bool) -> Option<Self::Output>;
     fn set_cloaked_chain(&mut self, on: bool);
-    fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
-        recording.unit_notes().step(kind, id, words);
-    }
+    fn note(&mut self, kind: u32, id: u32, words: &[u32]);
     fn cloak_radius(&self, class: Option<UnitClassHandle>) -> i64;
     fn area_radius(&self, pass: &mut ModifierPass) -> ControlFlow<Self::Output, Option<i64>>;
     fn camouflage_range(&self) -> Option<(f32, f32)>;
@@ -154,7 +152,7 @@ impl Words {
 
 pub(super) struct Fade {
     capitol: bool,
-    capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    capture: bool,
     id: u32,
 }
 
@@ -211,12 +209,10 @@ impl Camouflage {
                         h.apply_events(&events[next..]);
                     }
                     let status = h.status();
-                    if let Some(recording) =
-                        start.capture.as_deref().filter(|_| (start.timer & 0x7fff_ffff) > 0 || start.second > 0)
-                    {
+                    if start.capture && ((start.timer & 0x7fff_ffff) > 0 || start.second > 0) {
                         note.add(status.timer);
                         note.add(status.second);
-                        h.note(recording, STEP_CAMOUFLAGE, start.id, &note.0);
+                        h.note(STEP_CAMOUFLAGE, start.id, &note.0);
                     }
                     if !status.cloakable {
                         return None;
@@ -238,7 +234,7 @@ impl Camouflage {
                     Self::Fade(fade)
                 }
                 Self::Fade(fade) => {
-                    h.fade(fade.capitol, fade.capture.as_deref().map(|r| (r, fade.id)));
+                    h.fade(fade.capitol, fade.capture.then_some(fade.id));
                     return None;
                 }
             }
@@ -353,7 +349,7 @@ impl UnitStep<'_> {
                     words[12] = u.complex.mPowerRegenTimer as u32;
                 }
             }
-            world.shared.recording.unit_notes().step(STEP_POWER, id, &words);
+            world.unit_notes().step(STEP_POWER, id, &words);
         }
     }
 }
@@ -599,7 +595,7 @@ mod tests {
         }
         fn camouflage_start(&mut self) -> CamouflageStart {
             CamouflageStart {
-                capture: Some(Default::default()),
+                capture: true,
                 id: self.rts.mUnitID,
                 unit_type: self.class.mUnitType as u64,
                 timer: self.cx.mCamouflageTimer,
@@ -609,12 +605,12 @@ mod tests {
                 events: self.events.clone(),
             }
         }
-        fn fade(&mut self, capitol: bool, capture: Option<(&crate::app::capture::Recording, u32)>) {
+        fn fade(&mut self, capitol: bool, capture: Option<u32>) {
             let status = self.status();
             let visible = capitol && self.stats.mPower > 0 && !self.cloaked_enemy();
             let (opacity, words) = fade_opacity(status, visible, TEST_CLOCK);
-            if let Some((recording, id)) = capture {
-                self.note(recording, STEP_CLOAK_FADE, id, &words);
+            if let Some(id) = capture {
+                self.note(STEP_CLOAK_FADE, id, &words);
             }
             self.log.push(format!("opacity {opacity}"));
         }
@@ -638,7 +634,7 @@ mod tests {
             }
             None
         }
-        fn note(&mut self, _: &crate::app::capture::Recording, kind: u32, _id: u32, words: &[u32]) {
+        fn note(&mut self, kind: u32, _id: u32, words: &[u32]) {
             self.notes.push((kind, words.to_vec()));
         }
     }
@@ -735,7 +731,7 @@ mod tests {
         m.class.mCloakRadius = 3;
         m.graphic_pending = true;
         let detection = Detection::begin(&mut m, None).unwrap();
-        let fade = Fade { capitol: false, capture: Some(Default::default()), id: 5 };
+        let fade = Fade { capitol: false, capture: true, id: 5 };
         let (next, _) = Camouflage::Detect(fade, detection).advance(&mut m, None).unwrap();
         assert_eq!(m.log, ["cloaked true"]);
         m.class.mCloakRadius = 20;
@@ -792,7 +788,7 @@ mod tests {
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
         expected.step(STEP_POWER, 13, &[2, 10, 0, 1, 1, 4, 100, 125, 5000, 1, 1, 6, 5000]);
-        assert_eq!(world.shared.recording.unit_notes().commit(2), expected.commit(2));
+        assert_eq!(world.unit_notes().commit(2), expected.commit(2));
     }
 
     #[test]

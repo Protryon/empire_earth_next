@@ -6,8 +6,7 @@
 //! when the unit's step (kind 12) or its outermost `ActionChanged` (kind 13) returns.
 
 mod stream;
-pub use stream::NoteStream;
-pub(super) use stream::{Active, Output};
+pub(super) use stream::{Call, CallNotes, Output};
 
 /// `kUnitStateUpdate`
 const NOTE_KIND_UPDATE: u32 = 12;
@@ -130,7 +129,10 @@ pub(crate) struct Diagnostics {
     most_unrecorded: u32,
     /// The last tree spot contributes to UUTL even on an unsuccessful search.
     pub(super) gather_spot: std::cell::Cell<[f32; 3]>,
-    pub(super) class_bodies: std::sync::OnceLock<NoteStream<64>>,
+    /// The step's and the state's digests. Many of their notes come from code that only reads the World.
+    pub(super) step: std::cell::RefCell<Notes>,
+    pub(super) utilities: CallNotes<128>,
+    pub(super) class_bodies: CallNotes<64>,
     #[cfg(test)]
     pub(super) utility_host: crate::units::uu_note::TestHost,
 }
@@ -145,26 +147,27 @@ impl Diagnostics {
     }
 }
 
-#[cfg(test)]
-pub(super) fn with<R>(
-    f: impl FnOnce(&mut Diagnostics, &std::sync::Arc<crate::world::game_hooks::SharedWorld>) -> R,
-) -> R {
-    crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics, &w.shared))
+impl crate::World {
+    /// Borrowed only while folding words: a host callback may start another action or note.
+    pub(crate) fn unit_notes(&self) -> std::cell::RefMut<'_, Notes> {
+        self.unit_diagnostics.step.borrow_mut()
+    }
 }
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
-pub fn ee_units_note_update_commit(id: u32, recording: &crate::app::capture::Recording) {
-    if recording.active() {
-        recording.unit_notes().update_commit(id);
+pub fn ee_units_note_update_commit(id: u32, world: &crate::World) {
+    if world.shared.recording.active() {
+        world.unit_notes().update_commit(id);
     }
 }
 
 /// `EEUnitStepCommit()`: the tick's USTM and USST records (`ticks`: the physics' ticks done).
-pub fn ee_units_note_step_commit(ticks: u32, recording: &crate::app::capture::Recording) {
+pub fn ee_units_note_step_commit(ticks: u32, world: &crate::World) {
+    let recording = &world.shared.recording;
     if !recording.active() {
         return;
     }
-    let (ustm, usst) = recording.unit_notes().commit(ticks);
+    let (ustm, usst) = world.unit_notes().commit(ticks);
     recording.commit(0x4d54_5355, &ustm); // "USTM"
     recording.commit(0x5453_5355, &usst); // "USST"
 }
@@ -176,20 +179,20 @@ mod tests {
     #[test]
     fn clearing_a_world_detaches_in_flight_notes_and_selection_history() {
         let mut world = crate::World::new();
-        let d = &mut world.unit_diagnostics;
+        let d = &world.unit_diagnostics;
         world.logged_selections.push("units=1".into());
-        let utility = world.shared.recording.utilities.stream().enter(true).unwrap();
-        let body = d.class_bodies.get_or_init(Default::default).enter(true).unwrap();
-        utility.push(9);
+        let utility = d.utilities.enter().unwrap();
+        let body = d.class_bodies.enter().unwrap();
+        d.utilities.push(&utility, 9);
         world.clear();
-        let fresh = &mut world.unit_diagnostics;
         assert!(world.logged_selections.is_empty());
-        let next_utility = world.shared.recording.utilities.stream().enter(true).unwrap();
-        let next_body = fresh.class_bodies.get_or_init(Default::default).enter(true).unwrap();
-        utility.finish(1, &[]);
-        body.finish(1, &[3]);
-        assert_eq!(next_utility.finish(2, &[4]).record, None);
-        assert_eq!(next_body.finish(2, &[5]).record, None);
+        let fresh = &world.unit_diagnostics;
+        let next_utility = fresh.utilities.enter().unwrap();
+        let next_body = fresh.class_bodies.enter().unwrap();
+        fresh.utilities.finish(utility, 1, &[]);
+        fresh.class_bodies.finish(body, 1, &[3]);
+        assert_eq!(fresh.utilities.finish(next_utility, 2, &[4]).record, None);
+        assert_eq!(fresh.class_bodies.finish(next_body, 2, &[5]).record, None);
     }
 
     #[test]
@@ -197,9 +200,8 @@ mod tests {
         let mut first = crate::World::new();
         let mut second = crate::World::new();
         {
+            first.unit_notes().step(2, 7, &[9]);
             let d = &mut first.unit_diagnostics;
-            let mut notes = first.shared.recording.unit_notes();
-            notes.step(2, 7, &[9]);
             assert_eq!(d.physics.note(1, 3, 7, 0, &[]).record, None);
             assert_eq!(d.new_peak(7), Some(7));
             assert_eq!(d.new_peak(7), None);
@@ -208,10 +210,9 @@ mod tests {
 
         let assert_fresh = |world: &mut crate::World| {
             let d = &mut world.unit_diagnostics;
-            let mut notes = world.shared.recording.unit_notes();
             assert_eq!(d.new_peak(3), Some(3));
             assert_eq!(d.physics.note(2, 3, 7, 0, &[]).record, None);
-            assert_eq!(notes.commit(2), Notes::default().commit(2));
+            assert_eq!(world.unit_notes().commit(2), Notes::default().commit(2));
         };
         assert_fresh(&mut second);
         first.clear();

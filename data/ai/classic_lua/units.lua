@@ -26,21 +26,71 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the tech tree as the classic reads it (EETechTreeNode): a class -> its tech's epoch, producers and cost; a tech id ->
--- its record. Rebuilt every epoch (ai.techs; the availability changes); not saved
+-- its record. Rebuilt every epoch and every 30 s (ai.techs; the availability changes). The scripts decide on this copy,
+-- so memory.tree keeps what can change in it (the flags and the price): a reload reads the same copy until its turn to
+-- be rebuilt, not a newer one.
 
+local TREE_MS = 30000
+local FLAGS = {"researched", "available", "obsolete", "producible", "affordable"}
 local sTree = {epoch = -1}
+local sMemory = nil
+
+function M.bind_tree(memory)
+    sMemory = memory
+end
+
+local function pack_tech(t)
+    local flags = 0
+    for i, name in ipairs(FLAGS) do
+        if t[name] then flags = flags | 1 << (i - 1) end
+    end
+    local out = {t.id, flags, t.obsolete_epoch or -1}
+    for _, r in ipairs(RES) do out[#out + 1] = t.cost[r] or 0 end
+    return table.concat(out, ",")
+end
+
+-- false when the copy is not of this list of techs (the tables changed since the save)
+local function unpack_techs(list, saved)
+    local rows = {}
+    for row in saved:gmatch("[^;]+") do
+        local v = {}
+        for n in row:gmatch("[^,]+") do v[#v + 1] = math.tointeger(tonumber(n)) end
+        rows[#rows + 1] = v
+    end
+    if #rows ~= #list then return false end
+    for i, t in ipairs(list) do
+        if rows[i][1] ~= t.id then return false end
+    end
+    for i, t in ipairs(list) do
+        local v = rows[i]
+        for k, name in ipairs(FLAGS) do t[name] = v[2] & 1 << (k - 1) ~= 0 end
+        t.obsolete_epoch = v[3]
+        for k, r in ipairs(RES) do t.cost[r] = v[3 + k] end
+    end
+    return true
+end
 
 function M.tree(view)
-    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
+    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
         local before = ai.used()
         local byClass, byId, list = {}, {}, ai.techs{epoch = view.epoch_count - 1}
+        local time = view.time
+        local saved = sMemory and sMemory.tree
+        if sTree.time == nil and saved and saved.epoch == view.epoch and view.time - saved.time < TREE_MS
+                and unpack_techs(list, saved.techs) then
+            time = saved.time
+        elseif sMemory then
+            local rows = {}
+            for i, t in ipairs(list) do rows[i] = pack_tech(t) end
+            sMemory.tree = {epoch = view.epoch, time = time, techs = table.concat(rows, ";")}
+        end
         for _, t in ipairs(list) do
             byId[t.id] = t
             if t.makes ~= nil and byClass[t.makes] == nil then
                 byClass[t.makes] = t
             end
         end
-        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list,
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list,
                  work = ai.used() - before}
     end
     return sTree
@@ -49,7 +99,7 @@ end
 -- A reload rebuilds the tree in a different step. Charging those reads to
 -- the group scheduler can drop an order and change the next group cursor.
 function M.tree_work(view)
-    return sTree.time == view.time and sTree.work or 0
+    return sTree.built == view.time and sTree.work or 0
 end
 
 function M.class_tech(view, class)

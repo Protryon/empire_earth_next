@@ -1,0 +1,11 @@
+seed,seat,policy,through_ms,decision_ms,repair,builds,repairs,repairs_after_hit,lost,enemy_lost,unfinished,unfinished_farms,unfinished_builds,repeat_lost,repeat_unfinished,repeat_support,identified,after_gather,after_attack,after_build,after_repair,recent_build,recent_repair,after_hit_repair,after_wall_repair,build_flags,home_starts,alternate_skips,repair_flags,flagged_repairs,flagged_walls,after_flagged_repair,after_flagged_wall,after_flag,gather_after_flag,relief,sent,production_starts,production_used,unfinished_production,support_starts,unfinished_support,producers,producers_last_10m,recruits,recruits_last_10m,tracked_sites,exposed_sites,unfinished_exposed
+600,2,control,8670044,3930686,redirected,110,299,59,141,130,72,48,24,23,18,10,73,31,3,8,30,7,22,15,0,0,0,0,0,0,0,0,0,0,0,0,0,17,6,8,28,11,6,1,154,18,0,0,0
+600,2,fixfire,8670044,3930686,redirected,79,172,2,190,177,72,62,10,5,3,3,196,145,10,8,23,7,20,2,0,0,0,0,42,0,2,0,0,7,2,0,0,9,4,2,19,5,4,1,110,1,0,0,0
+605,1,control,9000017,3138513,redirected,62,435,143,87,87,19,16,3,1,0,0,223,139,9,3,65,2,60,44,14,0,0,0,0,0,0,0,0,0,0,0,0,8,6,1,9,1,6,4,130,17,0,0,0
+605,1,fixfire,9000017,3138513,redirected,58,529,4,116,110,24,23,1,2,0,0,236,198,23,3,10,3,10,1,0,0,0,0,86,0,5,0,0,4,2,0,0,5,5,0,7,0,5,0,124,0,0,0,0
+610,1,control,9000017,3455178,withheld,92,885,71,140,127,25,13,12,16,10,1,114,76,5,4,27,4,24,8,0,0,0,0,0,0,0,0,0,0,0,0,0,23,8,8,18,2,8,4,229,17,0,0,0
+610,1,fixfire,9000017,3455178,withheld,87,649,2,69,49,13,5,8,10,7,2,73,54,2,3,14,3,13,0,4,0,0,0,130,0,46,0,0,4,0,0,0,17,8,4,13,3,8,2,258,5,0,0,0
+615,2,control,9000017,3804020,withheld,85,690,51,27,17,1,1,0,0,0,0,60,32,1,1,23,1,12,21,18,0,0,0,0,0,0,0,0,0,0,0,0,12,11,0,11,0,11,5,334,18,0,0,0
+615,2,fixfire,9000017,3804020,withheld,92,672,8,36,21,8,0,8,7,7,1,3,2,1,0,0,0,0,0,0,0,0,0,43,0,34,0,0,0,0,0,0,14,10,4,13,2,10,10,301,42,0,0,0
+1323416794,2,control,5400011,4311197,withheld,56,140,11,19,13,3,1,2,2,2,1,55,39,7,3,6,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,9,6,1,13,1,6,5,126,43,0,0,0
+1323416794,2,fixfire,5400011,4311197,withheld,54,149,0,10,6,2,0,2,0,0,0,60,50,8,2,0,1,0,0,0,0,0,0,6,0,0,0,0,0,0,0,0,10,6,2,11,0,6,5,98,14,0,0,0

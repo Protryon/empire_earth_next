@@ -1,0 +1,17 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -892,4 +892,5 @@
+             print(string.format("classic_lua build.contested worker=%d class=%s pos=%d,%d attacker=%d enemy=%s"
+                 .. " from=%d,%d range=%d", w.id, class, x, y, enemy.id, enemy.type, enemy.x, enemy.y, enemy.range or 0))
++            req.retry_at = view.time + 15000
+             return false
+         end
+@@ -1096,4 +1097,8 @@
+                 -- waited. Let the economy choose again on the next pass.
+                 R.remove_costs(memory, U().ledger_cost(req.class), 1)
++            elseif req.retry_at and view.time < req.retry_at then
++                -- Keep the request and its costs. While the site is
++                -- contested, leave the four attempts for other jobs.
++                list[#list + 1] = req
+             elseif t == nil or not t.producible
+                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then

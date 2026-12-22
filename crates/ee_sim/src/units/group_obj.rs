@@ -1825,13 +1825,7 @@ impl PlayerMutation for Arrange {
                 }
             })
             .collect();
-        Some(Arrangement {
-            recording: world.shared.recording.clone(),
-            slots,
-            members,
-            speed: active.fields.mSpeed,
-            moves_together: active.fields.mMovesTogether,
-        })
+        Some(Arrangement { slots, members, speed: active.fields.mSpeed, moves_together: active.fields.mMovesTogether })
     }
 }
 
