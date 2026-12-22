@@ -176,14 +176,10 @@ fn ge_rect(f: &[f32]) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { left: f[0], top: f[1], right: f[2], bottom: f[3] }
 }
 
-/// The world's camera's `SetOffsetTurn(sSefxTurn, immediate)` (`offset`) or `SetViewTurn(sSefxTurn, false)`.
-fn camera_turn(owner: &crate::sim_world::WorldCell, offset: bool, immediate: bool, sim_world: &mut ee_sim::World) {
+/// The world's camera's `SetOffsetTurn(sSefxTurn, immediate)`.
+fn camera_turn(owner: &crate::sim_world::WorldCell, immediate: bool, sim_world: &mut ee_sim::World) {
     let t = *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
-    if offset {
-        crate::gamecpp::camera_io::set_offset_turn(&t, immediate, sim_world, owner);
-    } else {
-        crate::gamecpp::camera_io::set_view_turn(&t, immediate, sim_world, owner);
-    }
+    crate::gamecpp::camera_io::set_offset_turn(&t, immediate, sim_world, owner);
 }
 
 use crate::gamecpp::editor_actions_host::sea_new;
@@ -200,30 +196,15 @@ pub(crate) fn triggers_file() -> ee_base::fs::FileHandle {
 /// Dispatch the editor form's object, input and camera operations.
 fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &mut ee_sim::World) -> Option<i32> {
     use crate::commands::game_actions::ActionKind;
-    use crate::editor::editor_tabsx::{
-        EE_SCREENS_SEX_CENTER_LOCATION, EE_SCREENS_SEX_CENTER_UNIT, EE_SCREENS_SEX_NEW_CENTER,
-        EE_SCREENS_SEX_NEW_SAVE_ACTION, EE_SCREENS_SEX_NEW_TEST_ACTION,
-    };
     use crate::editor::editor_whole::SewKind;
+    use crate::gamecpp::game_actions_cpp_host::{ga_new as ga, with_fields};
     use crate::ui_host::fs_direct;
     use crate::ui_host::game_cpp::EeScreensShimText as T;
-    let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
-    use crate::gamecpp::game_actions_cpp_host::{ga_new as ga, with_fields};
     match op {
         // ---- the actions and events
         EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(ActionKind::Scroll))),
         EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0], sim_world),
         EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(SewKind::Exit, sim_world))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => return Some(out(i, sea_new(SewKind::Save, sim_world))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => return Some(out(i, sea_new(SewKind::Test, sim_world))),
-        _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(ActionKind::CenterCamera))),
-        _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
-            let id = crate::editor::editor_form_ffi::selected_unit_id(i[0] as u32);
-            with_fields(p[0], |fields| crate::commands::game_actions_ffi::set_camera_unit(fields, id, sim_world));
-        }
-        _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
-            with_fields(p[0], |fields| crate::commands::game_actions_ffi::set_location(fields, i[0], i[1], sim_world));
-        }
         EE_SCREENS_SEFMX_SCROLL_UPDATE => {
             let at = crate::gamecpp::msg_direct::mouse_position();
             with_fields(p[0], |fields| crate::commands::game_actions_ffi::scroll_update(fields, at.x, at.y, sim_world));
@@ -311,10 +292,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4], sim_world: &m
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
         }
         EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => {
-            camera_turn(crate::editor::editor_form_ffi::editor_owner(0)?, true, i[0] != 0, sim_world)
-        }
-        EE_SCREENS_SEFMX_TURN_VIEW => {
-            camera_turn(crate::editor::editor_form_ffi::editor_owner(0)?, false, false, sim_world)
+            camera_turn(crate::editor::editor_form_ffi::editor_owner(0)?, i[0] != 0, sim_world)
         }
         // ---- the trigger-only save's files
         // (the opens answer their status: the statement's answer is a number)
@@ -430,9 +408,4 @@ fn get_string(id: i64, text: &Mutex<Vec<u8>>) {
             ee_base::error::record_native_error(1814);
         }
     }
-}
-
-/// Keep an owned copy while the dialog is displayed. The next string can replace the buffer.
-pub(crate) fn exit_question() -> Vec<u8> {
-    question_text(&SEFX_TEXT)
 }

@@ -88,18 +88,15 @@ pub(crate) fn draft(form: usize) -> std::sync::Arc<Instructions> {
 }
 
 pub(crate) fn submit(form: usize, id: u32) {
-    use crate::editor::scenario_editor::{lookup_text, EE_SCREENS_SE_TEXT_EDIT_LINE};
+    use crate::editor::scenario_editor::{lookup_text, LookupText};
     if id == LOCALIZATION {
         return;
     }
     let draft = draft(form);
     let Some(field) = draft.field(id) else { return };
-    let text = lookup_text(1, |which, key| {
-        if which == EE_SCREENS_SE_TEXT_EDIT_LINE {
-            field.to_vec()
-        } else {
-            crate::hud::hud_direct::resource_string(key as i64).unwrap_or_default().to_vec()
-        }
+    let text = lookup_text(1, |text| match text {
+        LookupText::Line(_) => field.to_vec(),
+        LookupText::String(id) => crate::hud::hud_direct::resource_string(id as i64).unwrap_or_default().to_vec(),
     });
     if !text.is_empty() {
         crate::editor::editor_form_ffi::update_model(form, |m| m.instructions_mut().edit(id, text));

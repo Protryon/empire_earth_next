@@ -90,12 +90,6 @@ pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
 pub const EE_SCREENS_SEFMX_REFERENCE: u32 = 5000;
 pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
 pub const EE_SCREENS_SEFMX_EVENT_REFERENCE: u32 = 5002;
-/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
-/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
-pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
-/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
-/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
-pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 pub const EE_SCREENS_SEFMX_IN_EDITOR: u32 = 118;
 /// The camera's `SetMode(i0)`, `SetMode(gGamePreferences.mSettings.mZoomStyle)`, `SetOffsetTurn(sSefxTurn, i0 !=
@@ -109,8 +103,6 @@ pub const EE_SCREENS_SEFMX_REFRESH_UNITS: u32 = 123;
 pub const EE_SCREENS_SEFMX_SIGHT_UPDATES_OFF: u32 = 124;
 pub const EE_SCREENS_SEFMX_TURN_RESET: u32 = 125;
 pub const EE_SCREENS_SEFMX_TURN_YPR: u32 = 126;
-/// The camera's `SetViewTurn(sSefxTurn, false)`.
-pub const EE_SCREENS_SEFMX_TURN_VIEW: u32 = 221;
 /// `gGraphics->PostFadeIn(0)`, `gMusicManager->Pause()`, `gAmbientSoundManager.StopSounds()`, `.Pause()`.
 pub const EE_SCREENS_SEFMX_FADE_IN: u32 = 130;
 pub const EE_SCREENS_SEFMX_MUSIC_PAUSE: u32 = 131;
@@ -780,12 +772,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world
     }
     let _ = (op, p, i, f);
     0
-}
-
-/// Copy the visible question while holding the resource buffer lock.
-pub(crate) fn question_text(text: &std::sync::Mutex<Vec<u8>>) -> Vec<u8> {
-    let bytes = text.lock().unwrap_or_else(|e| e.into_inner());
-    bytes.split(|&b| b == 0).next().unwrap_or_default().to_vec()
 }
 
 #[cfg(test)]

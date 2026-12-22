@@ -121,7 +121,6 @@ pub(crate) fn sefmx(
 ) -> Option<i32> {
     use crate::editor::editor_sefmx::*;
     use crate::editor::editor_selt_direct::post;
-    use crate::editor::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
     match op {
         EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
         EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
@@ -142,19 +141,6 @@ pub(crate) fn sefmx(
             crate::gamecpp::game_actions_cpp_host::with_fields(p[0], |fields| {
                 fields.data.edges = GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
             });
-        }
-        x if x == EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT => {
-            let text = crate::editor::editor_sefmx_direct::exit_question();
-            use crate::menu::dialog::request::{Answer, Request};
-            let choices = crate::menu::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
-            crate::menu::dialog_inputs_ffi::show(
-                crate::menu::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
-                Request::new(text, choices),
-                false,
-            );
-        }
-        EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
-            return Some(crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(p[1]));
         }
         // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
         EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0, sim_world),
