@@ -490,10 +490,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
     {
         #[cfg(all(windows, feature = "test_profile"))]
         ee_game_platform::load_test_presentation();
-        #[cfg(windows)]
-        let instance = ee_game_platform::executable_module() as *mut std::ffi::c_void;
-        #[cfg(not(windows))]
-        let instance: *mut std::ffi::c_void = std::ptr::null_mut();
         #[cfg(not(test))]
         {
             // Replaces Empire Earth.cpp's static `gViewportConstructed`, EEGraphics.cpp's `sWonFrontHostSet` /
@@ -520,7 +516,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
-            super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
             ee_base::error::initialize();
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current

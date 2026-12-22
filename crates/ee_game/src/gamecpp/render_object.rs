@@ -78,6 +78,9 @@ fn music_follows_battle() -> bool {
 const RO_TYPE_ROBOTIC_FARM: u32 = 0x33a;
 const RO_TYPE_SPACE_TURRET: i64 = 0x302;
 const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
+/// How far above the ground space turrets and orbital stations are drawn.
+const SPACE_TURRET_HEIGHT: f32 = 0.7;
+const SPACE_STATION_HEIGHT: f32 = 1.5;
 /// `kAreaEffectMorale`, `kAreaEffectMoraleFromBuildings`, `kAreaEffectMoraleFromMilitaryHeroes`.
 #[cfg_attr(test, allow(dead_code))]
 const RO_AE_MORALE: [i64; 3] = [2, 5, 6];
@@ -923,10 +926,11 @@ fn fill_frame(
         world_player: crate::gamecpp::records::player_at(&sim_world.shared, 0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: music_follows_battle(),
-        collision_spheres: super::globals::get!(gCollisionSphereMode) != 0,
+        // the original's debug display of every unit's collision sphere: nothing ever turns it on
+        collision_spheres: false,
         sea_level,
-        space_turret_height: super::globals::get!(gSpaceTurretHeight),
-        space_station_height: super::globals::get!(gSpaceStationHeight),
+        space_turret_height: SPACE_TURRET_HEIGHT,
+        space_station_height: SPACE_STATION_HEIGHT,
     }
 }
 
@@ -1289,9 +1293,9 @@ fn fill_ghost_records(
         let unit_type =
             sim_world.unit_classes().by_handle(class as u64).expect("ghost class").fields.mUnitType as i32 as i64;
         if unit_type == RO_TYPE_SPACE_TURRET {
-            t.m[2][3] += super::globals::get!(gSpaceTurretHeight);
+            t.m[2][3] += SPACE_TURRET_HEIGHT;
         } else if unit_type == RO_TYPE_ORBITAL_STATION {
-            t.m[2][3] += super::globals::get!(gSpaceStationHeight);
+            t.m[2][3] += SPACE_STATION_HEIGHT;
         }
         let frame = (g.mFrame as i64) as u32;
         record.unit.head.fraction = 0.0;

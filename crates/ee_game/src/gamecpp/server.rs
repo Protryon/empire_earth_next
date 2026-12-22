@@ -228,7 +228,7 @@ impl SessHost for session_objs::Frame {
         n(self).sv_get(EeNetSvGet::GameState) as u8
     }
     fn default_color(&self, index: usize) -> i32 {
-        super::globals::get!(gDefaultPlayerColors)[index]
+        crate::app::game_options::DEFAULT_PLAYER_COLORS[index]
     }
     fn citizens_default(&self) -> u32 {
         session_objs::citizens_default()

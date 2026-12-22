@@ -11,12 +11,11 @@
 //! pointer has the same size and alignment), `long` is `c_long` (32 bits on Windows, 64 on LP64), `bool` is `bool`.
 #![allow(non_upper_case_globals)]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
 
 type RawPtr = *mut c_void;
 type PtrSlot = AtomicPtr<c_void>;
-type EmptyBuf = [c_char; 4];
 
 /// Atomic `f32` backed by `AtomicU32` bit-patterns.
 pub struct AtomicF32(AtomicU32);
@@ -102,20 +101,6 @@ impl GlobalStore for AtomicF32 {
     }
 }
 
-impl GlobalLoad for EmptyBuf {
-    type Value = EmptyBuf;
-    fn load(&self) -> EmptyBuf {
-        *self
-    }
-}
-
-impl GlobalLoad for [i32; 16] {
-    type Value = [i32; 16];
-    fn load(&self) -> [i32; 16] {
-        *self
-    }
-}
-
 macro_rules! atomic_val {
     (i32, $init:expr) => {
         AtomicI32::new($init)
@@ -151,7 +136,6 @@ macro_rules! ee_globals {
     (
         $(ptr $name:ident = $msvc:literal;)*
         $(val $vname:ident: $ty:ident = $init:expr => $vmsvc:literal;)*
-        $(ro $rname:ident: $rty:ty = $rinit:expr => $rmsvc:literal;)*
     ) => {
         $(
             pub static $name: PtrSlot = AtomicPtr::new(core::ptr::null_mut());
@@ -159,15 +143,11 @@ macro_rules! ee_globals {
         $(
             pub static $vname: atomic_ty!($ty) = atomic_val!($ty, $init);
         )*
-        $(
-            pub static $rname: $rty = $rinit;
-        )*
         /// The globals' names and their Windows symbols, for the tests.
         #[cfg(test)]
         pub(crate) const NAMES: &[(&str, &str)] = &[
             $((stringify!($name), $msvc),)*
             $((stringify!($vname), $vmsvc),)*
-            $((stringify!($rname), $rmsvc),)*
         ];
     };
 }
@@ -182,18 +162,13 @@ ee_globals! {
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
-    ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
-    ptr gEETestFixtureConfigure = "?gEETestFixtureConfigure@@3P6AXXZEA";
-    ptr gEERenderCaptureFill = "?gEERenderCaptureFill@@3P6AXAEBUEERenderFrameInfo@@IM@ZEA";
     val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
     val gAOCPacificChecksum: i32 = 1 => "?gAOCPacificChecksum@@3JA";
     val gAOCAsianChecksum: i32 = 1 => "?gAOCAsianChecksum@@3JA";
     val gEEDemoChecksum: i32 = 1 => "?gEEDemoChecksum@@3JA";
     val gEELearningChecksum: i32 = 1 => "?gEELearningChecksum@@3JA";
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
-    val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
-    val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
@@ -206,18 +181,11 @@ ee_globals! {
     val gB529068: bool = false => "?gB529068@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
-    // the herds' unread value (EEHerd.cpp's)
-    val gHerdUnreadValue: i32 = 0 => "?gHerdUnreadValue@@3JA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
-    // the collision spheres' debug mode (was EEROUnits.cpp's; read-only: the render passes, EEMessage)
-    val gCollisionSphereMode: i32 = 0 => "?gCollisionSphereMode@@3JA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
     val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
-    ro gEmptyString: [c_char; 4] = [0; 4] => "?gEmptyString@@3PADA";
-    ro gDefaultPlayerColors: [i32; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
-        => "?gDefaultPlayerColors@@3PAJA";
 }
 
 /// `gGraphics->PostResume()` (rts graphics.rs; its FFI is absent from a test binary).
@@ -292,20 +260,15 @@ mod tests {
         assert_eq!(get!(gAOCRomanChecksum), 1);
         assert_eq!(get!(gEELearningChecksum), 1);
         assert_eq!(get!(gBinaryChecksum), 0);
-        assert_eq!(get!(gSpaceTurretHeight), 0.7f32);
-        assert_eq!(get!(gSpaceStationHeight), 1.5f32);
         assert!(!crate::sim_world::shared().camera.free());
-        assert_eq!(get!(gEmptyString), [0; 4]);
         assert_eq!(get!(gF4BE374), 1.0f32);
-        let colors = get!(gDefaultPlayerColors);
-        assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
         assert!(!crate::sim_world::shared().camera.following() && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 36);
+        assert_eq!(NAMES.len(), 27);
         for retired in [
             "gDataPath",
             "gPhysics",
@@ -319,6 +282,15 @@ mod tests {
             "gDeferComputerPlayerRestore",
             "gMousePointer",
             "gRasterizer",
+            "gInstance",
+            "gEETestFixtureConfigure",
+            "gEERenderCaptureFill",
+            "gSpaceTurretHeight",
+            "gSpaceStationHeight",
+            "gHerdUnreadValue",
+            "gCollisionSphereMode",
+            "gEmptyString",
+            "gDefaultPlayerColors",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

@@ -83,7 +83,7 @@ impl MsgHost for Network<'_> {
             || comms.server.is_some_and(|s| s.record_playback_mode() == Some(playing))
     }
     fn collision_mode(&mut self) -> i32 {
-        super::globals::get!(gCollisionSphereMode)
+        super::message::COLLISION_SPHERE_MODE
     }
     fn loaded_humans(&mut self) -> i16 {
         let object = super::globals::get!(gCommunications) as P;

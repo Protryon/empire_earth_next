@@ -48,6 +48,9 @@ fn message_sound_id(sound: MessageSound) -> i64 {
 /// `kSlotNone`, `kSlotServer`.
 const MSG_SLOT_NONE: u8 = 0xff;
 const MSG_SLOT_SERVER: u8 = 0xfe;
+/// The original's debug display of collision spheres. Nothing ever turns it on, so the message that would show the
+/// selected unit's sphere always reads 0.
+pub(crate) const COLLISION_SPHERE_MODE: i32 = 0;
 /// `kEECPChoiceClassic`.
 const ENGINE_CLASSIC: u32 = 0;
 /// the resource strings (ee/EEStringIDs.h; EEMessage.cpp static_asserts them)

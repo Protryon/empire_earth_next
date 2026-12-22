@@ -860,7 +860,6 @@ pub(crate) fn start_game(
         (regions, world.shared.clone())
     };
     let environment = &session.environment;
-    crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     sim_world.create_influence_table();
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
