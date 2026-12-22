@@ -280,14 +280,6 @@ impl GhostEdit {
     }
 }
 
-/// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
-pub struct EeCxxPlayer {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxGraphicObject {
-    _opaque: [u8; 0],
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,7 +10,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use crate::astar::graph_search::EeAStarGraphGoalRec;
-use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm, Unit};
+use crate::astar::modifiers::{self, EeAStarStepGoal, EeAStarStorm};
 use crate::astar::path_search::EeAStarPathGoalRec;
 use crate::astar::pm::EePathSavedGraph;
 use crate::astar::storage::AStarRect;
@@ -137,6 +137,11 @@ impl TileModifier {
 }
 
 impl TileQuery<'_> {
+    /// The goal's unit in the query's world.
+    fn walker(&self) -> Option<crate::ids::UnitId> {
+        self.world.units().id_of_handle(self.modifier.unit)
+    }
+
     fn with_view<R>(&self, f: impl FnOnce(&mut SearchView<'_>) -> R) -> R {
         let map = self.world.map().map_or(0, |map| map.as_handle());
         let mut view = EeAStarWorldView { map, ..Default::default() };
@@ -149,7 +154,7 @@ impl TileQuery<'_> {
 fn step_cost(r: &TileQuery, sea: bool, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
     let g = &r.modifier;
     let goal = EeAStarStepGoal {
-        walker: g.unit as Unit,
+        walker: r.walker(),
         avoid_units: g.avoid_units,
         is_bounded: g.is_bounded,
         goal_bounds: g.goal_bounds,
@@ -197,15 +202,18 @@ impl TileQuery<'_> {
     pub(crate) fn can_enter(&self, x: i32, y: i32) -> bool {
         match self.modifier.kind {
             Kind::PlainSea | Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => {
-                self.with_view(|v| modifiers::is_passable(v, self.modifier.unit as Unit, x, y))
+                self.with_view(|v| modifiers::is_passable(v, self.walker(), x, y))
             }
-            Kind::Attackable { unit, .. } => self.with_view(|v| modifiers::attacker_can_enter(v, unit as Unit, x, y)),
+            Kind::Attackable { unit, .. } => {
+                let walker = self.world.units().id_of_handle(unit);
+                self.with_view(|v| modifiers::attacker_can_enter(v, walker, x, y))
+            }
             Kind::WallsDoNotBlock => {
-                let w = self.modifier.unit as Unit;
+                let w = self.walker();
                 self.with_view(|v| modifiers::walls_can_enter(v, w, x, y))
             }
             Kind::WallPather => {
-                let w = self.modifier.unit as Unit;
+                let w = self.walker();
                 self.with_view(|v| modifiers::wall_pather_can_enter(v, w, x, y))
             }
             Kind::Storm(s) => {

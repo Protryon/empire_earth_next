@@ -576,10 +576,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 }) {
                     #[cfg(not(test))]
                     {
-                        initialized = crate::ui_runtime::ui_game_ffi::ee_screens_ui_run(
-                            crate::ui_runtime::ui_objects::UI.address().cast(),
-                        ) as i64
-                            == ENTRY_OK;
+                        initialized = crate::ui_runtime::ui_game_ffi::ee_screens_ui_run() as i64 == ENTRY_OK;
                     }
                     #[cfg(test)]
                     {

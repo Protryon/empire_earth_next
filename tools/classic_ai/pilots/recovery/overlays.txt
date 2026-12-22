@@ -145,3 +145,26 @@ turngranary - build@180185c136
 crewlog turngranary civ@e4f918fa0f +
 nearhelp crewlog +
 firsthelp crewlog +
+localhelp - civ@180185c136 +
+wallwatch - army@180185c136 civ@180185c136 +
+riskwall wallwatch +
+riskarea wallwatch +
+riskguard wallwatch +
+hithelp - main@180185c136 civ@180185c136 +
+freehead - units@180185c136 +
+nexthead - units@180185c136 +
+closehead - units@180185c136 +
+waitgrain - econ@180185c136 +
+sparegrain waitgrain +
+stuckgrain waitgrain +
+waitgrainturn waitgrain build@180185c136
+sparegrainturn sparegrain build@180185c136
+stuckgrainturn stuckgrain build@180185c136
+closegrain sparegrain build@180185c136 +
+insidegrain closegrain +
+neargrain insidegrain +
+wallcrew - army@180185c136 civ@180185c136 +
+covercrew - army@180185c136 civ@180185c136 +
+bankwatch - units@180185c136 +
+heldguard - units@180185c136 +
+backupgrain - build@ab0824fb50 econ@ab0824fb50

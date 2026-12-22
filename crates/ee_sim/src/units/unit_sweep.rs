@@ -270,7 +270,7 @@ fn next_production(
             building: cls_dispatch::is_building(f.mCategory as usize),
             land_building: cls_dispatch::is_land_building(f.mCategory as usize),
             aircraft: cls_dispatch::is_aircraft(class),
-            model: crate::units::pm::model_kind_of_raw(class.links.mPhysicsModel.raw()).map(|k| k as u8),
+            model: class.links.mPhysicsModel.map(|k| k as u8),
         };
         if !swept(info, u64::from(f.mCategory)) {
             continue;

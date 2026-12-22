@@ -250,8 +250,6 @@ enum HostCmd<'a> {
         ee_base::math::types::GeRectangle,
     ),
     #[cfg(not(test))]
-    DeleteUiManager(*mut std::ffi::c_void),
-    #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
 }
@@ -265,11 +263,6 @@ fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
             let surface = surf.expect("a surface");
             let surface = surface.surface();
             graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-            0
-        }
-        #[cfg(not(test))]
-        HostCmd::DeleteUiManager(mgr) => {
-            crate::ui_runtime::ui_make::ui_manager_delete(mgr, sim_world);
             0
         }
         #[cfg(not(test))]
@@ -582,16 +575,6 @@ pub(crate) fn preload_shutdown(preload: &ee_sim::world::preload::PreloadQueue) {
     crate::preload::shutdown(preload);
 }
 
-/// Waits until `queue`'s pre-loader has handled every message posted so far.
-pub(crate) fn wait_for_preload(queue: &ee_sim::world::preload::PreloadQueue) -> i64 {
-    crate::preload::ee_preload_wait_for_queue(queue, preload_worker(queue))
-}
-
-/// The address of `queue`'s worker (null: none). The pre-loader's calls refuse it once that worker is removed.
-pub(crate) fn preload_worker(queue: &ee_sim::world::preload::PreloadQueue) -> *mut std::ffi::c_void {
-    queue.current().map_or(core::ptr::null_mut(), |worker| std::sync::Arc::as_ptr(&worker).cast_mut().cast())
-}
-
 /// Write the same prefix as fputs, bounded by the borrowed string.
 pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_sim::World) {
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
@@ -631,7 +614,7 @@ pub(crate) fn new_scenario_manager(owner: &crate::sim_world::WorldCell, sim_worl
     let _ = owner;
     #[cfg(not(test))]
     {
-        app_direct_ops::scenario_manager_new(owner, sim_world) as P
+        app_direct_ops::scenario_manager_new(owner, sim_world).to_raw() as P
     }
     #[cfg(test)]
     0
@@ -1068,7 +1051,7 @@ pub(crate) fn mouse_delete() {
     crate::rts::ge_direct::mouse_delete();
 }
 
-/// Creates the UI manager.
+/// Creates the UI manager. It is ready once its constructor has run.
 pub(crate) fn new_ui_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
@@ -1078,7 +1061,7 @@ pub(crate) fn new_ui_manager(
     let _ = (owner, session);
     #[cfg(not(test))]
     {
-        crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world);
+        crate::ui_runtime::ui_make::ui_manager_new(owner, session, sim_world).set_ready();
     }
 }
 
@@ -1086,7 +1069,9 @@ pub(crate) fn new_ui_manager(
 pub(crate) fn delete_ui_manager(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        exec_host(HostCmd::DeleteUiManager(crate::ui_runtime::ui_objects::manager_address().cast()), sim_world);
+        if let Some(manager) = crate::ui_runtime::ui_objects::retire_manager() {
+            crate::ui_runtime::ui_make::ui_manager_delete(&manager, sim_world);
+        }
     }
 }
 

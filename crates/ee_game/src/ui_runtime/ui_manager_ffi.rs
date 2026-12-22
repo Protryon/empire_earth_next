@@ -33,9 +33,9 @@ pub(super) fn new_manager(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> *mut EeScreensUiManagerFields {
+) -> std::sync::Arc<EeScreensUiManagerFields> {
     let rec = ui_objects::new_manager(owner, session);
-    ui_manager::construct(&mut ManagerCall::new(rec as usize, owner), sim_world);
+    ui_manager::construct(&mut ManagerCall::new(rec.identity(), owner), sim_world);
     rec
 }
 

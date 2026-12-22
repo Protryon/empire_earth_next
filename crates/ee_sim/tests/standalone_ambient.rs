@@ -107,12 +107,9 @@ fn changed_script_missing_commands_and_invalid_clocks_fail_before_install() {
 
 #[test]
 fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
-    use ee_sim::{
-        units::{
-            group::{EE_MOVEMENT_AIR, EE_MOVEMENT_LAND, EE_MOVEMENT_SEA},
-            pm::{self, Kind},
-        },
-        world::unit_class_fields::PhysicsModelHandle,
+    use ee_sim::units::{
+        group::{EE_MOVEMENT_AIR, EE_MOVEMENT_LAND, EE_MOVEMENT_SEA},
+        pm::Kind,
     };
     use EEUnitActionID::*;
     use EEUnitCategory::*;
@@ -152,7 +149,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             class.fields.mDomains = domain;
             class.links.mAIScript = script;
             if let Some(model) = model {
-                class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(model as i32).cast());
+                class.links.mPhysicsModel = Some(model);
             }
         };
         let mut source = actor(b"placeholder", kind, if kind == ROT { 32_808 } else { 0 });
@@ -229,15 +226,14 @@ fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
 
 #[test]
 fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
-    use ee_sim::{units::pm, world::unit_class_fields::PhysicsModelHandle};
+    use ee_sim::units::pm;
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
         shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
         shot.fields.mUnitType = 98;
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;
-        shot.links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        shot.links.mPhysicsModel = Some(pm::Kind::Projectile);
         world
     }
 

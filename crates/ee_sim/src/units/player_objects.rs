@@ -3,14 +3,11 @@
 //! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
 //! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
 //!
-//! [`EePlayerHead`] is the start of every `EEPlayer` (the vtable pointer, then the four record bases): Rust reads a
-//! player's records through it instead of registered offsets.
+//! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 
 #![allow(non_snake_case)]
 
-use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
-use crate::world::unit_fields::{EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::UString;
 
@@ -23,17 +20,17 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 
 define_player_handle! {
     /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
-    UnitPtrHandle => EeCxxUnit;
+    UnitPtrHandle;
     /// Opaque handle to a `EEComputerPlayer`.
-    ComputerPlayerHandle => EeCxxComputerPlayer;
+    ComputerPlayerHandle;
     /// Opaque handle to a human `EEPlayer`.
-    HumanPlayerHandle => EeCxxPlayer;
+    HumanPlayerHandle;
     /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
-    UnitSetHandle => EeCxxUnitSet;
+    UnitSetHandle;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
-    RtsUnitHandle => EeCxxRtsUnit;
+    RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
-    UnitClassUpgradesHandle => *mut EeCxxUnitClassUpgrade;
+    UnitClassUpgradesHandle;
 }
 
 /// A player's owned narrow civilization filename. A missing record in an
@@ -225,25 +222,6 @@ pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
         civ.mAvailablePoints = civ.mMaxPoints;
     }
     pl.names.mCivilizationFile.assign_bytes(file);
-}
-
-/// Player `p`'s strings in place.
-pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames
-}
-
-/// The start of an `EEPlayer`: its vtable pointer, then the five record bases (world heads.rs `PlayerHead`, which
-/// `EEWorldLayoutRegister` checks at start-up).
-pub use crate::world::heads::PlayerHead as EePlayerHead;
-
-/// Player `p`'s head (`p` an `EEPlayer*` address, a [`crate::world::PlayerView`]'s handle).
-pub fn head_of(p: u64) -> *mut EePlayerHead {
-    p as usize as *mut EePlayerHead
-}
-
-/// Player `p`'s pointer members in place.
-pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, objects)) as *mut EeUnitsPlayerObjects
 }
 
 #[cfg(test)]

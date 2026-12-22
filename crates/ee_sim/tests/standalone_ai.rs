@@ -2259,7 +2259,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
         units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
-        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
     let carrier = add_producer(&store, player, true);
@@ -2289,7 +2289,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
             row.fields.mIsLandBuildingClass = false;
             row.fields.mDomains = EE_MOVEMENT_LAND;
             row.fields.mMaxVelocity = 1.;
-            row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            row.links.mPhysicsModel = Some(pm::Kind::Land);
         }
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 100;
@@ -3552,7 +3552,6 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
 
 fn prepare_walker(world: &mut World, worker: u64) {
     use ee_sim::units::{pm, script};
-    use ee_sim::world::unit_class_fields::PhysicsModelHandle;
     // Start with no orders or waypoints. Only the Lua order can enter
     // PrepareToMove, and only a delivered path can enable Advance.
     let mut script = Box::new(script::Script::default());
@@ -3576,7 +3575,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
     row.fields.mInnerCollisionSphere = 0.25;
     row.links.mAIScript = movement;
-    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    row.links.mPhysicsModel = Some(pm::Kind::Land);
     let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
     unit.complex.mCurrentPhysicsAction = 3;
     unit.waypoints = Some(Box::default());
@@ -3882,7 +3881,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
         ids::{ClassId, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_LAND, pm},
-        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     let seat = PlayerId::new(1).unwrap();
     for (ready, pack) in [(false, true), (true, true), (true, false)] {
@@ -3896,7 +3895,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
         let packed = ClassId::new(33);
         store.update(|world| {
             install_order_routes(world);
-            let model = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            let model = Some(pm::Kind::Land);
             let base = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
             base.links.mPackedClass = Some(packed);
             base.links.mPhysicsModel = model;
@@ -4000,7 +3999,6 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     use ee_sim::{
         ids::ClassId,
         units::{pm, script},
-        world::unit_class_fields::PhysicsModelHandle,
     };
     let mut script = Box::new(script::Script::default());
     let start = script::action_id(b"PrepareToMove");
@@ -4016,7 +4014,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     let board = script.install(world, action);
     let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
     row.links.mAIScript = board;
-    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    row.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
 fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {

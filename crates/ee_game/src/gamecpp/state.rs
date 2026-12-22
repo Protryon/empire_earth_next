@@ -10,8 +10,6 @@
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
-use std::ffi::c_void;
-
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::units::player_body::StartingResources;
@@ -86,11 +84,6 @@ pub fn loaded_len() -> usize {
 /// `mLoadedPlayers[i]` (NULL past the end).
 pub fn loaded(i: usize) -> P {
     lists(|l| l.loaded.get(i).copied().unwrap_or(0))
-}
-
-/// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
-pub fn ee_gamecpp_state_player(i: i32) -> *mut c_void {
-    player(i as usize) as *mut c_void
 }
 
 /// `kSlotNone`, `kSlotServer`.
@@ -295,7 +288,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                 }
             }
             Restorable::Environment(m) => {
-                super::weather::ee_gamecpp_env_repair(owner, m as *mut c_void, sim_world);
+                super::weather::ee_gamecpp_env_repair(owner, m as P, sim_world);
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::pch_repair(owner, &shared, helper, sim_world);

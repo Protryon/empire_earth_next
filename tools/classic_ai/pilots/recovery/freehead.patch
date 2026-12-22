@@ -1,0 +1,33 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -568,6 +568,20 @@
+     return false
+ end
+
++-- A recall can leave a mine empty for a production pass. For an
++-- ordered Bronze advance, staff free producers but do not instantly
++-- prepay the entire waiting list while a metal is out of reach.
++local function reserve_queue(view, memory, class)
++    if view.epoch ~= 2 or memory.t.deathmatch or memory.t.island or memory.t.planets
++        or not memory.t.personality.claim_needed or not memory.civ or not memory.civ.advancing
++        or class == C.citizen or class == C.female_citizen then return false end
++    local share, reserved = M.reserve_share(view, memory)
++    if share ~= 1000 or not reserved then return false end
++    local lists = R.state(memory).lists
++    return ((reserved.iron or 0) > view.stock.iron and #lists.iron == 0)
++        or ((reserved.gold or 0) > view.stock.gold and #lists.gold == 0)
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
+@@ -582,7 +596,9 @@
+         return a.id < b.id
+     end)
+     local made, j = 0, 1
++    local limited = reserve_queue(view, memory, q.class)
+     for _ = 1, count do
++        if limited and (made >= #units or (units[j].queue or 0) >= 1) then break end
+         local code = ai.train(units[j].id, q.class, 1)
+         if code ~= "ok" then
+             break

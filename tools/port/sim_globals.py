@@ -182,8 +182,8 @@ def module_edges(path, text, code, spans):
             yield str(folder / m[1] / 'mod.rs'), test_only
 
 
-# Reviewed opaque types. Registry roots lead through Branch to atomic Leaf
-# slots in units/registry.rs. The remaining tables store callbacks or data.
+# Reviewed opaque types. Earlier commits kept unit pointers in Registry, whose
+# roots led through Branch to atomic Leaf slots. The rest hold callbacks or data.
 INDIRECT = {
     # Historical layouts must also count when comparing against earlier commits.
     ('world/game_hooks.rs', 'Registration'): 'mutex',

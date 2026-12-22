@@ -311,8 +311,7 @@ pub mod game {
     use super::*;
     use crate::units::script::Script;
     use crate::world::unit_class_fields::{
-        ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, PhysicsModelHandle, SoundObjectHandle,
-        UpgradeDataHandle,
+        ButtonHandle, GraphicEffectHandle, GraphicObjectHandle, SoundObjectHandle, UpgradeDataHandle,
     };
 
     impl<'a> Pending<'a> {
@@ -322,8 +321,6 @@ pub mod game {
 
         fn prepare(world: &mut crate::World, spec: &'a ClassSpec, model_id: i8) -> Self {
             let row = &spec.row;
-            let physics =
-                if model_id >= 0 { crate::units::pm::ee_units_pm_model(i32::from(model_id)) as usize } else { 0 };
             let media = ClassMedia::decode(&row.0);
             let animal = world.data.find_animal_id(spec.kind);
             let tree = world.tech_mut().global_tree();
@@ -338,7 +335,7 @@ pub mod game {
                 mAcknowledgeSounds: media.acknowledge.map(sound),
                 mSelectionSounds: media.selection.map(sound),
                 mDeathSound: sound(media.death),
-                mPhysicsModel: PhysicsModelHandle::from_raw(physics),
+                mPhysicsModel: crate::units::pm::Kind::from_index(i32::from(model_id)),
                 mImprovements: UpgradeDataHandle::from_raw(upgrade),
                 ..Default::default()
             };

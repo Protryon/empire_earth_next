@@ -605,7 +605,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
     let queue = owner.shared().preload.clone();
-    super::wait_for_preload(&queue);
+    crate::preload::ee_preload_wait_for_queue(&queue);
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -1415,7 +1415,7 @@ pub fn create_game_objects(
     // create_unit_classes. Publish their cached IDs before starting AI.
     super::db_text::capture_ai_names(&session.ai);
     super::new_ui_manager(cell, session.shared.clone(), sim_world);
-    verify(crate::ui_runtime::ui_objects::manager().is_some(), 0x50a);
+    verify(crate::ui_runtime::ui_objects::ready_manager().is_some(), 0x50a);
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));

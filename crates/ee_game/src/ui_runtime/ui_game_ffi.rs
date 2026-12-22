@@ -1,7 +1,5 @@
 //! Game starts and the UI loop run against the original queue owner.
 
-use core::ffi::c_void;
-
 use crate::ui_runtime::ui_game;
 use crate::ui_runtime::ui_thread::UiHost;
 
@@ -102,7 +100,7 @@ impl ui_game::UiQueue for GameHost<'_> {
             let exit = if editor { ui_game::MapExit::Editor } else { ui_game::MapExit::game(self, lost, world) };
             exit.release(self, world)
         });
-        crate::gamecpp::wait_for_preload(&self.0.session.preload);
+        crate::preload::ee_preload_wait_for_queue(&self.0.session.preload);
         owner.command(|world| {
             self.op(ui_game::EE_SCREENS_UG_OP_WORLD_LOCK, 1, 0, 0, world);
             exit.finish(self, world);
@@ -142,7 +140,7 @@ impl UiHost for GameHost<'_> {
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_WAIT_PRELOAD {
-            crate::gamecpp::wait_for_preload(&self.0.session.preload);
+            crate::preload::ee_preload_wait_for_queue(&self.0.session.preload);
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_MAX_PLAYERS {
@@ -206,9 +204,9 @@ impl UiHost for GameHost<'_> {
     }
 }
 
-/// `EEUserInterface::Run` on the UI object `ui`: the UI thread's loop until it quits.
-pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
-    let Some(owner) = crate::ui_runtime::ui_objects::UI.matching(ui.cast()) else { return 0 };
+/// `EEUserInterface::Run` on the live UI object: the UI thread's loop until it quits.
+pub fn ee_screens_ui_run() -> i64 {
+    let Some(owner) = crate::ui_runtime::ui_objects::ui() else { return 0 };
     ui_game::run(&mut GameHost(&owner), owner.owner)
 }
 

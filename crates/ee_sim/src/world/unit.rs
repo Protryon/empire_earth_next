@@ -280,18 +280,6 @@ impl Unit {
         self.is_complex_alloc
     }
 
-    /// Read-only pointer to the owned waypoint list (null if none).
-    #[inline]
-    pub fn waypoints_ptr(&self) -> *const crate::units::waypoints::EeUnitsWaypoints {
-        self.waypoints.as_deref().map_or(core::ptr::null(), core::ptr::from_ref)
-    }
-
-    /// Mutable pointer to the owned waypoint list (null if none).
-    #[inline]
-    pub fn waypoints_mut_ptr(&mut self) -> *mut crate::units::waypoints::EeUnitsWaypoints {
-        self.waypoints.as_deref_mut().map_or(core::ptr::null_mut(), core::ptr::from_mut)
-    }
-
     /// Returns the unit's goal-queue handles in index order.
     #[inline]
     pub fn goal_queues(&self) -> &[usize] {

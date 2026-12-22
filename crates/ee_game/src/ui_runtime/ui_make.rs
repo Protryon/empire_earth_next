@@ -3,8 +3,6 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
-
 use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
@@ -97,16 +95,18 @@ pub(crate) fn ui_manager_new(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> *mut c_void {
+) -> std::sync::Arc<crate::ui_runtime::ui_objects::EeScreensUiManagerFields> {
     crate::ui_runtime::world_stack::reset();
-    crate::ui_runtime::ui_manager_ffi::new_manager(owner, session, sim_world).cast()
+    crate::ui_runtime::ui_manager_ffi::new_manager(owner, session, sim_world)
 }
 
-/// Retain the manager across editor and HUD teardown. A key that no longer names it does nothing.
-pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World) {
-    let Some(manager) = crate::ui_runtime::ui_objects::manager_for(mgr as usize) else { return };
-    um_delete_editor(mgr as usize, sim_world);
-    crate::ui_runtime::ui_objects::forget_manager(&manager);
+/// The caller retains the manager across editor and HUD teardown and has already retired it.
+pub(crate) fn ui_manager_delete(
+    manager: &crate::ui_runtime::ui_objects::EeScreensUiManagerFields,
+    sim_world: &mut ee_sim::World,
+) {
+    um_delete_editor(manager.identity(), sim_world);
+    crate::ui_runtime::ui_objects::forget_manager(manager);
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }

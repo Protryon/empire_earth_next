@@ -24,7 +24,7 @@ pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManage
     ee_audio::sound::managerobj::current()
 }
 pub(crate) fn uim_has_manager() -> bool {
-    crate::ui_runtime::ui_objects::manager().is_some()
+    crate::ui_runtime::ui_objects::ready_manager().is_some()
 }
 pub(crate) fn sh_has_user_interface() -> bool {
     crate::ui_runtime::ui_objects::ui().is_some()

@@ -19,11 +19,11 @@ pub fn sc_mg_show_dialog() -> u32 {
     crate::iced_ui::hud_model::dialog::dismiss()
 }
 
-/// `EEUIManager::CreateScenarioEditor` on the live manager.
+/// `EEUIManager::CreateScenarioEditor` on the ready manager.
 pub fn ug_create_editor(sim_world: &mut ee_sim::World) {
     crate::ui_runtime::ui_manager_calls::create_editor(
         &mut crate::ui_host::game_cpp::Ffi,
-        crate::ui_runtime::ui_objects::manager_address() as usize,
+        crate::ui_runtime::ui_objects::ready_manager().map_or(0, |m| m.identity()),
         sim_world,
     );
 }

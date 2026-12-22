@@ -567,9 +567,8 @@ pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::DSU_UNIT.get();
-    let model =
-        r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.as_ptr() as usize, sim_world)
-            .unwrap_or(0);
+    let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
+        .unwrap_or(0);
     slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
 }
 

@@ -9,8 +9,6 @@
 #![allow(non_snake_case)]
 
 use crate::ids::{BehaviorId, ClassId};
-use crate::units::obj_fields::EeCxxGraphicObject;
-use std::os::raw::c_void;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -197,22 +195,8 @@ pub struct EeUnitsUnitClassFields {
     pub mIsLandBuildingClass: bool,
 }
 
-/// The C++ classes the links point to (opaque; written `class X` / `struct X` in the generated header).
-pub struct EeCxxGraphicEffect {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxButtonObject {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxSoundObject {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxPhysicsModel {
-    _opaque: [u8; 0],
-}
-
 macro_rules! define_opaque_handle {
-    ($($(#[$meta:meta])* $name:ident => $target:ty;)*) => {
+    ($($(#[$meta:meta])* $name:ident;)*) => {
         $(
             $(#[$meta])*
             #[repr(transparent)]
@@ -240,24 +224,6 @@ macro_rules! define_opaque_handle {
                 pub const fn from_raw(raw: usize) -> Self {
                     Self(raw)
                 }
-
-                /// Wraps a mutable raw pointer (`null` -> [`Self::NONE`]).
-                #[inline]
-                pub fn from_ptr(ptr: *mut $target) -> Self {
-                    Self(ptr as usize)
-                }
-
-                /// Returns the mutable raw pointer (null when [`Self::NONE`]).
-                #[inline]
-                pub fn as_ptr(self) -> *mut $target {
-                    std::ptr::with_exposed_provenance_mut(self.0)
-                }
-
-                /// Casts the underlying raw pointer to `*mut U`.
-                #[inline]
-                pub fn cast<U>(self) -> *mut U {
-                    self.as_ptr().cast()
-                }
             }
         )*
     };
@@ -266,19 +232,17 @@ pub(crate) use define_opaque_handle;
 
 define_opaque_handle! {
     /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).
-    AiScriptHandle => c_void;
+    AiScriptHandle;
     /// Opaque handle to a `EEGraphicEffect`.
-    GraphicEffectHandle => EeCxxGraphicEffect;
+    GraphicEffectHandle;
     /// Opaque handle to a `EEGraphicObject`.
-    GraphicObjectHandle => EeCxxGraphicObject;
+    GraphicObjectHandle;
     /// Opaque handle to a `EEButtonObject`.
-    ButtonHandle => EeCxxButtonObject;
+    ButtonHandle;
     /// Opaque handle to a `EESoundObject`.
-    SoundObjectHandle => EeCxxSoundObject;
-    /// Opaque handle to a `EEPhysicsModel`.
-    PhysicsModelHandle => EeCxxPhysicsModel;
+    SoundObjectHandle;
     /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
-    UpgradeDataHandle => ee_data::tables::EeDataUpgradeFields;
+    UpgradeDataHandle;
 }
 
 /// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
@@ -337,7 +301,7 @@ pub struct EeUnitsUnitClassLinks {
     /// the class it packs/unpacks into (EEMPackUnpack)
     pub mPackedClass: Option<ClassId>,
     /// the class's physics model
-    pub mPhysicsModel: PhysicsModelHandle,
+    pub mPhysicsModel: Option<crate::units::pm::Kind>,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
     pub mImprovements: UpgradeDataHandle,
     /// the units' default behaviour (EEUnitBehavior::sTable[record->mBehavior])
@@ -501,7 +465,7 @@ mod links_tests {
 
     #[test]
     fn the_effects_are_one_array_and_the_media_follow() {
-        let p = size_of::<*mut c_void>();
+        let p = size_of::<usize>();
         assert_eq!(
             offset_of!(EeUnitsUnitClassLinks, mBloodStainEffect) - offset_of!(EeUnitsUnitClassLinks, mAttachedEffect),
             28 * p

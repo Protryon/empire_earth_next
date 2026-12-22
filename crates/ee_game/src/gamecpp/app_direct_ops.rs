@@ -106,7 +106,6 @@ mod stubs {
 
 #[cfg(not(test))]
 mod imp {
-    use core::ffi::c_void;
 
     use ee_base::fs::FileHandle;
     use ee_base::ustring::{startup_path, UString};
@@ -230,7 +229,7 @@ mod imp {
                 0
             }
             AppCmd::PreloadDelete(preload) => {
-                crate::preload::ee_preload_destruct(preload, super::super::preload_worker(preload));
+                crate::preload::ee_preload_destruct(preload);
                 0
             }
             AppCmd::StDeleteEffects(p) => {
@@ -423,9 +422,8 @@ mod imp {
         sys::ee_screens_ui_construct(owner, generators, session);
     }
     pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
-        let ui = crate::ui_runtime::ui_objects::UI.address();
-        if !ui.is_null() {
-            sys::ee_screens_ui_destroy(ui, sim_world);
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            sys::ee_screens_ui_destroy(&ui, sim_world);
         }
     }
     pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
@@ -516,8 +514,7 @@ mod imp {
     pub(crate) fn scenario_manager_new(
         _owner: &crate::sim_world::WorldCell,
         sim_world: &mut ee_sim::World,
-    ) -> *mut c_void {
-        let id = ee_sim::scenario::entry::create_manager(sim_world);
-        id.to_raw() as usize as *mut c_void
+    ) -> ee_sim::ids::ScenarioManagerId {
+        ee_sim::scenario::entry::create_manager(sim_world)
     }
 }

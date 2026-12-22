@@ -32,9 +32,6 @@ pub struct UnitClassUpgradeHead {
     pub fields: EeUnitsUnitClassUpgradeFields,
 }
 
-/// Compatibility alias for [`crate::world::player::Player`] while WP-A/WP-E callers migrate off `PlayerHead`.
-pub use crate::world::player::Player as PlayerHead;
-
 /// Live calamity state. Persistence handles the fields, links and tail separately.
 #[derive(Debug, Clone)]
 pub struct CalamityHead {
