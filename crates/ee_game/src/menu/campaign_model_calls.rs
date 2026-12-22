@@ -143,12 +143,9 @@ impl<C: Cpp> CampaignModelHost for CampaignFiles<C> {
                         sum = sum.wrapping_add(byte);
                     }
                     if !quiet && sum as u64 != c.cem_file_checksum(t) {
-                        c.cem_differs_format();
-                        // the campaign's name, then the message printed (Rust's sprintf: str_direct.rs)
                         let mut name = Vec::new();
                         c.cem_name(EeScreensShimOut::of(&mut name));
-                        c.cem_differs_print(t, EeScreensShimText::of(&name));
-                        c.cem_differs_show();
+                        c.cem_differs_show(t, EeScreensShimText::of(&name));
                         warned = true;
                     }
                 }

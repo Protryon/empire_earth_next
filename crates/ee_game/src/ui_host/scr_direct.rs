@@ -157,9 +157,9 @@ pub(crate) fn display_shim_message() {
     message(&scratch_text(S::kScratchShimMessage), None, true)
 }
 
-/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true)`.
-pub(crate) fn cem_differs_show() {
-    message(&crate::ui_host::str_direct::campaign_message(), None, true)
+/// Warns that the campaign holds another copy of the scenario.
+pub(crate) fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) {
+    message(&crate::ui_host::str_direct::campaign_differs_message(scenario.bytes(), campaign.bytes()), None, true)
 }
 
 /// Only Yes transfers the pending save to the close queue.

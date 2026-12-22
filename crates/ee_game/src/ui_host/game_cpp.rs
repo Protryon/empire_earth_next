@@ -1150,10 +1150,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sb_is_gate_fill(call: &BoxCallHead) -> bool = uit_direct::sb_is_gate_fill;
     @sim_world: &ee_sim::World; fn sb_is_gate(call: &BoxCallHead) -> bool = ui14a_direct::sb_is_gate;
     @sim_world: &ee_sim::World; fn sb_gate_locked(call: &BoxCallHead) -> bool = uit_direct::sb_gate_locked;
-    fn sb_suffix_clear() = str_direct::sb_suffix_clear;
-    fn sb_suffix_locked() = str_direct::sb_suffix_locked;
-    fn sb_suffix_unlocked() = str_direct::sb_suffix_unlocked;
-    fn sb_text_append_suffix(call: &mut BoxCallHead) = tk_direct::sb_text_append_suffix;
+    fn sb_text_append_suffix(call: &mut BoxCallHead, locked: bool) = tk_direct::sb_text_append_suffix;
     @sim_world: &ee_sim::World; fn sb_text_civ(call: &mut BoxCallHead) = ui15a_direct::sb_text_civ;
     fn sb_verify_armor_count() = ui15a_direct::sb_verify_armor_count;
     fn sb_verify_count() = ui15a_direct::sb_verify_count;
@@ -1175,9 +1172,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
     @sim_world: &ee_sim::World; fn sbt_game_clock() -> f32 = uit_globals::sbt_game_clock;
     fn sbt_world_long(constant: i64) -> i64 = uit_lobby::sbt_world_long;
-    fn sbt_string_clear() = str_direct::sbt_string_clear;
-    fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
-    fn sbt_chat_add_string() = tk_direct::sbt_chat_add_string;
+    fn sbt_chat_add_string(id: i64) = tk_direct::sbt_chat_add_string;
     fn sbt_shift() -> bool = obj_direct::sbt_shift;
     @sim_world: &ee_sim::World; fn sbt_calamity_class(calamity: i64) -> usize = ui15a_direct::sbt_calamity_class;
     @sim_world: &ee_sim::World; fn sbt_calamity_cost(calamity: usize) -> i64 = ui14a_direct::sbt_calamity_cost;
@@ -1300,9 +1295,7 @@ shims! {
     fn cem_file_length(file: FileHandle) -> ee_base::fs::Result<u32> = fs_direct::cem_file_length;
     fn cem_file_byte(file: FileHandle) -> ee_base::fs::Result<u32> = fs_direct::cem_file_byte;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = fs_direct::cem_file_checksum;
-    fn cem_differs_format() = str_direct::cem_differs_format;
-    fn cem_differs_print(text: EeScreensShimText, name: EeScreensShimText) = str_direct::cem_differs_print;
-    fn cem_differs_show() = scr_direct::cem_differs_show;
+    fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) = scr_direct::cem_differs_show;
     fn cem_file_close(file: FileHandle) = fs_direct::cem_file_close;
     fn cem_path_dereference(index: u32) = fs_direct::cem_path_dereference;
     fn cem_name(out: EeScreensShimOut) = es_direct::cem_name;
@@ -1379,7 +1372,6 @@ shims! {
     fn gt_load_saved_game_name(out: EeScreensShimOut) = str_direct::gt_load_saved_game_name;
     fn gt_load_scenario_name(out: EeScreensShimOut) = str_direct::gt_load_scenario_name;
     fn gt_lobby_missing(out: EeScreensShimOut) = str_direct::gt_lobby_missing;
-    fn gt_campaign_editor_translated(out: EeScreensShimOut) = str_direct::gt_campaign_editor_translated;
     fn gt_campaign_description(out: EeScreensShimOut) = es_direct::gt_campaign_description;
     fn gt_campaign_civilization(out: EeScreensShimOut) = es_direct::gt_campaign_civilization;
     fn gt_campaign_name(out: EeScreensShimOut) = es_direct::gt_campaign_name;
@@ -1520,9 +1512,8 @@ shims! {
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
     fn tp_ui_manager() -> Option<ManagerKey> = es_direct::tp_ui_manager;
     fn tp_go_question(yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
-    fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
-    @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load() -> u32 = ui15a_direct::tp_pgs_campaign_load;
+    @sim_world: &mut ee_sim::World; fn tp_pgs_campaign_load(campaign: EeScreensShimText) -> u32 = ui15a_direct::tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = es_direct::tp_pgs_campaign_name;
     fn tp_ce_question(form: usize, index: u32, text: EeScreensShimText) = scr_direct::tp_ce_question;
     fn tt_spec_installed_directory(spec: FileHandle) = es_direct::tt_spec_installed_directory;
@@ -1595,7 +1586,6 @@ shims! {
     @sim_world: &ee_sim::World; fn mf_population() -> i64 = ui14a_direct::mf_population;
     @sim_world: &mut ee_sim::World; fn mf_population_limit(rec:&FormCallHead) -> i64 = ui15a_direct::mf_population_limit;
     @sim_world: &ee_sim::World; fn mf_label_player_color(rec: &FormCallHead, control: i64, player: i64) = ui15a_direct::mf_label_player_color;
-    fn mf_wonder_format() = str_direct::mf_wonder_format;
     @sim_world: &ee_sim::World; fn mf_wonder_print(rec: &mut FormCallHead, player: i64, time: i64) = ui15a_direct::mf_wonder_print;
     fn mf_text_time(rec: &mut FormCallHead) = ui15a_direct::mf_text_time;
     fn mf_comms_paused() -> bool = ui14a_direct::mf_comms_paused;
@@ -1764,19 +1754,6 @@ shims! {
     fn hk_target_x() -> f32 = es_direct::hk_target_x;
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
-    fn cl_read_ulong(file: FileHandle, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
-    fn cl_read_string(file: FileHandle) -> i32 = es_direct::cl_read_string;
-    fn cl_read_colour(file: FileHandle) -> i32 = es_direct::cl_read_colour;
-    fn cl_string(text: EeScreensShimOut) = str_direct::cl_string;
-    fn cl_red() -> f32 = es_direct::cl_red;
-    fn cl_green() -> f32 = es_direct::cl_green;
-    fn cl_blue() -> f32 = es_direct::cl_blue;
-    fn cl_set_red(v: f32) = es_direct::cl_set_red;
-    fn cl_set_green(v: f32) = es_direct::cl_set_green;
-    fn cl_set_blue(v: f32) = es_direct::cl_set_blue;
-    fn cl_write_ulong(file: FileHandle, value: u32) -> i32 = es_direct::cl_write_ulong;
-    fn cl_write_string(file: FileHandle, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
-    fn cl_write_colour(file: FileHandle) -> i32 = es_direct::cl_write_colour;
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
     fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
@@ -1964,7 +1941,7 @@ shims! {
     fn mff_read_bool(file: FileHandle, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
     fn mff_write_bool(file: FileHandle, value: bool) -> i64 = ui15a_direct::mff_write_bool;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
-    fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;
+    fn uh_translate(text: EeScreensShimText, id: Option<u32>, out: EeScreensShimOut) = str_direct::uh_translate;
     fn uh_comms_started() -> bool = es_direct::uh_comms_started;
     fn uh_comms_multiplayer() -> bool = es_direct::uh_comms_multiplayer;
     @sim_world: &ee_sim::World; fn uh_has_scenario() -> bool = es_direct::uh_has_scenario;

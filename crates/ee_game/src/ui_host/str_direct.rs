@@ -9,7 +9,7 @@
 
 use crate::gamecpp::wstr;
 use core::ffi::c_char;
-use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock};
+use std::sync::OnceLock;
 
 use ee_base::string_ids::{
     IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED,
@@ -77,48 +77,6 @@ fn get_string(id: i32, w: usize) -> i32 {
     ErrorCode::Ok as i32
 }
 
-// These values cross calls and can be read on another thread. Take a snapshot
-// before sending messages, reading files or calling back into the game.
-#[derive(Default)]
-struct ScreenText {
-    campaign_name: Vec<u8>,
-    translated: Vec<u8>,
-    chat_line: Vec<u8>,
-    campaign_message: Vec<u8>,
-    difference_format: &'static [u8],
-    wonder_format: &'static [u8],
-    status_suffix: &'static [u8],
-    status_string: &'static [u8],
-}
-
-fn screen_text() -> MutexGuard<'static, ScreenText> {
-    static TEXT: LazyLock<Mutex<ScreenText>> = LazyLock::new(Default::default);
-    TEXT.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub(crate) fn wonder_format() -> &'static [u8] {
-    screen_text().wonder_format
-}
-pub(crate) fn status_suffix() -> &'static [u8] {
-    screen_text().status_suffix
-}
-pub(crate) fn status_string() -> &'static [u8] {
-    screen_text().status_string
-}
-pub(crate) fn campaign_message() -> Vec<u8> {
-    screen_text().campaign_message.clone()
-}
-pub(crate) fn campaign_name() -> Vec<u8> {
-    screen_text().campaign_name.clone()
-}
-
-pub(crate) fn read_chat_line(file: &mut dyn ee_base::fs::FsFile) -> ee_base::fs::Result<()> {
-    let mut bytes = Vec::new();
-    let result = ee_base::ustring::load_wide_text(file, &mut bytes);
-    screen_text().chat_line = bytes;
-    result
-}
-
 /// A text handed in, NUL-terminated (`std::string(ptr, len).c_str()`: cut at its first NUL).
 pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
     let bytes = t.bytes();
@@ -134,9 +92,6 @@ pub(crate) fn assign_wide_text(target: usize, text: EeScreensShimText) {
 
 // ---- EEScreens.cpp's
 
-pub(crate) fn cl_string(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&screen_text().chat_line);
-}
 /// `EEScratch<UWideString>(kScratchCampaignEditorKept) = UWideString()`.
 pub(crate) fn cem_kept_clear() {
     clear(scratch(S::kScratchCampaignEditorKept));
@@ -144,11 +99,6 @@ pub(crate) fn cem_kept_clear() {
 /// `gResource->GetString(id, EEScratch<UWideString>(kScratchCampaignEditorKept))`.
 pub(crate) fn cem_string(id: u32) -> u32 {
     get_string(id as i32, scratch(S::kScratchCampaignEditorKept)) as u32
-}
-pub(crate) fn cem_differs_format() {
-    if let Some(text) = resource(IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS as u16) {
-        screen_text().difference_format = text;
-    }
 }
 /// `EEShimOut(out, EEScratch<UWideString>(kScratchCampaignEditorKept))`.
 pub(crate) fn cem_kept(o: EeScreensShimOut) {
@@ -252,18 +202,14 @@ pub(crate) fn gt_load_scenario_name(o: EeScreensShimOut) {
 pub(crate) fn gt_lobby_missing(o: EeScreensShimOut) {
     out_wide(o, scratch(S::kScratchLobbyMissing));
 }
-pub(crate) fn gt_campaign_editor_translated(o: EeScreensShimOut) {
-    o.0.extend_from_slice(&screen_text().translated);
-}
 /// Archive names always use backslashes, including on Unix.
-pub(crate) fn tp_pgs_file_name(t: EeScreensShimText) {
-    let name = until_nul(t.bytes());
-    let output = &mut screen_text().campaign_name;
-    output.clear();
-    output.reserve(b"Campaigns\\".len() + name.len() + gobj::gCampaignExtension.len());
-    output.extend_from_slice(b"Campaigns\\");
-    output.extend_from_slice(name);
-    output.extend_from_slice(gobj::gCampaignExtension);
+pub(crate) fn campaign_file_name(name: &[u8]) -> Vec<u8> {
+    let name = until_nul(name);
+    let mut file = Vec::with_capacity(b"Campaigns\\".len() + name.len() + gobj::gCampaignExtension.len());
+    file.extend_from_slice(b"Campaigns\\");
+    file.extend_from_slice(name);
+    file.extend_from_slice(gobj::gCampaignExtension);
+    file
 }
 
 #[test]
@@ -273,8 +219,7 @@ fn campaign_archive_names_preserve_bytes_and_stop_at_nul() {
         ("é".as_bytes(), "Campaigns\\é.ssa".as_bytes()),
         (b"", b"Campaigns\\.ssa"),
     ] {
-        tp_pgs_file_name(EeScreensShimText::of(name));
-        assert_eq!(campaign_name(), want);
+        assert_eq!(campaign_file_name(name), want);
     }
 }
 
@@ -282,44 +227,24 @@ fn campaign_archive_names_preserve_bytes_and_stop_at_nul() {
 pub(crate) fn tp_pgs_error_clear() {
     clear(scratch(S::kScratchPgsError));
 }
-/// `if (!reference || gResource->GetString(id, translated) != kErrorOK) translated = EEShimText(text)`.
-pub(crate) fn uh_translate(t: EeScreensShimText, id: u32, reference: bool) {
-    let bytes = if reference { resource(id as u16) } else { None };
-    let text = match bytes {
-        Some(text) => text,
-        None => until_nul(t.bytes()),
-    };
-    let output = &mut screen_text().translated;
-    output.clear();
-    output.extend_from_slice(text);
+/// The language string of `id`, or the text itself without an id or a string for it.
+pub(crate) fn uh_translate(t: EeScreensShimText, id: Option<u32>, o: EeScreensShimOut) {
+    let text = id.and_then(|id| resource(id as u16)).unwrap_or_else(|| until_nul(t.bytes()));
+    o.0.extend_from_slice(text);
 }
 // ---- EEUserInterface.cpp's
 
-pub(crate) fn mf_wonder_format() {
-    if let Some(text) = resource(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY as u16) {
-        screen_text().wonder_format = text;
-    }
+/// The countdown of a wonder victory: a player's name and the time are its two values.
+pub(crate) fn wonder_format() -> &'static [u8] {
+    resource(IDS_TIME_LEFT_UNTIL_WINS_WONDER_VICTORY as u16).unwrap_or_default()
 }
-pub(crate) fn sb_suffix_clear() {
-    screen_text().status_suffix = &[];
+/// What the status box adds to a gate's name.
+pub(crate) fn gate_suffix(locked: bool) -> &'static [u8] {
+    resource(if locked { IDS_MSG_LOCKED } else { IDS_MSG_UNLOCKED } as u16).unwrap_or_default()
 }
-pub(crate) fn sb_suffix_locked() {
-    if let Some(text) = resource(IDS_MSG_LOCKED as u16) {
-        screen_text().status_suffix = text;
-    }
-}
-pub(crate) fn sb_suffix_unlocked() {
-    if let Some(text) = resource(IDS_MSG_UNLOCKED as u16) {
-        screen_text().status_suffix = text;
-    }
-}
-pub(crate) fn sbt_string_clear() {
-    screen_text().status_string = &[];
-}
-pub(crate) fn sbt_string_load(id: i64) {
-    if let Some(text) = resource(id as u16) {
-        screen_text().status_string = text;
-    }
+/// The language string `id`; empty when there is none.
+pub(crate) fn status_string(id: i64) -> &'static [u8] {
+    resource(id as u16).unwrap_or_default()
 }
 
 // ---- EECivilizationBuilder.cpp's
@@ -688,10 +613,10 @@ pub(crate) fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimO
     out.0.extend_from_slice(&formatted_text(format, &numbers));
 }
 
-pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
-    let fmt = screen_text().difference_format;
-    screen_text().campaign_message =
-        formatted_text(fmt, &[PrintArg::Text(until_nul(name.bytes())), PrintArg::Text(until_nul(t.bytes()))]);
+/// The warning that the campaign `campaign` holds another copy of the scenario `scenario`.
+pub(crate) fn campaign_differs_message(scenario: &[u8], campaign: &[u8]) -> Vec<u8> {
+    let format = resource(IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS as u16).unwrap_or_default();
+    formatted_text(format, &[PrintArg::Text(until_nul(campaign)), PrintArg::Text(until_nul(scenario))])
 }
 
 /// The game version's text, from the game this interface belongs to.
@@ -709,21 +634,6 @@ pub(crate) fn gt_game_version(o: EeScreensShimOut) {
 #[cfg(test)]
 mod print_tests {
     use super::{c_print, PrintArg as A};
-
-    #[test]
-    fn chat_line_reads_replace_the_last_line_even_on_failure() {
-        use ee_base::fs::MemoryBuffer;
-        let mut file =
-            MemoryBuffer::over(vec![3, 0, 0, 0, b'h', b'i', 0, 2, 0, 0, 0, b'x'].into_boxed_slice(), 64, false);
-        super::read_chat_line(&mut file).unwrap();
-        let mut bytes = Vec::new();
-        super::cl_string(super::EeScreensShimOut::of(&mut bytes));
-        assert_eq!(bytes, b"hi");
-        assert!(super::read_chat_line(&mut file).is_err());
-        bytes.clear();
-        super::cl_string(super::EeScreensShimOut::of(&mut bytes));
-        assert!(bytes.is_empty());
-    }
 
     #[test]
     fn assigning_a_handle_stops_at_nul_and_empty_text_clears_it() {

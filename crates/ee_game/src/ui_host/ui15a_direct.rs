@@ -530,9 +530,9 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
     preload_media::sound_set_volume(slots::DEBUG_SOUND.get(), volume);
 }
 
-/// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
-pub(crate) fn tp_pgs_campaign_load(sim_world: &mut ee_sim::World) -> u32 {
-    let name = str_direct::campaign_name();
+/// Loads the campaign named `campaign` as the active one.
+pub(crate) fn tp_pgs_campaign_load(campaign: EeScreensShimText, sim_world: &mut ee_sim::World) -> u32 {
+    let name = str_direct::campaign_file_name(campaign.bytes());
     let err = str_direct::scratch(S::kScratchPgsError);
     crate::campaign::with_error(err, |error| {
         crate::campaign::campaign_load(es_direct::active_campaign(), &name, error, false, sim_world)

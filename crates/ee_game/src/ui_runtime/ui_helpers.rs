@@ -4,7 +4,7 @@
 
 use ee_base::lle_enums::ModifierState;
 
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimText};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 use crate::ui_runtime::ui_ids::EEFormID;
 
 /// `sscanf(text, "%lu")` on a 32-bit `unsigned long`: white space, a sign, digits (saturating); `None` without a digit.
@@ -48,12 +48,14 @@ pub fn language_string_reference(text: &[u8]) -> Option<u32> {
     scan_unsigned(&text[tokens[0].0 as usize..=tokens[0].1 as usize])
 }
 
-/// `EETranslateString` into the campaign editor's translated text: the reference's language string, else the text.
-pub(crate) fn translate<C: Cpp + ?Sized>(c: &mut C, text: &[u8]) {
+/// `EETranslateString`: the reference's language string, else the text.
+pub(crate) fn translate<C: Cpp + ?Sized>(c: &mut C, text: &[u8]) -> Vec<u8> {
     // (the C++ string ends at the first 0 byte)
     let text = &text[..text.iter().position(|b| *b == 0).unwrap_or(text.len())];
+    let mut translated = Vec::new();
     let id = language_string_reference(text);
-    c.uh_translate(EeScreensShimText::of(text), id.unwrap_or(0), id.is_some());
+    c.uh_translate(EeScreensShimText::of(text), id, EeScreensShimOut::of(&mut translated));
+    translated
 }
 
 /// `EEDisplayScenarioIntro`: opens the scenario intro (pausing the game) when a single-player scenario starts with
@@ -175,9 +177,10 @@ mod tests {
     #[test]
     fn translates() {
         let mut f = Fake::default();
-        translate(&mut f, b"32::x");
-        translate(&mut f, b"plain");
-        assert_eq!(f.calls(), "uh_translate(\"32::x\", 32, true)\nuh_translate(\"plain\", 0, false)");
+        f.text("uh_translate", b"a string");
+        assert_eq!(translate(&mut f, b"32::x"), b"a string");
+        assert!(translate(&mut f, b"plain").is_empty());
+        assert_eq!(f.calls(), "uh_translate(\"32::x\", Some(32), out)\nuh_translate(\"plain\", None, out)");
     }
 
     #[test]

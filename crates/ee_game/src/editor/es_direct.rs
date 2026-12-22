@@ -571,38 +571,6 @@ pub fn sc_dsu_has_sound() -> bool {
     !slots::DEBUG_SOUND.get().is_null()
 }
 
-// ---- the chat log's colour
-
-/// Chat log serialization shares one RGB value, initially white like GEColor().
-fn colour() -> std::sync::MutexGuard<'static, [f32; 3]> {
-    static RGB: std::sync::Mutex<[f32; 3]> = std::sync::Mutex::new([1.0; 3]);
-    RGB.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn cl_red() -> f32 {
-    colour()[0]
-}
-
-pub fn cl_green() -> f32 {
-    colour()[1]
-}
-
-pub fn cl_blue() -> f32 {
-    colour()[2]
-}
-
-pub fn cl_set_red(v: f32) {
-    colour()[0] = v;
-}
-
-pub fn cl_set_green(v: f32) {
-    colour()[1] = v;
-}
-
-pub fn cl_set_blue(v: f32) {
-    colour()[2] = v;
-}
-
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()`.
@@ -1185,20 +1153,38 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
 
-/// `file.Read(*value)` (an `unsigned long`).
-pub fn cl_read_ulong(mut file: FileHandle, value: crate::ui_host::game_cpp::EeScreensShimULongOut) -> i32 {
+/// A number (an `unsigned long`); 0 after a failed read.
+pub fn cl_read_ulong(mut file: FileHandle) -> (i32, u32) {
     use ee_base::fs::FsFile;
-    file.read_u32().store_in(value.0)
+    let mut value = 0;
+    let result = file.read_u32().store_in(&mut value);
+    (result, value)
 }
 
-/// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
-pub fn cl_read_string(mut file: FileHandle) -> i32 {
-    str_direct::read_chat_line(&mut file).code()
+/// A text as far as it was read: empty after a failed read.
+pub fn cl_read_string(file: &mut dyn ee_base::fs::FsFile) -> (i32, Vec<u8>) {
+    let mut text = Vec::new();
+    let result = ee_base::ustring::load_wide_text(file, &mut text).code();
+    (result, text)
 }
 
-/// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
-pub fn cl_read_colour(mut file: FileHandle) -> i32 {
-    ee_data::value_codecs::color_load(&mut file).map(|c| *colour() = [c.red, c.green, c.blue]).code()
+/// A colour; white after a failed read (which ends the log's load).
+pub fn cl_read_colour(mut file: FileHandle) -> (i32, [f32; 3]) {
+    match ee_data::value_codecs::color_load(&mut file) {
+        Ok(c) => (0, [c.red, c.green, c.blue]),
+        Err(error) => (error.code(), [1.0; 3]),
+    }
+}
+
+#[test]
+fn a_failed_chat_line_read_gives_no_text() {
+    use ee_base::fs::MemoryBuffer;
+    let bytes = vec![3, 0, 0, 0, b'h', b'i', 0, 2, 0, 0, 0, b'x'].into_boxed_slice();
+    let mut file = MemoryBuffer::over(bytes, 64, false);
+    assert_eq!(cl_read_string(&mut file), (0, b"hi".to_vec()));
+    let (result, text) = cl_read_string(&mut file);
+    assert_ne!(result, 0);
+    assert!(text.is_empty());
 }
 
 /// `file.Write(value)` (an `unsigned long`, written as its 32 bits).
@@ -1206,14 +1192,13 @@ pub fn cl_write_ulong(file: FileHandle, value: u32) -> i32 {
     file.with(|f| f.as_file_mut().write_value(&value.to_ne_bytes())).code()
 }
 
-/// `EEShimText(text).Save(file)`.
-pub fn cl_write_string(mut file: FileHandle, text: EeScreensShimText) -> i32 {
-    save_wide_text(&mut file, text.bytes()).code()
+/// `UWideString::Save`.
+pub fn cl_write_string(mut file: FileHandle, text: &[u8]) -> i32 {
+    save_wide_text(&mut file, text).code()
 }
 
-/// `EEScratch<GEColor>(kScratchChatLogColour).Save(file)`.
-pub fn cl_write_colour(mut file: FileHandle) -> i32 {
-    let [red, green, blue] = *colour();
+/// `GEColor::Save`.
+pub fn cl_write_colour(mut file: FileHandle, [red, green, blue]: [f32; 3]) -> i32 {
     ee_data::value_codecs::color_save(&ee_base::math::types::GeColor { red, green, blue }, &mut file).code()
 }
 

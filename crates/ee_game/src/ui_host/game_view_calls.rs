@@ -108,7 +108,6 @@ pub(crate) fn texts(c: &mut impl Cpp, group: u32, arg: u32, sim_world: &ee_sim::
                 add(&mut |o| c.gt_load_saved_game_name(o));
                 add(&mut |o| c.gt_load_scenario_name(o));
                 add(&mut |o| c.gt_lobby_missing(o));
-                add(&mut |o| c.gt_campaign_editor_translated(o));
             }
             EE_SCREENS_VIEW_TEXTS_CAMPAIGN => {
                 add(&mut |o| c.gt_campaign_description(o));
