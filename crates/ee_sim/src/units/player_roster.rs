@@ -366,8 +366,8 @@ impl Action {
             let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
             u.mUnitID = id;
             let placed = u.mTileNode.is_some();
-            if let Some(paths) = w.path_manager.as_mut() {
-                paths.name_walker(unit, id);
+            if let Some((paths, walker)) = w.path_manager.as_mut().zip(crate::ids::UnitHandle::from_u64(unit)) {
+                paths.name_walker(walker, id);
             }
             if placed {
                 return Action::SightOn { unit, complex };

@@ -787,7 +787,7 @@ pub mod game {
     impl ContainerHost for crate::units::uu_cases::View<'_> {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(target));
             crate::units::rec::order_terrain(world)
                 .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
         }

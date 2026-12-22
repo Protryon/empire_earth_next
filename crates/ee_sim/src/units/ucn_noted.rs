@@ -690,7 +690,7 @@ impl<'a> ResourceCursor<'a> {
                 // Each reach query (including any planet assignment) ends
                 // before ranking its candidate against the edited world.
                 while let Some(candidate) = search.candidate(&mut Arena(&*world)) {
-                    if can_get_to_in(world, unit, candidate.destination()) {
+                    if can_get_to_in(world, crate::ids::UnitHandle::from_u64(unit), candidate.destination()) {
                         search.rank(&mut Arena(&*world), candidate);
                     }
                 }
@@ -708,8 +708,9 @@ impl<'a> ResourceCursor<'a> {
                         .map(|(u, c)| ResourceOrigin::read(world, u, c))
                         .unwrap_or_default();
                     let reachable = origin.storage != 0 && {
-                        let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, unit);
-                        can_get_to_in(world, origin.storage, (x, y))
+                        let (_, x, y) =
+                            crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(unit));
+                        can_get_to_in(world, crate::ids::UnitHandle::from_u64(origin.storage), (x, y))
                     };
                     let (center, retry) = origin.centers(unit, reachable);
                     let result = (origin.class, origin.category, center, origin.range);

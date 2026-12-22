@@ -118,8 +118,8 @@ struct Walker {
 }
 
 fn walker(world: &World, id: u32) -> Option<Walker> {
-    let handle = pm_host::saved_unit(world, id);
-    if handle == 0 || pm_host::resolve(world, id) != handle {
+    let handle = pm_host::saved_unit(world, id)?;
+    if pm_host::resolve(world, id) != Some(handle) {
         return None;
     }
     let key = world.units().id_of_handle(handle)?;
@@ -279,7 +279,7 @@ pub(crate) fn pending_walkers(world: &World) -> Result<BTreeSet<crate::ids::Save
         {
             return Err(Error::Failed);
         }
-        PathSearch::checked_route(world, node, unit.as_handle(), actor.machine).ok_or(Error::Failed)?;
+        PathSearch::checked_route(world, node, world.units().key_of(actor.key), actor.machine).ok_or(Error::Failed)?;
     }
     Ok(walkers)
 }
@@ -376,8 +376,8 @@ pub(crate) fn capture(
             return Err(Error::Failed);
         }
         let walker = roster.get(&node.unit).ok_or(Error::Failed)?;
-        let handle = world.units().handle_of(walker.key).ok_or(Error::Failed)?;
-        let saved = PathSearch::checked_route(world, node, handle, walker.machine)
+        let unit = world.units().key_of(walker.key).ok_or(Error::Failed)?;
+        let saved = PathSearch::checked_route(world, node, Some(unit), walker.machine)
             .and_then(|search| search.save_route(node))
             .ok_or(Error::Failed)?;
         saved.write(&mut bytes);
@@ -474,8 +474,8 @@ impl Prepared {
                 return Err(-1);
             }
             let route = routes.get(&saved.unit).ok_or(-1)?;
-            let unit = world.units().handle_of(route.walker.key).ok_or(-1)?;
-            let machine = PathSearch::restore_route(world, &saved, unit, route.walker.machine).ok_or(-1)?;
+            let unit = world.units().key_of(route.walker.key).ok_or(-1)?;
+            let machine = PathSearch::restore_route(world, &saved, Some(unit), route.walker.machine).ok_or(-1)?;
             let [passes, l04, l20, l24, l28, l2c] = saved.node;
             let node = Node {
                 unit: saved.unit,

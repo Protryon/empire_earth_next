@@ -13,15 +13,11 @@ use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::manager;
 use crate::astar::objects;
-
-/// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w` by typed [`crate::ids::UnitId`].
-fn unit_facts_id_in(w: &crate::World, id: crate::ids::UnitId) -> (i64, i32, i32) {
-    w.units().get(id).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
-}
+use crate::ids::UnitHandle;
 
 /// A unit's id (-1 for none) and tile (`mTileX`, `mTileY`) read from `w`.
-pub(crate) fn unit_facts_in(w: &crate::World, unit: u64) -> (i64, i32, i32) {
-    crate::astar::world_view::unit_id_in(w, unit).map_or((-1, 0, 0), |id| unit_facts_id_in(w, id))
+pub(crate) fn unit_facts_in(w: &crate::World, unit: Option<UnitHandle>) -> (i64, i32, i32) {
+    w.units().get_by_handle(unit).map_or((-1, 0, 0), |u| (i64::from(u.rts.mUnitID), u.rts.mTileX, u.rts.mTileY))
 }
 
 /// Resolve the manager and its forest from the same world as the tile.
@@ -65,7 +61,12 @@ pub fn has_shore_tile(r: &EeAStarCmRecord, tiles: &[EeHullPoint]) -> bool {
 }
 
 /// `InSameContinent(first, second)`: the two units' tiles have one continent id.
-pub fn in_same_continent(world: &crate::World, r: &EeAStarCmRecord, first: u64, second: u64) -> bool {
+pub fn in_same_continent(
+    world: &crate::World,
+    r: &EeAStarCmRecord,
+    first: Option<UnitHandle>,
+    second: Option<UnitHandle>,
+) -> bool {
     let mut q = Query::new(r, cap::Kind::InSameContinent);
     let ((a, ax, ay), (b, bx, by)) = (unit_facts_in(world, first), unit_facts_in(world, second));
     q.i(a);
@@ -111,7 +112,7 @@ pub fn are_connected(world: &crate::World, first: u64, second: u64, flags: i32) 
 }
 
 /// `GetPathSubSectorAt(unit)`: the sub sector at the unit's tile (0 if none).
-pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: u64) -> u64 {
+pub fn sub_sector_at(world: &crate::World, r: &EeAStarCmRecord, unit: Option<UnitHandle>) -> u64 {
     let mut q = Query::new(r, cap::Kind::SubSectorAt);
 
     let (id, x, y) = unit_facts_in(world, unit);
@@ -181,7 +182,7 @@ pub(super) fn repair_path_area(world: &mut crate::World, r: &mut EeAStarCmRecord
 }
 
 /// `RemoveForestTile(unit)`: once no wood with resources is left on the unit's tile, the tile leaves its forest.
-pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, unit: u64) {
+pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, unit: Option<UnitHandle>) {
     let mut q = Query::new(r, cap::Kind::RemoveForestTile);
 
     let (id, x, y) = unit_facts_in(world, unit);
@@ -195,7 +196,7 @@ pub fn remove_forest_tile(world: &mut crate::World, r: &mut EeAStarCmRecord, uni
     });
 
     q.i(id);
-    if unit != 0 {
+    if unit.is_some() {
         q.tile(x as i64, y as i64);
     }
     cm_query::remove_forest_tile(world, r, x, y, !remaining);
@@ -377,12 +378,12 @@ mod tests {
         manager.width = 2;
         manager.height = 2;
         manager.continent_ids = Some(Box::new([1, 1, 2, 2]));
-        let (_, first) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        let (_, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let mut other = Box::new(crate::world::Unit::new(false));
         other.rts.mTileX = 1;
-        let (id, second) = world.units_mut().insert(other, false);
-        assert!(!in_same_continent(&world, &manager, first, second));
+        let (id, second) = world.units_mut().insert_unit(other, false);
+        assert!(!in_same_continent(&world, &manager, Some(first), Some(second)));
         world.units_mut().get_mut(id).unwrap().rts.mTileX = 0;
-        assert!(in_same_continent(&world, &manager, first, second));
+        assert!(in_same_continent(&world, &manager, Some(first), Some(second)));
     }
 }

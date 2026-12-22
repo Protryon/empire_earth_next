@@ -24,6 +24,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
 | [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
 | [rust-base1.md](rust-base1.md) | The lower crates: process state owned, C-style code out (`ee_audio`, `ee_net`, `ee_data`, `ee_base`) |
+| [rust-paths1.md](rust-paths1.md) | Typed handles instead of integers for units, groups and areas in the path search and combat: counts, what is done, what is next |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
 ## Finished steps and retired lanes
