@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 121 | 54 | 25 | 49 |
-| This lane's directories | 17 | 17 | 6 | 20 |
+| All of ee_game | 121 | 54 | 25 | 50 |
+| This lane's directories | 16 | 17 | 6 | 21 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -112,6 +112,10 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |
 | `LOBBY_SAVE` | `ui_host/fs_direct.rs` | thread local, UI | - | the lobby's chosen save, which took the place of `HEADERS`, `LOBBY_HEADER` and `LOBBY_FILE`; a field of the lobby's form later |
 | `SINK`, `THREADS`, `THREAD` | `ui_host/sgvw.rs` | any | one line written | stay: a trace that is off unless asked for |
+
+`LOBBY_SAVE` and `LOBBY` are empty on every thread but the UI's, so a use on a wrong thread would go unseen. Both go
+through `ui_objects::check_ui_thread`, which writes `ERROR: the lobby's save was used on thread ...` to stderr (the
+harness's `game.log`) and stops a debug build.
 
 ## The statics of other lanes
 
