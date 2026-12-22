@@ -942,9 +942,9 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     verify(conductor(&|c| c.set_channel_group_count(8)).is_ok(), 0x775);
     // The C++ also accepted code 2 from starting the music; the conductor never answers it (its start fails only
     // with `ConductorError::Music`), so success is the whole test.
-    let state = u32::from((crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64) != 0);
-    verify(conductor(&|c| c.set_state(state)).is_ok(), if state != 0 { 0x77a } else { 0x77f });
-    let reverb = u32::from((crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64) != 0);
+    let music = crate::gamecpp::records::with_settings(|s| s.mMusicEnabled) as i64 != 0;
+    verify(conductor(&|c| c.set_running(music)).is_ok(), if music { 0x77a } else { 0x77f });
+    let reverb = crate::gamecpp::records::with_settings(|s| s.mReverbEnabled) as i64 != 0;
     let _ = conductor(&|c| c.set_reverb(reverb));
     let volume = super::global_objects::with_settings(|p| p.mMusicVolume);
     let _ = conductor(&|c| c.set_volume(volume));

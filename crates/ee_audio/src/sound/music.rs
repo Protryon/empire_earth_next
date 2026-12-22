@@ -11,20 +11,34 @@
 
 use ee_base::random::float_to_long;
 
-use crate::sound::conductor::ConductorError;
+use crate::sound::conductor::{ConductorError, Embellishment};
 
 /// An `EEMusicObject` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Song(pub usize);
 
 /// `mState`.
-pub(crate) const STOPPED: i32 = 0;
-pub(crate) const PAUSED: i32 = 1;
-pub(crate) const PLAYING: i32 = 2;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum State {
+    #[default]
+    Stopped,
+    Paused,
+    Playing,
+}
 
-/// `TSEvent::WaitAny`'s results: the events' indices (exit, pause, intensity, start, stop) and these.
-pub(crate) const WAIT_TIMEOUT: i32 = -1;
-pub(crate) const WAIT_FAILED: i32 = -2;
+/// The events the music thread waits for, in the order of its wait (the first one set wins).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wake {
+    Exit,
+    Pause,
+    Intensity,
+    Start,
+    Stop,
+}
+
+impl Wake {
+    pub const ALL: [Wake; 5] = [Wake::Exit, Wake::Pause, Wake::Intensity, Wake::Start, Wake::Stop];
+}
 
 /// A drop of the intensity waits this long (ms).
 pub(crate) const INTENSITY_DROP_DELAY: u32 = 5000;
@@ -46,8 +60,8 @@ pub trait Host {
     fn set_music(&mut self, s: Option<Song>);
     fn score_id(&self) -> i32;
     fn set_score_id(&mut self, id: i32);
-    fn state(&self) -> i32;
-    fn set_state(&mut self, s: i32);
+    fn state(&self) -> State;
+    fn set_state(&mut self, s: State);
     fn intensity_delay(&self) -> u32;
     fn set_intensity_delay(&mut self, d: u32);
     fn intensity(&self) -> u32;
@@ -60,8 +74,6 @@ pub trait Host {
     fn random(&mut self) -> f32;
     /// `this->Stop()`: sets the stop event (the thread stops on its next wake-up).
     fn request_stop(&mut self);
-    /// `PlatGetLastError()` (a failed wait).
-    fn last_error(&mut self);
 
     /// The current player's tech tree's epoch; None without a current player or tech tree.
     fn current_epoch(&mut self) -> Option<i32>;
@@ -89,7 +101,7 @@ pub trait Host {
     fn conductor_set_intensity(&mut self, intensity: u32, immediate: bool);
     fn set_reverb_style(&mut self, reverb: [f32; 4]);
     fn play(&mut self, id: i32);
-    fn transition_to(&mut self, id: i32, command: u32, flags: u32);
+    fn transition_to(&mut self, id: i32, pattern: Embellishment);
     /// `gConductor->GetConductor().SetIntensity` (the intensity step goes through the global mixer's conductor,
     /// the same object in the game).
     fn global_set_intensity(&mut self, intensity: u32, immediate: bool);
@@ -134,50 +146,49 @@ pub fn fade_out(h: &mut impl Host) {
     h.set_volume(0.0);
 }
 
-/// One wake-up of the music thread (`MusicManagerMain`'s loop body after the wait): counts the intensity delay
-/// down by the elapsed time and acts on the wait's result. True when the thread must end (the exit event).
-pub fn step(h: &mut impl Host, wait: i32, elapsed: u32) -> bool {
+/// Counts the intensity delay down by the elapsed time.
+pub(crate) fn count_down(h: &mut impl Host, elapsed: u32) {
     let d = h.intensity_delay();
-    if d <= elapsed {
-        h.set_intensity_delay(0);
-    } else {
-        h.set_intensity_delay(d - elapsed);
-    }
-    match wait {
-        WAIT_FAILED => h.last_error(),
-        WAIT_TIMEOUT => {
-            if h.state() == PLAYING {
+    h.set_intensity_delay(d.saturating_sub(elapsed));
+}
+
+/// One wake-up of the music thread (`MusicManagerMain`'s loop body after the wait): counts the intensity delay
+/// down by the elapsed time and acts on the event (none: the wait timed out). True when the thread must end.
+pub fn step(h: &mut impl Host, wake: Option<Wake>, elapsed: u32) -> bool {
+    count_down(h, elapsed);
+    match wake {
+        None => {
+            if h.state() == State::Playing {
                 next_song(h);
             }
         }
-        4 => do_stop(h),
-        3 => {
-            if h.state() == PLAYING {
+        Some(Wake::Stop) => do_stop(h),
+        Some(Wake::Start) => {
+            if h.state() == State::Playing {
                 update(h, elapsed);
             } else {
                 do_start(h);
             }
         }
-        2 => {
+        Some(Wake::Intensity) => {
             do_set_intensity(h);
-            if h.state() == PLAYING {
+            if h.state() == State::Playing {
                 update(h, elapsed);
             }
         }
-        1 => do_pause(h),
-        0 => {
+        Some(Wake::Pause) => do_pause(h),
+        Some(Wake::Exit) => {
             do_stop(h);
             return true;
         }
-        _ => {}
     }
     false
 }
 
 /// `DoPause`.
 pub fn do_pause(h: &mut impl Host) {
-    if h.state() == PLAYING {
-        h.set_state(PAUSED);
+    if h.state() == State::Playing {
+        h.set_state(State::Paused);
         h.stop();
     }
 }
@@ -203,11 +214,11 @@ pub fn do_set_intensity(h: &mut impl Host) {
     let i = h.requested_intensity();
     h.set_intensity(i);
     h.global_set_intensity(i, false);
-    if i == old || h.state() != PLAYING {
+    if i == old || h.state() != State::Playing {
         return;
     }
     let id = h.score_id();
-    h.transition_to(id, 0, 0);
+    h.transition_to(id, Embellishment::Groove);
 }
 
 /// The common part of a song's start: loop it, set intensity and reverb, play, fade in, schedule the next song.
@@ -237,10 +248,10 @@ pub fn do_start(h: &mut impl Host) {
     let epoch = h.current_epoch().unwrap_or(0);
     let fade = audible(h.volume());
     let state = h.state();
-    if state != STOPPED && state != PAUSED {
+    if state == State::Playing {
         return;
     }
-    if state == STOPPED {
+    if state == State::Stopped {
         let song = h.random_song(epoch);
         h.set_music(song);
         // the C++ called LoadScore on a null song (no song for the epoch) and crashed; here it is a missing score
@@ -267,7 +278,7 @@ pub fn do_start(h: &mut impl Host) {
     if play_song(h, song, fade) {
         let r = h.random();
         h.set_time_to_next_song(song_delay(r));
-        h.set_state(PLAYING);
+        h.set_state(State::Playing);
     } else {
         h.request_stop();
     }
@@ -286,7 +297,7 @@ fn unload(h: &mut impl Host, s: Song) {
 
 /// `DoStop`: stopped, the music silenced and the song's score unloaded.
 pub fn do_stop(h: &mut impl Host) {
-    h.set_state(STOPPED);
+    h.set_state(State::Stopped);
     h.stop();
     let Some(s) = h.music() else {
         return;
@@ -330,7 +341,7 @@ pub fn next_song(h: &mut impl Host) {
     }
     let r = h.random();
     h.set_time_to_next_song(song_delay(r));
-    h.set_state(PLAYING);
+    h.set_state(State::Playing);
 }
 
 /// `Update`: the time to the next song counts down; at its end the song changes.

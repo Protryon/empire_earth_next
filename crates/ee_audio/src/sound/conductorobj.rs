@@ -8,8 +8,8 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use crate::mixer::{MixerPlugin, MusicSource};
-pub use crate::sound::conductor::{result_code, ConductorError, ConductorId};
-use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Timing};
+pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment};
+use crate::sound::conductor::{Conductor, ConductorFields, Host, Timing};
 use crate::sound::engine::engine;
 use crate::sound::objects::Score;
 use crate::sound::sys;
@@ -138,14 +138,9 @@ impl SoundConductor {
         *self.fields.lock()
     }
 
-    /// `SetConductorState`: 0 stops, any other value that differs starts (see [`Conductor::set_state`]).
-    pub(crate) fn set_state(&self, state: u32) -> Result<(), ConductorError> {
-        self.with(|t, h, f| t.set_state(h, f, state))
-    }
-
     /// The mixer goes: the music stops (a stopped conductor holds no score).
     pub(crate) fn shut_down(&self) {
-        if self.fields().state == 1 {
+        if self.fields().running {
             self.with(|t, h, f| t.uninitialize(h, f));
         }
         #[cfg(test)]
@@ -208,7 +203,7 @@ impl ConductorId {
 
     /// `GetCurrentlyPlayingScore`: None when destroyed, stopped or playing nothing.
     pub fn playing(self) -> Option<i32> {
-        self.run(|_, _, f| f.playing()).flatten()
+        self.run(|_, _, f| f.playing).flatten()
     }
 
     /// `GetScore`: None when destroyed, or the id has no loaded score.
@@ -237,9 +232,9 @@ impl ConductorId {
         self.status(|_, _, f| f.set_channel_group_count(count))
     }
 
-    /// `SetConductorState`: 0 stops, any other value that differs starts (see [`Conductor::set_state`]).
-    pub fn set_state(self, state: u32) -> Result<(), ConductorError> {
-        self.get().ok_or(ConductorError::Invalid)?.set_state(state)
+    /// `SetConductorState`: starts or stops it when that changes something.
+    pub fn set_running(self, running: bool) -> Result<(), ConductorError> {
+        self.status(|t, h, f| t.set_running(h, f, running))
     }
 
     /// `SetIntensity`.
@@ -258,8 +253,8 @@ impl ConductorId {
         self.get().map(|c| c.folder.lock().clone())
     }
 
-    /// `SetReverb`: on (1) or off, in the style last set; while stopped only the state is kept.
-    pub fn set_reverb(self, reverb: u32) -> Result<(), ConductorError> {
+    /// `SetReverb`: on or off, in the style last set; while stopped only the state is kept.
+    pub fn set_reverb(self, reverb: bool) -> Result<(), ConductorError> {
         self.apply(|_, h, f| Conductor::set_reverb(h, f, reverb))
     }
 
@@ -278,9 +273,9 @@ impl ConductorId {
         self.apply(|_, h, f| Conductor::stop(h, f))
     }
 
-    /// `TransitionTo(id, command, flags)` (the flags are not used by dmusic).
-    pub fn transition_to(self, id: i32, command: u32) -> Result<(), ConductorError> {
-        self.status(|t, h, f| t.transition_to(h, f, id, command))
+    /// `TransitionTo`: the pattern into the score at the next measure.
+    pub fn transition_to(self, id: i32, pattern: Embellishment) -> Result<(), ConductorError> {
+        self.status(|t, h, f| t.transition_to(h, f, id, pattern))
     }
 
     /// `UnloadScore`: [`ConductorError::Busy`] while it plays (the caller may retry), [`ConductorError::NotFound`]
@@ -316,7 +311,7 @@ mod tests {
         assert_eq!(c.playing(), None);
         assert!(c.score(0).is_none());
         assert_eq!(c.set_volume(0.5), Err(ConductorError::Invalid));
-        assert_eq!(c.set_state(1), Err(ConductorError::Invalid));
+        assert_eq!(c.set_running(true), Err(ConductorError::Invalid));
         assert_eq!(c.set_music_folder(b"y\\"), Err(ConductorError::Invalid));
         assert_eq!(c.load_score(b"a.sgt"), Err(ConductorError::Invalid));
         assert_eq!(result_code(c.unload_score(0)), 9);
