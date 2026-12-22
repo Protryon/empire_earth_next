@@ -610,6 +610,35 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- Update
 
+-- A single improvement covers every guard tower and follows the class
+-- through automatic epoch upgrades. The quote gives the next level,
+-- including queued orders. Recheck it in case a purchase was cancelled.
+local RANGE = 11  -- ai.improve takes the numeric index for "range"
+local function improve_tower_range(view, civ)
+    if view.time % 5000 >= 1000 then return end
+    local class = T.tower_class(view.epoch)
+    if not class then return end
+    local id = ai.units{type = class, built = true, limit = 1}[1]
+    if not id then return end
+    local quote = ai.improve_cost(class, "range")
+    if not quote then return end
+    local tower = R.unit(id)
+    if not tower then return end
+    if civ.tower_class ~= class or civ.tower_range ~= tower.range then
+        civ.tower_class, civ.tower_range = class, tower.range
+        print(string.format("classic_lua tower.stats class=%s id=%d range=%d level=%d max=%d",
+            class, id, tower.range, quote.level, quote.max))
+    end
+    if quote.level < 1 or quote.level > quote.max then return end
+    for _, res in ipairs(R.RES) do
+        if view.stock[res] < quote[res] then return end
+    end
+    if ai.improve(id, RANGE) == "ok" then
+        print(string.format("classic_lua tower.range class=%s id=%d level=%d price=%d/%d/%d/%d/%d",
+            class, id, quote.level, quote.food, quote.wood, quote.stone, quote.gold, quote.iron))
+    end
+end
+
 function M.update(view, memory)
     local civ = M.state(memory)
     if not civ.first_done then
@@ -643,6 +672,7 @@ function M.update(view, memory)
         civ.advancing = false
         civ.schedule_advance = true
     end
+    improve_tower_range(view, civ)
     U.update(view, memory)
     require("classic_lua.econ").update(view, memory)
     B.update(view, memory)
