@@ -1627,7 +1627,7 @@ impl Driver {
         super::sim_host::configure_defeat_guard(owner, enabled, Some(&self.defeat_report), sim_world);
         lock(&self.out).recording = std::sync::Arc::downgrade(&shared.recording);
         if let Some((ms, path)) = &self.process.rng_trace {
-            shared.trace_draws(path.into(), *ms);
+            sim_world.trace_draws(Some(super::draw_trace::open(path.into(), *ms)));
         }
         let hold = {
             let o = self.opt();

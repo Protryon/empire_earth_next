@@ -806,8 +806,8 @@ impl StormTowns {
         .expect("live player for mLists")
     }
 
-    pub fn draw(self, random: &ee_base::random::RandomStream) -> u64 {
-        let slot = random.generate_int(0, self.0.len() as i32 - 1) as u32 as usize;
+    pub fn draw(self, world: &mut crate::World) -> u64 {
+        let slot = world.draw_int(0, self.0.len() as i32 - 1) as u32 as usize;
         self.0.get(slot).copied().unwrap_or(0)
     }
 }

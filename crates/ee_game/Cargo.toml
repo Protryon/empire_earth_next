@@ -44,8 +44,11 @@ serde_json = "1.0.143"
 [features]
 test_profile = ["ee_game_platform/test_profile"]
 
+[target.'cfg(windows)'.dependencies]
+# Executable-relative caller addresses in EE-SIM's random traces.
+backtrace = "0.3"
+
 [dev-dependencies]
-ee_base = { path = "../ee_base", features = ["test-rng"] }
 # Unit tests call simulation hooks without installing the game host.
 ee_sim = { path = "../ee_sim", features = ["test-world"] }
 # the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")

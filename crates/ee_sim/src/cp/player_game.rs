@@ -159,7 +159,6 @@ pub(super) fn controller(world: &crate::World, player: &crate::world::Player) ->
     player.computer()?;
     Some(EeCpPlaceCtx {
         data: world.data().clone(),
-        random: world.shared.random.clone(),
         session: player.ai_session().clone(),
         player: player.as_handle(),
         player_id: player.raw_id(),
@@ -1566,7 +1565,7 @@ impl<'t> Update<'t> {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
                 // Keep the normal random draw even when the lobby names
                 // a premade opponent for a playtest comparison.
-                let draw = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
+                let draw = super::events::choose_civilization(world, map.epoch, map.waterless, map.space);
                 let file = world
                     .player_by_handle_mut(player)
                     .and_then(|p| p.computer_mut())
@@ -1813,7 +1812,7 @@ pub(crate) fn stage_managers(
     let roster = RestoreRoster::new(&ctx, version, ManagerLinks::Staged);
     let mut pass = FavoritePass::new(&ctx, Some((0, roster)));
     while let Some(lines) = (&mut pass).apply_in(world) {
-        pass.selected = Some(lines.draw(&ctx.random));
+        pass.selected = Some(lines.draw(world));
     }
     if pass.result != 0 {
         return Err("native manager restore failed");
@@ -1824,7 +1823,7 @@ pub(crate) fn stage_managers(
 fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: &mut crate::World) -> i32 {
     let mut pass = FavoritePass::new(&cp.ctx, load);
     while let Some(lines) = cp.notify(&mut pass, sim_world) {
-        pass.selected = Some(lines.draw(&cp.ctx.random));
+        pass.selected = Some(lines.draw(sim_world));
     }
     for unit in pass.retirements.into_iter().rev() {
         crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false, sim_world);

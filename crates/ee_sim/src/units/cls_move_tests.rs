@@ -943,19 +943,16 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     let (_, unit) = world.units_mut().insert(animal, true);
     let (pursuer, enemy) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     world.restore_gameplay_seed(42);
-    let random = world.shared.random.clone();
-    let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-
-    random.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
-
+    world.observe_draws(move |_, world| {
+        world.ignore_draws();
         world.units_mut().get_mut(pursuer).unwrap().rts.mTileX = 4;
         world.restore_gameplay_seed(8000);
     });
+    let session = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
     let escape = (session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|world| Escape::plan(session.as_ref(), unit, enemy, world))
         .unwrap();
-    let expected = ee_base::random::RandomStream::default();
+    let mut expected = ee_base::random::RandomStream::default();
     expected.set_seed(42);
     assert_eq!(escape.distance, expected.generate_int(1, 2));
     expected.set_seed(8000);
@@ -963,7 +960,7 @@ fn escape_samples_direction_after_the_animal_distance_observer() {
     let turn = expected.generate_int(0, 1) + 4;
     let clockwise = expected.generate_int(0, 1) != 0;
     assert_eq!(escape.direction, crate::units::uu_tiles::turn_direction(direction, turn, clockwise));
-    assert_eq!(random.seed(), expected.seed());
+    assert_eq!(session.0.lock().unwrap().gameplay_seed(), expected.seed());
 }
 
 #[test]

@@ -231,10 +231,11 @@ class CensusTests(unittest.TestCase):
         self.assertEqual([s['scope'] for s in fixture], ['test', 'production', 'production'])
         self.assertEqual(sim['summarize'](fixture)['test']['mutable'], 1)
 
-        self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'})
+        self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'}, implies=['test-rng'])
 
-    def test_rng_callbacks_are_only_a_dev_dependency(self):
-        self.assert_fixture_owners('ee_base', 'test-rng', {'ee_game', 'ee_sim'})
+    def test_draw_observers_are_only_a_dev_dependency(self):
+        # ee_sim's own tests enable it for themselves; the others get it through test-world.
+        self.assert_fixture_owners('ee_sim', 'test-rng', {'ee_sim'}, through={'test-world': ['test-rng']})
 
     def test_output_records_do_not_carry_immediate_reply_slots(self):
         for source in ('world/outputs.rs', 'units/audio.rs'):
@@ -244,7 +245,7 @@ class CensusTests(unittest.TestCase):
             for m in re.finditer(r'\b(?:OnceLock|OnceCell|Reply|SyncSender|Sender|FnOnce)\b', code):
                 self.assertTrue(sim['inside'](m.start(), tests), (source, m[0]))
 
-    def assert_fixture_owners(self, crate, feature, expected):
+    def assert_fixture_owners(self, crate, feature, expected, implies=(), through=None):
         # Check every workspace manifest for accidental activation by normal
         # dependencies, feature forwarding, platform overrides or defaults.
         owners = set()
@@ -252,7 +253,9 @@ class CensusTests(unittest.TestCase):
         for path in [root / 'Cargo.toml', *root.glob('crates/*/Cargo.toml')]:
             manifest = tomllib.loads(path.read_text(encoding='utf-8'))
             if path.parent.name == crate:
-                self.assertEqual(manifest['features'].pop(feature), [])
+                self.assertEqual(manifest['features'].pop(feature), list(implies))
+                for other, features in (through or {}).items():
+                    self.assertEqual(manifest['features'].pop(other), features)
             support = manifest.get('dev-dependencies', {}).get(crate, {})
             if isinstance(support, dict) and feature in support.get('features', []):
                 owners.add(path.parent.name)

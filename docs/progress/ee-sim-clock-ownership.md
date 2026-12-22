@@ -349,6 +349,9 @@ RNG times, storm scheduling and scenario speed changes.
 
 ## Moving the gameplay random stream into World
 
+**Done 2026-12-22**: the generator is a private field of World and `SharedWorld.random` is gone
+(sim-no-locks.md, "The random stream"). What follows is the plan and its state before that.
+
 The tick and wind draws now run during their respective World edits when
 nothing can observe the boundary. Both still advance the one generator in
 `SharedWorld.random`. Its `Arc<RandomStream>` and state mutex remain until

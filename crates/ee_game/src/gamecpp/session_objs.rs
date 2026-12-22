@@ -587,20 +587,11 @@ impl Frame {
         Arc::ptr_eq(&world, active).then_some(world)
     }
 
-    /// Draw only from the game that registered this transport. A trace
-    /// observer may inspect the session table or trigger a disconnect.
+    /// Draw only from the game that registered this transport.
     pub(super) fn start_draw(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
         let Some(shared) = self.message_world(&owner.shared()) else { return };
-        let notice = {
-            let _guard = super::WorldReadGuard::acquire();
-            {
-                let world = &mut *sim_world;
-                world.advance_start_draw(&shared)
-            }
-        };
-        if let Some(notice) = notice {
-            notice.deliver_in(sim_world);
-        }
+        let _guard = super::WorldReadGuard::acquire();
+        sim_world.advance_start_draw(&shared);
     }
 
     fn session(&mut self) -> logic::Session<'_, Self> {
@@ -1098,28 +1089,32 @@ mod tests {
         let comms = CommsId::new(0);
         let session = sessions().insert(comms, Role::Client(client_record()), &shared, None);
         let frame = Frame::new(session, false);
-        let random = &shared.random;
-        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
+        let seed = |cell: &crate::sim_world::WorldCell| {
+            (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())
+        };
+        let mut expected = ee_base::random::LcgRandom { seed: seed(&owner), ..Default::default() };
         let replacement = crate::sim_world::WorldCell::isolated();
-        let other_seed = replacement.shared().random.seed();
+        let other_seed = seed(&replacement);
         (&replacement as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| frame.start_draw(&replacement, sim_world));
-        assert_eq!(replacement.shared().random.seed(), other_seed);
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(seed(&replacement), other_seed);
+        assert_eq!(seed(&owner), expected.seed);
 
-        random.set_trace_in(move |stream, seed, world: &mut ee_sim::World| {
-            assert_eq!(handles(session).comms, Some(comms));
-            assert_eq!(world.shared.random.seed(), seed);
-            stream.set_trace(None);
-            sessions().live.remove(&session);
+        (owner.as_ref() as &dyn ee_sim::world::game_hooks::GameWorld).update(|world| {
+            world.observe_draws(move |seed, world| {
+                assert_eq!(handles(session).comms, Some(comms));
+                assert_eq!(world.gameplay_seed(), seed);
+                world.ignore_draws();
+                sessions().live.remove(&session);
+            });
         });
         (owner.as_ref() as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| frame.start_draw(&owner, sim_world));
-        assert_eq!(random.seed(), expected.next_in_series());
+        assert_eq!(seed(&owner), expected.next_in_series());
         assert!(handles(session).comms.is_none());
         (owner.as_ref() as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| frame.start_draw(&owner, sim_world));
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(seed(&owner), expected.seed);
     }
 
     #[test]

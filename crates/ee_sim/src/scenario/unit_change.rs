@@ -130,7 +130,7 @@ impl UnitMutation for ChangePhase {
 
 pub(super) trait ChangeHost {
     fn advance(&mut self, phase: ChangePhase, sim_world: &mut crate::World) -> Option<FollowUp>;
-    fn random(&mut self, low: i32, high: i32) -> i32;
+    fn random(&mut self, low: i32, high: i32, sim_world: &mut crate::World) -> i32;
     fn hit_points(&mut self, hp: i32, sim_world: &mut crate::World);
     fn kill(&mut self, sim_world: &mut crate::World);
     fn resource_taken(&mut self, owner: u64, sim_world: &mut crate::World);
@@ -149,14 +149,21 @@ const MODE_DECREASE: i32 = 1;
 
 /// The amount `EEChangeUnit` starts from: a draw in `[minimum, maximum]` when `maximum` is set, else `minimum`;
 /// `random` draws again, from `[0, minimum]`, or (a percent) from a range that skips `minimum..=maximum`.
-fn amount<H: ChangeHost>(h: &mut H, percent: bool, minimum: i32, maximum: u32, random_amount: bool) -> i32 {
-    let mut a = if maximum != 0 { h.random(minimum, maximum as i32) } else { minimum };
+fn amount<H: ChangeHost>(
+    h: &mut H,
+    percent: bool,
+    minimum: i32,
+    maximum: u32,
+    random_amount: bool,
+    sim_world: &mut crate::World,
+) -> i32 {
+    let mut a = if maximum != 0 { h.random(minimum, maximum as i32, sim_world) } else { minimum };
     if random_amount {
         if !percent {
-            a = h.random(0, minimum);
+            a = h.random(0, minimum, sim_world);
         } else {
             let rest = (if maximum > 100 { 0 } else { 100_u32.wrapping_sub(maximum) }) as i32;
-            a = h.random(0, minimum.wrapping_add(rest));
+            a = h.random(0, minimum.wrapping_add(rest), sim_world);
             if a >= minimum {
                 // `theAmount += 1 + (inMaximum - inMinimum)` in unsigned long
                 let step = 1_u32.wrapping_add(maximum.wrapping_sub(minimum as u32));
@@ -176,7 +183,7 @@ pub(super) fn change_unit<H: ChangeHost>(
     random_amount: bool,
     sim_world: &mut crate::World,
 ) {
-    change.amount = amount(h, change.percent, change.amount, maximum, random_amount);
+    change.amount = amount(h, change.percent, change.amount, maximum, random_amount, sim_world);
     let next = h.advance(ChangePhase::Start(change), sim_world);
     resume_change(h, next, sim_world);
 }
@@ -192,7 +199,7 @@ pub(super) fn resume_change<H: ChangeHost>(h: &mut H, mut pending: Option<Follow
                 h.resource_taken(owner, sim_world);
                 return h.kill_resource(sim_world);
             }
-            FollowUp::RandomResource => ChangePhase::ResourceChosen(h.random(2, 6) as u32),
+            FollowUp::RandomResource => ChangePhase::ResourceChosen(h.random(2, 6, sim_world) as u32),
             FollowUp::Garrison { change, capacity } => {
                 h.add_garrison(change, sim_world);
                 ChangePhase::GarrisonAdded(capacity)
@@ -353,7 +360,7 @@ mod tests {
                 ChangePhase::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(&crate::World::new(), 0))),
             }
         }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
+        fn random(&mut self, low: i32, high: i32, _: &mut crate::World) -> i32 {
             self.log.push(format!("random {low} {high}"));
             self.draws.remove(0)
         }

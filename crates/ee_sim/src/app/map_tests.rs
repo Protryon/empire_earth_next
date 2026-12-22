@@ -269,7 +269,7 @@ fn checksum_sums_a_window_and_advances_the_cursor() {
     // Terrain, three low visibility bytes, and four corner heights.
     use crate::app::capture;
     use crate::units::sync_checksum::{compute, MAP_FLAG};
-    world.shared.random.set_seed(7);
+    world.restore_gameplay_seed(7);
     let bytes = capture::tests::recorded_on("map checksum", world.shared.recording.clone(), |_| {
         assert_eq!(compute(&mut world, 1, 2), 9);
         assert_eq!(compute(&mut world, MAP_FLAG, 2), 9 + 10 + 5 + 3 + 7 + 4000);

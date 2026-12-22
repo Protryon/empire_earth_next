@@ -770,10 +770,7 @@ pub(crate) fn activate_for_turn(
             DrainStep::Deliver => continue,
             DrainStep::Destroy(last) => destroy = Some(last),
             DrainStep::Draw(start, data) => {
-                let (value, notice) = store.inspect(|world| {
-                    std::ptr::eq(session, world.shared.as_ref()).then(|| session.random.begin_draw())
-                })?;
-                notice.deliver();
+                let value = store.update(|world| std::ptr::eq(session, world.shared.as_ref()).then(|| world.draw()))?;
                 let Phase::Start { resumed, .. } = &mut phase else { unreachable!() };
                 *resumed = Some((start, value, data));
             }

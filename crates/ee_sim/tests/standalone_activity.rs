@@ -597,9 +597,7 @@ fn partially_expanded_group_paths_resume_in_manager_order_with_or_without_weathe
                     route: StormRoute { start: [0, 0], goal: [11, 11] },
                     ..Default::default()
                 };
-                let footprint = source.update(|sim_world| {
-                    rain.route.footprint(&source, STORM_RAIN.into(), &source.shared().random, sim_world)
-                });
+                let footprint = source.update(|sim_world| rain.route.footprint(&source, STORM_RAIN.into(), sim_world));
                 source.update(|sim_world| rain.begin(&source, footprint.tiles, sim_world));
                 source.update(|world| world.storms.add_state(7, footprint.handle as usize, rain));
                 server.weather = Some(WeatherManager::Installed { manager: 7, schedule: StormSchedule::default() });

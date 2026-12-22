@@ -487,6 +487,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let (_lock, _graphic, mut loaded) = setup();
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
+    sim_world.shared = session.clone();
     let token = EffectScope {
         graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
@@ -503,14 +504,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
-        assert_eq!(a_reload_media(token, ask), 0);
+        assert_eq!(a_reload_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle as u64);
     });
-    let seed = session.random.seed();
+    let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_reload_media(token, ask), 10);
+            assert_eq!(a_reload_media(token, ask, sim_world), 10);
             assert_eq!(ask.head().graphic_object, handle as u64);
         });
     }
@@ -520,7 +521,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
             a_queue_screen(token, ask, 4);
             assert_eq!(ask.pending_queues.take(), [(4, 0x7100)]);
         });
-        assert_eq!(session.random.seed(), seed);
+        assert_eq!(sim_world.gameplay_seed(), seed);
     }
     e.release(sim_world);
 }
@@ -834,6 +835,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let (_lock, _g, object) = setup();
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
+    sim_world.shared = session.clone();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
     let token = EffectScope { graphics: &Default::default(), world: &read, session: session.effect_resources() };
     let table = &session.graphic_effects;
@@ -855,19 +857,19 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let saved = file();
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(original.save(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     let copy = EffectId::new_loaded(regions(), &MockUnits, Default::default(), kind::EXPLOSION).unwrap();
     assert_eq!(copy.load(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
     expected.next_in_series();
     expected.next_in_series();
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     fx(copy, |fx| {
         assert_eq!((fx.parts[0].object, fx.parts[1].object), (handle, handle));
         fx.head.unit = crate::gfx::effect_obj::EffectUnitSlot::Empty;
     });
     let restored = file();
     assert_eq!(copy.save(token, &restored, SaveVersion::minor(0x100), sim_world), 0);
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     let bytes = |file: &EeGfxEffectFile| with_bytes(file.context, |b| b.data.clone());
     assert_eq!(bytes(&saved), bytes(&restored));
     original.release(sim_world);

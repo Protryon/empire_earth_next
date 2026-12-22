@@ -16,10 +16,10 @@ impl Lines {
             self.0.entry(line).or_default().push(unit);
         }
     }
-    pub(super) fn draw(self, rng: &ee_base::random::RandomStream) -> u32 {
-        let index = rng.generate_int(0, self.0.len() as i32 - 1);
+    pub(super) fn draw(self, world: &mut crate::World) -> u32 {
+        let index = world.draw_int(0, self.0.len() as i32 - 1);
         let line = self.0.into_values().nth(index as usize).expect("selected line");
-        let at = rng.generate_int(0, line.len() as i32 - 1);
+        let at = world.draw_int(0, line.len() as i32 - 1);
         line[at as usize] as u32
     }
 }
@@ -173,13 +173,13 @@ mod tests {
             lines.add(kind, unit);
         }
         assert_eq!(lines.0, BTreeMap::from([(2, vec![41]), (5, vec![40, 42])]));
-        let rng = ee_base::random::RandomStream::default();
+        let mut world = crate::World::new();
         let mut expected = ee_base::random::LcgRandom { seed: 31, ..Default::default() };
-        rng.set_seed(31);
+        world.restore_gameplay_seed(31);
         let index = expected.generate_int(0, 1);
         let at = expected.generate_int(0, index);
-        assert_eq!(lines.draw(&rng), if index == 0 { 41 } else { 40 + 2 * at as u32 });
-        assert_eq!(rng.seed(), expected.seed);
+        assert_eq!(lines.draw(&mut world), if index == 0 { 41 } else { 40 + 2 * at as u32 });
+        assert_eq!(world.gameplay_seed(), expected.seed);
     }
 
     #[test]

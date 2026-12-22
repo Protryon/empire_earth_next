@@ -208,17 +208,35 @@ fn avoidance_penalizes_only_hostile_neighbors_and_only_once() {
 #[test]
 fn storm_draws_follow_the_same_stream_as_weather_and_only_that_session() {
     let owner: &dyn GameWorld = &session();
-    let shaper = TilePlan::storm(AStarRect::default(), AStarRect::default(), 3, true, false);
-    owner.inspect(|w| {
-        let random = &w.shared.random;
-        let query = shaper.inputs(&EeAStarPathGoalRec::new()).query(w);
-        let mut expected = ee_base::random::LcgRandom { seed: random.seed(), ..Default::default() };
-        assert_eq!(random.generate().to_bits(), expected.generate().to_bits());
+    let shaper =
+        TilePlan::storm(AStarRect::default(), AStarRect { left: 0, top: 0, right: 4, bottom: 4 }, 3, true, false);
+    owner.update(|w| {
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 5;
+        map.rts.mU19561C = 5;
+        map.reserve_tiles(25);
+        map.reset_grid(25);
+        for x in 1..=3 {
+            let (tile, _) = map.take_next_tile(0.0).unwrap();
+            map.set_grid_slot(x, 1, Some(tile));
+        }
+        w.install_map(map);
+        w.set_standalone_rate(1, 1.);
+        w.restore_gameplay_seed(27);
+        let mut expected = ee_base::random::LcgRandom { seed: 27, ..Default::default() };
+        assert_eq!(w.draw().to_bits(), expected.generate().to_bits());
         let other = crate::World::new();
-        let accepted = query.with_view(|view| modifiers::ModView::random_at_most(view, 0.5));
-        assert_eq!(accepted, expected.generate() <= 0.5);
-        assert_eq!(random.seed(), expected.seed);
-        assert_eq!(other.shared.random.seed(), 1);
+        let before = w.gameplay_seed();
+        let mut draws = super::super::world_view::SearchDraws::of(w);
+        let query = shaper.inputs(&EeAStarPathGoalRec::new()).query(w);
+        // Every tile of the outer ring takes one draw, in order.
+        for x in 1..=3 {
+            assert_eq!(query.can_enter(x, 1, &mut draws), expected.generate() <= modifiers::STORM_OUTER_CHANCE);
+        }
+        assert_eq!(w.gameplay_seed(), before, "a search only reads the World");
+        draws.commit(w);
+        assert_eq!(w.gameplay_seed(), expected.seed);
+        assert_eq!(other.gameplay_seed(), 1);
     });
 }
 

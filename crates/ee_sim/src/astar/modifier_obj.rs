@@ -199,7 +199,7 @@ impl TileQuery<'_> {
     }
 
     /// The tile modifier's `CanEnter` (slot +0x08).
-    pub(crate) fn can_enter(&self, x: i32, y: i32) -> bool {
+    pub(super) fn can_enter(&self, x: i32, y: i32, draws: &mut super::world_view::SearchDraws) -> bool {
         match self.modifier.kind {
             Kind::PlainSea | Kind::PlainSpace | Kind::BoundedSea | Kind::BoundedSpace => {
                 self.with_view(|v| modifiers::is_passable(v, self.walker(), x, y))
@@ -218,7 +218,12 @@ impl TileQuery<'_> {
             }
             Kind::Storm(s) => {
                 let st = storm_state(&s, self.modifier.start);
-                self.with_view(|v| modifiers::storm_can_enter(v, &st, x, y))
+                self.with_view(|v| {
+                    v.draws = *draws;
+                    let enters = modifiers::storm_can_enter(v, &st, x, y);
+                    *draws = v.draws;
+                    enters
+                })
             }
         }
     }
