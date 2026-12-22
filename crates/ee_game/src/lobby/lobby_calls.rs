@@ -16,6 +16,7 @@ use crate::lobby::options::{
 };
 use crate::menu::single_player::{EeScreensSinglePlayerSlot, EE_SCREENS_SP_CLOSED, EE_SCREENS_SP_HUMAN};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText as Text};
+use ee_base::fs::FileHandle;
 
 pub(crate) fn post_open<C: Cpp + ?Sized>(c: &mut C) {
     crate::ui_host::game_calls::post_event(c, super::lobby_form::EE_SCREENS_LE_OPEN_FORM);
@@ -61,9 +62,8 @@ const LC_OPTION_VICTORY: u32 = 17;
 /// one), else the lobby options (`gGameOptions`); an `EEGameOptions*`.
 pub(crate) fn options_of<C: Cpp + ?Sized>(c: &mut C, source: u32, sim_world: &ee_sim::World) -> usize {
     if source == EE_SCREENS_LE_SOURCE_HEADER {
-        let header = c.lobby_header();
-        if header != 0 {
-            return c.lobby_header_options(header);
+        if let Some(options) = c.lobby_header_options() {
+            return options;
         }
     }
     if source == EE_SCREENS_LE_SOURCE_COPY {
@@ -174,11 +174,7 @@ pub(crate) fn options<C: Cpp + ?Sized>(
 /// `EE_SCREENS_GAME_LE_APPLY_SAVED` (`LobbyApplySavedGameOptions`): the loaded header's options into the lobby
 /// options (all but the load type, the map type and the multiplayer flag), sent whole; nothing without a header.
 pub(crate) fn apply_saved<C: Cpp + ?Sized>(c: &mut C, sim_world: &ee_sim::World) {
-    let header = c.lobby_header();
-    if header == 0 {
-        return;
-    }
-    let o = c.lobby_header_options(header);
+    let Some(o) = c.lobby_header_options() else { return };
     let values: [(i32, i64); 15] = [
         (EE_SCREENS_OPTION_MAP_SIZE, c.lo_map_size(o)),
         (EE_SCREENS_OPTION_RESOURCES, c.lo_resources(o)),
@@ -252,41 +248,33 @@ pub(crate) fn lobby_load<C: Cpp + ?Sized>(
     how: LobbyLoad,
     sim_world: &ee_sim::World,
 ) -> u32 {
+    let load_type = match how {
+        LobbyLoad::Lobby(load_type) => Some(load_type),
+        LobbyLoad::Start => None,
+    };
+    let header = c.header_new(sim_world);
+    let (result, spec) = match c.ll_open(Text::of(file), Text::of(directory)) {
+        Ok(spec) => (ll_check(c, &header, spec, load_type, sim_world), spec),
+        Err(_) => (EE_SCREENS_LE_LOAD_NOT_FOUND, FileHandle::NULL),
+    };
     match how {
-        LobbyLoad::Lobby(load_type) => {
-            if c.ll_open_lobby(Text::of(file), Text::of(directory)).is_err() {
-                return EE_SCREENS_LE_LOAD_NOT_FOUND;
-            }
-            let header = c.lobby_header();
-            let spec = c.lobby_file();
-            ll_check(c, header, spec, Some(load_type), sim_world)
-        }
-        LobbyLoad::Start => {
-            let header = c.header_new(sim_world);
-            let r = match c.ll_open_check(Text::of(file), Text::of(directory)) {
-                Err(_) => EE_SCREENS_LE_LOAD_NOT_FOUND,
-                Ok(spec) => {
-                    let r = ll_check(c, header, spec, None, sim_world);
-                    c.spec_delete(spec);
-                    r
-                }
-            };
-            c.header_delete(header);
-            r
-        }
+        // the lobby keeps the header whatever came of the load
+        LobbyLoad::Lobby(_) => c.lobby_keep_save(header, spec),
+        LobbyLoad::Start if !spec.is_null() => c.spec_delete(spec),
+        LobbyLoad::Start => {}
     }
+    result
 }
 
 /// The check after the file opened: the header's versions and load, then its options against the lobby's.
 fn ll_check<C: Cpp + ?Sized>(
     c: &mut C,
-    header: usize,
-    spec: ee_base::fs::FileHandle,
+    header: &crate::gamecpp::persist_parts::Header,
+    spec: FileHandle,
     load_type: Option<u32>,
     sim_world: &ee_sim::World,
 ) -> u32 {
-    c.header_set_major(header);
-    c.header_set_minor(header);
+    c.header_set_versions(header);
     if c.header_load(header, spec, sim_world) != 0 {
         return EE_SCREENS_LE_LOAD_READ_ERROR;
     }
@@ -311,8 +299,7 @@ mod tests {
 
         fn recording() -> Fake {
             let mut f = Fake::default();
-            f.answer("lobby_header", &[23])
-                .answer("lobby_header_options", &[24])
+            f.answer("lobby_header_options", &[24])
                 .answer("lobby_net", &[1])
                 .answer("lobby_info_flags", &[7])
                 .answer("lobby_has_file", &[1])
@@ -396,7 +383,7 @@ mod tests {
         assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_HEADER, sim_world), 0x10);
         assert_eq!(options_of(&mut f, EE_SCREENS_LE_SOURCE_COPY, sim_world), 0x30);
         assert_eq!(options_of(&mut f, 0, sim_world), 0x10);
-        assert_eq!(f.calls(), "lobby_header()\ngame_options_ptr()\nlobby_copy()\ngame_options_ptr()");
+        assert_eq!(f.calls(), "lobby_header_options()\ngame_options_ptr()\nlobby_copy()\ngame_options_ptr()");
     }
 
     #[test]
@@ -437,9 +424,9 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         apply_saved(&mut f, sim_world);
-        assert_eq!(f.calls(), "lobby_header()");
+        assert_eq!(f.calls(), "lobby_header_options()");
         let mut f = Fake::default();
-        f.answer("lobby_header", &[0x70]).answer("lobby_header_options", &[0x71]).answer("lo_map_size", &[4]);
+        f.answer("lobby_header_options", &[0x71]).answer("lo_map_size", &[4]);
         apply_saved(&mut f, sim_world);
         let calls = f.calls();
         assert!(calls.contains("lobby_set_option(1, 4)"));
@@ -465,22 +452,26 @@ mod tests {
     fn a_load_checks_the_header_and_keeps_the_missing_lines() {
         let sim_world = &mut ee_sim::World::new();
         let mut f = Fake::default();
-        f.answer("ll_open_lobby", &[1]);
+        f.answer("ll_open", &[-1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_NOT_FOUND);
+        assert_eq!(f.calls(), "header_new()\nll_open(\"a\", \"b\")\nlobby_keep_save(header, FileHandle(0))");
         let mut f = Fake::default();
-        f.answer("lobby_header", &[0x70]).answer("lobby_file", &[0x80]);
+        f.answer("ll_open", &[0x80]);
         f.text("ll_problems", b"a").text("ll_problems", b"b");
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Lobby(2), sim_world), EE_SCREENS_LE_LOAD_MISMATCH);
         let calls = f.calls();
-        assert!(calls.contains("header_load(112, FileHandle(128))\nll_problems(112, Some(2), []"), "{calls}");
-        assert!(calls.ends_with("lobby_missing_set([[97], [98]])"), "{calls}");
+        assert!(calls.contains("header_load(header, FileHandle(128))\nll_problems(header, Some(2), []"), "{calls}");
+        assert!(
+            calls.ends_with("lobby_missing_set([[97], [98]])\nlobby_keep_save(header, FileHandle(128))"),
+            "{calls}"
+        );
         let mut f = Fake::default();
-        f.answer("header_new", &[0x90]).answer("ll_open_check", &[0x91]);
+        f.answer("ll_open", &[0x91]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_OK);
-        assert!(f.calls().ends_with("ll_problems(144, None, [])\nspec_delete(FileHandle(145))\nheader_delete(144)"));
+        assert!(f.calls().ends_with("ll_problems(header, None, [])\nspec_delete(FileHandle(145))"));
         let mut f = Fake::default();
-        f.answer("header_new", &[0x90]).answer("header_load", &[1]);
+        f.answer("ll_open", &[0x91]).answer("header_load", &[1]);
         assert_eq!(lobby_load(&mut f, b"a", b"b", LobbyLoad::Start, sim_world), EE_SCREENS_LE_LOAD_READ_ERROR);
-        assert!(f.calls().ends_with("header_delete(144)"));
+        assert!(f.calls().ends_with("header_load(header, FileHandle(145))\nspec_delete(FileHandle(145))"));
     }
 }

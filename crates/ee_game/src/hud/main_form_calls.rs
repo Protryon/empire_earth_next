@@ -87,7 +87,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_text_time(self.rec);
     }
     fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
-        self.c.mf_wonder_format();
         self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
     }
     fn hold_epoch_title(&mut self, world: &mut World) {
