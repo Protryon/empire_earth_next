@@ -20,6 +20,15 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 
 Older saves load as before. In a save of 0.283 or later the two calamity fixes also apply, as they need no new data.
 
+## Declared changes of the played game
+
+These two change a game that is never saved. Both are intended.
+
+- A micro turn starts with an empty step cache (`6785d7c4d6`). It used to read what the last full step had cached, which
+  a loaded game does not have.
+- Boom's soldiers follow their guard again after a recovery operation. They used to ignore its orders for the rest of
+  the game.
+
 ## Census: fields that need an argument
 
 Everything not listed is saved.
