@@ -3,7 +3,7 @@
 use crate::editor::editor_effects::{DetailHost, ListEdit, ScenarioElementId};
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::RecordText;
-use crate::editor::editor_trigx_ffi::scenario_element;
+use crate::editor::editor_trigx_ffi::{edit_scenario_list, scenario_element};
 use crate::editor::editor_tsubs::PageEvent;
 use ee_sim::scenario::lists::ScenarioElementKind;
 
@@ -57,30 +57,7 @@ impl DetailHost for LiveDetails<'_> {
         scenario_element(self.owner, self.kind(), index, world)
     }
     fn edit_list(&mut self, edit: ListEdit, world: &mut ee_sim::World) {
-        use ee_sim::scenario::lists::{delete, duplicate, move_entry, new, sort, LiveLists};
-        let manager = crate::editor::editor_world::current_manager(world).expect("live manager");
-        let lists = &mut LiveLists::in_world(world, manager);
-        let kind = self.kind();
-        match edit {
-            ListEdit::Sort => {
-                sort(lists, kind);
-            }
-            ListEdit::MoveDown(index) => {
-                move_entry(lists, kind, index, false);
-            }
-            ListEdit::MoveUp(index) => {
-                move_entry(lists, kind, index, true);
-            }
-            ListEdit::Delete(index) => {
-                delete(lists, kind, index);
-            }
-            ListEdit::Duplicate(index) => {
-                duplicate(lists, kind, index);
-            }
-            ListEdit::New => {
-                new(lists, kind);
-            }
-        }
+        edit_scenario_list(self.kind(), edit, world);
     }
     fn target_name(&mut self, kind: ScenarioElementKind, index: u32, world: &ee_sim::World) -> Option<Vec<u8>> {
         let id = scenario_element(self.owner, kind, index, world)?;

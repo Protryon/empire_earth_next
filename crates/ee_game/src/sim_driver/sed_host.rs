@@ -143,9 +143,9 @@ mod live {
         })
     }
 
-    pub(crate) fn set_area_mode(mode: crate::editor::editor_area::AreaMode, world: &mut ee_sim::World) {
+    pub(crate) fn set_area_mode(mode: crate::editor::editor_area::AreaMode) {
         fwd!(if let Some(tab) = triggers() {
-            tab.set_area_mode(mode, world);
+            tab.set_area_mode(mode);
         })
     }
 

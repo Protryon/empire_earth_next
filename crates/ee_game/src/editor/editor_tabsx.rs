@@ -240,8 +240,8 @@ pub(crate) fn commit_object_counts(form: usize, sim_world: &mut ee_sim::World) {
 
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
-pub(crate) fn select_area_mode(form: usize, mode: crate::editor::editor_area::AreaMode, sim_world: &mut ee_sim::World) {
-    with_pages(form, |pages| pages.set_area_mode(mode, sim_world));
+pub(crate) fn select_area_mode(form: usize, mode: crate::editor::editor_area::AreaMode) {
+    with_pages(form, |pages| pages.set_area_mode(mode));
 }
 
 /// The CRT's `sprintf(text, format, value)` of one floating conversion (`%f`, `%e`, `%g` with the flags `-`, `+`,

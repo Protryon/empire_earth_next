@@ -1281,7 +1281,7 @@ fn with_command(
             // The retired area combo now selects the model mode directly, just as the iced dropdown does.
             if c == "combo" && strtoul_0(w1) == 0x898 {
                 if let Some(&mode) = crate::editor::editor_area::AreaMode::ALL.get(l(2) as u32 as usize) {
-                    x::set_area_mode(mode, sim_world);
+                    x::set_area_mode(mode);
                 }
                 return;
             }

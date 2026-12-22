@@ -183,8 +183,8 @@ impl TriggerPages {
         self.object.clear_unit_ids();
     }
 
-    pub(crate) fn set_area_mode(&self, mode: AreaMode, sim_world: &mut ee_sim::World) {
-        self.area.set_mode(mode, sim_world);
+    pub(crate) fn set_area_mode(&self, mode: AreaMode) {
+        self.area.set_mode(mode);
     }
 
     pub(crate) fn handle(&self, command: TriggerCommand, sim_world: &mut ee_sim::World) {

@@ -612,7 +612,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             crate::editor::editor_tabsx::choose_trigger_entry(form, row, sim_world);
         }
         editor_subscreens::Action::SetAreaMode(mode) => {
-            crate::editor::editor_tabsx::select_area_mode(form, mode, sim_world);
+            crate::editor::editor_tabsx::select_area_mode(form, mode);
         }
         editor_subscreens::Action::ShowTriggerTab(page) => {
             crate::editor::editor_tabsx::show_trigger_tab(form, page.tab_control_id(), sim_world);
@@ -903,7 +903,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
             crate::editor::scenario_editor_ffi::select_object_mode(form, mode, sim_world);
         }
         editor_triggers::Action::SetAreaMode(mode) => {
-            crate::editor::editor_tabsx::select_area_mode(form, mode, sim_world);
+            crate::editor::editor_tabsx::select_area_mode(form, mode);
         }
         editor_triggers::Action::ScenarioEvent(event) => {
             crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world);

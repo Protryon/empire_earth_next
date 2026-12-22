@@ -102,13 +102,44 @@ pub(crate) fn scenario_element(
     }
 }
 
+/// Change the scenario's list of `kind`.
+pub(crate) fn edit_scenario_list(
+    kind: ee_sim::scenario::lists::ScenarioElementKind,
+    edit: crate::editor::editor_effects::ListEdit,
+    sim_world: &mut ee_sim::World,
+) {
+    use crate::editor::editor_effects::ListEdit;
+    use ee_sim::scenario::lists::{delete, duplicate, move_entry, new, sort, LiveLists};
+    let manager = current_manager(sim_world).expect("live manager");
+    let lists = &mut LiveLists::in_world(sim_world, manager);
+    match edit {
+        ListEdit::Sort => {
+            sort(lists, kind);
+        }
+        ListEdit::MoveDown(index) => {
+            move_entry(lists, kind, index, false);
+        }
+        ListEdit::MoveUp(index) => {
+            move_entry(lists, kind, index, true);
+        }
+        ListEdit::Delete(index) => {
+            delete(lists, kind, index);
+        }
+        ListEdit::Duplicate(index) => {
+            duplicate(lists, kind, index);
+        }
+        ListEdit::New => {
+            new(lists, kind);
+        }
+    }
+}
+
 /// Resolve scenario elements by id and borrow the caller's text and object lists.
 fn scenario(
     owner: &'static crate::sim_world::WorldCell,
     op: u32,
     call: &mut Statement<'_>,
     i: &mut [i32; 4],
-    f: &mut [f32; 4],
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     use crate::editor::editor_trigger::*;
@@ -123,7 +154,6 @@ fn scenario(
     const SET_DURATION: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION as u32;
     const SET_LOOPING: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING as u32;
     const SET_CINEMATIC: u32 = EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC as u32;
-    const RECT_END: u32 = EE_SCREENS_SEARX_RECT + 3;
     let p = call.args;
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
     let input = call.input;
@@ -256,33 +286,6 @@ fn scenario(
         EE_SCREENS_SETRX_SET_EFFECT => {
             commit(Edit::Effect { index: i[0] as u32 as usize, delay: i[1] as u32, value: i[2] as u32 }, sim_world)
         }
-        // ee_screenscpp_searx: the area
-        EE_SCREENS_SEARX_AREA => call.found(scenario_entry(owner, ScenarioElementKind::Areas, i[0] as u32, sim_world)),
-        EE_SCREENS_SEARX_NAME => call.write(&text(RecordText::AreaName, sim_world)),
-        EE_SCREENS_SEARX_TEXT => call.write(&text(RecordText::AreaText, sim_world)),
-        EE_SCREENS_SEARX_RECT..=RECT_END
-        | EE_SCREENS_SEARX_ANCHOR_X
-        | EE_SCREENS_SEARX_ANCHOR_Y
-        | EE_SCREENS_SEARX_HAS
-        | EE_SCREENS_SEARX_SELECT_MODE => {
-            let area = Fields::read(owner, eid(), sim_world).and_then(Fields::area);
-            match op {
-                EE_SCREENS_SEARX_RECT..=RECT_END => {
-                    let r = area.map(|a| a.mRect).unwrap_or_default();
-                    f[0] = [r.mLeft, r.mTop, r.mRight, r.mBottom][(op - EE_SCREENS_SEARX_RECT) as usize];
-                    0
-                }
-                EE_SCREENS_SEARX_ANCHOR_X => area.map_or(0, |a| a.mAnchor.mX),
-                EE_SCREENS_SEARX_ANCHOR_Y => area.map_or(0, |a| a.mAnchor.mY),
-                EE_SCREENS_SEARX_HAS => area.map_or(0, |a| (a.mHasRectangle as i32) | ((a.mHasAnchor as i32) << 1)),
-                _ => area.map_or(0, |a| a.mSelectMode as i32),
-            }
-        }
-        EE_SCREENS_SEARX_SET_NAME => commit(Edit::Text(RecordText::AreaName, input), sim_world),
-        EE_SCREENS_SEARX_SET_TEXT => commit(Edit::Text(RecordText::AreaText, input), sim_world),
-        EE_SCREENS_SEARX_SET_SELECT_MODE => commit(Edit::SelectMode(i[0] as u32), sim_world),
-        EE_SCREENS_SEARX_SET_RECT => commit(Edit::Rectangle(*f), sim_world),
-        EE_SCREENS_SEARX_SET_ANCHOR => commit(Edit::Anchor([i[0], i[1]]), sim_world),
         _ => return None,
     })
 }
@@ -323,7 +326,7 @@ fn statement(
             0
         }
         _ => {
-            if let Some(r) = scenario(owner, op, call, i, f, sim_world) {
+            if let Some(r) = scenario(owner, op, call, i, sim_world) {
                 return r;
             }
             if let Some(r) = record(owner, op, p, sim_world) {
@@ -337,10 +340,6 @@ fn statement(
                 }
                 200..=299 => hosts::seobx(op, p, i, f, sim_world),
                 300..=399 => hosts::setrx(op, call),
-                EE_SCREENS_SEARX_TILE_AT => {
-                    call.found(hosts::area_tile_at(crate::gamecpp::map::map_in(sim_world), sim_world))
-                }
-                500..=599 => hosts::searx(crate::gamecpp::map::map_in(sim_world), op, p, i, f, sim_world),
                 _ => 0,
             }
         }
@@ -378,17 +377,6 @@ pub(crate) fn setr(
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
     trgx::setr(&mut live(owner, sim_world), op, p, i)
-}
-
-/// The area screen's host.
-pub(crate) fn sear(
-    owner: &'static crate::sim_world::WorldCell,
-    op: u32,
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    trgx::sear(&mut live(owner, sim_world), op, i, f)
 }
 
 // ---- the C ABI (the C++ that still calls these by name forwards here)

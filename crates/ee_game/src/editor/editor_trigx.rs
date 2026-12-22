@@ -6,7 +6,6 @@ use ee_base::ustring::until_nul;
 use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::*;
 
-use crate::editor::editor_area::*;
 use crate::editor::editor_object::*;
 use crate::editor::editor_trigger::*;
 
@@ -94,57 +93,6 @@ pub const EE_SCREENS_SETRX_SET: u32 = 336;
 pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
 pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
 
-// ---------------------------------------------------------------- the statements: ee_screenscpp_searx (500..)
-/// The scenario's area i0 (found); an area p0's `GetName()`, `GetText()`, its rectangle's left, top, right, bottom
-/// (`EE_SCREENS_SEARX_RECT + n`, into f0), anchor x, y, flags
-/// (1 has a rectangle, 2 an anchor), select mode; `mName = the text`, `mText = the text`,
-/// `mSelectMode = i0`, `SetRectangle(f)`, `SetAnchor(i0, i1)`.
-pub const EE_SCREENS_SEARX_AREA: u32 = 500;
-pub const EE_SCREENS_SEARX_NAME: u32 = 501;
-pub const EE_SCREENS_SEARX_TEXT: u32 = 502;
-pub const EE_SCREENS_SEARX_ANCHOR_X: u32 = 504;
-pub const EE_SCREENS_SEARX_ANCHOR_Y: u32 = 505;
-pub const EE_SCREENS_SEARX_HAS: u32 = 506;
-pub const EE_SCREENS_SEARX_SELECT_MODE: u32 = 507;
-pub const EE_SCREENS_SEARX_SET_NAME: u32 = 508;
-pub const EE_SCREENS_SEARX_SET_TEXT: u32 = 509;
-pub const EE_SCREENS_SEARX_SET_SELECT_MODE: u32 = 510;
-pub const EE_SCREENS_SEARX_SET_RECT: u32 = 511;
-pub const EE_SCREENS_SEARX_SET_ANCHOR: u32 = 512;
-pub const EE_SCREENS_SEARX_RECT: u32 = 530;
-/// The point (f0, f1, or the mouse's for i0 != 0) kept; the kept x and y zeroed (the C++'s `theX = 0, theY = 0`),
-/// the kept location reset; `PickScreenTile(the point, x, y, true) != NULL`; `GetTileAt(the point, x, y)` (found);
-/// `GetScreenLine(the point)` into the kept line; the line solved at the tile p0's height into the location; x and
-/// y set to the location's, truncated; the kept x, y.
-pub const EE_SCREENS_SEARX_POINT: u32 = 513;
-pub const EE_SCREENS_SEARX_XY_RESET: u32 = 534;
-pub const EE_SCREENS_SEARX_LOCATION_RESET: u32 = 535;
-pub const EE_SCREENS_SEARX_PICK: u32 = 514;
-pub const EE_SCREENS_SEARX_TILE_AT: u32 = 515;
-pub const EE_SCREENS_SEARX_SCREEN_LINE: u32 = 516;
-pub const EE_SCREENS_SEARX_SOLVE: u32 = 517;
-pub const EE_SCREENS_SEARX_GROUND_X: u32 = 518;
-pub const EE_SCREENS_SEARX_GROUND_Y: u32 = 519;
-pub const EE_SCREENS_SEARX_X: u32 = 536;
-pub const EE_SCREENS_SEARX_Y: u32 = 537;
-/// The left mouse button's `GetValue() > 0`, `JustPressed()`, `JustUnpressed()`.
-pub const EE_SCREENS_SEARX_LBUTTON_DOWN: u32 = 520;
-pub const EE_SCREENS_SEARX_LBUTTON_PRESSED: u32 = 521;
-pub const EE_SCREENS_SEARX_LBUTTON_UNPRESSED: u32 = 522;
-/// Mouse and edge-scroll bounds for a map drag.
-pub const EE_SCREENS_SEARX_BOUNDS_VIEW: u32 = 524;
-pub const EE_SCREENS_SEARX_BOUNDS_WINDOW: u32 = 526;
-/// The view rectangle's sides (`gViewport.GetViewRectangle()`'s left, top, right, bottom) and the game window's
-/// width and height (as floats) into f0; the edge scroll's edges `= GERectangle(f0, f1, f2, f3)` (round 6: the
-/// edges' arithmetic, the view or the window less one, is Rust's).
-pub const EE_SCREENS_SEARX_VIEW_LEFT: u32 = 580;
-pub const EE_SCREENS_SEARX_VIEW_TOP: u32 = 581;
-pub const EE_SCREENS_SEARX_VIEW_RIGHT: u32 = 582;
-pub const EE_SCREENS_SEARX_VIEW_BOTTOM: u32 = 583;
-pub const EE_SCREENS_SEARX_WINDOW_WIDTH: u32 = 584;
-pub const EE_SCREENS_SEARX_WINDOW_HEIGHT: u32 = 585;
-pub const EE_SCREENS_SEARX_SET_EDGES: u32 = 586;
-
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
 /// Read and update the trigger draft name and description.
 pub const EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT: u32 = 901;
@@ -173,20 +121,6 @@ const SETS_SHOW_ALPHA_SORT: i32 = 14;
 fn st(x: &mut Trgx, op: u32, p: [usize; 3], a: [i32; 4]) -> i32 {
     let mut a = a;
     x(op, &mut Statement { args: p, ..Default::default() }, &mut a, &mut [0.0; 4])
-}
-
-/// A statement's float answer (f0).
-fn fl(x: &mut Trgx, op: u32) -> f32 {
-    let mut f = [0.0f32; 4];
-    x(op, &mut Statement::default(), &mut [0; 4], &mut f);
-    f[0]
-}
-
-/// A statement over floats.
-fn stf(x: &mut Trgx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> i32 {
-    let mut a = a;
-    let mut f = f;
-    x(op, &mut Statement { args: p, ..Default::default() }, &mut a, &mut f)
 }
 
 /// Return the object found or made by one statement.
@@ -573,121 +507,6 @@ pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
     let (screen, entry) = (screen as i32, entry as u32 as i32);
     st(x, EE_SCREENS_TRGX_R_SETS_SUB_SELECT, [tab, 0, 0], [screen as i32, entry, 0, 0]);
     st(x, EE_SCREENS_TRGX_R_SETS_CALL, [tab, 0, 0], [SETS_SHOW_TAB, TAB_TRIGGER + screen as i32, 0, 0]);
-}
-
-// ------------------------------------------------------------------------------------------ the area screen's host
-
-/// The area screen's host op composed (`ee_screenscpp_sear`), or `None` for the C++ host's.
-pub fn sear(x: &mut Trgx, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    Some(match op {
-        EE_SCREENS_SEAR_OP_LIST => {
-            entry_list(x, ScenarioElementKind::Areas, i[0], i[1]);
-            0
-        }
-        EE_SCREENS_SEAR_OP_ACTIVATE => {
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_HIDE_TEXT, 0, 0, 0]);
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_ALPHA_SORT, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEAR_OP_LOAD => {
-            let area = find(x, EE_SCREENS_SEARX_AREA, 0, 0, [i[0], 0, 0, 0]);
-            if area == 0 {
-                return Some(0);
-            }
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_TEXT, 0, 0, 0]);
-            let name = text(x, EE_SCREENS_SEARX_NAME, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
-            let t = text(x, EE_SCREENS_SEARX_TEXT, area, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [1, 0, 0]);
-            for (n, v) in f.iter_mut().enumerate() {
-                let mut g = [0.0f32; 4];
-                x(
-                    EE_SCREENS_SEARX_RECT + n as u32,
-                    &mut Statement { args: [area, 0, 0], ..Default::default() },
-                    &mut [0; 4],
-                    &mut g,
-                );
-                *v = g[0];
-            }
-            i[1] = st(x, EE_SCREENS_SEARX_ANCHOR_X, [area, 0, 0], [0; 4]);
-            i[2] = st(x, EE_SCREENS_SEARX_ANCHOR_Y, [area, 0, 0], [0; 4]);
-            i[3] = st(x, EE_SCREENS_SEARX_HAS, [area, 0, 0], [0; 4]);
-            i[0] = st(x, EE_SCREENS_SEARX_SELECT_MODE, [area, 0, 0], [0; 4]);
-            1
-        }
-        EE_SCREENS_SEAR_OP_STORE => {
-            // the original reads a missing area: nothing here (also for the two below)
-            let area = find(x, EE_SCREENS_SEARX_AREA, 0, 0, [i[0], 0, 0, 0]);
-            if area == 0 {
-                return Some(0);
-            }
-            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SEARX_SET_NAME, area, until_nul(&name), [0; 3]);
-            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SEARX_SET_TEXT, area, until_nul(&all), [0; 3]);
-            st(x, EE_SCREENS_SEARX_SET_SELECT_MODE, [area, 0, 0], [i[1], 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SEAR_OP_SET_RECT | EE_SCREENS_SEAR_OP_SET_ANCHOR => {
-            let area = find(x, EE_SCREENS_SEARX_AREA, 0, 0, [i[0], 0, 0, 0]);
-            if area != 0 {
-                if op == EE_SCREENS_SEAR_OP_SET_RECT {
-                    stf(x, EE_SCREENS_SEARX_SET_RECT, [area, 0, 0], [0; 4], *f);
-                } else {
-                    st(x, EE_SCREENS_SEARX_SET_ANCHOR, [area, 0, 0], [i[1], i[2], 0, 0]);
-                }
-            }
-            0
-        }
-        EE_SCREENS_SEAR_OP_PICK => {
-            st(x, EE_SCREENS_SEARX_XY_RESET, [0; 3], [0; 4]);
-            stf(x, EE_SCREENS_SEARX_POINT, [0; 3], [i[0], 0, 0, 0], *f);
-            let picked = st(x, EE_SCREENS_SEARX_PICK, [0; 3], [0; 4]);
-            i[1] = st(x, EE_SCREENS_SEARX_X, [0; 3], [0; 4]);
-            i[2] = st(x, EE_SCREENS_SEARX_Y, [0; 3], [0; 4]);
-            picked
-        }
-        EE_SCREENS_SEAR_OP_GROUND => {
-            st(x, EE_SCREENS_SEARX_XY_RESET, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEARX_LOCATION_RESET, [0; 3], [0; 4]);
-            stf(x, EE_SCREENS_SEARX_POINT, [0; 3], [i[0], 0, 0, 0], *f);
-            let tile = find(x, EE_SCREENS_SEARX_TILE_AT, 0, 0, [0; 4]);
-            st(x, EE_SCREENS_SEARX_SCREEN_LINE, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEARX_SOLVE, [tile, 0, 0], [0; 4]);
-            st(x, EE_SCREENS_SEARX_GROUND_X, [0; 3], [0; 4]);
-            st(x, EE_SCREENS_SEARX_GROUND_Y, [0; 3], [0; 4]);
-            i[1] = st(x, EE_SCREENS_SEARX_X, [0; 3], [0; 4]);
-            i[2] = st(x, EE_SCREENS_SEARX_Y, [0; 3], [0; 4]);
-            0
-        }
-        EE_SCREENS_SEAR_OP_LBUTTON => {
-            let down = st(x, EE_SCREENS_SEARX_LBUTTON_DOWN, [0; 3], [0; 4]) != 0;
-            let pressed = st(x, EE_SCREENS_SEARX_LBUTTON_PRESSED, [0; 3], [0; 4]) != 0;
-            let unpressed = st(x, EE_SCREENS_SEARX_LBUTTON_UNPRESSED, [0; 3], [0; 4]) != 0;
-            down as i32 | (pressed as i32) << 1 | (unpressed as i32) << 2
-        }
-        EE_SCREENS_SEAR_OP_PAINT_BEGIN => {
-            st(x, EE_SCREENS_SEARX_BOUNDS_VIEW, [0; 3], [0; 4]);
-            // the edge scroll's edges: the view less one
-            let view = [
-                fl(x, EE_SCREENS_SEARX_VIEW_LEFT),
-                fl(x, EE_SCREENS_SEARX_VIEW_TOP),
-                fl(x, EE_SCREENS_SEARX_VIEW_RIGHT) - 1.0,
-                fl(x, EE_SCREENS_SEARX_VIEW_BOTTOM) - 1.0,
-            ];
-            stf(x, EE_SCREENS_SEARX_SET_EDGES, [0; 3], [0; 4], view);
-            0
-        }
-        EE_SCREENS_SEAR_OP_PAINT_END => {
-            st(x, EE_SCREENS_SEARX_BOUNDS_WINDOW, [0; 3], [0; 4]);
-            // the edges of the window less one
-            let right = fl(x, EE_SCREENS_SEARX_WINDOW_WIDTH) - 1.0;
-            let bottom = fl(x, EE_SCREENS_SEARX_WINDOW_HEIGHT) - 1.0;
-            stf(x, EE_SCREENS_SEARX_SET_EDGES, [0; 3], [0; 4], [0.0, 0.0, right, bottom]);
-            0
-        }
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
