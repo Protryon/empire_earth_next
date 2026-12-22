@@ -433,7 +433,7 @@ impl TriggerCheck {
                 };
                 let seed = scene.capturing().then(|| scene.seed(world));
                 let day = if test.kind == super::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour {
-                    scene.time_of_day()
+                    scene.time_of_day(world)
                 } else {
                     0.
                 };

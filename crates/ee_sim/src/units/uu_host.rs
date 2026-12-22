@@ -142,7 +142,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
         r.continent_of_id(id)
     }
     fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool {
-        crate::astar::cm_unit::connected_for_unit_in(self.0, unit, pair[0], pair[1])
+        crate::astar::cm_unit::connected_for_unit_in(self.0, crate::ids::UnitHandle::from_u64(unit), pair[0], pair[1])
     }
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
         crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
@@ -392,7 +392,7 @@ impl UuWorld for Session<'_> {
         let path = {
             crate::astar::pm_entry::find_path(
                 self.0,
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 map,
                 (from[0], from[1]),
                 (to[0], to[1]),

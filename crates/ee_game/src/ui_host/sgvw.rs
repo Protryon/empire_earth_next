@@ -119,11 +119,9 @@ pub(crate) fn editor_line(
     format!("E {op} {:?} {:x?} -> {:?} {:x?} {answer}", before.0, bits(before.1), after.0, bits(after.1))
 }
 
-#[cfg(not(test))]
 pub(crate) use game::*;
 
 /// The trace in the game: the file, the world lock, the thread numbers.
-#[cfg(not(test))]
 mod game {
     use std::io::Write as _;
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -175,6 +173,7 @@ mod game {
     }
 
     /// An editor tab host op through `call`, traced when it is one of the world ops.
+    #[cfg(not(test))]
     pub(crate) fn editor(
         op: u32,
         i: &mut [i32; 4],

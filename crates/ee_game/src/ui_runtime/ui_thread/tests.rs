@@ -50,13 +50,6 @@ fn ops(fields: &[&str]) -> Vec<[i64; 5]> {
         .collect()
 }
 
-fn unhex(s: &str) -> Vec<u8> {
-    if s == "-" {
-        return Vec::new();
-    }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
-}
-
 const GOLDEN: &str = include_str!("../golden_ui_thread.txt");
 
 /// 0x407's recorded compares of the current form with the lobby's, the single player load screen's and the scenario
@@ -118,76 +111,68 @@ fn splash_by_id(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
     out
 }
 
-/// The focus events' recorded pointer-thread ops taken out (the renderer draws the pointer; the thread is gone,
-/// docs/progress/renderer-simplification-plan.md R4): `HAS gMousePointer` (op 1 of 7), its show or hide post (14),
-/// and the hide's wait (15, the pointer shown, and each 16, the sleep after it).
-fn without_pointer_thread(recorded: Vec<[i64; 5]>) -> Vec<[i64; 5]> {
-    let mut waiting = false;
-    recorded
-        .into_iter()
-        .filter(|op| {
-            let pointer = matches!(op[..2], [1, 7]) || op[0] == 14 || op[0] == 15 || (op[0] == 16 && waiting);
-            waiting = op[0] == 15 || (op[0] == 16 && waiting);
-            !pointer
+/// Messages the original answered and nothing posts: the updating flag, the queue's end alone, the message of the day,
+/// the server picker.
+const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
+
+/// The screen capture's recorded ops (35 the graphics values reset, 36 the capture itself, 37 the values posted again,
+/// 16 the redraw) as `take_capture` makes them now.
+fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    fake.answer("uim_capture_event", &[1]);
+    crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
+    let calls = fake.calls();
+    let made: Vec<[i64; 5]> = calls
+        .lines()
+        .filter_map(|call| match call.split_once('(').unwrap().0 {
+            "uim_reset_gfx_values" => Some([35, 0, 0, 0, 0]),
+            "uim_capture_post" => Some([36, capture, 0, 0, 0]),
+            "uim_post_gfx_all" => Some([37, 0, 0, 0, 0]),
+            "request_redraw" => Some([16, 0, 0, 0, 0]),
+            _ => None,
         })
-        .collect()
+        .collect();
+    assert_eq!(made, recorded);
 }
 
-/// `build/sc22/ui/driver.cpp 1 3000 golden`: per message and per window event (one sequence: the statics carry
-/// over), the new host's ops and answers; the driver checked them against the original's calls. The play-movie
-/// (0x41c) and movie-done (0x41d) messages' ops were taken out when movies left the game (2026-11-17): nothing
-/// posts them, and the thread ignores them.
+/// `build/sc22/ui/driver.cpp 1 3000 golden`: per message, the new host's ops and answers; the driver checked them
+/// against the original's calls. The play-movie (0x41c) and movie-done (0x41d) messages' ops were taken out when movies
+/// left the game (2026-11-17): nothing posts them, and the thread ignores them. The window events, the `E` lines, are
+/// `window_events/tests.rs`'.
 #[test]
 fn golden_ui_thread() {
     let sim_world = &mut ee_sim::World::new();
-    let st = EventState::new();
-    let (mut messages, mut events) = (0, 0);
-    for (k, line) in GOLDEN.lines().enumerate() {
+    let mut messages = 0;
+    for (k, line) in GOLDEN.lines().enumerate().filter(|(_, line)| line.starts_with("M ")) {
         let mut parts = line.split('|');
         let head: Vec<&str> = parts.next().unwrap().split(' ').collect();
         let rest: Vec<&str> = parts.collect();
-        let event = head[0] == "E";
         // The loop takes these five itself, with the World released (ui_game's replays).
-        if !event && matches!(head[1], "1032" | "1040" | "1041" | "1042" | "1064") {
+        if matches!(head[1], "1032" | "1040" | "1041" | "1042" | "1064") {
             continue;
         }
-        let mut recorded = ops(&rest);
-        if event {
-            // IME display and commit now go directly to iced. Keep replaying the shortcut decisions.
-            recorded.retain(|op| !(21..=24).contains(&op[0]));
-            recorded = without_pointer_thread(recorded);
-        }
-        if !event && head[1] == "1031" {
+        let message: u32 = head[1].parse().unwrap();
+        let mut recorded = if RETIRED.contains(&message) { Vec::new() } else { ops(&rest) };
+        if head[1] == "1031" {
             recorded = current_form_compares(recorded);
         }
-        if !event && matches!(head[1], "1031" | "1034" | "1090" | "1091") {
+        if matches!(head[1], "1031" | "1034" | "1090" | "1091") {
             recorded = splash_by_id(recorded);
         }
-        let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
-        if !event {
-            handle_message(
-                &mut h,
-                head[1].parse().unwrap(),
-                head[2].parse().unwrap(),
-                head[3].parse().unwrap(),
-                sim_world,
-            );
-            if head[1] == "1048" {
-                assert_eq!(h.chat_key, Some(head[2].parse().unwrap()));
-            }
+        if message == 0x41b {
+            capture_as_recorded(&recorded, head[2].parse().unwrap(), head[3].parse::<i64>().unwrap() > 0);
             messages += 1;
-        } else {
-            let mut text = unhex(head[5]);
-            let n = text.len();
-            text.push(0);
-            let ev =
-                WindowEvent { kind: head[1].parse().unwrap(), virtual_key: head[2].parse().unwrap(), text: &text[..n] };
-            handle_event(&mut h, &st, &ev, plat_utf8_length, sim_world);
-            events += 1;
+            continue;
+        }
+        let mut h = Replay { ops: recorded, at: 0, line: k + 1, chat_key: None };
+        handle_message(&mut h, message, head[2].parse().unwrap(), head[3].parse().unwrap(), sim_world);
+        if head[1] == "1048" {
+            assert_eq!(h.chat_key, Some(head[2].parse().unwrap()));
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
+        messages += 1;
     }
-    assert!(messages >= 2000 && events >= 2000);
+    assert!(messages >= 2000);
 }
 
 /// Every message the switch handles is in the golden with at least one op.
@@ -198,9 +183,9 @@ fn golden_reaches_every_message() {
         seen.insert(line.split(' ').nth(1).unwrap().parse::<u32>().unwrap());
     }
     for m in [
-        0x12, 0x401, 0x402, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416,
-        0x417, 0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x431, 0x432,
-        0x435, 0x436, 0x437, 0x438, 0x439, 0x440, 0x441, 0x442, 0x443,
+        0x12, 0x401, 0x403, 0x404, 0x407, 0x40a, 0x40b, 0x40c, 0x40d, 0x40e, 0x40f, 0x413, 0x414, 0x415, 0x416, 0x417,
+        0x418, 0x419, 0x41b, 0x41e, 0x41f, 0x420, 0x421, 0x422, 0x424, 0x426, 0x427, 0x429, 0x430, 0x432, 0x435, 0x436,
+        0x437, 0x438, 0x439, 0x442, 0x443,
     ] {
         assert!(seen.contains(&m), "message {m:#x} never in the golden");
     }
@@ -264,45 +249,4 @@ fn unknown_messages_do_nothing() {
         handle_message(&mut h, m, 1, 2, sim_world);
         assert!(h.0.is_empty(), "{m:#x}");
     }
-}
-
-#[test]
-fn control_without_alt_swallows_typed_text() {
-    let sim_world = &mut ee_sim::World::new();
-    let st = EventState::new();
-    let text = b"ab\0";
-    let ev = |kind, vk| WindowEvent { kind, virtual_key: vk, text: &text[..2] };
-    let keys = |h: &Log| h.0.iter().filter(|o| o.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count();
-    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa2), plat_utf8_length, sim_world);
-    let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length, sim_world);
-    assert_eq!(keys(&h), 0);
-    // AltGr (Control + right Alt) types
-    handle_event(&mut Log::default(), &st, &ev(SCREENS_UI_EVENT_KEY_DOWN, 0xa5), plat_utf8_length, sim_world);
-    let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_TEXT, 0), plat_utf8_length, sim_world);
-    assert_eq!(keys(&h), 2);
-    // the volumes are read once, at the first event
-    let mut h = Log::default();
-    handle_event(&mut h, &st, &ev(SCREENS_UI_EVENT_KEY_UP, 0x11), plat_utf8_length, sim_world);
-    assert!(!h.0.iter().any(|o| o.0 == EE_SCREENS_UI_EV_MASTER_VOLUME));
-}
-
-#[test]
-fn ime_commit_is_not_replayed_as_shortcuts_and_following_typing_still_works() {
-    let sim_world = &mut ee_sim::World::new();
-    let state = EventState::new();
-    state.started.store(true, Relaxed);
-    // Each event sees a hidden lobby. Preedit and commit also see a live UI and manager.
-    let mut log = Log(Vec::new(), vec![0, 1, 1, 0, 1, 1, 0]);
-    let event = |kind, text| WindowEvent { kind, virtual_key: 0, text };
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT_EDITING, b"a"), plat_utf8_length, sim_world);
-    assert!(state.composing.load(Relaxed));
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "あ".as_bytes()), plat_utf8_length, sim_world);
-    assert!(!state.composing.load(Relaxed));
-    assert!(!log.0.iter().any(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY));
-    handle_event(&mut log, &state, &event(SCREENS_UI_EVENT_TEXT, "é".as_bytes()), plat_utf8_length, sim_world);
-    assert_eq!(log.0.iter().filter(|op| op.0 == EE_SCREENS_UI_EV_TRANSLATED_KEY).count(), 1);
-    assert_eq!(plat_utf8_length(&[0xe2, 0x82]), 1);
-    assert_eq!(plat_utf8_length(&[]), 0);
 }

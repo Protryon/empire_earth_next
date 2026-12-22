@@ -374,10 +374,10 @@ mod sys {
         graphics.settings().set_stats_every(every);
     }
     pub fn master_volume(volume: f32) {
-        ee_audio::mixer::real::SPIMSetMasterVolume(volume)
+        ee_audio::sound::engine::set_output_volume(volume)
     }
     pub fn output_device(name: &str) {
-        ee_audio::mixer::real::SPIMSetOutputDevice(name)
+        ee_audio::sound::engine::set_output_device(name)
     }
 }
 

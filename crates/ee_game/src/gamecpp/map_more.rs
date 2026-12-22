@@ -201,7 +201,7 @@ fn alloc_map_base(
     terrain: Option<i32>,
     sim_world: &mut ee_sim::World,
 ) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
-    let mut map = crate::rts::map::new_map(0.40824828f32);
+    let mut map = Box::new(ee_sim::world::Map::new(0.40824828f32));
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
     let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::current_time() };

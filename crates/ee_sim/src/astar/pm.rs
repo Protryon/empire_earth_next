@@ -22,6 +22,7 @@
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
 use crate::astar::request;
+use crate::ids::UnitHandle;
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -93,7 +94,7 @@ pub struct TileRequest {
 /// retain a different generation with the same unit number.
 #[derive(Clone, Copy)]
 pub enum PathWalker {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     Saved(u32),
 }
 
@@ -128,7 +129,7 @@ impl PathOptions {
 }
 
 pub struct UnitStart {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub from: (i32, i32),
     pub raw_to: (i32, i32),
     pub endpoints: Endpoints,
@@ -145,7 +146,7 @@ pub enum UnitSearch {
 /// A failed graph restore still needs its walker to request again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClaimedSearch {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub machine: u64,
     pub ready: bool,
     /// The node holder was retained with the machine. None keeps the
@@ -184,8 +185,8 @@ pub struct Node {
     /// referenced; [`EE_PATH_NO_UNIT`] for none
     pub unit: u32,
     /// The handle of a referenced walker that has no ID yet: a trained unit asks for its first path before
-    /// its player registers it ([`Installed::name_walker`]). Otherwise 0.
-    pub(super) unnamed: u64,
+    /// its player registers it ([`Installed::name_walker`]).
+    pub(super) unnamed: Option<UnitHandle>,
     pub l20: i32,
     pub l24: i32,
     pub l28: i32,
@@ -211,15 +212,15 @@ impl Node {
     }
 
     /// Hold `unit`, by its handle as long as it has no ID.
-    fn attach(&mut self, unit: u64, id: u32) {
+    fn attach(&mut self, unit: Option<UnitHandle>, id: u32) {
         self.unit = id;
-        self.unnamed = if id == EE_PATH_NO_UNIT { unit } else { 0 };
+        self.unnamed = unit.filter(|_| id == EE_PATH_NO_UNIT);
     }
 
     /// The walker this node stops holding: its ID and, without one, its handle.
-    fn detach(&mut self) -> Option<(u32, u64)> {
-        let held = (std::mem::replace(&mut self.unit, EE_PATH_NO_UNIT), std::mem::take(&mut self.unnamed));
-        (held != (EE_PATH_NO_UNIT, 0)).then_some(held)
+    fn detach(&mut self) -> Option<(u32, Option<UnitHandle>)> {
+        let held = (std::mem::replace(&mut self.unit, EE_PATH_NO_UNIT), self.unnamed.take());
+        (held != (EE_PATH_NO_UNIT, None)).then_some(held)
     }
 }
 
@@ -278,7 +279,7 @@ enum Queue {
 
 /// A zero return from release_holder leaves the last holder in place.
 /// The detached machine's existing release driver will run the destructor.
-pub(super) fn release_machine_holder(world: &mut crate::World, walker: u64) -> bool {
+pub(super) fn release_machine_holder(world: &mut crate::World, walker: UnitHandle) -> bool {
     let Some(id) = world.units().id_of_handle(walker) else { return true };
     world.units_mut().release_holder(id) != Some(0)
 }
@@ -456,7 +457,7 @@ impl Expansion {
                 let target = m.node(n).graph_target();
                 let (retirement, unit) = m.finish_graph(host, self.machine, target, m.node(n).unit, sim_world);
                 end = retirement;
-                if unit != 0 && self.queued(m) {
+                if unit.is_some() && self.queued(m) {
                     m.resume_unit_path(host, PathWalker::Handle(unit), PathOrigin::AutoWaypoint, sim_world);
                 }
             } else {
@@ -564,11 +565,11 @@ impl PathManager {
     pub(super) fn path_unit_id(
         &mut self,
         host: &mut dyn PathHost,
-        unit: u64,
+        unit: Option<UnitHandle>,
         binding: Option<request::NodeRequests>,
         sim_world: &mut crate::World,
     ) -> u32 {
-        if unit == 0 && binding.is_none() {
+        if unit.is_none() && binding.is_none() {
             return EE_PATH_NO_UNIT;
         }
         #[cfg(test)]
@@ -627,7 +628,7 @@ impl PathManager {
     }
 
     /// Whether node `n` holds `unit` (whose id is `id`): `(*it)->mUnit == inUnit`.
-    fn holds(&self, n: u32, unit: u64, id: u32) -> bool {
+    fn holds(&self, n: u32, unit: Option<UnitHandle>, id: u32) -> bool {
         let node = self.node(n);
         node.unit == id && (id != EE_PATH_NO_UNIT || unit == node.unnamed)
     }
@@ -644,8 +645,7 @@ impl PathManager {
         let Some((id, unnamed)) = self.node_mut(n).detach() else { return };
         #[cfg(test)]
         if host.uses_fixture_units() {
-            let unit = if unnamed != 0 { unnamed } else { host.held_unit(id) };
-            if unit != 0 {
+            if let Some(unit) = unnamed.or_else(|| host.held_unit(id)) {
                 host.unit_reference(unit, false, sim_world);
             }
             return;
@@ -660,7 +660,7 @@ impl PathManager {
             destination,
             |world, _| {
                 let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                crate::units::FinalRelease::take(world, unit)
+                crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit))
             },
             sim_world,
         );
@@ -705,7 +705,7 @@ impl PathManager {
                 let unit = super::pm_host::resolve(world, held);
                 let id = super::pm_host::unit_id_in(world, unit);
                 if id == EE_PATH_NO_UNIT {
-                    missing = super::pm_host::MissingUnit::record(world, Some(unit));
+                    missing = super::pm_host::MissingUnit::record(world, unit);
                 }
                 index = manager.find_in(&manager.auto_paths, unit, id);
                 None::<()>
@@ -730,11 +730,17 @@ impl PathManager {
 
     /// Reuse a node, keeping mL04/mL34. The old unit's destructor can reenter.
     /// Only then retire the previous request and retain the new one together.
-    fn new_node(&mut self, host: &mut dyn PathHost, request: u64, unit: u64, sim_world: &mut crate::World) -> u32 {
+    fn new_node(
+        &mut self,
+        host: &mut dyn PathHost,
+        request: u64,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> u32 {
         let n = self.take_node();
         self.release_unit(host, n, sim_world);
         let previous = self.node(n).request;
-        if previous != 0 || request != 0 || unit != 0 {
+        if previous != 0 || request != 0 || unit.is_some() {
             let binding = request::NodeRequests { previous, next: request };
             let id = self.path_unit_id(host, unit, Some(binding), sim_world);
             let node = self.node_mut(n);
@@ -762,7 +768,7 @@ impl PathManager {
         }
         for h in self.spare_graphs.drain(..).rev() {
             if let Some((_, machine)) = world.graph_searches.take(h) {
-                debug_assert_eq!(machine.goal().unit, 0);
+                debug_assert_eq!(machine.goal().unit, None);
             }
         }
     }
@@ -780,7 +786,7 @@ impl PathManager {
         let mut end = self
             .nodes
             .iter()
-            .rposition(|node| node.unit != EE_PATH_NO_UNIT || node.unnamed != 0 || node.request != 0)
+            .rposition(|node| node.unit != EE_PATH_NO_UNIT || node.unnamed.is_some() || node.request != 0)
             .map_or(0, |i| i + 1);
         let mut spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
         while spares || end != 0 {
@@ -798,7 +804,7 @@ impl PathManager {
                         let node = &mut manager.nodes[end - 1];
                         if let Some((id, unnamed)) = node.detach() {
                             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
                                 return Some(last);
                             }
                         }
@@ -866,7 +872,7 @@ impl PathManager {
         let n = node?;
         if let Some((id, unnamed)) = self.node_mut(n).detach() {
             let unit = super::pm_host::resolve_walker(world, id, unnamed);
-            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+            if let Some(last) = crate::units::FinalRelease::take(world, UnitHandle::opt_u64(unit)) {
                 return Some(Retirement::Node(n, last));
             }
         }
@@ -981,12 +987,12 @@ impl PathManager {
 
     // ---- the queries
 
-    fn find_in(&self, queue: &VecDeque<u32>, unit: u64, id: u32) -> Option<usize> {
+    fn find_in(&self, queue: &VecDeque<u32>, unit: Option<UnitHandle>, id: u32) -> Option<usize> {
         queue.iter().position(|&n| self.holds(n, unit, id))
     }
 
     /// `HasAutoPath`
-    fn has_auto_path(&self, unit: u64, id: u32) -> bool {
+    fn has_auto_path(&self, unit: Option<UnitHandle>, id: u32) -> bool {
         if self.auto_paths.is_empty() {
             return false;
         }
@@ -994,8 +1000,8 @@ impl PathManager {
     }
 
     /// `IsPathDone`
-    fn is_path_done(&self, unit: u64, id: u32) -> bool {
-        if self.paths.is_empty() || unit == 0 {
+    fn is_path_done(&self, unit: Option<UnitHandle>, id: u32) -> bool {
+        if self.paths.is_empty() || unit.is_none() {
             return true;
         }
         self.find_in(&self.paths, unit, id).is_none()
@@ -1003,16 +1009,21 @@ impl PathManager {
 
     /// `GetPathGoal`: the goal tile of the unit's queued tile search (the C++ answered false and the tile with one
     /// queued, else true).
-    fn path_goal(&self, unit: u64, id: u32) -> Option<(i32, i32)> {
-        if self.paths.is_empty() || unit == 0 {
+    fn path_goal(&self, unit: Option<UnitHandle>, id: u32) -> Option<(i32, i32)> {
+        if self.paths.is_empty() || unit.is_none() {
             return None;
         }
         self.find_in(&self.paths, unit, id).map(|i| self.node(self.paths[i]).tile)
     }
 
     /// `FindPath(EEComplexUnit*)`: the unit's queued tile search.
-    fn find_path(&mut self, host: &mut dyn PathHost, unit: u64, sim_world: &mut crate::World) -> Option<u32> {
-        if self.paths.is_empty() || unit == 0 {
+    fn find_path(
+        &mut self,
+        host: &mut dyn PathHost,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> Option<u32> {
+        if self.paths.is_empty() || unit.is_none() {
             return None;
         }
         let id = self.path_unit_id(host, unit, None, sim_world);
@@ -1042,7 +1053,12 @@ impl PathManager {
     // ---- the cancels
 
     /// `CancelAutoPaths`
-    pub fn cancel_auto_paths(&mut self, host: &mut dyn PathHost, unit: u64, sim_world: &mut crate::World) {
+    pub fn cancel_auto_paths(
+        &mut self,
+        host: &mut dyn PathHost,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         if self.auto_paths.is_empty() {
             return;
         }
@@ -1063,7 +1079,13 @@ impl PathManager {
     }
 
     /// `CancelPaths`
-    pub fn cancel_paths(&mut self, host: &mut dyn PathHost, unit: u64, auto_paths: bool, sim_world: &mut crate::World) {
+    pub fn cancel_paths(
+        &mut self,
+        host: &mut dyn PathHost,
+        unit: Option<UnitHandle>,
+        auto_paths: bool,
+        sim_world: &mut crate::World,
+    ) {
         if auto_paths {
             self.cancel_auto_paths(host, unit, sim_world);
         }
@@ -1073,7 +1095,7 @@ impl PathManager {
     fn cancel_tile(
         &mut self,
         host: &mut dyn PathHost,
-        unit: u64,
+        unit: Option<UnitHandle>,
         walker: Option<u32>,
         sim_world: &mut crate::World,
     ) -> bool {
@@ -1087,7 +1109,7 @@ impl PathManager {
     }
 
     /// `CancelAutoPath`: the unit's graph search finished at once, applied and dropped.
-    fn cancel_auto_path(&mut self, host: &mut dyn PathHost, unit: u64, sim_world: &mut crate::World) {
+    fn cancel_auto_path(&mut self, host: &mut dyn PathHost, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         if self.auto_paths.is_empty() {
             return;
         }
@@ -1108,7 +1130,7 @@ impl PathManager {
     }
 
     /// `CompletePath`: the unit's graph search, then its tile search, finished at once.
-    pub fn complete_path(&mut self, host: &mut dyn PathHost, unit: u64, sim_world: &mut crate::World) {
+    pub fn complete_path(&mut self, host: &mut dyn PathHost, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         if !self.auto_paths.is_empty() {
             let pool = self.pool;
             self.cancel_auto_path(host, unit, sim_world);
@@ -1129,7 +1151,7 @@ impl PathManager {
         use super::path_search::{TileResult, TileWalker};
         let machine = self.node(n).path_machine;
         let Node { unit: id, unnamed, .. } = *self.node(n);
-        let walker = if unnamed != 0 { TileWalker::Short(unnamed) } else { TileWalker::Held(id) };
+        let walker = if unnamed.is_some() { TileWalker::Short(unnamed) } else { TileWalker::Held(id) };
         let Some(generation) = self.live_generation(host) else {
             self.during_callback(
                 host,
@@ -1164,7 +1186,7 @@ impl PathManager {
         mut target: GraphTarget,
         held: u32,
         sim_world: &mut crate::World,
-    ) -> (MachineEnd, u64) {
+    ) -> (MachineEnd, Option<UnitHandle>) {
         let release = MachineEnd::Release(Queue::Graph);
         #[cfg(test)]
         if host.uses_fixture_units() {
@@ -1175,8 +1197,8 @@ impl PathManager {
             return (release, target.unit);
         }
         let generation = self.installation.clone();
-        if held == EE_PATH_NO_UNIT && target.unit == 0 && generation.is_some() {
-            return (MachineEnd::FinishRequest(target.request), 0);
+        if held == EE_PATH_NO_UNIT && target.unit.is_none() && generation.is_some() {
+            return (MachineEnd::FinishRequest(target.request), None);
         }
         let mut saved = Weak::new();
         let destination = Destination::callback(generation.as_ref(), &mut saved);
@@ -1187,15 +1209,15 @@ impl PathManager {
                 if held != EE_PATH_NO_UNIT {
                     target.unit = super::pm_host::resolve(world, held);
                 }
-                if target.unit == 0 && generation.is_some() {
+                if target.unit.is_none() && generation.is_some() {
                     return None;
                 }
                 super::graph_search::GraphDelivery::prepare(world, machine, target)
             },
             sim_world,
         );
-        if target.unit == 0 && generation.is_some() {
-            return (MachineEnd::FinishRequest(target.request), 0);
+        if target.unit.is_none() && generation.is_some() {
+            return (MachineEnd::FinishRequest(target.request), None);
         }
         if let Some((delivery, action)) = delivery {
             match generation {
@@ -1381,7 +1403,7 @@ impl PathManager {
     ) -> bool {
         let GraphTarget { unit, request } = start.target;
         let machine = self.new_graph_machine(host, spec, sim_world);
-        if unit != 0 {
+        if unit.is_some() {
             self.cancel_auto_paths(host, unit, sim_world);
         }
         let Some((to, started)) = self.launch_graph(host, machine, start, revs, sim_world) else { return false };
@@ -1404,7 +1426,7 @@ impl PathManager {
     pub fn request_unit_path(
         &mut self,
         host: &mut dyn PathHost,
-        unit: u64,
+        unit: Option<UnitHandle>,
         from: (i32, i32),
         to: (i32, i32),
         unlimited: bool,
@@ -1470,12 +1492,13 @@ impl PathManager {
         let cancelled = self.cancel_tile(host, unit, request.walker, sim_world);
         if !unlimited
             && (!arg8
-                || unit == 0
-                || if cancelled {
-                    host.path_position(unit, None, sim_world).count < 7
-                } else {
-                    request.waypoint_count < 7
-                })
+                || unit.is_none_or(|unit| {
+                    if cancelled {
+                        host.path_position(unit, None, sim_world).count < 7
+                    } else {
+                        request.waypoint_count < 7
+                    }
+                }))
         {
             let short = super::path_search::ShortPath {
                 unit,
@@ -1487,13 +1510,13 @@ impl PathManager {
             from = reached;
         }
         if graph != GraphAttempt::Started {
-            let n = self.new_node(host, 0, 0, sim_world);
+            let n = self.new_node(host, 0, None, sim_world);
             let machine = self.new_path_machine(host, kind, map, sim_world);
             let limit = if unlimited { -1 } else { STEP_LIMIT };
             let max_revs = (revs > 0).then_some(revs as i32);
             // Machine allocation can reenter, so only now retain the walker.
             self.release_unit(host, n, sim_world);
-            if unit != 0 {
+            if unit.is_some() {
                 let id = self.path_unit_id(host, unit, Some(request::NodeRequests::default()), sim_world);
                 self.node_mut(n).attach(unit, id);
             }
@@ -1525,7 +1548,7 @@ impl PathManager {
     pub fn request_pending_path(
         &mut self,
         host: &mut dyn PathHost,
-        unit: u64,
+        unit: Option<UnitHandle>,
         tile: (i32, i32),
         sim_world: &mut crate::World,
     ) {
@@ -1691,7 +1714,7 @@ impl PathManager {
             let _ = write!(s, "{} {}:", name, list.len());
             for &n in list {
                 let node = *self.node(n);
-                let unit = if super::pm_host::resolve(world, node.unit) != 0 { node.unit } else { 0 };
+                let unit = if super::pm_host::resolve(world, node.unit).is_some() { node.unit } else { 0 };
                 let m = if graph { node.graph_machine } else { node.path_machine };
                 let (steps, found) = if m == 0 {
                     (-1, false)
@@ -2401,7 +2424,7 @@ impl PathManager {
             } else if machine != 0 {
                 self.retire_machine(host, MachineEnd::Release(Queue::Graph), machine, None, sim_world);
             }
-            if unit != 0 && !ok {
+            if unit.is_some() && !ok {
                 // (as the load did before 0.278)
                 self.request_pending_path(host, unit, (s.node[1], s.node[2]), sim_world);
             }
@@ -2514,10 +2537,10 @@ impl Installed {
     }
 
     /// The player registered `unit` as `id`: the searches it started before that deliver to it by ID from now on.
-    pub(crate) fn name_walker(&mut self, unit: u64, id: u32) {
+    pub(crate) fn name_walker(&mut self, unit: UnitHandle, id: u32) {
         if let Some(manager) = self.queues_mut() {
-            for node in manager.nodes.iter_mut().filter(|node| node.unnamed == unit) {
-                node.attach(unit, id);
+            for node in manager.nodes.iter_mut().filter(|node| node.unnamed == Some(unit)) {
+                node.attach(Some(unit), id);
             }
         }
     }
@@ -2590,7 +2613,7 @@ impl Installed {
             .iter()
             .map(|&n| {
                 let node = *m.node(n);
-                (node.unit == EE_PATH_NO_UNIT && node.unnamed == 0 && node.request != 0).then_some(node)
+                (node.unit == EE_PATH_NO_UNIT && node.unnamed.is_none() && node.request != 0).then_some(node)
             })
             .collect()
     }
@@ -2622,8 +2645,8 @@ impl PathManager {
     fn group_only(&self, world: &crate::World, node: u32) -> bool {
         let entry = self.node(node);
         entry.unit == EE_PATH_NO_UNIT
-            && entry.unnamed == 0
-            && world.graph_searches.get(entry.graph_machine).is_some_and(|search| search.goal().unit == 0)
+            && entry.unnamed.is_none()
+            && world.graph_searches.get(entry.graph_machine).is_some_and(|search| search.goal().unit.is_none())
     }
 
     /// No part of the command is consumed on fallback. A pinned search
@@ -3129,7 +3152,7 @@ pub struct PathUpdate<'a> {
 enum Work {
     Graphs(QueuePass),
     Tiles(u32, QueuePass),
-    Stranded { unit: u64, remaining: std::vec::IntoIter<i32> },
+    Stranded { unit: UnitHandle, remaining: std::vec::IntoIter<i32> },
     Rebuild(u32),
 }
 
@@ -3142,7 +3165,7 @@ enum Resume {
 }
 
 enum PathEdit {
-    Report { unit: u64, remaining: std::vec::IntoIter<i32> },
+    Report { unit: UnitHandle, remaining: std::vec::IntoIter<i32> },
     Rebuild(u32),
 }
 
@@ -3212,7 +3235,7 @@ impl Work {
                 Self::after_tiles(m, time)
             }
             Self::Stranded { unit, remaining } => {
-                m.cancel_paths(host, unit, true, sim_world);
+                m.cancel_paths(host, Some(unit), true, sim_world);
                 return Break(PathEdit::Report { unit, remaining });
             }
             Self::Rebuild(time) => return Break(PathEdit::Rebuild(time)),
@@ -3246,8 +3269,7 @@ impl Resume {
             Self::AfterStranded(ids) => ids,
         };
         for id in remaining.by_ref() {
-            let unit = super::pm_host::saved_unit(world, id as u32);
-            if unit != 0 {
+            if let Some(unit) = super::pm_host::saved_unit(world, id as u32) {
                 return Some(Work::Stranded { unit, remaining });
             }
         }
@@ -3350,7 +3372,7 @@ pub enum PathMutation<'a, 'owner> {
 
 pub struct PathBatch<'a, 'owner> {
     schedule: PathSchedule<'a, 'owner>,
-    report: Option<u64>,
+    report: Option<UnitHandle>,
 }
 
 impl<'a, 'owner> PathMutation<'a, 'owner> {
@@ -3362,7 +3384,7 @@ impl<'a, 'owner> PathMutation<'a, 'owner> {
         let running = schedule.running;
         let time = running.edit(world, |world, m| loop {
             if let Some(unit) = report.take() {
-                crate::cp::player_ops::unit_stranded(world, unit);
+                crate::cp::player_ops::unit_stranded(world, unit.raw_u64());
             }
             let next = schedule.resume.take().and_then(|resume| resume.read(world, m, PathClock::read(world)));
             match next {
@@ -3578,27 +3600,27 @@ pub enum PathCall {
         now: bool,
     },
     CancelPaths {
-        unit: u64,
+        unit: Option<UnitHandle>,
         auto_paths: bool,
     },
     CancelAutoPathRequest {
         request: u64,
     },
     CompletePath {
-        unit: u64,
+        unit: Option<UnitHandle>,
     },
     CompleteAutoPath {
         request: u64,
     },
     HasAutoPath {
-        unit: u64,
+        unit: Option<UnitHandle>,
     },
     IsPathDone {
-        unit: u64,
+        unit: Option<UnitHandle>,
     },
     /// `GetPathGoal`
     PathGoal {
-        unit: u64,
+        unit: Option<UnitHandle>,
     },
     /// `RequestPath`: `flags` an `EECPASGFlags`
     RequestPath {
@@ -3612,7 +3634,7 @@ pub enum PathCall {
         unlimited: bool,
     },
     RequestUnitPath {
-        unit: u64,
+        unit: Option<UnitHandle>,
         from: (i32, i32),
         to: (i32, i32),
         unlimited: bool,
@@ -3660,16 +3682,16 @@ impl PathReply {
 #[derive(Clone, Copy)]
 enum QueueOp {
     NoWork,
-    HasAutoPath(u64, u32),
-    IsPathDone(u64, u32),
-    PathGoal(u64, u32),
+    HasAutoPath(Option<UnitHandle>, u32),
+    IsPathDone(Option<UnitHandle>, u32),
+    PathGoal(Option<UnitHandle>, u32),
     SetRegionUpdates { on: bool, now: bool, clock: PathClock },
     AddPending(Pending),
 }
 
 impl QueueOp {
     fn read(world: &crate::World, call: PathCall) -> Option<Self> {
-        let id = |unit| if unit == 0 { EE_PATH_NO_UNIT } else { super::pm_host::unit_id_in(world, unit) };
+        let id = |unit| super::pm_host::unit_id_in(world, unit);
         let queues = world.path_manager.as_ref().and_then(Installed::queues);
         Some(match call {
             // Empty queues need neither unit lookups nor release callbacks.
@@ -3690,11 +3712,10 @@ impl QueueOp {
             // Keep stale handles on the normal diagnostic path, and still
             // let PMRQ record the original cancellation and its queue snapshot.
             PathCall::CancelPaths { unit, .. }
-                if unit != 0
-                    && world
-                        .units()
-                        .get_by_handle(unit)
-                        .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
+                if world
+                    .units()
+                    .get_by_handle(unit)
+                    .is_some_and(|u| u.rts.mUnitID == crate::units::store::EE_UNIT_ID_UNLISTED) =>
             {
                 Self::NoWork
             }
@@ -3711,8 +3732,8 @@ impl QueueOp {
         })
     }
 
-    fn apply(self, m: &mut PathManager) -> (PathReply, Option<u64>) {
-        let missing = |unit, id, empty: bool| (!empty && unit != 0 && id == EE_PATH_NO_UNIT).then_some(unit);
+    fn apply(self, m: &mut PathManager) -> (PathReply, Option<UnitHandle>) {
+        let missing = |unit: Option<UnitHandle>, id, empty: bool| unit.filter(|_| !empty && id == EE_PATH_NO_UNIT);
         match self {
             Self::NoWork => (PathReply::Done, None),
             Self::HasAutoPath(unit, id) => {
@@ -3744,11 +3765,12 @@ pub(crate) enum WaypointProbe {
 /// A partial path must not be extended while the manager is still
 /// computing its continuation. This read must also work during capture.
 pub(crate) fn pending_route(step: &crate::units::step::UnitStep<'_>) -> bool {
+    let unit = UnitHandle::from_u64(step.handle);
     step.world
         .path_manager
         .as_ref()
         .and_then(|m| m.queues())
-        .is_some_and(|m| !m.is_path_done(step.handle, step.id) || m.has_auto_path(step.handle, step.id))
+        .is_some_and(|m| !m.is_path_done(unit, step.id) || m.has_auto_path(unit, step.id))
 }
 
 impl WaypointProbe {
@@ -3759,8 +3781,9 @@ impl WaypointProbe {
             return None;
         }
         let manager = step.world.path_manager.as_mut()?.queues_mut()?;
-        let done = QueueOp::IsPathDone(step.handle, step.id);
-        let auto = QueueOp::HasAutoPath(step.handle, step.id);
+        let unit = UnitHandle::from_u64(step.handle);
+        let done = QueueOp::IsPathDone(unit, step.id);
+        let auto = QueueOp::HasAutoPath(unit, step.id);
         Some(match self {
             Self::Last => done.apply(manager).0.flag(),
             Self::Empty => auto.apply(manager).0.flag() && done.apply(manager).0.flag(),
@@ -3793,8 +3816,10 @@ impl PathManager {
         Some(match c {
             // When outputs can change the walker, sample only after delivery.
             C::RequestUnitPath { unit, from, to, unlimited, revs, graph, modifier, arg8 } if !world.has_outputs() => {
-                let (input, missing) =
-                    UnitStart::prepare(UnitStep::for_tick(world, unit), PathOrigin::Explicit { from, to, graph })?;
+                let (input, missing) = UnitStart::prepare(
+                    UnitStep::for_tick(world, UnitHandle::opt_u64(unit)),
+                    PathOrigin::Explicit { from, to, graph },
+                )?;
                 let options = PathOptions { unlimited, revs, modifier, arg8 };
                 CallPlan::Unit { input, options, missing, pending_remaining: None }
             }
@@ -3802,12 +3827,11 @@ impl PathManager {
                 // Walk backwards up to the first search. Its callbacks may replace
                 // any remaining walker, so defer resolving the rest until it returns.
                 for (i, p) in self.pending.iter().enumerate().rev() {
-                    let unit = super::pm_host::saved_unit(world, p.unit);
-                    if unit == 0 {
-                        continue;
-                    }
+                    let Some(unit) = super::pm_host::saved_unit(world, p.unit) else { continue };
                     let origin = PathOrigin::Pending { to: (p.x, p.y) };
-                    if let Some((input, missing)) = UnitStart::prepare(UnitStep::for_tick(world, unit), origin) {
+                    if let Some((input, missing)) =
+                        UnitStart::prepare(UnitStep::for_tick(world, unit.raw_u64()), origin)
+                    {
                         return Some(CallPlan::Unit {
                             input,
                             options: PathOptions::RESUME,
@@ -3825,7 +3849,7 @@ impl PathManager {
                     request::new_graph(world, self.next_request_id, player, from.into(), to.into(), &flags.flags);
                 self.next_request_id = self.next_request_id.wrapping_add(1);
                 let start = GraphStart {
-                    target: GraphTarget { unit: 0, request },
+                    target: GraphTarget { unit: None, request },
                     modifier,
                     tiles: [from, to],
                     player,
@@ -3937,14 +3961,14 @@ pub(crate) fn issue_order(
 /// Load a pending path by resolving the unit ID when taking its path queues.
 pub(crate) fn restore_pending(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    handle: u64,
+    unit: Option<UnitHandle>,
     tile: (i32, i32),
     sim_world: &mut crate::World,
 ) {
     drop(run_call(
         owner,
         |world| {
-            let unit = crate::units::rec::unit_in(world, handle).map_or(0, |u| u.rts.mUnitID);
+            let unit = world.units().get_by_handle(unit).map_or(0, |u| u.rts.mUnitID);
             Some((PathCall::AddPending { unit, tile }, ()))
         },
         sim_world,
@@ -3962,7 +3986,7 @@ struct Completed<'a, T> {
 /// A queue answer needs no reservation. Keep diagnostics outside the
 /// borrow, even when no PMRQ writer is attached.
 enum Opening<T> {
-    Answer(Option<(PathReply, T)>, Option<u64>),
+    Answer(Option<(PathReply, T)>, Option<UnitHandle>),
     Start(PathCall, T, Option<QueueOp>),
 }
 
@@ -4347,7 +4371,7 @@ fn dump_bounded(world: &crate::World) -> String {
 
 impl PathManager {
     /// `DumpOutOfSynch`: the sub sectors (last first, the first not), then the tile and graph searches queued.
-    fn dump_out_of_synch(&self, world: &crate::World) -> (String, Option<u64>) {
+    fn dump_out_of_synch(&self, world: &crate::World) -> (String, Option<UnitHandle>) {
         let mut missing = None;
         use std::fmt::Write;
         const P: &str = "OUT OF SYNCH DUMP:";
@@ -4370,9 +4394,9 @@ impl PathManager {
             let _ = writeln!(s, "{P} {} In progress: {count}", if q == 0 { "Paths" } else { "Graphs" });
             for (k, e) in queued.iter().filter(|e| e.queue == q).enumerate() {
                 let unit = super::pm_host::resolve(world, e.unit);
-                let id = if unit == 0 { 0 } else { super::pm_host::unit_id_in(world, unit) };
+                let id = if unit.is_none() { 0 } else { super::pm_host::unit_id_in(world, unit) };
                 if id == EE_PATH_NO_UNIT && missing.is_none() {
-                    missing = Some(unit);
+                    missing = unit;
                 }
                 let _ = writeln!(s, "{P}");
                 let (queue, what) = if q == 0 { ("Paths", "Path") } else { ("AutoPaths", "AutoPath") };

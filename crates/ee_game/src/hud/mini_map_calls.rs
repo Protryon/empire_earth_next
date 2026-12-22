@@ -46,6 +46,7 @@ pub(crate) fn hud_target(
         return None;
     }
     let local = Ge2DPoint { x: event.u.clamp(0.0, 1.0) * w, y: event.v.clamp(0.0, 1.0) * h };
+    let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let order = event.button == ee_iced::MinimapButton::Right;
     if !order && c.mm_pointer() == FLARE_POINTER {
         if event.drag {
@@ -53,10 +54,11 @@ pub(crate) fn hud_target(
         }
         let inverse = pixel_to_map?;
         let matrix = MM_ENTRIES.map(|(row, column)| inverse.m[row as usize][column as usize]);
-        let (x, y) = flare_tile(&matrix, [local.x, local.y]);
+        // The transform is in the map's own units, as for the other clicks. A flare off the map is refused below,
+        // not moved to the map's edge. (The original left the window's scale out, right only at 800 x 600.)
+        let (x, y) = flare_tile(&matrix, [(local.x - border) / scale.0, (local.y - border) / scale.1]);
         return c.mm_tile_exists(x, y, sim_world).then_some(HudTarget::Flare { x, y });
     }
-    let scale = ee_render::gfx::minimap::map_scale(width, height, w, h);
     let point = scaled_point(c, local, Ge2DPoint { x: border, y: border }, scale, order);
     Some(HudTarget::Queued(if order {
         let modifiers = u32::from(event.shift) | (u32::from(event.ctrl) << 1) | (u32::from(event.alt) << 2);

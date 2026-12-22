@@ -275,40 +275,55 @@ pub fn work<H: GoalHost>(h: &mut H, goal: Option<GoalId>, unit: u64, sim_world: 
     capture.commit(h);
 }
 
-/// `Save` (no base goal data): a has-target flag, then the target's id and the elapsed time; the first error.
-pub(super) fn save_patient<H: GoalHost>(h: &mut H, (x, id): (EeCombatHealGoal, u32)) -> i32 {
+/// `Save`'s part after the base goal's: a has-target flag, then the target's id and the elapsed time, and from 0.297
+/// the location; the first error.
+pub(super) fn save_patient<H: GoalHost>(
+    h: &mut H,
+    (x, id): (EeCombatHealGoal, u32),
+    (major, minor): (u32, u32),
+) -> i32 {
     let has = x.target != 0;
-    let r = h.file().write_bool(has);
-    if r != 0 || !has {
-        return r;
+    let mut file = h.file();
+    let mut r = file.write_bool(has);
+    if r == 0 && has {
+        r = file.write_u32(id);
+        if r == 0 {
+            r = file.write_u32(x.elapsed);
+        }
     }
-    let r = h.file().write_u32(id);
-    if r != 0 {
-        return r;
+    if r == 0 && crate::save_versions::EESaveHasHealGoals(major, minor) {
+        r = super::goal_objects::save_point(&mut file, x.location);
     }
-    h.file().write_u32(x.elapsed)
+    r
 }
 
-/// `Load` (no base goal data): the has-target flag, then the target's saved id and the elapsed time; a failed read
-/// keeps what was read before it; the first error.
+/// `Load`'s part after the base goal's: the has-target flag, then the target's saved id and the elapsed time, and from
+/// 0.297 the location; a failed read keeps what was read before it; the first error.
 pub(super) fn load_patient<H: GoalHost>(
     h: &mut H,
     goal: Option<GoalId>,
     mut x: EeCombatHealGoal,
+    (major, minor): (u32, u32),
     sim_world: &mut crate::World,
 ) -> i32 {
     let r = {
         let mut file = h.file();
+        let has_location = crate::save_versions::EESaveHasHealGoals(major, minor);
         let mut has = false;
-        let r = file.read_bool(&mut has);
-        if r != 0 || !has {
+        let mut r = file.read_bool(&mut has);
+        if r != 0 || !(has || has_location) {
             return r;
         }
-        let mut id = NO_ID;
-        let mut r = file.read_u32(&mut id);
-        if r == 0 {
-            x.target = u64::from(id);
-            r = file.read_u32(&mut x.elapsed);
+        if has {
+            let mut id = NO_ID;
+            r = file.read_u32(&mut id);
+            if r == 0 {
+                x.target = u64::from(id);
+                r = file.read_u32(&mut x.elapsed);
+            }
+        }
+        if r == 0 && has_location {
+            r = super::goal_objects::load_point(&mut file, &mut x.location);
         }
         r
     };

@@ -176,9 +176,9 @@ impl super::step::UnitStep<'_> {
             .stats()
             .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
         let location = super::uu_cases::View(world).transform(unit);
-        let Some(side) =
-            cr::CircleSide::reachable(location, rates, |tile| crate::astar::cm_unit::can_get_to_in(world, unit, tile))
-        else {
+        let Some(side) = cr::CircleSide::reachable(location, rates, |tile| {
+            crate::astar::cm_unit::can_get_to_in(world, crate::ids::UnitHandle::from_u64(unit), tile)
+        }) else {
             return false;
         };
         if let Some(plane) = self.key.and_then(|key| world.units_mut().get_mut(key)) {

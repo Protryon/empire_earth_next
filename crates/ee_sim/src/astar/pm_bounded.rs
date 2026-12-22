@@ -12,6 +12,7 @@ use crate::astar::path_splice::{
 };
 use crate::astar::pm::PathHost;
 use crate::astar::pm_host::PathDelivery;
+use crate::ids::UnitHandle;
 /// PMSP and its kinds
 const PMSP: u32 = 0x5053_4d50;
 const KIND_TRIM: u32 = 1;
@@ -65,7 +66,7 @@ impl Record {
 /// `TrimPath`: the path cut from its last point on the unit's tile on (the part walked), the unit's path dropped.
 pub fn trim_path(
     host: &mut dyn PathHost,
-    unit: u64,
+    unit: UnitHandle,
     path: &mut Vec<EePathPoint>,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -74,7 +75,7 @@ pub fn trim_path(
 }
 fn trim_at(
     host: &mut dyn PathHost,
-    unit: u64,
+    unit: UnitHandle,
     path: &mut Vec<EePathPoint>,
     position: crate::astar::pm_host::PathPosition,
     sim_world: &mut crate::World,
@@ -106,13 +107,10 @@ fn trim_at(
 /// `AppendWaypoints`: unless `TrimPath` cuts the path, the unit's waypoints after it, then its path dropped.
 pub fn append_unit_waypoints(
     host: &mut dyn PathHost,
-    unit: u64,
+    unit: UnitHandle,
     path: &mut Vec<EePathPoint>,
     sim_world: &mut crate::World,
 ) {
-    if unit == 0 {
-        return;
-    }
     let mut rec = Record::new(host, true);
     let mut waypoints = Vec::new();
     let position = host.path_position(unit, Some(&mut waypoints), sim_world);
@@ -191,7 +189,7 @@ pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult,
 fn finish_failed_path(
     host: &mut dyn PathHost,
     machine: u64,
-    unit: u64,
+    unit: UnitHandle,
     mut path: Vec<EePathPoint>,
     mut position: super::pm_host::PathPosition,
     sim_world: &mut crate::World,
@@ -303,7 +301,7 @@ pub(super) fn try_short_path(
         if let Some(machine) = detached {
             host.delete_tile(machine, sim_world);
         }
-        if unit != 0 && !retired() {
+        if let Some(unit) = unit.filter(|_| !retired()) {
             host.unit_reference(unit, false, sim_world);
         }
         true
@@ -318,7 +316,7 @@ pub(super) fn try_short_path(
             if retired() || cleared() {
                 return None;
             }
-            if unit != 0 {
+            if let Some(unit) = unit {
                 host.unit_reference(unit, true, sim_world);
             }
             let revs = request.revs();
@@ -354,7 +352,7 @@ pub(super) fn try_short_path(
     if retired() {
         return None;
     }
-    if unit != 0 {
+    if let Some(unit) = unit {
         host.unit_reference(unit, false, sim_world);
     }
     Some(result)
@@ -420,7 +418,7 @@ pub(super) fn find_path(
 /// first). Returns the path and whether it reached `to`.
 pub(super) fn find_bounded_path(
     host: &mut dyn PathHost,
-    unit: u64,
+    unit: Option<UnitHandle>,
     route: BoundedRoute,
     kind: i64,
     margin: i32,
@@ -460,7 +458,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(9.5, 9.5)], (2.7, 2.1));
         let mut path = vec![p(1.5, 1.5), p(2.5, 2.5), p(2.2, 2.9), p(5.5, 5.5)];
-        assert!(trim_path(&mut host, 1, &mut path, sim_world));
+        assert!(trim_path(&mut host, UnitHandle::fixture(1), &mut path, sim_world));
         assert_eq!(path.len(), 2);
         assert_eq!(host.dropped, 1);
         let r = &host.records[0];
@@ -480,7 +478,7 @@ mod tests {
         let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(7.5, 7.5), p(8.5, 8.5)], (0.5, 0.5));
         let mut path = vec![p(1.5, 1.5)];
-        append_unit_waypoints(&mut host, 1, &mut path, sim_world);
+        append_unit_waypoints(&mut host, UnitHandle::fixture(1), &mut path, sim_world);
         assert_eq!(path, vec![p(1.5, 1.5), p(8.5, 8.5), p(7.5, 7.5)]);
         assert_eq!(host.dropped, 1);
         assert_eq!(host.records.len(), 2);
@@ -513,7 +511,7 @@ mod tests {
     fn a_unit_less_finish_applies_nothing() {
         let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(1.5, 1.5)], (0.0, 0.0));
-        finish_path(&mut host, 9, TileWalker::Short(0), sim_world);
+        finish_path(&mut host, 9, TileWalker::Short(None), sim_world);
         assert_eq!(host.unit_ops, 0);
         assert_eq!(host.dropped, 0);
         assert!(host.records.is_empty());

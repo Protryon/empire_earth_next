@@ -334,3 +334,15 @@ standstore shorecover +
 guardstore shorecover +
 plangold goldretry +
 plantrace oretrace +
+surgewatch - militia@d75ce8945f +frontwatch +stepwatch
+secondpost - militia@d75ce8945f +
+closepost secondpost +
+postwatch secondpost +
+refugepair secondpost civ@f2a454d330 +fixwatch +fixfire +fixguard +shorecover
+firstbell secondpost +
+bellwatch firstbell +
+bellreach firstbell +
+drytower secondpost +
+drydrop drytower +
+nearzone drytower +
+drywatch nearzone +

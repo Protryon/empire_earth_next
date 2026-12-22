@@ -2,7 +2,7 @@
 //! LAN name: `crate::lobby`), while the game list comes from L3's discovery browser,
 //! Direct Connect from the saved `lan.direct` list, and Host and Join from the lobby service's LAN mode, whose
 //! staging room is the Internet's staging screen (docs/progress/lan-on-lobby-protocol-plan.md L4). A launch goes to
-//! the game through `lan_launch.rs` to `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
+//! the game through `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
 //! list and shared through the pocket lobby. Leaving the LAN page (another lobby page) leaves its game.
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -20,7 +20,7 @@ use super::super::{lan_lobby, lobby_dialogs, lobby_staging as ws};
 use super::lan::{map_type_text, starting_epoch_text, LiveLanLobbyHost};
 use super::lan_backend::LanBackend;
 use super::lan_protocol::{direct_rows, found_rows, LanCommand, LanLobby};
-use super::protocol_live::{carry_out_dialog, carry_out_staging};
+use super::protocol_live::FileWork;
 
 /// How long after a failed bind the discovery browser is tried again.
 const BROWSER_RETRY: Duration = Duration::from_secs(5);
@@ -38,6 +38,8 @@ fn live() -> MutexGuard<'static, Option<Live>> {
     LIVE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Runs `f` on the LAN lobby (`None` before the network start-up). `f` reads no file, opens no socket and takes no
+/// other lock: the fixture's thread waits here with the World held.
 fn with<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
     live().as_mut().map(f)
 }
@@ -49,7 +51,6 @@ fn lookup(resource: &str, name: &str) -> Option<String> {
 /// Makes the LAN mode's lobby service on the game's network runtime (once, at the network start-up, beside the
 /// Internet's).
 pub fn start(handle: &NetHandle, version: &str, build: &crate::gamecpp::entry::BuildIdentity) {
-    super::lan_launch::install(Box::new(super::lobby_launch::DirectLaunches));
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity(build)));
     let lobby = LanLobby::new(backend, lookup, lan::read_direct());
@@ -74,32 +75,48 @@ pub(in super::super) fn has_dialog() -> bool {
 /// Once a pump while active: the service's results and notices (a launch handed to the game), the discovery
 /// browser's games and the pings.
 pub(in super::super) fn poll() {
-    let launches = with(|l| {
+    start_browser();
+    let polled = with(|l| {
         let launches = l.lobby.poll();
         let state = l.lobby.lobby().state();
         let (staging, me, file) = (state.staging.clone(), state.me().cloned(), state.game_file.clone());
-        if l.browser.is_none() && l.browser_tried.is_none_or(|tried| tried.elapsed() >= BROWSER_RETRY) {
-            l.browser_tried = Some(Instant::now());
-            match Browser::start(&l.net, &DiscoveryConfig::lan()) {
-                Ok(browser) => l.browser = Some(browser),
-                Err(error) => eprintln!("lan: the discovery browser cannot listen: {error}"),
-            }
-        }
         if let Some(browser) = &mut l.browser {
             if browser.poll() {
                 l.lobby.set_found(browser.games().to_vec());
             }
         }
         l.pings.ping(l.lobby.ping_targets());
-        if l.lobby.take_direct_changed() {
-            lan::save_direct(l.lobby.direct());
-        }
-        (launches, staging, me, file)
+        let direct = l.lobby.take_direct_changed().then(|| l.lobby.direct().to_vec());
+        (launches, staging, me, file, direct)
     });
-    let Some((launches, staging, me, file)) = launches else { return };
+    let Some((launches, staging, me, file, direct)) = polled else { return };
+    if let Some(direct) = direct {
+        lan::save_direct(&direct);
+    }
     for launch in launches {
         LAUNCHED.fetch_add(1, Ordering::AcqRel);
-        let _ = super::lan_launch::hand_off(launch, staging.as_ref(), me.as_ref(), file.as_ref());
+        let direct = super::lan_launch::direct_launch(launch, staging.as_ref(), me.as_ref(), file.as_ref());
+        if let Some(direct) = direct {
+            super::lobby_launch::begin_direct(direct);
+        }
+    }
+}
+
+/// Starts the discovery browser when there is none, again some time after a failed bind.
+fn start_browser() {
+    let due = with(|l| {
+        let due = l.browser.is_none() && l.browser_tried.is_none_or(|tried| tried.elapsed() >= BROWSER_RETRY);
+        due.then(|| {
+            l.browser_tried = Some(Instant::now());
+            l.net.clone()
+        })
+    });
+    let Some(net) = due.flatten() else { return };
+    match Browser::start(&net, &DiscoveryConfig::lan()) {
+        Ok(browser) => {
+            with(|l| l.browser = Some(browser));
+        }
+        Err(error) => eprintln!("lan: the discovery browser cannot listen: {error}"),
     }
 }
 
@@ -153,14 +170,15 @@ fn columns(options: &ee_net::lobby::discovery::BrowserOptions) -> (String, Strin
     (starting_epoch_text(&o), map_type_text(&o))
 }
 
-struct LobbyLanHost<'a>(&'a mut Live);
+/// The shell's page with the LAN lobby's games: each question takes only the state it asks for.
+struct LobbyLanHost;
 
-impl lan_lobby::LanLobbyHost for LobbyLanHost<'_> {
+impl lan_lobby::LanLobbyHost for LobbyLanHost {
     fn texts(&mut self) -> lan_lobby::Texts {
         LiveLanLobbyHost.texts()
     }
     fn in_staging(&mut self) -> bool {
-        self.0.lobby.in_staging()
+        with(|l| l.lobby.in_staging()).unwrap_or(false)
     }
     fn active_tab(&mut self) -> LanTab {
         shell::lan_tab()
@@ -169,15 +187,13 @@ impl lan_lobby::LanLobbyHost for LobbyLanHost<'_> {
         prefs::lan_name()
     }
     fn pending_pings(&mut self) -> usize {
-        self.0.pings.pending()
+        with(|l| l.pings.pending()).unwrap_or(0)
     }
     fn games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        let pings = &self.0.pings;
-        found_rows(self.0.lobby.found(), |lobby| pings.millis(lobby), columns)
+        with(|l| found_rows(l.lobby.found(), |lobby| l.pings.millis(lobby), columns)).unwrap_or_default()
     }
     fn direct_games(&mut self) -> Vec<lan_lobby::LanGameRow> {
-        let pings = &self.0.pings;
-        direct_rows(self.0.lobby.direct(), |lobby| pings.millis(lobby))
+        with(|l| direct_rows(l.lobby.direct(), |lobby| l.pings.millis(lobby))).unwrap_or_default()
     }
     fn lobby_options(&mut self) -> LobbyOptionsState {
         prefs::options_state()
@@ -188,8 +204,8 @@ impl lan_lobby::LanLobbyHost for LobbyLanHost<'_> {
 }
 
 /// The LAN screen's model.
-pub(in super::super) fn read_snapshot() -> Option<lan_lobby::Snapshot> {
-    with(|l| lan_lobby::Snapshot::read(&mut LobbyLanHost(l)))
+pub(in super::super) fn read_snapshot() -> lan_lobby::Snapshot {
+    lan_lobby::Snapshot::read(&mut LobbyLanHost)
 }
 
 /// A LAN screen action: the browser's here, the page's (tabs, Options, Help, the name, Exit) the shell's.
@@ -228,10 +244,10 @@ pub(in super::super) fn staging_snapshot(
 }
 
 pub(in super::super) fn staging_action(action: ws::Action) {
-    with(|l| {
-        let command = l.lobby.staging_action(action);
-        carry_out_staging(l.lobby.lobby(), command);
-    });
+    let command = with(|l| l.lobby.staging_action(action));
+    if let Some(work) = command.and_then(FileWork::of_staging) {
+        with(|l| work.hand_to(l.lobby.lobby()));
+    }
 }
 
 pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
@@ -240,10 +256,10 @@ pub(in super::super) fn dialogs_snapshot() -> Option<lobby_dialogs::Snapshot> {
 }
 
 pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world: &ee_sim::World) {
-    with(|l| {
-        let command = l.lobby.dialogs_action(action);
-        carry_out_dialog(l.lobby.lobby(), command, sim_world);
-    });
+    let command = with(|l| l.lobby.dialogs_action(action));
+    if let Some(work) = command.and_then(|command| FileWork::of_dialog(command, sim_world)) {
+        with(|l| work.hand_to(l.lobby.lobby()));
+    }
 }
 
 /// The fixture's line on the LAN lobby service (tools/harness/README.md, "The LAN game gate"): the switch, the LAN

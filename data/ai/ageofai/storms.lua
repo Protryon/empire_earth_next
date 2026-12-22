@@ -46,6 +46,11 @@ local STORMS = {"hurricane", "anti_matter_storm"}
 -- (fleet.lua's scan asks M.zones() every 2 s and M.danger() is a per-ship test: no memory lookup)
 local CUR = {}
 
+-- a loaded game: the storms of the last look
+function M.bind(memory)
+    CUR = (memory.storms or {}).zones or CUR
+end
+
 local function d2(x1, y1, x2, y2)
     local dx, dy = x1 - x2, y1 - y2
     return dx * dx + dy * dy

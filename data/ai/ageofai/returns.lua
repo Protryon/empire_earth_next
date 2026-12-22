@@ -22,17 +22,12 @@ local function enabled()
 end
 
 -- helpers over ai.class
-local cls_cache = {}
+local read_class = require("lib.classes").reader("returns", {})
 local function cls(t)
     if t == nil then
         return {}
     end
-    local c = cls_cache[t]
-    if c == nil then
-        c = (ai.class and ai.class(t)) or {}
-        cls_cache[t] = c
-    end
-    return c
+    return read_class(t)
 end
 
 local function is_aa_name(t)

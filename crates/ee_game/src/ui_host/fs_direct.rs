@@ -164,17 +164,6 @@ pub(crate) fn lobby_header_delete() {
 pub(crate) fn remove_player_new(slot: u8) -> usize {
     crate::gamecpp::app_direct::remove_player_action(slot, false)
 }
-pub(super) static TEXT_PROGRESS: std::sync::Mutex<Option<crate::campaign::EeCampaignProgress>> =
-    std::sync::Mutex::new(None);
-
-pub(crate) fn tt_cs_progress_new() {
-    *TEXT_PROGRESS.lock().unwrap() = Some(crate::campaign::EeCampaignProgress::default());
-}
-
-pub(crate) fn tt_cs_progress_delete() {
-    *TEXT_PROGRESS.lock().unwrap() = None;
-}
-
 /// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
 pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
     let found =
