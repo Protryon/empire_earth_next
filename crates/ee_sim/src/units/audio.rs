@@ -216,9 +216,21 @@ struct Index {
 }
 
 #[derive(Default, Debug)]
-pub struct Sounds(RwLock<Index>);
+pub struct Sounds {
+    index: RwLock<Index>,
+    unheard: std::sync::atomic::AtomicBool,
+}
 
 impl Sounds {
+    /// Nobody hears this game: its voices are kept, but not moved along with their units.
+    pub fn set_unheard(&self, unheard: bool) {
+        self.unheard.store(unheard, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn unheard(&self) -> bool {
+        self.unheard.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     /// The sound manager groups samples by exact filename. Assign the
     /// equivalent keys in content order, independent of device load order.
     /// A new catalog receives fresh keys even if it reuses row addresses.
@@ -236,7 +248,7 @@ impl Sounds {
         }
         // Finish the caller's iterator before locking. It may inspect the
         // outgoing catalog when constructing the replacement.
-        let mut index = self.0.write().unwrap();
+        let mut index = self.index.write().unwrap();
         next.next_sample = next.next_sample.checked_add(index.next_sample).expect("sound sample IDs exhausted");
         for (_, sample) in next.rows.values_mut() {
             *sample += index.next_sample;
@@ -245,7 +257,7 @@ impl Sounds {
     }
 
     fn lookup(&self, key: usize) -> Option<(Arc<SoundRecord>, u32)> {
-        let index = self.0.read().unwrap();
+        let index = self.index.read().unwrap();
         let (row, sample) = index.rows.get(&key)?;
         Some((row.upgrade()?, *sample))
     }
@@ -255,7 +267,7 @@ impl Sounds {
     }
 
     pub fn handle(&self, id: u32) -> usize {
-        self.0.read().unwrap().handles.get(id as usize).copied().unwrap_or_default()
+        self.index.read().unwrap().handles.get(id as usize).copied().unwrap_or_default()
     }
 
     pub fn record(&self, key: usize) -> Option<Arc<SoundRecord>> {

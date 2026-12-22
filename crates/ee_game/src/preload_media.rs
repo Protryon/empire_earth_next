@@ -824,7 +824,7 @@ impl Voices {
 
     /// The simulation keeps its voices itself and learns nothing from the device, so unheard ones stay undelivered.
     pub(crate) fn deliver(&self, catalog: &Sounds, request: Audio) {
-        if ee_audio::sound::managerobj::unheard() {
+        if catalog.unheard() {
             return;
         }
         let row = |handle| {
