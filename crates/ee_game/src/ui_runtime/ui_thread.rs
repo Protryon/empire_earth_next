@@ -581,7 +581,7 @@ pub const EE_SCREENS_UI_EV_SET_MUSIC_VOLUME: u32 = 7;
 pub const EE_SCREENS_UI_EV_MASTER_VOLUME: u32 = 8;
 /// The sound manager's `SetMasterVolume` (a: f32 bits).
 pub const EE_SCREENS_UI_EV_SET_MASTER_VOLUME: u32 = 9;
-/// `SPIMSetMuted(a != 0)`.
+/// `set_output_muted(a != 0)`.
 pub const EE_SCREENS_UI_EV_MUTE: u32 = 10;
 /// `gISKeyboard->Resume()` (a != 0) or `Suspend()`.
 pub const EE_SCREENS_UI_EV_KEYBOARD: u32 = 11;

@@ -5,10 +5,10 @@ use crate::preload_media::EeGameMusicObject;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::mixerobj::active_conductor;
 use ee_audio::sound::music::{self, Host, Song};
+use ee_audio::sound::objects::Score;
 use ee_base::random::LcgRandom;
 use ee_base::ts::{Event, MessageThread, SCHEDULER};
 
@@ -116,6 +116,8 @@ impl MusicHost {
 }
 
 impl Host for MusicHost {
+    type Score = Score;
+
     fn music(&self) -> Option<Song> {
         self.selected
     }

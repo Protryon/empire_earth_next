@@ -114,7 +114,7 @@ pub(crate) fn ui_minimize() {
     }
 }
 pub(crate) fn ui_mute(muted: bool) {
-    ee_audio::mixer::real::SPIMSetMuted(muted);
+    ee_audio::sound::engine::set_output_muted(muted);
 }
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {

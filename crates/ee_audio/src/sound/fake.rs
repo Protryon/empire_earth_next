@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::sound::manager::{FileSpec, Host, Node, NodeFields, Sample, CHANNEL_IDLE, CHANNEL_PLAYING, NONE, OK};
+use crate::mixer::{ChannelState, MixerCode, Sample};
+use crate::sound::manager::{FileSpec, Host, Node, NodeFields, NONE};
+use crate::sound::objects::CLEARED;
 
 /// A pooled node: its fields, reference count and whether it is back in the pool.
 #[derive(Clone, Copy, Debug)]
@@ -42,7 +44,7 @@ pub struct Fake {
     pub channels: Vec<FakeChannel>,
     pub fail_channels: Vec<u32>,
     pub remaining: BTreeMap<usize, i32>,
-    pub state_override: BTreeMap<u32, i32>,
+    pub state_override: BTreeMap<u32, ChannelState>,
     pub log: Vec<String>,
 }
 
@@ -74,6 +76,14 @@ pub fn signed(v: u32) -> i32 {
     v as i32
 }
 
+/// The plug-in's answer `code` (0: done).
+fn code(code: i32) -> Result<(), MixerCode> {
+    match code {
+        0 => Ok(()),
+        code => Err(MixerCode(code)),
+    }
+}
+
 pub fn hex(v: f32) -> String {
     format!("{:08x}", v.to_bits())
 }
@@ -96,7 +106,7 @@ impl Fake {
         self.samples.iter().filter(|s| !s.deleted).count()
     }
 
-    pub fn set_state(&mut self, channel: u32, state: i32) {
+    pub fn set_state(&mut self, channel: u32, state: ChannelState) {
         self.state_override.insert(channel, state);
     }
 
@@ -144,19 +154,7 @@ impl Fake {
 
 impl Host for Fake {
     fn node_new(&mut self) -> Node {
-        let fields = NodeFields {
-            category: NONE,
-            sample_id: NONE,
-            max_instances: 0,
-            instance_id: NONE,
-            instance_index: NONE,
-            channel: NONE,
-            sample: 0,
-            volume: 0.0,
-            pan: 0.0,
-            pitch: 0.0,
-        };
-        self.nodes.push(FakeNode { fields, refs: 1, free: false });
+        self.nodes.push(FakeNode { fields: CLEARED, refs: 1, free: false });
         Node(handle(self.nodes.len() - 1))
     }
 
@@ -208,22 +206,22 @@ impl Host for Fake {
         self.s(s).pitch
     }
 
-    fn sample_set_volume(&mut self, s: Sample, v: f32) -> i32 {
+    fn sample_set_volume(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.log.push(format!("vol:{}:{}", Self::label(s), hex(v)));
         self.sm(s).volume = v;
-        OK
+        Ok(())
     }
 
-    fn sample_set_pan(&mut self, s: Sample, v: f32) -> i32 {
+    fn sample_set_pan(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.log.push(format!("pan:{}:{}", Self::label(s), hex(v)));
         self.sm(s).pan = v;
-        OK
+        Ok(())
     }
 
-    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> i32 {
+    fn sample_set_pitch(&mut self, s: Sample, v: f32) -> Result<(), MixerCode> {
         self.log.push(format!("pitch:{}:{}", Self::label(s), hex(v)));
         self.sm(s).pitch = v;
-        OK
+        Ok(())
     }
 
     fn sample_mixer_channel(&self, s: Sample) -> u32 {
@@ -242,7 +240,7 @@ impl Host for Fake {
         self.s(s).rate
     }
 
-    fn sample_load(&mut self, file: &mut FileSpec) -> Sample {
+    fn sample_load(&mut self, file: &FileSpec) -> Sample {
         let (_, length, rate) = self.files[idx(file.0)].clone();
         let s = self.new_sample(FakeSample {
             looping: false,
@@ -268,10 +266,9 @@ impl Host for Fake {
         Some(d)
     }
 
-    fn sample_delete(&mut self, s: Option<Sample>) {
-        let Some(s) = s else { return };
+    fn sample_delete(&mut self, s: Sample) {
         self.log.push(format!("del:{}", Self::label(s)));
-        // as the real mixer (ee_mixer_delete_wave_data): a sample on a channel leaves it
+        // as the real mixer (`Mixer::delete_sample`): a sample on a channel leaves it
         let channel = self.s(s).mixer_channel;
         if channel != NONE {
             self.detach(channel);
@@ -307,15 +304,20 @@ impl Host for Fake {
         self.sm(s).offset = Some(offset);
     }
 
-    fn channel_state(&mut self, channel: u32) -> i32 {
+    fn channel_state(&mut self, channel: u32) -> ChannelState {
         let state = match self.state_override.get(&channel) {
             Some(&v) => v,
             None => match self.channels.get(channel as usize) {
-                Some(c) if c.sample.is_some() && c.playing => CHANNEL_PLAYING,
-                _ => CHANNEL_IDLE,
+                Some(c) if c.sample.is_some() && c.playing => ChannelState::Playing,
+                _ => ChannelState::Idle,
             },
         };
-        self.log.push(format!("busy:{}={}", signed(channel), state));
+        let code = match state {
+            ChannelState::Playing => 5,
+            ChannelState::Idle => 6,
+            ChannelState::Missing => 0,
+        };
+        self.log.push(format!("busy:{}={}", signed(channel), code));
         state
     }
 
@@ -326,23 +328,23 @@ impl Host for Fake {
         (total, *self.remaining.get(&idx(s.0)).unwrap_or(&total))
     }
 
-    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> i32 {
+    fn set_channel_sample(&mut self, channel: u32, s: Sample) -> Result<(), MixerCode> {
         let result = if self.fail_channels.contains(&channel) || channel as usize >= self.channels.len() {
             9
         } else if self.channels[channel as usize].playing && self.channels[channel as usize].sample.is_some() {
             5
         } else if self.s(s).mixer_channel == channel {
-            OK
+            0
         } else if self.s(s).mixer_channel != NONE {
             11
         } else {
             self.detach(channel);
             self.channels[channel as usize].sample = Some(idx(s.0));
             self.sm(s).mixer_channel = channel;
-            OK
+            0
         };
         self.log.push(format!("setch:{}:{}={}", signed(channel), Self::label(s), result));
-        result
+        code(result)
     }
 
     fn play_channel(&mut self, channel: u32) {
@@ -369,10 +371,10 @@ impl Host for Fake {
         self.channels.clear();
     }
 
-    fn create_channels(&mut self, count: u32) -> i32 {
+    fn create_channels(&mut self, count: u32) -> Result<(), MixerCode> {
         self.log.push(format!("createch:{count}"));
         self.channels = vec![FakeChannel::default(); count as usize];
-        OK
+        Ok(())
     }
 }
 
@@ -384,14 +386,14 @@ mod tests {
     fn the_fake_mixer_binds_and_detaches_samples() {
         let mut f = Fake::default();
         f.add_file("a", 10, 1000);
-        let mut file = f.find_file(b"a").unwrap();
-        let s = f.sample_load(&mut file);
-        assert_eq!(f.set_channel_sample(2, s), OK);
+        let file = f.find_file(b"a").unwrap();
+        let s = f.sample_load(&file);
+        assert_eq!(f.set_channel_sample(2, s), Ok(()));
         assert_eq!(f.sample_mixer_channel(s), 2);
-        assert_eq!(f.channel_state(2), CHANNEL_IDLE);
+        assert_eq!(f.channel_state(2), ChannelState::Idle);
         f.play_channel(2);
-        assert_eq!(f.channel_state(2), CHANNEL_PLAYING);
-        assert_eq!(f.set_channel_sample(2, s), 5);
+        assert_eq!(f.channel_state(2), ChannelState::Playing);
+        assert_eq!(f.set_channel_sample(2, s), Err(MixerCode(5)));
         f.stop_channel(2);
         assert_eq!(f.sample_mixer_channel(s), NONE);
         assert_eq!(f.playback_time(s), (10, 10));
