@@ -100,7 +100,7 @@ impl Holding {
                             .expect("live AtcId")
                             .slots
                             .first()
-                            .map(|slot| slot.airport_ptr() as u64)
+                            .map(|slot| world.units().handle_of_opt(slot.airport.live()))
                     });
                     let Some(next) = airport else { return Some(HoldingPause::Kill(from)) };
                     let change =

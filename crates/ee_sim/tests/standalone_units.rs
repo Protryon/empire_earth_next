@@ -1150,11 +1150,10 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     for id in [arrival, departure] {
         source.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(PLANE);
     }
-    let handle = |id| UnitPtrHandle::from_raw(source.units().handle_of(id).unwrap() as usize);
     let slot = Slot {
-        airport: handle(base),
-        landing: [Item { unit: handle(arrival), kind: 1 }].into(),
-        takeoff: [Item { unit: handle(departure), kind: 7 }].into(),
+        airport: base.into(),
+        landing: [Item::new(arrival, 1)].into(),
+        takeoff: [Item::new(departure, 7)].into(),
     };
     let control = source.atcs_mut().get_mut(key).unwrap();
     control.slots.push(slot);
@@ -1180,9 +1179,9 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     let traffic = dest.atcs().get(control).unwrap();
     assert_eq!((traffic.max_cargo, traffic.used_cargo), (5, 4));
     let slot = &traffic.slots[0];
-    for (n, h) in [(1, slot.airport), (2, slot.landing[0].unit), (3, slot.takeoff[0].unit)] {
+    for (n, unit) in [(1, slot.airport), (2, slot.landing[0].unit), (3, slot.takeoff[0].unit)] {
         let id = dest.units().id_by_saved(SavedUnitId::from_parts(seat(), n)).unwrap();
-        assert_eq!(dest.units().handle_of(id), Some(h.raw() as u64));
+        assert_eq!(unit.live(), Some(id));
         assert_eq!(dest.units().holders(id), Some(2));
     }
     assert_eq!(slot.takeoff[0].kind, 7);
