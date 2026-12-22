@@ -904,7 +904,7 @@ mod tests {
             (TechAllowed, 282),
             (TileTypes, 283),
             (GhostScale, 285),
-            (PlayerRules, 297),
+            (PlayerRules, 298),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

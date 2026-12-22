@@ -255,7 +255,7 @@ mod tests {
         words(&mut data, &[2, 2, 3, 4, 5, 0, 0]);
         // First seat unrestricted, second seat with repeated, unsorted IDs.
         words(&mut data, &[2, 0, 4, 101, 11, 101, u32::MAX]);
-        if version >= 297 {
+        if version >= 298 {
             for (count, bonus, limit) in [(Some(2), 0, 6), (None, 12, 9)] {
                 words(&mut data, count.as_slice());
                 words(&mut data, &[bonus, limit]);
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
-        for version in [283, 285, 297] {
+        for version in [283, 285, 297, 298] {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
@@ -280,7 +280,7 @@ mod tests {
                 gatherer_limit,
                 instant_build,
             };
-            let expected = if version >= 297 { vec![rules(0, 6, false), rules(12, 9, true)] } else { Vec::new() };
+            let expected = if version >= 298 { vec![rules(0, 6, false), rules(12, 9, true)] } else { Vec::new() };
             assert_eq!(roster.tail.rules, expected);
             let lists = &roster.tail.groups;
             assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);

@@ -11,7 +11,7 @@ looked for more by reading every record that `ee_sim`'s `World` reaches.
 | A save made while an ally's `attack_player`, `defend_player` or `flare` request waited for the AI did not load at all | all saves |
 | A heal goal's base record (order flag, path attempts, inactive mark) and its location | 0.297 |
 | A unit's roll, its packed mark and the mark of a build queued with Shift | 0.297 |
-| A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.297 |
+| A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.298 |
 | The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
 | The militia and naval flight intervals of the AI's reflexes | AI block 7 |
 | What the AI scripts read once from `ai.class` and kept outside `memory` | script memory |

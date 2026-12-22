@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 297);
+pub const CURRENT: (u32, u32) = (0, 298);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -243,7 +243,7 @@ pub fn EESaveHasUnitRoll(major: u32, minor: u32) -> bool {
 /// Each player's population bonus and gatherer limit, which scenario triggers set, and its instant building cheat. A
 /// load before gave each player the values of its civilization, and no cheat.
 pub fn EESaveHasPlayerRules(major: u32, minor: u32) -> bool {
-    major > 0 || minor >= 297
+    major > 0 || minor >= 298
 }
 
 #[cfg(test)]
@@ -295,7 +295,7 @@ mod tests {
         assert!(!EESaveHasInactiveGoals(0, 294) && EESaveHasInactiveGoals(0, 295) && EESaveHasInactiveGoals(1, 0));
         assert!(!EESaveHasReplacedUnits(0, 295) && EESaveHasReplacedUnits(0, 296) && EESaveHasReplacedUnits(1, 0));
         assert!(!EESaveHasUnitRoll(0, 296) && EESaveHasUnitRoll(0, 297) && EESaveHasUnitRoll(1, 0));
-        assert!(!EESaveHasPlayerRules(0, 296) && EESaveHasPlayerRules(0, 297) && EESaveHasPlayerRules(1, 0));
+        assert!(!EESaveHasPlayerRules(0, 297) && EESaveHasPlayerRules(0, 298) && EESaveHasPlayerRules(1, 0));
         assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));
