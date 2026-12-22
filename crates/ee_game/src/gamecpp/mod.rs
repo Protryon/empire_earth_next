@@ -653,16 +653,13 @@ pub(crate) fn comm_delete(detach: bool) {
 
 pub(crate) use crate::campaign::{campaign_delete, campaign_new};
 
-/// Deletes `gGraphics`.
+/// Deletes the graphics object.
 pub(crate) fn gfx_delete(sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        let ptr = globals::swap!(gGraphics, core::ptr::null_mut());
-        if !ptr.is_null() {
-            if let Some(graphics) = crate::rts::graphics::GraphicsId::from_raw(ptr as usize) {
-                crate::rts::graphics::destruct_direct(graphics, sim_world);
-            }
-            crate::rts::graphics::release_record(ptr as P);
+        if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+            crate::rts::graphics::destruct_direct(graphics, sim_world);
+            crate::rts::graphics::release_record(graphics.raw());
         }
     }
 }
@@ -739,12 +736,12 @@ pub(crate) fn pl_upgrade_media(
     ee_sim::units::upgrade_media::UpgradeRequest::slot(pl as u64, idx, request).submit(owner, sim_world);
 }
 
-/// OS window actions on `gGameWindow`: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
+/// OS window actions on the game window: 0=hide, 1=raise, 2=set_fixed_size, 3=text_input_start.
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
         let Some(os) = ee_base::plat_winit::GameWindow::current() else { return };
-        if globals::get!(gGameWindow).is_null() {
+        if game_window().is_none() {
             return;
         }
         match op {
@@ -767,11 +764,10 @@ pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
     LOCKS.get(lock).expect("live session lock")
 }
 
-/// The game window's owner: None before the window is made and after it is deleted. `gGameWindow` publishes its
-/// key to readers of the legacy slot.
+/// The game window's owner: None before the window is made and after it is deleted.
 static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
 
-/// `gGameWindow`: the game window, or None before the window is made and after it is deleted.
+/// The game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
     GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
@@ -784,18 +780,12 @@ pub(crate) fn published_window_size() -> Option<(u32, u32)> {
     ee_render::ge::smallobj::window_client_size(key)
 }
 
-/// Publish the window key in the legacy pointer slot. Consumers only compare the token.
 /// The previous owner is returned to the caller for teardown.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
     window: Option<ee_render::ge::game_hosts::OwnedWindow>,
 ) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
-    let address = window
-        .as_ref()
-        .map_or(core::ptr::null_mut(), |window| core::ptr::without_provenance_mut(window.shell().handle()));
-    let mut owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-    globals::set!(gGameWindow, address);
-    std::mem::replace(&mut *owner, window)
+    std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
 /// One of the effects' draw queues (`queues_draw`'s pass), named by where in the frame it is drawn.

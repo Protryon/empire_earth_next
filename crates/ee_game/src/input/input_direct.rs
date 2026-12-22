@@ -8,7 +8,6 @@ use ee_base::input::entity::Entity;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::input::system;
 
-use crate::gamecpp::globals::have;
 use crate::gamecpp::msg_direct;
 
 /// `kKeyControl`, `kKeyShift` (the either-side keys' scan codes).
@@ -82,7 +81,7 @@ pub(crate) fn ui_has_mouse() -> bool {
     system::mouse().is_some()
 }
 pub(crate) fn ui_has_window_and_mouse() -> bool {
-    have!(gGameWindow) && have!(gMouse)
+    crate::gamecpp::game_window().is_some() && crate::rts::mouse::present()
 }
 pub(crate) fn keyboard_refresh() {
     system::keyboard().inspect(|k| k.refresh());

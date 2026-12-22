@@ -77,14 +77,14 @@ pub fn fixture_direct(
         }
         Op::FxMouseLock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_enter();
             }
             0
         }
         Op::FxMouseUnlock => {
             #[cfg(not(test))]
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::ge_direct::mouse_input_leave();
             }
             0
@@ -517,7 +517,7 @@ pub fn sed_direct(
         #[cfg(test)]
         O::PostAction => 0,
         O::MouseSetPosition => {
-            if !gc::globals::get!(gMouse).is_null() {
+            if crate::rts::mouse::present() {
                 crate::rts::mouse::with(|m| m.restore_position(Ge2DPoint { x: f[0], y: f[1] }));
             }
             0

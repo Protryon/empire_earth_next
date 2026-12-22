@@ -251,7 +251,7 @@ pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim
         bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
-            | bit(have!(gMouse), EE_FIXTURE_STATE_MOUSE)
+            | bit(crate::rts::mouse::present(), EE_FIXTURE_STATE_MOUSE)
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
             | bit(have!(gUserInterface), EE_FIXTURE_STATE_UI)
             | bit(Call::new(EeFixtureOp::FxLobbyOpen).go(fixture_owner, sim_world) != 0, EE_FIXTURE_STATE_LOBBY)

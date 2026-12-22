@@ -515,10 +515,8 @@ mod imp {
             obj,
             crate::gamecpp::rast::current(),
             sid,
-            g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
         );
-        g::set!(gGraphics, core::ptr::without_provenance_mut(obj.raw()));
     }
 
     pub(crate) fn scenario_manager_new(

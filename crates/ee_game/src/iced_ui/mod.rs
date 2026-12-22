@@ -1170,7 +1170,7 @@ fn map_cursor(m: &mailbox::Mailbox, point: Point) -> bool {
 /// Match the HUD's input routing. Reject order clicks when another screen is up,
 /// input is still starting, or the pointer is captured by the UI.
 pub(crate) fn fixture_mouseover() -> Option<i64> {
-    if crate::gamecpp::globals::get!(gMouse).is_null() {
+    if !crate::rts::mouse::present() {
         return None;
     }
     let pointer = crate::gamecpp::msg_direct::mouse_position();

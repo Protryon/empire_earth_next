@@ -525,15 +525,11 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     let shared = sim_world.shared.clone();
     super::music_io::create(owner);
     super::app_direct_ops::new_graphics(owner, &shared);
-    verify(crate::gamecpp::globals::have!(gGraphics), 2018);
+    verify(crate::rts::graphics::GraphicsId::current().is_some(), 2018);
     super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
-    let physics = crate::physics::new_physics(
-        owner,
-        crate::gamecpp::globals::get!(gGraphics) as usize,
-        game_timer().clone(),
-        sim_world,
-    );
+    let physics =
+        crate::physics::new_physics(owner, crate::ui_host::gfx_direct::graphics(), game_timer().clone(), sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
@@ -800,16 +796,12 @@ pub fn change_screen(
     };
     let r = super::app_direct_ops::rast_activate_screen(&graphics, full_screen, format, sim_world);
     verify(r == KESE_OK, 3004);
-    if crate::gamecpp::globals::have!(gGraphics) {
-        #[cfg(not(test))]
-        {
-            let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
-            let surf = super::rast::rast_on(sid).secondary_surface();
-            let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-            if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-                crate::rts::graphics::set_surface_direct(graphics, surf);
-            }
-        }
+    #[cfg(not(test))]
+    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
+        let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
+        let surf = super::rast::rast_on(sid).secondary_surface();
+        let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
+        crate::rts::graphics::set_surface_direct(graphics, surf);
     }
     let shared = sim_world.shared.clone();
     let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &shared.camera);
@@ -963,7 +955,7 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
     use ee_audio::sound::mixerobj::{self, MixerId};
-    if mixerobj::initialize(0, super::globals::get!(gGameWindow) as usize).is_err() {
+    if mixerobj::initialize(0, crate::ui_host::obj_direct::game_window()).is_err() {
         return false;
     }
     let mixer = mixerobj::get(0);
@@ -1439,7 +1431,7 @@ pub fn create_game_objects(
     let world = super::records::world_options_ptr(super::records::world_handle(&sim_world.shared));
     super::options::set_defaults(cell, world, &generators, sim_world);
     super::mouse_new();
-    verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
+    verify(crate::rts::mouse::present(), 0x4ee);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     super::mouse_set_position_xy(512.0, 384.0);
     crate::rts::mouse::with(|m| m.set_sensitivity(super::global_objects::with_settings(|p| p.mMouseSensitivity)));
