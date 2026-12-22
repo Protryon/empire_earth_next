@@ -233,10 +233,10 @@ impl ActionHost for Host<'_> {
     }
 
     fn player_count(&self, world: &World) -> u32 {
-        world_rts(&world.shared).mNumPlayers as u32
+        world_rts(&world.shared).mNumPlayers
     }
     fn player_slots(&self, world: &World) -> i32 {
-        world_fields(&world.shared).mMaxPlayers as i32
+        world_fields(&world.shared).mMaxPlayers
     }
     fn set_player_slots(&mut self, count: u32, world: &mut World) {
         with_world_fields_mut(&world.shared, |fields| fields.mMaxPlayers = count as i32);

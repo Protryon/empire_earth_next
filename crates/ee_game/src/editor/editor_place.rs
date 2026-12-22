@@ -563,11 +563,11 @@ mod tests {
     #[test]
     fn a_blocked_granary_among_ghosts_cancels_and_an_airport_ends_the_list() {
         let world = &mut World::new();
-        let mut h = Rec::default();
-        h.ghosts = vec![
+        let ghosts = vec![
             Ghost { small: true, ..ghost(CITIZEN, [4, 5], 1, [1.0; 3]) },
             Ghost { can_place: false, granary: true, ..ghost(ClassId::new(5), [1, 1], 3, [0.0; 3]) },
         ];
+        let mut h = Rec { ghosts, ..Rec::default() };
         let mut p = SepPlace::default();
         assert!(!p.place(&mut h, 1, player(1), world));
         assert!(p.units.is_empty());
