@@ -297,11 +297,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         )),
         None
     );
-    let rd = |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(published), op, sim_world));
+    let rd =
+        |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(Some(published)), op, sim_world));
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
     let class = |id| {
         fixture_scene(None).owner().update(|sim_world| {
-            fixture_scene(published).records(
+            fixture_scene(Some(published)).records(
                 |records| {
                     records
                         .retained_unit(id)
@@ -334,7 +335,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(read_world(|w| state.player_choice(7.into(), w)).fixed().ok(), Some(vec![1]));
     assert_eq!(read_world(|w| state.player_choice(8.into(), w)).fixed().ok(), Some(vec![]));
     fixture_scene(None).owner().update(|sim_world| {
-        fixture_scene(published).records(
+        fixture_scene(Some(published)).records(
             |records| {
                 assert!(!records.matches_technology(&[-1, 12], 0, true));
                 assert!(!records.matches_technology(&[], 0, false));

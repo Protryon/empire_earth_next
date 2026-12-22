@@ -188,10 +188,8 @@ fn a_catalog_row_holds_what_the_first_use_of_its_graphic_loads() {
 fn the_catalog_of_the_installed_table_matches_every_rows_first_use() {
     let Some(root) = std::env::var_os("EE_DATA_ROOT") else { return };
     let rows = installed_rows(&std::path::PathBuf::from(root).join("Data/db"));
-    let (mut volume, mut directory) = Default::default();
-    ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
-    ee_base::ustring::set_startup_path(false, volume);
-    ee_base::ustring::set_startup_path(true, directory);
+    let (volume, directory) = ee_base::fs::spec::current_startup_paths();
+    ee_base::ustring::set_startup_paths(volume, directory);
     let path = FsPath::startup_directory_path(b"Data\\").into_shared();
     let mut definitions = GraphicDefinitions::with_catalog(FsPathHost(Some(&path)));
     let start = std::time::Instant::now();
