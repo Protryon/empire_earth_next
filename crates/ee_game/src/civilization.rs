@@ -34,6 +34,7 @@ fn replay(
     sim_world: &mut ee_sim::World,
 ) -> bool {
     use std::ops::ControlFlow::{Break, Continue};
+    let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) else { return false };
     let mut replay = Replay::new(kind, player);
     loop {
         match replay.advance(owner, sim_world) {
@@ -113,12 +114,12 @@ pub fn ee_gamecpp_civ_apply_deferred(
 
 /// Ordered HUD rows. Team eligibility and countdown arithmetic are shared
 /// with the simulation's result phase.
-pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
+pub(crate) fn wonder_countdowns(sim_world: &ee_sim::World) -> Vec<(i64, u32)> {
     let needed = crate::gamecpp::records::world_fields(&sim_world.shared).mNumberOfWondersToWin;
     if needed == 0 {
         return Vec::new();
     }
-    let time_ms = crate::gamecpp::records::PhysicsStatus::sample(&owner.shared().clock).game_ms as u32;
+    let time_ms = crate::gamecpp::records::PhysicsStatus::of(sim_world).game_ms as u32;
     {
         let world = sim_world;
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
@@ -170,7 +171,7 @@ mod tests {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert!(budget.commit(civ, 1, 0));
         });
-        assert!(owner.update(|sim_world| replay(owner, player, ReplayKind::Refresh, sim_world)));
+        assert!(owner.update(|sim_world| replay(owner, player.raw_u64(), ReplayKind::Refresh, sim_world)));
         owner.update(|world| {
             let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
             assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
@@ -179,7 +180,7 @@ mod tests {
             assert_eq!(civ.mAvailablePoints, 50);
         });
         let budget = owner.inspect(|world| UpgradeBudget::snapshot_in(world, player)).unwrap();
-        let mut player = owner.update(|world| world.take_player_by_addr(player as usize)).unwrap();
+        let mut player = owner.update(|world| world.take_player_by_addr(player.raw())).unwrap();
         player.civilization.mAvailablePoints = 49;
         assert!(!budget.commit(&mut player.civilization, 2, 7), "stale balance");
         assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[1]);

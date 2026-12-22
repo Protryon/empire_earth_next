@@ -279,7 +279,13 @@ impl Helicopter {
         let target = match approach {
             Approach::Aim => {
                 let mut enemy = [0.; 3];
-                crate::combat::cg_query::find_drop_location_for(owner, unit, 0, &mut enemy, sim_world);
+                crate::combat::cg_query::find_drop_location_for(
+                    owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    None,
+                    &mut enemy,
+                    sim_world,
+                );
                 crate::units::uu_ffi::aim_point_in(owner, unit, enemy, sim_world)
             }
             Approach::Heal(point) => point,
@@ -788,8 +794,10 @@ pub mod game {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(target));
-            crate::units::rec::order_terrain(world)
-                .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+            let tile = crate::astar::continent_grid::TilePoint { x, y };
+            crate::ids::AreaHandle::opt_u64(
+                crate::units::rec::order_terrain(world).and_then(|manager| manager.continent_at_in(world, tile)),
+            )
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
             let world = self.0;
@@ -802,13 +810,13 @@ pub mod game {
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
                 let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
-                let usable = continent != 0
+                let usable = continent.is_some()
                     && tile.is_some_and(|tile| {
                         crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
                             == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
                             && tile.terrain_type() != TERRAIN_CLIFF
                     });
-                (continent, usable)
+                (crate::ids::AreaHandle::opt_u64(continent), usable)
             });
             choose_approach(target, candidates)
         }
@@ -834,7 +842,12 @@ pub mod game {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other, sim_world) != 0
         }
         fn target_reachable(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> bool {
-            crate::combat::cg_query::can_reach_unit(self.records.owner, unit, other, sim_world)
+            crate::combat::cg_query::can_reach_unit(
+                self.records.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(other),
+                sim_world,
+            )
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {

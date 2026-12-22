@@ -5,6 +5,7 @@ use super::events::{
     EE_CP_FAVORITE_SEA as SEA, EE_CP_FAVORITE_SPACE as SPACE,
 };
 use super::{player_ops as ops, Selection};
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 use std::collections::BTreeMap;
 
@@ -91,7 +92,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             let scope = super::place_capture::placement_in(
                 w,
                 &player.ai_session().recording,
-                player.as_handle(),
+                player.handle(),
                 ops::plce::COUNT_OWN,
             );
             let placements = owned.get_or_insert_with(|| super::place_world::owned_placements_in(w, player));
@@ -124,7 +125,7 @@ impl Favorites {
     pub(super) fn advance(
         &mut self,
         world: &mut crate::World,
-        player: u64,
+        player: PlayerHandle,
         mut selected: Option<u32>,
     ) -> Option<Lines> {
         let order = if self.restore { [AIR, LAND, SEA, SPACE] } else { [LAND, SEA, AIR, SPACE] };

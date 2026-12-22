@@ -1,0 +1,14 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1528,4 +1528,11 @@
+         part.ids[#part.ids + 1] = c.id
+     end
++    -- A counter force belongs to a particular town. On land the
++    -- package sends only the first subgroup there. Leave the separate
++    -- fleet patrol to order its own ships.
++    if why == "counter" and view.era >= ERA.copper and U.hire_for_jobs(memory)
++            and (#parts.land.slots > 0 or #parts.land.ids > 0) then
++        parts.sea.slots, parts.sub.slots = {}, {}
++    end
+     local first = nil
+     for _, d in ipairs({"land", "sea", "sub", "spaceship", "air", "space"}) do

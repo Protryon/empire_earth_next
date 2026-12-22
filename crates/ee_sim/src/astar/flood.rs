@@ -14,6 +14,7 @@ use crate::astar::storage::{AStarRect, GridKind, List, Storage, StorageKind};
 #[cfg(test)]
 use crate::astar::world_view::EeAStarWorldView;
 use crate::astar::world_view::SearchView;
+use crate::ids::AreaHandle;
 
 /// Which goal a fill has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,7 +250,7 @@ impl EeAStarFlood {
         start: (i32, i32),
         goal: (i32, i32),
         mut view: SearchView<'_>,
-        sector: Option<u64>,
+        sector: Option<AreaHandle>,
     ) -> CaptureRun {
         self.start = start;
         self.goal = goal;
@@ -283,8 +284,8 @@ impl EeAStarFlood {
         // Return the ASRN record for delivery after the caller releases the world.
         {
             // Sector bounds and terrain must describe the same fill.
-            if let Some(handle) = sector {
-                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(view.world, handle);
+            if self.kind == EeAStarFloodKind::PathSector {
+                self.state.sector.sector_bounds = super::cm_passes::sector_rect_in(view.world, sector);
             }
             let mut host = FloodHost {
                 kind: self.kind,
@@ -443,7 +444,7 @@ impl ChainSlot {
 pub trait ChainGraph {
     /// `GetContinents().size()`
     fn count(&self) -> i32;
-    /// `GetContinents()[i]`'s handle, 0 for none
+    /// `GetContinents()[i]`'s handle
     fn continent(&self, i: i32) -> Obj;
     /// `GetCategory()`
     fn category(&self, object: Obj) -> u8;
@@ -494,7 +495,7 @@ struct ChainHost<'a, G: ChainGraph> {
 impl<G: ChainGraph> GraphHost for ChainHost<'_, G> {
     fn start_object(&mut self) -> Obj {
         let start = self.goal.start;
-        let id = if start != 0 { self.graph.id(start) } else { -1 };
+        let id = if start.is_some() { self.graph.id(start) } else { -1 };
         self.notes.answer(EV_GRAPH_START, [0, 0, 0, 0, 0], id);
         start
     }
@@ -571,7 +572,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
     let mut st = GraphStorage::new(GraphKind::Terrain);
     st.init(node_count);
     let mut m = GraphMachineState::default();
-    let mut goal = ChainGoal { start_tile: (0, 0), start: 0, kinds: [false; 5], count: 0 };
+    let mut goal = ChainGoal { start_tile: (0, 0), start: None, kinds: [false; 5], count: 0 };
     if matches!(kind, CHAIN_LAND_CLIFF | CHAIN_LAND_WATER_CLIFF | CHAIN_LAND_CLIFF_SPACE) {
         goal.kinds[3] = true;
     }
@@ -584,7 +585,7 @@ pub(crate) fn number_chains<G: ChainGraph>(kind: u32, graph: &mut G, notes: &mut
     goal.kinds[1] = true;
     for i in (0..node_count).rev() {
         let continent = graph.continent(i);
-        if continent == 0 || graph.category(continent) != CATEGORY_LAND {
+        if continent.is_none() || graph.category(continent) != CATEGORY_LAND {
             continue;
         }
         if slot.is_some_and(|slot| graph.chain_id(continent, slot) != 0) {
@@ -798,33 +799,38 @@ mod tests {
         next: u16,
     }
 
+    /// Continent `n` is handle `n`, listed at `n - 1`.
+    fn at(continent: Obj) -> usize {
+        continent.expect("a continent").raw() - 1
+    }
+
     impl ChainGraph for Chains {
         fn count(&self) -> i32 {
             self.cats.len() as i32 + 1
         }
         fn continent(&self, i: i32) -> Obj {
-            i as Obj
+            AreaHandle::from_raw(i as usize)
         }
         fn category(&self, o: Obj) -> u8 {
-            self.cats[o - 1]
+            self.cats[at(o)]
         }
         fn id(&self, o: Obj) -> i32 {
-            o as i32
+            at(o) as i32 + 1
         }
         fn chain_id(&self, o: Obj, _chain_kind: ChainSlot) -> u16 {
-            self.ids[o - 1]
+            self.ids[at(o)]
         }
         fn set_chain_id(&mut self, o: Obj, _chain_kind: ChainSlot, id: u16) {
-            self.ids[o - 1] = id;
+            self.ids[at(o)] = id;
         }
         fn center(&self, o: Obj) -> TilePoint {
-            TilePoint { x: (o - 1) as i32 * 10, y: 0 }
+            TilePoint { x: at(o) as i32 * 10, y: 0 }
         }
         fn num_neighbors(&self, o: Obj) -> u32 {
-            self.neighbors[o - 1].len() as u32
+            self.neighbors[at(o)].len() as u32
         }
         fn neighbor(&self, o: Obj, i: u32) -> Obj {
-            self.neighbors[o - 1][i as usize] + 1
+            AreaHandle::from_raw(self.neighbors[at(o)][i as usize] + 1)
         }
         fn next_chain_id(&mut self, _chain_kind: ChainSlot) -> u16 {
             self.next += 1;

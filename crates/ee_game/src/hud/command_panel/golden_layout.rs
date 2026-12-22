@@ -84,14 +84,12 @@ fn replays_the_cpp_golden() {
         let mut out = vec![case[0].to_string(), "  removehotkeys 2".to_string()];
         let mut shown = Vec::new();
         for button in &buttons {
-            match button.kind {
-                EE_SCREENS_PANEL_TECH => out.push(format!(
-                    "  tech {} {} {unit_type} {}",
-                    button.control,
-                    ids[button.research as usize],
-                    one("id")
-                )),
-                _ => out.push(format!("  command {} {}", button.control, button.button)),
+            match button.action {
+                PanelAction::Research(research) => {
+                    out.push(format!("  tech {} {} {unit_type} {}", button.control, ids[research], one("id")))
+                }
+                PanelAction::Command(command) => out.push(format!("  command {} {command}", button.control)),
+                PanelAction::Stop => out.push(format!("  command {} 3", button.control)),
             }
             shown.push(button.control);
         }

@@ -10,10 +10,11 @@ use crate::astar::cm_queries;
 use crate::astar::cm_query::PathRegion;
 use crate::astar::hull::EeHullPoint;
 use crate::astar::objects;
+use crate::ids::AreaHandle;
 
 const CATEGORY_LAND: u8 = 1;
 
-fn shore(world: &crate::World, h: u64) -> Vec<EeHullPoint> {
+fn shore(world: &crate::World, h: Option<AreaHandle>) -> Vec<EeHullPoint> {
     let Some(objects::AreaPayload::Continent(c)) = world.areas().payload(h) else {
         return Vec::new();
     };
@@ -50,7 +51,7 @@ impl ShoreHost for Manager<'_> {
 pub(crate) fn continent_shore_next_to(
     world: &crate::World,
     manager: Option<&EeAStarCmRecord>,
-    h: u64,
+    h: Option<AreaHandle>,
     id: u16,
 ) -> Vec<(i32, i32)> {
     let mut out = Vec::new();
@@ -67,7 +68,7 @@ pub(crate) fn continent_shore_next_to(
 pub(crate) fn continent_shore_in_regions_in(
     world: &crate::World,
     record: &EeAStarCmRecord,
-    h: u64,
+    h: Option<AreaHandle>,
     ids: &[u16],
     region_type: PathRegion,
 ) -> Vec<(i32, i32)> {
@@ -92,14 +93,18 @@ pub(crate) fn continent_shore_in_regions_in(
 fn transport_shore_preserves_order_without_a_registered_manager() {
     let mut world = crate::World::new();
     let record = EeAStarCmRecord::new();
-    assert!(continent_shore_next_to(&world, Some(&record), 17, 1).is_empty());
-    assert!(continent_shore_in_regions_in(&world, &record, 17, &[1], PathRegion::WaterBody).is_empty());
+    let handle = AreaHandle::fixture(17);
+    assert!(continent_shore_next_to(&world, Some(&record), Some(handle), 1).is_empty());
+    assert!(continent_shore_in_regions_in(&world, &record, Some(handle), &[1], PathRegion::WaterBody).is_empty());
 
     let mut continent = Box::<objects::EeAStarContinentObj>::default();
     for pt in [EeHullPoint::new(3, 1), EeHullPoint::new(2, 4)] {
         continent.rec.lists_mut().add_shore_tile(pt);
     }
-    world.areas_mut().insert_continent_for_test(17, continent);
-    assert_eq!(continent_shore_next_to(&world, None, 17, 0), [(2, 4), (3, 1)]);
-    assert_eq!(continent_shore_in_regions_in(&world, &record, 17, &[0], PathRegion::WaterBody), [(3, 1), (2, 4)]);
+    world.areas_mut().insert_continent_for_test(handle, continent);
+    assert_eq!(continent_shore_next_to(&world, None, Some(handle), 0), [(2, 4), (3, 1)]);
+    assert_eq!(
+        continent_shore_in_regions_in(&world, &record, Some(handle), &[0], PathRegion::WaterBody),
+        [(3, 1), (2, 4)]
+    );
 }

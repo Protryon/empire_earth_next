@@ -32,9 +32,9 @@ impl AcceptedStance {
         let player = |id: u32| {
             let index = id as usize;
             if let Some(view) = roster {
-                return Some(view.player(index)?.handle());
+                return Some(view.player(index)?.key());
             }
-            Some(world.player(PlayerId::from_index(index)?)?.as_handle())
+            Some(world.player(PlayerId::from_index(index)?)?.handle())
         };
         // Never pass a missing target as zero, which denotes the player
         // itself inside the sight and diplomacy routines.

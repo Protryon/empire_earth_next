@@ -13,9 +13,9 @@ use ee_sim::{
     world::game_hooks::WorldStore,
     World,
 };
-use std::sync::Arc;
+use std::rc::Rc;
 
-fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
+fn tick(store: &Rc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
     let outcome = offline::advance(store, offline::Inputs { weather: Some(climate.manager()), ..Default::default() })
         .unwrap()
         .unwrap();
@@ -27,7 +27,7 @@ fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
 
 #[test]
 fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
-    let source = Arc::new(WorldStore::new(World::new()));
+    let source = Rc::new(WorldStore::new(World::new()));
     source.update(|world| world.restore_gameplay_seed(27));
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
@@ -39,7 +39,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let terrain = source.inspect(TerrainArchive::save).unwrap();
     let storms = weather.save(&source).unwrap();
 
-    let target = Arc::new(WorldStore::new(World::new()));
+    let target = Rc::new(WorldStore::new(World::new()));
     target.update(|world| {
         world.set_standalone_rate(1, 1.);
         world.install_legacy_physics(source.shared().clock.saved());
@@ -184,7 +184,7 @@ fn place_unit(world: &mut World, size: u32) -> ee_sim::ids::UnitId {
     if size != 0 {
         map.init_unit_regions(12u32.div_ceil(size), size as i32);
         // Ordinary units contribute the no-complex-unit sentinel.
-        map.unit_regions_mut().unwrap().add(11 / size, 2 / size, 0);
+        map.unit_regions_mut().unwrap().add(11 / size, 2 / size, None);
     }
     key
 }
@@ -233,7 +233,7 @@ fn occupied_maps_require_the_matching_full_archive_and_rebuild_empty_grids_first
         let map = target.map().unwrap();
         assert_eq!(map.tile(11, 2).unwrap().units(), &[handle]);
         if let Some(table) = map.unit_regions_ref() {
-            assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[0]);
+            assert_eq!(table.region(11 / size, 2 / size).unwrap().as_slice(), &[None]);
         }
         assert_eq!(TerrainArchive::save_with_units(&target, &saved).unwrap(), bytes);
     }
@@ -248,7 +248,7 @@ fn empty_combat_regions_survive_terrain_only_but_orphan_entries_are_rejected() {
     TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
     let grid = target.map().unwrap().unit_regions_ref().unwrap();
     assert_eq!((grid.count(), grid.size()), (9, 5));
-    target.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, 0);
+    target.map_mut().unwrap().unit_regions_mut().unwrap().add(1, 1, None);
     assert!(TerrainArchive::save(&target).is_err());
     target.map_mut().unwrap().init_unit_regions(2, 5);
     assert!(TerrainArchive::save(&target).is_err());

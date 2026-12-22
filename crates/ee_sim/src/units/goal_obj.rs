@@ -4,7 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 
 use crate::units::gather::GOAL_GATHER;
@@ -421,7 +421,13 @@ impl GoalSeed {
                 if !world.goals().executes_orders() {
                     return Some(goal);
                 }
-                crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                crate::combat::goal_attack::create_in(
+                    world,
+                    goal,
+                    UnitHandle::from_u64(attacker),
+                    UnitHandle::from_u64(target),
+                    convert,
+                );
                 return Some(goal);
             }
             Self::BuildByWorker { worker, target } => {
@@ -453,7 +459,7 @@ impl GoalSeed {
                 if !world.goals().executes_orders() {
                     return Some(goal);
                 }
-                crate::combat::goal_heal::create_in(world, goal, patient);
+                crate::combat::goal_heal::create_in(world, goal, UnitHandle::from_u64(patient));
                 return Some(goal);
             }
             Self::TownPatrol(group) => {
@@ -954,10 +960,10 @@ impl GoalCall {
         let record = goals.get_mut(goal);
         if let Some(attack) = record.filter(|g| g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT) {
             match &mut attack.state {
-                GoalKind::AttackUnit(state) => state.attacker = owner,
+                GoalKind::AttackUnit(state) => state.attacker = UnitHandle::from_u64(owner),
                 state => {
                     *state = GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                        attacker: owner,
+                        attacker: UnitHandle::from_u64(owner),
                         ..Default::default()
                     })
                 }
@@ -1478,11 +1484,19 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
         for (target, status) in [(43, 3), (41, 0)] {
-            let saved = EeCombatHealGoal { target, elapsed: 81, location: [1, 2, 3] };
+            let saved = EeCombatHealGoal {
+                target: None,
+                saved: std::num::NonZeroU32::new(target),
+                elapsed: 81,
+                location: [1, 2, 3],
+            };
             world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
             assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
             let expected = if status == 0 { handle } else { 0 };
-            assert_eq!(GoalRecord::in_world(&world, goal).heal(), EeCombatHealGoal { target: expected, ..saved });
+            assert_eq!(
+                GoalRecord::in_world(&world, goal).heal(),
+                EeCombatHealGoal { target: UnitHandle::from_u64(expected), saved: None, ..saved }
+            );
         }
         assert_eq!(world.units().holders(parent), Some(2));
         assert_eq!(world.units().holders(part), Some(1));
@@ -1573,9 +1587,14 @@ mod tests {
             let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
             let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
             world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
-            world
-                .goals_mut()
-                .set_kind_state(heal, GoalKind::Heal(EeCombatHealGoal { target, elapsed: 11, ..Default::default() }));
+            world.goals_mut().set_kind_state(
+                heal,
+                GoalKind::Heal(EeCombatHealGoal {
+                    target: UnitHandle::from_u64(target),
+                    elapsed: 11,
+                    ..Default::default()
+                }),
+            );
             let link = GoalLink::read(world, Some(heal));
             let point = link.prepare(GoalAction::Location);
             let sum = link.prepare(GoalAction::Checksum);
@@ -1714,7 +1733,7 @@ mod tests {
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 sidestep: 5,
-                target: 44,
+                target: UnitHandle::from_raw(44),
                 ..Default::default()
             }),
         );
@@ -1722,7 +1741,10 @@ mod tests {
             update_attempts(&mut goals, goal, attempts, Some(8), reset);
             let g = goals.get(goal).unwrap();
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
-            assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
+            assert_eq!(
+                (g.action, g.path_attempts, a.sidestep, a.target),
+                (8, attempts, expected, UnitHandle::from_raw(44))
+            );
         }
     }
 
@@ -2107,7 +2129,7 @@ mod tests {
                 f(&mut self.0.try_lock().expect("no outstanding goal world borrow"));
             }
         }
-        const CONTINENT: u64 = 0xc201;
+        const CONTINENT: crate::ids::AreaHandle = crate::ids::AreaHandle::fixture(0xc201);
         let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
@@ -2124,7 +2146,7 @@ mod tests {
                     rec.width = 8;
                     rec.height = 8;
                     rec.continent_ids = Some(vec![1u16; 64].into_boxed_slice());
-                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, CONTINENT];
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(CONTINENT)];
                 }
                 let pid = crate::ids::PlayerId::new(1).unwrap();
                 let mut player = Box::new(crate::world::Player::new());

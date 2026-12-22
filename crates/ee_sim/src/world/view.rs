@@ -10,7 +10,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
-use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
+use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
 
@@ -93,7 +93,8 @@ enum ReadSession<'w> {
     RecordsOnly,
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
-    StandaloneVm(std::sync::Weak<WorldStore>),
+    Host(&'w dyn Host),
+    StandaloneVm(std::rc::Weak<WorldStore>),
     #[cfg(any(test, feature = "test-world"))]
     Fixture(&'w dyn GameWorld),
 }
@@ -102,7 +103,8 @@ impl<'w> ReadSession<'w> {
     #[track_caller]
     fn bind(owner: &'w dyn GameWorld) -> Self {
         match owner.access(std::panic::Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => Self::Live(store),
+            Access::Standalone(store) => Self::Live(store),
+            Access::Connected(host) => Self::Host(host),
             Access::StandaloneVm(store) => Self::StandaloneVm(store.clone()),
             Access::ScriptCommand(command) => Self::Live(&command.0),
             #[cfg(any(test, feature = "test-world"))]
@@ -162,11 +164,12 @@ impl WorldPublication {
     }
 
     /// Bind a fresh script callback to a weak store on the current thread.
-    pub(crate) fn read_for_vm(self, store: &std::sync::Weak<WorldStore>) -> WorldRead<'static> {
+    pub(crate) fn read_for_vm(self, store: &std::rc::Weak<WorldStore>) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 
     /// Sample published records on the current thread without borrowing an arena.
+    #[cfg(test)]
     pub(crate) fn read(self) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }
@@ -263,6 +266,7 @@ impl RecordRead<'_> {
         match self.session {
             ReadSession::Borrowed(world) => read(world),
             ReadSession::Live(store) => store.inspect(read),
+            ReadSession::Host(host) => host.inspect(std::panic::Location::caller(), read),
             ReadSession::StandaloneVm(ref store) => store.upgrade()?.inspect(read),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(read),
@@ -311,6 +315,7 @@ impl<'w> WorldRead<'w> {
             ReadSession::Resources(resources) => resources.clone(),
             ReadSession::Borrowed(world) => world.shared.clone(),
             ReadSession::Live(store) => store.shared(),
+            ReadSession::Host(host) => host.session().clone(),
             ReadSession::StandaloneVm(store) => store.upgrade()?.shared(),
             #[cfg(any(test, feature = "test-world"))]
             ReadSession::Fixture(owner) => owner.inspect(|world| world.shared.clone()),
@@ -355,6 +360,14 @@ impl<'w> WorldRead<'w> {
         Self {
             publication: WorldPublication { records: Some(records.clone()) },
             handles: RecordRead::new(ReadSession::Live(store)),
+        }
+    }
+
+    /// The same for a World whose store the host does not lend.
+    pub fn from_host(host: &'w dyn Host, records: &PublishedWorld) -> Self {
+        Self {
+            publication: WorldPublication { records: Some(records.clone()) },
+            handles: RecordRead::new(ReadSession::Host(host)),
         }
     }
 
@@ -739,13 +752,16 @@ impl<'t> UnitView<'t> {
     pub fn complex_unit_id(&self) -> Option<crate::ids::UnitId> {
         self.unit_fields().mComplexUnit
     }
-    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock (0: none).
-    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
-        match self.unit_fields().mComplexUnit {
-            None => 0,
-            Some(id) if self.unit_id == id => self.object.raw_u64(),
-            Some(id) => world.units().handle_of(id).unwrap_or(0),
+    /// `mComplexUnit`'s handle resolved against `world` without re-entering the global world lock.
+    pub fn complex_key_in(&self, world: &crate::World) -> Option<crate::ids::UnitHandle> {
+        match self.unit_fields().mComplexUnit? {
+            id if self.unit_id == id => Some(self.object),
+            id => world.units().key_of(id),
         }
+    }
+    /// [`Self::complex_key_in`] as an integer (0: none), for the callers that still pass one.
+    pub fn complex_unit_handle_in(&self, world: &crate::World) -> u64 {
+        crate::ids::UnitHandle::opt_u64(self.complex_key_in(world))
     }
     /// `mComplexUnit`'s handle (0: none; the unit itself for every complex unit on the map)
     pub fn complex_unit_handle(&self) -> u64 {
@@ -1558,8 +1574,12 @@ impl<'t> WorldView<'t> {
     pub fn player_handle(&self, index: usize) -> Option<u64> {
         self.player_key(index).map(PlayerHandle::raw_u64)
     }
+    pub fn current_player_key(&self) -> Option<PlayerHandle> {
+        self.player_key(usize::try_from(self.current_player_index()).ok()?)
+    }
+    /// [`Self::current_player_key`] as an integer, for the callers that still pass one.
     pub fn current_player_handle(&self) -> Option<u64> {
-        self.player_handle(usize::try_from(self.current_player_index()).ok()?)
+        self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<u64> {
         let handle = self.records.with_rts(|r| r.mMap) as u64;

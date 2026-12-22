@@ -5,15 +5,15 @@
 
 use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
-use crate::combat::walks::EeCombatHandle;
+use crate::ids::{PlayerHandle, StatsHandle, UnitHandle};
 
 /// Fields used by combat queries and goal evaluation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredUnit {
     /// the handle of the unit the record is of
-    pub object: u64,
+    pub object: Option<UnitHandle>,
     /// `mPlayer` (the player object of the list that holds the unit: `RTSPlayer::InsertUnit` sets both)
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     /// `RTSUnit::mUnitID`
     pub id: u32,
     /// ee_units' `EE_OBJECT_*` (`EE_COMBAT_STORED_COMPLEX_UNIT`: an `EEComplexUnit`)
@@ -59,8 +59,8 @@ pub struct EeCombatStoredUnit {
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
-    /// `mStats` (the upgrade's handle, 0: none): the stats table's key ([`stats_of_in`])
-    pub stats: u64,
+    /// `mStats` (the upgrade's handle): the stats table's key ([`stats_of_in`])
+    pub stats: Option<StatsHandle>,
 }
 
 /// Stats used by combat, with floats represented by their bits.
@@ -100,11 +100,9 @@ pub struct EeCombatStoredPlayer {
 const CRUSADER_FIRST: u32 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u32;
 const CRUSADER_LAST: u32 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u32;
 
-/// The record of a unit object in `w` (`None` for 0 or unknown; in unit tests checks the fixture's overrides first).
-pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredUnit> {
-    if object == 0 {
-        return None;
-    }
+/// The record of a unit object in `w` (`None` without one; in unit tests checks the fixture's overrides first).
+pub fn unit_of_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeCombatStoredUnit> {
+    let object = object?;
     #[cfg(test)]
     if let Some(u) = w.combat_records.units.get(&object).copied() {
         return Some(u);
@@ -114,11 +112,10 @@ pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatSt
 
 /// The caller already resolved the arena generation in this borrow.
 pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatStoredUnit {
-    let object = u.as_handle();
     let object_kind = u.rts.mObjectKind.mValue;
     let mut out = EeCombatStoredUnit {
-        object,
-        player: u.rts.mPlayer.map_or(0, |pid| w.player_handle(pid)),
+        object: u.key(),
+        player: u.rts.mPlayer.and_then(|pid| w.player_key(pid)),
         id: u.rts.mUnitID,
         object_kind,
         goal_kind: -1,
@@ -133,7 +130,7 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
             if u.unit.mComplexUnit.is_some() { EE_COMBAT_STORED_COMPLEX_SELF } else { EE_COMBAT_STORED_COMPLEX_NONE };
         out.hit_points = u.unit.mHitPoints;
         out.resource_amount = u.unit.mResourceAmount;
-        out.stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+        out.stats = u.unit.mStats;
         if let Some(cls) = u.unit.mUnitClass.and_then(|cid| w.class(cid)) {
             let cf = &cls.fields;
             out.category = cf.mCategory;
@@ -175,32 +172,28 @@ pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatS
     out
 }
 
-/// The diplomacy table of a player object in `w` (`None` for 0 or unknown; in unit tests checks overrides first).
-pub fn player_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredPlayer> {
-    if object == 0 {
-        return None;
-    }
+/// The diplomacy table of a player object in `w` (`None` without one; in unit tests checks overrides first).
+pub fn player_of_in(w: &crate::World, player: Option<PlayerHandle>) -> Option<EeCombatStoredPlayer> {
+    let player = player?;
     #[cfg(test)]
-    if let Some(p) = w.combat_records.players.get(&object).copied() {
+    if let Some(p) = w.combat_records.players.get(&player).copied() {
         return Some(p);
     }
-    if let Some(p) = w.unit_players.get(object) {
+    if let Some(p) = w.unit_players.get(player.raw_u64()) {
         return Some(EeCombatStoredPlayer { id: p.id, enemies: p.enemies });
     }
-    let pl = w.player_by_handle(object)?;
+    let pl = w.player_by_handle(player)?;
     Some(EeCombatStoredPlayer { id: pl.rts.mPlayerID, enemies: pl.saved.mEnemies })
 }
 
-/// The stats record of a stats object (`EEUnitClassUpgrade*` handle) in `w` (`None` for 0 or unknown).
-pub fn stats_of_in(w: &crate::World, object: u64) -> Option<EeCombatStoredStats> {
-    if object == 0 {
-        return None;
-    }
+/// The stats record of a stats object (`EEUnitClassUpgrade*` handle) in `w` (`None` without one).
+pub fn stats_of_in(w: &crate::World, stats: Option<StatsHandle>) -> Option<EeCombatStoredStats> {
+    let stats = stats?;
     #[cfg(test)]
-    if let Some(s) = w.combat_records.stats.get(&object).copied() {
+    if let Some(s) = w.combat_records.stats.get(&stats).copied() {
         return Some(s);
     }
-    let s = &w.upgrade(object)?.fields;
+    let s = &w.upgrade(stats.raw_u64())?.fields;
     Some(EeCombatStoredStats {
         scale: s.mScale.to_bits(),
         range: s.mRange.to_bits(),
@@ -216,26 +209,26 @@ pub fn stats_of_in(w: &crate::World, object: u64) -> Option<EeCombatStoredStats>
 }
 
 /// The stats of a unit object (`GetStats()`) in `w`: its record's stats object's fields (`None` without either).
-pub fn unit_stats_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredStats> {
+pub fn unit_stats_in(w: &crate::World, object: Option<UnitHandle>) -> Option<EeCombatStoredStats> {
     unit_of_in(w, object).and_then(|r| stats_of_in(w, r.stats))
 }
 
 /// `mEnemies[other] != 0` of the player object in `w` (false without its table).
-fn at_war_in(w: &crate::World, player: EeCombatHandle, other: u32) -> bool {
+fn at_war_in(w: &crate::World, player: Option<PlayerHandle>, other: u32) -> bool {
     player_of_in(w, player).and_then(|p| p.enemies.get(other as usize).copied()).is_some_and(|e| e != 0)
 }
 
 /// `EECombatFillCondition`'s store part: the record zeroed, then the unit's and the target's (`target`; its complex
-/// unit `complex`, 0 for none) fields in the original's order, the unit's and the target's stats from `w`
+/// unit `complex`) fields in the original's order, the unit's and the target's stats from `w`
 /// (0 without a stats object). The caller adds `human`.
 pub fn fill_condition(
     w: &crate::World,
     i: &mut EeCombatConditionIn,
     kind: i32,
-    unit: EeCombatHandle,
+    unit: Option<UnitHandle>,
     event: u32,
-    target: EeCombatHandle,
-    complex: EeCombatHandle,
+    target: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
 ) {
     *i = EeCombatConditionIn { kind, event, ..Default::default() };
     let u = unit_of_in(w, unit).unwrap_or_default();
@@ -272,7 +265,7 @@ pub fn fill_condition(
         i.target_container = i32::from(c.container);
     }
     i.target_same_player = i32::from(t.player == u.player);
-    if t.player != 0 && u.player != 0 {
+    if t.player.is_some() && u.player.is_some() {
         let (own, other) =
             (player_of_in(w, u.player).unwrap_or_default(), player_of_in(w, t.player).unwrap_or_default());
         i.target_enemy = i32::from(at_war_in(w, u.player, other.id));
@@ -288,7 +281,13 @@ pub fn fill_condition(
 
 /// `EECombatFillStep`: the record zeroed, the unit's command and id, the target's id (0 without one), the unit's
 /// reload time and fire over walls (its stats).
-pub fn fill_step(w: &crate::World, i: &mut EeCombatStepIn, kind: i32, unit: EeCombatHandle, target: EeCombatHandle) {
+pub fn fill_step(
+    w: &crate::World,
+    i: &mut EeCombatStepIn,
+    kind: i32,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+) {
     *i = EeCombatStepIn { kind, ..Default::default() };
     let u = unit_of_in(w, unit).unwrap_or_default();
     i.command = u.command;
@@ -303,7 +302,12 @@ pub fn fill_step(w: &crate::World, i: &mut EeCombatStepIn, kind: i32, unit: EeCo
 /// `EEUGHealUnit::Work`'s record, its store part: zeroed, the healer's command, the target's hit points and players
 /// (the enemy table only for another player's target, both players there), the healer's healing points and the
 /// target's max hit points (their stats). The caller adds the cinematic flag, the goal's elapsed time and the tick.
-pub fn fill_heal_work(w: &crate::World, i: &mut EeCombatHealWorkIn, unit: EeCombatHandle, target: EeCombatHandle) {
+pub fn fill_heal_work(
+    w: &crate::World,
+    i: &mut EeCombatHealWorkIn,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+) {
     *i = EeCombatHealWorkIn::default();
     let u = unit_of_in(w, unit).unwrap_or_default();
     i.command = u.command;
@@ -313,7 +317,7 @@ pub fn fill_heal_work(w: &crate::World, i: &mut EeCombatHealWorkIn, unit: EeComb
     i.target_hp = t.hit_points;
     i.max_hp = stats_of_in(w, t.stats).map_or(0, |s| s.max_hit_points);
     i.same_player = i32::from(u.player == t.player);
-    if i.same_player == 0 && t.player != 0 && u.player != 0 {
+    if i.same_player == 0 && t.player.is_some() && u.player.is_some() {
         let own = player_of_in(w, u.player).unwrap_or_default();
         i.target_enemy_of = i32::from(at_war_in(w, t.player, own.id));
     }

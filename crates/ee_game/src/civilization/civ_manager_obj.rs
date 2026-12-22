@@ -33,7 +33,9 @@ pub(crate) fn read_database<C: Cpp + ?Sized>(
     use ee_sim::tech::civ::CivDatabase;
     let bytes = read_all(c, file)?;
     let source = match table {
-        CivFile::Categories => CivDatabase::categories(c.civm_powers_cost() as i32, &ee_data::ffi::game_rules()),
+        CivFile::Categories => {
+            CivDatabase::categories(c.civm_powers_cost() as i32, &crate::gamecpp::database::data().rules)
+        }
         CivFile::Premade => CivDatabase::Premade,
         CivFile::Powers => CivDatabase::Powers,
     };

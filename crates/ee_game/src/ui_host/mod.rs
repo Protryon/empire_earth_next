@@ -7,10 +7,7 @@ pub(crate) mod fs_direct;
 pub(crate) mod game_calls;
 pub(crate) mod game_cpp;
 pub(crate) mod game_texts;
-pub mod game_view;
-pub(crate) mod game_view_calls;
-#[cfg(not(test))]
-mod game_view_ffi;
+pub(crate) mod game_view;
 #[cfg(not(test))]
 pub(crate) mod gfx_direct;
 #[cfg(test)]

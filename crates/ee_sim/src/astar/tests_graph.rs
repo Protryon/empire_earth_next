@@ -17,9 +17,14 @@ fn terrain(count: i32) -> GraphStorage {
     s
 }
 
+/// The graph object of index `index`.
+fn object(index: usize) -> Obj {
+    crate::ids::AreaHandle::from_raw(100 + index)
+}
+
 /// A node for the object `index` (its handle 100 + index) at the tile, opened at the cost.
 fn open_node(s: &mut GraphStorage, x: i32, y: i32, index: i32, cost: u32) -> i32 {
-    let n = s.new_node(x, y, 100 + index as usize, index);
+    let n = s.new_node(x, y, object(index as usize), index);
     s.nodes[n as usize].cost = cost;
     s.add_open(n);
     n
@@ -42,18 +47,18 @@ fn bucket_is_the_cpp_hash_over_27_buckets() {
 #[test]
 fn new_node_reuses_the_last_released_node_cleared() {
     let mut s = hashed(4);
-    let a = s.new_node(1, 1, 101, 1);
-    let b = s.new_node(2, 2, 102, 2);
+    let a = s.new_node(1, 1, object(1), 1);
+    let b = s.new_node(2, 2, object(2), 2);
     s.nodes[a as usize].cost = 7;
     s.nodes[a as usize].parent = b;
     s.release_node(b);
     s.release_node(a);
-    let c = s.new_node(3, 3, 103, 3);
+    let c = s.new_node(3, 3, object(3), 3);
     assert_eq!(c, a);
     assert_eq!(
         *s.node(c),
         GraphNode {
-            object: 103,
+            object: object(3),
             parent: NIL,
             next: NIL,
             prev: NIL,
@@ -65,15 +70,15 @@ fn new_node_reuses_the_last_released_node_cleared() {
             y: 3
         }
     );
-    assert_eq!(s.new_node(0, 0, 100, 0), b);
-    assert_eq!(s.new_node(0, 1, 100, 0), 2);
+    assert_eq!(s.new_node(0, 0, object(0), 0), b);
+    assert_eq!(s.new_node(0, 1, object(0), 0), 2);
 }
 
 #[test]
 fn init_sizes_the_arrays_and_clears_the_lists() {
     let mut s = hashed(3);
     let o = open_node(&mut s, 1, 1, 1, 10);
-    let c = s.new_node(2, 2, 102, 2);
+    let c = s.new_node(2, 2, object(2), 2);
     s.add_closed(c);
     assert_eq!(s.flags_at(1), TILE_OPEN);
     assert_eq!(s.flags_at(2), TILE_CLOSED);
@@ -87,8 +92,8 @@ fn init_sizes_the_arrays_and_clears_the_lists() {
     assert!(s.list(GraphList::OpenTable).is_empty());
     assert!(s.list(GraphList::Closed).is_empty());
     // the released nodes are reused: Clear splices the closed list, then the open table, onto the free list
-    assert_eq!(s.new_node(0, 0, 100, 0), o);
-    assert_eq!(s.new_node(0, 0, 100, 0), c);
+    assert_eq!(s.new_node(0, 0, object(0), 0), o);
+    assert_eq!(s.new_node(0, 0, object(0), 0), c);
 }
 
 #[test]
@@ -200,7 +205,7 @@ fn terrain_open_is_a_lifo_list() {
 fn closed_list_and_nearest_removals() {
     let mut s = hashed(16);
     for (i, (x, y)) in [(1, 1), (5, 5), (9, 9)].iter().enumerate() {
-        let n = s.new_node(*x, *y, 100 + i, i as i32);
+        let n = s.new_node(*x, *y, object(i), i as i32);
         s.add_closed(n);
     }
     assert_eq!(indices(&s, GraphList::Closed), vec![2, 1, 0]);
@@ -225,7 +230,7 @@ fn closed_list_and_nearest_removals() {
     open_node(&mut s, 7, 7, 7, 20);
     s.remove_best_open(); // 4 out; the sorted list holds 7
     open_node(&mut s, 8, 8, 8, 99); // bucket
-    let a = s.new_node(6, 6, 106, 6);
+    let a = s.new_node(6, 6, object(6), 6);
     s.push(a); // the fast list, as a terrain storage's AddOpen would
     assert_eq!(indices(&s, GraphList::SortedOpen), vec![7]);
     assert_eq!(indices(&s, GraphList::FastOpen), vec![6]);
@@ -247,7 +252,7 @@ fn closed_list_and_nearest_removals() {
 #[test]
 fn remove_closed_unlinks_from_the_middle_and_the_head() {
     let mut s = hashed(8);
-    let nodes: Vec<i32> = (0..3).map(|i| s.new_node(i, 0, 100 + i as usize, i)).collect();
+    let nodes: Vec<i32> = (0..3).map(|i| s.new_node(i, 0, object(i as usize), i)).collect();
     for &n in &nodes {
         s.add_closed(n);
     }
@@ -262,9 +267,9 @@ fn remove_closed_unlinks_from_the_middle_and_the_head() {
 #[test]
 fn path_walk_follows_the_parents() {
     let mut s = hashed(8);
-    let a = s.new_node(0, 0, 100, 0);
-    let b = s.new_node(1, 0, 101, 1);
-    let c = s.new_node(2, 0, 102, 2);
+    let a = s.new_node(0, 0, object(0), 0);
+    let b = s.new_node(1, 0, object(1), 1);
+    let c = s.new_node(2, 0, object(2), 2);
     s.nodes[b as usize].parent = a;
     s.nodes[c as usize].parent = b;
     assert_eq!(s.first_path_node(), None);
@@ -285,14 +290,17 @@ fn path_walk_follows_the_parents() {
 #[test]
 fn list_views_carry_the_parent_and_own_index() {
     let mut s = hashed(8);
-    let a = s.new_node(3, 4, 100, 0);
-    let b = s.new_node(5, 6, 101, 1);
+    let a = s.new_node(3, 4, object(0), 0);
+    let b = s.new_node(5, 6, object(1), 1);
     s.nodes[b as usize].parent = a;
     s.nodes[b as usize].cost = 9;
     s.nodes[b as usize].path_cost = 7;
     s.nodes[b as usize].estimate = 2;
-    assert_eq!(s.view(b), GraphNodeView { x: 5, y: 6, cost: 9, path_cost: 7, estimate: 2, index: 1, object: 101 });
-    assert_eq!(s.view(a).object, 100);
+    assert_eq!(
+        s.view(b),
+        GraphNodeView { x: 5, y: 6, cost: 9, path_cost: 7, estimate: 2, index: 1, object: object(1) }
+    );
+    assert_eq!(s.view(a).object, object(0));
 }
 
 // ---- the machine ----
@@ -355,14 +363,14 @@ impl Fake {
         }
     }
     fn id(object: Obj) -> usize {
-        object - 100
+        object.expect("a graph object").raw() - 100
     }
 }
 
 impl GraphHost for Fake {
     fn start_object(&mut self) -> Obj {
         self.events.push(format!("o{}", self.start));
-        100 + self.start
+        object(self.start)
     }
     fn goal_id(&mut self) -> i32 {
         if self.goal == Goal::Path {
@@ -392,7 +400,7 @@ impl GraphHost for Fake {
         self.graph.neighbors[Fake::id(object)].len() as u32
     }
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
-        100 + self.graph.neighbors[Fake::id(object)][i as usize]
+        self::object(self.graph.neighbors[Fake::id(object)][i as usize])
     }
     fn graph_location(&mut self, object: Obj) -> (i32, i32) {
         self.graph.tiles[Fake::id(object)]
@@ -565,8 +573,8 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     start(&mut s, &mut host);
     // expand by hand: pop the start, add 1 (100) and 2 (10)
     let a = s.remove_best_open();
-    add_node(&mut s, &mut host, a, 101);
-    add_node(&mut s, &mut host, a, 102);
+    add_node(&mut s, &mut host, a, crate::ids::AreaHandle::from_raw(101));
+    add_node(&mut s, &mut host, a, crate::ids::AreaHandle::from_raw(102));
     let one = s.open_node(1);
     assert_eq!(s.node(one).path_cost, 100);
     assert_eq!(s.node(one).parent, a);
@@ -574,7 +582,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     let two = s.open_node(2);
     host.costs.clear();
     host.costs.push((1, 5));
-    add_node(&mut s, &mut host, two, 101);
+    add_node(&mut s, &mut host, two, crate::ids::AreaHandle::from_raw(101));
     assert_eq!(s.node(one).parent, two);
     assert_eq!(s.node(one).path_cost, 15);
     assert_eq!(s.node(one).cost, 25);
@@ -587,7 +595,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     assert_eq!(s.closed_node(2), two);
     host.costs.clear();
     host.costs.push((2, 1));
-    add_node(&mut s, &mut host, one, 102);
+    add_node(&mut s, &mut host, one, crate::ids::AreaHandle::from_raw(102));
     assert_eq!(s.closed_node(2), NIL);
     let two2 = s.open_node(2);
     assert_eq!(two2, two);
@@ -599,7 +607,7 @@ fn a_cheaper_route_to_an_open_node_refiles_it() {
     s.nodes[two as usize].path_cost = 5;
     assert_eq!(s.remove_nearest_open(1, 0), two);
     s.add_closed(two);
-    add_node(&mut s, &mut host, one, 102);
+    add_node(&mut s, &mut host, one, crate::ids::AreaHandle::from_raw(102));
     assert_eq!(s.closed_node(2), two);
     assert_eq!(s.open_node(2), NIL);
 }
@@ -652,7 +660,7 @@ fn flood_over_a_terrain_storage_closes_every_continent() {
     assert_eq!(s.path, NIL);
     // NumberChain reads the closed and fast open lists' objects
     let objects: Vec<Obj> = s.list(GraphList::Closed).iter().map(|&n| s.node(n).object).collect();
-    assert_eq!(objects, vec![103, 102, 101, 100]);
+    assert_eq!(objects, [3, 2, 1, 0].map(object));
     // a blocked continent and its far side stay out; the search stops at the empty list
     let graph = Graph {
         tiles: vec![(0, 0), (1, 0), (2, 0), (3, 0)],
@@ -782,14 +790,14 @@ fn restart_without_any_node_makes_a_start_node_of_index_minus_one() {
     assert!(restart(&mut s, &mut host));
     assert_eq!(host.events, vec!["o0"]);
     let p = s.view(s.path);
-    assert_eq!((p.x, p.y, p.index, p.object, p.cost, p.path_cost, p.estimate), (0, 0, -1, 100, 1, 0, 1));
+    assert_eq!((p.x, p.y, p.index, p.object, p.cost, p.path_cost, p.estimate), (0, 0, -1, object(0), 1, 0, 1));
     assert_eq!(s.current, s.path);
     assert!(!host.state.found);
     assert_eq!(path_indices(&mut s), vec![-1]);
     // the node is on no list: a Clear releases it as the current node
     s.clear();
     assert_eq!(s.current, NIL);
-    assert_eq!(s.new_node(0, 0, 100, 0), 0);
+    assert_eq!(s.new_node(0, 0, object(0), 0), 0);
 }
 
 #[test]
@@ -800,7 +808,7 @@ fn next_node_prefers_the_open_node_on_a_tie_and_returns_the_other() {
     host.state.tile_x = 0;
     host.state.tile_y = 0;
     let o = open_node(&mut s, 1, 0, 1, 20);
-    let c = s.new_node(0, 1, 102, 2);
+    let c = s.new_node(0, 1, object(2), 2);
     s.nodes[c as usize].cost = 20;
     s.add_closed(c);
     // equal distances and costs: the open node, the closed one back on its list

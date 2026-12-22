@@ -278,8 +278,7 @@ fn move_camera_to_start(
         let mut location = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
         location.x = x;
         location.y = y;
-        camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
-            .set_location(location, false, true, sim_world);
+        camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_location(location, false, true, sim_world);
     }
 }
 

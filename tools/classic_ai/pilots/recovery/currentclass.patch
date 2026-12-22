@@ -1,0 +1,49 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1577,5 +1577,5 @@
+     local mem = army(memory)
+     local pool, list = free_pool(memory)
+-    local used = {}
++    local used, obsolete = {}, {}
+     for _, g in ipairs(G.all(mem)) do
+         if g.slots ~= nil and #g.slots > 0 then
+@@ -1598,5 +1598,5 @@
+                 g.slots = {}
+             else
+-                local ids, keep = {}, {}
++                local ids, keep, retired = {}, {}, 0
+                 for _, s in ipairs(g.slots) do
+                     local got = nil
+@@ -1611,11 +1611,27 @@
+                         ids[#ids + 1] = got
+                     else
+-                        if not s.asked then
+-                            U.request(view, memory, s.c, 1)
+-                            s.asked = true
+-                            s.asked_t = view.time
++                        -- An upgrade can retire a class during the ten-minute
++                        -- wait. Take any remaining soldiers first. A vacancy
++                        -- nobody can train should not hold the whole group.
++                        if view.era >= ERA.copper and obsolete[s.c] == nil then
++                            local t = U.class_tech(view, s.c)
++                            obsolete[s.c] = t and t.obsolete or false
+                         end
+-                        keep[#keep + 1] = s
++                        if obsolete[s.c] then
++                            retired = retired + 1
++                            if s.asked then U.cancel_request(memory, s.c, 1) end
++                        else
++                            if not s.asked then
++                                U.request(view, memory, s.c, 1)
++                                s.asked = true
++                                s.asked_t = view.time
++                            end
++                            keep[#keep + 1] = s
++                        end
+                     end
++                end
++                if retired > 0 then
++                    print(string.format("classic_lua army.retire id=%d held=%d drop=%d slots=%d",
++                        g.id, #g.units + #ids, retired, #keep))
+                 end
+                 g.slots = keep

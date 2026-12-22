@@ -206,18 +206,18 @@ fn the_unit_change_reads_the_context_s_unit() {
 fn a_player_s_index_is_the_last_slot_holding_it() {
     let sim_world = &mut crate::World::new();
     let mut f = fixture(sim_world);
-    let p = f.player_addr as u64;
-    f.world.rts.mPlayers[0] = p as usize;
+    let p = crate::ids::PlayerHandle::from_raw(f.player_addr);
+    f.world.rts.mPlayers[0] = f.player_addr;
     let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
-    assert_eq!(player_index(&w, 0x10), -1);
+    assert_eq!(player_index(&w, crate::ids::PlayerHandle::from_raw(0x10)), -1);
 }
 
 #[test]
 fn the_events_rounds_and_host_reads_from_the_views() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
-    let published = Some(f.world.publish_installed());
+    let published = f.world.publish_installed();
     f.world.publish_in(sim_world);
     let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as u64, f.tree_addr as u64, f.soldier_addr as u64);
@@ -234,14 +234,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         assert_eq!(second.complex, soldier);
     });
     let w = WorldView::fixture(&f.world);
-    let state = ScenarioContext::from(published.unwrap());
+    let state = ScenarioContext::from(published);
     read_world(|world| {
         assert!(state.manager(world).is_none());
         assert_eq!(state.time_of_day(world), w.fields().get().mTimeOfDay);
         assert_eq!(state.players(world), 2);
         let player = |index| state.roster_slot(index, world).and_then(|slot| slot.resolve(world));
         assert_eq!(player(0), None);
-        assert_eq!(player(1), Some(f.player_addr as u64));
+        assert_eq!(player(1), crate::ids::PlayerHandle::from_raw(f.player_addr));
         assert_eq!(player(usize::MAX), None);
     });
     assert_eq!(w.player_handle(1), Some(player));
@@ -249,7 +249,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let round = crate::scenario::round::EeScenarioRoundHost::new(
         crate::ids::ScenarioManagerId::from_raw(1 << 32).unwrap(),
         Some(2),
-        published.unwrap().into(),
+        published.into(),
     );
     read_world(|world| {
         assert_eq!(round.view(world).game_speed(), 1.5);
@@ -297,11 +297,12 @@ fn the_events_rounds_and_host_reads_from_the_views() {
         )),
         None
     );
-    let rd = |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(published), op, sim_world));
+    let rd =
+        |op| fixture_scene(None).owner().update(|sim_world| read_from(fixture_scene(Some(published)), op, sim_world));
     assert_eq!(rd(ScenarioRead::ObjectExists(0)), Some(0));
     let class = |id| {
         fixture_scene(None).owner().update(|sim_world| {
-            fixture_scene(published).records(
+            fixture_scene(Some(published)).records(
                 |records| {
                     records
                         .retained_unit(id)
@@ -334,7 +335,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(read_world(|w| state.player_choice(7.into(), w)).fixed().ok(), Some(vec![1]));
     assert_eq!(read_world(|w| state.player_choice(8.into(), w)).fixed().ok(), Some(vec![]));
     fixture_scene(None).owner().update(|sim_world| {
-        fixture_scene(published).records(
+        fixture_scene(Some(published)).records(
             |records| {
                 assert!(!records.matches_technology(&[-1, 12], 0, true));
                 assert!(!records.matches_technology(&[], 0, false));
@@ -419,9 +420,9 @@ fn capture_reads_owned_queues_tile_links_and_player_points() {
         }));
     });
 
-    let state = read_world(|world| capture_player(world, player, 0));
+    let state = read_world(|world| capture_player(world, crate::ids::PlayerHandle::from_u64(player), 0));
     assert_eq!((state.available, state.maximum), (13, 27));
-    assert_eq!(read_world(|world| capture_player(world, 0, 0)).maximum, 0);
+    assert_eq!(read_world(|world| capture_player(world, None, 0)).maximum, 0);
     use std::ops::ControlFlow::{Break, Continue};
     assert_eq!(read_world(|world| capture_placed_after(world, None)), Continue(soldier));
     assert_eq!(read_world(|world| capture_placed_after(world, Some(soldier))), Continue(f.tree_addr as u64));
@@ -597,7 +598,7 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     assert!(!fixture_scene(None)
         .owner()
         .update(|sim_world| fixture_scene(Some(header))
-            .records(|records| records.saved(u32::MAX).selected_by(0), sim_world)));
+            .records(|records| records.saved(u32::MAX).selected_by(None), sim_world)));
     assert_eq!(read(ScenarioRead::MapTileDry(-1, -1)), Some(0));
     let member = crate::scenario::objeval::MemberCheck { index: 0, include_dead: true };
     fixture_scene(None).owner().update(|sim_world| {
@@ -694,8 +695,8 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     let published = header.publish_in(&mut first);
     let view = WorldView::fixture(&header);
     let scene = ScenarioContext::from(published);
-    let handle = first.player(slot).unwrap().as_handle();
-    assert_eq!(view.current_player_handle(), Some(handle));
+    let handle = first.player(slot).unwrap().handle();
+    assert_eq!(view.current_player_key(), Some(handle));
     assert_eq!(scene.player_choice(4.into(), &first).fixed().ok(), Some(vec![2]));
     let foreign = ScenarioContext::from(header.publish_in(&mut second));
     assert_eq!(foreign.player_choice(4.into(), &second).fixed().ok(), Some(vec![]));
@@ -705,7 +706,7 @@ fn published_slot_identity_survives_without_binding_a_different_players_records(
     assert!(second.player(slot).is_some());
     assert_eq!(read_from(foreign, ScenarioRead::PlayerId(2), &second), None);
     assert!(roster_player(&second, Some(view), 2).is_none());
-    assert_eq!(roster_player(&first, Some(view), 2).unwrap().handle(), handle);
+    assert_eq!(roster_player(&first, Some(view), 2).unwrap().key(), handle);
 }
 
 #[test]
@@ -832,9 +833,11 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
     };
     let recipient = owner.inspect(|world| scene.roster_slot(2, world)).unwrap();
     let mut replacement = Box::new(Player::new());
-    let handle = owner.update(|world| world.name_player(&mut replacement));
+    let handle =
+        crate::ids::PlayerHandle::from_u64((owner.update(|world| world.name_player(&mut replacement))).raw_u64())
+            .unwrap();
     let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
-    assert_ne!(original.as_handle(), handle);
+    assert_ne!(original.handle(), handle);
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(2), sim_world)), Some(handle));
     assert_eq!(owner.inspect(|world| recipient.resolve(world)), Some(handle));
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(3), sim_world)), None);

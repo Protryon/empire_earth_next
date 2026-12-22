@@ -1,0 +1,8 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -246,4 +246,5 @@
+             local r = math.max(1, R.class_of(target.type).size or 1)
+             local function fits(ax, ay)
++                if view.era < ERA.copper then return true end
+                 local ok, bx, by = clear_drop(class, ax, ay, s)
+                 if ok then return true end

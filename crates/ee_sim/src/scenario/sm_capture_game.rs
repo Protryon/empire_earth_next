@@ -77,9 +77,7 @@ impl CaptureWorld for Game<'_> {
         // Sample the two presentation-only words at the original commit
         // point, after any camera command from the effect has completed.
         let owner = self.scene.owner();
-        if self.scene.header.is_some()
-            && matches!(owner.access(std::panic::Location::caller()), Access::Connected { .. })
-        {
+        if self.scene.header.is_some() && matches!(owner.access(std::panic::Location::caller()), Access::Connected(_)) {
             owner.deliver_immediate(Output::ScenarioEffectTrace(record.data), sim_world);
         } else {
             record.u32(0);

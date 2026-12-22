@@ -4194,12 +4194,21 @@ local function raid_step(view, memory)
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
+    -- A land raid has no transports. Use the same reachability
+    -- check as a party that has already landed on an island.
+    if view.era >= ERA.copper then g.same_land = true end
     if x then
         g.same_land = true
         print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
     end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
+    if view.era >= ERA.copper then
+        for k = 1, #g.units, 20 do
+            print(string.format("classic_lua party.sent id=%d n=%d phase=%d members=%s",
+                g.id, #g.units, view.epoch, table.concat(g.units, ",", k, math.min(k + 19, #g.units))))
+        end
+    end
     if warning then
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
@@ -4495,9 +4504,123 @@ function M.pool_take(memory, class)
     return nil
 end
 
+-- The engine forwards the old IDs of upgraded soldiers for ten
+-- minutes. Refresh the group's own list while both IDs still work.
+-- Otherwise a living soldier can stay held after the group loses it.
+local function refresh_members(view, memory, a)
+    if view.time < (a.next_ids or 0) or G.over_share(700) then return end
+    a.next_ids = view.time + 30000
+    for _, g in ipairs(G.all(a)) do
+        if #g.units > 0 then
+            local cols = ai.get(g.units, {"id", "player"})
+            for k, old in ipairs(g.units) do
+                local id = cols.id[k]
+                if id and id ~= old and cols.player[k] == memory.me then
+                    g.units[k] = id
+                    g.aims[old] = nil
+                    if g.role == "raid" then
+                        print(string.format("classic_lua party.swap id=%d old=%d new=%d", g.id, old, id))
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- A hospital visit ends once the guard is fit or after two minutes.
+-- A unit can still be called away to fight before it heals.
+local function check_visits(now, memory, a)
+    local booked = {}
+    if not a.ward then return booked end
+    for _, id in ipairs(ai.keys(a.ward)) do
+        local last = a.ward[id]
+        local u, h = ai.unit(id), ai.unit(last.site)
+        local why
+        if not u or u.player ~= memory.me or (u.hp or 0) <= 0 then
+            why = "lost"
+        elseif not h or h.player ~= memory.me or (h.hp or 0) <= 0 then
+            why = "site"
+        else
+            if R.d2(u.x, u.y, h.x, h.y) <= 16 then last.near = 1 end
+            if u.hp * 10 >= u.hp_max * 9 then
+                why = "well"
+            elseif now - last.start >= 120000 then
+                why = "time"
+            end
+        end
+        if why then
+            print(string.format("classic_lua clinic.end id=%d why=%s near=%d ms=%d hp=%d gain=%d",
+                id, why, last.near, now - last.start, u and u.hp or 0, u and u.hp and u.hp - last.hp or 0))
+            a.ward[id] = nil
+        else
+            booked[u.id] = true
+        end
+    end
+    return booked
+end
+
+-- Let idle guards near a completed hospital recover between fights.
+-- They remain available for new orders from their group or the militia.
+local function guard_rest(view, memory, a)
+    if view.era < ERA.copper or memory.t.deathmatch or view.time ~= a.pool_t
+            or G.over_share(700) then return end
+    local now = view.time
+    local booked = check_visits(now, memory, a)
+    local x, y = view.town_x, view.town_y
+    if x < 0 or view.threat_strength > 0 or a.push_hold then return end
+    local g = G.role(a, "pool")
+    if not g or g.task ~= "defend" or g.state ~= "arrived" or #g.units < 3 then return end
+    local sites = ai.units{type = C.hospital, built = true, near = {x, y, 12}, limit = 4}
+    if #sites == 0 then return end
+    local wards = {}
+    for _, id in ipairs(sites) do
+        local h = ai.unit(id)
+        if h and h.player == memory.me and (h.hp or 0) > 0 and not R.danger_at(memory, h.x, h.y)
+                and #ai.seen{enemy = true, armed = true, near = {h.x, h.y, 8}, limit = 1} == 0 then
+            wards[#wards + 1] = h
+        end
+    end
+    if #wards == 0 then return end
+    -- A guard may have upgraded since the group was last refreshed.
+    -- Check the active unit ID as well as the one held by the group.
+    local col = ai.get(g.units, {"hp", "hp_max", "id"})
+    local patient, site, dist
+    for i, id in ipairs(g.units) do
+        local hp, mx = col.hp[i], col.hp_max[i]
+        if hp and mx and hp > 0 and hp * 10 < mx * 9 and not G.committed[id]
+                and not G.committed[col.id[i]] and not booked[col.id[i]]
+                and (not patient or hp * patient.hp_max < patient.hp * mx) then
+            local u = ai.unit(id)
+            if u and u.player == memory.me and not u.inside and u.action == "idle" and (u.speed or 0) > 0
+                    and R.d2(u.x, u.y, x, y) <= 100 then
+                local closest, dd
+                for _, h in ipairs(wards) do
+                    local d = R.d2(u.x, u.y, h.x, h.y)
+                    if not dd or d < dd then closest, dd = h, d end
+                end
+                if dd > 16 and dd <= 14 * 14 and ai.reach(u.x, u.y, closest.x, closest.y)
+                        and not R.tower_risk(memory, u, closest, true) then
+                    local tech, kind = U.class_tech(view, u.type), R.class_of(u.type).ai_kind
+                    if not (tech and tech.obsolete) and kind ~= KIND_ARTILLERY and kind ~= KIND_SIEGE then
+                        patient, site, dist = u, closest, dd
+                    end
+                end
+            end
+        end
+    end
+    if not patient then return end
+    if ai.move({patient.id}, site.x, site.y, {forced = false}) == "ok" then
+        a.ward = a.ward or {}
+        a.ward[patient.id] = {site = site.id, start = now, hp = patient.hp, near = 0}
+        print(string.format("classic_lua clinic.visit id=%d cls=%s site=%d x=%d y=%d hp=%d max=%d d=%d",
+            patient.id, patient.type, site.id, site.x, site.y, patient.hp, patient.hp_max, dist))
+    end
+end
+
 function M.step(view, memory)
     local a = army(memory)
     G.init(a)
+    refresh_members(view, memory, a)
     pool_step(view, memory)
     push_step(view, memory)
     raid_step(view, memory)
@@ -4595,6 +4718,7 @@ function M.step(view, memory)
         print(string.format("classic_lua army groups=%d units=%d slots=%d packages=%d allowance=%d room=%d", n, units,
             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
     end
+    guard_rest(view, memory, a)
 end
 
 return M

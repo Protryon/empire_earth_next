@@ -125,7 +125,7 @@ mod imp {
                     .unwrap_or_default();
                 let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
                 let other = other.as_deref().unwrap_or(c"");
-                (ee_base::plat_core::string::compare_ignore_case(owned.as_bytes(), other.to_bytes()) == 0) as i64
+                ee_base::plat_core::utf8::compare_folded(owned.as_bytes(), other.to_bytes()).is_eq() as i64
             }
             AppCmd::MessageShowError(text_h, title_h) => {
                 // The platform dialog can process nested UI events that change either string.
@@ -156,7 +156,7 @@ mod imp {
             }
             AppCmd::DataArchivePresent => {
                 let mut path = startup_path(false).to_vec();
-                path.extend_from_slice(&startup_path(true));
+                path.extend_from_slice(startup_path(true));
                 path.extend_from_slice(b"data\\data");
                 // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
                 path.extend_from_slice(b".ssa");
@@ -250,7 +250,9 @@ mod imp {
         b: bool,
         sim_world: &mut ee_sim::World,
     ) {
-        ee_sim::units::player_units::add_pending_units(owner, pl as u64, a, b, sim_world);
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            ee_sim::units::player_units::add_pending_units(owner, player, a, b, sim_world);
+        }
     }
     pub(crate) fn mouse_set_window_bounds(sim_world: &mut ee_sim::World) {
         exec(AppCmd::MouseSetWindowBounds, sim_world);

@@ -107,7 +107,7 @@ fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, FileHandle)) 
 }
 
 /// The campaign's background image (a file of Scenarios, below the scenario prefix) given to `show` when the data
-/// path has it (`EE_SCREENS_GAME_CS_MAP_BACKDROP`: the model owns it); the
+/// path has it (the model owns it); the
 /// found spec deleted after.
 pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&mut C, &[u8])) {
     let mut name = Vec::new();
@@ -125,7 +125,7 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
 }
 
 /// The scenario intro's map picture's file (`GetMap`'s, below Scenarios unless it names the folder):
-/// `EE_SCREENS_GAME_SI_MAP_BACKDROP`'s backdrop, the scenario model owns it.
+/// the intro's backdrop, the scenario model owns it.
 pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
     let file = spec_file(c, |c, spec| {
         c.intro_get_map(spec);
@@ -228,17 +228,19 @@ pub(crate) fn si_set_flag<C: Cpp + ?Sized>(c: &mut C, flag: IntroFlag, enabled: 
     c.intro_set_flag(flag, enabled);
 }
 
-pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) -> u32 {
-    // the briefing sound once (below Sounds\ unless its file names the folder)
+/// The briefing sound once (below Sounds\ unless its file names the folder): its instance.
+pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, last: Option<u32>) -> Option<u32> {
+    // the sound manager's number for no instance
+    const NO_SOUND: u32 = u32::MAX;
     let file = spec_file(c, |c, spec| {
         c.intro_get_sound(spec);
     });
     let file = in_folder(file, b"Sounds\\");
     c.sound_set_latency(500);
-    let (mut sample, mut id): (u32, u32) = (0, sound);
+    let (mut sample, mut id): (u32, u32) = (0, last.unwrap_or(NO_SOUND));
     c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
     c.sound_register_one_shot(sample, id);
-    id
+    (id != NO_SOUND).then_some(id)
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(
@@ -564,8 +566,8 @@ pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.key_shift_value() as u32
 }
 
-pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> u32 {
-    c.sc_ch_mouse_inside(form) as u32
+pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> bool {
+    c.sc_ch_mouse_inside(form)
 }
 
 pub(crate) fn cl_unpause<C: Cpp + ?Sized>(c: &mut C) {
@@ -623,10 +625,6 @@ pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
-}
-
-pub(crate) fn pgs_protocol<C: Cpp + ?Sized>(c: &mut C) {
-    c.sc_pgs_protocol();
 }
 
 pub(crate) fn pgs_sci_delete<C: Cpp + ?Sized>(c: &mut C) {

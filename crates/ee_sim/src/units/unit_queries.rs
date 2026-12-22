@@ -169,6 +169,11 @@ impl UnitAddress for super::rec::UnitRef {
         self.id_in(world.units())
     }
 }
+impl UnitAddress for Option<crate::ids::UnitHandle> {
+    fn handle(self, _: &crate::World) -> u64 {
+        crate::ids::UnitHandle::opt_u64(self)
+    }
+}
 impl UnitAddress for u64 {
     fn handle(self, _: &crate::World) -> u64 {
         self

@@ -9,6 +9,7 @@
 //! gives the same list), `binary_search`/`lower_bound` over the sorted lists, `std::find` from the front.
 
 use crate::astar::hull::EeHullPoint;
+use crate::ids::AreaHandle;
 
 /// The id lists, by `EeAStarContinentList`'s numbers.
 pub const EE_ASTAR_CONTINENT_LISTS: usize = 7;
@@ -36,7 +37,7 @@ pub struct EeAStarContinentLists {
     choke_points: Vec<i32>,
     ids: [Vec<u16>; EE_ASTAR_CONTINENT_LISTS],
     /// `mNeighbors`: the adjacent continents (the `EEAIContinent*`s, the chain machine's graph edges)
-    neighbors: Vec<u64>,
+    neighbors: Vec<Option<AreaHandle>>,
 }
 
 /// `EEAIContinent`'s own members (`ee_astar_continent_init` / `ee_astar_continent_free` in its ctor and dtor).
@@ -54,11 +55,11 @@ pub struct EeAStarContinentRecord {
 
 impl EeAStarContinentLists {
     /// `mNeighbors`.
-    pub fn neighbors(&self) -> &[u64] {
+    pub fn neighbors(&self) -> &[Option<AreaHandle>] {
         &self.neighbors
     }
 
-    pub fn neighbors_mut(&mut self) -> &mut Vec<u64> {
+    pub fn neighbors_mut(&mut self) -> &mut Vec<Option<AreaHandle>> {
         &mut self.neighbors
     }
 

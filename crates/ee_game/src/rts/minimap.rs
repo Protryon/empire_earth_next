@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::app::minimap::{EeAppMiniMap, Pixels};
-use ee_base::math::types::{Ge2DPoint, GeTransformation};
+use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
 use ee_render::gfx::minimap::{transforms, MapExtent};
 use ee_sim::app::minimap::Change;
 
@@ -26,6 +26,22 @@ pub struct Snapshot {
     pub flare: Option<[f32; 2]>,
 }
 
+/// How the interface last laid the minimap out.
+#[derive(Clone, Copy)]
+pub(crate) struct Layout {
+    /// Screen to map; the identity until a minimap is laid out.
+    pub(crate) pixel_to_map: GeTransformation,
+    /// The map's edges on the screen: a click past them counts as one on the edge.
+    pub(crate) bounds: GeRectangle,
+}
+
+impl Layout {
+    const NONE: Self = Self {
+        pixel_to_map: GeTransformation::IDENTITY,
+        bounds: GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
+    };
+}
+
 /// The session's latest snapshot. Its lock guards only the exchange of the pointer.
 #[derive(Default)]
 pub struct Published {
@@ -33,18 +49,16 @@ pub struct Published {
     revision: std::sync::atomic::AtomicU64,
     /// The World may hold changes: a hint for the thread's idle loop, which has no World to ask.
     pending: AtomicBool,
-    /// Screen to map, as the interface last laid the minimap out. A click queued before the map was replaced or
-    /// removed still uses it, so it belongs to no snapshot.
-    pixel_to_map: Mutex<Option<GeTransformation>>,
+    /// A click queued before the map was replaced or removed still uses the layout, so it belongs to no snapshot.
+    layout: Mutex<Option<Layout>>,
 }
 
 impl Published {
-    pub(crate) fn set_pixel_to_map(&self, inverse: GeTransformation) {
-        *self.pixel_to_map.lock().unwrap() = Some(inverse);
+    pub(crate) fn set_layout(&self, layout: Layout) {
+        *self.layout.lock().unwrap() = Some(layout);
     }
-    /// The identity until the interface lays a minimap out.
-    pub(crate) fn pixel_to_map(&self) -> GeTransformation {
-        self.pixel_to_map.lock().unwrap().unwrap_or(GeTransformation::IDENTITY)
+    pub(crate) fn layout(&self) -> Layout {
+        self.layout.lock().unwrap().unwrap_or(Layout::NONE)
     }
     pub fn latest(&self) -> Option<Arc<Snapshot>> {
         self.latest.lock().unwrap().clone()

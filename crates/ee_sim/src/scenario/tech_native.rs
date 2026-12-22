@@ -17,7 +17,7 @@ pub(super) fn technology_available_in(
             .map_or(0, |id| i64::from(world.tech().tree_fields(id).mCurrentEpoch));
         return epoch >= i64::from(technology);
     }
-    ScenarioPrerequisite(technology).read(world, published.handle())
+    ScenarioPrerequisite(technology).read(world, Some(published.key()))
 }
 
 #[cfg(test)]
@@ -47,13 +47,13 @@ mod tests {
                 world.tech_mut().fields_mut(epoch).mIsResearched = researched;
                 for allowed in [false, true] {
                     world.tech_mut().fields_mut(epoch).mIsAvailable = allowed;
-                    let available = ScenarioPrerequisite(0).read(&world, handle);
+                    let available = ScenarioPrerequisite(0).read(&world, crate::ids::PlayerHandle::from_u64(handle));
                     assert_eq!(available, (makes_unit || researched) && allowed);
                     assert_eq!(world.tech().fields(epoch).mIsResearched, researched);
                 }
             }
         }
-        assert!(!ScenarioPrerequisite(1001).read(&world, handle));
+        assert!(!ScenarioPrerequisite(1001).read(&world, crate::ids::PlayerHandle::from_u64(handle)));
         world.tech_mut().finish_database(tree, 15);
         world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
         let published = || crate::world::PlayerView::from_world_handle(&world, handle).unwrap();

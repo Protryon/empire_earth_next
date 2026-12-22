@@ -117,7 +117,7 @@ fn area_effect_uses_water_level_and_the_cast_target() {
 
 #[test]
 fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentation() {
-    use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost};
     use std::sync::Mutex;
 
     struct Session {
@@ -127,15 +127,15 @@ fn carried_fire_reserves_and_finishes_the_same_handle_with_or_without_presentati
     }
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world))
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut ee_sim::World) {
+            for output in batch {
                 match output {
                     Output::Effect { request, reserved: Some(handle) } => {
                         assert_eq!(request.graphic_effect, self.store.shared().graphic_effects.get(0) as u64);

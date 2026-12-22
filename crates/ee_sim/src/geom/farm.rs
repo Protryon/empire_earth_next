@@ -6,6 +6,7 @@ use ee_base::math::um;
 
 use super::bounds;
 use super::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
+use crate::ids::UnitHandle;
 use crate::world::unit::{BuiltModel, ModelVolumes};
 use std::sync::Arc;
 
@@ -475,7 +476,7 @@ impl FarmGeometry {
     }
     /// The field ends: its unit has no triangles from here on, whoever else still holds the mesh. A field another farm
     /// placed on the unit since stays.
-    pub fn end(mut self, unit: u64, world: &mut crate::World) {
+    pub fn end(mut self, unit: Option<UnitHandle>, world: &mut crate::World) {
         let Some(mesh) = self.mesh.take() else { return };
         let units = world.units_mut();
         let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
@@ -599,7 +600,8 @@ mod tests {
         let field = EeGfxFarmField { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0, row_length: 3, tile_size: 2.0 };
         let new_farm = || FarmGeometry::new(Surface::ground(&field, &Flat, None).0);
         let mut world = crate::World::new();
-        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let handle = world.units().key_of(id);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let place = |world: &mut crate::World, built| {
             world.units_mut().get_mut(id).unwrap().physical_model.built = Some(built);

@@ -1,46 +1,457 @@
 use super::*;
-use ee_base::fs::FileHandle;
 
-// Operation 55 records elapsed seconds as the original float bits in UI replays.
-const UPDATE_CAMERA: u32 = 55;
-/// `take_capture`, not an op of the original's.
-const TAKE_CAPTURE: u32 = 1000;
+/// The numbers the replays were recorded with. The hosts are asked by name; only the records keep these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Graphics = 1,
+    WorldLock = 2,
+    ScreenActive = 3,
+    Continents = 4,
+    NumPlayers = 5,
+    Player = 6,
+    PathReset = 7,
+    SightOn = 8,
+    RestartUnits = 9,
+    LandContinents = 10,
+    ResizeGame = 11,
+    SwapMain = 12,
+    MiniMap = 13,
+    GameView = 14,
+    Ambient = 15,
+    PhysicsPost = 16,
+    Music = 17,
+    PrepareSave = 18,
+    SaveScenario = 19,
+    SaveError = 20,
+    ScenarioOptions = 21,
+    MaxPlayers = 22,
+    CollectComputers = 23,
+    LoadHeader = 24,
+    TimerRunning = 25,
+    Sleep = 26,
+    NewServer = 27,
+    B13dOff = 28,
+    StateClear = 29,
+    StopSounds = 30,
+    SwapSplash = 31,
+    ServerLoad = 32,
+    OptionsLock = 33,
+    OptionsDefaults = 34,
+    FileIsScenario = 35,
+    LoadOptions = 36,
+    PostLoad = 37,
+    InvalidSave = 38,
+    DeleteFile = 39,
+    InputResume = 40,
+    Locale = 42,
+    CreateRenderObject = 43,
+    GraphicsStart = 45,
+    Fpu = 46,
+    Quitting = 47,
+    QueueLock = 48,
+    Receive = 49,
+    Handle = 50,
+    Updating = 51,
+    UpdateInterface = 52,
+    FreeCamera = 53,
+    Time = 54,
+    UpdateCamera = 55,
+    SimRun = 56,
+    ReleaseScene = 57,
+    ActionsClear = 58,
+    WaitPreload = 59,
+    WorldClear = 60,
+    PhysicsInit = 61,
+    ScreenInactive = 62,
+    ResizeMenu = 63,
+    NotMain = 64,
+    Pop = 65,
+    Swap = 66,
+    Form = 67,
+    OnlyGaia = 68,
+    Push = 69,
+    ServerLost = 70,
+    UnloadMedia = 71,
+    NewClient = 72,
+    LobbyOpen = 73,
+    QuitFlag = 74,
+    BootClient = 75,
+    CreateEditor = 76,
+    LoadScenDefault = 77,
+    StopOneShots = 78,
+    SwapEditor = 79,
+    LoadError = 80,
+    EditorPauses = 81,
+    GraphicsPaused = 82,
+    BuilderMusic = 83,
+    CopyLock = 84,
+    CanBuyCiv = 85,
+    CustomCivs = 86,
+    CivChosen = 87,
+    CivChoose = 88,
+    EditCiv = 89,
+    CreateCiv = 90,
+    ApplyEngines = 91,
+    PushId = 92,
+    SwapId = 93,
+    OwedTicks = 94,
+    /// Not an op of the original's.
+    TakeCapture = 1000,
+}
 
-// Operation 37 is the original driver's PostLoadGame record.
-// The file ops are recorded as ops on the file's number.
-impl GameLoader for Replay {
-    fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(37, i64::from(skip_media), i64::from(clear_world), 0, sim_world);
-    }
-    fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(op, file.raw() as i64, b, 0, sim_world)
-    }
-    fn take_saved_game(&mut self) -> Option<FileHandle> {
+/// The recorded posts to the retired pointer thread and the thread's name, which nothing set.
+const RETIRED: [i64; 2] = [44, 41];
+/// The two screens the records name by their forms' ids.
+const SPLASH: i64 = 23;
+const SUMMARY: i64 = 25;
+/// The builder's music, which the records do not have.
+const MUSIC: &[u8] = b"menu.mp3";
+
+/// A host that knows the calls by the records' numbers.
+trait Record {
+    fn record(&mut self, op: Op, args: [i64; 3]) -> i64;
+    fn next_message(&mut self) -> Option<Posted>;
+    fn only_gaia(&mut self, world: &mut World) -> bool;
+    fn saved_game(&mut self) -> Option<FileHandle> {
         None
+    }
+
+    /// `record` with the arguments the call has, the others 0.
+    fn ask(&mut self, op: Op, args: &[i64]) -> i64 {
+        let mut all = [0; 3];
+        all[..args.len()].copy_from_slice(args);
+        self.record(op, all)
     }
 }
 
-impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
-    fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(37, i64::from(skip_media), i64::from(clear_world), 0, sim_world);
+impl<R: Record> StartHost for R {
+    fn only_gaia_recorded(&mut self, world: &mut World) -> bool {
+        self.only_gaia(world)
     }
-    fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(op, file.raw() as i64, b, 0, sim_world)
+    fn pause_graphics(&mut self) {
+        self.ask(Op::Graphics, &[1]);
+    }
+    fn resume_graphics(&mut self) {
+        self.ask(Op::Graphics, &[]);
+    }
+    fn graphics_paused(&mut self) -> bool {
+        self.ask(Op::GraphicsPaused, &[]) != 0
+    }
+    fn lock_world(&mut self) {
+        self.ask(Op::WorldLock, &[1]);
+    }
+    fn unlock_world(&mut self) {
+        self.ask(Op::WorldLock, &[]);
+    }
+    fn lock_copy(&mut self) {
+        self.ask(Op::CopyLock, &[1]);
+    }
+    fn unlock_copy(&mut self) {
+        self.ask(Op::CopyLock, &[]);
+    }
+    fn lock_options(&mut self, _: &mut World) {
+        self.ask(Op::OptionsLock, &[1]);
+    }
+    fn unlock_options(&mut self, _: &mut World) {
+        self.ask(Op::OptionsLock, &[]);
+    }
+    fn set_screen_active(&mut self, active: bool, _: &mut World) {
+        self.ask(if active { Op::ScreenActive } else { Op::ScreenInactive }, &[]);
+    }
+    fn resize_to_game(&mut self, force: bool, full_screen: bool, _: &mut World) {
+        self.ask(Op::ResizeGame, &[i64::from(force), i64::from(full_screen)]);
+    }
+    fn resize_to_menu(&mut self, force: bool, full_screen: bool, _: &mut World) {
+        self.ask(Op::ResizeMenu, &[i64::from(force), i64::from(full_screen)]);
+    }
+    fn swap_in_main_form(&mut self, _: &mut World) {
+        self.ask(Op::SwapMain, &[]);
+    }
+    fn swap_in_editor(&mut self, _: &mut World) {
+        self.ask(Op::SwapEditor, &[]);
+    }
+    fn swap_in_loading_screen(&mut self, _: &mut World) {
+        self.ask(Op::SwapSplash, &[]);
+    }
+    fn replace_game_with_loading_screen(&mut self, _: &mut World) {
+        self.ask(Op::SwapId, &[SPLASH]);
+    }
+    fn push_loading_screen(&mut self, _: &mut World) {
+        self.ask(Op::PushId, &[SPLASH]);
+    }
+    fn swap_in_summary(&mut self, _: &mut World) {
+        self.ask(Op::SwapId, &[SUMMARY]);
+    }
+    fn pop_form(&mut self, _: &mut World) {
+        self.ask(Op::Pop, &[]);
+    }
+    fn over_main_form(&mut self) -> bool {
+        self.ask(Op::NotMain, &[]) != 0
+    }
+    fn create_editor(&mut self, _: &mut World) {
+        self.ask(Op::CreateEditor, &[]);
+    }
+    fn clear_b13d(&mut self) {
+        self.ask(Op::B13dOff, &[]);
+    }
+    fn redraw_mini_map(&mut self, _: &mut World) {
+        self.ask(Op::MiniMap, &[]);
+    }
+    fn set_game_view(&mut self) {
+        self.ask(Op::GameView, &[]);
+    }
+    fn rebuild_continents(&mut self, _: &mut World) {
+        self.ask(Op::Continents, &[]);
+    }
+    fn update_land_continents(&mut self, _: &mut World) {
+        self.ask(Op::LandContinents, &[]);
+    }
+    fn apply_engines(&mut self, _: &mut World) {
+        self.ask(Op::ApplyEngines, &[]);
+    }
+    fn player_count(&mut self, _: &mut World) -> u32 {
+        self.ask(Op::NumPlayers, &[]) as u32
+    }
+    fn player_exists(&mut self, player: u32, _: &mut World) -> bool {
+        self.ask(Op::Player, &[i64::from(player), 0]) != 0
+    }
+    fn is_computer(&mut self, player: u32, _: &mut World) -> bool {
+        self.ask(Op::Player, &[i64::from(player), 3]) != 0
+    }
+    fn assign_herds(&mut self, player: u32, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player), 1]);
+    }
+    fn assign_towns(&mut self, player: u32, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player), 2]);
+    }
+    fn refresh_centres(&mut self, player: u32, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player), 4]);
+    }
+    fn refresh_town_groups(&mut self, player: u32, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player), 5]);
+    }
+    fn reset_paths(&mut self, _: &mut World) {
+        self.ask(Op::PathReset, &[]);
+    }
+    fn enable_sight(&mut self, _: &mut World) {
+        self.ask(Op::SightOn, &[]);
+    }
+    fn restart_units(&mut self, _: &mut World) {
+        self.ask(Op::RestartUnits, &[]);
+    }
+    fn open_every_seat(&mut self, _: &mut World) {
+        self.ask(Op::MaxPlayers, &[]);
+    }
+    fn collect_computer_players(&mut self, _: &mut World) {
+        self.ask(Op::CollectComputers, &[]);
+    }
+    fn clear_world(&mut self, _: &mut World) {
+        self.ask(Op::WorldClear, &[]);
+    }
+    fn clear_game_state(&mut self, _: &mut World) {
+        self.ask(Op::StateClear, &[]);
+    }
+    fn start_physics(&mut self) {
+        self.ask(Op::PhysicsPost, &[0x404]);
+    }
+    fn stop_physics(&mut self) {
+        self.ask(Op::PhysicsPost, &[0x402]);
+    }
+    fn physics_running(&mut self) -> bool {
+        self.ask(Op::TimerRunning, &[]) != 0
+    }
+    fn run_owed_ticks(&mut self, _: &mut ReleasedWorld<'_>) {
+        self.ask(Op::OwedTicks, &[]);
+    }
+    fn post_physics_init(&mut self) {
+        self.ask(Op::PhysicsInit, &[]);
+    }
+    fn init_physics(&mut self, _: &mut World) {
+        self.ask(Op::PhysicsInit, &[1]);
+    }
+    fn sleep(&mut self, milliseconds: u32) {
+        self.ask(Op::Sleep, &[i64::from(milliseconds)]);
+    }
+    fn post_load(&mut self, skip_media: bool, clear_world: bool) {
+        self.ask(Op::PostLoad, &[i64::from(skip_media), i64::from(clear_world)]);
+    }
+    fn wait_for_preload(&mut self) {
+        self.ask(Op::WaitPreload, &[]);
+    }
+    fn release_scene(&mut self, _: &mut World) {
+        self.ask(Op::ReleaseScene, &[]);
+    }
+    fn clear_actions(&mut self, _: &mut World) {
+        for queue in 0..3 {
+            self.ask(Op::ActionsClear, &[queue]);
+        }
+    }
+    fn restart_ambient_sounds(&mut self) {
+        self.ask(Op::Ambient, &[]);
+    }
+    fn start_music(&mut self) {
+        self.ask(Op::Music, &[]);
+    }
+    fn stop_sounds(&mut self) {
+        self.ask(Op::StopSounds, &[]);
+    }
+    fn stop_one_shot_sounds(&mut self) {
+        self.ask(Op::StopOneShots, &[]);
+    }
+    fn unload_media(&mut self) {
+        self.ask(Op::UnloadMedia, &[]);
+    }
+    fn prepare_map_save(&mut self, _: &mut World) {
+        self.ask(Op::PrepareSave, &[]);
+    }
+    fn save_default_scenario(&mut self, _: &mut World) -> bool {
+        self.ask(Op::SaveScenario, &[]) == 0
+    }
+    fn show_save_error(&mut self) {
+        self.ask(Op::SaveError, &[]);
+    }
+    fn select_default_scenario(&mut self, _: &mut World) {
+        self.ask(Op::ScenarioOptions, &[]);
+    }
+    fn load_default_scenario(&mut self, _: &mut World) -> bool {
+        self.ask(Op::LoadScenDefault, &[]) == 0
+    }
+    fn show_load_error(&mut self) {
+        self.ask(Op::LoadError, &[]);
     }
     fn take_saved_game(&mut self) -> Option<FileHandle> {
-        None
+        self.saved_game()
+    }
+    fn header_loads(&mut self, file: FileHandle, _: &mut World) -> bool {
+        self.ask(Op::LoadHeader, &[file.raw() as i64]) != 0
+    }
+    fn file_is_scenario(&mut self, file: FileHandle) -> bool {
+        self.ask(Op::FileIsScenario, &[file.raw() as i64]) != 0
+    }
+    fn show_invalid_save(&mut self) {
+        self.ask(Op::InvalidSave, &[]);
+    }
+    fn delete_file(&mut self, file: FileHandle) {
+        self.ask(Op::DeleteFile, &[file.raw() as i64]);
+    }
+    fn set_default_options(&mut self, _: &mut World) {
+        self.ask(Op::OptionsDefaults, &[]);
+    }
+    fn set_load_options(&mut self, file: FileHandle, load_type: LoadType, _: &mut World) {
+        let load_type = match load_type {
+            LoadType::Scenario => 1,
+            LoadType::SavedGame => 2,
+        };
+        self.ask(Op::LoadOptions, &[file.raw() as i64, load_type]);
+    }
+    fn new_server(&mut self) {
+        self.ask(Op::NewServer, &[]);
+    }
+    fn prepare_server_load(&mut self) {
+        self.ask(Op::ServerLoad, &[]);
+    }
+    fn new_client(&mut self) {
+        self.ask(Op::NewClient, &[]);
+    }
+    fn server_lost(&mut self) -> bool {
+        self.ask(Op::ServerLost, &[]) != 0
+    }
+    fn lobby_open(&mut self) -> bool {
+        self.ask(Op::LobbyOpen, &[]) != 0
+    }
+    fn set_quit_flag(&mut self) {
+        self.ask(Op::QuitFlag, &[]);
+    }
+    fn boot_client(&mut self, message: Option<u32>, _: &mut World) {
+        self.ask(Op::BootClient, &[message.map_or(0, i64::from)]);
+    }
+    fn pause_for_editor(&mut self) {
+        self.ask(Op::EditorPauses, &[]);
+    }
+    fn builder_music(&mut self) -> Vec<u8> {
+        self.ask(Op::BuilderMusic, &[0]);
+        MUSIC.to_vec()
+    }
+    fn set_builder_music(&mut self, file: &[u8]) {
+        assert!(file.is_empty() || file == MUSIC);
+        self.ask(Op::BuilderMusic, &[if file.is_empty() { 1 } else { 2 }]);
+    }
+    fn can_buy_civilization(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CanBuyCiv, &[]) != 0
+    }
+    fn custom_civilizations(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CustomCivs, &[]) != 0
+    }
+    fn civilization_chosen(&mut self, _: &mut World) -> bool {
+        self.ask(Op::CivChosen, &[]) != 0
+    }
+    fn choose_civilization(&mut self, _: &mut World) {
+        self.ask(Op::CivChoose, &[]);
+    }
+    fn edit_civilization(&mut self, _: &mut World) {
+        self.ask(Op::EditCiv, &[]);
+    }
+    fn create_civilization(&mut self, civ: usize, reload: bool, _: &mut World) {
+        self.ask(Op::CreateCiv, &[civ as i64, i64::from(reload)]);
     }
 }
 
-// Operations 89 and 90 are the original edit and create calls in the UI replay.
-impl CivilizationBuilder for Replay {
-    fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(89, 0, 0, 0, sim_world);
+impl<R: Record> LoopHost for R {
+    fn resume_input(&mut self) {
+        self.ask(Op::InputResume, &[]);
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
-        self.op(90, civ as i64, i64::from(reload), 0, sim_world);
+    fn set_locale(&mut self) {
+        self.ask(Op::Locale, &[]);
+    }
+    fn create_render_object(&mut self) -> bool {
+        self.ask(Op::CreateRenderObject, &[]) == 0
+    }
+    fn start_graphics(&mut self) {
+        self.ask(Op::GraphicsStart, &[]);
+    }
+    fn set_fpu_precision(&mut self) {
+        self.ask(Op::Fpu, &[]);
+    }
+    fn restore_fpu(&mut self) {
+        self.ask(Op::Fpu, &[1]);
+    }
+    fn time(&mut self) -> u32 {
+        self.ask(Op::Time, &[]) as u32
+    }
+    fn quitting(&mut self) -> bool {
+        self.ask(Op::Quitting, &[]) != 0
+    }
+    fn updating(&mut self) -> bool {
+        self.ask(Op::Updating, &[]) != 0
+    }
+    fn headless(&mut self) -> bool {
+        self.ask(Op::SimRun, &[]) != 0
+    }
+    fn lock_queue(&mut self) {
+        self.ask(Op::QueueLock, &[1]);
+    }
+    fn unlock_queue(&mut self) {
+        self.ask(Op::QueueLock, &[]);
+    }
+    fn receive(&mut self) -> Option<Posted> {
+        self.next_message()
+    }
+    fn begin_message(&mut self) {}
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
+        self.ask(Op::TakeCapture, &[capture as i64, i64::from(plain)]);
+    }
+    fn dispatch(&mut self, m: Posted, _: &mut World) {
+        self.ask(Op::Handle, &[i64::from(m.message), m.first as i64, m.second as i64]);
+    }
+    fn update_interface(&mut self, _: &mut ReleasedWorld<'_>) {
+        self.ask(Op::UpdateInterface, &[]);
+    }
+    fn free_camera(&mut self) -> bool {
+        self.ask(Op::FreeCamera, &[]) != 0
+    }
+    /// Recorded as the elapsed seconds' float bits.
+    fn update_camera(&mut self, seconds: f32, _: &mut World) {
+        self.ask(Op::UpdateCamera, &[i64::from(seconds.to_bits())]);
     }
 }
 
@@ -51,8 +462,8 @@ fn released() -> ReleasedWorld<'static> {
 /// The original waited for the media loader under the World's lock. It is waited for before the lock now, because the
 /// loader's last media take the World.
 fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
-    let lock = [i64::from(EE_SCREENS_UG_OP_WORLD_LOCK), 1];
-    let wait = i64::from(EE_SCREENS_UG_OP_WAIT_PRELOAD);
+    let lock = [Op::WorldLock as i64, 1];
+    let wait = Op::WaitPreload as i64;
     let at = ops.windows(2).position(|pair| pair[0][..2] == lock && pair[1][0] == wait).expect("the loader's wait");
     ops.swap(at, at + 1);
     ops
@@ -62,9 +473,9 @@ fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
 /// The recorded loop handed them on like any other message, so they are replayed as another one.
 fn plain_message(op: &mut [i64]) {
     const OTHER: i64 = 0x401;
-    let message = match op[0] as u32 {
-        EE_SCREENS_UG_OP_RECEIVE if op[3] == 0 => &mut op[4],
-        EE_SCREENS_UG_OP_HANDLE => &mut op[1],
+    let message = match op[0] {
+        x if x == Op::Receive as i64 && op[3] == 0 => &mut op[4],
+        x if x == Op::Handle as i64 => &mut op[1],
         _ => return,
     };
     if [0x408, 0x410, 0x411, 0x412, 0x41b, 0x428].contains(message) {
@@ -76,47 +487,37 @@ fn posted([message, first, second]: [i64; 3]) -> Posted {
     Posted { message: message as u32, first: first as _, second: second as _ }
 }
 
-/// Every op and an answer from a closure.
-struct Log<F: FnMut(u32, i64, i64, i64) -> i64> {
-    ops: Vec<(u32, i64, i64)>,
+/// Every call and an answer from a closure.
+struct Log<F: FnMut(Op) -> i64> {
+    ops: Vec<(Op, i64, i64)>,
     queue: std::collections::VecDeque<[i64; 3]>,
     answer: F,
 }
 
-impl<F: FnMut(u32, i64, i64, i64) -> i64> UiHost for Log<F> {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
-        self.ops.push((op, a, b));
-        (self.answer)(op, a, b, c)
+impl<F: FnMut(Op) -> i64> Log<F> {
+    fn new(answer: F) -> Self {
+        Self { ops: Vec::new(), queue: Default::default(), answer }
+    }
+    fn has(&self, op: Op) -> bool {
+        self.ops.iter().any(|o| o.0 == op)
     }
 }
 
-impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
-    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
-        let op = op as u32;
-        self.ops.push((op, a, 0));
-        (self.answer)(op, a, 0, 0)
+impl<F: FnMut(Op) -> i64> Record for Log<F> {
+    fn record(&mut self, op: Op, [a, b, _]: [i64; 3]) -> i64 {
+        if op == Op::TakeCapture {
+            // as the graphics thread does for the capture's frame: an outer borrow here would panic
+            crate::sim_world::cell().command(|_| ());
+        }
+        self.ops.push((op, a, b));
+        (self.answer)(op)
     }
-    fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
-        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0, sim_world);
-    }
-    fn free_camera(&mut self) -> bool {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
-    }
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
-    }
-    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
-        // as the graphics thread does for the capture's frame: an outer borrow here would panic
-        crate::sim_world::cell().command(|_| ());
-        self.ops.push((TAKE_CAPTURE, capture as i64, i64::from(plain)));
-    }
-    fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
-    }
-    fn receive(&mut self) -> Option<Posted> {
-        self.ops.push((EE_SCREENS_UG_OP_RECEIVE, 0, 0));
+    fn next_message(&mut self) -> Option<Posted> {
+        self.ops.push((Op::Receive, 0, 0));
         self.queue.pop_front().map(posted)
+    }
+    fn only_gaia(&mut self, world: &mut World) -> bool {
+        world.stats_history.records.len() == 1
     }
 }
 
@@ -125,42 +526,36 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
 fn run_handles_the_queue_then_quits() {
     let mut quitting = 0;
     let mut time = 1000;
-    let mut h = Log {
-        ops: Vec::new(),
-        queue: [[0x401, 7, 8], [0x402, 9, 10]].into(),
-        answer: move |op, _a, _b, _c| match op {
-            EE_SCREENS_UG_OP_QUITTING => {
-                quitting += 1;
-                (quitting > 2) as i64
-            }
-            EE_SCREENS_UG_OP_FREE_CAMERA => 1,
-            EE_SCREENS_UG_OP_UPDATING => 1,
-            EE_SCREENS_UG_OP_TIME => {
-                time += 250;
-                time
-            }
-            _ => 0,
-        },
-    };
+    let mut h = Log::new(move |op| match op {
+        Op::Quitting => {
+            quitting += 1;
+            i64::from(quitting > 2)
+        }
+        Op::FreeCamera | Op::Updating => 1,
+        Op::Time => {
+            time += 250;
+            time
+        }
+        _ => 0,
+    });
+    h.queue = [[0x401, 7, 8], [0x402, 9, 10]].into();
     assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
-    let handled: Vec<_> = h.ops.iter().filter(|o| o.0 == EE_SCREENS_UG_OP_HANDLE).collect();
-    assert_eq!(handled, [&(EE_SCREENS_UG_OP_HANDLE, 0x401, 7), &(EE_SCREENS_UG_OP_HANDLE, 0x402, 9)]);
-    let camera = h.ops.iter().find(|o| o.0 == UPDATE_CAMERA).unwrap();
+    let handled: Vec<_> = h.ops.iter().filter(|o| o.0 == Op::Handle).collect();
+    assert_eq!(handled, [&(Op::Handle, 0x401, 7), &(Op::Handle, 0x402, 9)]);
+    let camera = h.ops.iter().find(|o| o.0 == Op::UpdateCamera).unwrap();
     assert_eq!(f32::from_bits(camera.1 as u32), 0.25);
 }
 
 /// An invalid header: only the message, then the file deleted.
 #[test]
 fn invalid_save_is_reported_and_deleted() {
-    let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
+    let mut h = Log::new(|_| 0);
     load_saved_game(&mut h, FileHandle::from_raw(42), &mut released());
-    let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
-    assert_eq!(ops, [EE_SCREENS_UG_OP_LOAD_HEADER, EE_SCREENS_UG_OP_INVALID_SAVE, EE_SCREENS_UG_OP_DELETE_FILE]);
+    let ops: Vec<Op> = h.ops.iter().map(|o| o.0).collect();
+    assert_eq!(ops, [Op::LoadHeader, Op::InvalidSave, Op::DeleteFile]);
 }
 
 const GOLDEN: &str = include_str!("../golden_ui_game.txt");
-/// The recorded op that posted to the retired pointer thread.
-const RETIRED_POINTER_POST: i64 = 44;
 
 /// One golden call's recorded host ops: `(op, a, b, result, c or the received message)`.
 struct Replay {
@@ -169,88 +564,53 @@ struct Replay {
     line: usize,
 }
 
-impl UiHost for Replay {
-    fn only_gaia_recorded(&mut self, world: &mut ee_sim::World) -> bool {
-        self.op(68, 0, 0, 0, world) != 0
-    }
-
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, _sim_world: &mut ee_sim::World) -> i64 {
+impl Replay {
+    fn next(&mut self, asked: [i64; 3]) -> &[i64] {
         let (line, at) = (self.line, self.at);
-        let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {op}"));
-        assert_eq!([op as i64, a, b], want[..3], "line {line}: op {at}");
-        assert_eq!(c, want[4], "line {line}: op {at}'s c");
+        let want = self.ops.get(at).unwrap_or_else(|| panic!("line {line}: extra op {asked:?}"));
+        assert_eq!(asked, want[..3], "line {line}: op {at}");
         self.at += 1;
+        want
+    }
+}
+
+impl Record for Replay {
+    fn record(&mut self, op: Op, [a, b, c]: [i64; 3]) -> i64 {
+        let (line, at) = (self.line, self.at);
+        let want = self.next([op as i64, a, b]);
+        assert_eq!(c, want[4], "line {line}: op {at}'s c");
         want[3]
     }
-}
-
-impl UiQueue for Replay {
-    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
-        let op = op as u32;
-        self.op(op, a, 0, 0, &mut ee_sim::World::new())
-    }
-    fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
-        self.op(UPDATE_CAMERA, i64::from(seconds.to_bits()), 0, 0, sim_world);
-    }
-    fn free_camera(&mut self) -> bool {
-        let sim_world = &mut ee_sim::World::new();
-        self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
-    }
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
-    }
-    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
-        unreachable!("no capture in the golden")
-    }
-    fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
-    }
-    fn receive(&mut self) -> Option<Posted> {
-        let want = &self.ops[self.at];
-        assert_eq!(want[..3], [i64::from(EE_SCREENS_UG_OP_RECEIVE), 0, 0], "line {}: op {}", self.line, self.at);
-        self.at += 1;
+    fn next_message(&mut self) -> Option<Posted> {
+        let want = self.next([Op::Receive as i64, 0, 0]);
         (want[3] == 0).then(|| posted([want[4], want[5], want[6]]))
     }
-}
-
-/// F9 and the cinematic screenshot: the UI thread waits for the graphics thread, which needs the World to draw.
-#[test]
-fn a_capture_is_waited_for_outside_the_world() {
-    let mut passes = 0;
-    let mut h = Log {
-        ops: Vec::new(),
-        queue: [[0x41b, 7, 1], [0x401, 1, 2], [0x41b, 8, 0]].into(),
-        answer: move |op, _a, _b, _c| {
-            passes += i64::from(op == EE_SCREENS_UG_OP_QUITTING);
-            i64::from(op == EE_SCREENS_UG_OP_QUITTING && passes > 2)
-        },
-    };
-    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
-    let handled: Vec<_> = h.ops.iter().filter(|o| matches!(o.0, TAKE_CAPTURE | EE_SCREENS_UG_OP_HANDLE)).collect();
-    assert_eq!(handled, [&(TAKE_CAPTURE, 7, 1), &(EE_SCREENS_UG_OP_HANDLE, 0x401, 1), &(TAKE_CAPTURE, 8, 0)]);
+    fn only_gaia(&mut self, _: &mut World) -> bool {
+        self.ask(Op::OnlyGaia, &[]) != 0
+    }
 }
 
 /// `build/sc25/ui/driver.cpp`: per call (T `TestScenario`, S `SaveAndTestScenario`, L `LoadSavedGame` of the recorded file,
 /// R `Run`), the new host's ops and answers; the driver checked them against the original's calls (cut from 7f5a8b0a).
 #[test]
 fn golden_ui_game() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN.lines().enumerate() {
         let (kind, rest) = line.split_at(1);
-        // `Run`'s two posts to the pointer thread (op 44: its surface, then show) are gone with the thread
+        // `Run`'s two posts to the pointer thread (its surface, then show) are gone with the thread
         // (the renderer draws the pointer: docs/progress/renderer-simplification-plan.md R4)
         let mut ops: Vec<Vec<i64>> = rest
             .split('|')
             .skip(1)
             .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
-            .filter(|op| op[0] != RETIRED_POINTER_POST)
+            .filter(|op| !RETIRED.contains(&op[0]))
             .collect();
         ops.iter_mut().for_each(|op| plain_message(op));
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
-            "T" => test_scenario(&mut h, sim_world),
-            "S" => save_and_test_scenario(&mut h, sim_world),
+            "T" => test_scenario(&mut h, world),
+            "S" => save_and_test_scenario(&mut h, world),
             "L" => {
                 let file = FileHandle::from_raw(h.ops[0][1] as usize);
                 load_saved_game(&mut h, file, &mut released())
@@ -265,23 +625,24 @@ fn golden_ui_game() {
     }
 }
 
-/// `StartLoadingFromEditor`'s and `RestartGame`'s recorded ops on the loading screen's form (`FORM 23`, then the push
-/// or the swap of the form it answered, `RestartGame`'s `LeaveMap` comparing it with the post-game summary's form
-/// first) as they ask now: the push or swap by the form's id (`PUSH_ID`, `SWAP_ID`), no compare (the loading screen
-/// is a screen of the screen stack, no form, and never the summary).
-fn splash_by_id(recorded: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
-    const SPLASH: i64 = EE_SCREENS_UG_FORM_SPLASH;
-    let form = |o: &Vec<i64>, id: i64| o[0] == EE_SCREENS_UG_OP_FORM as i64 && o[1] == id;
-    let splash = recorded.iter().find(|o| form(o, SPLASH)).map(|o| o[3]).expect("the loading screen's form");
-    recorded
-        .into_iter()
-        .filter(|o| !form(o, SPLASH) && !form(o, EE_SCREENS_UG_FORM_POST_GAME_SUMMARY))
-        .map(|o| match o[0] as u32 {
-            EE_SCREENS_UG_OP_PUSH if o[1] == splash => vec![EE_SCREENS_UG_OP_PUSH_ID as i64, SPLASH, o[2], o[3], o[4]],
-            EE_SCREENS_UG_OP_SWAP if o[1] == splash => vec![EE_SCREENS_UG_OP_SWAP_ID as i64, SPLASH, o[2], o[3], o[4]],
-            _ => o,
-        })
-        .collect()
+/// The form the recorded lookup of `id` answered.
+fn form(ops: &[Vec<i64>], id: i64) -> Option<i64> {
+    ops.iter().find(|o| o[0] == Op::Form as i64 && o[1] == id).map(|o| o[3])
+}
+
+/// The recorded lookups of the two screens' forms dropped (the screens are asked for by name now), and the push or
+/// the swap of `shown`, the form of the screen `id`, as that screen's.
+fn by_id(ops: &mut Vec<Vec<i64>>, shown: i64, id: i64) {
+    ops.retain(|o| o[0] != Op::Form as i64);
+    for o in ops {
+        let now = match o[0] {
+            x if x == Op::Push as i64 => Op::PushId,
+            x if x == Op::Swap as i64 => Op::SwapId,
+            _ => continue,
+        };
+        assert_eq!(o[1], shown);
+        (o[0], o[1]) = (now as i64, id);
+    }
 }
 
 const GOLDEN_MEMBERS: &str = include_str!("../golden_ui_members.txt");
@@ -291,44 +652,49 @@ const GOLDEN_MEMBERS: &str = include_str!("../golden_ui_members.txt");
 /// the new host's ops and answers; the driver checked them against the original's calls (cut from 2cac466f).
 #[test]
 fn golden_ui_members() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut World::new();
     let mut kinds = std::collections::BTreeMap::new();
     for (k, line) in GOLDEN_MEMBERS.lines().enumerate() {
         let mut fields = line.split('|');
         let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
         let args: Vec<i64> = head[1..4].iter().map(|x| x.parse().unwrap()).collect();
         let mut ops: Vec<Vec<i64>> = fields.map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect()).collect();
-        if matches!(head[0], "L" | "R") {
-            ops = splash_by_id(ops);
-        }
-        if head[0] == "C" {
-            // The original CancelGame fetched form 25 and compared it with the same form before the
-            // one-record test. The destination now travels by id, as the splash does.
-            let lookup =
-                |o: &Vec<i64>| o[0] == EE_SCREENS_UG_OP_FORM as i64 && o[1] == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY;
-            if let Some(summary) = ops.iter().find(|o| lookup(o)).map(|o| o[3]) {
-                assert_eq!(ops.iter().filter(|o| lookup(o)).map(|o| o[3]).collect::<Vec<_>>(), [summary, summary]);
-                ops.retain(|o| !lookup(o));
-                for o in &mut ops {
-                    if o[0] == EE_SCREENS_UG_OP_SWAP as i64 {
-                        assert_eq!(o[1], summary);
-                        o[0] = EE_SCREENS_UG_OP_SWAP_ID as i64;
-                        o[1] = EE_SCREENS_UG_FORM_POST_GAME_SUMMARY;
-                    }
-                }
+        let (splash, summary) = (form(&ops, SPLASH), form(&ops, SUMMARY));
+        match head[0] {
+            // `LeaveMap` took any form: the summary has its own way back, every other form is swapped in as it is
+            "M" if args[0] != 0 => {
+                let id = if Some(args[0]) == summary { SUMMARY } else { SPLASH };
+                by_id(&mut ops, args[0], id);
             }
+            "C" => by_id(&mut ops, summary.unwrap_or(0), SUMMARY),
+            "L" | "R" => by_id(&mut ops, splash.expect("the loading screen's form"), SPLASH),
+            _ => {}
         }
         if matches!(head[0], "M" | "C" | "X" | "R") {
             ops = loader_before_lock(ops);
         }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match head[0] {
-            "M" => leave_map(&mut h, args[0], args[1] != 0, &mut released()),
+            "M" => {
+                let back = match args[0] {
+                    0 => None,
+                    form if Some(form) == summary => Some(Back::PostGame),
+                    _ => Some(Back::Splash),
+                };
+                leave_map(&mut h, back, args[1] != 0, &mut released())
+            }
             "C" => cancel_game(&mut h, &mut released()),
             "X" => close_scenario_editor(&mut h, &mut released()),
-            "E" => enter_scenario_editor(&mut h, args[0] != 0, sim_world),
-            "L" => start_loading_from_editor(&mut h, sim_world),
-            "B" => show_civilization_builder(&mut h, args[0], args[1] != 0, args[2] != 0, sim_world),
+            "E" => enter_scenario_editor(&mut h, args[0] != 0, world),
+            "L" => start_loading_from_editor(&mut h, world),
+            "B" => {
+                let request = if args[2] != 0 {
+                    BuilderRequest::Player
+                } else {
+                    BuilderRequest::Civilization { civ: args[0] as usize, editor: args[1] != 0 }
+                };
+                show_civilization_builder(&mut h, request, world)
+            }
             "R" => restart_game(&mut h, &mut released()),
             kind => panic!("unknown UI replay member {kind}"),
         }
@@ -348,11 +714,10 @@ fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
             std::sync::Arc::make_mut(&mut world.stats_history).records.resize(records, Default::default());
         });
         let one = records == 1;
-        let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
+        let mut h = Log::new(|_| 0);
         cancel_game(&mut h, &mut world);
-        assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_FORM || o.0 == EE_SCREENS_UG_OP_SWAP));
-        assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_SWAP_ID, 25, 0)), !one);
-        assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_POP, 0, 0)), one);
+        assert_eq!(h.ops.contains(&(Op::SwapId, SUMMARY, 0)), !one);
+        assert_eq!(h.ops.contains(&(Op::Pop, 0, 0)), one);
     }
 }
 
@@ -360,19 +725,15 @@ fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
 #[test]
 fn a_lost_server_boots_the_client() {
     for lobby in [0, 1] {
-        let mut h = Log {
-            ops: Vec::new(),
-            queue: Default::default(),
-            answer: move |op, _a, _b, _c| match op {
-                EE_SCREENS_UG_OP_SERVER_LOST => 1,
-                EE_SCREENS_UG_OP_LOBBY_OPEN => lobby,
-                _ => 0,
-            },
-        };
+        let mut h = Log::new(move |op| match op {
+            Op::ServerLost => 1,
+            Op::LobbyOpen => lobby,
+            _ => 0,
+        });
         cancel_game(&mut h, &mut released());
-        let boot = h.ops.iter().find(|o| o.0 == EE_SCREENS_UG_OP_BOOT_CLIENT).unwrap();
-        assert_eq!(boot.1, if lobby == 1 { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE });
-        assert_eq!(h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_QUIT_FLAG), lobby == 1);
+        let boot = h.ops.iter().find(|o| o.0 == Op::BootClient).unwrap();
+        assert_eq!(boot.1, if lobby == 1 { 0 } else { 10011 });
+        assert_eq!(h.has(Op::QuitFlag), lobby == 1);
     }
 }
 
@@ -424,33 +785,12 @@ fn only_active_game_lag_posts_the_localized_waiting_message() {
 #[test]
 fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world() {
     let mut timer = [1, 1, 0].into_iter();
-    let mut h = Log {
-        ops: Vec::new(),
-        queue: Default::default(),
-        answer: |op, _, _, _| {
-            if op == EE_SCREENS_UG_OP_TIMER_RUNNING {
-                timer.next().unwrap()
-            } else {
-                0
-            }
-        },
-    };
+    let mut h = Log::new(|op| if op == Op::TimerRunning { timer.next().unwrap() } else { 0 });
     enter_editor_request(&mut h, true, &mut released());
-    let events: Vec<_> = h
-        .ops
-        .iter()
-        .filter_map(|&(op, a, _)| match op {
-            EE_SCREENS_UG_OP_TIMER_RUNNING
-            | EE_SCREENS_UG_OP_SLEEP
-            | EE_SCREENS_UG_OP_PHYSICS_POST
-            | EE_SCREENS_UG_OP_OWED_TICKS
-            | EE_SCREENS_UG_OP_WORLD_LOCK
-            | EE_SCREENS_UG_OP_LOAD_SCENDEFAULT => Some((op, a)),
-            _ => None,
-        })
-        .collect();
-    let poll = (EE_SCREENS_UG_OP_TIMER_RUNNING, 0);
-    let wait = (EE_SCREENS_UG_OP_SLEEP, 1);
+    let shown = [Op::TimerRunning, Op::Sleep, Op::PhysicsPost, Op::OwedTicks, Op::WorldLock, Op::LoadScenDefault];
+    let events: Vec<_> = h.ops.iter().filter(|o| shown.contains(&o.0)).map(|&(op, a, _)| (op, a)).collect();
+    let poll = (Op::TimerRunning, 0);
+    let wait = (Op::Sleep, 1);
     assert_eq!(
         events,
         [
@@ -459,22 +799,36 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             poll,
             wait,
             poll,
-            (EE_SCREENS_UG_OP_OWED_TICKS, 0),
-            (EE_SCREENS_UG_OP_WORLD_LOCK, 1),
-            (EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0),
-            (EE_SCREENS_UG_OP_WORLD_LOCK, 0)
+            (Op::OwedTicks, 0),
+            (Op::WorldLock, 1),
+            (Op::LoadScenDefault, 0),
+            (Op::WorldLock, 0)
         ]
     );
     h.ops.clear();
     enter_editor_request(&mut h, false, &mut released());
-    assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_LOAD_SCENDEFAULT));
+    assert!(!h.has(Op::LoadScenDefault));
+}
+
+/// F9 and the cinematic screenshot: the UI thread waits for the graphics thread, which needs the World to draw.
+#[test]
+fn a_capture_is_waited_for_outside_the_world() {
+    let mut passes = 0;
+    let mut h = Log::new(move |op| {
+        passes += i64::from(op == Op::Quitting);
+        i64::from(op == Op::Quitting && passes > 2)
+    });
+    h.queue = [[0x41b, 7, 1], [0x401, 1, 2], [0x41b, 8, 0]].into();
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let handled: Vec<_> = h.ops.iter().filter(|o| matches!(o.0, Op::TakeCapture | Op::Handle)).collect();
+    assert_eq!(handled, [&(Op::TakeCapture, 7, 1), &(Op::Handle, 0x401, 1), &(Op::TakeCapture, 8, 0)]);
 }
 
 /// A game whose physics, network and media threads each need the World once more before they are done.
 struct RunningGame {
     owner: &'static crate::sim_world::WorldCell,
     ticking: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    joined: Vec<QueueOp>,
+    joined: Vec<Op>,
 }
 
 impl RunningGame {
@@ -493,57 +847,36 @@ impl RunningGame {
     }
 }
 
-impl UiHost for RunningGame {
-    fn only_gaia_recorded(&mut self, _: &mut ee_sim::World) -> bool {
-        false
-    }
-    fn op(&mut self, _: u32, _: i64, _: i64, _: i64, _: &mut ee_sim::World) -> i64 {
-        0
-    }
-}
-
-impl GameLoader for RunningGame {
-    fn post_load(&mut self, _: bool, _: bool) {}
-    fn file_op(&mut self, _: u32, _: FileHandle, _: i64, _: &mut ee_sim::World) -> i64 {
-        1
-    }
-    fn take_saved_game(&mut self) -> Option<FileHandle> {
-        Some(FileHandle::from_raw(42))
-    }
-}
-
-impl UiQueue for RunningGame {
-    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
+impl Record for RunningGame {
+    fn record(&mut self, op: Op, [a, ..]: [i64; 3]) -> i64 {
         match op {
-            QueueOp::PhysicsPost => {
-                assert_eq!(a, PHYSICS_STOP);
+            Op::PhysicsPost => {
+                assert_eq!(a, 0x402);
                 self.last_tick();
             }
-            QueueOp::TimerRunning => {
+            Op::TimerRunning => {
                 return i64::from(self.ticking.load(std::sync::atomic::Ordering::Acquire));
             }
-            QueueOp::Sleep => std::thread::sleep(std::time::Duration::from_millis(1)),
-            QueueOp::NewServer | QueueOp::NewClient | QueueOp::WaitPreload => {
+            Op::Sleep => std::thread::sleep(std::time::Duration::from_millis(1)),
+            Op::NewServer | Op::NewClient | Op::WaitPreload => {
                 self.worker().join().unwrap();
                 self.joined.push(op);
             }
+            Op::LoadHeader => return 1,
+            Op::TakeCapture => self.worker().join().unwrap(), // the graphics thread, which draws the World
+            Op::Handle => panic!("message {a:#x} would stop the game inside a World edit"),
             _ => {}
         }
         0
     }
-    fn update_interface(&mut self, _: &mut ee_sim::World) {}
-    fn free_camera(&mut self) -> bool {
-        false
-    }
-    fn update_camera(&mut self, _: f32, _: &mut ee_sim::World) {}
-    fn receive(&mut self) -> Option<Posted> {
+    fn next_message(&mut self) -> Option<Posted> {
         None
     }
-    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
-        self.worker().join().unwrap(); // the graphics thread, which draws the World
+    fn only_gaia(&mut self, _: &mut World) -> bool {
+        false
     }
-    fn dispatch(&mut self, message: Posted, _: &mut ee_sim::World) {
-        panic!("message {:#x} would stop the game inside a World edit", message.message);
+    fn saved_game(&mut self) -> Option<FileHandle> {
+        Some(FileHandle::from_raw(42))
     }
 }
 

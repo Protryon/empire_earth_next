@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
@@ -29,7 +29,7 @@ pub struct MoveOrigin {
     pub regions: Option<crate::world::map::UnitRegionsId>,
     pub on_tile: bool,
     pub complex: bool,
-    pub owner: u64,
+    pub owner: Option<crate::ids::PlayerHandle>,
     pub(super) visibility: MoveVisibility,
 }
 
@@ -44,13 +44,13 @@ fn finish_collision(world: &mut crate::World, unit: u64, complex: bool) -> MoveV
         crate::units::eu_more::record::UnitEdit::FinishCollisionPass.apply_in(world, unit);
     }
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return MoveVisibility::default() };
-    let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.handle());
-    let owner = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let viewer = crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key());
+    let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
     let sight_origin =
         (u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT).then_some((u.rts.mTileX, u.rts.mTileY));
     let draw = u.unit.mHitPoints != 0
-        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, v))
-        && (viewer == Some(owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
+        && !viewer.is_some_and(|v| super::uu_reads::cloaked_enemy_in(world, u, v.raw_u64()))
+        && ((viewer.is_some() && viewer == owner) || sight_origin.is_none() || !u.complex.mIsFoundation);
     MoveVisibility { draw, sight_origin }
 }
 
@@ -64,7 +64,7 @@ impl MoveOrigin {
             regions: map.and_then(|m| m.unit_regions_id()),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
             complex: world.units().handle_of_opt(unit.unit.mComplexUnit) != 0,
-            owner: crate::units::rec::player_handle_in(world, unit.rts.mPlayer),
+            owner: unit.rts.mPlayer.and_then(|id| world.player_key(id)),
         }
     }
 }
@@ -130,9 +130,9 @@ impl MoveOrigin {
             let (x, y) = self.coords;
             let time = world.simulation_time_ms();
             let op = OffMapOp::Add { unit, x: x as i32, y: y as i32, time };
-            self.release = move_off_map(world, self.owner, op);
+            self.release = self.owner.and_then(|owner| move_off_map(world, owner, op));
         } else if self.coords.0 == OFF_MAP {
-            self.release = move_off_map(world, self.owner, OffMapOp::Remove { unit });
+            self.release = self.owner.and_then(|owner| move_off_map(world, owner, OffMapOp::Remove { unit }));
         }
         if self.release.is_none() {
             self.visibility = finish_collision(world, unit, self.complex);
@@ -328,7 +328,7 @@ fn set_points_key(
 pub(super) enum DepartureStart {
     Complex,
     Exhausted,
-    OffMap { tile: u64, player: u64 },
+    OffMap { tile: u64, player: Option<crate::ids::PlayerHandle> },
     Sight { tile: u64, at: [u32; 2] },
     Marked(DeathPhase),
 }
@@ -349,7 +349,7 @@ impl super::step::UnitStep<'_> {
         let tile = u.rts.mTile.and_then(|t| self.world.map()?.tile_at_pos(t)).map_or(0, |t| t.as_handle() as u64);
         if i64::from(u.rts.mTileX) == OFF_MAP {
             let player = super::rec::player_handle_in(self.world, u.rts.mPlayer);
-            return Some(DepartureStart::OffMap { tile, player });
+            return Some(DepartureStart::OffMap { tile, player: PlayerHandle::from_u64(player) });
         }
         if let Some((x, y)) = sight_origin(u) {
             return Some(DepartureStart::Sight { tile, at: [x, y] });

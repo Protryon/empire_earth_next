@@ -85,30 +85,23 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
 }
 
-/// Load a menu-owned header through the same reader as the game.
-pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle, sim_world: &ee_sim::World) -> i32 {
-    use crate::gamecpp::persist_parts;
-    super::fs_direct::with_header(header, |header| persist_parts::load_header_file(header, file, sim_world))
-}
-
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
 // DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
 
 use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
-use crate::menu::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
+use crate::menu::dialog::Display;
 use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::new(t.to_vec(), answers.map(|q| q.map(Answer::Question))),
-        false,
     );
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
 fn message(t: &[u8], action: Option<ScreenAnswer>, flag: bool) {
-    crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::screen(t, action), flag);
+    crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, Request::screen(t, action));
 }
 
 /// The text of the `UWideString` scratch slot `slot`.
@@ -138,9 +131,8 @@ pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
 
 pub(crate) fn tp_question(t: EeScreensShimText) {
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::screen(text(t), Some(ScreenAnswer::RestoreDefaults)),
-        false,
     );
 }
 
@@ -157,9 +149,9 @@ pub(crate) fn display_shim_message() {
     message(&scratch_text(S::kScratchShimMessage), None, true)
 }
 
-/// `gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true)`.
-pub(crate) fn cem_differs_show() {
-    message(&crate::ui_host::str_direct::campaign_message(), None, true)
+/// Warns that the campaign holds another copy of the scenario.
+pub(crate) fn cem_differs_show(scenario: EeScreensShimText, campaign: EeScreensShimText) {
+    message(&crate::ui_host::str_direct::campaign_differs_message(scenario.bytes(), campaign.bytes()), None, true)
 }
 
 /// Only Yes transfers the pending save to the close queue.
@@ -168,15 +160,16 @@ pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
     let Some(save) = crate::menu::question_answers_ffi::SAVE.take() else { return };
     debug_assert_eq!(post != 0, matches!(save, PendingSave::Action(_)));
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::new(text(t).to_vec(), [Some(Answer::Save(save)), None]),
-        false,
     );
 }
 
-pub(crate) fn tp_go_question(yes: u32, t: EeScreensShimText) {
-    question(text(t), [crate::menu::question_answers_ffi::options(yes), None])
+/// The options menu's question; yes runs its event `yes_event`.
+pub(crate) fn tp_go_question(yes_event: u32, t: EeScreensShimText) {
+    question(text(t), [Some(crate::menu::dialog::request::Question::Options(yes_event)), None])
 }
-pub(crate) fn tp_ce_question(_form: usize, index: u32, t: EeScreensShimText) {
-    question(text(t), crate::menu::question_answers_ffi::campaign(index))
+/// One of the campaign editor's questions.
+pub(crate) fn campaign_question(prompt: crate::menu::campaign_editor::CampaignPrompt, text: &[u8]) {
+    question(text, crate::menu::question_answers_ffi::campaign(prompt))
 }

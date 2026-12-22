@@ -727,7 +727,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     }
     fn end_farm(&mut self) {
         if let Some(farm) = self.call.farm.borrow_mut().take() {
-            farm.end(ee_sim::ids::UnitHandle::opt_u64(self.unit.handle), self.world);
+            farm.end(self.unit.handle, self.world);
         }
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {

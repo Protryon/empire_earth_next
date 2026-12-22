@@ -53,7 +53,13 @@ fn pump(world_cell: &'static crate::sim_world::WorldCell) -> bool {
     let _relock = Relock(section, depth);
     // A lobby event can start the local host. Deliver its input after command
     // drops the world writer, before reacquiring the thread message lock.
-    super::net::before_local_delivery(|| world_cell.command(|sim_world| pump_one(sim_world, world_cell)))
+    super::net::before_local_delivery(|| {
+        world_cell.command(|sim_world| {
+            let handled = pump_one(sim_world, world_cell);
+            crate::fixture::lobby::publish_services();
+            handled
+        })
+    })
 }
 
 #[cfg(not(test))]

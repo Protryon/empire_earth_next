@@ -313,7 +313,7 @@ mod tests {
             tech::calamity_record::OrderObservation,
             world::{
                 effects::EffectHandle,
-                game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+                game_hooks::{Access, LocalHost, WorldStore},
                 outputs::Output,
             },
         };
@@ -329,14 +329,14 @@ mod tests {
         impl GameWorld for Session {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
                 self.accesses.fetch_add(1, Ordering::SeqCst);
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Session {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Session {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
+            fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
                 {
                     let world = &mut *sim_world;
                     {
@@ -346,7 +346,7 @@ mod tests {
                         }
                     }
                 };
-                self.events.lock().unwrap().push(batch.into_records());
+                self.events.lock().unwrap().push(batch);
             }
         }
         let mut world = crate::World::new();

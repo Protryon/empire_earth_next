@@ -1893,6 +1893,7 @@ function M.step(view, memory)
     end
     memory.town_x, memory.town_y = view.town_x, view.town_y   -- (the micro step's town)
     memory.era_now = view.era
+    G.committed = {}   -- (the units held elsewhere for this step only)
     if ECON.order and BO.OPT.iron_recover then
         RC.parity = BO.OPT.metal_parity == true
         RC.cap_need = BO.OPT.recover_cap == true

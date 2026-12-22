@@ -2070,8 +2070,8 @@ impl BuildHost for OpHost<'_> {
             super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
                 self.owner,
                 |world, record| {
-                    let player = super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer));
-                    super::player_body::nearest_construction_site(world, player, unit)
+                    let player = record.and_then(|u| world.player_key(u.rts.mPlayer?));
+                    player.map_or(0, |player| super::player_body::nearest_construction_site(world, player, unit))
                 },
                 sim_world,
             )
@@ -2920,14 +2920,13 @@ mod work_site_tests {
 
     #[test]
     fn installed_exploration_draws_twice() {
-        use std::sync::Arc;
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (key, handle) = world.units_mut().insert(unit, false);
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world| assert!(world.units().get(key).is_some()));
-        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let store = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, store.as_ref());
         assert_eq!(
@@ -3055,7 +3054,7 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp) as usize);
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp).raw());
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -3301,7 +3300,7 @@ mod work_site_tests {
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
         let owner_handle = world.name_player(&mut human);
-        world.stage_player(owner, owner_handle as usize);
+        world.stage_player(owner, owner_handle.raw());
         let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {
@@ -3361,7 +3360,8 @@ mod archive_tests {
                 unit.rts.mUnitID = 41;
                 let (_, patient) = world.units_mut().insert(unit, true);
                 let heal = EeCombatHealGoal {
-                    target: if target { patient } else { 0 },
+                    target: if target { crate::ids::UnitHandle::from_u64(patient) } else { None },
+                    saved: None,
                     elapsed: 640,
                     location: [3f32, 4., 5.].map(f32::to_bits),
                 };
@@ -3400,7 +3400,10 @@ mod archive_tests {
                 );
                 let (id, elapsed) = if target { (41, 640) } else { (0, 0) };
                 let location = if whole { heal.location } else { [0; 3] };
-                assert_eq!(state, EeCombatHealGoal { target: id, elapsed, location });
+                assert_eq!(
+                    state,
+                    EeCombatHealGoal { target: None, saved: std::num::NonZeroU32::new(id), elapsed, location }
+                );
             }
         }
     }

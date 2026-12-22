@@ -863,8 +863,8 @@ fn the_record_fills_the_node_and_the_epoch() {
 fn missing_player_cannot_receive_a_scenario_tree_effect() {
     use crate::units::player::PlayerQuery;
     let world = crate::World::new();
-    assert_eq!(PlayerTechnology(1001).read(&world, 0), None);
-    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, 0));
+    assert_eq!(PlayerTechnology(1001).read(&world, None), None);
+    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, None));
 }
 
 #[test]
@@ -1088,7 +1088,7 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         world: &mut crate::World,
         live_scale: f32,
         staged_scale: f32,
-    ) -> (u64, TechTreeId, u64, TechTreeId) {
+    ) -> (crate::ids::PlayerHandle, TechTreeId, crate::ids::PlayerHandle, TechTreeId) {
         let mut building = UnitClass::new();
         building.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
         building.fields.mDomains = 1;
@@ -1120,9 +1120,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let staged_handle = world.register_unplaced_player(staged_box);
         let tf = world.tech_mut().tree_fields_mut(staged_tree);
         tf.mPlayerIndex = 1;
-        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle as usize);
+        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle.raw());
 
-        (live_handle, live_tree, staged_handle, staged_tree)
+        let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
+        (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
     }
 
     let first = TestOwner::new();
@@ -1345,7 +1346,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
         let n1074 = world.tech().tree_get(tree, 1074).unwrap();
         let n2080 = world.tech().tree_get(tree, 2080).unwrap();
-        (player_handle, unit_handle, tree, n1074, n2080)
+        (player_handle.raw_u64(), unit_handle, tree, n1074, n2080)
     }
 
     let first = TestOwner::new();
@@ -1516,7 +1517,7 @@ fn a_walk_updates_its_epoch_title_before_publishing_media_in_order() {
 
 #[test]
 fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the_flag() {
-    use crate::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, GameWorld, LocalHost, WorldStore};
     use crate::world::outputs::Output;
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
@@ -1526,15 +1527,15 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
     }
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for output in batch {
                 {
                     let world = &mut *sim_world;
                     {
@@ -1589,7 +1590,7 @@ fn obsolete_media_rechecks_the_live_tree_after_the_event_and_before_clearing_the
 #[test]
 fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the_edit() {
     use crate::world::{
-        game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, GameWorld, LocalHost, WorldStore},
         outputs::Output,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1601,15 +1602,15 @@ fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
             self.edits.fetch_add(1, Ordering::SeqCst);
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            assert_eq!(batch.into_records(), [Output::Researched(1000)]);
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            assert_eq!(batch, [Output::Researched(1000)]);
             {
                 let w = &mut *sim_world;
                 {

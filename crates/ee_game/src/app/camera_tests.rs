@@ -90,13 +90,13 @@ impl CameraHost for World {
     fn clear_keys(&mut self) {
         self.keys.clear();
     }
-    fn flags(&mut self) -> u32 {
+    fn flags(&mut self, _: &ee_sim::World) -> u32 {
         self.flags
     }
-    fn world_transformation(&mut self) -> GeTransformation {
+    fn world_transformation(&mut self, _: &ee_sim::World) -> GeTransformation {
         GeTransformation::IDENTITY
     }
-    fn world_camera_yaw(&mut self) -> f32 {
+    fn world_camera_yaw(&mut self, _: &ee_sim::World) -> f32 {
         0.25
     }
     fn valid_tile(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) -> bool {
@@ -283,11 +283,12 @@ fn scroll_leaves_the_free_camera_and_stays_on_the_map() {
 fn the_clipping_distances_reach_the_viewport() {
     let c = EeAppCameraFields::default();
     let mut w = World::new();
-    set_clipping_distances(&c, &mut w);
+    let sim_world = ee_sim::World::new();
+    set_clipping_distances(&c, &mut w, &sim_world);
     let (front, rear) = w.clipping.unwrap();
     assert!(front >= 0.1 && rear == 35.0);
     w.flags |= EE_APP_CAMERA_ORTHOGRAPHIC | EE_APP_CAMERA_FREE;
-    set_clipping_distances(&c, &mut w);
+    set_clipping_distances(&c, &mut w, &sim_world);
     assert_eq!(w.clipping.unwrap(), (0.1, 85.0));
 }
 
@@ -371,14 +372,14 @@ fn dereference_callbacks_release_each_reference_once_even_when_changing_target()
         fn clear_keys(&mut self) {
             self.inner.clear_keys();
         }
-        fn flags(&mut self) -> u32 {
-            self.inner.flags()
+        fn flags(&mut self, sim_world: &ee_sim::World) -> u32 {
+            self.inner.flags(sim_world)
         }
-        fn world_transformation(&mut self) -> GeTransformation {
-            self.inner.world_transformation()
+        fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
+            self.inner.world_transformation(sim_world)
         }
-        fn world_camera_yaw(&mut self) -> f32 {
-            self.inner.world_camera_yaw()
+        fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32 {
+            self.inner.world_camera_yaw(sim_world)
         }
         fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
             self.inner.valid_tile(x, y, sim_world)

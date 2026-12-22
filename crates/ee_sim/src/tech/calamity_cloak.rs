@@ -163,19 +163,19 @@ mod tests {
 
     #[test]
     fn sound_observer_sees_an_unlinked_area_before_the_cloak_flag_clears() {
-        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+        use crate::world::game_hooks::{Access, LocalHost, WorldStore};
         struct Session(WorldStore, UnitId, std::sync::atomic::AtomicBool);
         impl GameWorld for Session {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.0, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Session {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.0.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Session {
+            fn store(&self) -> &WorldStore {
+                &self.0
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                for output in batch.into_records() {
+            fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+                for output in batch {
                     if matches!(output, Output::OrderMedia(OrderMedia::StopPrimary { handle: 7 })) {
                         assert!(!self.2.swap(true, std::sync::atomic::Ordering::Relaxed));
                         {

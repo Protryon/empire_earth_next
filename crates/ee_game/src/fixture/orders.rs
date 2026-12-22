@@ -770,7 +770,13 @@ fn can_gather(worker: u64, unit: &UnitView, tile: (i64, i64), visible: bool, wor
 
 fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView, world: &ee_sim::World) -> bool {
     scope.owner.is_some_and(|owner| {
-        ee_sim::combat::cg_query::is_seen_by_for(owner, unit.handle(), player.handle(), true, world)
+        ee_sim::combat::cg_query::is_seen_by_for(
+            owner,
+            ee_sim::ids::UnitHandle::from_u64(unit.handle()),
+            ee_sim::ids::PlayerHandle::from_u64(player.handle()),
+            true,
+            world,
+        )
     })
 }
 

@@ -413,52 +413,56 @@ mod tests {
                 .then_some(entry.location.m[0][3] + entry.scale)
         }
         fn entry_in_view(&self, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-            entry_in_view(self, (entry.collision_model.index, entry.frame), entry, planes)
+            entry_in_view(self, (Shape(entry.collision_model.index), entry.frame), entry, planes)
         }
     }
 
+    /// A model of the view test: its number is where its corners lie, plus 100 for a sub-model.
+    #[derive(Clone, Copy, PartialEq)]
+    struct Shape(u32);
+
     impl Models for Triangles {
-        type M = u32;
-        fn is_null(&self, _m: u32) -> bool {
+        type M = Shape;
+        fn is_null(&self, _m: Shape) -> bool {
             false
         }
-        fn has_parent(&self, m: u32) -> bool {
-            m >= 100
+        fn has_parent(&self, m: Shape) -> bool {
+            m.0 >= 100
         }
-        fn internal_transform(&self, _m: u32, _frame: u32) -> GeTransformation {
+        fn internal_transform(&self, _m: Shape, _frame: u32) -> GeTransformation {
             GeTransformation::IDENTITY
         }
-        fn center(&self, _m: u32) -> Ge3DPoint {
+        fn center(&self, _m: Shape) -> Ge3DPoint {
             Ge3DPoint::default()
         }
-        fn radius(&self, _m: u32, _frame: u32) -> f32 {
+        fn radius(&self, _m: Shape, _frame: u32) -> f32 {
             self.radius
         }
-        fn bbox(&self, _m: u32, _frame: u32) -> GeBoundingBox {
+        fn bbox(&self, _m: Shape, _frame: u32) -> GeBoundingBox {
             unreachable!("the view test reads no box")
         }
-        fn lod_count(&self, _m: u32) -> u32 {
+        fn lod_count(&self, _m: Shape) -> u32 {
             4
         }
-        fn material_count(&self, _m: u32) -> u32 {
+        fn material_count(&self, _m: Shape) -> u32 {
             1
         }
-        fn material(&self, _m: u32, _index: u32, _lod: u32) -> GePhysicalMaterial {
+        fn material(&self, _m: Shape, _index: u32, _lod: u32) -> GePhysicalMaterial {
             GePhysicalMaterial { vertex_start: 0, polygon_start: 0, polygon_length: 1 }
         }
-        fn triangle(&self, m: u32, _key: TriangleKey) -> [Ge3DPoint; 3] {
-            [Ge3DPoint { x: (m % 100) as f32, y: 0.0, z: 0.0 }; 3]
+        fn triangle(&self, m: Shape, _key: TriangleKey) -> [Ge3DPoint; 3] {
+            [Ge3DPoint { x: (m.0 % 100) as f32, y: 0.0, z: 0.0 }; 3]
         }
-        fn sub_model_count(&self, m: u32) -> u32 {
-            u32::from(m == 5)
+        fn sub_model_count(&self, m: Shape) -> u32 {
+            u32::from(m == Shape(5))
         }
-        fn sub_model(&self, _m: u32, _index: u32) -> u32 {
-            100
+        fn sub_model(&self, _m: Shape, _index: u32) -> Shape {
+            Shape(100)
         }
-        fn polygon_count(&self, _m: u32, _lod: u32) -> u32 {
+        fn polygon_count(&self, _m: Shape, _lod: u32) -> u32 {
             1
         }
-        fn retry_line(&self, _: &GeTransformation, _: u32, _: u32, _: f32, _: &Ge3DLine, _: u32) -> bool {
+        fn retry_line(&self, _: &GeTransformation, _: Shape, _: u32, _: f32, _: &Ge3DLine, _: u32) -> bool {
             unreachable!("the view test asks no line")
         }
     }

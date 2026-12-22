@@ -64,7 +64,7 @@ fn scaffolding_model(class: UnitClassHandle, player: usize, sim_world: &ee_sim::
     let Some(owner) = ee_sim::world::WorldView::from_world(sim_world).and_then(|v| v.player(player)) else {
         return GraphicObjectHandle::NONE;
     };
-    let upgrade = ee_sim::units::player_upgrades::at(sim_world, owner.handle(), usize::from(scaffolding.raw()));
+    let upgrade = ee_sim::units::player_upgrades::at(sim_world, Some(owner.key()), usize::from(scaffolding.raw()));
     sim_world.upgrade(upgrade).map_or(GraphicObjectHandle::NONE, |u| u.links.mModel)
 }
 

@@ -185,11 +185,11 @@ pub(crate) fn player_limit(world: &crate::World) -> usize {
         .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
 }
 
-pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<crate::ids::PlayerHandle> {
     if let Some(view) = crate::world::WorldView::from_world(world) {
-        return view.player(index).map(|p| p.handle());
+        return view.player(index).map(|p| p.key());
     }
-    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::as_handle)
+    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::handle)
 }
 
 /// Commit pending simulation work in physics order. Resolve each slot again
@@ -740,9 +740,9 @@ pub(crate) fn activate_for_turn(
     let mut turn = None;
     let activation = Some(Activation { session, turn: &mut turn, inputs });
     use crate::world::game_hooks::Access;
-    let (store, sink) = match owner.access(std::panic::Location::caller()) {
-        Access::Connected { store, sink } => (store, Some(sink)),
-        Access::Standalone(store) => (store, None),
+    let host: &dyn crate::world::game_hooks::TickHost = match owner.access(std::panic::Location::caller()) {
+        Access::Connected(host) => host,
+        Access::Standalone(store) => store,
         _ => return None,
     };
     let mut phase = Phase::Start { start_ms, setup, activation, resumed: None };
@@ -756,21 +756,12 @@ pub(crate) fn activate_for_turn(
             }
             phase.advance(world, None)
         };
-        let step = if let Some(sink) = sink {
-            let (step, pending) = store.commit_at(std::panic::Location::caller(), advance);
-            if let Some(batch) = pending {
-                sink.deliver(batch);
-            }
-            step
-        } else {
-            store.update(advance)
-        };
-        match step {
+        match host.edit(advance) {
             DrainStep::Done => break,
             DrainStep::Deliver => continue,
             DrainStep::Destroy(last) => destroy = Some(last),
             DrainStep::Draw(start, data) => {
-                let value = store.update(|world| std::ptr::eq(session, world.shared.as_ref()).then(|| world.draw()))?;
+                let value = host.edit(|world| std::ptr::eq(session, world.shared.as_ref()).then(|| world.draw()))?;
                 let Phase::Start { resumed, .. } = &mut phase else { unreachable!() };
                 *resumed = Some((start, value, data));
             }
@@ -1158,7 +1149,7 @@ mod swap_tests {
         assert_eq!(player_at(&world, 2), None);
         let previous = player_at(&world, 3).unwrap();
         let old = world.set_player(slot, Box::default()).unwrap();
-        assert_eq!(old.as_handle(), previous);
+        assert_eq!(old.handle(), previous);
         assert_ne!(player_at(&world, 3).unwrap(), previous);
     }
 

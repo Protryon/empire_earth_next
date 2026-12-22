@@ -628,6 +628,8 @@ pub(crate) struct Snapshot {
     pub(crate) camera_pitch: f32,
     /// `EEWorld::mInCinematic`: no rings, bars or labels
     pub(crate) in_cinematic: bool,
+    /// `EEWorld::mShowCollisionSpheres`
+    pub(crate) collision_spheres: bool,
     /// Key for the graphics-owned terrain view. Shadow queries use the copied water rows.
     pub(crate) map: usize,
     pub(crate) space_map: bool,
@@ -663,13 +665,14 @@ pub fn take_render_snapshot(view: ee_sim::world::WorldView<'_>, sim_world: &ee_s
     let camera = rts.mTransformation;
     let yaw = rts.mCameraYaw;
     let pitch = rts.mCameraPitch;
-    let cinematic = view.fields().get().mInCinematic;
+    let fields = *view.fields().get();
     let map = rts.mMap as usize;
     let mut s = snapshot();
     s.camera = camera;
     s.camera_yaw = yaw;
     s.camera_pitch = pitch;
-    s.in_cinematic = cinematic;
+    s.in_cinematic = fields.mInCinematic;
+    s.collision_spheres = fields.mShowCollisionSpheres;
     s.map = map;
     if map == 0 {
         s.space_map = false;

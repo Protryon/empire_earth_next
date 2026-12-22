@@ -285,7 +285,7 @@ struct RepairSource {
     towns: Option<std::sync::Arc<PendingTowns>>,
 }
 
-fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource> {
+fn prepare(world: &mut crate::World, p: crate::ids::PlayerHandle, apply: bool) -> Option<RepairSource> {
     let player = world.player_by_handle(p)?.raw_id();
     if apply {
         restore_counter(&mut world.area_ids.town, world.pending_towns.as_deref());
@@ -295,7 +295,7 @@ fn prepare(world: &mut crate::World, p: u64, apply: bool) -> Option<RepairSource
 
 /// `EEMakeSavedTowns` (`apply` false: the player's towns made from the save, else false) or `EEApplySavedTowns`
 /// (`apply` true: the rebuilt towns take their saved ids and order) for player `p` (its id `player`).
-pub(super) fn repair_in(world: &mut crate::World, p: u64, apply: bool) -> (bool, Option<String>) {
+pub(super) fn repair_in(world: &mut crate::World, p: crate::ids::PlayerHandle, apply: bool) -> (bool, Option<String>) {
     let Some(RepairSource { player, towns }) = prepare(world, p, apply) else { return (false, None) };
     let mut host = super::town_split::TownRepair::new(world, p);
     let result = if apply {

@@ -120,7 +120,7 @@ pub(crate) fn update(
     sim_world: &mut ee_sim::World,
 ) {
     let targets = &owner.camera;
-    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, targets);
+    let mut host = CameraIoHost::new(sim_world, owner, targets);
     capture(session, &host, targets, 0, elapsed);
     let mut size = 0f32;
     let (action, view) = host.apply(|f, h| {
@@ -142,7 +142,7 @@ pub(crate) fn update(
             *vp
         });
         targets.set_projection(vp, super::orthographic());
-        host.apply(|f, h| camera::set_clipping_distances(f, h));
+        host.apply(|f, h| camera::set_clipping_distances(f, h, sim_world));
         targets.set_scene_current(false);
         targets.set_following(false);
         targets.set_lists_current(false);

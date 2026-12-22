@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -729,5 +729,5 @@
+         end
+         if vacancies > 0 then more = "vacancies"
+-        elseif gatherers - placed < 10 then more = "labor"
++        elseif gatherers - placed < (U().hire_for_jobs(memory) and 4 or 10) then more = "labor"
+         elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
+         elseif B().is_queued(memory, C.granary) then more = "queued"

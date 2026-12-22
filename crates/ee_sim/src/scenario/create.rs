@@ -252,7 +252,7 @@ fn installed_copies(world: &crate::World, members: &[u32]) -> bool {
         if raw == 0 || saved.player() != Some(id) || saved.sequence() >= player.rts.mNextUniqueID {
             return false;
         }
-        let Some(unit) = crate::units::player_units::player_unit_in(world, player.as_handle(), raw) else {
+        let Some(unit) = crate::units::player_units::player_unit_in(world, player.handle(), raw) else {
             continue;
         };
         if unit.rts.mPlayer != Some(id) || unit.rts.mUnitID != raw {
@@ -543,7 +543,7 @@ pub(crate) fn installed_class(
     player: &crate::world::Player,
     class: &crate::world::UnitClass,
 ) -> bool {
-    if super::placement_effects::CreationView::new(world).is_wall(player.as_handle(), Some(class.as_handle())) {
+    if super::placement_effects::CreationView::new(world).is_wall(player.handle(), Some(class.as_handle())) {
         return false;
     }
     player
@@ -587,7 +587,7 @@ pub(crate) fn installed_roster(
     let Some(end) = start.checked_add(count).filter(|&end| end <= 0x100_0000) else { return false };
     (start..end).all(|next| {
         let saved = crate::ids::SavedUnitId::from_parts(id, next);
-        crate::units::player_units::player_unit_in(world, player.as_handle(), saved.raw()).is_none()
+        crate::units::player_units::player_unit_in(world, player.handle(), saved.raw()).is_none()
     })
 }
 

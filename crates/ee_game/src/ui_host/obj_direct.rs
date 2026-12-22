@@ -186,15 +186,6 @@ pub(crate) use round13::*;
 mod round13 {
     use crate::ui_host::scratch::geometry;
 
-    pub(crate) fn uh_point_x() -> f32 {
-        geometry::UNIT_POINT.get().x
-    }
-    pub(crate) fn uh_point_y() -> f32 {
-        geometry::UNIT_POINT.get().y
-    }
-    pub(crate) fn uh_point_reset() {
-        geometry::UNIT_POINT.set(Default::default());
-    }
     pub(crate) fn sh_line_start_x() -> f32 {
         geometry::SCREEN_LINE.get().start.x
     }
@@ -255,14 +246,6 @@ mod round13 {
     }
     pub(crate) fn md_in_range() -> bool {
         geometry::MOUSE_IN_RANGE.get()
-    }
-    pub(crate) fn mf_tile_x(x: i64) {
-        let [_, y] = geometry::WALL_TILE.get();
-        geometry::WALL_TILE.set([x as i32, y]);
-    }
-    pub(crate) fn mf_tile_y(y: i64) {
-        let [x, _] = geometry::WALL_TILE.get();
-        geometry::WALL_TILE.set([x, y as i32]);
     }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)

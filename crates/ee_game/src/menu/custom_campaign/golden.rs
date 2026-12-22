@@ -60,14 +60,14 @@ impl CustomCampaignHost for Driver {
         self.lines.clear();
         self.line("listclear 2");
     }
-    fn files(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+    fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
         self.line("volume 'C:'");
         self.line("directory '\\Game\\data\\Campaigns\\'");
         self.line("adddirectory 1");
         self.line("listfiles '*.ssa'");
         self.line("deletepath");
         let set: BTreeSet<Vec<u8>> = self.files.iter().cloned().collect();
-        set.into_iter().flat_map(|f| cat(&[&f, b"\0"])).collect()
+        set.into_iter().collect()
     }
     fn extension(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
         b".ssa".to_vec()

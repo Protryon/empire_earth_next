@@ -231,12 +231,6 @@ impl WindowCalls for PlatformCalls<'_> {
     }
     fn failed(&mut self) {
         ee_base::error::debug_out(format!("CreateAWindow: {}\n", self.last_error).as_bytes());
-        // Windows: the system's last error (POSIX has none to record)
-        #[cfg(windows)]
-        ee_base::error::record_native_error(
-            std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
-        );
-        ee_base::error::native_error();
     }
     fn shown(&mut self) {
         ee_base::plat_winit::show_cursor(false);
@@ -250,7 +244,7 @@ impl WindowCalls for PlatformCalls<'_> {
 /// The game window at (`x`, `y`) as `style` asks ([`window_params`]); none (logged) when the platform refuses.
 #[cfg(not(test))]
 pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> Option<SharedWindow> {
-    let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+    let sim = ee_base::plat_core::sim::SIM_MODE.get();
     create_window(&mut PlatformCalls { title, last_error: String::new() }, sim, x, y, width, height, style)
 }
 
