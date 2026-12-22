@@ -40,7 +40,7 @@ impl Opacity<'_> {
             super::records::read_unit_in(super::records::UnitKey::Id(unit), |_, u| Some(u.as_handle()), sim_world)
                 .expect("a unit");
         let object = crate::gamecpp::gameops_direct::unit_model_in(handle as P, sim_world);
-        ee_render::gfx::effect_reads::Gobj::of(&self.owner.shared().graphics, object)
+        ee_render::gfx::effect_reads::Gobj::of(self.owner.shared().graphics.active(), object)
             .as_ref()
             .and_then(|g| g.model(index as usize))
     }
@@ -144,7 +144,7 @@ pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::S
         draw_effects: &ru_units_effects,
         models: super::ro_models::held::scene_models,
     };
-    super::ro_lists::with_view(Some(&session.graphics), |frame| {
+    super::ro_lists::with_view(Some(session.graphics.active()), |frame| {
         super::gfxops_direct::draw_unit_lists(raster(), g, &frame, scene, labels)
     });
 }

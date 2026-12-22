@@ -186,7 +186,7 @@ impl EffectMedia {
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        for row in self.table.media_rows(&self.graphics, self.handle, false) {
+        for row in self.table.media_rows(self.graphics.active(), self.handle, false) {
             (world().effect_graphic)(&self.graphics, row, false);
         }
     }
@@ -527,7 +527,7 @@ impl EffectId {
         drop(replaced);
         if let Some(g) = graphic_effect {
             for row in token.session.graphic_effects.media_rows(
-                &token.session.graphics,
+                token.session.graphics.active(),
                 g.handle(),
                 !(w.loading_saved_game)(sim_world),
             ) {
@@ -1165,7 +1165,8 @@ impl EffectId {
             });
             drop(replaced);
             if let Some(g) = g {
-                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g.handle(), false) {
+                for row in token.session.graphic_effects.media_rows(token.session.graphics.active(), g.handle(), false)
+                {
                     (world().effect_graphic)(&token.session.graphics, row, true);
                 }
             }
@@ -1352,7 +1353,8 @@ fn create_parts(
         position = point;
         let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
-        let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
+        let model =
+            Gobj::of(token.session.graphics.active(), (w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
         let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
         let terrain = effect_reads::terrain(sim_world);
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
@@ -1381,7 +1383,7 @@ fn create_parts(
                     let object = media.select(sim_world) as u64;
                     (w.media_load)(object);
                     let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
-                    let start = Gobj::of(&token.session.graphics, object as usize)
+                    let start = Gobj::of(token.session.graphics.active(), object as usize)
                         .as_ref()
                         .map(|g| g.frames(0))
                         .unwrap_or_default()
@@ -1403,7 +1405,7 @@ fn create_parts(
             None => {
                 let object = media.select(sim_world) as u64;
                 (w.media_load)(object);
-                let start = Gobj::of(&token.session.graphics, object as usize)
+                let start = Gobj::of(token.session.graphics.active(), object as usize)
                     .as_ref()
                     .map(|g| g.frames(0))
                     .unwrap_or_default()
@@ -1431,9 +1433,10 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model = Gobj::of(&token.session.graphics, (world().unit_graphic)(ask.owner, complex, sim_world) as usize)
-            .as_ref()
-            .and_then(|g| g.shared_model());
+        let model =
+            Gobj::of(token.session.graphics.active(), (world().unit_graphic)(ask.owner, complex, sim_world) as usize)
+                .as_ref()
+                .and_then(|g| g.shared_model());
         offset = crate::gfx::effect_reads::model_tag_point(
             &token.graphics.media().models,
             model,
@@ -1560,7 +1563,7 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
 pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let object = Gobj::of(&token.session.graphics, ask.head().graphic_object as usize);
+    let object = Gobj::of(token.session.graphics.active(), ask.head().graphic_object as usize);
     let texture = object.and_then(|o| o.texture((world().screen)(true) as usize)).map_or(0, |t| t.to_raw());
     ask.pending_queues.borrow_mut().push((index, texture));
 }
@@ -1641,11 +1644,14 @@ pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
     q.done = p.done;
 }
 pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
-    Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().map(|g| g.frames(0)).unwrap_or_default()
+    Gobj::of(token.session.graphics.active(), ask.part_object(index) as usize)
+        .as_ref()
+        .map(|g| g.frames(0))
+        .unwrap_or_default()
 }
 pub(super) fn a_part_texture(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
     EeGfxTexture::loaded(
-        Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().and_then(|g| g.texture(0)),
+        Gobj::of(token.session.graphics.active(), ask.part_object(index) as usize).as_ref().and_then(|g| g.texture(0)),
     )
 }
 pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
@@ -2140,13 +2146,17 @@ impl QueuedEffect {
         Self {
             effect: e,
             is_2d: h.is_2d,
-            graphic_object: Gobj::of(&token.session.graphics, h.graphic_object as usize),
-            unit_model: Gobj::of(&token.session.graphics, h.unit_model as usize),
+            graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object as usize),
+            unit_model: Gobj::of(token.session.graphics.active(), h.unit_model as usize),
             volcano_model: h.volcano_model,
             plane_model: h.model,
             record,
             facts,
-            parts: fx.parts.iter().map(|p| (*p, Gobj::of(&token.session.graphics, p.object as usize))).collect(),
+            parts: fx
+                .parts
+                .iter()
+                .map(|p| (*p, Gobj::of(token.session.graphics.active(), p.object as usize)))
+                .collect(),
             marching_grounds,
         }
     }

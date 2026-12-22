@@ -1090,7 +1090,7 @@ fn sort_effect_media(session: &ee_sim::world::game_hooks::SharedWorld, handles: 
     let rows: Vec<_> = handles
         .into_iter()
         .map(|handle| {
-            let kind = session.graphics.lookup(handle).map(|row| row.storage.lock().unwrap().record.fields.mKind);
+            let kind = session.graphics.active().lookup(handle).map(|row| row.definition.fields.mKind);
             (handle, kind)
         })
         .collect();
@@ -1125,7 +1125,7 @@ fn load_database(
     load_table(k, |file, _sim_world| crate::preload_media::load_sounds(shared, file), 925, sim_world);
     load_table(
         k + 1,
-        |file, _sim_world| crate::preload_media::load_graphic_objects(shared, file, cell.graphics().media().clone()),
+        |file, sim_world| crate::preload_media::load_graphic_objects(file, cell.graphics().media().clone(), sim_world),
         933,
         sim_world,
     );
@@ -1316,7 +1316,7 @@ fn delete_database(
     super::db_media::button_unload();
     let shared = cell.shared();
     crate::preload_media::unload_effects(&shared);
-    crate::preload_media::delete_media_table(&shared);
+    crate::preload_media::delete_media_table(sim_world);
     crate::preload_media::clear_songs();
     crate::preload_media::unload_sounds(&shared);
     super::db_media::terrain_unload();
@@ -1402,23 +1402,19 @@ mod tests {
 
     #[test]
     fn startup_indexes_effects_in_the_session_that_owns_the_graphics() {
-        use ee_sim::geom::graphic_store::{GraphicAllocation, GraphicTable};
+        use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicTable};
         use ee_sim::world::graphic_effects::GraphicKind;
-        let session = ee_sim::World::new();
+        let mut session = ee_sim::World::new();
         let other = ee_sim::World::new();
         let mut table = GraphicTable::default();
         for index in 1..=2 {
-            let mut row = GraphicAllocation {
-                record: Default::default(),
-                names: Box::new(std::array::from_fn(|_| Box::default())),
-                parts: Default::default(),
-            };
-            row.record.fields.mMediaIndex = index;
-            row.record.fields.mKind = 7;
-            table.push(row, &session.shared.collision);
+            let mut row = GraphicDefinition::default();
+            row.fields.mMediaIndex = index;
+            row.fields.mKind = 7;
+            table.push(row);
         }
         let handles: Vec<_> = table.handles().collect();
-        drop(session.shared.graphics.replace(table, |_| {}));
+        session.install_graphics(table);
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);
         sort_effect_media(&session.shared, input);

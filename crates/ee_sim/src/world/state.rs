@@ -15,7 +15,7 @@
 use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
-use crate::geom::collision::CollisionStore;
+use crate::geom::graphic_store::GraphicTable;
 use crate::ids::{
     AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
     UnitId,
@@ -118,6 +118,8 @@ pub struct World {
     ai_units_states: Arena<UnitsStateId, UnitsState>,
     /// Immutable inputs for this session. Replace only through [`World::install_data`].
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// The graphic table every tick reads. Replace only through [`World::install_graphics`].
+    graphics: std::sync::Arc<GraphicTable>,
     /// Game options for an installed match without published records.
     /// Lobby difficulty and per-seat population remain separate lobby inputs.
     pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
@@ -249,7 +251,7 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        Self::with_models(Default::default())
+        Self::with_resources(Default::default())
     }
 }
 
@@ -268,6 +270,18 @@ impl World {
         self.reload_range = None;
     }
 
+    /// The graphics with their models. The table does not change while a match is in the World.
+    pub fn graphics(&self) -> &std::sync::Arc<GraphicTable> {
+        &self.graphics
+    }
+
+    /// Install a loaded graphic table, or an empty one at teardown. A unit names its model by its place in the table,
+    /// and a tick must not see two, so this needs a World without a match: a tick runs only on a map.
+    pub fn install_graphics(&mut self, table: GraphicTable) {
+        assert!(self.maps.is_empty() && self.units.is_empty(), "a match reads the graphic table");
+        self.graphics = self.shared.graphics.append(table);
+    }
+
     /// Set the game variant for a standalone match. Like the RTS option,
     /// this is a row index, resolved against the data installed at use time.
     /// Published options take precedence. Clearing the match resets it to zero.
@@ -278,18 +292,10 @@ impl World {
         self.standalone_variant = index;
     }
 
-    /// Install the renderer's model table on the world. AI retains only the output endpoints.
-    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
-    }
-
-    /// The renderer supplies its models and camera. Keep the environment,
+    /// The renderer supplies its camera. Keep the environment,
     /// graphics, effects and audio catalogs together as constructed by SharedWorld.
-    pub fn with_render_resources(
-        models: crate::geom::model_library::ModelReader,
-        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
-    ) -> Self {
-        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
+    pub fn with_render_resources(camera: std::sync::Arc<super::camera_targets::CameraTargets>) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { camera, ..Default::default() })
     }
 
     fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
@@ -334,6 +340,7 @@ impl World {
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
             data: Default::default(),
+            graphics: shared.graphics.active().clone(),
             standalone_options: None,
             standalone_variant: 0,
             native_restore: false,
@@ -502,8 +509,6 @@ impl World {
         self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
-        // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
-        // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
         self.logged_selections.clear();
         self.tick_count = 0;
@@ -521,11 +526,6 @@ impl World {
     /// The tech trees' nodes, epochs, node data and event tables, mutably.
     pub fn tech_mut(&mut self) -> &mut crate::tech::store::TechStore {
         &mut self.tech
-    }
-
-    /// Shared access to the world-owned [`CollisionStore`].
-    pub fn collision(&self) -> &CollisionStore {
-        &self.shared.collision
     }
 
     /// Returns whether this world currently has at least one team (`!mTeams.is_empty()`).
@@ -1140,6 +1140,21 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
+        use std::sync::Arc;
+        let mut world = World::new();
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
+        world.clear();
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
+    }
 
     #[test]
     fn a_new_map_keeps_the_ones_installed_before_until_each_is_removed() {
