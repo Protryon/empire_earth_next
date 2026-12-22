@@ -6,7 +6,6 @@ use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::*;
 use crate::editor::editor_ids::*;
 use crate::editor::editor_object::*;
-use crate::editor::editor_trigx::*;
 
 /// cbindgen:ignore
 mod sys {}
@@ -17,18 +16,8 @@ fn tab(group: i32) -> usize {
 }
 
 /// The editor's trigger tab (`GetTriggerTab`).
-fn trigger_tab() -> usize {
+pub(crate) fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
-}
-
-// ---------------------------------------------------------------------------------------- the trigger screen
-
-/// Resolve the tab when jumping to a condition or effect from a row.
-pub(crate) fn setrx(op: u32, call: &mut crate::editor::editor_trigx::Statement<'_>) -> i32 {
-    if op == EE_SCREENS_SETRX_TRIGGER_TAB {
-        call.found(trigger_tab());
-    }
-    0
 }
 
 // ---------------------------------------------------------------------------------------- the object screen
@@ -63,5 +52,5 @@ pub(crate) fn trigger_command(command: crate::editor::editor_tscreen::TriggerCom
 }
 
 pub(crate) fn trigger_call(action: u32, world: &mut ee_sim::World) {
-    calls::sets_call(trigger_tab(), action, 0, world);
+    calls::sets_call(trigger_tab(), action, world);
 }

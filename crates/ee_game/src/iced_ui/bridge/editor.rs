@@ -809,7 +809,7 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input, sim_world),
         editor_triggers::Action::EditClause(edit) => crate::editor::editor_form_ffi::edit_clause(edit, sim_world),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
-            crate::editor::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection, sim_world)
+            crate::editor::editor_trigger_ffi::jump_to_entry(kind, selection, sim_world)
         }
         editor_triggers::Action::Statement(action) => {
             crate::editor::editor_tabsx::statement_action(form, action, sim_world)

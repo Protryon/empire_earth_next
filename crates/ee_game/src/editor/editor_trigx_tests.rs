@@ -17,30 +17,13 @@ struct Seen {
 
 /// The statements whose p2 is an out word (a found or made object): answered with `0x1000 + op`, unless the table
 /// says 0 (none found).
-const FINDS: &[u32] = &[
-    EE_SCREENS_SEETX_OBJECT,
-    EE_SCREENS_SEETX_TRIGGER,
-    EE_SCREENS_SETRX_CONDITION,
-    EE_SCREENS_SETRX_EFFECT,
-    EE_SCREENS_SETRX_TRIGGER_TAB,
-];
+const FINDS: &[u32] = &[EE_SCREENS_SEETX_OBJECT];
 
 /// The statements that read a text into p2's buffer: answered "t<op>".
-const TEXTS: &[u32] = &[
-    EE_SCREENS_TRGX_R_TRIGGER_NAME,
-    EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
-    EE_SCREENS_SEETX_OBJECT_NAME,
-    EE_SCREENS_SETRX_NAME,
-    EE_SCREENS_SETRX_TEXT,
-];
+const TEXTS: &[u32] = &[EE_SCREENS_TRGX_R_TRIGGER_NAME, EE_SCREENS_SEETX_OBJECT_NAME];
 
 /// The statements that take a text (p1's i0 bytes; p0's for those on no object).
-const PUTS: &[u32] = &[
-    EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
-    EE_SCREENS_SEOBX_SET_NAME,
-    EE_SCREENS_SETRX_SET_NAME,
-    EE_SCREENS_SETRX_SET_TEXT,
-];
+const PUTS: &[u32] = &[EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, EE_SCREENS_SEOBX_SET_NAME];
 
 struct Fake {
     answers: HashMap<u32, i32>,
@@ -298,73 +281,6 @@ fn the_object_fields_by_kind() {
         });
         assert_eq!(get, Some(0));
     }
-}
-
-#[test]
-fn trigger_values_and_wrappers() {
-    let (r, fake) =
-        with(&[(EE_SCREENS_SETRX_GET + 5, 3)], |x| setr(x, EE_SCREENS_SETR_OP_GET, [0; 3], &mut [1, 9, 0, 0]));
-    assert_eq!(r, Some(3), "past the counts: the effects'");
-    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_TRIGGER, EE_SCREENS_SETRX_GET + 5]);
-    let (_, fake) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_SET, [0; 3], &mut [1, 4, 1, 0]));
-    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_TRIGGER], "the counts are not set");
-    let (r, fake) = with(&[(EE_SCREENS_SETRX_EFFECT_INDEX, 6)], |x| {
-        setr(x, EE_SCREENS_SETR_OP_ENTRY, [0; 3], &mut [1, 1, 2, EE_SCREENS_SETR_W_VALUE])
-    });
-    assert_eq!(r, Some(6));
-    assert_eq!(fake.seen[1].i[0], 2);
-    let (r, _) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_ENTRY, [0; 3], &mut [1, 0, 2, 9]));
-    assert_eq!(r, Some(1));
-    let (r, _) =
-        with(&[(EE_SCREENS_SETRX_CONDITION, 0)], |x| setr(x, EE_SCREENS_SETR_OP_ENTRY, [0; 3], &mut [1, 0, 2, 9]));
-    assert_eq!(r, Some(0));
-    let (r, _) =
-        with(&[(EE_SCREENS_SEETX_TRIGGER, 0)], |x| setr(x, EE_SCREENS_SETR_OP_EXISTS, [0; 3], &mut [1, 0, 0, 0]));
-    assert_eq!(r, Some(0));
-    let (r, _) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_EXISTS, [0; 3], &mut [1, 0, 0, 0]));
-    assert_eq!(r, Some(1));
-    let (r, _) = with(&[], |x| setr(x, u32::MAX, [0; 3], &mut [0; 4]));
-    assert_eq!(r, None);
-}
-
-#[test]
-fn the_trigger_texts_go_both_ways() {
-    let (_, fake) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN, [0; 3], &mut [1, 0, 0, 0]));
-    assert_eq!(
-        fake.ops(),
-        [
-            EE_SCREENS_SEETX_TRIGGER,
-            EE_SCREENS_TRGX_R_TRIGGER_NAME,
-            EE_SCREENS_SETRX_SET_NAME,
-            EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
-            EE_SCREENS_SETRX_SET_TEXT
-        ]
-    );
-    assert_eq!(fake.seen[4].text, format!("t{EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION}").into_bytes());
-    let (_, fake) = with(&[], |x| setr(x, EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN, [0; 3], &mut [1, 0, 0, 0]));
-    let updates = fake.of(EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT);
-    assert_eq!(updates.len(), 2);
-    assert_eq!(updates[0].i[1], 0);
-    assert_eq!(updates[1].i[1], 1);
-}
-
-#[test]
-fn a_trigger_jump_selects_the_target_before_switching_pages() {
-    // condition 0 not an object condition, 1 one: the object conditions' first is 1
-    let (_, fake) = with(&[(EE_SCREENS_SETRX_CONDITION_COUNT, 3), (EE_SCREENS_SETRX_CONDITION_IS_OBJECT, 0)], |x| {
-        trigger_jump(x, 0, 1);
-        None
-    });
-    let ops = fake.ops();
-    assert_eq!(ops[0], EE_SCREENS_SETRX_TRIGGER_TAB);
-    assert_eq!(fake.of(EE_SCREENS_SETRX_CONDITION_IS_OBJECT).len(), 3);
-    let Some((screen, entry)) = crate::editor::editor_trigger::trigger_jump(0, 1, 3, 3) else {
-        assert_eq!(*ops.last().unwrap(), EE_SCREENS_SETRX_CONDITION_IS_OBJECT);
-        return;
-    };
-    assert_eq!(ops[ops.len() - 2..], [EE_SCREENS_TRGX_R_SETS_SUB_SELECT, EE_SCREENS_TRGX_R_SETS_CALL,]);
-    assert_eq!(fake.of(EE_SCREENS_TRGX_R_SETS_CALL)[0].i[..2], [8, 0x7d0 + screen as i32]);
-    assert_eq!(fake.of(EE_SCREENS_TRGX_R_SETS_SUB_SELECT)[0].i[..2], [screen as i32, entry as u32 as i32]);
 }
 
 #[test]

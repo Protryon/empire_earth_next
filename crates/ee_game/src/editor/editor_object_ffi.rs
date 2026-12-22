@@ -168,7 +168,7 @@ impl ObjectPage {
     pub(super) fn event(&self, event: PageEvent, selection: u32, sim_world: &mut ee_sim::World) {
         let o = &self.0;
         let h = &mut Host(self.1);
-        if let Some(op) = crate::editor::editor_trigger_ffi::list_number(event) {
+        if let Some(op) = list_number(event) {
             return o.list_op(h, op, selection, sim_world);
         }
         match event {
@@ -214,6 +214,19 @@ impl Drop for ObjectPage {
             reset_bounds();
         }
     }
+}
+
+/// The object page's host still numbers the list changes.
+fn list_number(event: PageEvent) -> Option<i32> {
+    Some(match event {
+        PageEvent::Sort => EE_SCREENS_SEOB_SM_SORT,
+        PageEvent::MoveDown => EE_SCREENS_SEOB_SM_DOWN,
+        PageEvent::MoveUp => EE_SCREENS_SEOB_SM_UP,
+        PageEvent::Delete => EE_SCREENS_SEOB_SM_DELETE,
+        PageEvent::Duplicate => EE_SCREENS_SEOB_SM_DUPLICATE,
+        PageEvent::New => EE_SCREENS_SEOB_SM_NEW,
+        _ => return None,
+    })
 }
 
 fn reset_bounds() {

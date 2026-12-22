@@ -7,7 +7,6 @@ use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::*;
 
 use crate::editor::editor_object::*;
-use crate::editor::editor_trigger::*;
 
 /// One synchronous trigger statement. The input and output cannot outlive the caller.
 #[derive(Default)]
@@ -35,10 +34,9 @@ impl Statement<'_> {
 pub type Trgx<'a> = dyn FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seetx (0..199)
-/// The scenario's object i0 (found), its `mName`; trigger i0, its `mName`.
+/// The scenario's object i0 (found), its `mName`.
 pub const EE_SCREENS_SEETX_OBJECT: u32 = 29;
 pub const EE_SCREENS_SEETX_OBJECT_NAME: u32 = 30;
-pub const EE_SCREENS_SEETX_TRIGGER: u32 = 31;
 /// The editor form's `TriggerCall(i0)`.
 pub const EE_SCREENS_SEETX_TRIGGER_CALL: u32 = 68;
 /// The scenario's list i0: `SortList`, `MoveEntry(i1, i2 != 0)`, `DeleteEntry(i1)`, `DuplicateEntry(i1)`,
@@ -57,62 +55,15 @@ pub const EE_SCREENS_SEOBX_SET_PARENT: u32 = 214;
 pub const EE_SCREENS_SEOBX_SET_NAME: u32 = 216;
 /// The editor's selected unit i0's class's `mNameStringID`.
 pub const EE_SCREENS_SEOBX_SELECTED_NAME_ID: u32 = 224;
-// ---------------------------------------------------------------- the statements: ee_screenscpp_setrx (300..)
-/// The trigger p0's `SetName(the text)`, `SetText(the text)`, `mName`, `mText`.
-pub const EE_SCREENS_SETRX_SET_NAME: u32 = 300;
-pub const EE_SCREENS_SETRX_SET_TEXT: u32 = 301;
-pub const EE_SCREENS_SETRX_NAME: u32 = 302;
-pub const EE_SCREENS_SETRX_TEXT: u32 = 303;
-/// The trigger p0's condition i0 (found), its `mIsNot`, `mValue`, `mOperator`; its effect i0 (found), its
-/// `mDelay`, `mEffectIndex`, `mOperator`.
-pub const EE_SCREENS_SETRX_CONDITION: u32 = 304;
-pub const EE_SCREENS_SETRX_CONDITION_NOT: u32 = 305;
-pub const EE_SCREENS_SETRX_CONDITION_VALUE: u32 = 306;
-pub const EE_SCREENS_SETRX_CONDITION_OPERATOR: u32 = 307;
-pub const EE_SCREENS_SETRX_EFFECT: u32 = 308;
-pub const EE_SCREENS_SETRX_EFFECT_DELAY: u32 = 309;
-pub const EE_SCREENS_SETRX_EFFECT_INDEX: u32 = 310;
-pub const EE_SCREENS_SETRX_EFFECT_OPERATOR: u32 = 311;
-/// The trigger p0's `SetConditionOperator(i0, i1)`, `SetEffectOperator(i0, i1)`, `DeleteCondition(i0)`,
-/// `DeleteEffect(i0)`.
-pub const EE_SCREENS_SETRX_SET_CONDITION_OPERATOR: u32 = 312;
-pub const EE_SCREENS_SETRX_SET_EFFECT_OPERATOR: u32 = 313;
-pub const EE_SCREENS_SETRX_DELETE_CONDITION: u32 = 314;
-pub const EE_SCREENS_SETRX_DELETE_EFFECT: u32 = 315;
-/// The scenario's condition i0 is an object condition (`GetType() == kSMConditionObject`), the conditions' count.
-pub const EE_SCREENS_SETRX_CONDITION_IS_OBJECT: u32 = 318;
-pub const EE_SCREENS_SETRX_CONDITION_COUNT: u32 = 319;
-/// The editor form's trigger tab (found).
-pub const EE_SCREENS_SETRX_TRIGGER_TAB: u32 = 320;
-/// The trigger p0's value `EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_*` (mIsOn, mConditionDuration, mIsLooping,
-/// mIsInCinematic, the condition and effect counts) and its setter `_SET + v` to i0 (`SetIsOn(i0 != 0)`,
-/// `SetConditionDuration((unsigned long)(long)i0)`, `SetIsLooping`, `SetIsInCinematic`); `SetCondition(i0, i1 != 0,
-/// i2)`, `SetEffect(i0, i1, i2)`.
-pub const EE_SCREENS_SETRX_GET: u32 = 330;
-pub const EE_SCREENS_SETRX_SET: u32 = 336;
-pub const EE_SCREENS_SETRX_SET_CONDITION: u32 = 340;
-pub const EE_SCREENS_SETRX_SET_EFFECT: u32 = 341;
-
 // ---------------------------------------------------------------- the toolkit's calls, answered in Rust (900..)
 /// Read and update the trigger draft name and description.
 pub const EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT: u32 = 901;
 pub const EE_SCREENS_TRGX_R_TRIGGER_NAME: u32 = 902;
-pub const EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION: u32 = 903;
 /// The language string i0 (`gResource->GetString`: -1 when there is none, the caller's text left alone).
 pub const EE_SCREENS_TRGX_R_STRING: u32 = 913;
-/// Select an entry and open the target trigger sub-screen.
-pub const EE_SCREENS_TRGX_R_SETS_SUB_SELECT: u32 = 916;
-pub const EE_SCREENS_TRGX_R_SETS_CALL: u32 = 917;
-
 // ---- numbers of the C++
-/// `kSETriggerTabTrigger` (the first sub-tab radio's id).
-const TAB_TRIGGER: i32 = 0x7d0;
-/// The trigger tab's calls (`EE_SCREENS_SETS_*` of editor_tscreen_ffi.rs): the
-/// sub-tab shown, the texts' and the alpha sort's shows and hides.
-const SETS_SHOW_TAB: i32 = 8;
+/// The trigger tab's text box hidden and its alphabetical sort shown.
 const SETS_HIDE_TEXT: i32 = 11;
-const SETS_SHOW_TEXT: i32 = 12;
-const SETS_HIDE_ALPHA_SORT: i32 = 13;
 const SETS_SHOW_ALPHA_SORT: i32 = 14;
 
 // -------------------------------------------------------------------------------------------------- the helpers
@@ -383,130 +334,6 @@ fn seob_field(o: &mut EeScenarioObjectFields, field: i32) -> &mut u32 {
         EE_SCREENS_SEOB_F_HAS_STATE_CHECK => &mut o.mHasStateCheck,
         _ => &mut o.mSelectedByCheck,
     }
-}
-
-// -------------------------------------------------------------------------------------- the trigger screen's host
-
-/// The trigger screen's host op composed (`ee_screenscpp_setr`), or `None` for the C++ host's.
-pub fn setr(x: &mut Trgx, op: u32, _p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
-    let trigger_op = (EE_SCREENS_SETR_OP_EXISTS..=EE_SCREENS_SETR_OP_DELETE).contains(&op);
-    let t = if trigger_op { find(x, EE_SCREENS_SEETX_TRIGGER, 0, 0, [i[0], 0, 0, 0]) } else { 0 };
-    if trigger_op && t == 0 {
-        return Some(0);
-    }
-    Some(match op {
-        EE_SCREENS_SETR_OP_SM => {
-            entry_list(x, ScenarioElementKind::Triggers, i[0], i[1]);
-            0
-        }
-        EE_SCREENS_SETR_OP_EXISTS => 1,
-        EE_SCREENS_SETR_OP_GET => {
-            // (past the counts: the effects')
-            let v = if (EE_SCREENS_SETR_V_ON..=EE_SCREENS_SETR_V_CONDITIONS).contains(&i[1]) {
-                i[1]
-            } else {
-                EE_SCREENS_SETR_V_EFFECTS
-            };
-            st(x, EE_SCREENS_SETRX_GET + v as u32, [t, 0, 0], [0; 4])
-        }
-        EE_SCREENS_SETR_OP_SET => {
-            if (EE_SCREENS_SETR_V_ON..=EE_SCREENS_SETR_V_CINEMATIC).contains(&i[1]) {
-                st(x, EE_SCREENS_SETRX_SET + i[1] as u32, [t, 0, 0], [i[2], 0, 0, 0]);
-            }
-            0
-        }
-        EE_SCREENS_SETR_OP_SET_CONDITION | EE_SCREENS_SETR_OP_SET_EFFECT => {
-            let set = if op == EE_SCREENS_SETR_OP_SET_CONDITION {
-                EE_SCREENS_SETRX_SET_CONDITION
-            } else {
-                EE_SCREENS_SETRX_SET_EFFECT
-            };
-            st(x, set, [t, 0, 0], [i[1], i[2], i[3], 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_SHOW_TEXT => {
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_TEXT, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_HIDE_TEXT => {
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_HIDE_TEXT, 0, 0, 0]);
-            st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_HIDE_ALPHA_SORT, 0, 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_TEXTS_FROM_SCREEN => {
-            let name = text(x, EE_SCREENS_TRGX_R_TRIGGER_NAME, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SETRX_SET_NAME, t, until_nul(&name), [0; 3]);
-            let all = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            put(x, EE_SCREENS_SETRX_SET_TEXT, t, until_nul(&all), [0; 3]);
-            0
-        }
-        EE_SCREENS_SETR_OP_TEXTS_TO_SCREEN => {
-            let name = text(x, EE_SCREENS_SETRX_NAME, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &name, [0; 3]);
-            let all = text(x, EE_SCREENS_SETRX_TEXT, t, 0, [0; 3]);
-            put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &all, [1, 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_ENTRY => {
-            let (get, first, value, operator) = if i[1] == 0 {
-                (
-                    EE_SCREENS_SETRX_CONDITION,
-                    EE_SCREENS_SETRX_CONDITION_NOT,
-                    EE_SCREENS_SETRX_CONDITION_VALUE,
-                    EE_SCREENS_SETRX_CONDITION_OPERATOR,
-                )
-            } else {
-                (
-                    EE_SCREENS_SETRX_EFFECT,
-                    EE_SCREENS_SETRX_EFFECT_DELAY,
-                    EE_SCREENS_SETRX_EFFECT_INDEX,
-                    EE_SCREENS_SETRX_EFFECT_OPERATOR,
-                )
-            };
-            let w = find(x, get, t, 0, [i[2], 0, 0, 0]);
-            if w == 0 {
-                return Some(0);
-            }
-            match i[3] {
-                EE_SCREENS_SETR_W_FIRST => st(x, first, [w, 0, 0], [0; 4]),
-                EE_SCREENS_SETR_W_VALUE => st(x, value, [w, 0, 0], [0; 4]),
-                EE_SCREENS_SETR_W_OPERATOR => st(x, operator, [w, 0, 0], [0; 4]),
-                _ => 1,
-            }
-        }
-        EE_SCREENS_SETR_OP_SET_OPERATOR => {
-            let set =
-                if i[1] == 0 { EE_SCREENS_SETRX_SET_CONDITION_OPERATOR } else { EE_SCREENS_SETRX_SET_EFFECT_OPERATOR };
-            st(x, set, [t, 0, 0], [i[2], i[3], 0, 0]);
-            0
-        }
-        EE_SCREENS_SETR_OP_DELETE => {
-            let del = if i[1] == 0 { EE_SCREENS_SETRX_DELETE_CONDITION } else { EE_SCREENS_SETRX_DELETE_EFFECT };
-            st(x, del, [t, 0, 0], [i[2], 0, 0, 0]);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// `EESETriggerJump`: the trigger screen's tab of the entry right-clicked in a combo box opened (which tab and entry:
-/// `ee_screens_trigger_jump`). Set the target entry before showing its page.
-pub fn trigger_jump(x: &mut Trgx, kind: u32, selection: u32) {
-    let tab = find(x, EE_SCREENS_SETRX_TRIGGER_TAB, 0, 0, [0; 4]);
-    let count = st(x, EE_SCREENS_SETRX_CONDITION_COUNT, [0; 3], [0; 4]) as u32;
-    let mut object: u32 = 0;
-    while object < count && st(x, EE_SCREENS_SETRX_CONDITION_IS_OBJECT, [0; 3], [object as i32, 0, 0, 0]) == 0 {
-        object += 1;
-    }
-    // (`ee_screens_trigger_jump`'s decision)
-    let Some((screen, entry)) =
-        crate::editor::editor_trigger::trigger_jump(kind as u64, selection as u64, object as u64, count as u64)
-    else {
-        return;
-    };
-    let (screen, entry) = (screen as i32, entry as u32 as i32);
-    st(x, EE_SCREENS_TRGX_R_SETS_SUB_SELECT, [tab, 0, 0], [screen as i32, entry, 0, 0]);
-    st(x, EE_SCREENS_TRGX_R_SETS_CALL, [tab, 0, 0], [SETS_SHOW_TAB, TAB_TRIGGER + screen as i32, 0, 0]);
 }
 
 #[cfg(test)]
