@@ -33,6 +33,9 @@ features = ["macros", "time", "url"]
 [profile.release]
 panic = "abort"
 debug = "line-tables-only"
+# 4-5% fewer instructions a simulation tick (tools/sim_perf.py cost), for a slower link
+lto = "thin"
+codegen-units = 1
 
 # tests build everything once more: no debug info, to keep build/rust small
 [profile.dev]
