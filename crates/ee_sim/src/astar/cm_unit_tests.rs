@@ -35,9 +35,9 @@ fn reach_world() -> crate::World {
         r.continent_ids = Some(vec![1, 2, 1, 2].into());
         r.sub_sector_ids = Some(vec![1, 1, 0, 0].into());
         let tables = &mut r.tables_mut().tables;
-        tables[Table::Continents as usize] = vec![0, first, second];
-        tables[Table::PathSubSectors as usize] = vec![0, sub];
-        tables[Table::PathAreas as usize] = vec![0, area];
+        tables[Table::Continents as usize] = vec![None, Some(first), Some(second)];
+        tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
+        tables[Table::PathAreas as usize] = vec![None, Some(area)];
     }
     world
 }

@@ -5,7 +5,7 @@
 #![cfg(not(test))]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{AreaHandle, UnitClassHandle};
 use crate::units::uu_world_ops;
 
 use ee_base::math::types::GeTransformation;
@@ -139,13 +139,19 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn tile_continent(&mut self, [x, y]: Tile) -> u64 {
         let Some(r) = rec::order_terrain(self.0) else { return 0 };
         let id = r.continent_id_at_in(self.0, crate::astar::continent_grid::TilePoint { x, y });
-        r.continent_of_id(id)
+        AreaHandle::opt_u64(r.continent_of_id(id))
     }
     fn connected_for(&mut self, unit: u64, pair: [u64; 2]) -> bool {
-        crate::astar::cm_unit::connected_for_unit_in(self.0, crate::ids::UnitHandle::from_u64(unit), pair[0], pair[1])
+        let [from, to] = pair.map(AreaHandle::from_u64);
+        crate::astar::cm_unit::connected_for_unit_in(self.0, crate::ids::UnitHandle::from_u64(unit), from, to)
     }
     fn connected(&mut self, pair: [u64; 2], flags: i32) -> bool {
-        crate::astar::cm_queries::are_connected(self.0, pair[0], pair[1], flags)
+        crate::astar::cm_queries::are_connected(
+            self.0,
+            AreaHandle::from_u64(pair[0]),
+            AreaHandle::from_u64(pair[1]),
+            flags,
+        )
     }
     fn drop_point(&mut self, target: u64) -> [f32; 3] {
         uu_world_ops::drop_point(self, target)
@@ -295,8 +301,8 @@ impl UuHost for Session<'_> {
 
 /// Preserve slot zero for GetContinentByID. GetContinentAt treats zero as no continent.
 fn continent_by_id(manager: Option<&crate::astar::cm::EeAStarCmRecord>, id: u16) -> u64 {
-    use crate::astar::cm::EeAStarCmTable;
-    manager.map_or(0, |r| r.tables().tables[EeAStarCmTable::Continents as usize].get(id as usize).copied().unwrap_or(0))
+    let table = crate::astar::cm::EeAStarCmTable::Continents;
+    AreaHandle::opt_u64(manager.and_then(|r| r.table_at(table, id as usize)))
 }
 
 impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {

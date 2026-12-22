@@ -449,8 +449,8 @@ mod tests {
         let mut ids = vec![0; 64];
         ids[2 * 8 + 3] = 1;
         grid.sub_sector_ids = Some(ids.into());
-        grid.tables_mut().tables[Table::PathSubSectors as usize] = vec![0, sub];
-        grid.tables_mut().tables[Table::PathAreas as usize] = vec![0, area];
+        grid.tables_mut().tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
+        grid.tables_mut().tables[Table::PathAreas as usize] = vec![None, Some(area)];
         pm::install_standalone(&mut world, grid);
         assert!(planet_available(&world, [3, 4]));
         assert_eq!(assign_planet(&mut world, id), Some(17));

@@ -1475,10 +1475,11 @@ fn restore_forests(
         let mut done = Vec::new();
         for &(x, y) in tiles {
             let forest = manager.area_at_in(world, CmArea::Forest, TilePoint { x, y });
-            if exact && (forest == 0 || !seen.insert((x, y)) || done.first().is_some_and(|&first| first != forest)) {
+            if exact && (forest.is_none() || !seen.insert((x, y)) || done.first().is_some_and(|&first| first != forest))
+            {
                 return false;
             }
-            if forest == 0 || done.contains(&forest) {
+            if forest.is_none() || done.contains(&forest) {
                 continue;
             }
             done.push(forest);

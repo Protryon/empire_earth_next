@@ -167,7 +167,7 @@ fn training_ground(world: &mut World) {
     grid.height = 16;
     grid.continent_ids = Some(vec![1; 256].into());
     let continent = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
-    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, continent];
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(continent)];
     pm::install_standalone(world, grid);
     world.population_rules =
         Some(PopulationRules { player_limit: 30, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });

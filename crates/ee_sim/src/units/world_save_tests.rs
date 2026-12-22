@@ -693,7 +693,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(terrain_runs(&world, saved), (0, Vec::new()));
 }
 
-fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
+fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, crate::ids::AreaHandle) {
     use crate::astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
         continent::EeAStarContinentList,
@@ -709,8 +709,8 @@ fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
     manager.width = 4;
     manager.height = 4;
     manager.continent_ids = Some(Box::new([1; 16]));
-    manager.tables_mut().tables[Table::Continents as usize] = vec![0, continent];
-    manager.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+    manager.tables_mut().tables[Table::Continents as usize] = vec![None, Some(continent)];
+    manager.tables_mut().tables[Table::Forests as usize] = vec![None, Some(forest)];
     (world, manager, forest)
 }
 
@@ -742,7 +742,7 @@ fn saved_forest_requires_one_exact_tile_set() {
     let continent = manager.table_at(Table::Continents, 1);
     let other = world.areas_mut().alloc(Table::Forests).1;
     world.areas_mut().continent_mut(continent).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 2);
-    manager.tables_mut().tables[Table::Forests as usize].push(other);
+    manager.tables_mut().tables[Table::Forests as usize].push(Some(other));
     let points = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0)].map(|(x, y)| TilePoint { x, y });
     crate::astar::cm_host::area_create_in(&mut world, other, &points);
     assert!(!restore_forests(
@@ -774,7 +774,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     tree.rts.mTileY = 2;
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), forest);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
@@ -784,7 +784,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
         assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
     cm_passes::remove_player_forest_tile(&mut world, crate::ids::UnitHandle::from_u64(tree));
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), None);
     assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);
     assert_eq!(world.units().holders(id), Some(1));

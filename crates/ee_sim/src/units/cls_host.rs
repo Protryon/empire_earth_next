@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{AreaHandle, UnitClassHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -139,7 +139,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn continent_at(&mut self, x: i32, y: i32) -> u64 {
         let id = self.continent_id(x, y);
-        self.manager.map_or(0, |r| r.continent_of_id(id))
+        AreaHandle::opt_u64(self.manager.and_then(|r| r.continent_of_id(id)))
     }
     fn continent_number(&mut self, continent: u64) -> u16 {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.id).unwrap_or(0)
@@ -148,7 +148,8 @@ impl tr::TransportMap for TransportView<'_> {
         crate::astar::objects::inspect_continent_in(self.world, continent, |c| c.category).unwrap_or(0)
     }
     fn continent_by_id(&mut self, id: u16) -> u64 {
-        self.manager.map_or(0, |r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
+        let table = crate::astar::cm::EeAStarCmTable::Continents;
+        AreaHandle::opt_u64(self.manager.and_then(|r| r.table_at(table, id as usize)))
     }
     fn continent_of(&mut self, [x, y]: Tile, kind: PathRegion) -> u16 {
         self.manager.map_or(0, |r| r.region_id_in(self.world, crate::astar::continent_grid::TilePoint { x, y }, kind))
@@ -166,7 +167,7 @@ impl tr::TransportMap for TransportView<'_> {
         crate::astar::area_shore::continent_shore_in_regions_in(
             self.world,
             self.manager.expect("transport terrain"),
-            continent,
+            AreaHandle::from_u64(continent),
             &[id],
             kind,
         )
@@ -175,7 +176,7 @@ impl tr::TransportMap for TransportView<'_> {
         .collect()
     }
     fn shore_next_to(&mut self, continent: u64, id: u16) -> Vec<Tile> {
-        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, continent, id)
+        crate::astar::area_shore::continent_shore_next_to(self.world, self.manager, AreaHandle::from_u64(continent), id)
             .into_iter()
             .map(|(x, y)| [x, y])
             .collect()
