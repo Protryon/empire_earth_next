@@ -3,6 +3,8 @@ use ee_base::fs::FileHandle;
 
 // Operation 55 records elapsed seconds as the original float bits in UI replays.
 const UPDATE_CAMERA: u32 = 55;
+/// `take_capture`, not an op of the original's.
+const TAKE_CAPTURE: u32 = 1000;
 
 // Operation 37 is the original driver's PostLoadGame record.
 // The file ops are recorded as ops on the file's number.
@@ -14,6 +16,9 @@ impl GameLoader for Replay {
     fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
         self.op(op, file.raw() as i64, b, 0, sim_world)
     }
+    fn take_saved_game(&mut self) -> Option<FileHandle> {
+        None
+    }
 }
 
 impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
@@ -24,6 +29,9 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> GameLoader for Log<F> {
     fn file_op(&mut self, op: u32, file: FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
         self.op(op, file.raw() as i64, b, 0, sim_world)
     }
+    fn take_saved_game(&mut self) -> Option<FileHandle> {
+        None
+    }
 }
 
 // Operations 89 and 90 are the original edit and create calls in the UI replay.
@@ -33,6 +41,34 @@ impl CivilizationBuilder for Replay {
     }
     fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
         self.op(90, civ as i64, i64::from(reload), 0, sim_world);
+    }
+}
+
+fn released() -> ReleasedWorld<'static> {
+    ReleasedWorld::new(crate::sim_world::cell())
+}
+
+/// The original waited for the media loader under the World's lock. It is waited for before the lock now, because the
+/// loader's last media take the World.
+fn loader_before_lock(mut ops: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
+    let lock = [i64::from(EE_SCREENS_UG_OP_WORLD_LOCK), 1];
+    let wait = i64::from(EE_SCREENS_UG_OP_WAIT_PRELOAD);
+    let at = ops.windows(2).position(|pair| pair[0][..2] == lock && pair[1][0] == wait).expect("the loader's wait");
+    ops.swap(at, at + 1);
+    ops
+}
+
+/// The loop itself takes the messages that wait for another thread: those that stop the game and the screen capture.
+/// The recorded loop handed them on like any other message, so they are replayed as another one.
+fn plain_message(op: &mut [i64]) {
+    const OTHER: i64 = 0x401;
+    let message = match op[0] as u32 {
+        EE_SCREENS_UG_OP_RECEIVE if op[3] == 0 => &mut op[4],
+        EE_SCREENS_UG_OP_HANDLE => &mut op[1],
+        _ => return,
+    };
+    if [0x408, 0x410, 0x411, 0x412, 0x41b, 0x428].contains(message) {
+        *message = OTHER;
     }
 }
 
@@ -69,6 +105,11 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
     }
     fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
+    }
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
+        // as the graphics thread does for the capture's frame: an outer borrow here would panic
+        crate::sim_world::cell().command(|_| ());
+        self.ops.push((TAKE_CAPTURE, capture as i64, i64::from(plain)));
     }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
@@ -111,9 +152,8 @@ fn run_handles_the_queue_then_quits() {
 /// An invalid header: only the message, then the file deleted.
 #[test]
 fn invalid_save_is_reported_and_deleted() {
-    let sim_world = &mut ee_sim::World::new();
     let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
-    load_saved_game(&mut h, FileHandle::from_raw(42), sim_world);
+    load_saved_game(&mut h, FileHandle::from_raw(42), &mut released());
     let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
     assert_eq!(ops, [EE_SCREENS_UG_OP_LOAD_HEADER, EE_SCREENS_UG_OP_INVALID_SAVE, EE_SCREENS_UG_OP_DELETE_FILE]);
 }
@@ -159,6 +199,9 @@ impl UiQueue for Replay {
     fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
     }
+    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
+        unreachable!("no capture in the golden")
+    }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
     }
@@ -168,6 +211,23 @@ impl UiQueue for Replay {
         self.at += 1;
         (want[3] == 0).then(|| posted([want[4], want[5], want[6]]))
     }
+}
+
+/// F9 and the cinematic screenshot: the UI thread waits for the graphics thread, which needs the World to draw.
+#[test]
+fn a_capture_is_waited_for_outside_the_world() {
+    let mut passes = 0;
+    let mut h = Log {
+        ops: Vec::new(),
+        queue: [[0x41b, 7, 1], [0x401, 1, 2], [0x41b, 8, 0]].into(),
+        answer: move |op, _a, _b, _c| {
+            passes += i64::from(op == EE_SCREENS_UG_OP_QUITTING);
+            i64::from(op == EE_SCREENS_UG_OP_QUITTING && passes > 2)
+        },
+    };
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let handled: Vec<_> = h.ops.iter().filter(|o| matches!(o.0, TAKE_CAPTURE | EE_SCREENS_UG_OP_HANDLE)).collect();
+    assert_eq!(handled, [&(TAKE_CAPTURE, 7, 1), &(EE_SCREENS_UG_OP_HANDLE, 0x401, 1), &(TAKE_CAPTURE, 8, 0)]);
 }
 
 /// `build/sc25/ui/driver.cpp`: per call (T `TestScenario`, S `SaveAndTestScenario`, L `LoadSavedGame` of the recorded file,
@@ -180,19 +240,20 @@ fn golden_ui_game() {
         let (kind, rest) = line.split_at(1);
         // `Run`'s two posts to the pointer thread (op 44: its surface, then show) are gone with the thread
         // (the renderer draws the pointer: docs/progress/renderer-simplification-plan.md R4)
-        let ops = rest
+        let mut ops: Vec<Vec<i64>> = rest
             .split('|')
             .skip(1)
             .map(|f| f.split(' ').map(|x| x.parse().unwrap()).collect::<Vec<i64>>())
             .filter(|op| op[0] != RETIRED_POINTER_POST)
             .collect();
+        ops.iter_mut().for_each(|op| plain_message(op));
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match kind {
             "T" => test_scenario(&mut h, sim_world),
             "S" => save_and_test_scenario(&mut h, sim_world),
             "L" => {
                 let file = FileHandle::from_raw(h.ops[0][1] as usize);
-                load_saved_game(&mut h, file, sim_world)
+                load_saved_game(&mut h, file, &mut released())
             }
             _ => assert_eq!(run(&mut h, crate::sim_world::cell()), 0),
         }
@@ -257,15 +318,18 @@ fn golden_ui_members() {
                 }
             }
         }
+        if matches!(head[0], "M" | "C" | "X" | "R") {
+            ops = loader_before_lock(ops);
+        }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match head[0] {
-            "M" => leave_map(&mut h, args[0], args[1] != 0, sim_world),
-            "C" => cancel_game(&mut h, sim_world),
-            "X" => close_scenario_editor(&mut h, sim_world),
+            "M" => leave_map(&mut h, args[0], args[1] != 0, &mut released()),
+            "C" => cancel_game(&mut h, &mut released()),
+            "X" => close_scenario_editor(&mut h, &mut released()),
             "E" => enter_scenario_editor(&mut h, args[0] != 0, sim_world),
             "L" => start_loading_from_editor(&mut h, sim_world),
             "B" => show_civilization_builder(&mut h, args[0], args[1] != 0, args[2] != 0, sim_world),
-            "R" => restart_game(&mut h, sim_world),
+            "R" => restart_game(&mut h, &mut released()),
             kind => panic!("unknown UI replay member {kind}"),
         }
         assert_eq!(h.at, h.ops.len(), "line {}: ops missing", k + 1);
@@ -278,12 +342,14 @@ fn golden_ui_members() {
 
 #[test]
 fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
-    let sim_world = &mut ee_sim::World::new();
+    let mut world = released();
     for records in [0, 1, 2] {
-        std::sync::Arc::make_mut(&mut sim_world.stats_history).records.resize(records, Default::default());
+        world.command(|world| {
+            std::sync::Arc::make_mut(&mut world.stats_history).records.resize(records, Default::default());
+        });
         let one = records == 1;
         let mut h = Log { ops: Vec::new(), queue: Default::default(), answer: |_, _, _, _| 0 };
-        cancel_game(&mut h, sim_world);
+        cancel_game(&mut h, &mut world);
         assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_FORM || o.0 == EE_SCREENS_UG_OP_SWAP));
         assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_SWAP_ID, 25, 0)), !one);
         assert_eq!(h.ops.contains(&(EE_SCREENS_UG_OP_POP, 0, 0)), one);
@@ -293,7 +359,6 @@ fn cancel_game_swaps_to_the_summary_by_id_unless_only_gaia_was_recorded() {
 /// A lost server's client is booted with the host's message (none with a lobby open, which is quit).
 #[test]
 fn a_lost_server_boots_the_client() {
-    let sim_world = &mut ee_sim::World::new();
     for lobby in [0, 1] {
         let mut h = Log {
             ops: Vec::new(),
@@ -304,7 +369,7 @@ fn a_lost_server_boots_the_client() {
                 _ => 0,
             },
         };
-        cancel_game(&mut h, sim_world);
+        cancel_game(&mut h, &mut released());
         let boot = h.ops.iter().find(|o| o.0 == EE_SCREENS_UG_OP_BOOT_CLIENT).unwrap();
         assert_eq!(boot.1, if lobby == 1 { 0 } else { EE_SCREENS_UG_IDS_HOST_GONE });
         assert_eq!(h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_QUIT_FLAG), lobby == 1);
@@ -358,7 +423,6 @@ fn only_active_game_lag_posts_the_localized_waiting_message() {
 
 #[test]
 fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world() {
-    let sim_world = &mut ee_sim::World::new();
     let mut timer = [1, 1, 0].into_iter();
     let mut h = Log {
         ops: Vec::new(),
@@ -371,7 +435,7 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             }
         },
     };
-    enter_editor_request(&mut h, true, sim_world);
+    enter_editor_request(&mut h, true, &mut released());
     let events: Vec<_> = h
         .ops
         .iter()
@@ -379,6 +443,7 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             EE_SCREENS_UG_OP_TIMER_RUNNING
             | EE_SCREENS_UG_OP_SLEEP
             | EE_SCREENS_UG_OP_PHYSICS_POST
+            | EE_SCREENS_UG_OP_OWED_TICKS
             | EE_SCREENS_UG_OP_WORLD_LOCK
             | EE_SCREENS_UG_OP_LOAD_SCENDEFAULT => Some((op, a)),
             _ => None,
@@ -394,12 +459,135 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             poll,
             wait,
             poll,
+            (EE_SCREENS_UG_OP_OWED_TICKS, 0),
             (EE_SCREENS_UG_OP_WORLD_LOCK, 1),
             (EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0),
             (EE_SCREENS_UG_OP_WORLD_LOCK, 0)
         ]
     );
     h.ops.clear();
-    enter_editor_request(&mut h, false, sim_world);
+    enter_editor_request(&mut h, false, &mut released());
     assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_LOAD_SCENDEFAULT));
+}
+
+/// A game whose physics, network and media threads each need the World once more before they are done.
+struct RunningGame {
+    owner: &'static crate::sim_world::WorldCell,
+    ticking: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    joined: Vec<QueueOp>,
+}
+
+impl RunningGame {
+    fn worker(&self) -> std::thread::JoinHandle<()> {
+        let owner = self.owner;
+        std::thread::spawn(move || owner.command(|_| ()))
+    }
+
+    /// The physics thread's last tick, then its timer stops.
+    fn last_tick(&self) {
+        let (tick, ticking) = (self.worker(), self.ticking.clone());
+        std::thread::spawn(move || {
+            tick.join().unwrap();
+            ticking.store(false, std::sync::atomic::Ordering::Release);
+        });
+    }
+}
+
+impl UiHost for RunningGame {
+    fn only_gaia_recorded(&mut self, _: &mut ee_sim::World) -> bool {
+        false
+    }
+    fn op(&mut self, _: u32, _: i64, _: i64, _: i64, _: &mut ee_sim::World) -> i64 {
+        0
+    }
+}
+
+impl GameLoader for RunningGame {
+    fn post_load(&mut self, _: bool, _: bool) {}
+    fn file_op(&mut self, _: u32, _: FileHandle, _: i64, _: &mut ee_sim::World) -> i64 {
+        1
+    }
+    fn take_saved_game(&mut self) -> Option<FileHandle> {
+        Some(FileHandle::from_raw(42))
+    }
+}
+
+impl UiQueue for RunningGame {
+    fn queue_op(&mut self, op: QueueOp, a: i64) -> i64 {
+        match op {
+            QueueOp::PhysicsPost => {
+                assert_eq!(a, PHYSICS_STOP);
+                self.last_tick();
+            }
+            QueueOp::TimerRunning => {
+                return i64::from(self.ticking.load(std::sync::atomic::Ordering::Acquire));
+            }
+            QueueOp::Sleep => std::thread::sleep(std::time::Duration::from_millis(1)),
+            QueueOp::NewServer | QueueOp::NewClient | QueueOp::WaitPreload => {
+                self.worker().join().unwrap();
+                self.joined.push(op);
+            }
+            _ => {}
+        }
+        0
+    }
+    fn update_interface(&mut self, _: &mut ee_sim::World) {}
+    fn free_camera(&mut self) -> bool {
+        false
+    }
+    fn update_camera(&mut self, _: f32, _: &mut ee_sim::World) {}
+    fn receive(&mut self) -> Option<Posted> {
+        None
+    }
+    fn take_capture(&mut self, _: usize, _: bool, _: &mut ReleasedWorld<'_>) {
+        self.worker().join().unwrap(); // the graphics thread, which draws the World
+    }
+    fn dispatch(&mut self, message: Posted, _: &mut ee_sim::World) {
+        panic!("message {:#x} would stop the game inside a World edit", message.message);
+    }
+}
+
+/// Loading a save with Shift+F4 while playing hung the game: the UI thread waited for the physics' last tick with the
+/// World held, and the tick waited for the World. Each message that stops the running game must let the physics, the
+/// network and the media loader finish. The time limit turns a hang into a failure.
+#[test]
+fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
+    for message in [0x408, 0x410, 0x411, 0x412, 0x428] {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+            let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let mut h = RunningGame { owner, ticking, joined: Vec::new() };
+            if message == 0x411 {
+                h.last_tick(); // the sender of this one has posted the stop already
+            }
+            dispatch_queued(&mut h, posted([message, 1, 0]), &mut ReleasedWorld::new(owner));
+            assert!(!h.ticking.load(std::sync::atomic::Ordering::Acquire));
+            done.send(h.joined.len()).unwrap();
+        });
+        let joined = finished
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .unwrap_or_else(|e| panic!("message {message:#x} never finished: {e}"));
+        let session_and_loader = match message {
+            0x408 => 1, // the load clears the map itself, later, on the loader
+            0x411 => 0,
+            _ => 2,
+        };
+        assert_eq!(joined, session_and_loader, "message {message:#x}");
+    }
+}
+
+/// F9 hung the game for good: the UI thread waited for the picture with the World held, and the graphics thread waited
+/// for the World to draw it.
+#[test]
+fn a_screen_capture_lets_the_graphics_thread_draw_the_world() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let owner: &'static _ = Box::leak(Box::new(crate::sim_world::WorldCell::isolated()));
+        let ticking = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut h = RunningGame { owner, ticking, joined: Vec::new() };
+        dispatch_queued(&mut h, posted([0x41b, 1, 1]), &mut ReleasedWorld::new(owner));
+        done.send(()).unwrap();
+    });
+    finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the capture never finished");
 }

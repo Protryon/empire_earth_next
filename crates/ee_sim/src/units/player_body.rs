@@ -1217,8 +1217,8 @@ pub(super) trait MapRules {
 impl MapRules for crate::World {
     fn is_local(&mut self, player: u64) -> bool {
         let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
-        let publication = crate::world::view::WorldPublication::for_player(participant).read();
-        publication.view().and_then(|view| view.current_player_handle()) == Some(player)
+        let publication = crate::world::view::WorldPublication::for_player(participant);
+        publication.view_in(self).and_then(|view| view.current_player_handle()) == Some(player)
     }
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
@@ -2074,7 +2074,9 @@ pub mod game {
                     self.phase = Phase::Resources(cursor, assets);
                     next.map_or(Callback::Areas, Callback::Asset)
                 }
-                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
+                Phase::Scripts(scripts) => match crate::ids::PlayerHandle::from_u64(self.player)
+                    .and_then(|player| scripts.advance(world, crate::ai::CpHandle(player)))
+                {
                     None => return Break(None),
                     Some(Continue(pause)) => Callback::Script(pause),
                     Some(Break(released)) => Callback::Released(Box::new(released)),

@@ -190,7 +190,7 @@ impl Scope {
         if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
             return;
         }
-        let Some(map) = world.map().and_then(|map| published_map(token.view(), map)) else { return };
+        let Some(map) = world.map().and_then(|map| published_map(token.view_in(world), map)) else { return };
         let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
         let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
         let sight = outer.then(|| self.capture_sight(map, player));

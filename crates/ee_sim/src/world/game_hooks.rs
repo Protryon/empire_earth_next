@@ -67,7 +67,7 @@ pub struct SharedWorld {
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
-/// keep the original catalogs and collision registry alive, but only observe
+/// keep the original catalogs alive, but only observe
 /// the clock and never retain the session or an editable physics record.
 #[derive(Debug)]
 pub struct EffectResources {
@@ -78,7 +78,6 @@ pub struct EffectResources {
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
-    pub collision: crate::geom::collision::CollisionStore,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
 }
@@ -104,7 +103,6 @@ impl SharedWorld {
                 effect_random: self.effect_random.clone(),
                 graphic_effects: self.graphic_effects.clone(),
                 graphics: self.graphics.clone(),
-                collision: self.collision.shared(),
                 environment: self.environment.clone(),
                 camera: self.camera.clone(),
             })
@@ -404,8 +402,7 @@ pub enum Access<'a> {
     Fixture,
 }
 
-/// A synchronous change to host-owned records. These writes must be
-/// visible to the next scenario instruction in the same simulation edit.
+/// A scenario's change to the published header, visible to its next instruction.
 #[derive(Clone, Copy, Debug)]
 pub enum ScenarioHeader {
     Cinematic(bool),
@@ -417,12 +414,6 @@ pub enum ScenarioHeader {
 /// Output delivery can reenter gameplay. Bind any network destination
 /// before releasing the store, then consume the records without its lock.
 pub trait OutputSink {
-    /// Apply directly under the host's record locks, without borrowing the arena.
-    /// Hosts with no published game header never receive these writes.
-    fn scenario_header(&self, _change: ScenarioHeader) {
-        panic!("scenario requires a live host header");
-    }
-
     fn deliver(&self, batch: OutputBatch<'_>);
     fn deliver_in(&self, batch: OutputBatch<'_>, _world: &mut crate::World) {
         self.deliver(batch);

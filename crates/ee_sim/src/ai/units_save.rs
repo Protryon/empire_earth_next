@@ -88,7 +88,7 @@ pub struct EeAiUnitsLimits {
     pub max_events: i32,
     pub max_remembered: i32,
     pub max_trades: i32,
-    /// the event kinds a block may hold (kEvAttacked .. kEvConverted)
+    /// the event kinds a block may hold (EV_ATTACKED .. EV_FLARE)
     pub event_kind_min: i32,
     pub event_kind_max: i32,
 }

@@ -273,7 +273,7 @@ mod rust {
         game::ee_gamecpp_gfx_handle_message(owner, &session, graphics, message, first)
     }
     pub fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
-        super::render(&mut Ffi, graphics, draw_mouse, show_scene)
+        super::render(&mut Ffi, graphics, draw_mouse, show_scene);
     }
     pub fn game_frame_starting(system: &mut FrameSystem, graphics: GraphicsId) {
         let owner = edit(graphics.raw(), |g| g.session.as_ref().expect("graphics session").0);
@@ -535,8 +535,9 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
     }
 }
 
-/// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked.
-pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
+/// `RTSGraphics::Render`: every render object's scene, then the mouse pointer and the flip as asked. False without a
+/// frame: another thread has the World or the frame's lock.
+pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) -> bool {
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
     let pointer = draw_mouse.then(super::frame::pointer).flatten();
@@ -545,7 +546,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     #[cfg(not(test))]
     if !crate::gamecpp::graphics::try_lock_frame(graphics) {
         REDRAW.request();
-        return;
+        return false;
     }
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_graphics = std::time::Instant::now();
@@ -628,6 +629,7 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
     // Gesture destruction may acquire the system.
     #[cfg(not(test))]
     drop(leftovers);
+    true
 }
 
 /// The render objects' pass `which`, each object's slot in order (a byte naming no object is skipped); RenderScene
@@ -809,7 +811,7 @@ pub fn handle_message_direct(graphics: GraphicsId, message: u32, first: usize) {
 
 /// `RTSGraphics::Render`.
 #[cfg(not(test))]
-pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
+pub fn render_direct(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) -> bool {
     render(&mut Ffi, graphics, draw_mouse, show_scene)
 }
 

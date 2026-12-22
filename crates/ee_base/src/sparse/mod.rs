@@ -13,7 +13,7 @@ pub struct TilePoint {
 }
 
 /// One `U2DSparseArrayPointContainer`'s points.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SparsePoints {
     pub set: SparseArray,
 }

@@ -265,7 +265,7 @@ pub(crate) fn show_dialog(
     let _ = (view, owner, id, sim_world);
     #[cfg(not(test))]
     {
-        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view), id, sim_world);
+        crate::gamecpp::scenario_host::show_dialog(owner, scenario_id(view), id, sim_world);
     }
     #[cfg(test)]
     panic!("no world in the tests");
@@ -1167,8 +1167,8 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                         frame.owner.update(std::panic::Location::caller(), |sim_world| {
                             crate::civilization::civ_whole_ffi::apply_civilization_file(
                                 p.owner,
-                                path,
-                                player as usize,
+                                &path,
+                                player.raw(),
                                 sim_world,
                             )
                         });
@@ -1189,7 +1189,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = p.shared.clone();
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared, sim_world)
+            crate::gamecpp::scenario_host::update_manager(manager, difficulty, frame.owner, &shared, sim_world)
         })
     };
     #[cfg(test)]

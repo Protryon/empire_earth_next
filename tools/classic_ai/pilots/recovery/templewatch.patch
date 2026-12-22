@@ -1,0 +1,43 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -591,4 +591,34 @@
+ end
+
++-- An empty metal crew can open Bronze savings in Copper. Pay
++-- for an immediate Temple recruit, but leave the queue behind
++-- it unpaid until we can afford it out of surplus.
++local function temple_limit(view, memory, class, count, units)
++    if view.era ~= ERA.copper or (class ~= "priest" and class ~= "prophet" and class ~= "emissary")
++        or not memory.civ or not memory.civ.advancing or not memory.t.personality.claim_needed
++        or memory.t.island or memory.t.planets or memory.t.deathmatch then return count end
++    local free = 0
++    for _, u in ipairs(units) do
++        if u.queue == 0 then free = free + 1 end
++    end
++    local places = free
++    if places >= count then return count end
++    local share, reserve = M.reserve_share(view, memory)
++    if share ~= 1000 or not reserve then return count end
++    local lists = R.state(memory).lists
++    if (#lists.gold > 0 or (reserve.gold or 0) <= view.stock.gold)
++        and (#lists.iron > 0 or (reserve.iron or 0) <= view.stock.iron) then return count end
++    local cost = M.cost(class)
++    local n = count
++    while n > places and draws_on(view.stock, cost, n, reserve, share) do
++        n = n - 1
++    end
++    if n < count then
++        print(string.format("classic_lua reserve.temple class=%s want=%d free=%d pay=%d gold=%d iron=%d",
++            class, count, free, n, #lists.gold, #lists.iron))
++    end
++    return count
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+@@ -604,4 +634,5 @@
+         return a.id < b.id
+     end)
++    count = temple_limit(view, memory, q.class, count, units)
+     local made, j = 0, 1
+     for _ = 1, count do

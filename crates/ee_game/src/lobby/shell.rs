@@ -285,11 +285,19 @@ pub fn set_option_flag(flag: LobbyOptionFlag, value: bool) {
 
 /// The Help tab: its home page, read once a visit.
 pub fn help_state() -> HelpBrowserState {
-    let mut s = shell();
-    if s.page != Page::Lan || s.tab != LanTab::Help {
-        return HelpBrowserState::default();
-    }
-    let text = s.help.get_or_insert_with(help::home_page).clone();
+    let read = {
+        let s = shell();
+        if s.page != Page::Lan || s.tab != LanTab::Help {
+            return HelpBrowserState::default();
+        }
+        s.help.clone()
+    };
+    // the file is read without the shell held
+    let text = read.unwrap_or_else(|| {
+        let text = help::home_page();
+        shell().help = Some(text.clone());
+        text
+    });
     HelpBrowserState { text, ..Default::default() }
 }
 

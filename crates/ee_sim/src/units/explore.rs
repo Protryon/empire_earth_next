@@ -154,7 +154,11 @@ fn small_group(world: &crate::World, u: &crate::world::UnitView) -> bool {
 
 pub(super) fn area_bounds(world: &crate::World, unit: u64) -> Option<[i32; 4]> {
     let manager = super::rec::order_terrain(world)?;
-    let area = manager.unit_area_at_in(world, crate::astar::cm_queries::CmArea::PathArea, unit);
+    let area = manager.unit_area_at_in(
+        world,
+        crate::astar::cm_queries::CmArea::PathArea,
+        crate::ids::UnitHandle::from_u64(unit),
+    );
     if area == 0 {
         return None;
     }

@@ -127,12 +127,15 @@ local function factor(at, tt)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- The threat list (cx_scan): a module local, rebuilt every CX_LOOK (no memory block: it is no decision, and a load
--- scans again). Parallel arrays: x, y, r (tiles), dps (milli-hit-points a second), v (centi-tiles a second, 0
+-- The threat list (cx_scan), rebuilt every CX_LOOK (memory.cx_scan is the same table, for a loaded game). Parallel arrays: x, y, r (tiles), dps (milli-hit-points a second), v (centi-tiles a second, 0
 -- standing), air, busy (in a fight with its fleet), old (remembered or a place of losses)
 
 local L = {t = -1, tt = false, n = 0, x = {}, y = {}, r = {}, dps = {}, v = {}, air = {}, busy = {}, old = {},
            top = 0, top_dmg = 0, dropped = 0}
+
+function M.bind(memory)
+    L = memory.cx_scan or L
+end
 
 local function add(ex, ey, er, edps, ev, eair, eold)
     if er <= 0 or edps <= 0 then
@@ -155,6 +158,7 @@ function M.scan(view, memory, ttype)
     if L.t >= 0 and now >= L.t and now - L.t < M.LOOK and L.tt == ttype then
         return
     end
+    memory.cx_scan = L
     L.t = now
     L.tt = ttype
     L.n = 0

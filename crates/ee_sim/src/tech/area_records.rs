@@ -152,7 +152,7 @@ impl ae::AreaEffectHost for ModifierOwner<'_> {
 }
 
 /// Shared media resources only. The session owns all live effects.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AreaRecords {
     pub(crate) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
     pub(crate) graphic_effects: std::sync::Arc<crate::world::graphic_effects::GraphicEffects>,
@@ -165,24 +165,13 @@ pub struct AreaEffects {
     pub effects: EffectRecords,
 }
 
-impl std::fmt::Debug for AreaRecords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AreaRecords").finish_non_exhaustive()
-    }
-}
-
 /// Each record keeps its key until its final owner releases it.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EffectRecords {
     objects: BTreeMap<AreaEffectHandle, AreaEffectHead>,
     pub(crate) keys: crate::ids::KeyIssuer<AreaEffectHandle>,
 }
 
-impl std::fmt::Debug for EffectRecords {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EffectRecords").field("len", &self.objects.len()).finish()
-    }
-}
 impl EffectRecords {
     pub fn insert(&mut self, object: AreaEffectHead) -> AreaEffectHandle {
         let id = self.keys.issue();

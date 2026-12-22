@@ -485,8 +485,8 @@ impl GameResult {
     fn prepare(world: &mut crate::World, player: u64, state: i32) -> Option<Self> {
         use crate::world::{view::WorldPublication, PlayerView};
         let pl = world.player_by_handle(player).expect("game result player");
-        let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl))).read();
-        let local = publication.view().and_then(|w| w.current_player_handle()) == Some(player);
+        let publication = WorldPublication::for_player(Some(PlayerView::from_player(pl)));
+        let local = publication.view_in(world).and_then(|w| w.current_player_handle()) == Some(player);
         Self::prepare_for(world, player, state, local)
     }
 
