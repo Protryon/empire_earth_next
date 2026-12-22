@@ -1790,7 +1790,7 @@ impl Simulation for View<'_> {
             .is_some_and(|u| kinds::object_kinds_of(u.rts.mObjectKind.mValue) & kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0)
     }
     fn can_delete(&mut self, unit: u64) -> bool {
-        crate::units::cu_world::can_delete(self.0, unit)
+        crate::units::cu_world::can_delete(self.0, crate::ids::UnitHandle::from_u64(unit))
     }
     fn delete_quote(&mut self, unit: u64) -> Option<DeleteRefund> {
         use crate::units::player::PlayerQuery;

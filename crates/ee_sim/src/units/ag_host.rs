@@ -409,7 +409,7 @@ impl AgHost for AgGame<'_> {
     fn clear_goals(&mut self, u: UnitHandle, q: u32, sim_world: &mut crate::World) {
         super::cu_life::clear_goals(
             &mut ComplexUnitGame::for_owner(self.owner),
-            u.raw_u64(),
+            Some(u),
             i64::from(q as i32),
             sim_world,
         );
@@ -438,7 +438,7 @@ impl AgHost for AgGame<'_> {
     fn act(&mut self, u: UnitHandle, action: i32, sim_world: &mut crate::World) {
         super::cu_body::start_action(
             &mut ComplexUnitGame::for_owner(self.owner),
-            u.raw_u64(),
+            Some(u),
             i64::from(action),
             sim_world,
         );
@@ -454,13 +454,13 @@ impl AgHost for AgGame<'_> {
     ) {
         let mut game = ComplexUnitGame::for_owner(self.owner);
         if queued {
-            cu_world::queue_squadron_goals(&mut game, u.raw_u64(), goal, flag, sim_world);
+            cu_world::queue_squadron_goals(&mut game, Some(u), goal, flag, sim_world);
         } else {
-            cu_world::set_squadron_goals(&mut game, u.raw_u64(), goal, flag, sim_world);
+            cu_world::set_squadron_goals(&mut game, Some(u), goal, flag, sim_world);
         }
     }
     fn clear_gathered(&mut self, u: UnitHandle, sim_world: &mut crate::World) {
-        cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), u.raw_u64(), 0, sim_world);
+        cu_misc::set_gathered_resource(&mut ComplexUnitGame::for_owner(self.owner), Some(u), None, sim_world);
     }
     fn set_special_attack(&mut self, u: UnitHandle, v: bool, sim_world: &mut crate::World) {
         EditTarget::Direct(u.raw_u64()).edit(

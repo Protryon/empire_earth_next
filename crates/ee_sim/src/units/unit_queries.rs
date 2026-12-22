@@ -515,28 +515,43 @@ mod tests {
 
         // RecordQuery::live_in reads each owner independently and never bleeds across worlds.
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             60
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             80
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::HitPoints.live_in(&owner_b, unit_a, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::HitPoints.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             0
         );
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| FloatField::Growth.live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             1.5
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| FloatField::Growth.live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| FloatField::Growth.live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             3.25
         );
 
@@ -595,13 +610,19 @@ mod tests {
             )
         });
         assert_eq!(
-            (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_a, unit_a, sim_world)),
+            (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
+                &owner_a,
+                crate::ids::UnitHandle::from_u64(unit_a),
+                sim_world
+            )),
             1
         );
         assert_eq!(
-            (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| Query::InUnitSet(0).live_in(&owner_b, unit_b, sim_world)),
+            (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| Query::InUnitSet(0).live_in(
+                &owner_b,
+                crate::ids::UnitHandle::from_u64(unit_b),
+                sim_world
+            )),
             0
         );
     }

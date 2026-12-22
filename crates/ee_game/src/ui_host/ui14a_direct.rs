@@ -1039,7 +1039,11 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -
 }
 pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::remove_cloak_effect(
+            ui.owner,
+            ee_sim::ids::UnitHandle::from_u64(unit as u64),
+            sim_world,
+        )
     }
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {

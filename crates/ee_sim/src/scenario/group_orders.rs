@@ -642,8 +642,8 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
             };
             crate::units::cu_cargo::order_repair(
                 &mut crate::units::cu_body::game::Game::for_owner(self.scene.owner()),
-                repair.unit,
-                repair.target,
+                crate::ids::UnitHandle::from_u64(repair.unit),
+                crate::ids::UnitHandle::from_u64(repair.target),
                 sim_world,
             );
             self.unit_action(repair.id, Action::kActionIdle as i32, sim_world);

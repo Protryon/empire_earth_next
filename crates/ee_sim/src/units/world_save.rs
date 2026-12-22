@@ -1299,7 +1299,7 @@ impl ListChange {
             let handle = unit.as_handle();
             self.deactivate = stepped.then_some(unit.rts.mUnitID);
             for _ in 0..=usize::from(stepped) {
-                if let Some(release) = FinalRelease::take(world, handle) {
+                if let Some(release) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
                     return Some(release);
                 }
             }

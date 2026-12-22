@@ -352,14 +352,14 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(45, 0, 0, sim_world);
         crate::units::cu_world::release_conversion_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
     fn start_production(&mut self, sim_world: &mut crate::World) {
         crate::units::cu_body::start_production(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

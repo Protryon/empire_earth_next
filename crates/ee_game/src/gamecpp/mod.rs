@@ -219,13 +219,13 @@ pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
-    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64, sim_world);
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
 pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
     // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64, sim_world)
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world)
 }
 
 enum HostCmd<'a> {

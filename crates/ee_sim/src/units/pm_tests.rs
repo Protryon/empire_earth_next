@@ -1709,7 +1709,7 @@ fn giving_up_stops_after_blocker_release_and_resets_collision_after_goal_clear()
     let (key, unit) = world.units_mut().insert(walker, true);
     let mut blocked = BlockerChange { unit, reason: Blocked::GiveUp, phase: BlockerPhase::Begin };
     let Continue(Pause::Release(last)) = blocked.advance(&mut world) else { panic!("missing last release") };
-    assert_eq!(last.unit, other);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(other));
     let row = &world.units().get(key).unwrap().complex;
     assert_eq!(row.mBlockingUnit, Some(blocker));
     assert_eq!((row.mCollisionResolutionCount, row.mVelocity), (5., 3.));

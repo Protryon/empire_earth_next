@@ -1504,7 +1504,7 @@ impl TileUpdate {
         let unit = step.handle;
         let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
         let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-        let input = UtilityInput { id: crate::units::uu_note::noted_unit(world, unit) };
+        let input = UtilityInput { id: crate::units::uu_note::noted_unit(world, UnitHandle::opt_u64(unit)) };
         let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
         let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile, world);
         note.m(matrix).i(source_id);
@@ -2015,7 +2015,7 @@ pub mod game {
                     let mut child = Game::for_owner(owner);
                     move_passengers(
                         &mut child,
-                        owners.player,
+                        PlayerHandle::opt_u64(owners.player),
                         other,
                         |h, mut cargo, player, sim_world| {
                             if conversion {
@@ -2033,8 +2033,8 @@ pub mod game {
 
         fn rebuild(&mut self, complex: u64, sim_world: &mut crate::World) {
             use crate::units::cu_body::game::{clear_built, complete_building};
-            clear_built(self.owner, complex, sim_world);
-            complete_building(self.owner, complex, false, true, sim_world);
+            clear_built(self.owner, UnitHandle::from_u64(complex), sim_world);
+            complete_building(self.owner, UnitHandle::from_u64(complex), false, true, sim_world);
         }
 
         fn replace_children(&mut self, unit: u64, new: u64, sim_world: &mut crate::World) {
@@ -2063,8 +2063,8 @@ pub mod game {
     ) {
         crate::units::cu_cargo::load_cargo(
             &mut crate::units::cu_body::game::Game::for_owner(owner),
-            unit,
-            cargo,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(cargo),
             false,
             conversion,
             sim_world,
@@ -2166,11 +2166,16 @@ pub mod game {
                 };
                 let mut host = cu_body::game::Game::for_owner(self.owner);
                 match state {
-                    WallState::Animation(index) => {
-                        cu_body::set_animation(&mut host, new, i64::from(index), -1, false, sim_world)
-                    }
+                    WallState::Animation(index) => cu_body::set_animation(
+                        &mut host,
+                        UnitHandle::from_u64(new),
+                        i64::from(index),
+                        -1,
+                        false,
+                        sim_world,
+                    ),
                     WallState::GateCommand(action) => {
-                        cu_body::start_action(&mut host, new, i64::from(action), sim_world)
+                        cu_body::start_action(&mut host, UnitHandle::from_u64(new), i64::from(action), sim_world)
                     }
                 }
             }
@@ -2179,8 +2184,8 @@ pub mod game {
         fn reset_production(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::{cu_body, cu_small, cu_world, tech_cases::ResearchChange};
             let mut host = cu_body::game::Game::for_owner(self.owner);
-            cu_small::clear_all_goal_queues(&mut host, unit, sim_world);
-            cu_world::clear_production(&mut host, unit, sim_world);
+            cu_small::clear_all_goal_queues(&mut host, UnitHandle::from_u64(unit), sim_world);
+            cu_world::clear_production(&mut host, UnitHandle::from_u64(unit), sim_world);
             ResearchChange::finish_production(self.owner, unit, sim_world)
         }
 
@@ -2252,9 +2257,10 @@ pub mod game {
         fn reset_path(&mut self, unit: u64, sim_world: &mut crate::World) {
             use crate::units::cu_world::PendingLink;
             let mut resume = None;
-            while let Some((link, last)) =
-                self.records(|world| PendingLink::reset_attack_path(world, unit, resume.take()), sim_world)
-            {
+            while let Some((link, last)) = self.records(
+                |world| PendingLink::reset_attack_path(world, UnitHandle::from_u64(unit), resume.take()),
+                sim_world,
+            ) {
                 last.finish(self.owner, sim_world);
                 resume = Some(link);
             }
@@ -2262,8 +2268,8 @@ pub mod game {
         fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
             crate::units::cu_small::ignore_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(target),
                 sim_world,
             );
         }
@@ -2281,7 +2287,13 @@ pub mod game {
         }
         fn ignores_part(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::{cu_body, cu_small};
-            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false, sim_world)
+            cu_small::is_target_ignored(
+                &mut cu_body::game::Game::for_owner(self.owner),
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(part),
+                false,
+                sim_world,
+            )
         }
         fn production_classes(
             &self,
@@ -2321,7 +2333,7 @@ pub mod game {
             ) {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                    complex,
+                    UnitHandle::from_u64(complex),
                     i64::from(old),
                     i64::from(new),
                     sim_world,
@@ -2414,7 +2426,12 @@ pub mod game {
     ) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
         let owner = line.owner;
-        if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target, sim_world) {
+        if cu_world::is_on_other_continent_than(
+            &mut cu_body::game::Game::for_owner(owner),
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(target),
+            sim_world,
+        ) {
             return false;
         }
         use uu_line::LfHost;
@@ -2470,13 +2487,13 @@ pub mod game {
         const OFF_MAP: [[f32; 4]; 4] =
             [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
         let index = count.checked_sub(1)?;
-        Some(crate::units::cu_body::game::unload_cargo_at_matrix(
+        Some(UnitHandle::opt_u64(crate::units::cu_body::game::unload_cargo_at_matrix(
             owner,
-            container,
+            UnitHandle::from_u64(container),
             i64::from(index),
             &OFF_MAP,
             sim_world,
-        ))
+        )))
     }
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64, sim_world: &mut crate::World) {

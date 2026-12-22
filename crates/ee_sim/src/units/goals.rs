@@ -1096,7 +1096,7 @@ impl QueuePass {
         if enable {
             pass.after = AfterQueue::Enable;
         }
-        let unit = UnitHandle::from_u64(step.handle);
+        let unit = step.handle;
         let callback = unit.and_then(|unit| (&mut pass).apply(step.world, unit));
         (unit, pass, callback)
     }
@@ -1239,7 +1239,7 @@ impl QueuePass {
                 Phase::Reselect => {
                     if index == 0 {
                         use super::cu_records::{Change, Field};
-                        Change::Field(Field::ClearActiveGoal).apply(world, unit.raw_u64());
+                        Change::Field(Field::ClearActiveGoal).apply(world, Some(unit));
                     }
                     refresh_both_in(world, unit);
                     if let Some(goal) = front {

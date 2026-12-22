@@ -235,7 +235,7 @@ impl crate::units::uu::UnitEdits for Session<'_> {
     fn set_animation(&mut self, complex: u64, animation: i32, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.0),
-            complex,
+            crate::ids::UnitHandle::from_u64(complex),
             animation as i64,
             -1,
             false,
@@ -257,7 +257,7 @@ impl crate::units::uu::UnitEdits for Session<'_> {
         )
     }
     fn center_offset(&mut self, complex: u64, x: f32, y: f32, sim_world: &mut crate::World) -> (f32, f32) {
-        crate::units::cu_more::game::center_offset(self.0, complex, x, y, sim_world)
+        crate::units::cu_more::game::center_offset(self.0, crate::ids::UnitHandle::from_u64(complex), x, y, sim_world)
     }
 }
 

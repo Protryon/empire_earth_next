@@ -128,7 +128,7 @@ impl Retaliation {
     /// Assistance can replace the original attacker. The last holder must
     /// keep the current link visible to destruction callbacks.
     fn release_attacker(self, world: &mut World) -> Option<FinalRelease> {
-        FinalRelease::take(world, attacker_in(world, self.unit)?.raw_u64())
+        FinalRelease::take(world, UnitHandle::from_u64(attacker_in(world, self.unit)?.raw_u64()))
     }
 
     fn clear_attacker(self, world: &mut World) {

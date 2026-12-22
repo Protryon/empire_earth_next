@@ -24,7 +24,7 @@ impl UnitStep<'_> {
 
     fn start_action_goal(mut self) {
         self.note_action(ActionNote::GoalStartTime);
-        crate::units::goal_obj::start_current(self.world, self.handle);
+        crate::units::goal_obj::start_current(self.world, crate::ids::UnitHandle::opt_u64(self.handle));
     }
 
     // Fetch both inputs before releasing the world for graphics and the RNG.
@@ -43,9 +43,9 @@ impl UnitStep<'_> {
         use crate::units::player_rest::CloakChange;
         // Each chain stops at its own first unchanged part.
         self.note_action(ActionNote::CloakChain);
-        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), self.handle);
+        CloakChange::Cloaked(true).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
         self.note_action(ActionNote::OpaqueChain);
-        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), self.handle);
+        CloakChange::Opacity(1.0).apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
     }
 
     pub(super) fn finish_path(&mut self, hold: Option<u32>) {
@@ -491,7 +491,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_small::release_heal_effect(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -503,7 +503,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_body::set_animation(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 i64::from(animation),
                 -1,
                 flag,
@@ -518,7 +518,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_life::clear_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 0,
                 sim_world,
             );
@@ -531,7 +531,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 i64::from(command as i32),
                 sim_world,
             );
@@ -544,7 +544,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_world::release_conversion_effect(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 sim_world,
             );
         }
@@ -556,7 +556,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::cu_misc::flee_after_calamity(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                UnitHandle::opt_u64(unit),
+                unit,
                 0,
                 sim_world,
             );

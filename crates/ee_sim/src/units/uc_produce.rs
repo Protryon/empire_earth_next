@@ -767,14 +767,15 @@ pub(crate) mod game {
             struct LocalCreation(u64);
             impl RecordQuery for LocalCreation {
                 type Value = Option<audio::Cue>;
-                fn resolve(self, world: &crate::World, producer: u64) -> Self::Value {
+                fn resolve(self, world: &crate::World, producer: Option<UnitHandle>) -> Self::Value {
                     let local = crate::units::cu_view::LocalOwnership.resolve(world, producer);
-                    (local.owner == local.viewer.unwrap_or_default())
-                        .then(|| audio::UnitCue::Creation.resolve(world, self.0))
+                    (local.owner == local.viewer)
+                        .then(|| audio::UnitCue::Creation.resolve(world, UnitHandle::from_u64(self.0)))
                 }
             }
-            if let Some(cue) =
-                LocalCreation(created).live_in(self.records.owner, producer, sim_world).filter(|cue| cue.handle != 0)
+            if let Some(cue) = LocalCreation(created)
+                .live_in(self.records.owner, UnitHandle::from_u64(producer), sim_world)
+                .filter(|cue| cue.handle != 0)
             {
                 cue.play(self.records.owner, Playback::DefaultVolume, sim_world);
             }
@@ -782,8 +783,8 @@ pub(crate) mod game {
         fn inherit_build_target(&mut self, created: u64, target: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                created,
-                target,
+                UnitHandle::from_u64(created),
+                UnitHandle::from_u64(target),
                 sim_world,
             );
         }
@@ -931,8 +932,8 @@ pub(crate) mod game {
         fn load_aircraft(&mut self, unit: u64, created: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                created,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(created),
                 true,
                 false,
                 sim_world,

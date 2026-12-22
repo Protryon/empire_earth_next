@@ -1745,7 +1745,9 @@ impl Calamities {
                     };
                     match pending.take().or_else(|| destruction.advance(&head.fields, &mut head.links)) {
                         Some(Release::Unit(unit)) => {
-                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                            if let Some(last) =
+                                crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit))
+                            {
                                 return Continue(Pause::Final(last));
                             }
                         }

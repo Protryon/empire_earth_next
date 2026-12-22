@@ -544,7 +544,7 @@ impl StrandedCleanup {
         use super::player_lists::PlayerList;
         if let Some(unit) = self.killed.take() {
             queue_kill_in(world, self.player, unit, false);
-            if let Some(last) = super::cu_records::FinalRelease::take(world, unit) {
+            if let Some(last) = super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)) {
                 return Some(StrandedAction::Release(last));
             }
         }
@@ -1338,8 +1338,9 @@ fn register_completion(
     use super::player::PlayerQuery;
     use std::ops::ControlFlow::{Break, Continue};
     let power = pending.or_else(|| {
-        let recipient = super::player::CompletedWonder(step.handle).read(step.world, player)?;
-        Some(wonders::Pending::added(recipient, step.handle, false))
+        let recipient =
+            super::player::CompletedWonder(crate::ids::UnitHandle::opt_u64(step.handle)).read(step.world, player)?;
+        Some(wonders::Pending::added(recipient, crate::ids::UnitHandle::opt_u64(step.handle), false))
     });
     if let Some(call) = power.and_then(|power| power.advance(step.world)) {
         return Continue(call);
@@ -1407,9 +1408,9 @@ impl RosterWalk {
                 super::uu_body::mark_generated(step.world, PlayerHandle::opt_u64(player));
             }
             if unit.wall {
-                if let Some(last) =
-                    player.and_then(|player| super::player_lists::remove_site(step.world, player, step.handle))
-                {
+                if let Some(last) = player.and_then(|player| {
+                    super::player_lists::remove_site(step.world, player, crate::ids::UnitHandle::opt_u64(step.handle))
+                }) {
                     self.edit = Released;
                     return RosterResult::Release(last);
                 }
@@ -1418,7 +1419,7 @@ impl RosterWalk {
         let complex = match placement_work(step.world, player) {
             PlacementWork::Skip => return RosterResult::Next(None),
             PlacementWork::WallsOnly => 0,
-            PlacementWork::Roster => step.handle,
+            PlacementWork::Roster => crate::ids::UnitHandle::opt_u64(step.handle),
         };
         RosterResult::Next(Some(RosterCall::Admit { complex, foundation: false }))
     }
@@ -1462,7 +1463,7 @@ impl RosterEdit {
                 }
                 RosterResult::Site(release) => {
                     #[cfg(test)]
-                    panic!("site release for {} needs a game host", release.unit);
+                    panic!("site release for {:?} needs a game host", release.unit);
                     #[cfg(not(test))]
                     {
                         release.finish(owner, sim_world);
@@ -1478,26 +1479,28 @@ impl RosterEdit {
         let world = &mut *step.world;
         let unit = step.handle;
         let change = match self {
-            Self::Remove(removal) => match removal.prepare(world, player, unit, info) {
-                Some(RosterCall::Wonder(complex)) => {
-                    if let Some(call) =
-                        player.and_then(|player| wonders::Pending::removed(player, complex).advance(world))
-                    {
-                        return RosterResult::Wonder(call);
+            Self::Remove(removal) => {
+                match removal.prepare(world, player, crate::ids::UnitHandle::opt_u64(unit), info) {
+                    Some(RosterCall::Wonder(complex)) => {
+                        if let Some(call) =
+                            player.and_then(|player| wonders::Pending::removed(player, complex).advance(world))
+                        {
+                            return RosterResult::Wonder(call);
+                        }
+                        return Self::Remove(Removal::Vital).apply(step, player);
                     }
-                    return Self::Remove(Removal::Vital).apply(step, player);
-                }
-                Some(RosterCall::Account { site }) => {
-                    if let Some(release) = site
-                        .zip(player)
-                        .and_then(|(unit, player)| super::player_lists::remove_site(world, player, unit))
-                    {
-                        return RosterResult::Site(release);
+                    Some(RosterCall::Account { site }) => {
+                        if let Some(release) = site
+                            .zip(player)
+                            .and_then(|(unit, player)| super::player_lists::remove_site(world, player, unit))
+                        {
+                            return RosterResult::Site(release);
+                        }
+                        CapitolChange::Taken
                     }
-                    CapitolChange::Taken
+                    next => return RosterResult::Next(next),
                 }
-                next => return RosterResult::Next(next),
-            },
+            }
             Self::Account(change) => change,
             _ => unreachable!("non-accounting roster edit"),
         };
@@ -1506,10 +1509,15 @@ impl RosterEdit {
             change.apply_permissions(world, player);
         }
         if change == CapitolChange::Taken {
-            return RosterResult::Next(Removal::AreaEffects.prepare(world, player, unit, info));
+            return RosterResult::Next(Removal::AreaEffects.prepare(
+                world,
+                player,
+                crate::ids::UnitHandle::opt_u64(unit),
+                info,
+            ));
         }
-        if counts_death(world, unit) {
-            let series = super::player_rest::death_series(world, unit);
+        if counts_death(world, crate::ids::UnitHandle::opt_u64(unit)) {
+            let series = super::player_rest::death_series(world, crate::ids::UnitHandle::opt_u64(unit));
             if series != 0 {
                 super::player_stats::series(player, series).raise_in(world, 1);
             }

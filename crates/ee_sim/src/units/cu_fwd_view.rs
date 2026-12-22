@@ -6,7 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use crate::units::cu_small::game::release_checked;
@@ -20,7 +20,7 @@ use crate::units::step::UnitStep;
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     unit_reference_in(owner, unit, sim_world);
@@ -29,36 +29,58 @@ pub(crate) fn add_unit_ref_in(
 /// Retain the unit and return the same arena generation the holder protects.
 pub fn unit_reference_in(
     _owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> Option<crate::ids::UnitId> {
     UnitStep::for_tick(sim_world, unit).retain()
 }
 
 /// Decrement the arena holder count. The final release dispatches to the unit's class.
-pub fn release_unit_ref_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub fn release_unit_ref_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     let _ = release_and_read_in(owner, unit, |_, _| (), sim_world);
 }
 
 impl dyn crate::world::game_hooks::GameWorld + '_ {
     /// A retained effect must release the same generation even if the arena
     /// recycled its backing allocation during a map change.
-    pub fn retain_effect_unit(&self, unit: u64, sim_world: &mut crate::World) -> Option<crate::ids::UnitId> {
+    pub fn retain_effect_unit(
+        &self,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> Option<crate::ids::UnitId> {
         unit_reference_in(self, unit, sim_world)
     }
 
-    pub fn release_effect_unit(&self, unit: u64, generation: Option<crate::ids::UnitId>, sim_world: &mut crate::World) {
+    pub fn release_effect_unit(
+        &self,
+        unit: Option<UnitHandle>,
+        generation: Option<crate::ids::UnitId>,
+        sim_world: &mut crate::World,
+    ) {
         if let Some(key) = generation {
             self.release_generation(unit, key, sim_world);
         }
     }
 
-    pub(crate) fn release_generation(&self, unit: u64, key: crate::ids::UnitId, sim_world: &mut crate::World) {
+    pub(crate) fn release_generation(
+        &self,
+        unit: Option<UnitHandle>,
+        key: crate::ids::UnitId,
+        sim_world: &mut crate::World,
+    ) {
         release_checked(self, unit, Some(key), |_, _| (), sim_world);
     }
 
     /// Hold the generation found in the saved player's bucket before releasing the world.
-    pub fn restore_effect_unit(&self, id: u32, sim_world: &mut crate::World) -> (u64, Option<crate::ids::UnitId>) {
+    pub fn restore_effect_unit(
+        &self,
+        id: u32,
+        sim_world: &mut crate::World,
+    ) -> (Option<UnitHandle>, Option<crate::ids::UnitId>) {
         {
             let world = &mut *sim_world;
             let mut step = UnitStep::resolve(world, super::step::StepUnit::Saved(id));
@@ -72,7 +94,7 @@ impl dyn crate::world::game_hooks::GameWorld + '_ {
 /// reenter unit teardown, so dispatch that after releasing the world.
 pub(crate) fn release_and_read_in<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     inspect: impl FnOnce(&crate::world::unit::Units, &crate::world::unit::Unit) -> R,
     sim_world: &mut crate::World,
 ) -> Option<R> {
@@ -81,7 +103,7 @@ pub(crate) fn release_and_read_in<R>(
 
 pub(super) fn finish_release<R>(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     release: super::cu_records::Release<R>,
     sim_world: &mut crate::World,
 ) -> Option<R> {
@@ -96,7 +118,7 @@ pub(super) fn finish_release<R>(
 
 pub(crate) fn class_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &crate::World,
 ) -> Option<UnitClassHandle> {
     rec::with_unit_class_in(owner, unit, |_, class| class.as_handle(), sim_world)
@@ -104,17 +126,21 @@ pub(crate) fn class_for(
 
 use super::sight_host::{complex_sight as sight, PreparedSight};
 
-pub(crate) fn is_foundation_in(w: &crate::World, unit: u64) -> bool {
+pub(crate) fn is_foundation_in(w: &crate::World, unit: Option<UnitHandle>) -> bool {
     rec::unit_in(w, unit).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT && u.complex.mIsFoundation)
 }
 
 /// `mPlayer` (an `EEPlayer*`)
-pub(crate) fn owner_in(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> u64 {
+pub(crate) fn owner_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> Option<PlayerHandle> {
     super::cu_view::LocalOwnership.live_in(owner, unit, sim_world).owner
 }
 
 impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'_> {
-    fn player_update_selection(&mut self, _part: u64, player: i64, sim_world: &mut crate::World) {
+    fn player_update_selection(&mut self, _part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
         let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) else { return };
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -124,7 +150,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             sim_world,
         );
     }
-    fn player_clear_selected_viewed(&mut self, _part: u64, player: i64, sim_world: &mut crate::World) {
+    fn player_clear_selected_viewed(&mut self, _part: Option<UnitHandle>, player: i64, sim_world: &mut crate::World) {
         if let Some(player) = crate::ids::PlayerHandle::from_u64(player as u64) {
             crate::units::player_body::set_selected_viewed_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
@@ -134,63 +160,93 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
             );
         }
     }
-    fn kill_part(&mut self, part: u64, killed: bool, sim_world: &mut crate::World) {
+    fn kill_part(&mut self, part: Option<UnitHandle>, killed: bool, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit: part }.dispatch_death(killed, sim_world);
     }
-    fn kill_unit(&mut self, other: u64, sim_world: &mut crate::World) {
+    fn kill_unit(&mut self, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit: other }.dispatch_death(false, sim_world);
     }
-    fn unit_kill(&mut self, unit: u64, flags: i64, sim_world: &mut crate::World) {
+    fn unit_kill(&mut self, unit: Option<UnitHandle>, flags: i64, sim_world: &mut crate::World) {
         crate::units::eu_body::game::kill_in(
             self.world_owner(),
-            unit,
+            UnitHandle::opt_u64(unit),
             flags & 1 != 0,
             flags & 2 != 0,
             flags & 4 != 0,
             sim_world,
         );
     }
-    fn unit_remove(&mut self, unit: u64, sim_world: &mut crate::World) {
-        eu_more::remove(&mut Simple::for_owner(self.world_owner()), unit, true, sim_world);
+    fn unit_remove(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
+        eu_more::remove(&mut Simple::for_owner(self.world_owner()), UnitHandle::opt_u64(unit), true, sim_world);
     }
-    fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4], sim_world: &mut crate::World) -> bool {
+    fn random_point_ahead(
+        &mut self,
+        unit: Option<UnitHandle>,
+        point: &mut [f32; 4],
+        sim_world: &mut crate::World,
+    ) -> bool {
         let mut out = [0.0f32; 2];
-        let r = crate::units::landing::random_point_ahead_in(self.world_owner(), unit, &mut out, sim_world);
+        let r = crate::units::landing::random_point_ahead_in(
+            self.world_owner(),
+            UnitHandle::opt_u64(unit),
+            &mut out,
+            sim_world,
+        );
         point[0] = out[0];
         point[1] = out[1];
         r
     }
-    fn in_reach_of(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> bool {
-        crate::units::u12a_small::is_in_reach(Default::default(), self, other, unit, sim_world)
+    fn in_reach_of(
+        &mut self,
+        unit: Option<UnitHandle>,
+        other: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool {
+        crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            self,
+            UnitHandle::opt_u64(other),
+            UnitHandle::opt_u64(unit),
+            sim_world,
+        )
     }
-    fn reference_other(&mut self, _unit: u64, other: u64, sim_world: &mut crate::World) {
+    fn reference_other(&mut self, _unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         add_unit_ref_in(self.world_owner(), other, sim_world);
     }
-    fn action_changed(&mut self, unit: u64, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false, sim_world);
+    fn action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
+        crate::units::uck_kinds::game::current_action(self.world_owner(), UnitHandle::opt_u64(unit), false, sim_world);
     }
-    fn unit_action_changed(&mut self, _unit: u64, other: u64, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::current_action(self.world_owner(), other, false, sim_world);
+    fn unit_action_changed(
+        &mut self,
+        _unit: Option<UnitHandle>,
+        other: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
+        crate::units::uck_kinds::game::current_action(self.world_owner(), UnitHandle::opt_u64(other), false, sim_world);
     }
-    fn unit_taken(&mut self, unit: u64, suppress: bool, sim_world: &mut crate::World) {
+    fn unit_taken(&mut self, unit: Option<UnitHandle>, suppress: bool, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress, sim_world);
     }
-    fn update_free_unit_power(&mut self, _unit: u64, player: u64, sim_world: &mut crate::World) {
-        if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+    fn update_free_unit_power(
+        &mut self,
+        _unit: Option<UnitHandle>,
+        player: Option<PlayerHandle>,
+        sim_world: &mut crate::World,
+    ) {
+        if let Some(player) = player {
             super::player_units::update_free_unit_power(self.world_owner(), player, sim_world);
         }
     }
-    fn deselect(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) {
-        let owner = owner_in(self.world_owner(), unit, sim_world);
-        let Some(player) = crate::ids::PlayerHandle::from_u64(owner) else { return };
+    fn deselect(&mut self, unit: Option<UnitHandle>, part: Option<UnitHandle>, sim_world: &mut crate::World) {
+        let Some(player) = owner_in(self.world_owner(), unit, sim_world) else { return };
         crate::units::selection::deselect_unit(
             &mut crate::units::group_host::GameGroups::for_owner(self.world_owner()),
             player,
-            crate::ids::UnitHandle::from_u64(part),
+            part,
             sim_world,
         );
     }
-    fn is_land_building(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+    fn is_land_building(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         rec::with_unit_and_class_in(
             self.world_owner(),
             unit,
@@ -201,16 +257,16 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         )
         .unwrap_or_default()
     }
-    fn sight_on_here(&mut self, unit: u64, sim_world: &mut crate::World) {
-        sight(self.world_owner(), unit, None, true, sim_world);
+    fn sight_on_here(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
+        sight(self.world_owner(), UnitHandle::opt_u64(unit), None, true, sim_world);
     }
-    fn dereference(&mut self, _unit: u64, other: u64, sim_world: &mut crate::World) {
+    fn dereference(&mut self, _unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         release_unit_ref_in(self.world_owner(), other, sim_world);
     }
-    fn floor_coordinate(&mut self, _unit: u64, value: f32, _sim_world: &mut crate::World) -> i32 {
+    fn floor_coordinate(&mut self, _unit: Option<UnitHandle>, value: f32, _sim_world: &mut crate::World) -> i32 {
         ee_base::math::um::floor(value)
     }
-    fn float_to_long(&mut self, _unit: u64, value: f32, _sim_world: &mut crate::World) -> i32 {
+    fn float_to_long(&mut self, _unit: Option<UnitHandle>, value: f32, _sim_world: &mut crate::World) -> i32 {
         ee_base::math::um::lrintf(value)
     }
 }
@@ -218,7 +274,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
 /// Unit handle bound to an explicit [`GameWorld`](crate::world::game_hooks::GameWorld) across callbacks.
 pub(super) struct OwnedLiveUnit<'a> {
     pub(super) owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub(super) unit: u64,
+    pub(super) unit: Option<UnitHandle>,
 }
 
 impl Relocation for OwnedLiveUnit<'_> {
@@ -234,10 +290,14 @@ impl Relocation for OwnedLiveUnit<'_> {
         use crate::app::minimap::live::{move_unit, Movement};
         let unit = self.unit;
         if draw {
-            move_unit(self.owner, unit, Movement::MoveTo([x as i32, y as i32]), sim_world);
+            move_unit(self.owner, UnitHandle::opt_u64(unit), Movement::MoveTo([x as i32, y as i32]), sim_world);
         }
         if let Some(from) = sight_origin {
-            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit, sim_world);
+            super::cu_world::SightChange::Move { from, to: (x, y) }.run(
+                self.owner,
+                UnitHandle::opt_u64(unit),
+                sim_world,
+            );
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool {
@@ -270,16 +330,22 @@ impl Relocation for OwnedLiveUnit<'_> {
             return false;
         };
         if !same_region {
-            game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave, sim_world);
+            game::region_membership(
+                self.owner,
+                class,
+                UnitHandle::opt_u64(unit),
+                crate::cp::influence::InfluenceChange::Leave,
+                sim_world,
+            );
         }
-        game::remove_from_tiles(self.owner, unit, sim_world);
+        game::remove_from_tiles(self.owner, UnitHandle::opt_u64(unit), sim_world);
         same_region
     }
     fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World) {
         crate::units::uck_dispatch::game::region_membership(
             self.owner,
             class,
-            self.unit,
+            UnitHandle::opt_u64(self.unit),
             crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             sim_world,
         );
@@ -317,7 +383,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
             }
             let owner = crate::world::UnitView::from_world_handle(world, unit)?.player_in(world);
             let id = owner.as_ref().map_or(0, |p| i64::from(p.id() as i32));
-            dm_body::get_doppelganger(world, tile, unit, id)?;
+            dm_body::get_doppelganger(world, tile, UnitHandle::opt_u64(unit), id)?;
             let origin = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
             dm_body::ShownTile::prepare(world, tile, owner.map_or(0, |p| p.handle()), origin)
         };
@@ -373,12 +439,17 @@ impl UnitLife for OwnedLiveUnit<'_> {
                             return Some(Pause::Exhausted(departing_dot(step.world, record)));
                         }
                         DepartureStart::OffMap { tile, player } => {
-                            let release =
-                                player.and_then(|player| move_off_map(step.world, player, OffMapOp::Remove { unit }));
+                            let release = player.and_then(|player| {
+                                move_off_map(step.world, player, OffMapOp::Remove { unit: UnitHandle::opt_u64(unit) })
+                            });
                             return Some(Pause::Remove(tile, release));
                         }
                         DepartureStart::Sight { tile, at } => {
-                            return Some(Pause::Hide(tile, PreparedSight::read(step.world, unit), at));
+                            return Some(Pause::Hide(
+                                tile,
+                                PreparedSight::read(step.world, UnitHandle::opt_u64(unit)),
+                                at,
+                            ));
                         }
                         DepartureStart::Marked(phase) => phase,
                     },
@@ -394,7 +465,11 @@ impl UnitLife for OwnedLiveUnit<'_> {
                 };
                 Some(match phase {
                     DeathPhase::Effect(effect) => {
-                        step.world.emit_effect(crate::units::host_fwd::unit_request(unit, effect, false));
+                        step.world.emit_effect(crate::units::host_fwd::unit_request(
+                            UnitHandle::opt_u64(unit),
+                            effect,
+                            false,
+                        ));
                         Pause::Media(Stage::Sound)
                     }
                     DeathPhase::Sound { link, class } => {
@@ -408,7 +483,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         Pause::Media(Stage::Finish)
                     }
                     DeathPhase::Ready { complex, sight: Some((x, y)) } => {
-                        Pause::Restore(complex, PreparedSight::read(step.world, unit), [x, y])
+                        Pause::Restore(complex, PreparedSight::read(step.world, UnitHandle::opt_u64(unit)), [x, y])
                     }
                     DeathPhase::Ready { complex, sight: None } => leave(step, complex, &mut slots),
                 })
@@ -433,7 +508,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         release.finish(self.owner, sim_world);
                     }
                     // Off-map removal can run a destructor before sight changes.
-                    sight(self.owner, unit, None, false, sim_world);
+                    sight(self.owner, UnitHandle::opt_u64(unit), None, false, sim_world);
                     Stage::Reveal(tile)
                 }
                 Pause::Hide(tile, prepared, at) => {
@@ -460,7 +535,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                     Stage::Camera(complex)
                 }
                 Pause::Release(complex, pending) => {
-                    finish_release(self.owner, pending.unit, pending.release, sim_world);
+                    finish_release(self.owner, UnitHandle::from_u64(pending.unit), pending.release, sim_world);
                     pending.camera.finish_release(pending.slot, pending.id);
                     if slots.is_empty() {
                         return !complex;
@@ -472,13 +547,13 @@ impl UnitLife for OwnedLiveUnit<'_> {
         }
     }
     fn taken(&mut self, keep: bool, sim_world: &mut crate::World) {
-        crate::units::player_kind::unit_taken(self.owner, self.unit, keep, sim_world);
+        crate::units::player_kind::unit_taken(self.owner, UnitHandle::opt_u64(self.unit), keep, sim_world);
     }
     fn remove(&mut self, sim_world: &mut crate::World) {
         crate::units::player_units::kill_unit(
             self.owner,
-            crate::units::player_units::Roster::OwnerOf(self.unit),
-            self.unit,
+            crate::units::player_units::Roster::OwnerOf(UnitHandle::opt_u64(self.unit)),
+            UnitHandle::opt_u64(self.unit),
             false,
             sim_world,
         );

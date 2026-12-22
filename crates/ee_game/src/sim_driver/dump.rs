@@ -494,7 +494,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     }
     let [tile_sum, physics_sum] = {
         let world = &*sim_world;
-        ee_sim::units::cu_life::tile_physics_parts(world, c as u64)
+        ee_sim::units::cu_life::tile_physics_parts(world, ee_sim::ids::UnitHandle::from_u64(c as u64))
     };
     let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
     let waypoints = h(O::DmCxWpCount, x, &[], sim_world);

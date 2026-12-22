@@ -621,12 +621,7 @@ impl super::step::UnitStep<'_> {
     /// Retaining a unit only increments its arena holder count, so publish its
     /// membership and update the type counts under the same world borrow.
     pub(super) fn append_member(&mut self, group: GroupId, unit: &GroupUnit, mode: Append) {
-        self.world
-            .groups_mut()
-            .get_mut(group)
-            .expect("live group handle")
-            .units
-            .extend(UnitHandle::from_u64(self.handle));
+        self.world.groups_mut().get_mut(group).expect("live group handle").units.extend(self.handle);
         self.retain();
         let gr = self.world.groups_mut().get_mut(group).expect("live group handle");
         gr.kind_flags |= unit.kind_flags as i32;
@@ -1591,7 +1586,7 @@ impl<'a> RemovePass<'a> {
                     }
                 }
                 Release(removal) => {
-                    let last = removal.slot.and_then(|_| FinalRelease::take(world, removal.unit.raw_u64()));
+                    let last = removal.slot.and_then(|_| FinalRelease::take(world, Some(removal.unit)));
                     self.phase = Erase(removal);
                     if let Some(last) = last {
                         return Some(RemoveCall::Release(last));
@@ -1622,7 +1617,7 @@ impl<'a> RemovePass<'a> {
                         return Some(RemoveCall::Cancel(path));
                     }
                 }
-                DropHold(unit) => return FinalRelease::take(world, unit.raw_u64()).map(RemoveCall::Release),
+                DropHold(unit) => return FinalRelease::take(world, Some(unit)).map(RemoveCall::Release),
                 Refresh(unit, player) => {
                     self.phase = Stamp;
                     if (SelectionRefresh::Removed { unit, player }).apply_in(world, self.group) {
@@ -1699,7 +1694,7 @@ fn active_removal_keeps_the_last_holder_until_the_link_is_cleared() {
     super::step::UnitStep::for_tick(&mut world, unit).change_membership(Membership::Join(group));
     let mut pass = RemovePass::new(group, RemovalSource::Unit(unit));
     let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
-    assert_eq!(last.unit, unit.raw_u64());
+    assert_eq!(last.unit, Some(unit));
     assert!(group_in(&world, group).units.is_empty());
     assert_eq!(world.units().get(key).unwrap().complex.mActiveGroup, None);
     assert_eq!(references(&world, group), 1);
@@ -1723,7 +1718,7 @@ fn saved_removal_resolves_the_slot_after_notice_and_erases_after_final_release()
     assert_eq!(world.units().holders(key), Some(1));
     live_group(&mut world, saved).units.swap(0, 1);
     let Some(RemoveCall::Release(last)) = pass.advance(&mut world) else { panic!("expected last release") };
-    assert_eq!(last.unit, victim.raw_u64());
+    assert_eq!(last.unit, Some(victim));
     assert_eq!(group_in(&world, saved).units, [first, victim]);
     world.units_mut().remove(key).unwrap();
     live_group(&mut world, saved).units.push(late);
@@ -2102,7 +2097,7 @@ impl SelectionCopy {
 
     pub(crate) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
         for old in self.previous.by_ref() {
-            if let Some(last) = super::cu_records::FinalRelease::take(world, old.raw_u64()) {
+            if let Some(last) = super::cu_records::FinalRelease::take(world, Some(old)) {
                 return Some(last);
             }
         }

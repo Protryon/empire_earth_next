@@ -274,13 +274,13 @@ mod live {
         }
         fn reference_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), unit.raw_u64(), sim_world);
+            crate::units::cu_fwd_view::add_unit_ref_in(self.world_owner(), Some(unit), sim_world);
             #[cfg(test)]
             crate::units::step::UnitStep::for_tick(sim_world, unit).retain();
         }
         fn dereference_unit(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
             #[cfg(not(test))]
-            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), unit.raw_u64(), sim_world);
+            crate::units::cu_fwd_view::release_unit_ref_in(self.world_owner(), Some(unit), sim_world);
             #[cfg(test)]
             let _ = crate::units::step::UnitStep::for_tick(sim_world, unit).release(|_, _| ());
         }
@@ -669,7 +669,7 @@ mod tests {
         world.groups_mut().get_mut(group).unwrap().units = UnitHandle::known([first, 999, second]).to_vec();
         let mut reset = ResetPaths::begin(&world, group);
         let last = reset.advance(&mut world).unwrap();
-        assert_eq!(last.unit, handle);
+        assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(handle));
         assert_eq!(world.units().get(a).unwrap().complex.mCitizenBuildQueue[0], Some(target));
         // Simulate a destructor replacing the group roster and the live queue tail.
         world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(late).unwrap()];

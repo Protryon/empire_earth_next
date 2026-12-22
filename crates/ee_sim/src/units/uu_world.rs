@@ -575,9 +575,9 @@ pub(super) fn link_footprint(
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
         if add {
-            tile.add_unit_raw(step.handle);
+            tile.add_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle));
             step.retain();
-        } else if tile.remove_unit_raw(step.handle) {
+        } else if tile.remove_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle)) {
             if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
                 return Some(last);
             }

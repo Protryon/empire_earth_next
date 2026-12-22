@@ -849,7 +849,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_small::set_animation_frame(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(frame),
             sim_world,
         );
@@ -1312,7 +1312,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_misc::play_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             100000,
             sim_world,
         );
@@ -1323,7 +1323,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_body::start_action(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(action as i32),
             sim_world,
         );
@@ -1443,7 +1443,7 @@ pub trait UcHost {
         #[cfg(not(test))]
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.action_owner()),
-            unit,
+            crate::ids::UnitHandle::from_u64(unit),
             i64::from(animation as i32),
             -1,
             false,
@@ -1667,7 +1667,7 @@ pub trait UnitActionHost: UcHost {
             use super::cu_records::RecordQuery;
             super::uck_dispatch::SoundClass(crate::units::unit_queries::DispatchClass::Given(class), sound).live_in(
                 self.action_owner(),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 sim_world,
             )
         }
@@ -1737,7 +1737,7 @@ pub fn heal<H: UnitActionHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), unit, sim_world);
+    super::cu_body::ActionAnimation::Heal.play(h.action_owner(), crate::ids::UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     {
         let goal = h.current_goal(unit, sim_world);
@@ -1787,9 +1787,11 @@ impl super::step::UnitStep<'_> {
         }
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
-            heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
-                Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
-                _ => 0,
+            heal_request(crate::ids::UnitHandle::opt_u64(self.handle), (graphic, fields.mKind as u32), || {
+                match self.world.goals().kind_state(goal) {
+                    Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
+                    _ => 0,
+                }
             });
         let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
         let Some(healer) = self.world.units_mut().get_mut(key) else { return };
@@ -1807,8 +1809,7 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let handle = handle?;
         let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
-        crate::combat::reads::heal_in_range(self.world, crate::ids::UnitHandle::from_u64(self.handle), patient)
-            .then_some(handle)
+        crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
     }
 
     /// Heal delay and health precede the loadout. A selected unit may
@@ -1819,7 +1820,7 @@ impl super::step::UnitStep<'_> {
     ) -> Option<crate::world::ui_posts::IconRefresh> {
         UnitEdit::HealDelayFrom(class).apply_in(self.world, self.handle);
         let maximum = crate::world::UnitView::from_world_handle(self.world, self.handle)?.stats()?.max_hit_points();
-        super::eu_body::set_points_in(self.world, self.handle, maximum)
+        super::eu_body::set_points_in(self.world, crate::ids::UnitHandle::opt_u64(self.handle), maximum)
     }
 
     pub(super) fn initialize_loadout(&mut self, class: Option<UnitClassHandle>) {
@@ -2300,7 +2301,7 @@ pub(crate) mod game {
             if resume {
                 crate::units::cu_body::start_production(
                     &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     sim_world,
                 );
             }

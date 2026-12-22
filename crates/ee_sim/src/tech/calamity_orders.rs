@@ -354,14 +354,24 @@ impl PreparedOrder {
             Order::Conscription(spell) => {
                 if let Some(Spell { target, player, node, unit_type }) = spell {
                     player_kind::pay(owner, player, node, unit_type, 1., sim_world);
-                    cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d, sim_world);
+                    cu_misc::play_effect(
+                        &mut Game::for_owner(owner),
+                        crate::ids::UnitHandle::from_u64(target),
+                        0x138d,
+                        sim_world,
+                    );
                     ucp_people::game::play_effect(owner, target, 0x138d, sim_world);
                 }
                 1
             }
             Order::Expired => 7,
             Order::Special { actor, order } => {
-                cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0, sim_world);
+                cu_life::clear_goals(
+                    &mut Game::for_owner(owner),
+                    crate::ids::UnitHandle::from_u64(actor),
+                    0,
+                    sim_world,
+                );
                 let (command, attack) = match order {
                     Special::Attack { target, .. } => {
                         (CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: true }, true)
@@ -369,7 +379,7 @@ impl PreparedOrder {
                     Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
                 command.assign(owner, UnitHandle::from_u64(actor), sim_world);
-                cu_body::special_order_action(owner, actor, attack, sim_world);
+                cu_body::special_order_action(owner, UnitHandle::from_u64(actor), attack, sim_world);
                 7
             }
         }

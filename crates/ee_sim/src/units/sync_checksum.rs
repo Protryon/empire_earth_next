@@ -13,7 +13,7 @@ pub fn placed_units(world: &World) -> (u32, u32) {
     let mut count = 0u32;
     let mut current = world.units().first_placed();
     while let Some(unit) = current {
-        sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.as_handle()));
+        sum = sum.wrapping_add(super::cu_life::tile_physics_checksum(world, unit.key()));
         count = count.wrapping_add(1);
         current = unit.tile_node.and_then(|link| world.units().get_by_handle(link.next as u64));
     }

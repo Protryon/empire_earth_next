@@ -460,7 +460,8 @@ fn claim_target(world: &mut crate::World, priest: u64, target: u64) -> Option<(u
         return None;
     }
     let player = crate::units::rec::player_handle_in(world, other.and_then(|u| u.rts.mPlayer));
-    let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
+    let released = crate::units::cu_world::AttachedEffect::Conversion
+        .enqueue_release(world, crate::ids::UnitHandle::from_u64(priest));
     Some((player, released))
 }
 
@@ -548,7 +549,7 @@ impl ConversionStep {
             return None;
         }
         let other = (UnitQueries { unit: target, class: None }).resolve(world);
-        let resistance = FloatField::ConversionResistance.resolve(world, target);
+        let resistance = FloatField::ConversionResistance.resolve(world, crate::ids::UnitHandle::from_u64(target));
         let eligible = resistance == 1.
             && !priest
                 .unit
@@ -1074,11 +1075,15 @@ pub mod game {
         }
         fn release(&mut self, unit: u64, sim_world: &mut crate::World) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
-            crate::units::cu_world::release_conversion_effect(&mut host, unit, sim_world);
+            crate::units::cu_world::release_conversion_effect(
+                &mut host,
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            );
         }
         fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
             let mut host = cu_body::game::Game::for_owner(self.records.owner);
-            crate::units::cu_life::clear_goals(&mut host, unit, 0, sim_world);
+            crate::units::cu_life::clear_goals(&mut host, crate::ids::UnitHandle::from_u64(unit), 0, sim_world);
         }
         fn finish_conversion(
             &mut self,

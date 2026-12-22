@@ -240,10 +240,13 @@ pub(crate) mod game {
             let mut host = Host::for_owner(self.owner);
             cu_misc::replace_resource_if(
                 &mut host,
-                StepUnit::Handle(unit),
-                resource,
+                StepUnit::Handle(crate::ids::UnitHandle::from_u64(unit)),
+                crate::ids::UnitHandle::from_u64(resource),
                 |step| {
-                    if !after_search && prepare_load(step.world, step.handle, resource) == RESOURCE_WOOD {
+                    if !after_search
+                        && prepare_load(step.world, crate::ids::UnitHandle::opt_u64(step.handle), resource)
+                            == RESOURCE_WOOD
+                    {
                         return Err(Load::Wood);
                     }
                     if View(step.world).animal(resource) {

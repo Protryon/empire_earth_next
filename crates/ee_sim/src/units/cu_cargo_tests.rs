@@ -1,7 +1,7 @@
 use super::*;
 use crate::ids::{PlayerHandle, UnitHandle};
 
-use crate::units::cu_records::{ClassField, Link, Query, Trace};
+use crate::units::cu_records::{ClassField, Link, LinkedUnit, Query, Trace};
 use std::collections::BTreeMap;
 
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) or
@@ -41,14 +41,15 @@ impl CuHost for Mock {
     fn record(
         &mut self,
         op: Trace,
-        unit: u64,
+        unit: Option<UnitHandle>,
         a: u64,
         b: i64,
         c: i64,
         _f: &mut [f32; 4],
         _sim_world: &crate::World,
     ) -> i64 {
-        assert_eq!(unit, op.subject(1));
+        assert_eq!(unit, op.subject(UnitHandle::from_raw(1)));
+        let unit = UnitHandle::opt_u64(unit);
         self.log.push((op, a, b, c));
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
             if !values.is_empty() {
@@ -79,7 +80,7 @@ fn update_jit_releases_the_research_and_the_queue_from_the_back() {
         .answer(Trace::Read(Query::LookupClass(0)), 0, 50)
         .answer(Trace::Read(Query::SelectedClass(None, ClassField::AiKind)), 50, 0x1b)
         .sequence(Trace::Read(Query::HeroesInProduction), 0, &[2, 2, 1, 1]);
-    update_jit(&mut h, 1, sim_world);
+    update_jit(&mut h, UnitHandle::from_raw(1), sim_world);
     // the current research is a technology (class index 0): allowed again, the JIT list told
     assert!(h.log.contains(&(Trace::SetNodeAllowed, 40, 1, 0)));
     let heroes: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::HeroesInProduction).map(|e| e.2).collect();
@@ -96,7 +97,7 @@ fn remove_research_keeps_the_rest_in_order() {
         .sequence(Trace::Read(Query::QueueSize), 0, &[3, 2, 1, 0])
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 7, 5])
         .sequence(Trace::Read(Query::FrontFlag), 0, &[0, 1, 0]);
-    remove_research(&mut h, 1, 5, 0, sim_world);
+    remove_research(&mut h, UnitHandle::from_raw(1), 5, 0, sim_world);
     // the first 5 removed, the second kept (not remove-all)
     let pushed: Vec<(i64, i64)> =
         h.log.iter().filter(|e| e.0 == Trace::SetAppendProduction).map(|e| (e.2, e.3)).collect();
@@ -112,7 +113,7 @@ fn replace_research_renames_or_drops_from_the_back() {
         .answer(Trace::Read(Query::Research), 0, 5)
         .answer(Trace::Read(Query::QueueSize), 0, 3)
         .sequence(Trace::Read(Query::Technology(0)), 0, &[5, 6, 5]);
-    replace_research(&mut h, 1, 5, 100000, sim_world);
+    replace_research(&mut h, UnitHandle::from_raw(1), 5, 100000, sim_world);
     assert!(h.log.contains(&(Trace::SetProductionTime, 0, 0, 0)));
     let erased: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetRemoveProduction).map(|e| e.2).collect();
     assert_eq!(erased, [2, 0]);
@@ -132,15 +133,15 @@ fn queue_research_pays_and_counts_a_hero_within_the_limit() {
             .answer(Trace::Read(Query::HeroLimit), 0, 2)
     };
     let mut scenario = base().answer(Trace::ScenarioGame, 0, 1);
-    queue_research(&mut scenario, 1, 300, false, sim_world);
+    queue_research(&mut scenario, UnitHandle::from_raw(1), 300, false, sim_world);
     assert_eq!(scenario.count(Trace::Pay), 1);
     assert_eq!(scenario.count(Trace::Read(Query::HeroLimit)), 0);
     assert_eq!(scenario.count(Trace::HeroCount), 0);
     let mut h = base().answer(Trace::HeroCount, 0, 2);
-    queue_research(&mut h, 1, 300, false, sim_world);
+    queue_research(&mut h, UnitHandle::from_raw(1), 300, false, sim_world);
     assert_eq!(h.count(Trace::Pay), 0, "the hero limit is reached");
     let mut h = base().answer(Trace::HeroCount, 0, 1).answer(Trace::Read(Query::JitManufacturing), 0, 1);
-    queue_research(&mut h, 1, 300, true, sim_world);
+    queue_research(&mut h, UnitHandle::from_raw(1), 300, true, sim_world);
     assert!(h.log.contains(&(Trace::SetPrependProduction, 0, 300, 1)));
     assert!(h.log.contains(&(Trace::HeroesInProduction, 0, 1, 0)));
     assert_eq!(h.count(Trace::Pay), 1);
@@ -155,7 +156,7 @@ fn load_cargo_takes_a_living_unit_that_fits() {
         0,
         2,
     );
-    assert_eq!(load_cargo(&mut h, 1, 9, false, false, sim_world), 7);
+    assert_eq!(load_cargo(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), false, false, sim_world), 7);
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 3)
         .answer(Trace::Read(Query::CargoRoom), 0, 5)
@@ -163,7 +164,7 @@ fn load_cargo_takes_a_living_unit_that_fits() {
         .answer(Trace::OffMapInfo, 9, 70)
         .answer(Trace::IsTransport, 0, 1)
         .answer(Trace::Read(Query::Class(ClassField::UnitType)), 0, 0x2a0);
-    assert_eq!(load_cargo(&mut h, 1, 9, false, true, sim_world), 0);
+    assert_eq!(load_cargo(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), false, true, sim_world), 0);
     assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::SetOffMapReason, 70, 6, 0)), "a fortress' reason");
     assert!(h.log.contains(&(Trace::CargoAdded, 9, 1, 0)));
@@ -177,13 +178,13 @@ fn garrison_and_kill_cargo_count_the_dead() {
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 9, 1)
         .answer(Trace::Read(Query::Class(ClassField::GarrisonCapacity)), 0, 4)
         .answer(Trace::UnitDeadStatistic, 9, 2);
-    assert!(garrison_unit(&mut h, 1, 9, sim_world));
+    assert!(garrison_unit(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world));
     assert!(h.log.contains(&(Trace::LowerStatistics, 0, 2, 0)));
     let mut h = Mock::default()
         .sequence(Trace::Read(Query::CargoCount), 0, &[1, 1, 0])
-        .answer(Trace::Read(Query::Cargo(0)), 0, 9)
+        .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::Class(ClassField::Category)), 9, 2);
-    kill_cargo(&mut h, 1, sim_world);
+    kill_cargo(&mut h, UnitHandle::from_raw(1), sim_world);
     assert!(h.log.contains(&(Trace::KillUnit, 9, 0, 0)));
     assert!(h.log.contains(&(Trace::UnitStatsReset, 9, 1, 0)));
 }
@@ -203,12 +204,15 @@ fn passenger_deaths_count_the_previous_owner_and_follow_the_live_tail() {
     assert_eq!(CargoLoss::Passengers { killed: None }.advance(UnitStep::for_tick(&mut world, unit)), None);
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(first));
     let start = CargoLoss::Passengers { killed: None };
-    assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(passenger));
+    assert_eq!(start.advance(UnitStep::for_tick(&mut world, unit)), Some(UnitHandle::from_u64(passenger)));
     world.units_mut().get_mut(key).unwrap().complex.mCargo[0] = Some(second);
-    let resume = CargoLoss::Passengers { killed: Some(passenger) };
-    assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(replacement));
+    let resume = CargoLoss::Passengers { killed: Some(UnitHandle::from_u64(passenger)) };
+    assert_eq!(resume.advance(UnitStep::for_tick(&mut world, unit)), Some(UnitHandle::from_u64(replacement)));
     assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
-    assert_eq!(CargoLoss::Garrison(passenger).advance(UnitStep::for_tick(&mut world, unit)), None);
+    assert_eq!(
+        CargoLoss::Garrison(UnitHandle::from_u64(passenger)).advance(UnitStep::for_tick(&mut world, unit)),
+        None
+    );
     assert_eq!(world.player(slot).unwrap().stats_store.last(4), 1);
 }
 
@@ -228,7 +232,7 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
     let Continue(ReleasePause::Last(_, last)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
         panic!("the last contact must be released before inspecting cargo");
     };
-    assert_eq!(last.unit, peer);
+    assert_eq!(last.unit, UnitHandle::from_u64(peer));
     // The contact destructor loads a passenger and leaves a pending output.
     world.units_mut().get_mut(key).unwrap().complex.mCargo.push(Some(passenger));
     world.request_replant(7);
@@ -237,7 +241,7 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
     let Continue(ReleasePause::Kill(target)) = pass.advance(UnitStep::for_tick(&mut world, unit), &[]) else {
         panic!("new passenger was skipped");
     };
-    assert_eq!(target, cargo);
+    assert_eq!(target, UnitHandle::from_u64(cargo));
     let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
     assert_eq!(cx.mGarrisonCount, 3);
     cx.mCargo.clear();
@@ -255,19 +259,19 @@ fn carrier_death_resumes_after_contacts_and_kills_before_clearing_the_garrison()
 fn release_and_replace_cargo() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 2).sequence(
-        Trace::Read(Query::Cargo(0)),
+        Trace::Linked(LinkedUnit::Cargo(0)),
         0,
         &[8, 9, 9],
     );
-    release_cargo(&mut h, 1, 9, sim_world);
+    release_cargo(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert!(h.log.contains(&(Trace::UnloadCargo, 9, 0, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::PeerLink(Link::Container)));
     let mut h = Mock::default()
         .answer(Trace::Read(Query::CargoCount), 0, 1)
-        .answer(Trace::Read(Query::Cargo(0)), 0, 8)
+        .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 8)
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 8, 2)
         .answer(Trace::Peer(Query::Class(ClassField::Weight)), 7, 5);
-    replace_cargo(&mut h, 1, 8, 7, sim_world);
+    replace_cargo(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(8), UnitHandle::from_raw(7), sim_world);
     assert!(h.log.contains(&(Trace::Link(Link::CargoAt(0)), 7, 0, 0)));
     let rooms: Vec<i64> = h.log.iter().filter(|e| e.0 == Trace::SetCargoRoom).map(|e| e.2).collect();
     assert_eq!(rooms, [2, -3, 0]);
@@ -279,10 +283,10 @@ fn unloading_at_a_tile_searches_each_cargo_from_the_back() {
     let mut h = Mock { placed: true, ..Default::default() }
         .answer(Trace::Read(Query::CargoCount), 0, 2)
         .sequence(Trace::Read(Query::Class(ClassField::UnitType)), 0, &[UNIT_TYPE_TELEPORTER, 0])
-        .answer(Trace::Read(Query::Cargo(0)), 0, 9)
+        .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::ReadFloat(FloatField::Range), 0, i64::from(2.5f32.to_bits()));
-    unload_cargo_at_tile(&mut h, 1, 10, 11, true, sim_world);
+    unload_cargo_at_tile(&mut h, UnitHandle::from_raw(1), 10, 11, true, sim_world);
     assert_eq!(h.placements.len(), 2);
     assert_eq!(h.placements[0].rings, 2, "2.5 rounds to even");
     assert!(h.placements[0].corners && h.placements[0].include_center);
@@ -301,19 +305,24 @@ fn immediate_unload_selects_the_last_matching_live_slot() {
     let (cargo, passenger) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let hold = &mut world.units_mut().get_mut(carrier).unwrap().complex;
     hold.mCargo = vec![Some(cargo), None, Some(cargo)];
-    let selected = Passenger::aboard(&world, unit, passenger).unwrap();
-    assert_eq!((selected.index, selected.cargo), (2, passenger));
+    let selected = Passenger::aboard(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(passenger)).unwrap();
+    assert_eq!((selected.index, selected.cargo), (2, UnitHandle::from_u64(passenger)));
     world.units_mut().remove(cargo).unwrap();
-    assert!(Passenger::aboard(&world, unit, passenger).is_none());
+    assert!(Passenger::aboard(&world, UnitHandle::from_u64(unit), UnitHandle::from_u64(passenger)).is_none());
 }
 
 #[test]
 fn unloading_now_needs_the_cargo_aboard() {
     let sim_world = &mut crate::World::new();
-    let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 8);
-    assert!(!unload_cargo_now(&mut h, 1, 9, sim_world));
-    let mut h = Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Read(Query::Cargo(0)), 0, 9);
-    assert!(unload_cargo_now(&mut h, 1, 9, sim_world), "a dead cargo is released");
+    let mut h =
+        Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 8);
+    assert!(!unload_cargo_now(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world));
+    let mut h =
+        Mock::default().answer(Trace::Read(Query::CargoCount), 0, 1).answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9);
+    assert!(
+        unload_cargo_now(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world),
+        "a dead cargo is released"
+    );
     assert!(h.log.contains(&(Trace::ReleaseCargo, 9, 0, 0)));
 }
 
@@ -321,12 +330,12 @@ fn unloading_now_needs_the_cargo_aboard() {
 fn unload_cargo_at_answers_a_still_referenced_cargo() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Cargo(0)), 0, 9)
+        .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::TileX), 9, 4)
         .answer(Trace::UnloadCargo, 9, 1);
     let m = [[0.0f32; 4]; 4];
-    assert_eq!(unload_cargo_at(&mut h, 1, 0, &m, sim_world), 9);
+    assert_eq!(unload_cargo_at(&mut h, UnitHandle::from_raw(1), 0, &m, sim_world), UnitHandle::from_raw(9));
     assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));
     assert!(h.log.contains(&(Trace::UnitStartAction, 9, 5000, 0)));
     assert_eq!(h.count(Trace::PeerLink(Link::Container)), 1);
@@ -336,11 +345,11 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
 fn aircraft_unload_assigns_the_queried_planet_before_activation() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Cargo(0)), 0, 9)
+        .answer(Trace::Linked(LinkedUnit::Cargo(0)), 0, 9)
         .answer(Trace::Peer(Query::HitPoints), 9, 3)
         .answer(Trace::Peer(Query::Class(ClassField::Domains)), 9, MOVEMENT_AIR)
         .answer(Trace::LandContinent, 9, 0x1_0007);
-    unload_cargo_at(&mut h, 1, 0, &identity(), sim_world);
+    unload_cargo_at(&mut h, UnitHandle::from_raw(1), 0, &identity(), sim_world);
     let trace = h
         .log
         .iter()
@@ -372,9 +381,9 @@ fn shift_build_follows_the_actor_link_and_repair_reuses_its_holder() {
         let order = BuildOrder::Linked { part: 10, target: id };
         assert!(order.issue(&mut world, BuildAction::Append).is_none());
     }
-    let repair = BuildOrder::Direct { unit: worker, target };
+    let repair = BuildOrder::Direct { unit: UnitHandle::from_u64(worker), target: UnitHandle::from_u64(target) };
     let pending = repair.issue(&mut world, BuildAction::Repair).unwrap();
-    assert_eq!((pending.worker, pending.target), (worker, target));
+    assert_eq!((pending.worker, pending.target), (UnitHandle::from_u64(worker), UnitHandle::from_u64(target)));
     assert!(matches!(pending.finished, Some((_, None))));
     {
         let queue = &world.units().get(linked).unwrap().complex;
@@ -428,7 +437,7 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
             goals: vec![Some(current)],
             ..Default::default()
         }));
-        let order = BuildOrder::Direct { unit, target };
+        let order = BuildOrder::Direct { unit: UnitHandle::from_u64(unit), target: UnitHandle::from_u64(target) };
         if deferred {
             world.request_replant(7);
         }
@@ -452,25 +461,25 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
 fn order_repair_puts_the_target_first() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::GoalIsBuild, 0, 1).answer(Trace::BuildGoalTarget, 0, 79);
-    order_repair(&mut h, 1, 9, sim_world);
+    order_repair(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert!(h.log.contains(&(Trace::ReferenceOther, 79, 0, 0)));
     let ops = h.ops();
     assert!(
         ops.iter().position(|&step| step == Trace::ReferenceOther).unwrap()
             < ops.iter().position(|&step| step == Trace::DropFinishedGoals).unwrap()
     );
-    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
-    order_repair(&mut h, 1, 9, sim_world);
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(None)), 9, 2);
+    order_repair(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
     assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
-    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, -1).answer(
-        Trace::Read(Query::ContactMissing(0)),
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(None)), 9, -1).answer(
+        Trace::Read(Query::ContactMissing(None)),
         9,
         1,
     );
-    add_build_target(&mut h, 1, 9, sim_world);
-    add_contact(&mut h, 1, 9, sim_world);
+    add_build_target(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
+    add_contact(&mut h, UnitHandle::from_raw(1), UnitHandle::from_raw(9), sim_world);
     assert_eq!(h.count(Trace::ReferenceOther), 2);
 }
 
@@ -487,12 +496,12 @@ fn unload_message_rechecks_the_class_and_remaining_cargo() {
     carrier.complex.mCargo.push(None);
     let (key, unit) = world.units_mut().insert(carrier, true);
     let failure = UnloadFailure { transport: true };
-    assert_eq!(failure.resolve(&world, unit), Some(0x7c38));
-    assert_eq!(UnloadFailure { transport: false }.resolve(&world, unit), Some(-1));
+    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), Some(0x7c38));
+    assert_eq!(UnloadFailure { transport: false }.resolve(&world, UnitHandle::from_u64(unit)), Some(-1));
     world.units_mut().get_mut(key).unwrap().unit.mUnitClass = None;
-    assert_eq!(failure.resolve(&world, unit), Some(0));
+    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), Some(0));
     world.units_mut().get_mut(key).unwrap().complex.mCargo.clear();
-    assert_eq!(failure.resolve(&world, unit), None);
+    assert_eq!(failure.resolve(&world, UnitHandle::from_u64(unit)), None);
 }
 
 #[test]
@@ -509,16 +518,25 @@ fn unload_uses_the_last_matching_passenger_and_rechecks_live_links() {
     unit.unit.mUnitClass = Some(class);
     unit.complex.mCargo = vec![Some(id), None, Some(id)];
     let (_, carrier) = world.units_mut().insert(unit, true);
-    assert_eq!(CargoIndex::First(passenger).resolve(&world, carrier), Some(0));
-    assert_eq!(CargoIndex::Last(passenger).resolve(&world, carrier), Some(2));
-    let found = UnloadSlot::LastMatch(passenger).resolve(&world, carrier).unwrap();
+    assert_eq!(
+        CargoIndex::First(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)),
+        Some(0)
+    );
+    assert_eq!(
+        CargoIndex::Last(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)),
+        Some(2)
+    );
+    let found =
+        UnloadSlot::LastMatch(UnitHandle::from_u64(passenger)).resolve(&world, UnitHandle::from_u64(carrier)).unwrap();
     assert_eq!(found.index, 2);
-    assert_eq!(found.check, Some(RoomCheck { class: Some(transport), complex: passenger }));
+    assert_eq!(found.check, Some(RoomCheck { class: Some(transport), complex: UnitHandle::from_u64(passenger) }));
     world.units_mut().remove(id).unwrap();
-    assert!(UnloadSlot::LastMatch(passenger).resolve(&world, carrier).is_none());
-    let slot = UnloadSlot::At(0).resolve(&world, carrier).unwrap();
-    assert_eq!(slot.cargo, 0);
-    assert_eq!(slot.check.unwrap().complex, 0);
+    assert!(UnloadSlot::LastMatch(UnitHandle::from_u64(passenger))
+        .resolve(&world, UnitHandle::from_u64(carrier))
+        .is_none());
+    let slot = UnloadSlot::At(0).resolve(&world, UnitHandle::from_u64(carrier)).unwrap();
+    assert_eq!(slot.cargo, None);
+    assert_eq!(slot.check.unwrap().complex, None);
 }
 
 #[test]
@@ -528,12 +546,12 @@ fn production_tail_reads_the_current_entry_and_handles_a_retired_unit() {
     let mut u = Box::new(crate::world::Unit::new(true));
     u.complex.mBuildQueue.push(production_entry(-77, 0));
     let (_, handle) = world.units_mut().insert(u, false);
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Technology(-77)));
-    Change::Field(Field::PopQueue).apply(&mut world, handle);
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Empty(Some(_))));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Technology(-77)));
+    Change::Field(Field::PopQueue).apply(&mut world, UnitHandle::from_u64(handle));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Empty(Some(_))));
     world.shared.begin_shutdown();
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, handle), Tail::Empty(None)));
-    assert!(matches!(QueueTail { changed: true }.resolve(&world, 0), Tail::Empty(_)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, UnitHandle::from_u64(handle)), Tail::Empty(None)));
+    assert!(matches!(QueueTail { changed: true }.resolve(&world, None), Tail::Empty(_)));
 }
 
 #[test]
@@ -612,16 +630,16 @@ fn admission_uses_the_borrowed_cargo_and_host_records() {
     let (passenger, cargo) = world.units_mut().insert(passenger, true);
     let mut step = UnitStep::new(&mut world, handle, false);
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 0;
-    assert!(!(Admission::Load { cargo, ignore_room: true }).update(&mut step));
+    assert!(!(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: true }).update(&mut step));
     step.world.units_mut().get_mut(passenger).unwrap().unit.mHitPoints = 1;
-    assert!(!(Admission::Load { cargo, ignore_room: false }).update(&mut step));
+    assert!(!(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: false }).update(&mut step));
     assert_eq!(
-        AdmissionRequest::Ready(Admission::Load { cargo, ignore_room: true })
+        AdmissionRequest::Ready(Admission::Load { cargo: UnitHandle::from_u64(cargo), ignore_room: true })
             .begin(UnitStep::for_tick(step.world, handle)),
-        Some(cargo)
+        Some(UnitHandle::from_u64(cargo))
     );
-    assert!(Admission::Garrison(cargo).update(&mut step));
-    assert!(!Admission::Garrison(cargo).update(&mut step));
+    assert!(Admission::Garrison(UnitHandle::from_u64(cargo)).update(&mut step));
+    assert!(!Admission::Garrison(UnitHandle::from_u64(cargo)).update(&mut step));
     let cx = &step.world.units().get(id).unwrap().complex;
     assert_eq!(cx.mCargoRoom, -2);
     assert_eq!(cx.mCargo, [Some(passenger)]);
@@ -657,18 +675,18 @@ fn stowing_updates_only_the_latest_record_and_unload_rechecks_the_passenger() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.unit.mUnitClass = Some(key);
     let (_, unit) = world.units_mut().insert(unit, true);
-    Stow::Load { preserve_population: true }.apply(&mut world, unit, cargo);
+    Stow::Load { preserve_population: true }.apply(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo));
     let records = &world.player(owner).unwrap().lists.as_ref().unwrap().off_map;
     assert_eq!((records[0].mReason, records[1].mReason), (0, 6));
-    Stow::Garrison.apply(&mut world, unit, cargo);
+    Stow::Garrison.apply(&mut world, UnitHandle::from_u64(unit), UnitHandle::from_u64(cargo));
     assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[1].mReason, 7);
-    let transport = UnloadStart.resolve(&world, unit);
+    let transport = UnloadStart.resolve(&world, UnitHandle::from_u64(unit));
     assert!(transport);
-    let search = UnloadSearch { cargo, transport, at: Some((3, 4, true)) };
-    let p = search.resolve(&world, unit).unwrap();
+    let search = UnloadSearch { cargo: UnitHandle::from_u64(cargo), transport, at: Some((3, 4, true)) };
+    let p = search.resolve(&world, UnitHandle::from_u64(unit)).unwrap();
     assert_eq!((p.x, p.y, p.rings, p.corners, p.linked), (3, 4, 3, true, false));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert!(search.resolve(&world, unit).is_none());
+    assert!(search.resolve(&world, UnitHandle::from_u64(unit)).is_none());
 }
 
 fn research_queue() -> (crate::World, crate::ids::UnitId, u64, crate::ids::TechNodeId, crate::ids::PlayerId) {
@@ -730,9 +748,9 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     let check = |w: &crate::World, scenario| {
         assert_eq!(Scenario.read(w, PlayerHandle::from_u64(owner)), scenario);
         if scenario {
-            assert!(matches!(order.resolve(w, unit), Eligibility::Allowed));
+            assert!(matches!(order.resolve(w, UnitHandle::from_u64(unit)), Eligibility::Allowed));
         } else {
-            assert!(matches!(order.resolve(w, unit), Eligibility::CheckHeroes(2)));
+            assert!(matches!(order.resolve(w, UnitHandle::from_u64(unit)), Eligibility::CheckHeroes(2)));
         }
     };
 
@@ -743,7 +761,7 @@ fn scenario_hero_admission_agrees_with_the_player_and_still_requires_an_allowed_
     world.set_standalone_rate(2, 1.);
     check(&world, true);
     world.tech_mut().fields_mut(node).mIsAllowed = false;
-    assert!(matches!(order.resolve(&world, unit), Eligibility::Disallowed));
+    assert!(matches!(order.resolve(&world, UnitHandle::from_u64(unit)), Eligibility::Disallowed));
     world.tech_mut().fields_mut(node).mIsAllowed = true;
     world.standalone_options.as_mut().unwrap().mIsScenarioGame = false;
     check(&world, false);
@@ -818,25 +836,34 @@ fn fortress_release_and_unload_only_credit_the_passengers_they_find() {
     transport.rts.mPlayer = Some(slot);
     transport.complex.mCargo.push(Some(id));
     let (_, unit) = world.units_mut().insert(transport, true);
-    Stow::Load { preserve_population: false }.apply(&mut world, unit, cargo);
+    Stow::Load { preserve_population: false }.apply(
+        &mut world,
+        UnitHandle::from_u64(unit),
+        UnitHandle::from_u64(cargo),
+    );
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 9);
-    assert_eq!(Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo), None);
+    assert_eq!(
+        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, UnitHandle::from_u64(cargo)),
+        None
+    );
     let carrier = world.units().id_of_handle(unit);
     world.units_mut().get_mut(id).unwrap().complex.mContainer = carrier;
     assert_eq!(
-        Removal::Release.remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, cargo).map(|pair| pair.0),
-        Some(unit)
+        Removal::Release
+            .remove_from(&mut UnitStep::for_tick(&mut world, cargo), None, UnitHandle::from_u64(cargo))
+            .map(|pair| pair.0),
+        Some(UnitHandle::from_u64(unit))
     );
-    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_none());
+    assert!(Removal::Release.apply(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(cargo)).is_none());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     super::super::rec::unit_mut_in(&mut world, unit).unwrap().complex.mCargo.push(Some(id));
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
-    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (cargo, false));
+    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (UnitHandle::from_u64(cargo), false));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 12);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 1;
-    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (cargo, true));
+    assert_eq!(prepare_unload(&mut UnitStep::for_tick(&mut world, unit), 0), (UnitHandle::from_u64(cargo), true));
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
-    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), cargo).is_some());
+    assert!(Removal::Unload(0).apply(&mut UnitStep::for_tick(&mut world, unit), UnitHandle::from_u64(cargo)).is_some());
     assert!(world.units().get_by_handle(unit).unwrap().complex.mCargo.is_empty());
     assert_eq!(world.player(slot).unwrap().saved.mPopulationCount, 15);
 }
@@ -856,13 +883,14 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().set_holders(other, 2);
     world.units_mut().set_holders(b, 1);
-    let request = TransferStep::Begin(CargoTransfer::Replace { old, new });
+    let request =
+        TransferStep::Begin(CargoTransfer::Replace { old: UnitHandle::from_u64(old), new: UnitHandle::from_u64(new) });
     let ControlFlow::Continue((phase, TransferCallback::Release(release))) =
         request.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain)
     else {
         panic!("expected final release")
     };
-    assert_eq!(release.unit, old);
+    assert_eq!(release.unit, UnitHandle::from_u64(old));
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a)]);
     world.units_mut().get_mut(a).unwrap().complex.mContainer = Some(other);
     assert!(matches!(
@@ -875,7 +903,7 @@ fn cargo_exchange_releases_the_live_container_and_keeps_the_slot_until_the_callb
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(b)]);
     assert_eq!(world.units().get(a).unwrap().complex.mContainer, None);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let release = TransferStep::Remove { transport: None, cargo: new, kind: Removal::Release };
+    let release = TransferStep::Remove { transport: None, cargo: UnitHandle::from_u64(new), kind: Removal::Release };
     assert!(matches!(
         release.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain),
         ControlFlow::Break(None)
@@ -894,11 +922,14 @@ fn replacing_a_part_takes_the_last_matching_cargo_slot() {
     world.units_mut().set_holders(a, 2);
     world.units_mut().set_holders(carrier, 2);
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo.extend([Some(a), Some(a)]);
-    let pass = TransferStep::Begin(CargoTransfer::Relink { old, new });
-    assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::CheckPart(old)).is_break());
+    let pass =
+        TransferStep::Begin(CargoTransfer::Relink { old: UnitHandle::from_u64(old), new: UnitHandle::from_u64(new) });
+    assert!(pass
+        .advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::CheckPart(UnitHandle::from_u64(old)))
+        .is_break());
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(a), Some(b)]);
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, Some(carrier));
-    let pass = TransferStep::ReleaseContainer { cargo: new, swap: None };
+    let pass = TransferStep::ReleaseContainer { cargo: UnitHandle::from_u64(new), swap: None };
     assert!(pass.advance(UnitStep::for_tick(&mut world, unit), &mut TransferEnd::Plain).is_break());
     assert_eq!(world.units().get(b).unwrap().complex.mContainer, None);
 }
@@ -916,8 +947,8 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     base.unit.mComplexUnit = Some(aircraft);
     let (_, created) = world.units_mut().insert(base, false);
     assert!(matches!(
-        TransferStep::Admit(AdmissionRequest::Fighter(created)).advance(UnitStep::for_tick(&mut world, handle),&mut TransferEnd::Plain),
-        std::ops::ControlFlow::Break(Some(loaded)) if loaded == cargo
+        TransferStep::Admit(AdmissionRequest::Fighter(UnitHandle::from_u64(created))).advance(UnitStep::for_tick(&mut world, handle),&mut TransferEnd::Plain),
+        std::ops::ControlFlow::Break(Some(loaded)) if loaded == UnitHandle::from_u64(cargo)
     ));
     let passenger = &world.units().get(aircraft).unwrap().complex;
     assert_eq!(passenger.mContainer, Some(carrier));
@@ -925,7 +956,10 @@ fn boarding_follows_the_created_objects_live_aircraft_link() {
     assert_eq!(passenger.mCollisionState, 0);
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(aircraft)]);
     world.units_mut().remove(aircraft);
-    assert_eq!(AdmissionRequest::Fighter(created).begin(UnitStep::for_tick(&mut world, handle)), None);
+    assert_eq!(
+        AdmissionRequest::Fighter(UnitHandle::from_u64(created)).begin(UnitStep::for_tick(&mut world, handle)),
+        None
+    );
     assert_eq!(world.units().get(carrier).unwrap().complex.mCargo.len(), 1);
 }
 
@@ -946,7 +980,7 @@ fn replacement_admits_only_the_excess_and_always_clears_the_source() {
         let donor = &mut world.units_mut().get_mut(source).unwrap().complex;
         donor.mGarrisonCount = count;
         donor.mGarrisonPopulation = pop;
-        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), other);
+        take_over_load(&mut crate::units::step::UnitStep::new(&mut world, handle, false), UnitHandle::from_u64(other));
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mGarrisonCount, cx.mGarrisonPopulation), (3, 6));
         let donor = &world.units().get(source).unwrap().complex;
@@ -997,20 +1031,20 @@ fn unloading_rechecks_the_container_after_idle_and_removes_the_slot_before_last_
             ControlFlow::Continue((next, event)) => {
                 match event {
                     TransferCallback::Place { cargo: handle, location, lift } => {
-                        assert_eq!(handle, cargo);
+                        assert_eq!(handle, UnitHandle::from_u64(cargo));
                         assert_eq!(location, destination);
                         assert_eq!(lift, None);
                         events.push("place");
                     }
                     TransferCallback::Idle(handle) => {
-                        assert_eq!(handle, cargo);
+                        assert_eq!(handle, UnitHandle::from_u64(cargo));
                         assert_eq!(world.units().get(carrier).unwrap().complex.mCargo, [Some(id)]);
                         assert_eq!(world.units().get(id).unwrap().complex.mContainer, Some(carrier));
                         world.units_mut().get_mut(id).unwrap().complex.mContainer = Some(other);
                         events.push("idle");
                     }
                     TransferCallback::Release(last) => {
-                        assert_eq!(last.unit, cargo);
+                        assert_eq!(last.unit, UnitHandle::from_u64(cargo));
                         assert!(world.units().get(carrier).unwrap().complex.mCargo.is_empty());
                         assert_eq!(world.units().get(id).unwrap().complex.mContainer, None);
                         events.push("release");
@@ -1070,7 +1104,7 @@ fn aircraft_lift_uses_the_class_after_first_placement_and_retains_the_passenger(
     let mut orders = super::super::ucb_release::ReleaseOrders::Return;
     let mut end = TransferEnd::Land { yaw: 0.75, orders: &mut orders };
     assert!(
-        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), &mut end), ControlFlow::Break(Some(handle)) if handle == cargo)
+        matches!(lifted.advance(UnitStep::for_tick(&mut world, unit), &mut end), ControlFlow::Break(Some(handle)) if handle == UnitHandle::from_u64(cargo))
     );
     assert_eq!(world.units().get(id).unwrap().complex.mOrientation.yaw, 0.75);
     assert_eq!(world.units().holders(id), Some(1));
@@ -1093,15 +1127,17 @@ fn tile_manifest_rescans_the_next_slot_but_keeps_the_initial_transport_check() {
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut tile =
         Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: None };
-    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("tail passenger") };
-    assert_eq!((p.index, p.cargo), (1, second));
+    let UnloadAction::Passenger(p) = tile.next(&world, UnitHandle::from_u64(unit)) else { panic!("tail passenger") };
+    assert_eq!((p.index, p.cargo), (1, UnitHandle::from_u64(second)));
     assert!(p.check.is_some());
     let current = world.units_mut().get_mut(id).unwrap();
     current.unit.mUnitClass = None;
     current.complex.mCargo = vec![Some(c), Some(a)];
-    let UnloadAction::Passenger(p) = tile.next(&world, unit) else { panic!("new first passenger") };
-    assert_eq!((p.index, p.cargo, p.check), (0, third, None));
-    assert!(matches!(tile.next(&world, unit), UnloadAction::Done));
+    let UnloadAction::Passenger(p) = tile.next(&world, UnitHandle::from_u64(unit)) else {
+        panic!("new first passenger")
+    };
+    assert_eq!((p.index, p.cargo, p.check), (0, UnitHandle::from_u64(third), None));
+    assert!(matches!(tile.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
     assert!(matches!(tile, Manifest::Tile { transport: Some(true), at: (10, 21, true), .. }));
     assert_ne!(first, third);
 }
@@ -1118,19 +1154,23 @@ fn evacuation_and_stored_missiles_match_the_last_slot_for_the_original_handle() 
     carrier.complex.mCargo = vec![Some(a), Some(b), Some(a), Some(c)];
     let (id, unit) = world.units_mut().insert(carrier, true);
     let mut stored = Manifest::Stored { first: None };
-    let mut emergency = Manifest::Evacuate(vec![first, second, third].into_iter());
+    let mut emergency = Manifest::Evacuate([first, second, third].map(UnitHandle::from_u64).to_vec().into_iter());
     for source in [&mut stored, &mut emergency] {
-        let UnloadAction::Passenger(p) = source.next(&world, unit) else { panic!("first passenger") };
-        assert_eq!((p.index, p.cargo), (2, first));
+        let UnloadAction::Passenger(p) = source.next(&world, UnitHandle::from_u64(unit)) else {
+            panic!("first passenger")
+        };
+        assert_eq!((p.index, p.cargo), (2, UnitHandle::from_u64(first)));
     }
     // A placement callback removed the second passenger. A missile launch
     // never substitutes a new first slot. Evacuation skips the missing one.
     world.units_mut().get_mut(id).unwrap().complex.mCargo = vec![Some(c)];
-    assert!(matches!(stored.next(&world, unit), UnloadAction::Done));
-    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==first));
-    let UnloadAction::Passenger(p) = emergency.next(&world, unit) else { panic!("third passenger") };
-    assert_eq!((p.index, p.cargo), (0, third));
-    assert!(matches!(emergency.next(&world, unit), UnloadAction::Done));
+    assert!(matches!(stored.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
+    assert!(matches!(stored,Manifest::Stored{first:Some(handle)} if handle==UnitHandle::from_u64(first)));
+    let UnloadAction::Passenger(p) = emergency.next(&world, UnitHandle::from_u64(unit)) else {
+        panic!("third passenger")
+    };
+    assert_eq!((p.index, p.cargo), (0, UnitHandle::from_u64(third)));
+    assert!(matches!(emergency.next(&world, UnitHandle::from_u64(unit)), UnloadAction::Done));
 }
 
 #[test]
@@ -1144,8 +1184,10 @@ fn manifest_remembers_the_arrival_but_unloads_the_live_slot_after_placement() {
     world.units_mut().get_mut(b).unwrap().unit.mHitPoints = 1;
     let mut manifest =
         Manifest::Tile { walk: UnloadWalk { index: None, arrival: None }, at: (10, 21, true), transport: Some(false) };
-    let UnloadAction::Passenger(p) = manifest.next(&world, unit) else { panic!("missing passenger") };
-    assert_eq!(p.cargo, original);
+    let UnloadAction::Passenger(p) = manifest.next(&world, UnitHandle::from_u64(unit)) else {
+        panic!("missing passenger")
+    };
+    assert_eq!(p.cargo, UnitHandle::from_u64(original));
     world.units_mut().get_mut(carrier).unwrap().complex.mCargo[0] = Some(b);
     let mut matrix = identity();
     matrix[2][3] = 22.;
@@ -1155,9 +1197,9 @@ fn manifest_remembers_the_arrival_but_unloads_the_live_slot_after_placement() {
     else {
         panic!("replacement must be placed")
     };
-    assert_eq!(cargo, replacement);
+    assert_eq!(cargo, UnitHandle::from_u64(replacement));
     assert_eq!(location, matrix);
     assert!(
-        matches!(manifest, Manifest::Tile { walk: UnloadWalk {arrival: Some(handle), index: Some(-1)}, .. } if handle == original)
+        matches!(manifest, Manifest::Tile { walk: UnloadWalk {arrival: Some(handle), index: Some(-1)}, .. } if handle == UnitHandle::from_u64(original))
     );
 }

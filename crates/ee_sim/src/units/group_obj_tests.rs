@@ -3023,7 +3023,7 @@ fn repair_requeues_before_releasing_selection_and_copies_the_live_active_group()
     let player = world.register_unplaced_player(pl);
 
     let mut copy = super::player::PlayerEdit { world: &mut world, player }.repair_selection().unwrap();
-    assert_eq!(copy.advance(&mut world).unwrap().unit, old);
+    assert_eq!(copy.advance(&mut world).unwrap().unit, crate::ids::UnitHandle::from_u64(old));
     assert!(world.player_by_handle(player).unwrap().fields.mQueued.map.is_empty());
     assert_eq!(world.units().holders(kept_id), Some(1));
     assert_eq!(world.groups().get(selected).unwrap().units, UnitHandle::known([kept, old]));

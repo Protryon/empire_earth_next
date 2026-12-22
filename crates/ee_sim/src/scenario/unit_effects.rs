@@ -401,7 +401,11 @@ mod live {
     impl super::UnitMutation for FaceGround {
         type Output = ();
         fn apply(self, world: &mut crate::World, part: u64) {
-            crate::units::cu_more::place_on_ground(world, crate::units::step::StepUnit::ComplexOf(part), self.0);
+            crate::units::cu_more::place_on_ground(
+                world,
+                crate::units::step::StepUnit::ComplexOf(crate::ids::UnitHandle::from_u64(part)),
+                self.0,
+            );
         }
     }
 
@@ -580,7 +584,7 @@ mod live {
                         // Clearing goals can replace the unit. Resolve its location afterwards.
                         crate::units::cu_life::clear_goals(
                             &mut Game::for_owner(self.scene.owner()),
-                            complex,
+                            crate::ids::UnitHandle::from_u64(complex),
                             0,
                             sim_world,
                         );
@@ -719,7 +723,7 @@ pub enum MemberEffect {
 pub(super) enum MemberAction {
     Clear(u32),
     Start(u32, i32),
-    Airport(u32, (u64, i64)),
+    Airport(u32, (Option<UnitHandle>, i64)),
     Kill(u64, bool),
 }
 
@@ -936,7 +940,11 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (held, 1))]
+        [
+            MemberAction::Clear(saved),
+            MemberAction::Start(saved, 5000),
+            MemberAction::Airport(saved, (UnitHandle::from_u64(held), 1))
+        ]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));

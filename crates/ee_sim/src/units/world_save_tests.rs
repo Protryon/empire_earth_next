@@ -502,7 +502,7 @@ fn last_release_pauses_before_deactivation_and_list_publication() {
     active_ffi::set_active_in(&mut w, 2, true);
     let pause = Pending::UnitOrder(vec![2, 5], [vec![5], vec![], vec![]]).apply(&mut w).unwrap();
     let (release, resume) = pause.resume.unwrap();
-    assert_eq!(release.unit, handle);
+    assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(handle));
     assert!(w.active_lists.active.contains(&2));
     assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [2]);
     assert!(resume.advance(&mut w, String::new()).is_none());

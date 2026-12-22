@@ -1186,7 +1186,7 @@ impl GoalCallback {
                         let (x, y) = (data.i[0] as i32 as i64, data.i[1] as i32 as i64);
                         crate::units::cu_cargo::unload_cargo_at_tile(
                             &mut crate::units::cu_body::game::Game::for_owner(owner),
-                            unit,
+                            crate::ids::UnitHandle::from_u64(unit),
                             x,
                             y,
                             true,
@@ -1307,7 +1307,10 @@ impl GoalDone {
         let transport =
             u.class_in(world).is_some_and(|c| c.unit_class().fields.is_transport()) && !held_in(world, owner, uid);
         let seek_base = transport
-            && crate::units::goals::with_queue_in(world, step.handle, 0, |q| q.goals.len() == 1).unwrap_or(false);
+            && crate::units::goals::with_queue_in(world, crate::ids::UnitHandle::opt_u64(step.handle), 0, |q| {
+                q.goals.len() == 1
+            })
+            .unwrap_or(false);
         let action = transport.then(|| IdleTransport::read(world, owner, &u)).flatten();
         let mut scope = pc::event_in(world, &owner.ai_session().recording, player, cpev::UNIT_GOAL_DONE);
         if let Some(note) = scope.as_mut() {
@@ -1316,7 +1319,7 @@ impl GoalDone {
         Self {
             player: crate::ai::CpHandle(player),
             slot: owner.raw_id() as i32,
-            unit: step.handle,
+            unit: crate::ids::UnitHandle::opt_u64(step.handle),
             uid,
             scope,
             transport: action,
@@ -1682,9 +1685,13 @@ impl<'t> Update<'t> {
             }
             ops::TurnAction::Kill(unit) => host
                 .edit(|world| crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)),
-            ops::TurnAction::Release(unit) => {
-                host.edit(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
-            }
+            ops::TurnAction::Release(unit) => host.edit(|world| {
+                crate::units::cu_fwd_view::release_unit_ref_in(
+                    scripts.owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    world,
+                )
+            }),
         }
         None
     }

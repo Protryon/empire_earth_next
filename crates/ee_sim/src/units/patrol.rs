@@ -223,7 +223,7 @@ impl GoalMutation for PointChange {
         };
         let selection = SelectPoint { goal, patrol, point };
         if let Held::Object(old) = patrol.target {
-            if let Some(release) = super::cu_records::FinalRelease::take(world, old) {
+            if let Some(release) = super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(old)) {
                 return ControlFlow::Continue((release, selection));
             }
         }
@@ -959,7 +959,7 @@ mod tests {
                 assert_eq!(world.units().holders(last_id), Some(1));
             } else {
                 let ControlFlow::Continue((release, selection)) = result else { panic!("expected a final release") };
-                assert_eq!(release.unit, last);
+                assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(last));
                 let turned = Patrol { forward: false, ..patrol };
                 assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==turned));
                 assert_eq!(world.goals().get(goal).unwrap().path_attempts, 7);

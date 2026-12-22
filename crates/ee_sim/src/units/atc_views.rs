@@ -99,7 +99,8 @@ impl PlaneRecords for Planes {
     }
     fn release_exiting(&mut self, world: &mut crate::World, airport: UnitId, plane: UnitId) {
         let [airport, plane] = [airport, plane].map(|unit| world.units().handle_of_opt(Some(unit)));
-        super::cu_records::Change::ReleaseExiting(plane).apply(world, airport);
+        super::cu_records::Change::ReleaseExiting(crate::ids::UnitHandle::from_u64(plane))
+            .apply(world, crate::ids::UnitHandle::from_u64(airport));
     }
     fn set_clearance(&mut self, units: &mut crate::world::Units, unit: UnitId, requested: bool) -> bool {
         units.get_mut(unit).is_some_and(|u| update_clearance(u, requested))
@@ -123,7 +124,14 @@ impl PlaneRecords for Planes {
 pub(super) fn kill(owner: &dyn GameWorld, unit: UnitId, complex: bool, sim_world: &mut crate::World) {
     let handle = sim_world.units().handle_of_opt(Some(unit));
     if complex {
-        super::cu_body::kill(&mut super::cu_body::game::Game::for_owner(owner), handle, true, false, false, sim_world);
+        super::cu_body::kill(
+            &mut super::cu_body::game::Game::for_owner(owner),
+            crate::ids::UnitHandle::from_u64(handle),
+            true,
+            false,
+            false,
+            sim_world,
+        );
     } else {
         super::eu_body::game::kill_in(owner, handle, true, false, false, sim_world);
     }
@@ -132,10 +140,15 @@ pub(super) fn kill(owner: &dyn GameWorld, unit: UnitId, complex: bool, sim_world
 pub(super) fn reroute(owner: &dyn GameWorld, plane: UnitId, target: UnitId, sim_world: &mut crate::World) {
     const ACTION_REQUEST_LANDING: i64 = 1021;
     let [u, target] = [plane, target].map(|unit| sim_world.units().handle_of_opt(Some(unit)));
-    super::cu_world::set_home_base(&mut super::cu_body::game::Game::for_owner(owner), u, target, sim_world);
+    super::cu_world::set_home_base(
+        &mut super::cu_body::game::Game::for_owner(owner),
+        crate::ids::UnitHandle::from_u64(u),
+        crate::ids::UnitHandle::from_u64(target),
+        sim_world,
+    );
     super::cu_body::start_action(
         &mut super::cu_body::game::Game::for_owner(owner),
-        u,
+        crate::ids::UnitHandle::from_u64(u),
         ACTION_REQUEST_LANDING,
         sim_world,
     );

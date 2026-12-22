@@ -319,7 +319,7 @@ pub struct RunwayStart {
 }
 impl RunwayStart {
     pub(super) fn begin(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>, landing: bool) -> Self {
-        let mut start = Self::read(step.world, step.handle, class, landing);
+        let mut start = Self::read(step.world, crate::ids::UnitHandle::opt_u64(step.handle), class, landing);
         step.drop_path();
         if landing {
             start.speeds = turn_speeds_in(step.world, super::rec::unit_in(step.world, step.handle));

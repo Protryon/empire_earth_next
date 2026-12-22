@@ -348,7 +348,7 @@ impl ContagionFunctor {
 
     pub(super) fn apply_step(self, step: UnitStep<'_>) -> Option<Pending> {
         let victim = Victim::resolve(step.world, step.key?)?;
-        let tick = self.tick_in(step.world, step.handle, victim)?;
+        let tick = self.tick_in(step.world, crate::ids::UnitHandle::opt_u64(step.handle), victim)?;
         tick.advance(step, self.fields.mKind == EE_CALAMITY_FUNCTOR_PLAGUE)
     }
 
@@ -404,7 +404,7 @@ enum FollowUp {
     },
     Halt {
         cx: u64,
-        change: Option<(u64, i64)>,
+        change: Option<(Option<crate::ids::UnitHandle>, i64)>,
     },
     #[cfg(not(test))]
     Free(u64),
@@ -423,7 +423,7 @@ impl Victim {
         step.key?;
         #[cfg(not(test))]
         step.world.contagion_event(crate::world::outputs::ContagionEvent::Damage { id: step.id, damage });
-        Some(FollowUp::Hit { unit: step.handle, damage })
+        Some(FollowUp::Hit { unit: crate::ids::UnitHandle::opt_u64(step.handle), damage })
     }
 
     /// The complex unit may outlive an attached part. Apply its independent
@@ -470,7 +470,7 @@ mod live {
 
     pub fn clear_orders(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         let mut game = cu_body::game::Game::for_owner(owner);
-        cu_world::clear_build_targets(&mut game, unit, sim_world);
+        cu_world::clear_build_targets(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
         crate::units::cu_small::clear_actor_queues(
             &mut game,
             crate::units::goals::QueueActor::Listed { unit: UnitHandle::from_u64(unit), complex_only: true },
@@ -497,7 +497,7 @@ mod live {
                 Visit::Infect => {
                     let victim = Victim::resolve(step.world, step.key?)?;
                     step.world.contagion_event(ContagionEvent::Infect { id: step.id });
-                    let after = self.infect_in(step.world, victim, step.handle, cast);
+                    let after = self.infect_in(step.world, victim, crate::ids::UnitHandle::opt_u64(step.handle), cast);
                     Tick { victim, after }.advance(step, false)
                 }
                 Visit::Cure(flags) => {
@@ -567,7 +567,12 @@ mod live {
 
         fn free(owner: &dyn GameWorld, victim: Victim, cx: u64, sim_world: &mut crate::World) {
             clear_orders(owner, cx, sim_world);
-            cu_body::start_action(&mut cu_body::game::Game::for_owner(owner), cx, 5000, sim_world);
+            cu_body::start_action(
+                &mut cu_body::game::Game::for_owner(owner),
+                crate::ids::UnitHandle::from_u64(cx),
+                5000,
+                sim_world,
+            );
             let class =
                 rec::with_unit_and_class_in(owner, victim.key, |_, _, class| class.map(|k| k.as_handle()), sim_world);
             if let Some(Some(class)) = class {
@@ -633,7 +638,7 @@ mod live {
                                 if let Some(airport) = change {
                                     cu_misc::finish_disabled(&mut game, airport, 0x1a, sim_world);
                                 }
-                                cu_misc::halt(&mut game, cx, sim_world);
+                                cu_misc::halt(&mut game, crate::ids::UnitHandle::from_u64(cx), sim_world);
                             }
                             FollowUp::Free(cx) => Self::free(owner, victim, cx, sim_world),
                         }

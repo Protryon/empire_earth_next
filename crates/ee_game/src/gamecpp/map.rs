@@ -186,7 +186,11 @@ fn release_tile_holders(owner: &crate::sim_world::WorldCell, m: P, sim_world: &m
         };
         for unit in units {
             if unit != 0 {
-                ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+                ee_sim::units::cu_fwd_view::release_unit_ref_in(
+                    owner,
+                    ee_sim::ids::UnitHandle::from_u64(unit),
+                    sim_world,
+                );
             }
         }
     }

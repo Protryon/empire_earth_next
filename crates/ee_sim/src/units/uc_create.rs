@@ -241,7 +241,9 @@ impl CreationEvent {
             Self::UnitMedia { unit, foundation } => {
                 crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
             }
-            Self::Release(unit) => cu_fwd_view::release_unit_ref_in(records.owner, unit, sim_world),
+            Self::Release(unit) => {
+                cu_fwd_view::release_unit_ref_in(records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)
+            }
         }
     }
 }
@@ -881,7 +883,7 @@ pub(super) fn death_spawn(
     class: Option<&crate::world::UnitClass>,
 ) -> Option<DeathSpawn> {
     use super::cu_records::RecordQuery;
-    if !super::cu_body::DeathObject::Spawn.resolve(world, unit.as_handle()) {
+    if !super::cu_body::DeathObject::Spawn.resolve(world, unit.key()) {
         return None;
     }
     super::rec::ClassUnit { world, class: class?, unit: Some(unit) }.spawn()
@@ -963,7 +965,7 @@ impl RemainsSource {
         let (unit, site) = match self {
             Self::Dying(unit) => {
                 let (u, class) = super::rec::unit_and_class_in(world, unit)?;
-                if !super::cu_body::DeathObject::Remains.resolve(world, unit) {
+                if !super::cu_body::DeathObject::Remains.resolve(world, crate::ids::UnitHandle::from_u64(unit)) {
                     return None;
                 }
                 (unit, super::rec::ClassUnit { world, class: class?, unit: Some(u) }.remains()?)
@@ -1077,7 +1079,10 @@ impl Arming {
                         UnitEdit::OwnLauncher.apply_in(world, complex);
                     }
                 }
-                if let Some((link, last)) = PendingLink::projectile(UnitStep::for_tick(world, complex), self.source) {
+                if let Some((link, last)) = PendingLink::projectile(
+                    UnitStep::for_tick(world, complex),
+                    crate::ids::UnitHandle::from_u64(self.source),
+                ) {
                     return ArmResult::Release(link, last);
                 }
             }
@@ -1090,13 +1095,13 @@ impl Arming {
             Projectile::Death => {
                 UnitEdit::ProjectileStart(point).apply_in(world, complex);
                 let goal = self.ground.expect("a ground point needs no targets");
-                PendingCombatOrder::install(world, UnitHandle::from_u64(complex), goal, false)
+                PendingCombatOrder::install(world, complex, goal, false)
             }
         };
         if order.needs_callback() {
             ArmResult::Order(order)
         } else if matches!(self.projectile, Projectile::Death) {
-            ArmResult::Armed(complex)
+            ArmResult::Armed(crate::ids::UnitHandle::opt_u64(complex))
         } else {
             self.motion(world)
         }
@@ -1137,7 +1142,7 @@ impl Projectile {
                     #[cfg(test)]
                     {
                         let _ = link;
-                        panic!("unexpected final release of projectile owner {}", last.unit)
+                        panic!("unexpected final release of projectile owner {:?}", last.unit)
                     }
                 }
                 ArmResult::Order(order) => {
@@ -1663,7 +1668,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
         }
     }
     #[cfg(not(test))]
-    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), unit, sim_world);
+    super::cu_body::ActionAnimation::Dying.play(h.action_owner(), crate::ids::UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     {
         if h.begin_dying_animation(unit, sim_world) {
@@ -1723,7 +1728,7 @@ impl super::step::UnitStep<'_> {
                 UnitEdit::PhysicsAction(0).apply_in(self.world, self.handle);
             }
             self.drop_path();
-            return CentreMove::Assign(TileCentre(self.handle).prepare_in(self.world));
+            return CentreMove::Assign(TileCentre(crate::ids::UnitHandle::opt_u64(self.handle)).prepare_in(self.world));
         };
         let stray = self
             .world
@@ -1784,7 +1789,8 @@ pub fn base_unit_created<H: UcHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::cu_body::CommandChange::Created { unit, class }.run(h.action_owner(), sim_world);
+    super::cu_body::CommandChange::Created { unit: crate::ids::UnitHandle::from_u64(unit), class }
+        .run(h.action_owner(), sim_world);
     #[cfg(test)]
     {
         h.initialize_health(class, unit, sim_world);

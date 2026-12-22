@@ -7,11 +7,11 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{BehaviorId, GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{BehaviorId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::cu_body::*;
 #[cfg(test)]
 use crate::units::cu_records::Field;
-use crate::units::cu_records::{Change, ClassField, FloatField, Query};
+use crate::units::cu_records::{Change, ClassField, FloatField, LinkedUnit, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -58,7 +58,7 @@ pub enum CopyStep {
 }
 
 impl CopyStep {
-    pub(super) fn apply_in(self, world: &mut crate::World, handles: [u64; 2]) {
+    pub(super) fn apply_in(self, world: &mut crate::World, handles: [Option<UnitHandle>; 2]) {
         let limits = self.limits(|handle| {
             world
                 .upgrade(handle)
@@ -222,7 +222,7 @@ const TWO_PI: f32 = 6.283_185_5;
 
 struct S<'h, H: CuHost + ?Sized> {
     h: &'h mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
 }
 
 #[cfg(test)]
@@ -234,24 +234,24 @@ fn bits(v: f32) -> i64 {
 /// different owners at the moment movement was copied.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PassengerTransfer {
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     pub conversion: bool,
 }
 
 impl super::step::UnitStep<'_> {
     /// Check the live object kinds and copy the first field before the animation
     /// callbacks. A simple source still reaches the base copy via its RTS handle.
-    pub(super) fn begin_copy(&mut self, source: u64) -> Option<u64> {
+    pub(super) fn begin_copy(&mut self, source: Option<UnitHandle>) -> Option<Option<UnitHandle>> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
-            super::eu_more::copy_from(self.world, self.handle, source);
+            super::eu_more::copy_from(self.world, UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(source));
             return None;
         }
         if !super::rec::unit_in(self.world, source)
             .is_some_and(|src| src.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
         {
-            return Some(0);
+            return Some(None);
         }
         if source != self.handle {
             CopyStep::ProjectileStart.apply_in(self.world, [self.handle, source]);
@@ -259,15 +259,18 @@ impl super::step::UnitStep<'_> {
         Some(source)
     }
 
-    pub(super) fn copy_movement(&mut self, other: u64) -> PassengerTransfer {
-        if self.handle != other && other != 0 && self.key.is_some() {
+    pub(super) fn copy_movement(&mut self, other: Option<UnitHandle>) -> PassengerTransfer {
+        if self.handle != other && other.is_some() && self.key.is_some() {
             CopyStep::Movement.apply_in(self.world, [self.handle, other]);
         }
         let units = self.world.units();
         let dst = self.key.and_then(|id| units.get(id)).map(|u| u.rts.mPlayer);
         let src = units.get_by_handle(other).map(|u| u.rts.mPlayer);
         // A missing record is distinct from an existing unit without a player.
-        PassengerTransfer { player: super::rec::player_handle_in(self.world, dst.flatten()), conversion: dst != src }
+        PassengerTransfer {
+            player: PlayerHandle::from_u64(super::rec::player_handle_in(self.world, dst.flatten())),
+            conversion: dst != src,
+        }
     }
 }
 
@@ -276,11 +279,11 @@ impl super::step::UnitStep<'_> {
 /// the source and destination resolved in the same borrowed world.
 struct CopyPair<'a> {
     destination: super::step::UnitStep<'a>,
-    source: u64,
+    source: Option<UnitHandle>,
 }
 
 impl CopyPair<'_> {
-    fn begin_frame(&mut self) -> Option<(u64, u32)> {
+    fn begin_frame(&mut self) -> Option<(Option<UnitHandle>, u32)> {
         let other = self.destination.begin_copy(self.source)?;
         let frame = super::rec::unit_in(self.destination.world, other).map_or(0, |u| u.physical_model.frame);
         Some((other, frame))
@@ -302,14 +305,14 @@ impl CopyPair<'_> {
         CamouflageSet.resolve(self.destination.world, self.destination.handle)
     }
 
-    fn read(&self, query: Query) -> i64 {
-        query.get(self.destination.world, self.destination.handle)
+    fn read<Q: super::cu_records::RecordQuery>(&self, query: Q) -> Q::Value {
+        query.resolve(self.destination.world, self.destination.handle)
     }
-    fn source(&self, query: Query) -> i64 {
-        query.get(self.destination.world, self.source)
+    fn source<Q: super::cu_records::RecordQuery>(&self, query: Q) -> Q::Value {
+        query.resolve(self.destination.world, self.source)
     }
     fn transform(&mut self) {
-        crate::units::uc_body::UnitEdit::CopyTransform(self.source)
+        crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.source))
             .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
@@ -317,18 +320,20 @@ impl CopyPair<'_> {
     }
     fn copy(&mut self, step: CopyStep) {
         let dst = &mut self.destination;
-        if dst.key.is_some() && dst.handle != self.source && self.source != 0 {
+        if dst.key.is_some() && dst.handle != self.source && self.source.is_some() {
             step.apply_in(dst.world, [dst.handle, self.source]);
         }
     }
-    fn parts(&self, unit: u64) -> usize {
+    fn parts(&self, unit: Option<UnitHandle>) -> usize {
         let world = &*self.destination.world;
         let model = AnimationModel::read(world, unit);
         world.shared.graphics.turret_count(model.handle)
     }
     fn upgrades(&self) -> [u64; 2] {
-        [self.destination.handle, self.source]
-            .map(|handle| super::player_upgrades::class_upgrade_in(self.destination.world, handle, None).unwrap_or(0))
+        [self.destination.handle, self.source].map(|handle| {
+            super::player_upgrades::class_upgrade_in(self.destination.world, UnitHandle::opt_u64(handle), None)
+                .unwrap_or(0)
+        })
     }
 
     fn take_over_load(&mut self) {
@@ -359,15 +364,15 @@ impl CopyPair<'_> {
     /// destination before the final goal refresh and base-unit copy.
     fn finish_copy(
         &mut self,
-        rts: u64,
+        rts: Option<UnitHandle>,
         pending: Option<super::cu_cargo::PassengerReplacement>,
     ) -> Option<(super::cu_cargo::PassengerReplacement, super::cu_records::FinalRelease)> {
         let passenger = pending.or_else(|| {
             self.copy(CopyStep::Production);
-            self.retain(Query::HomeBase);
+            self.retain(LinkedUnit::HomeBase);
             self.copy(CopyStep::Container);
-            let carrier = self.retain(Query::Container);
-            (carrier != 0).then(|| {
+            let carrier = self.retain(LinkedUnit::Container);
+            (carrier.is_some()).then(|| {
                 let transfer =
                     super::cu_cargo::CargoTransfer::Replace { old: self.source, new: self.destination.handle };
                 super::cu_cargo::PassengerReplacement::new(carrier, transfer)
@@ -377,15 +382,15 @@ impl CopyPair<'_> {
         if let Some(release) = passenger.and_then(|p| p.advance(step.world)) {
             return Some(release);
         }
-        super::goals::refresh_both_in(step.world, step.handle);
-        super::eu_more::copy_from(step.world, step.handle, rts);
+        super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
+        super::eu_more::copy_from(step.world, UnitHandle::opt_u64(step.handle), UnitHandle::opt_u64(rts));
         None
     }
 
     /// The base is retained before copying the container, even when they
     /// point to the same unit. Never dereference a recycled arena slot.
-    fn retain(&mut self, link: Query) -> u64 {
-        let handle = self.read(link) as u64;
+    fn retain(&mut self, link: LinkedUnit) -> Option<UnitHandle> {
+        let handle = self.read(link);
         let units = self.destination.world.units_mut();
         if let Some(id) = units.id_of_handle(handle) {
             units.add_holder(id);
@@ -412,9 +417,9 @@ enum CopyPhase {
 
 #[cfg(not(test))]
 enum CopyCall {
-    Replace { source: u64, frame: u32, model: super::host_fwd::ModelTarget },
+    Replace { source: Option<UnitHandle>, frame: u32, model: super::host_fwd::ModelTarget },
     Animation(i64),
-    Owner(u64),
+    Owner(Option<UnitHandle>),
     Voice,
     Camouflage(crate::app::minimap::live::UnitDot),
     Passengers(PassengerTransfer),
@@ -427,7 +432,12 @@ enum CopyCall {
 
 #[cfg(not(test))]
 impl CopyPhase {
-    fn advance(mut self, world: &mut crate::World, [unit, other]: [u64; 2], rts: u64) -> CopyCall {
+    fn advance(
+        mut self,
+        world: &mut crate::World,
+        [unit, other]: [Option<UnitHandle>; 2],
+        rts: Option<UnitHandle>,
+    ) -> CopyCall {
         use super::{cu_records::RecordQuery, host_fwd::ModelSource, step::UnitStep};
         let mut pair = CopyPair { destination: UnitStep::for_tick(world, unit), source: other };
         loop {
@@ -448,8 +458,8 @@ impl CopyPhase {
                     pair.copy(CopyStep::State { same_size });
                     pair.restore_behavior();
                     pair.copy(CopyStep::Height);
-                    let owner = pair.source(Query::Owner) as u64;
-                    if owner != 0 || pair.destination.world.has_outputs() {
+                    let owner = pair.source(LinkedUnit::Owner);
+                    if owner.is_some() || pair.destination.world.has_outputs() {
                         return CopyCall::Owner(owner);
                     }
                     self = Self::Angles;
@@ -510,9 +520,9 @@ impl CopyPhase {
 #[cfg(not(test))]
 pub fn copy_from<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    rts: u64,
-    transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer, &mut crate::World),
+    unit: Option<UnitHandle>,
+    rts: Option<UnitHandle>,
+    transfer_passengers: impl FnOnce(&mut H, Option<UnitHandle>, PassengerTransfer, &mut crate::World),
     sim_world: &mut crate::World,
 ) -> bool {
     let mut transfer = Some(transfer_passengers);
@@ -531,7 +541,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
                 CopyPhase::State
             }
             CopyCall::Owner(owner) => {
-                if owner != 0 {
+                if owner.is_some() {
                     h.set_owner(unit, owner, sim_world);
                 }
                 CopyPhase::Angles
@@ -554,7 +564,7 @@ pub fn copy_from<H: CuHost + ?Sized>(
             }
             CopyCall::Clone { queue, index, goal, unload } => {
                 if let Some(call) = unload {
-                    call.invoke_in(h.world_owner(), (unit, 0), sim_world);
+                    call.invoke_in(h.world_owner(), (UnitHandle::opt_u64(unit), 0), sim_world);
                 }
                 let goal = h.goal_clone(unit, goal, sim_world);
                 h.append_goal_copy(unit, crate::units::goals::QueueEntry { goal, index: queue }, sim_world);
@@ -578,18 +588,22 @@ pub fn copy_from<H: CuHost + ?Sized>(
 #[cfg(test)]
 struct RecordedPair<'a, H: ?Sized> {
     host: &'a mut H,
-    pair: [u64; 2],
+    pair: [Option<UnitHandle>; 2],
 }
 #[cfg(test)]
 impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
-    fn read(&mut self, query: Query, sim_world: &mut crate::World) -> i64 {
+    fn read<Q: super::cu_records::RecordQuery>(&mut self, query: Q, sim_world: &mut crate::World) -> Q::Value {
         self.host.read_record(self.pair[0], query, sim_world)
     }
-    fn source(&mut self, query: Query, sim_world: &mut crate::World) -> i64 {
+    fn source<Q: super::cu_records::RecordQuery>(&mut self, query: Q, sim_world: &mut crate::World) -> Q::Value {
         self.host.read_peer(self.pair[0], self.pair[1], query, sim_world)
     }
     fn transform(&mut self, sim_world: &mut crate::World) {
-        self.host.edit_unit(self.pair[0], crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]), sim_world);
+        self.host.edit_unit(
+            self.pair[0],
+            crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.pair[1])),
+            sim_world,
+        );
     }
     fn restore_behavior(&mut self, sim_world: &mut crate::World) {
         self.host.write_record(self.pair[0], Change::RestoreBehavior, sim_world);
@@ -617,15 +631,15 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         Some((goal, unload))
     }
 
-    fn retain(&mut self, link: Query, sim_world: &mut crate::World) -> u64 {
-        let handle = self.read(link, sim_world) as u64;
-        if handle != 0 {
+    fn retain(&mut self, link: LinkedUnit, sim_world: &mut crate::World) -> Option<UnitHandle> {
+        let handle = self.read(link, sim_world);
+        if handle.is_some() {
             self.host.reference_other(self.pair[0], handle, sim_world);
         }
         handle
     }
 
-    fn parts(&mut self, unit: u64, sim_world: &mut crate::World) -> usize {
+    fn parts(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> usize {
         self.host.unit_model_parts(self.pair[0], unit, sim_world)
     }
     fn camouflage(&mut self, sim_world: &mut crate::World) -> u64 {
@@ -638,7 +652,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
 #[cfg(test)]
 fn copy_records<H: CuHost + ?Sized, R>(
     host: &mut H,
-    pair: [u64; 2],
+    pair: [Option<UnitHandle>; 2],
     edit: impl FnOnce(&mut RecordedPair<'_, H>) -> R,
 ) -> R {
     edit(&mut RecordedPair { host, pair })
@@ -649,9 +663,9 @@ fn copy_records<H: CuHost + ?Sized, R>(
 /// cargo, links). A base-only destination is copied in the first edit and returns false.
 pub fn copy_from<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    rts: u64,
-    transfer_passengers: impl FnOnce(&mut H, u64, PassengerTransfer),
+    unit: Option<UnitHandle>,
+    rts: Option<UnitHandle>,
+    transfer_passengers: impl FnOnce(&mut H, Option<UnitHandle>, PassengerTransfer),
     sim_world: &mut crate::World,
 ) -> bool {
     let other = {
@@ -670,9 +684,9 @@ pub fn copy_from<H: CuHost + ?Sized>(
         records.copy(CopyStep::State { same_size }, sim_world);
         records.restore_behavior(sim_world);
         records.copy(CopyStep::Height, sim_world);
-        records.source(Query::Owner, sim_world) as u64
+        records.source(LinkedUnit::Owner, sim_world)
     });
-    if owner != 0 {
+    if owner.is_some() {
         s.h.set_owner(s.unit, owner, sim_world);
     }
     copy_records(s.h, pair, |records| {
@@ -738,11 +752,11 @@ pub fn copy_from<H: CuHost + ?Sized>(
     {
         let container = copy_records(s.h, pair, |records| {
             records.copy(CopyStep::Production, sim_world);
-            records.retain(Query::HomeBase, sim_world);
+            records.retain(LinkedUnit::HomeBase, sim_world);
             records.copy(CopyStep::Container, sim_world);
-            records.retain(Query::Container, sim_world)
+            records.retain(LinkedUnit::Container, sim_world)
         });
-        if container != 0 {
+        if container.is_some() {
             s.h.replace_cargo_with_this(s.unit, (container, other), sim_world);
         }
         s.h.refresh_goals(s.unit, sim_world);
@@ -808,7 +822,7 @@ impl PendingModelRelease {
             return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, step.handle, None)?;
+        super::eu_more::release_node(step.world, UnitHandle::opt_u64(step.handle), None)?;
         if last {
             step.world.units_mut().set_holders(self.key, 0);
         }
@@ -856,7 +870,7 @@ use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
 /// be read afterwards because a recording callback may replace them.
 enum ResetStage {
     Complete,
-    Start { identity: Option<(Option<UnitClassHandle>, u64)> },
+    Start { identity: Option<(Option<UnitClassHandle>, Option<PlayerHandle>)> },
     Effects { released: Option<UnitEffectList> },
     Record { has_class: bool, has_stats: bool, heading: f32 },
     Appearance(PendingModelRelease, super::cu_small::ModelPlacement),
@@ -880,7 +894,12 @@ impl ResetStage {
                 Self::Complete => return None,
                 Self::Start { identity } => {
                     if let Some((class, player)) = identity {
-                        super::eu_more::init_complex(step.world, unit, class, player);
+                        super::eu_more::init_complex(
+                            step.world,
+                            UnitHandle::opt_u64(unit),
+                            class,
+                            PlayerHandle::opt_u64(player),
+                        );
                     }
                     let id = step.key?;
                     let cleanup = LifeUpdate::ResetCollections.apply_to_unit(step.world.units_mut().get_mut(id)?);
@@ -901,7 +920,7 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        if let Some(links) = AreaLinks::clear_unit(step.world, unit, list) {
+                        if let Some(links) = AreaLinks::clear_unit(step.world, UnitHandle::opt_u64(unit), list) {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }
@@ -961,7 +980,12 @@ pub(super) enum UnitReset {
 }
 
 impl UnitReset {
-    fn advance(&mut self, world: &mut crate::World, unit: u64, stage: ResetStage) -> Option<ResetBoundary> {
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        unit: Option<UnitHandle>,
+        stage: ResetStage,
+    ) -> Option<ResetBoundary> {
         use super::step::UnitStep;
         // Resolve the virtual Clear once, immediately before its first
         // edit. A destructor may change the kind during a later callback.
@@ -997,12 +1021,20 @@ impl UnitReset {
     }
 
     #[cfg(not(test))]
-    pub(super) fn allocate(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
+    pub(super) fn allocate(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sim_world: &mut crate::World,
+    ) -> Option<UnitHandle> {
         self.run(owner, None, None, sim_world)
     }
 
     #[cfg(not(test))]
-    pub(super) fn clear(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn clear(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         Self::Clear.run(owner, Some(unit), None, sim_world);
     }
 
@@ -1010,17 +1042,18 @@ impl UnitReset {
     fn run(
         mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        mut handle: Option<u64>,
-        identity: Option<(Option<UnitClassHandle>, u64)>,
+        mut handle: Option<Option<UnitHandle>>,
+        identity: Option<(Option<UnitClassHandle>, Option<PlayerHandle>)>,
         sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> Option<UnitHandle> {
         use super::{eu_more::UnitRecords, goals::ScopedGoals};
         let mut stage = ResetStage::Start { identity };
         let mut records = super::eu_more::Game::for_owner(owner);
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit = *handle.get_or_insert_with(|| super::eu_more::publish_complex(world));
+                    let unit =
+                        *handle.get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world)));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,
@@ -1052,7 +1085,7 @@ impl UnitReset {
                     ResetStage::Effects { released: Some(list) }
                 }
                 ResetBoundary::Draw { has_class, has_stats, wait } => {
-                    let Some(draw) = wait.finish(owner, sim_world) else { return 0 };
+                    let draw = wait.finish(owner, sim_world)?;
                     ResetStage::Record { has_class, has_stats, heading: draw * TWO_PI }
                 }
                 ResetBoundary::Model(reset) => {
@@ -1070,7 +1103,7 @@ struct ResetHeading;
 impl super::cu_records::RecordQuery for ResetHeading {
     type Value = (bool, bool);
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let record = super::rec::unit_in(world, unit);
         let has_class = record.is_some_and(|u| u.unit.mUnitClass.is_some());
         let has_stats = has_class && super::rec::player_handle_in(world, record.and_then(|u| u.rts.mPlayer)) != 0;
@@ -1095,7 +1128,7 @@ impl super::cu_records::RecordQuery for ResetHeading {
 #[cfg(test)]
 pub fn reset<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     goal_queues: i64,
     random_heading: bool,
     sim_world: &mut crate::World,
@@ -1137,16 +1170,16 @@ pub fn reset<H: CuHost + ?Sized>(
 /// effects); `placement` the caller's transformation.
 pub fn init<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     class: Option<UnitClassHandle>,
     placement: [[f32; 4]; 4],
-    player: u64,
+    player: Option<PlayerHandle>,
     goal_queues: i64,
     sim_world: &mut crate::World,
 ) {
     #[cfg(test)]
     {
-        h.unit_init(unit, (class, player as i64), sim_world);
+        h.unit_init(unit, (class, PlayerHandle::opt_u64(player) as i64), sim_world);
         reset(h, unit, goal_queues, true, sim_world);
     }
     #[cfg(not(test))]
@@ -1186,7 +1219,7 @@ pub fn init<H: CuHost + ?Sized>(
 pub(super) struct InitialPlacement {
     class: Option<UnitClassHandle>,
     placement: [[f32; 4]; 4],
-    player: u64,
+    player: Option<PlayerHandle>,
 }
 
 impl InitialPlacement {
@@ -1267,7 +1300,7 @@ fn initialize_collision(step: &mut super::step::UnitStep<'_>, class: Option<Unit
 
 /// `FreeNode()`: the turret angles, orbitals, wheels and model freed, then the base unit's data.
 #[cfg(test)]
-pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.update_life(unit, LifeUpdate::FreeParts);
     h.clear_model(unit, sim_world);
     h.unit_free_node(unit, sim_world);
@@ -1277,7 +1310,7 @@ pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate
 /// Each later swap starts from the next live unit's own animation.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub struct AnimationProgress {
-    pub(crate) unit: u64,
+    pub(crate) unit: Option<UnitHandle>,
     pub(crate) state: u32,
     pub(crate) frame: u32,
     #[cfg(not(test))]
@@ -1287,7 +1320,7 @@ pub struct AnimationProgress {
 }
 
 impl AnimationProgress {
-    pub(crate) fn read(world: &crate::World, unit: u64, class: Option<UnitClassHandle>) -> Option<Self> {
+    pub(crate) fn read(world: &crate::World, unit: Option<UnitHandle>, class: Option<UnitClassHandle>) -> Option<Self> {
         let record = world.units().get_by_handle(unit);
         let current = record.and_then(|u| world.class(u.unit.mUnitClass?)).map(|c| c.as_handle());
         (current == class).then(|| Self {
@@ -1322,7 +1355,7 @@ pub(crate) struct GraphicSwap {
 
 #[cfg(not(test))]
 impl GraphicSwap {
-    pub(crate) fn install(self, world: &mut crate::World, unit: u64) {
+    pub(crate) fn install(self, world: &mut crate::World, unit: Option<UnitHandle>) {
         let mut step = super::step::UnitStep::for_tick(world, unit);
         if let Some(((id, placement), current)) = self.replacement {
             super::cu_small::ModelChange::Frame(current).install(&mut step, id, placement);
@@ -1345,14 +1378,14 @@ type GraphicSwap = ();
 pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
     h: &mut H,
     progress: AnimationProgress,
-    old: u64,
-    new: u64,
+    old: Option<UnitHandle>,
+    new: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> GraphicSwap {
     let unit = progress.unit;
     let s = &mut S { h, unit };
     let (state, frame) = (i64::from(progress.state), progress.frame);
-    let (old, new) = (progress.model(old), progress.model(new));
+    let (old, new) = (progress.model(UnitHandle::opt_u64(old)), progress.model(UnitHandle::opt_u64(new)));
     let old_start = s.h.graphic_start_frame(&old, state, sim_world);
     // (float)(unsigned long)(frame - start) / (float)count
     let mut fraction = frame.wrapping_sub(old_start) as f32 / s.h.graphic_frame_count(&old, state, sim_world) as f32;
@@ -1395,7 +1428,7 @@ pub(crate) fn swap_graphic<H: CuHost + ?Sized>(
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
 #[cfg(not(test))]
-pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, sim_world: &mut crate::World) {
+pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, index: i64, sim_world: &mut crate::World) {
     clear_actor_goals(h, super::step::StepUnit::Handle(unit), index as u32 as usize, sim_world);
 }
 
@@ -1410,7 +1443,7 @@ pub(crate) fn clear_actor_goals<H: CuHost + ?Sized>(
 }
 
 #[cfg(test)]
-pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, sim_world: &mut crate::World) {
+pub fn clear_goals<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, index: i64, sim_world: &mut crate::World) {
     let s = &mut S { h, unit };
     s.h.clear_gathered_resource(s.unit, sim_world);
     // `mGoalQueues.size() <= (unsigned long)inIndex`
@@ -1454,7 +1487,7 @@ trait AsideRecords {
 
     fn plan(
         &mut self,
-        player: u64,
+        player: Option<PlayerHandle>,
         class: Option<UnitClassHandle>,
         force: bool,
         sim_world: &crate::World,
@@ -1464,7 +1497,7 @@ trait AsideRecords {
             && self.query(FloatField::Attack, sim_world) == 0.0;
         if !(matches!(command, ACTION_IDLE | ACTION_WAIT_FOR_OPEN_POSITION | ACTION_GATHER_RESOURCE)
             && self.query(FloatField::MaxVelocity, sim_world) > 0.0
-            && player != 0
+            && player.is_some()
             && (self.query(Query::Friend(player), sim_world) != 0 || unarmed || force))
         {
             return None;
@@ -1482,7 +1515,7 @@ trait AsideRecords {
 impl AsideRecords for super::unit_queries::Target<'_> {
     type Gather = super::goal_obj::GoalCall;
     fn query<Q: super::cu_records::RecordQuery>(&mut self, query: Q, _sim_world: &crate::World) -> Q::Value {
-        query.resolve(self.world, UnitHandle::opt_u64(self.handle))
+        query.resolve(self.world, self.handle)
     }
     fn gather(&mut self, _world: &crate::World) -> Option<Self::Gather> {
         let goal = self.current_goal();
@@ -1505,7 +1538,7 @@ impl<H: CuHost + ?Sized> AsideRecords for S<'_, H> {
 
 #[cfg(not(test))]
 struct AsideTiles<'a> {
-    unit: u64,
+    unit: Option<UnitHandle>,
     tiles: &'a [[i32; 2]],
 }
 
@@ -1519,7 +1552,7 @@ impl super::goal_obj::GoalMutation for AsideTiles<'_> {
         let map = reader.map_handle();
         let &[x, y] = self.tiles.iter().rev().find(|&&at| {
             let tile = reader.tile_handle(map, at);
-            super::uu_ffi::stand_check(&mut reader, at, self.unit, tile, world)
+            super::uu_ffi::stand_check(&mut reader, at, UnitHandle::opt_u64(self.unit), tile, world)
         })?;
         super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: [x as f32 + 0.5, y as f32 + 0.5, 0.],
@@ -1536,8 +1569,8 @@ impl super::goal_obj::GoalMutation for AsideTiles<'_> {
 #[allow(clippy::too_many_arguments)]
 pub fn step_aside<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    player: u64,
+    unit: Option<UnitHandle>,
+    player: Option<PlayerHandle>,
     class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
@@ -1560,7 +1593,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
         None => return false,
         Some(Aside::Gather(goal)) => {
             #[cfg(not(test))]
-            let found = goal.invoke_in(h.world_owner(), (unit, 0), sim_world) != 0;
+            let found = goal.invoke_in(h.world_owner(), (UnitHandle::opt_u64(unit), 0), sim_world) != 0;
             #[cfg(test)]
             let found = h.find_gather_spot(unit, Some(goal), sim_world);
             if found {
@@ -1629,7 +1662,13 @@ pub(super) fn next_to_tile(world: &crate::World, [x, y]: [i32; 2], size: i32, ti
 
 /// `IsNextToTile(x, y)`: the unit's tile, or one of the side or corner tiles around its footprint.
 #[cfg(test)]
-pub fn is_next_to_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, sim_world: &mut crate::World) -> bool {
+pub fn is_next_to_tile<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    x: i64,
+    y: i64,
+    sim_world: &mut crate::World,
+) -> bool {
     let s = &mut S { h, unit };
     let tx = s.h.read_record(s.unit, Query::TileX, sim_world);
     let ty = s.h.read_record(s.unit, Query::TileY, sim_world);
@@ -1667,7 +1706,7 @@ impl FanaticismColors {
 #[cfg(test)]
 pub fn update_fanaticism_color<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     c: &mut FanaticismColors,
     sim_world: &mut crate::World,
 ) {
@@ -1682,7 +1721,7 @@ pub fn update_fanaticism_color<H: CuHost + ?Sized>(
 #[cfg(test)]
 fn fanaticism_pulse<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     load: impl FnOnce() -> FanaticismColors,
     sim_world: &mut crate::World,
 ) -> Option<FanaticismColors> {
@@ -1715,7 +1754,7 @@ fn fanaticism_pulse<H: CuHost + ?Sized>(
 /// Scenario capture requests exactly GetChecksum(3). The base unit adds
 /// zero, and only a live complex kind contributes its tile and physics
 /// fields. Goal and area callbacks are outside this flag set.
-pub fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
+pub fn tile_physics_checksum(world: &crate::World, unit: Option<UnitHandle>) -> u32 {
     let Some(source) = super::rec::unit_in(world, unit) else { return 0 };
     if source.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
         return 0;
@@ -1725,7 +1764,7 @@ pub fn tile_physics_checksum(world: &crate::World, unit: u64) -> u32 {
 }
 
 /// Keep both sums for the detailed complex-unit dump.
-pub fn tile_physics_parts(world: &crate::World, unit: u64) -> [u32; 2] {
+pub fn tile_physics_parts(world: &crate::World, unit: Option<UnitHandle>) -> [u32; 2] {
     record_checksums(3, |query| query.get(world, unit))
 }
 
@@ -2047,8 +2086,8 @@ pub(crate) mod game {
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
     pub fn ee_units_cu_step_aside(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
-        actors: (u64, Option<UnitClassHandle>),
+        unit: Option<UnitHandle>,
+        actors: (Option<PlayerHandle>, Option<UnitClassHandle>),
         tile: (i64, i64),
         force: bool,
         sim_world: &mut crate::World,

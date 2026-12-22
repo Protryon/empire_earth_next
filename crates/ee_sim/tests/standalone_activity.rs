@@ -202,7 +202,14 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         [A, B].map(|id| world.units().get_by_saved(SavedUnitId::new(id)).unwrap().as_handle())
     });
     assert_eq!(
-        source.update(|sim_world| load_cargo(&mut Game::for_owner(&source), fortress, worker, false, false, sim_world)),
+        source.update(|sim_world| load_cargo(
+            &mut Game::for_owner(&source),
+            ee_sim::ids::UnitHandle::from_u64(fortress),
+            ee_sim::ids::UnitHandle::from_u64(worker),
+            false,
+            false,
+            sim_world
+        )),
         0
     );
     check(&source, [vec![A, B], vec![], vec![B]], [4, 6]);

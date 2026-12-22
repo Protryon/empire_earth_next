@@ -78,13 +78,13 @@ fn order_common(
     sim_world: &mut crate::World,
 ) {
     if reference {
-        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
     pw::clear_goals(owner, unit, sim_world);
     order.assign(owner, UnitHandle::from_u64(unit), sim_world);
     pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
 }
 

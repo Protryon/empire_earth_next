@@ -182,7 +182,9 @@ impl ViewChange {
                     return Some((ViewCallback::Release(release), next));
                 }
                 #[cfg(not(test))]
-                if let Some(last) = super::cu_records::FinalRelease::take(world, release) {
+                if let Some(last) =
+                    super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(release))
+                {
                     return Some((ViewCallback::Last(last), next));
                 }
             }
@@ -285,7 +287,13 @@ pub fn units_swapped<H: PlayerBodyHost>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    let group = super::cu_world::replace_player_units(h.world_owner(), p, swaps, sim_world);
+    let group = {
+        let swaps: Vec<_> = swaps
+            .iter()
+            .map(|&(old, new)| (crate::ids::UnitHandle::from_u64(old), crate::ids::UnitHandle::from_u64(new)))
+            .collect();
+        super::cu_world::replace_player_units(h.world_owner(), p, &swaps, sim_world)
+    };
     #[cfg(test)]
     let group = {
         let mut walk = SwapWalk::default();
@@ -443,10 +451,8 @@ pub(crate) fn nearest_patrol(world: &crate::World, unit: u64) -> Option<(crate::
     use crate::astar::area_ops::GeometryCapture;
     let units = world.units();
     let member = units.get_by_handle(unit)?;
-    let town = super::cu_world::NearestTown(GeometryCapture::TopLevel).resolve(world, unit);
-    if town == 0 {
-        return None;
-    }
+    let town = super::cu_world::NearestTown(GeometryCapture::TopLevel)
+        .resolve(world, crate::ids::UnitHandle::from_u64(unit))?;
     let id = world.towns().get(town)?.town.mPatrolGroup?;
     let route = world.patrol_groups().get(id)?;
     let point = route.closest(units, [member.rts.mTileX, member.rts.mTileY]);
@@ -1099,7 +1105,9 @@ impl SightPulse {
     fn advance(self, world: &mut crate::World, unit: u64) -> (Option<Self>, Option<SightChange>) {
         use super::cu_records::{FloatField, RecordQuery};
         let next = match self {
-            Self::Begin(sight) => Some(Self::Raise(sight - FloatField::LineOfSight.resolve(world, unit))),
+            Self::Begin(sight) => Some(Self::Raise(
+                sight - FloatField::LineOfSight.resolve(world, crate::ids::UnitHandle::from_u64(unit)),
+            )),
             Self::Raise(_) => Some(Self::Lower),
             Self::Lower => Some(Self::Restore),
             Self::Restore => None,
@@ -1878,7 +1886,7 @@ pub mod game {
                 RepairCallback::Unit(repair) => repair.finish(owner, sim_world),
                 RepairCallback::Relink { unit, group } => crate::units::cu_world::set_patrol_group(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     group,
                     sim_world,
                 ),
@@ -2126,9 +2134,11 @@ pub mod game {
             let Self { mut cursor, callback } = self;
             let p = cursor.player;
             match callback {
-                Callback::Script(Pause::ReleaseUnit(unit)) => {
-                    crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world)
-                }
+                Callback::Script(Pause::ReleaseUnit(unit)) => crate::units::cu_fwd_view::release_unit_ref_in(
+                    owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    sim_world,
+                ),
                 Callback::Script(Pause::Close(vm)) => vm.close(),
                 Callback::Released(released) => {
                     drop(released);

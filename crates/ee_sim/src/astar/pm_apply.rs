@@ -186,7 +186,7 @@ impl RouteAction {
             Self::Set(entry) => goals::unit_set_goal_in(owner, unit.raw_u64(), entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
-                crate::units::cu_body::prepare_to_move_in(owner, unit.raw_u64(), sim_world);
+                crate::units::cu_body::prepare_to_move_in(owner, Some(unit), sim_world);
             }
         }
     }
