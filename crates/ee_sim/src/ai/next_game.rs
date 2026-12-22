@@ -93,6 +93,15 @@ fn store_lua(store: &WorldStore, me: CpHandle, lua: LuaHost) {
     drop(edit_state(store, me, |s| s.lua.replace(lua)));
 }
 
+/// The host back to its seat after a turn.
+fn end_turn(session: &Session, store: &WorldStore, me: CpHandle, mut lua: LuaHost) {
+    if session.inputs().reload && edit_state(store, me, |s| s.park(&mut lua)) {
+        drop(lua);
+    } else {
+        store_lua(store, me, lua);
+    }
+}
+
 pub fn engine_ai_in(
     _owner: &dyn crate::world::game_hooks::GameWorld,
     me: CpHandle,
@@ -2305,11 +2314,11 @@ fn strategy_step(
     let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
+        end_turn(session, store, me, lua);
         script_error(session, store, me, "step", st, &e);
         return;
     }
-    store_lua(store, me, lua);
+    end_turn(session, store, me, lua);
     let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {

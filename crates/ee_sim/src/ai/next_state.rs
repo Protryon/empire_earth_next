@@ -82,14 +82,8 @@ pub(crate) struct Capabilities {
 /// a shared World borrow, so it is a cell. Resolve it again after any Lua
 /// call: the script can replace the strategy. Never run or drop an
 /// interpreter while editing its strategy. The box keeps moving a strategy cheap.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct LiveNext(Box<std::cell::RefCell<NextState>>);
-
-impl std::fmt::Debug for LiveNext {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LiveNext").finish_non_exhaustive()
-    }
-}
 
 impl LiveNext {
     pub(super) fn apply<R>(&self, edit: impl FnOnce(&mut NextState) -> R) -> R {
@@ -121,6 +115,7 @@ impl LiveNext {
 }
 
 /// The record (`EECPNextState`).
+#[derive(Debug)]
 pub struct NextState {
     pub epoch: i32,
     pub epoch_start: u32,
@@ -568,6 +563,16 @@ impl NextState {
     /// The towers remembered of a player
     pub fn towers_of(&self, player: i32) -> i32 {
         self.towers.iter().filter(|t| t.player == player).count() as i32
+    }
+
+    /// TEST ONLY (EE_AI_RELOAD=1): keep only what a save holds of the script, as a load does: the next turn restores
+    /// it in a new host. False when the memory cannot be saved.
+    pub(super) fn park(&mut self, lua: &mut LuaHost) -> bool {
+        self.restore = lua.save_memory(&mut self.restore_bytes);
+        if !self.restore {
+            self.restore_bytes.clear();
+        }
+        self.restore
     }
 
     /// The saved block's fields (`EECPNextEncodeState`; `memory` the Lua memory bytes)

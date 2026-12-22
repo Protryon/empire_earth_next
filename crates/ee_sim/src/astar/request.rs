@@ -233,6 +233,22 @@ pub(crate) enum Attach {
 #[cfg(test)]
 pub(crate) type Observer = Box<dyn FnOnce(&dyn GameWorld, u64, &mut crate::World) + Send + Sync>;
 
+impl std::fmt::Debug for Attach {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Group { group, key } => f.debug_struct("Group").field("group", group).field("key", key).finish(),
+            Self::Wall { state, handle, placeholder } => f
+                .debug_struct("Wall")
+                .field("state", state)
+                .field("handle", handle)
+                .field("placeholder", placeholder)
+                .finish(),
+            #[cfg(test)]
+            Self::Observe(_) => f.write_str("Observe"),
+        }
+    }
+}
+
 impl Attach {
     pub(crate) fn resolve_in(
         self,
@@ -275,15 +291,9 @@ pub(super) fn resolve(owner: &dyn GameWorld, attach: Attach, request: u64, sim_w
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Waits {
     awaited: BTreeMap<i64, Attach>,
-}
-
-impl std::fmt::Debug for Waits {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Waits").field("awaited", &self.awaited.keys()).finish()
-    }
 }
 
 /// Remove a duplicate before notifying it. The displaced group can reenter

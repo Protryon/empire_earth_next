@@ -6,7 +6,7 @@
   python -I tools/sim_oracle.py ticks BASE NAME [--root DIR]
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
-                                        [--expect FILE] [--write-expect FILE]
+                                        [--expect FILE] [--write-expect FILE] [--play N]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
@@ -39,6 +39,8 @@ build/rust_oracle/NAME-SETTING, and ends with a table of the saves that continue
 game gets the same options as the continued one. Every game's stage slot is deleted when it ends; --clean also deletes
 the saves, AI traces and reports once compared (the checksum lines, logs and saveload.txt stay).
 
+Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads each of its 47 saves for 60 game seconds.
+
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
 equal ticks, or not END where END was expected) and names saves that did better (tools/saveload_expect.txt: the merge
@@ -58,6 +60,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "build" / "rust_oracle"
 STAGES = ROOT / "build" / "sim" / "stage"   # tools/sim.py's stage slots
+
+GAME_SECONDS = 2700   # the oracle game's cap
 
 # saveload --settings: the games beyond the oracle's (EE-SIM options after the oracle's, which they override). The
 # map types are the Random Map Scripts' (the lobby's lines), the sizes and difficulties the lobby's; late and space are
@@ -84,8 +88,18 @@ def seeds(text):
     return out
 
 
+def save_times(text):
+    """--at: seconds and FROM-TO:STEP ranges, both ends included ("600,1000-1200:100" -> 600, 1000, 1100, 1200)."""
+    out = []
+    for part in filter(None, text.split(",")):
+        span, _, step = part.partition(":")
+        first, _, last = span.partition("-")
+        out += range(int(first), int(last or first) + 1, int(step or 1))
+    return sorted(set(out))
+
+
 def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
-        game_seconds=2700, out=None, input_tape=False):
+        game_seconds=GAME_SECONDS, out=None, input_tape=False):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
     are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
     OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
@@ -204,11 +218,12 @@ def load_fields(fields):
     return out
 
 
-def load_difference(cont, load):
+def load_difference(cont, load, until_ms=None):
     """A continued game's checksum lines and those of the game loaded from its save -> (status, detail): "ok" when the
     loaded lines equal the continued ones from the loaded game's first tick on (aligned by game ms, LOAD_IGNORED
     aside), "differs" with (index into cont, index into load, the fields), "unaligned" when the continued game has no
-    line at the loaded game's first ms, "empty" when the loaded game wrote none, "ends" when one stops first."""
+    line at the loaded game's first ms, "empty" when the loaded game wrote none, "ends" when one stops first. A loaded
+    game told to stop at until_ms (saveload --play) may stop there before the continued one."""
     if not load:
         return "empty", None
     ms0 = load[0][1].get("ms")
@@ -220,15 +235,21 @@ def load_difference(cont, load):
         keys = [k for k in dict.fromkeys([*fc, *fl]) if k not in LOAD_IGNORED and fc.get(k) != fl.get(k)]
         if keys:
             return "differs", (start, i, keys)
-    if len(cont) - start != len(load):
+    stopped = until_ms is not None and load[-1][1].get("ms", "").isdigit() and int(load[-1][1]["ms"]) >= until_ms
+    if len(cont) - start != len(load) and not (stopped and len(load) < len(cont) - start):
         return "ends", (start, min(len(cont) - start, len(load)))
     return "ok", (start, len(load))
 
 
-def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
+def play_end(t, play):
+    """The game second at which a game loaded from the save of second t stops (--play; the oracle's cap without it)."""
+    return min(GAME_SECONDS, t + play) if play else GAME_SECONDS
+
+
+def compare_loads(d, seed_list, at, out=sys.stdout, results=None, play=0):
     """Every save of a saveload run against its continued game -> the failure count. results (a dict) gets each save's
     outcome by (seed, t): "END" when it continues identically, else the ticks it ran equal,
-    "-" when missing or "INVALID" for gaps."""
+    "-" when missing or "INVALID" for gaps. play: the seconds each loaded game was played (--play; 0: to the end)."""
     bad = 0
     results = {} if results is None else results
     for seed in seed_list:
@@ -249,7 +270,8 @@ def compare_loads(d, seed_list, at, out=sys.stdout, results=None):
                 bad += 1
                 results[(seed, t)] = "INVALID"
                 continue
-            status, detail = load_difference(cont, load)
+            # the last line is that of the last whole communications tick (350 ms) before the stop
+            status, detail = load_difference(cont, load, play_end(t, play) * 1000 - 350 if play else None)
             results[(seed, t)] = ("END" if status == "ok" else str(detail[1]) if status in ("differs", "ends")
                                   else "0")
             if status == "ok":
@@ -386,6 +408,9 @@ def selftest():
         checks.append(("load differs", load_difference(cont, changed) == ("differs", (2, 1, ["rng"]))))
         checks.append(("load ends", load_difference(cont, load[:2]) == ("ends", (2, 2))))
         checks.append(("load unaligned", load_difference(cont, [(1, dict(ms="1"))]) == ("unaligned", "1")))
+        checks.append(("load stopped", load_difference(cont, load[:2], 1400) == ("ok", (2, 2))))
+        checks.append(("load stopped early", load_difference(cont, load[:2], 1750) == ("ends", (2, 2))))
+        checks.append(("save times", save_times("1900,600,1000-1200:100") == [600, 1000, 1100, 1200, 1900]))
         sl = pathlib.Path(tmp, "sl")
         sl.mkdir()
         (sl / "ct-1.txt").write_text("".join(rows))
@@ -438,7 +463,7 @@ def selftest():
 def saveload(a):
     """saveload: per setting, the continued games with their saves, then a loaded game per save, then the comparison;
     every game's stage slot is deleted when it ends. -> the exit code (1 when any save differs)."""
-    at = [int(x) for x in a.at.split(",") if x]
+    at = save_times(a.at)
     names = list(SETTINGS) if a.settings == "all" else [x for x in a.settings.split(",") if x]
     for n in names:
         if n not in SETTINGS:
@@ -461,7 +486,8 @@ def saveload(a):
             # the same options as the continued game: those the load does not replace (the cheats' environment,
             # --calamities' casts, the engines' scripts) must be the same
             _, code, size = one(dirs[n], a.exe, seed, a.data, True, extra=["--load-save", str(save)],
-                                suffix=f"-load-{t}", settings=SETTINGS[n], unstage=True)
+                                suffix=f"-load-{t}", settings=SETTINGS[n], unstage=True,
+                                game_seconds=play_end(t, a.play))
             return n, seed, t, code, size
 
         for n in names:
@@ -481,7 +507,7 @@ def saveload(a):
             print(f"== {n}: {' '.join(SETTINGS[n]) or '(the oracle game)'}")
         out = io.StringIO()
         outcomes[n] = {}
-        results[n] = compare_loads(OUT / dirs[n], seed_list, at, out, outcomes[n])
+        results[n] = compare_loads(OUT / dirs[n], seed_list, at, out, outcomes[n], a.play)
         print(out.getvalue(), end="")
         (OUT / dirs[n] / "saveload.txt").write_text(out.getvalue())
         if a.clean:
@@ -659,7 +685,10 @@ def main():
     s.add_argument("name")
     s.add_argument("--exe", default=str(ROOT / "build" / "game" / ("EE-SIM.exe" if sys.platform == "win32" else "ee-sim")))
     s.add_argument("--seeds", default="2-7")
-    s.add_argument("--at", default="600,1350,2100", help="the save times in game seconds (comma list)")
+    s.add_argument("--at", default="600,1350,2100", help="the save times in game seconds: a comma list of T or FROM-TO:STEP")
+    s.add_argument("--play", type=int, default=0, metavar="N",
+                   help="play each loaded game N game seconds, not to the end: for many saves of one game (END then "
+                        "means equal for that long)")
     s.add_argument("--jobs", type=int, default=3)
     s.add_argument("--data", default="open")
     s.add_argument("--input-tape", action="store_true", help="record continued batches in inputs-SEED.eeib")
