@@ -6,6 +6,7 @@
 
 use crate::hud::main_form::HudUpdate;
 use crate::ui_host::game_cpp::Cpp;
+use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_thread::*;
 
 /// The original's line of the capture event's check (`ESVERIFY_AT`).
@@ -72,7 +73,11 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(
             let main = main_form(c);
             c.hud_update(main, HudUpdate::PauseInformation(a != 0), sim_world);
         }
-        EE_SCREENS_UI_OP_POST_EVENT => c.uim_post_event(p),
+        EE_SCREENS_UI_OP_POST_EVENT => {
+            if let Some(event) = EventKey::from_raw(p) {
+                c.uim_post_event(event);
+            }
+        }
         EE_SCREENS_UI_OP_HIDE_MESSAGES => {
             let main = main_form(c);
             c.hud_update(main, HudUpdate::HideMessages, sim_world);

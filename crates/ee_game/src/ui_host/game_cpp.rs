@@ -4,6 +4,9 @@
 use core::fmt;
 use ee_base::fs::FileHandle;
 
+use crate::input::hotkeyobj::HotKey;
+use crate::ui_runtime::game_event::EventKey;
+
 /// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
 pub struct EeScreensShimText<'a>(&'a [u8]);
@@ -205,6 +208,10 @@ plain_args!(
     f32,
     bool,
     EeScreensShimText<'_>,
+    EventKey,
+    Option<EventKey>,
+    [Option<EventKey>; 4],
+    HotKey,
     &[u32],
     &ee_sim::app::capture::Recording
 );
@@ -345,6 +352,29 @@ impl ShimRet for Option<ee_audio::sound::managerobj::SoundManagerId> {
     }
 }
 
+/// The fake's answer is the key's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<EventKey> {
+    fn from_fake(v: i64) -> Self {
+        EventKey::from_raw(v as usize)
+    }
+}
+
+#[cfg(test)]
+impl ShimRet for Option<HotKey> {
+    fn from_fake(v: i64) -> Self {
+        core::num::NonZeroUsize::new(v as usize).map(ee_data::keys::IssuedKey::from_issued)
+    }
+}
+
+/// A key the shim always gives: the test has to answer one.
+#[cfg(test)]
+impl ShimRet for HotKey {
+    fn from_fake(v: i64) -> Self {
+        Option::from_fake(v).expect("an answered key")
+    }
+}
+
 impl ShimRet for bool {
     fn from_fake(v: i64) -> Self {
         v != 0
@@ -412,8 +442,8 @@ recorded_calls! {
     fn actions_process();
     fn hot_key_new() -> usize;
     fn hot_key_set_key(key: usize, code: u32);
-    fn hot_key_set_just_pressed(key: usize, event: usize);
-    fn chat_set_enter_trigger(form: usize, event: usize);
+    fn hot_key_set_just_pressed(key: usize, event: Option<EventKey>);
+    fn chat_set_enter_trigger(form: usize, event: Option<EventKey>);
     fn form_add_hot_key(form: usize, key: usize);
     fn hot_key_delete(key: usize);
 
@@ -592,7 +622,7 @@ macro_rules! shims {
 shims! {
     Cpp for Ffi;
     // EEScreens.cpp's (game_calls.rs)
-    fn event_dereference(event: usize) = crate::ui_runtime::game_event::release;
+    fn event_dereference(event: EventKey) = crate::ui_runtime::game_event::release;
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
     fn sound_object(id: u32) -> usize = ui15a_direct::sound_object;
     fn sound_load_media(sound: usize) = ui15a_direct::sound_load_media;
@@ -612,8 +642,8 @@ shims! {
     fn open_civ_builder() = ui15a_direct::open_civ_builder;
     @sim_world: &ee_sim::World; fn lobby_options_write_lock() = es_direct::lobby_options_write_lock;
     @sim_world: &ee_sim::World; fn options_from_last_game() = ui15a_direct::options_from_last_game;
-    fn screen_event_new(event: u32) -> usize = cpp_direct::screen_event_new;
-    fn post_event(event: usize) = es_direct::post_event;
+    fn screen_event_new(event: u32) -> Option<EventKey> = cpp_direct::screen_event_new;
+    fn post_event(event: EventKey) = es_direct::post_event;
     fn server_dynamic() -> usize = es_direct::server_dynamic;
     fn server_paused(server: usize) -> bool = es_direct::server_paused;
     fn server_pause(server: usize) = es_direct::server_pause;
@@ -938,7 +968,7 @@ shims! {
     fn mf_mouse_mode(rec: &FormCallHead) -> i64 = uit_direct::mf_mouse_mode;
     @sim_world: &ee_sim::World; fn cinematic_ending() -> bool = ui15a_direct::cinematic_ending;
     fn post_cinematic_screen_shot() = ui_make::post_cinematic_screen_shot;
-    fn end_cinematic_event_new() -> usize = ui14a_direct::end_cinematic_event_new;
+    fn end_cinematic_event_new() -> Option<EventKey> = ui14a_direct::end_cinematic_event_new;
     @sim_world: &mut ee_sim::World; fn mf_start_selection(rec: &FormCallHead) = ui15a_direct::mf_start_selection;
     @sim_world: &mut ee_sim::World; fn mf_start_command(rec: &FormCallHead) = ui15a_direct::mf_start_command;
     @sim_world: &mut ee_sim::World; fn mf_wall_build(rec: &FormCallHead) = uit_direct::mf_wall_build;
@@ -978,7 +1008,7 @@ shims! {
     fn mf_lasso_new(rec: &FormCallHead) = ui14a_direct::mf_lasso_new;
     fn mf_build_new(rec: &FormCallHead) = ui14a_direct::mf_build_new;
     fn mf_calamity_new(rec: &FormCallHead) = ui14a_direct::mf_calamity_new;
-    fn mf_add_hot_key(rec: &FormCallHead, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, event1: usize, event2: usize, event3: usize, event4: usize, id: u32, flag: bool) = tk_direct::mf_add_hot_key;
+    fn mf_add_hot_key(rec: &FormCallHead, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, events: [Option<EventKey>; 4], id: u32, flag: bool) = tk_direct::mf_add_hot_key;
     @sim_world: &ee_sim::World; fn mf_unit_load(rec: &mut FormCallHead, unit: u32) = ui15a_direct::mf_unit_load;
     @sim_world: &ee_sim::World; fn mf_unit(rec: &FormCallHead) -> usize = uit_direct::mf_unit;
     @sim_world: &mut ee_sim::World; fn mf_ghost_of_node(rec: &FormCallHead) = ui15a_direct::mf_ghost_of_node;
@@ -1109,7 +1139,7 @@ shims! {
     @sim_world: &ee_sim::World; fn sbt_class_population(class: usize) -> i64 = ui14a_direct::sbt_class_population;
     @sim_world: &ee_sim::World; fn sbt_in_fanatic_set(rec: &FormCallHead, unit: i64) -> bool = ui14a_direct::sbt_in_fanatic_set;
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
-    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: usize) -> usize = uit_globals::sbt_node_hot_key;
+    @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: usize) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;
     fn sbt_text_length(rec: &FormCallHead) -> i64 = tk_direct::sbt_text_length;
     @sim_world: &ee_sim::World; fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
@@ -1144,14 +1174,14 @@ shims! {
     @sim_world: &ee_sim::World; fn mg_node_object(node: usize) -> usize = uit_direct::mg_node_object;
     @sim_world: &ee_sim::World; fn mg_node_available(node: usize) -> bool = ui14a_direct::mg_node_available;
     @sim_world: &ee_sim::World; fn mg_node_allowed(node: usize) -> bool = uit_direct::mg_node_allowed;
-    fn mg_hot_key_always_fire(key: usize) = tk_direct::mg_hot_key_always_fire;
-    fn mg_add_hot_key(group: usize, key: usize) = ui15a_direct::mg_add_hot_key;
-    fn mg_hot_key_copy(group: usize, key: usize) -> usize = ui15a_direct::mg_hot_key_copy;
-    fn mg_hot_key_shift(key: usize) = tk_direct::mg_hot_key_shift;
-    fn mg_hot_key_delete(key: usize) = tk_direct::mg_hot_key_delete;
-    fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize = ui_make::mg_hot_key_event_new;
-    fn mg_hot_key_pressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_pressed_event;
-    fn mg_hot_key_unpressed_event(key: usize, event: usize) = tk_direct::mg_hot_key_unpressed_event;
+    fn mg_hot_key_always_fire(key: HotKey) = tk_direct::mg_hot_key_always_fire;
+    fn mg_add_hot_key(group: usize, key: HotKey) = ui15a_direct::mg_add_hot_key;
+    fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey = ui15a_direct::mg_hot_key_copy;
+    fn mg_hot_key_shift(key: HotKey) = tk_direct::mg_hot_key_shift;
+    fn mg_hot_key_delete(key: HotKey) = tk_direct::mg_hot_key_delete;
+    fn mg_hot_key_event_new(button: usize, pressed: bool) -> Option<EventKey> = ui_make::mg_hot_key_event_new;
+    fn mg_hot_key_pressed_event(key: HotKey, event: Option<EventKey>) = tk_direct::mg_hot_key_pressed_event;
+    fn mg_hot_key_unpressed_event(key: HotKey, event: Option<EventKey>) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
     fn ev_open_form(form: usize) -> i32 = ui14a_direct::ev_open_form;
     fn ev_load_unit(form: usize) = ui14a_direct::ev_load_unit;
@@ -1167,7 +1197,7 @@ shims! {
     @sim_world: &ee_sim::World; fn hud_icon_bar_update() -> bool = hud_model::refresh_icons;
     @sim_world: &ee_sim::World; fn mg_unit_behavior_is(unit: usize, behavior: i64) -> bool = ui15a_direct::mg_unit_behavior_is;
     fn mg_object_has_hot_key(index: u32) -> bool = ui14a_direct::mg_object_has_hot_key;
-    fn mg_object_hot_key(index: u32) -> usize = ui14a_direct::mg_object_hot_key;
+    fn mg_object_hot_key(index: u32) -> Option<HotKey> = ui14a_direct::mg_object_hot_key;
     @sim_world: &ee_sim::World; fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) = uit_globals::mg_minutes_seconds;
     fn mg_timer_text(group: usize, control: u32, text: EeScreensShimText) = ui15a_direct::mg_timer_text;
     @sim_world: &ee_sim::World; fn mg_world_unit(id: u32) -> usize = uit_world::mg_world_unit;
@@ -1851,7 +1881,7 @@ shims! {
     @sim_world: &mut ee_sim::World; fn uim_delete_form(form: usize) = ui15a_direct::uim_delete_form;
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     fn uim_icon_bar_posted_clear(ui: usize) = uit_direct::uim_icon_bar_posted_clear;
-    fn uim_post_event(event: usize) = es_direct::post_event;
+    fn uim_post_event(event: EventKey) = es_direct::post_event;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
     fn uim_motd(ui: usize, a: usize, b: usize) = str_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;

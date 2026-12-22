@@ -479,7 +479,8 @@ pub(crate) fn seax(
             crate::hud::mini_map_calls::ffi::ee_screens_mm_update(sim_world);
             0
         }
-        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
+        EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::ui_runtime::cpp_events::screen_event(iv(0) as u32, 0, 0)
+            .map_or(0, |event| event.raw() as isize),
         EE_SCREENS_SEAX_MAP_NEW => {
             let Some(map_owner) = owner else { return 0 };
             crate::gamecpp::map_more::map_new(

@@ -147,10 +147,10 @@ impl EeScreensUserInterfaceFields {
     }
 
     /// Each post owns an independent reference until dispatch or UI shutdown.
-    pub(crate) fn queue_event(&self, handle: usize) -> Option<usize> {
+    pub(crate) fn queue_event(&self, event: crate::ui_runtime::game_event::EventKey) -> Option<usize> {
         use std::sync::atomic::AtomicUsize;
         static NEXT: AtomicUsize = AtomicUsize::new(1);
-        let event = crate::ui_runtime::game_event::lookup(handle)?;
+        let event = crate::ui_runtime::game_event::lookup(event)?;
         let key = NEXT.fetch_add(1, Ordering::Relaxed);
         let old = self.events.lock().unwrap_or_else(|e| e.into_inner()).insert(key, event);
         assert!(old.is_none());
@@ -294,7 +294,7 @@ pub(crate) fn post_dialog(owner: &crate::sim_world::WorldCell, dialog: EESMDialo
     Some(key)
 }
 
-pub(crate) fn ui_post_event(event: usize) -> i32 {
+pub(crate) fn ui_post_event(event: crate::ui_runtime::game_event::EventKey) -> i32 {
     #[cfg(not(test))]
     {
         let Some(ui) = ui().filter(|ui| ui.mThread.is_some()) else { return 0 };

@@ -516,10 +516,10 @@ pub(crate) fn mg_button_object(index: u32) -> usize {
     button_at(index as u32)
 }
 pub(crate) fn mg_object_has_hot_key(index: u32) -> bool {
-    mg_object_hot_key(index) != 0
+    mg_object_hot_key(index).is_some()
 }
-pub(crate) fn mg_object_hot_key(index: u32) -> usize {
-    button_fields(button_at(index)).map_or(0, |button| crate::input::hotkeyobj::database_key(button.mHotKeyIndex).0)
+pub(crate) fn mg_object_hot_key(index: u32) -> Option<crate::input::hotkeyobj::HotKey> {
+    button_fields(button_at(index)).and_then(|button| crate::input::hotkeyobj::database_key(button.mHotKeyIndex))
 }
 pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim_world: &ee_sim::World) -> Option<i32> {
     use crate::hud::status_button::CommandTarget;
@@ -535,7 +535,7 @@ pub(crate) fn command_icon(target: crate::hud::status_button::CommandTarget, sim
 
 // ---- the events, the players, the mini map's flare, the texts
 
-pub(crate) fn end_cinematic_event_new() -> usize {
+pub(crate) fn end_cinematic_event_new() -> Option<crate::ui_runtime::game_event::EventKey> {
     crate::ui_host::cpp_direct::screen_event_new(crate::ui_runtime::cpp_events::EE_SCREENS_EV_END_CINEMATIC)
 }
 /// Register the player’s herds or towns with the continent manager.

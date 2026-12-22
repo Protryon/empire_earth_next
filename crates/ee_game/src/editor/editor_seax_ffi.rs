@@ -90,7 +90,9 @@ fn record(
         }
         #[cfg(not(test))]
         EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
-            crate::ui_runtime::game_event::release(p);
+            if let Some(event) = crate::ui_runtime::game_event::EventKey::from_raw(p) {
+                crate::ui_runtime::game_event::release(event);
+            }
             0
         }
         #[cfg(not(test))]

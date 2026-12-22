@@ -30,6 +30,8 @@ pub enum KeyKind {
     Map,
     Tile,
     UnitClass,
+    UiEvent,
+    HotKey,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].

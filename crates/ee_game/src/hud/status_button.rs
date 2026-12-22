@@ -654,21 +654,13 @@ mod live {
                     return i64::from(game::can_produce_quiet(self.call, r, sim_world))
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Button(index)) if a == EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY => {
-                    let key = game::mg_object_hot_key(index);
-                    if key == 0 {
-                        return -1;
-                    }
+                    let Some(key) = game::mg_object_hot_key(index) else { return -1 };
                     ui15a_direct::sbt_hot_key_name(self.call, key);
                     return tk_direct::sbt_text_length(self.call);
                 }
                 (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_NODE_HOT_KEY => {
-                    let key = uit_globals::sbt_node_hot_key(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    );
-                    if key == 0 {
-                        return -1;
-                    }
+                    let node = game::research_node(self.call, r.technology, sim_world);
+                    let Some(key) = uit_globals::sbt_node_hot_key(node, sim_world) else { return -1 };
                     ui15a_direct::sbt_hot_key_name(self.call, key);
                     return tk_direct::sbt_text_length(self.call);
                 }

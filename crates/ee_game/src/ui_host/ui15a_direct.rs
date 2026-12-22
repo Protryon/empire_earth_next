@@ -10,7 +10,8 @@ use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::spec::TempSpec;
 use ee_base::fs::{FileHandle, FsFile, FsWrite};
 use ee_base::input::bindings::CachedBinding;
-use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
+use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
+use crate::input::hotkeyobj::HotKey;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_base::ustring::until_nul;
 use ee_net::net::ffi_protocol::{pr_get, pr_send_single};
@@ -1457,9 +1458,9 @@ pub(crate) fn mg_research_queued(complex: usize, node: usize, sim_world: &ee_sim
     )
 }
 
-pub(crate) fn mg_add_hot_key(group: usize, key: usize) {
+pub(crate) fn mg_add_hot_key(group: usize, key: HotKey) {
     if let Some(owner) = with_group(group, |g| g.owner) {
-        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).copy_command(HotKey(key));
+        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).copy_command(key);
     }
 }
 
@@ -1667,8 +1668,8 @@ pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_wor
 // ================================================================================================
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
-pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: usize) {
-    let name = crate::input::hotkeyobj::display_name(HotKey(hk));
+pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: HotKey) {
+    let name = crate::input::hotkeyobj::display_name(hk);
     rec.text.assign_bytes(&name);
 }
 
@@ -1900,9 +1901,9 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
 }
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
-pub(crate) fn mg_hot_key_copy(group: usize, key: usize) -> usize {
+pub(crate) fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey {
     let owner = with_group(group, |g| g.owner).unwrap_or_default();
-    crate::ui_runtime::game_event::shortcuts::copy(owner, HotKey(key)).0
+    crate::ui_runtime::game_event::shortcuts::copy(owner, Some(key))
 }
 
 // ---- UI round 20: shims moved out of EEGraphics.cpp --------------------------------------------------------

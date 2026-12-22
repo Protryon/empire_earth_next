@@ -3,6 +3,7 @@
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
 use crate::sim_world::WorldScope;
+use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_base::fs::FileHandle;
 use ee_base::util::fp;
@@ -352,7 +353,11 @@ impl LoadHost for Worker<'_> {
     }
 
     fn post_event(&mut self, event: usize) {
-        self.owner.command(|_| ui_objects::ui_post_event(event));
+        self.owner.command(|_| {
+            if let Some(event) = EventKey::from_raw(event) {
+                ui_objects::ui_post_event(event);
+            }
+        });
     }
 
     fn release_event(&mut self, event: usize) {
@@ -384,7 +389,11 @@ pub(crate) fn run_worker(
 /// Return the reference a job holds when it will not run, or has run.
 pub(crate) fn discard_post(job: LoadJob, sim_world: &mut ee_sim::World) {
     match job {
-        LoadJob::PostEvent(event) => crate::ui_runtime::game_event::release(event),
+        LoadJob::PostEvent(event) => {
+            if let Some(event) = EventKey::from_raw(event) {
+                crate::ui_runtime::game_event::release(event);
+            }
+        }
         LoadJob::ShowLoaded(object) => crate::gamecpp::game_actions_cpp_host::release(object, sim_world),
         _ => {}
     }

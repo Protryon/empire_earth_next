@@ -214,9 +214,10 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    let event = c.screen_event_new(event);
-    c.post_event(event);
-    c.event_dereference(event);
+    if let Some(event) = c.screen_event_new(event) {
+        c.post_event(event);
+        c.event_dereference(event);
+    }
 }
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {

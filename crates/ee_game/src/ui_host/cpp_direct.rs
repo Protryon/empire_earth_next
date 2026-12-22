@@ -130,6 +130,6 @@ pub fn rc_mouse_sensitivity(value: f32) {
 }
 
 /// `EECreateScreenEvent(event)` (EEScreens.cpp's event maker, shared with the toolkit's).
-pub fn screen_event_new(event: u32) -> usize {
+pub fn screen_event_new(event: u32) -> Option<crate::ui_runtime::game_event::EventKey> {
     crate::gamecpp::server_direct::new_screen_event(event)
 }

@@ -3,6 +3,7 @@
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
@@ -10,11 +11,11 @@ use crate::ui_runtime::world_form::{self, FormKey, FormSpec, Slot};
 /// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
 ///
 /// cbindgen:ignore
-pub fn ee_screenscpp_event_new(code: u32) -> usize {
+pub fn ee_screenscpp_event_new(code: u32) -> Option<EventKey> {
     crate::ui_runtime::cpp_events::screen_event(code, 0, 0)
 }
 
-pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
+pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> Option<EventKey> {
     crate::ui_runtime::cpp_events::screen_event(
         crate::ui_runtime::cpp_events::EE_SCREENS_EV_HOT_KEY,
         button,
