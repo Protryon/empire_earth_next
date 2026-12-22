@@ -209,7 +209,7 @@ impl Target<'_> {
         self.animation() != super::uc_anim::UnitGraphic::attack_set(self.world, self.unit())
     }
     pub(super) fn swimming(&self) -> bool {
-        self.unit().is_some_and(|unit| super::pm_host::is_swimming_in(self.world, unit.as_handle()))
+        self.unit().and_then(|unit| super::pm_host::swim_state(self.world, unit)).unwrap_or(false)
     }
     pub(crate) fn aircraft_carrier(&self) -> bool {
         self.inspect_class(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()

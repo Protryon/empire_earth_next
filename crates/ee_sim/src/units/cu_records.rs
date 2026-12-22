@@ -223,6 +223,7 @@ pub enum Query {
     Foundation,
     #[cfg(test)]
     HasCommand,
+    #[cfg(test)]
     Animation,
     QueueSize,
     QueueEmpty,
@@ -247,6 +248,7 @@ pub enum Query {
     PreviousNext,
     #[cfg(test)]
     HasClass,
+    #[cfg(test)]
     Collidable,
     Deletable,
     #[cfg(test)]
@@ -492,9 +494,14 @@ impl RecordQuery for Query {
     }
 }
 impl Query {
-    pub(super) fn get(self, world: &World, handle: u64) -> i64 {
+    pub(super) fn get(self, world: &World, unit: impl Into<rec::UnitRef>) -> i64 {
+        self.read(world, unit.into())
+    }
+
+    fn read(self, world: &World, unit: rec::UnitRef) -> i64 {
+        let handle = unit.handle;
         // Explicit handles and table slots do not require a live source unit.
-        let source = || rec::unit_in(world, handle);
+        let source = || unit.get_in(world.units());
         let selected = |other| {
             if other != 0 {
                 world.unit_classes().by_handle(other)
@@ -568,7 +575,7 @@ impl Query {
             }
             _ => {}
         }
-        let Some(x) = rec::unit_in(world, handle) else {
+        let Some(x) = source() else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
                 Self::ContactMissing(_) | Self::Friend(_) => 1,
@@ -702,6 +709,7 @@ impl Query {
             Self::Foundation => i64::from(cx.mIsFoundation),
             #[cfg(test)]
             Self::HasCommand => i64::from(cx.mCommand.is_some()),
+            #[cfg(test)]
             Self::Animation => i64::from(cx.mAnimation),
             Self::QueueSize => cx.mBuildQueue.len() as i64,
             Self::QueueEmpty => i64::from(cx.mBuildQueue.is_empty()),
@@ -737,6 +745,7 @@ impl Query {
             }
             #[cfg(test)]
             Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
+            #[cfg(test)]
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
             Self::Deletable => i64::from(cx.mIsDeletable),
             #[cfg(test)]

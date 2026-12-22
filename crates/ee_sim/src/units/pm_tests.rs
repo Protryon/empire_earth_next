@@ -1758,7 +1758,9 @@ fn ships_resume_after_a_blocker_with_the_current_motion_and_queued_outputs() {
     let Continue(edit) = pair.prepare(ContactStage::Yield(next), |_| panic!("retried contact")) else {
         panic!("missing yield")
     };
-    assert!(matches!(pair.apply(&mut world, edit), ContactResult::Done(true)));
+    let units = [u, o].map(|unit| crate::units::rec::UnitRef { id: world.units().id_of_handle(unit), handle: unit });
+    let mut contact = ContactUnits { world: &mut world, pair: units };
+    assert!(matches!(pair.apply(&mut contact, edit), ContactResult::Done(true)));
     let cx = &world.units().get(key).unwrap().complex;
     assert_eq!((cx.mPushVelocityX, cx.mPushVelocityY, cx.mPushImmuneUntil), (TURN_EPSILON, TURN_EPSILON, 5040));
     assert!(world.has_outputs());

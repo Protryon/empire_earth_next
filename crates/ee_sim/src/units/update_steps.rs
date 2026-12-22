@@ -407,7 +407,7 @@ impl UpdateSteps for LiveUpdate<'_> {
 
     fn physics_step(&mut self, sim_world: &mut crate::World) {
         self.note(21, 0, 0);
-        crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit.handle, sim_world);
+        crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit, sim_world);
     }
     fn wheels(&mut self, sim_world: &mut crate::World) {
         self.note(23, 0, 0);
