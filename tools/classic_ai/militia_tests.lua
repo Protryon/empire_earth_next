@@ -103,7 +103,8 @@ m.cp = {epoch=1}
 hit(m, 0, 100, "fight 6,5,4")
 
 -- Optional first argument selects the staged soldier-only trial.
-if arg and arg[1] then
+local breach = arg and arg[1] == "--breach"
+if arg and arg[1] and not breach then
     M = dofile(arg[1])
     soldiers = {4}
     units[4].range, units[1].range = 500, 500
@@ -260,13 +261,14 @@ local function escape(sites, opts)
     memory.rm = nil
     resources.state(memory).danger = opts.danger
     residents, attackers = {}, {}
-    for i = 1, 22 do
+    local count = opts.count or 20
+    for i = 1, count + 2 do
         residents[i] = i
         units[i] = {id=i, player=2, x=40, y=40, category="citizen", action="gather", hp=100, attack=1}
     end
-    units[21].action, units[22].inside = "build", 991
-    if opts.safe then units[20].x = 45 end
-    for i = 501, 505 do
+    units[count+1].action, units[count+2].inside = "build", 991
+    if opts.safe then units[count].x = 45 end
+    for i = 501, 500 + (opts.foes or 5) do
         attackers[#attackers + 1] = i
         units[i] = {id=i, player=3, x=37, y=40, category="soldier", hp=1000, attack=100}
     end
@@ -291,7 +293,8 @@ local function escape(sites, opts)
     end
     local destination
     ai.move = function(ids, x, y, options)
-        assert(not destination and options.forced and #ids == (opts.safe and 19 or 20))
+        local expected = opts.expected or (opts.safe and count - 1 or count)
+        assert(not destination and options.forced and #ids == expected)
         for i, id in ipairs(ids) do assert(id == i) end
         destination = x .. "," .. y
     end
@@ -315,3 +318,28 @@ assert(escape({west, far, {x=64, y=40, built=true}}) == "64,40")
 assert(escape({west, {x=55,y=40,built=true}, east, {x=51,y=45,built=true}}) == "52,40")
 assert(escape({west, {x=45,y=52,built=true}, {x=52,y=45,built=true}}) == "45,52")
 print("Classic withdrawal destinations passed")
+
+if breach then
+    -- Run the same case against the normal script and both prepared
+    -- trials. One filters the group, the other changes the destination.
+    for _, policy in ipairs({"control", "innerpull", "inneraway"}) do
+        if policy ~= "control" then
+            M = dofile(assert(arg[2]) .. "/" .. policy .. "/classic_lua/militia.lua")
+        end
+        local function check(count, foes, active, epoch, deathmatch)
+            local pulled = active and policy == "innerpull"
+            local dest = active and policy == "inneraway" and "52,40" or "10,40"
+            assert(escape({west, east}, {count=count, foes=foes, epoch=epoch, deathmatch=deathmatch,
+                safe=true, expected=pulled and count - 1 or count}) == dest)
+        end
+        check(4, 19, false)
+        check(5, 19, true)
+        check(10, 19, true)
+        check(19, 26, true)
+        check(10, 10, false)
+        check(10, 19, false, 1)
+        check(10, 19, false, 2, true)
+        assert(escape({west, east}, {foes=25}) == "52,40")
+    end
+    print("Classic outnumbered withdrawal checks passed")
+end
