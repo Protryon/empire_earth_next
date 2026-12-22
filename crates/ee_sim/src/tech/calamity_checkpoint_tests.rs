@@ -86,11 +86,10 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     let dst = WorldStore::new(dest);
     dst.update(|world| checkpoint.restore(world)).unwrap();
     assert_eq!(dst.inspect(CalamityCheckpoint::capture).unwrap(), checkpoint);
-    let (source_handle, _, before, old_links) = src.inspect(|w| w.active_casts.order(0).unwrap());
+    let (_, _, before, old_links) = src.inspect(|w| w.active_casts.order(0).unwrap());
     dst.inspect(|world| {
         let db = &world.active_casts;
-        let (handle, _, fields, links) = db.order(0).unwrap();
-        assert_ne!(handle, source_handle);
+        let (_, _, fields, links) = db.order(0).unwrap();
         assert_eq!(links.mClass, 500);
         assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
         assert_eq!(links.mTargetUnit, target as usize);

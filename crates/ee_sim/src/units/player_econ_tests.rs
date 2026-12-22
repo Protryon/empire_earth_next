@@ -127,10 +127,12 @@ fn a_nested_decision_and_an_idle_capture_record_nothing() {
             for _ in 0..2 {
                 Economy { p, e: outer.host }.total_population(false, false, sim_world);
             }
+            assert!(outer.host.records.is_empty());
+            outer.finish(Trace::Repair, &[], 0, sim_world);
         }
-        assert!(e.records.is_empty());
-        Economy { p, e: &mut e }.total_population(false, false, sim_world);
         assert_eq!(e.records.len(), 1);
+        Economy { p, e: &mut e }.total_population(false, false, sim_world);
+        assert_eq!(e.records.len(), 2);
     });
 }
 

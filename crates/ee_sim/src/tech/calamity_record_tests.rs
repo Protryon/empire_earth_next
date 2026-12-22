@@ -585,13 +585,13 @@ fn fire_reserves_in_target_binding_and_publishes_only_after_infection() {
         else {
             panic!("expected a pending launch")
         };
-        let fields = (&owner as &dyn GameWorld).inspect(|w| w.active_casts.head(cast.handle).fields);
-        assert_eq!((fields.mPlayerNumber, fields.mIntPlaceHolder1), (4, 1));
         assert!(matches!(
             cast.launch,
             Some(CastLaunch::Infection(super::super::calamity_disease_fx::Launch::Targeted(true)))
         ));
         let state = owner.edits.0.lock().unwrap();
+        let fields = state.0.active_casts.head(cast.handle).fields;
+        assert_eq!((fields.mPlayerNumber, fields.mIntPlaceHolder1), (4, 1));
         let helper = state.0.contagions.helper(1).unwrap();
         assert_eq!(helper.calamity, cast.handle as u64);
         assert_eq!(state.1, 1);
