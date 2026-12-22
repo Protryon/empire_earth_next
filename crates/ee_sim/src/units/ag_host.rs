@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::goals::QueueEntry;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{CalamityClassHandle, GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::uc_body::{EditTarget, UnitEdit};
 use crate::world::game_hooks::GameWorld;
 
@@ -97,8 +97,8 @@ impl ag::AgRecords for crate::World {
     }
     fn can_cast(&self, u: u64, (calamity, node): (u64, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u) else { return false };
-        let cost =
-            self.calamity_classes.class(crate::tech::calamity_class::ClassKey::Handle(calamity)).map_or(0, |c| c.cost);
+        let calamity = crate::tech::calamity_class::ClassKey::Handle(CalamityClassHandle::from_u64(calamity));
+        let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
                 crate::ids::TechNodeId::from_raw(node)

@@ -397,6 +397,10 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
+    /// A row of the calamity classes: the game's class object, or the row's number plus one in a session without them.
+    CalamityClassHandle;
+    /// The contagion functor of a calamity class.
+    ContagionFunctorHandle;
     /// A computer player's resource centre.
     CenterHandle = ResourceCenter;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
@@ -407,6 +411,13 @@ define_opaque_handle! {
     AreaHandle = PathingArea;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+}
+
+impl UnitHandle {
+    /// The units of a list that a function not yet converted filled with integers.
+    pub fn list(units: Vec<u64>) -> Vec<Self> {
+        units.into_iter().filter_map(Self::from_u64).collect()
+    }
 }
 
 /// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted

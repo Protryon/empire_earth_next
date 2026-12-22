@@ -643,7 +643,7 @@ pub struct UpgradeRequest(Order);
 #[derive(Debug, PartialEq)]
 enum Order {
     CastUnit { player: u64, index: i32 },
-    UnloadCast { caster: u64, index: usize, buttons: bool },
+    UnloadCast { caster: Option<crate::ids::UnitHandle>, index: usize, buttons: bool },
     Begin { source: MediaSource, player: u64, request: Request, preload: bool },
     Destroy(crate::ids::StatsHandle),
     Replace(crate::ids::StatsHandle, MediaSlot, u64),
@@ -662,7 +662,7 @@ impl UpgradeRequest {
     /// No sound or graphic preceded this unload, so the first unit slot
     /// selects the caster’s player. A button pass retains the player, not
     /// the current upgrade.
-    pub(crate) fn unload_cast(caster: u64, index: usize, buttons: bool) -> Self {
+    pub(crate) fn unload_cast(caster: Option<crate::ids::UnitHandle>, index: usize, buttons: bool) -> Self {
         Self(Order::UnloadCast { caster, index, buttons })
     }
 
@@ -874,6 +874,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use std::sync::Mutex;
 
     #[test]
@@ -1105,7 +1106,7 @@ mod tests {
         let before = world.register_upgrade(UnitClassUpgrade::new(None));
         let after = world.register_upgrade(UnitClassUpgrade::new(None));
         world.player_by_handle_mut(player).unwrap().objects.upgrades = vec![before];
-        let (job, buttons) = UpgradeRequest::unload_cast(caster, 0, true).prepare(&mut world);
+        let (job, buttons) = UpgradeRequest::unload_cast(UnitHandle::from_u64(caster), 0, true).prepare(&mut world);
         assert_eq!(job.unwrap().cursor.upgrade.raw_u64(), before);
         world.units_mut().get_mut(key).unwrap().rts.mPlayer = Some(second);
         world.player_by_handle_mut(player).unwrap().objects.upgrades[0] = after;
@@ -1113,7 +1114,7 @@ mod tests {
         let button = button_job.unwrap().cursor;
         assert_eq!((button.player, button.upgrade.raw_u64()), (player, after));
         assert!(more.is_none());
-        assert!(UpgradeRequest::unload_cast(caster, 0, false).prepare(&mut world).1.is_none());
+        assert!(UpgradeRequest::unload_cast(UnitHandle::from_u64(caster), 0, false).prepare(&mut world).1.is_none());
     }
 
     #[test]

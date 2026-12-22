@@ -118,7 +118,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
                 let _guard = crate::sim_world::WorldScope::read_guard();
                 owner.inspect(std::panic::Location::caller(), |world| {
                     world.active_casts.iter().rev().find_map(|cast| {
-                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass as u64))?;
+                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass))?;
                         (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
                     })
                 })

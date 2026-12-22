@@ -1,23 +1,24 @@
 use super::*;
+use crate::ids::{CalamityClassHandle, CastHandle, ContagionFunctorHandle};
 use crate::tech::{calamity_class::ClassSnapshot, calamity_record::checksum, calamity_update::kind};
 use crate::world::{game_hooks::WorldStore, Unit};
 
-fn insert(world: &mut World, id: u32) -> (UnitId, u64) {
+fn insert(world: &mut World, id: u32) -> (UnitId, UnitHandle) {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mUnitID = id;
-    let (key, handle) = world.units_mut().insert(unit, false);
+    let (key, handle) = world.units_mut().insert_unit(unit, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     (key, handle)
 }
 
 fn classes(base: u64) -> [ClassSnapshot; 2] {
     [
-        ClassSnapshot { handle: base, kind: kind::HURRICANE, ..Default::default() },
+        ClassSnapshot { handle: CalamityClassHandle::from_u64(base), kind: kind::HURRICANE, ..Default::default() },
         ClassSnapshot {
-            handle: base + 1,
+            handle: CalamityClassHandle::from_u64(base + 1),
             kind: kind::LEPROSY,
             functor: Some(Default::default()),
-            functor_handle: base + 2,
+            functor_handle: ContagionFunctorHandle::from_u64(base + 2),
             class_flags: 8,
             ..Default::default()
         },
@@ -38,8 +39,8 @@ fn source() -> WorldStore {
     let (caster_key, caster) = insert(&mut world, 71);
     let (target_key, target) = insert(&mut world, u32::MAX);
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = storm.handle as usize;
-    head.links.mTargetUnit = target as usize;
+    head.links.mClass = storm.handle;
+    head.links.mTargetUnit = Some(target);
     head.fields.mHasTargetUnit = true;
     head.fields.mTimeAlive = 900.;
     head.fields.mIntPlaceHolder1 = -55;
@@ -54,9 +55,9 @@ fn source() -> WorldStore {
     assert_eq!(CalamityCheckpoint::capture(&world), Err(Error::UnregisteredUnit));
     world.units_mut().get_mut(target_key).unwrap().rts.mUnitID = 82;
     let mut head = Box::new(CalamityHead::empty());
-    head.links.mClass = infection.handle as usize;
+    head.links.mClass = infection.handle;
     head.fields.mIntPlaceHolder1 = 12;
-    head.links.mCasterUnit = caster as usize;
+    head.links.mCasterUnit = Some(caster);
     head.fields.mOriginatingUnitID = 71;
     world.units_mut().add_holder(caster_key).unwrap();
     let (cast, _) = world.active_casts.activate_order(head, &infection);
@@ -67,7 +68,7 @@ fn source() -> WorldStore {
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.complex.mCalamityFlags = 8;
     }
-    world.contagions.stage_helper(fields, &infection, cast as u64, vec![target, caster, target]);
+    world.contagions.stage_helper(fields, &infection, cast, vec![target, caster, target]);
     WorldStore::new(world)
 }
 
@@ -91,17 +92,17 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     dst.inspect(|world| {
         let db = &world.active_casts;
         let (_, _, fields, links) = db.order(0).unwrap();
-        assert_eq!(links.mClass, 500);
+        assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(500)));
         assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
-        assert_eq!(links.mTargetUnit, target as usize);
+        assert_eq!(links.mTargetUnit, Some(target));
         assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (0, 0, 0));
         assert_eq!(checksum(&fields, [3., 4., 5.], [7, 11]), checksum(&before, [3., 4., 5.], [7, 11]));
         let (second, _, _, links) = db.order(1).unwrap();
-        assert_eq!(links.mClass, 501);
-        assert_eq!(links.mCasterUnit, caster as usize);
+        assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(501)));
+        assert_eq!(links.mCasterUnit, Some(caster));
         let helper = world.contagions.helper(12).unwrap();
-        assert_eq!(helper.calamity, second as u64);
-        assert_eq!(helper.functor, 502);
+        assert_eq!(helper.calamity, Some(second));
+        assert_eq!(helper.functor, Some(ContagionFunctorHandle::fixture(502)));
         assert_eq!(helper.units, [target, caster, target]);
         assert_eq!(world.units().holders(caster_key), Some(3));
         assert_eq!(world.units().holders(target_key), Some(4));
@@ -141,13 +142,14 @@ fn failing_the_last_link_preserves_the_destination_and_every_holder() {
 
 #[test]
 fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
-    let class = ClassSnapshot { handle: 101, kind: kind::EARTHQUAKE, ..Default::default() };
+    let class =
+        ClassSnapshot { handle: Some(CalamityClassHandle::fixture(101)), kind: kind::EARTHQUAKE, ..Default::default() };
     let session = |factor, at| {
         let mut world = World::new();
         let db = &world.shared.environment.calamities;
         world.calamity_classes.replace_classes(vec![Some(class)]);
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = 101;
+        head.links.mClass = Some(CalamityClassHandle::fixture(101));
         head.fields.mEpicenterFactor = factor;
         head.links.mShakeLocation = at;
         head.links.mTargetLocation = Ge3DPoint::new(2., 3., 0.);
@@ -211,7 +213,7 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
     let mut player = Box::new(crate::world::Player::new());
     for id in [71, 82] {
         let (_, handle) = insert(&mut world, id);
-        player.buckets[id as usize].first = handle as usize;
+        player.buckets[id as usize].first = handle.raw();
         player.buckets[id as usize].count = 1;
     }
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), player);

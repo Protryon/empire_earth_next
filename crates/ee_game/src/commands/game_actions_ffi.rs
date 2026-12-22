@@ -10,7 +10,7 @@ use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::units::group_obj;
@@ -482,9 +482,9 @@ impl CalamityHost for CommandContext<'_> {
         use ee_sim::tech::calamity_cast_world::Cast;
         let checked = || {
             self.owner?;
-            let caster = world.units().get_by_handle(cast.caster.raw_u64())?.as_handle();
-            let class = class.map_or(0, NonZeroUsize::get) as u64;
-            let check = Cast::prepare(world, [class, caster, UnitHandle::opt_u64(cast.target)])?;
+            world.units().get_by_handle(cast.caster)?;
+            let class = CalamityClassHandle::from_raw(class.map_or(0, NonZeroUsize::get));
+            let check = Cast::prepare(world, class, [Some(cast.caster), cast.target])?;
             Some(check.check(&cast.point, cast.tile.map(|v| v as u32), cast.on_unit))
         };
         checked().unwrap_or(1)

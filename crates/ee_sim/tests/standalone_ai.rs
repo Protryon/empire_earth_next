@@ -1,5 +1,6 @@
 //! Restored micro and strategy scripts against the same installed seats. The
 //! simulator receives all Lua and reply bytes from memory.
+use ee_sim::ids::CalamityClassHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ai::{
@@ -2548,7 +2549,9 @@ fn install_sight_spell(world: &mut World, player: PlayerHandle, worker: u64, ins
         // A global sight spell permits both forms of the order.
         let fields =
             EeCalamityClassFields { mClassEnum: 25, mCost: 5, mLifeTime: 1000., mSightBonus: 3., ..Default::default() };
-        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot::read(1, &fields))]);
+        world
+            .calamity_classes
+            .replace_classes(vec![Some(ClassSnapshot::read(CalamityClassHandle::from_u64(1), &fields))]);
     }
     world.units_mut().get_by_handle_mut(worker).unwrap().complex.mPower = 5;
 }

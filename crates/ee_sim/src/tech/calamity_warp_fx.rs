@@ -6,7 +6,7 @@ use super::{
     calamity_record::{EeCalamityLinks, OrderObservation},
 };
 use crate::{
-    ids::UnitId,
+    ids::{UnitHandle, UnitId},
     units::{
         cu_more::EffectHeight,
         rec::{self, UnitKey},
@@ -75,13 +75,13 @@ impl Target {
 /// Launch samples the current target after the halt. The return flash may
 /// change its height, but keeps the original position and generation.
 enum Visual {
-    Launch { caster: u64, target: u64 },
+    Launch { caster: Option<UnitHandle>, target: Option<UnitHandle> },
     Refresh(Target),
-    Reserve { caster: Option<u64>, target: Target, tint: bool },
+    Reserve { caster: Option<UnitHandle>, target: Target, tint: bool },
 }
 
 enum Effect {
-    Resolve(Option<u64>, Pose),
+    Resolve(Option<UnitHandle>, Pose),
     Complete(u32),
 }
 
@@ -90,10 +90,10 @@ impl Visual {
         match self {
             Self::Launch { caster, target } => {
                 rec::unit_in(world, caster)?;
-                let Some((id, unit)) = UnitKey::ComplexOf(target).resolve(world) else {
+                let Some((id, unit)) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world) else {
                     return Some(Effect::Complete(0));
                 };
-                Some(Effect::Resolve(Some(caster), Pose::read(world, id, unit, None)))
+                Some(Effect::Resolve(caster, Pose::read(world, id, unit, None)))
             }
             Self::Refresh(target) => {
                 let unit = world.units().get(target.id)?;
@@ -102,7 +102,7 @@ impl Visual {
             Self::Reserve { caster, target, tint } => {
                 let at = target.above();
                 let place = if let Some(unit) = caster {
-                    EffectPlace::UnitToPoint { unit, at, goal_index: 0 }
+                    EffectPlace::UnitToPoint { unit: unit.raw_u64(), at, goal_index: 0 }
                 } else {
                     let unit = world.units_mut().get_mut(target.id)?;
                     if tint {
@@ -148,11 +148,7 @@ pub(super) fn launch(
     if graphic_effect == 0 {
         return None;
     }
-    Visual::Launch { caster: links.mCasterUnit as u64, target: links.mTargetUnit as u64 }.run(
-        owner,
-        graphic_effect,
-        sim_world,
-    )
+    Visual::Launch { caster: links.mCasterUnit, target: links.mTargetUnit }.run(owner, graphic_effect, sim_world)
 }
 
 pub(super) enum Status {
@@ -226,6 +222,7 @@ pub(super) fn blink(world: &mut crate::World, id: UnitId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::CastHandle;
     use crate::world::{
         effects::EffectHandle,
         game_hooks::{Access, LocalHost, WorldStore},
@@ -298,40 +295,44 @@ mod tests {
         head.physical_model.location.m[0][3] = 8.;
         head.physical_model.location.m[1][3] = 3.;
         head.physical_model.location.m[2][3] = 4.;
-        let (id, complex) = world.units_mut().insert(head, false);
+        let (id, complex) = world.units_mut().insert_unit(head, false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         let mut part = Box::new(Unit::new(false));
         part.unit.mComplexUnit = Some(id);
-        let (_, target) = world.units_mut().insert(part, false);
+        let (_, target) = world.units_mut().insert_unit(part, false);
         let scene = Scene { id, store: WorldStore::new(world), outputs: Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mTargetUnit = target as usize;
-        links.mCasterUnit = complex as usize;
+        links.mTargetUnit = Some(target);
+        links.mCasterUnit = Some(complex);
         let at = Ge3DPoint::new(8., 3., 8.2);
         let arrival_pose = |at| scene.store.inspect(|w| Pose::read(w, id, w.units().get(id).unwrap(), Some(at)));
         let color = || scene.store.inspect(|world| world.units().get(id).unwrap().complex.mColor);
         let status = |target, due| scene.store.inspect(|w| super::status(w, target, due));
-        assert!(matches!(status(UnitKey::ComplexOf(target), false), Status::Alive));
+        assert!(matches!(status(UnitKey::ComplexOf(target.raw_u64()), false), Status::Alive));
         let mut missing = links;
-        missing.mCasterUnit = 0;
+        missing.mCasterUnit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), None);
         missing.mCasterUnit = links.mCasterUnit;
-        missing.mTargetUnit = 0;
+        missing.mTargetUnit = None;
         assert_eq!(scene.store.update(|sim_world| launch(&scene, &missing, &class, sim_world)), Some(0));
         assert!(matches!(status(UnitKey::ComplexOf(0), true), Status::Dead));
         crate::app::capture::tests::recorded_on("warp", scene.store.shared().recording.clone(), |_| {
             let mut head = CalamityHead::empty();
             head.links = links;
-            let mut step = super::super::calamity_record::UnitSpell::read(&scene, class, 1, &head, true);
+            let mut step =
+                super::super::calamity_record::UnitSpell::read(&scene, class, CastHandle::fixture(1), &head, true);
             assert_eq!(scene.store.update(|sim_world| launch(&scene, &links, &class, sim_world)), Some(1));
-            let Status::Tint(pose) = status(UnitKey::ComplexOf(target), true) else { panic!("live tint target") };
+            let Status::Tint(pose) = status(UnitKey::ComplexOf(target.raw_u64()), true) else {
+                panic!("live tint target")
+            };
             assert_eq!(scene.store.update(|sim_world| tint(&scene, pose, &class, sim_world)), Some(2));
             assert!(scene.store.inspect(|world| world.units().get(id).unwrap().complex.mIsTinted));
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor { red: 0.484375, green: 0., blue: 0.734375 });
             scene.store.update(|sim_world| super::super::calamity_warp::observed_blink(&mut step, sim_world));
             assert_eq!(color(), GeColor::default());
-            let pose = scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(target), &class)).unwrap();
+            let pose =
+                scene.store.inspect(|w| departure_pose(w, UnitKey::ComplexOf(target.raw_u64()), &class)).unwrap();
             (&scene as &dyn GameWorld).update(|sim_world| away(&scene, pose, &class, sim_world));
             assert_eq!(
                 {
@@ -352,7 +353,7 @@ mod tests {
                 Output::Effect {
                     request: EffectRequest {
                         graphic_effect: class.effects[0],
-                        place: EffectPlace::UnitToPoint { unit: complex, at, goal_index: 0 }
+                        place: EffectPlace::UnitToPoint { unit: complex.raw_u64(), at, goal_index: 0 }
                     },
                     reserved: Some(EffectHandle(1)),
                 },

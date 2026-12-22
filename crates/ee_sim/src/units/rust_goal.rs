@@ -1035,7 +1035,7 @@ impl CastClass {
     pub(super) fn read_in(world: &crate::World, unit: u64, technology: i32) -> Option<Self> {
         let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
-        (class.handle != 0).then_some(Self {
+        class.handle.is_some().then_some(Self {
             index: i64::from(caster.index),
             calamity: i64::from(caster.index),
             target: i64::from(crate::tech::calamity_class::ee_calamity_class_target_kind(class.kind)),

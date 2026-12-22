@@ -78,7 +78,7 @@ pub(super) fn start_point(p: &Ge3DPoint) {
 /// Projection changes only the legacy camera fields used in saves and capture.
 pub(super) fn quake_camera(
     _owner: &crate::sim_world::WorldCell,
-    handle: P,
+    handle: ee_sim::ids::CastHandle,
     volume: f32,
     minimum: f32,
     falloff: f32,

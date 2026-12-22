@@ -1,5 +1,6 @@
 //! Actual timed object actions with an installed player, no published header
 //! and no game-side handler for effect evaluation or unit mutations.
+use ee_sim::ids::CalamityClassHandle;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::{
     ids::{PlayerId, SavedUnitId, ScenarioElementId, UnitId},
@@ -740,7 +741,8 @@ fn location_spell_on_object_prepares_group_without_casting() {
     let (mut s, effect, _) = prepare_task(5, 26);
     let mut classes = vec![None; 21];
     for kind in [None, Some(17)] {
-        classes[20] = kind.map(|kind| ClassSnapshot { handle: 117, kind, ..Default::default() });
+        classes[20] =
+            kind.map(|kind| ClassSnapshot { handle: CalamityClassHandle::from_u64(117), kind, ..Default::default() });
         s.owner.update(|world| world.calamity_classes.replace_classes(classes.clone()));
         let result = s
             .owner
@@ -2681,7 +2683,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
         reject(&mut s);
         let mut rows = vec![None; 9];
         rows[kind as usize] = Some(ClassSnapshot::read(
-            73,
+            CalamityClassHandle::from_u64(73),
             &EeCalamityClassFields {
                 mClassEnum: kind,
                 mClassFlags: class_flags(kind),

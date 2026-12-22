@@ -1,5 +1,6 @@
 //! Volcano placement, footprint clearance and the shared storm/volcano retirement.
 use super::calamity_class::ClassSnapshot;
+use crate::ids::UnitHandle;
 use crate::{
     terrain::TerrainField,
     units::rec,
@@ -61,7 +62,7 @@ pub(super) struct Clearance {
 
 #[cfg(not(test))]
 pub(super) struct Move {
-    unit: u64,
+    unit: UnitHandle,
     reset_path: bool,
     transform: ee_base::math::types::GeTransformation,
 }
@@ -84,7 +85,7 @@ impl Clearance {
         });
         parts.find_map(|part| {
             let displacement = site.displacement(world, part, &mut self.tiles)?;
-            let unit = displacement.unit;
+            let unit = UnitHandle::from_u64(displacement.unit)?;
             let mut transform = world.units().get_by_handle(unit)?.physical_model.location;
             [transform.m[0][3], transform.m[1][3], transform.m[2][3]] = displacement.point;
             Some(Move { unit, reset_path: displacement.reset_path, transform })
@@ -94,28 +95,28 @@ impl Clearance {
 
 #[cfg(not(test))]
 impl Move {
-    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<u64> {
-        u12a_small::game::set_transformation_of(owner, self.unit, &self.transform.m, true, sim_world);
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<UnitHandle> {
+        u12a_small::game::set_transformation_of(owner, self.unit.raw_u64(), &self.transform.m, true, sim_world);
         self.reset_path.then_some(self.unit)
     }
 
-    pub(super) fn idle(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn idle(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
         cu_body::start_action(
             &mut cu_body::game::Game::for_owner(owner),
-            unit,
+            unit.raw_u64(),
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
-        uck_kinds::game::current_action(owner, unit, false, sim_world);
+        uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
     }
 }
 
 /// Both effects are attempted even on failed placement. The lava glow
 /// precedes the smoke generator and neither retains a handle.
-pub(super) fn erupt(world: &mut crate::World, unit: u64, effects: [u64; 4]) -> i32 {
+pub(super) fn erupt(world: &mut crate::World, unit: Option<UnitHandle>, effects: [u64; 4]) -> i32 {
     let request = |graphic_effect| EffectRequest {
         graphic_effect,
-        place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        place: EffectPlace::Unit { unit: UnitHandle::opt_u64(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
     };
     world.emit_effect(request(effects[2]));
     emit_smoke(world, request(effects[1]))
@@ -132,9 +133,9 @@ fn emit_smoke(world: &mut crate::World, smoke: EffectRequest<'static>) -> i32 {
 }
 
 #[cfg(not(test))]
-pub(super) fn kill_target(owner: &dyn GameWorld, target: u64, sim_world: &mut crate::World) {
-    unit_calls::game::kill_for(owner, target, false, false, false, sim_world);
-    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target, sim_world);
+pub(super) fn kill_target(owner: &dyn GameWorld, target: UnitHandle, sim_world: &mut crate::World) {
+    unit_calls::game::kill_for(owner, target.raw_u64(), false, false, false, sim_world);
+    selection::deselect_owned_unit(&mut GameGroups::for_owner(owner), target.raw_u64(), sim_world);
 }
 
 #[cfg(test)]
@@ -203,7 +204,7 @@ mod tests {
     fn glow_precedes_smoke_and_missing_units_still_get_glow() {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
-        let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         let record = world.units_mut().get_mut(key).unwrap();
         record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         record.unit.mComplexUnit = Some(key);
@@ -217,9 +218,9 @@ mod tests {
             },
             reserved: None,
         };
-        erupt(&mut world, unit, effects);
-        assert_eq!(world.take_outputs().unwrap(), [request(unit, 97), request(unit, smoke)]);
-        erupt(&mut world, 0, effects);
+        erupt(&mut world, Some(unit), effects);
+        assert_eq!(world.take_outputs().unwrap(), [request(unit.raw_u64(), 97), request(unit.raw_u64(), smoke)]);
+        erupt(&mut world, None, effects);
         assert_eq!(world.take_outputs().unwrap(), [request(0, 97)]);
     }
 

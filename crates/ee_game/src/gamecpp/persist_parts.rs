@@ -15,6 +15,7 @@ use std::ffi::CStr;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{load_wide_text, save_wide_text, ByteText};
+use ee_sim::ids::CastHandle;
 use ee_sim::tech::calamity_record::RepairedCasts;
 use ee_sim::wide_text::WideText;
 
@@ -928,12 +929,12 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim:
 /// The file writer obtains the current ID from the retained unit. A
 /// pending disaster unit can gain an ID after binding. Updating the cast's
 /// cached ID here would change the simulation checksum just by saving.
-fn save_active_calamities(list: &[P], file: Pf, sim_world: &ee_sim::World) {
+fn save_active_calamities(list: &[CastHandle], file: Pf, sim_world: &ee_sim::World) {
     file.write_long(list.len() as i32);
     for &calamity in list {
         let found = sim_world
             .calamity_classes
-            .class_index(super::records::calamity(calamity, sim_world).links.mClass as u64)
+            .class_index(super::records::calamity(calamity, sim_world).links.mClass)
             .is_some();
         verify(
             found,
@@ -1090,6 +1091,7 @@ fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::{CalamityClassHandle, UnitHandle};
     use ee_sim::tech::calamity_class::EeCalamityClassFields;
 
     #[test]
@@ -1102,9 +1104,13 @@ mod tests {
         // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
         second.skip_handles(9);
         let activate = |world: &mut ee_sim::World| {
-            let class = ee_sim::tech::calamity_class::ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
+            let class = ee_sim::tech::calamity_class::ClassSnapshot {
+                handle: CalamityClassHandle::from_u64(1),
+                kind: 20,
+                ..Default::default()
+            };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
-            head.links.mClass = class.handle as usize;
+            head.links.mClass = class.handle;
             world.active_casts.activate_order(head, &class).0
         };
         let live_handle = activate(&mut first);
@@ -1250,14 +1256,13 @@ mod tests {
             world,
             EeCalamityClassFields { mClassEnum: 4, mID: 0, ..Default::default() },
         );
-        let class = snapshot.handle as usize;
         let caller = std::panic::Location::caller();
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mUnitID = u32::MAX;
         let (key, target) = world.update(caller, |world| world.units_mut().insert(unit, false));
         let mut storm = Box::new(CalamityHead::empty());
-        storm.links.mClass = class;
-        storm.links.mTargetUnit = target as usize;
+        storm.links.mClass = snapshot.handle;
+        storm.links.mTargetUnit = UnitHandle::from_u64(target);
         storm.fields.mHasTargetUnit = true;
         let (handle, _) = world.update(caller, |world| world.active_casts.activate_order(storm, &snapshot));
         // The roster assigns an ID after the pending storm is bound.
@@ -1304,9 +1309,9 @@ mod tests {
         with_pch(helper, |c| c.staged = Some(staged));
         assert_eq!(pch_repair(&owner, helper, sim_world), 0);
         assert!(with_pch(helper, |c| c.staged.is_none()));
-        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
+        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None, None]);
         assert_eq!(pch_repair(&owner, helper, sim_world), 0);
-        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0, 0]);
+        assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None, None]);
         delete_calamities(helper);
     }
 
@@ -1318,7 +1323,7 @@ mod tests {
             &owner,
             EeCalamityClassFields { mClassEnum: 7, mID: 0, ..Default::default() },
         )
-        .handle as usize;
+        .handle;
         let mut plague = ee_sim::world::heads::CalamityHead::empty();
         plague.links.mClass = handle;
         owner.command(|sim_world| {
@@ -1336,7 +1341,7 @@ mod tests {
             assert!(with_pch(helper, |c| matches!(c.staged.as_deref(), Some([None]))));
             assert!(with_pch(helper, |c| c.contagion_manager().helper_mut(5).is_some()));
             assert_eq!(pch_repair(&owner, helper, sim_world), 0);
-            assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [0]);
+            assert_eq!(with_pch(helper, |c| c.calamities().unwrap().handles()), [None]);
             assert!(with_pch(helper, |c| c.contagion_manager().helpers().next().is_none()));
         });
         delete_calamities(helper);

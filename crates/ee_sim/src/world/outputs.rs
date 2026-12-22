@@ -307,7 +307,7 @@ impl MediaRequest {
     pub(crate) fn submit_with_caster(
         self,
         owner: &dyn super::game_hooks::GameWorld,
-        caster: Option<u64>,
+        caster: Option<Option<crate::ids::UnitHandle>>,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::ids::PlayerHandle>> {
         {

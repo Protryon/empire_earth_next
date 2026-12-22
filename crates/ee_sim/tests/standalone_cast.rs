@@ -1,5 +1,5 @@
 //! Exercise production spell payment and effects without a connected output sink.
-use ee_sim::ids::{ClassId, PlayerId, UnitId};
+use ee_sim::ids::{CalamityClassHandle, CastHandle, ClassId, PlayerId, UnitHandle, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
@@ -238,7 +238,9 @@ impl Session {
         }
         world.set_player(seat, player);
         let first = u64::from(serial) + 1;
-        let classes = (first..).zip(header.spells.iter()).map(|(handle, row)| Some(ClassSnapshot::read(handle, row)));
+        let classes = (first..)
+            .zip(header.spells.iter())
+            .map(|(handle, row)| Some(ClassSnapshot::read(CalamityClassHandle::from_u64(handle), row)));
         world.calamity_classes.replace_classes(classes.collect());
         Self { store: WorldStore::new(world), ids, _header: header }
     }
@@ -334,14 +336,13 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     }
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mPlayerNumber = 1;
-    head.links.mClass = class.handle as usize;
+    head.links.mClass = class.handle;
     if head.fields.mHasTargetUnit {
         head.fields.mTargetUnitID = PART;
     }
     let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)));
     let mut repaired = session.store.update(|sim_world| RepairedCasts::repair(&session.store, vec![staged], sim_world));
-    let original = repaired.handles()[0] as usize;
-    assert_ne!(original, 0);
+    let original = repaired.handles()[0].expect("the cast goes on");
     session.store.update(|sim_world| repaired.install(&session.store, &db, sim_world));
     assert_eq!(session.store.inspect(|w| w.active_casts.active_handles()), [original]);
 }
@@ -372,11 +373,16 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     let owner = WorldStore::new(world);
     let shared = owner.shared();
     let db = &shared.environment.calamities;
-    let class = ClassSnapshot { handle: 117, kind: METEOR_STORM, unit_class: 0, ..Default::default() };
+    let class = ClassSnapshot {
+        handle: CalamityClassHandle::from_u64(117),
+        kind: METEOR_STORM,
+        unit_class: 0,
+        ..Default::default()
+    };
     owner.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let saved = |source, destination| {
         let mut head = CalamityHead::empty();
-        head.links.mClass = class.handle as usize;
+        head.links.mClass = class.handle;
         head.fields.mOriginatingUnitID = source;
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = destination;
@@ -392,7 +398,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     ];
     let mut repaired = owner.update(|sim_world| RepairedCasts::repair(&owner, slots, sim_world));
     let ids = repaired.handles();
-    assert_eq!(ids.iter().map(|&id| id != 0).collect::<Vec<_>>(), [false, true, false, false, true]);
+    assert_eq!(ids.iter().map(|id| id.is_some()).collect::<Vec<_>>(), [false, true, false, false, true]);
     let state = || {
         owner.inspect(|world| {
             let count = |key| world.upgrade(key).unwrap().fields.mMediaCount;
@@ -402,7 +408,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     assert_eq!(state(), ([2, 3], [1, 1]));
     assert_eq!(owner.inspect(|w| w.active_casts.active_count()), 0);
     owner.update(|sim_world| repaired.install(&owner, db, sim_world));
-    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [ids[1] as usize, ids[4] as usize]);
+    assert_eq!(owner.inspect(|w| w.active_casts.active_handles()), [ids[1].unwrap(), ids[4].unwrap()]);
     owner.update(|sim_world| db.destroy_orders(&owner, sim_world));
     assert_eq!(state(), ([1, 1], [0, 0]));
 }
@@ -1293,12 +1299,12 @@ impl Session {
             let target = world.units().get(self.ids[1]).unwrap();
             if let Some(age) = age {
                 let helper = world.contagions.helper(1).unwrap();
-                assert_eq!(helper.calamity, db.active_handle(0).unwrap() as u64);
+                assert_eq!(helper.calamity, db.active_handle(0));
                 assert_eq!(helper.fields.mTimeSinceLastSpread, age);
                 assert_eq!(helper.fields.mTimeSinceLastUpdate, age);
                 assert_eq!(helper.units.len(), usize::from(infected));
                 if infected {
-                    assert_eq!(helper.units[0], target.as_handle());
+                    assert_eq!(Some(helper.units[0]), UnitHandle::from_u64(target.as_handle()));
                 }
             }
             let marks = if infected { ee_sim::tech::calamity_class::class_flags(kind) } else { 0 };
@@ -1774,7 +1780,7 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     shared.sounds.replace(std::iter::once((10, Arc::downgrade(&sample), b"storm".as_slice())));
     let class = ClassSnapshot {
         kind: HURRICANE,
-        handle: 118,
+        handle: CalamityClassHandle::from_u64(118),
         effects: [0, graphic, graphic, 0],
         sounds: [10, 0],
         unit_class: 11,
@@ -1787,13 +1793,12 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mHasTargetUnit = true;
     head.fields.mTargetUnitID = TARGET;
-    head.links.mClass = class.handle as usize;
+    head.links.mClass = class.handle;
     let mut repaired = support_session::update(&session, |sim_world| {
         let staged = sim_world.calamity_classes.stage_restore(head, (0, 30));
         RepairedCasts::repair(&session, vec![staged], sim_world)
     });
-    let handle = repaired.handles()[0] as usize;
-    assert_ne!(handle, 0);
+    let handle = repaired.handles()[0].expect("the cast goes on");
     support_session::update(&session, |sim_world| repaired.install(&session, db, sim_world));
     let counts = || {
         session.store.inspect(|world| {

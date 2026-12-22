@@ -115,7 +115,7 @@ pub(crate) fn with_upgrade<R>(
 }
 
 /// The record of a cast that is active, starting or being released. The world owns it.
-pub(crate) fn calamity(c: P, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
+pub(crate) fn calamity(c: ee_sim::ids::CastHandle, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
     world.active_casts.head(c)
 }
 

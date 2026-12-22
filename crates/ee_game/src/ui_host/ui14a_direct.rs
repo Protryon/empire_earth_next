@@ -6,7 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
-use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle};
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -851,13 +851,19 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
 pub(crate) fn sbt_calamity_cost(calamity: usize, sim_world: &ee_sim::World) -> i64 {
-    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity as u64)
-        .map_or(0, |class| class.mCost as i64)
+    crate::gamecpp::calamity_objects::calamity_class_fields(
+        &sim_world.calamity_classes,
+        CalamityClassHandle::from_raw(calamity),
+    )
+    .map_or(0, |class| class.mCost as i64)
 }
 pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity.get() as u64)
-        .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
+    crate::gamecpp::calamity_objects::calamity_class_fields(
+        &sim_world.calamity_classes,
+        CalamityClassHandle::from_raw(calamity.get()),
+    )
+    .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {
     let player = es_direct::current_player(sim_world);

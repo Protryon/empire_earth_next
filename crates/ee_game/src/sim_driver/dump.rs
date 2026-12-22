@@ -605,15 +605,16 @@ fn dump_calamities(world: &ee_sim::World) -> String {
     if !db.loaded() {
         return text;
     }
-    let unit_id =
-        |handle: usize| world.units().get_by_handle(handle as u64).map_or(0, |unit| i64::from(unit.rts.mUnitID));
+    let unit_id = |unit: Option<ee_sim::ids::UnitHandle>| {
+        world.units().get_by_handle(unit).map_or(0, |unit| i64::from(unit.rts.mUnitID))
+    };
     for (i, cast) in world.active_casts.iter().enumerate() {
         let c = cast.fields;
         let links = cast.links;
         let target = links.mTargetLocation;
         let saved = cast.tail.mTilePlaceHolder1;
         let tile = [saved.mX, saved.mY];
-        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));
+        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass));
         let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \

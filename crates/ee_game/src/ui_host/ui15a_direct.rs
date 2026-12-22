@@ -1482,7 +1482,10 @@ pub(crate) fn sbt_node_calamity_class(node: usize, sim_world: &ee_sim::World) ->
 }
 
 pub(crate) fn sbt_calamity_class(calamity: i64, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32)
+    ee_sim::ids::CalamityClassHandle::opt_raw(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(
+        &sim_world.calamity_classes,
+        calamity as u32,
+    ))
 }
 
 fn class_upgrade_name(

@@ -41,10 +41,10 @@ pub struct EeCalamityFields {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityLinks {
     /// referenced (`GetTargetUnit`)
-    pub mTargetUnit: usize,
+    pub mTargetUnit: Option<UnitHandle>,
     /// referenced (EEEffectManager::CreateEffect's unit)
-    pub mCasterUnit: usize,
-    pub mClass: usize,
+    pub mCasterUnit: Option<UnitHandle>,
+    pub mClass: Option<CalamityClassHandle>,
     /// `SetSound`/`StopSound`
     pub mSound: usize,
     pub mSecondarySound: usize,
@@ -74,7 +74,7 @@ pub struct EeCalamityTail {
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
-use crate::ids::PlayerHandle;
+use crate::ids::{CalamityClassHandle, CastHandle, PlayerHandle, UnitHandle};
 use crate::world::heads::CalamityHead;
 
 impl CalamityHead {
@@ -86,9 +86,9 @@ impl CalamityHead {
         Self {
             fields,
             links: EeCalamityLinks {
-                mTargetUnit: 0,
-                mCasterUnit: 0,
-                mClass: 0,
+                mTargetUnit: None,
+                mCasterUnit: None,
+                mClass: None,
                 mSound: 0,
                 mSecondarySound: 0,
                 mEffectHandle: Default::default(),
@@ -122,18 +122,17 @@ pub enum Destruction {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Release {
     StopSounds,
-    Media { class: usize, caster: u64 },
-    Unit(u64),
+    Media { class: Option<CalamityClassHandle>, caster: Option<UnitHandle> },
+    Unit(UnitHandle),
     ReleaseSounds,
 }
 
 impl Release {
-    fn present(self, owner: &dyn GameWorld, handle: usize, sim_world: &mut crate::World) {
+    fn present(self, owner: &dyn GameWorld, handle: CastHandle, sim_world: &mut crate::World) {
         match self {
             Self::Unit(_) => unreachable!("unit holders are released in the borrowed edit"),
             Self::Media { class, caster } => {
-                let class =
-                    sim_world.calamity_classes.class(ClassKey::Handle(class as u64)).expect("live calamity class");
+                let class = sim_world.calamity_classes.class(ClassKey::Handle(class)).expect("live calamity class");
                 class.unload_assets(owner, caster, sim_world);
             }
             Self::StopSounds => OrderMedia::StopSounds { handle }.emit(owner, sim_world),
@@ -154,27 +153,27 @@ impl Destruction {
                     *self = Self::Target;
                     // A loaded copy with a caster ID but no live caster did
                     // not acquire any class assets.
-                    if fields.mOriginatingUnitID == u32::MAX || links.mCasterUnit != 0 {
-                        return Some(Release::Media { class: links.mClass, caster: links.mCasterUnit as u64 });
+                    if fields.mOriginatingUnitID == u32::MAX || links.mCasterUnit.is_some() {
+                        return Some(Release::Media { class: links.mClass, caster: links.mCasterUnit });
                     }
                 }
                 Self::Target => {
                     *self = Self::Caster;
-                    links.mClass = 0;
-                    if links.mTargetUnit != 0 {
-                        return Some(Release::Unit(links.mTargetUnit as u64));
+                    links.mClass = None;
+                    if let Some(unit) = links.mTargetUnit {
+                        return Some(Release::Unit(unit));
                     }
                 }
                 Self::Caster => {
                     *self = Self::Finish;
-                    links.mTargetUnit = 0;
-                    if links.mCasterUnit != 0 {
-                        return Some(Release::Unit(links.mCasterUnit as u64));
+                    links.mTargetUnit = None;
+                    if let Some(unit) = links.mCasterUnit {
+                        return Some(Release::Unit(unit));
                     }
                 }
                 Self::Finish => {
                     *self = Self::Done;
-                    links.mCasterUnit = 0;
+                    links.mCasterUnit = None;
                     return Some(Release::ReleaseSounds);
                 }
                 Self::Done => return None,
@@ -183,11 +182,10 @@ impl Destruction {
     }
 }
 
-pub fn media_player(world: &crate::World, caster: u64) -> Option<PlayerHandle> {
-    let player = if caster == 0 {
-        crate::ids::PlayerId::new(0)
-    } else {
-        world.units().get_by_handle(caster).and_then(|unit| unit.rts.mPlayer)
+pub fn media_player(world: &crate::World, caster: Option<UnitHandle>) -> Option<PlayerHandle> {
+    let player = match caster {
+        None => crate::ids::PlayerId::new(0),
+        Some(caster) => world.units().get_by_handle(caster).and_then(|unit| unit.rts.mPlayer),
     };
     player.and_then(|id| world.player_key(id))
 }
@@ -225,17 +223,18 @@ pub struct ResolvedCast {
 
 /// Target checks and admission must resolve the same player bucket. An
 /// installed map alone can also be a staged load, before header publication.
-pub(crate) fn cast_unit(world: &crate::World, id: u32) -> u64 {
-    if crate::units::rec::standalone_orders(world) {
+pub(crate) fn cast_unit(world: &crate::World, id: u32) -> Option<UnitHandle> {
+    let unit = if crate::units::rec::standalone_orders(world) {
         crate::units::uu_cases::scenario_unit_in(world, id)
     } else {
         crate::units::uu_cases::world_unit_in(world, id)
-    }
+    };
+    UnitHandle::from_u64(unit)
 }
 
 impl CastOrder {
     fn resolve(self, world: &crate::World, class: ClassSnapshot) -> Option<ResolvedCast> {
-        if class.handle == 0 {
+        if class.handle.is_none() {
             return None;
         }
         let target = match (self.target, cc::target_kind(class.kind)) {
@@ -385,7 +384,7 @@ impl CastAdmission {
                 true
             }
             (_, Some(CastLaunch::Cloak(cloak))) => {
-                let caster = links.mCasterUnit as u64;
+                let caster = links.mCasterUnit;
                 if let Some((at, area)) = cloak.and_then(|cloak| cloak.install(owner, sim_world)) {
                     // The sound and any capitol casts must see the installed position.
                     sim_world.active_casts.head_mut(handle).links.mTargetLocation = at;
@@ -469,11 +468,9 @@ impl EeCalamityLinks {
             effects::{EffectPlace, EffectRequest},
             outputs::MediaRequest,
         };
-        if graphic_effect == 0 || self.mCasterUnit == 0 {
-            return Ge3DPoint::default();
-        }
+        let Some(caster) = self.mCasterUnit.filter(|_| graphic_effect != 0) else { return Ge3DPoint::default() };
         let at = self.mTargetLocation;
-        let place = EffectPlace::UnitToPoint { unit: self.mCasterUnit as u64, at, goal_index: 0 };
+        let place = EffectPlace::UnitToPoint { unit: caster.raw_u64(), at, goal_index: 0 };
         if capture {
             OrderObservation::StartPoint(at).emit(owner, sim_world);
         }
@@ -532,7 +529,7 @@ impl ClassSnapshot {
     }
 
     /// The caster can change owners between the cast and destruction.
-    pub fn unload_assets(&self, owner: &dyn GameWorld, caster: u64, sim_world: &mut crate::World) {
+    pub fn unload_assets(&self, owner: &dyn GameWorld, caster: Option<UnitHandle>, sim_world: &mut crate::World) {
         use crate::geom::graphic_store::GraphicRequest;
         use crate::units::upgrade_media::{Request, UpgradeRequest};
         use crate::world::outputs::MediaRequest;
@@ -609,55 +606,55 @@ impl ClassSnapshot {
 #[derive(Debug, PartialEq)]
 pub enum OrderMedia {
     StartSound {
-        handle: usize,
+        handle: CastHandle,
     },
     PlayAtTarget {
-        handle: usize,
+        handle: CastHandle,
     },
     QuakeSound {
-        handle: usize,
+        handle: CastHandle,
         volume: f32,
     },
     /// Shake contains the sampled angle and the amplitude before camera attenuation.
     QuakeCamera {
-        handle: usize,
+        handle: CastHandle,
         volume: f32,
         minimum: f32,
         falloff: f32,
         shake: Option<[f32; 2]>,
     },
     StartAt {
-        handle: usize,
+        handle: CastHandle,
         at: Ge3DPoint,
     },
     UpdateSound {
-        handle: usize,
+        handle: CastHandle,
         secondary: bool,
     },
     StartSecondary {
-        handle: usize,
+        handle: CastHandle,
     },
     UpdateSecondary {
-        handle: usize,
+        handle: CastHandle,
     },
     PlaySecondary {
-        handle: usize,
+        handle: CastHandle,
     },
     StopPrimary {
-        handle: usize,
+        handle: CastHandle,
     },
     StopSounds {
-        handle: usize,
+        handle: CastHandle,
     },
     ReleaseSounds {
-        handle: usize,
+        handle: CastHandle,
     },
     WarpSound {
-        handle: usize,
+        handle: CastHandle,
         departing: bool,
     },
     UpdateWarpSounds {
-        handle: usize,
+        handle: CastHandle,
     },
 }
 
@@ -665,10 +662,10 @@ pub enum OrderMedia {
 /// delivery, so these observations must never enter a standalone output queue.
 #[derive(Debug, PartialEq)]
 pub enum OrderObservation {
-    Begin { handle: usize },
-    Started { handle: usize, started: bool },
-    Saved { handle: usize, slot: u32 },
-    Updating { handle: usize, elapsed: f32 },
+    Begin { handle: CastHandle },
+    Started { handle: CastHandle, started: bool },
+    Saved { handle: CastHandle, slot: u32 },
+    Updating { handle: CastHandle, elapsed: f32 },
     SpecialAttack(u32),
     SpecialLocation,
     Morale,
@@ -698,16 +695,16 @@ pub enum OrderObservation {
     WarpDepart,
     WarpReturn,
     WarpBlink,
-    Updated { handle: usize, result: i32 },
-    Aged { handle: usize, slot: u32, before: f32 },
-    Stopping { handle: usize },
-    Stopped { handle: usize },
+    Updated { handle: CastHandle, result: i32 },
+    Aged { handle: CastHandle, slot: u32, before: f32 },
+    Stopping { handle: CastHandle },
+    Stopped { handle: CastHandle },
 }
 
 impl super::calamity_orders::OrderPhase {
     fn prepare_for(self, world: &crate::World, links: &EeCalamityLinks) -> super::calamity_orders::PreparedOrder {
         let at = links.mTargetLocation;
-        let actors = [links.mCasterUnit as u64, links.mTargetUnit as u64];
+        let actors = [links.mCasterUnit, links.mTargetUnit];
         self.prepare(world, actors, [at.x, at.y, at.z])
     }
 }
@@ -717,15 +714,15 @@ impl super::calamity_orders::OrderPhase {
 #[derive(Debug, PartialEq)]
 pub struct CastObservation {
     start: CalamityStart,
-    active: Option<(usize, u32)>,
+    active: Option<(CastHandle, u32)>,
 }
 
 impl CastObservation {
-    pub fn active(&self, world: &crate::World) -> Option<(usize, u32)> {
+    pub fn active(&self, world: &crate::World) -> Option<(CastHandle, u32)> {
         let (_, class, _) = self.start.request(&world.calamity_classes)?;
         let (handle, slot) = self.active?;
         let (current, _, _, links) = world.active_casts.order(slot as usize)?;
-        (current == handle && links.mClass as u64 == class).then_some((handle, slot))
+        (current == handle && links.mClass == class).then_some((handle, slot))
     }
     pub fn record_start(&self, world: &crate::World, fields: &EeCalamityFields) {
         if let Some((row, _, _)) = self.start.request(&world.calamity_classes) {
@@ -784,12 +781,12 @@ impl CalamityClasses {
     pub fn class(&self, key: ClassKey) -> Option<ClassSnapshot> {
         match key {
             ClassKey::Index(i) => *self.rows().get(i as usize)?,
-            ClassKey::Handle(h) => self.rows().iter().flatten().copied().find(|row| h != 0 && h == row.handle),
+            ClassKey::Handle(h) => self.rows().iter().flatten().copied().find(|row| h.is_some() && h == row.handle),
         }
     }
 
-    pub fn class_index(&self, handle: u64) -> Option<usize> {
-        self.rows().iter().position(|row| row.as_ref().map_or(0, |c| c.handle) == handle)
+    pub fn class_index(&self, handle: Option<CalamityClassHandle>) -> Option<usize> {
+        self.rows().iter().position(|row| row.as_ref().and_then(|c| c.handle) == handle)
     }
 
     /// Before 0.30 the save cannot reconnect these contagions. Keep an
@@ -797,7 +794,7 @@ impl CalamityClasses {
     /// and reject the record before acquiring unit references or media.
     pub fn stage_restore(&self, record: CalamityHead, version: (u32, u32)) -> Option<CalamityHead> {
         use super::calamity_update::kind::{FIRE, LEPROSY, PLAGUE};
-        let class = self.class(ClassKey::Handle(record.links.mClass as u64))?;
+        let class = self.class(ClassKey::Handle(record.links.mClass))?;
         (version >= (0, 30) || !matches!(class.kind, PLAGUE | LEPROSY | FIRE)).then_some(record)
     }
 }
@@ -819,7 +816,7 @@ impl PartialEq for CalamityStart {
 
 impl CalamityStart {
     /// A different session can have identical class numbers and unit generations.
-    pub fn request(&self, classes: &CalamityClasses) -> Option<(u32, u64, ResolvedCast)> {
+    pub fn request(&self, classes: &CalamityClasses) -> Option<(u32, Option<CalamityClassHandle>, ResolvedCast)> {
         let cast = self.cast?;
         if !classes.lends(&self.classes) {
             return None;
@@ -840,7 +837,7 @@ impl CalamityStart {
 enum BoundCast<'a> {
     Cloaked,
     Prepared(PreparedCast<'a>),
-    Active(usize, u32),
+    Active(CastHandle, u32),
 }
 
 /// Fresh and restored casts both acquire the caster before the target.
@@ -849,7 +846,7 @@ enum BoundCast<'a> {
 enum CastBinding<'a> {
     Started(PreparedCast<'a>),
     Cloak {
-        caster: u64,
+        caster: Option<UnitHandle>,
         area: crate::ids::AreaEffectHandle,
         class: &'a ClassSnapshot,
         wave: super::cloak_group::Propagation,
@@ -913,7 +910,7 @@ impl CastLaunch {
 struct PreparedCast<'a> {
     class: &'a ClassSnapshot,
     /// Its record in the world, staged until the cast is activated or released.
-    handle: usize,
+    handle: CastHandle,
     create_helper: bool,
     launch: Option<CastLaunch>,
     missing_link: bool,
@@ -923,14 +920,14 @@ impl<'a> CastBinding<'a> {
     fn begin_saved(world: &mut crate::World, class: &'a ClassSnapshot, mut head: Box<CalamityHead>) -> CastMedia<'a> {
         let caster_id = head.fields.mOriginatingUnitID;
         let caster = RepairedCasts::retain_saved(world, caster_id);
-        head.links.mCasterUnit = caster as usize;
-        let player = if caster != 0 {
+        head.links.mCasterUnit = caster;
+        let player = if caster.is_some() {
             Some(media_player(world, caster))
         } else if caster_id == u32::MAX {
             // Published Gaia may precede installation of the saved players.
             Some(
                 crate::world::WorldView::from_world(world)
-                    .map_or_else(|| media_player(world, 0), |view| view.player(0).map(|player| player.key())),
+                    .map_or_else(|| media_player(world, None), |view| view.player(0).map(|player| player.key())),
             )
         } else {
             None
@@ -1042,7 +1039,8 @@ impl<'a> CastBinding<'a> {
                 }
                 // A location-only quake has no origin to resolve. Finish it
                 // after media delivery, including Begin, without reopening the arena.
-                if ready.class.kind == kind::EARTHQUAKE && world.active_casts.head(ready.handle).links.mCasterUnit == 0
+                if ready.class.kind == kind::EARTHQUAKE
+                    && world.active_casts.head(ready.handle).links.mCasterUnit.is_none()
                 {
                     return Some((shared, assets, Break(BoundCast::Prepared(ready))));
                 }
@@ -1116,7 +1114,9 @@ impl<'a> CastBinding<'a> {
             match &mut phase {
                 Bind::Infected(cast, active) => {
                     let step = cast.infection_step(sim_world, owner, capture);
-                    infection::infect(&step, active, step.links.mTargetUnit as u64, sim_world);
+                    if let Some(target) = step.links.mTargetUnit {
+                        infection::infect(&step, active, target, sim_world);
+                    }
                 }
                 Bind::Launch(cast) if capture => {
                     let handle = cast.handle;
@@ -1146,13 +1146,13 @@ impl CalamityStart {
             world.units_mut().add_holder(id).expect("synchronous calamity caster");
             let u = world.units().get(id).unwrap();
             head.fields.mOriginatingUnitID = u.rts.mUnitID;
-            u.as_handle()
+            u.key()
         } else {
-            0
+            None
         };
         let player = media_player(world, caster);
-        head.links.mClass = class as usize;
-        head.links.mCasterUnit = caster as usize;
+        head.links.mClass = class;
+        head.links.mCasterUnit = caster;
         let class = self.classes[row as usize].as_ref().expect("admitted class");
         Some(CastMedia { target: TargetBinding::New(self, request.target), class, player: Some(player), head })
     }
@@ -1167,10 +1167,10 @@ impl<'a> CastMedia<'a> {
             let mut missing_link = player.is_none();
             if head.fields.mHasTargetUnit {
                 let target = RepairedCasts::retain_saved(world, head.fields.mTargetUnitID);
-                head.links.mTargetUnit = target as usize;
+                head.links.mTargetUnit = target;
                 head.fields.mTargetUnitID = class.named_target(head.fields.mTargetUnitID);
-                head.fields.mHasTargetUnit = target != 0;
-                missing_link |= target == 0;
+                head.fields.mHasTargetUnit = target.is_some();
+                missing_link |= target.is_none();
             }
             return PreparedCast {
                 class,
@@ -1184,8 +1184,8 @@ impl<'a> CastMedia<'a> {
         let fields = &mut head.fields;
         let mut state = cc::EeCalamityReset::default();
         let (target, at) = match destination {
-            Destination::Global => (0, Ge3DPoint::default()),
-            Destination::Location(at) => (0, at),
+            Destination::Global => (None, Ge3DPoint::default()),
+            Destination::Location(at) => (None, at),
             Destination::Unit(id) => {
                 world.units_mut().add_holder(id).expect("synchronous calamity target");
                 let u = world.units().get(id).unwrap();
@@ -1197,7 +1197,7 @@ impl<'a> CastMedia<'a> {
                     state.target_tile_y = parent.rts.mTileY;
                     state.target_hit_points = parent.unit.mHitPoints;
                 }
-                (u.as_handle(), Ge3DPoint::new(u.rts.mTileX as f32, u.rts.mTileY as f32, 0.))
+                (u.key(), Ge3DPoint::new(u.rts.mTileX as f32, u.rts.mTileY as f32, 0.))
             }
         };
         cc::reset(class.kind, &mut state);
@@ -1206,7 +1206,7 @@ impl<'a> CastMedia<'a> {
         fields.mFloatPlaceHolder1 = state.float1;
         fields.mIntPlaceHolder1 = state.int1;
         fields.mIntPlaceHolder2 = state.int2;
-        head.links.mTargetUnit = target as usize;
+        head.links.mTargetUnit = target;
         head.links.mTargetLocation = at;
         head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: state.tile_x as u32, mY: state.tile_y as u32 };
         PreparedCast {
@@ -1232,27 +1232,22 @@ impl PreparedCast<'_> {
             kind::EARTHQUAKE => {
                 CastLaunch::Quake(super::calamity_quake_fx::launch(world, links, self.class.effects[1]))
             }
-            kind::TIME_WARP => CastLaunch::Warp(super::calamity_warp::Launch::prepare(world, links.mTargetUnit as u64)),
-            kind::CLOAKING => CastLaunch::Cloak(super::calamity_cloak::Cloak::prepare(world, links.mCasterUnit as u64)),
+            kind::TIME_WARP => CastLaunch::Warp(super::calamity_warp::Launch::prepare(world, links.mTargetUnit)),
+            kind::CLOAKING => CastLaunch::Cloak(super::calamity_cloak::Cloak::prepare(world, links.mCasterUnit)),
             kind::VOLCANO => {
                 CastLaunch::Volcano(super::calamity_volcano::launch(world, self.class, links.mTargetLocation))
             }
             kind::LOGIC_BOMB => CastLaunch::Bomb(super::calamity_bomb_fx::Launch::prepare(world, links, self.class)),
-            kind::TELEPORT => CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(
-                world,
-                links.mCasterUnit as u64,
-                self.class,
-            )),
+            kind::TELEPORT => {
+                CastLaunch::Teleport(super::calamity_teleport::Launch::prepare(world, links.mCasterUnit, self.class))
+            }
             kind::LINE_OF_SIGHT => CastLaunch::Sight(
-                orders::SightChange::prepare(world, links.mCasterUnit as u64, true, self.class.sight_bonus),
+                orders::SightChange::prepare(world, links.mCasterUnit, true, self.class.sight_bonus),
                 capture,
             ),
-            kind::MORALE => CastLaunch::Morale(orders::start_morale(
-                world,
-                links.mCasterUnit as u64,
-                links.mTargetUnit as u64,
-                self.class,
-            )),
+            kind::MORALE => {
+                CastLaunch::Morale(orders::start_morale(world, links.mCasterUnit, links.mTargetUnit, self.class))
+            }
             kind::CONSCRIPTION => CastLaunch::Conscript(orders::OrderPhase::Conscript.prepare_for(world, links)),
             _ => {
                 let mut step = self.infection_step(world, owner, capture);
@@ -1263,7 +1258,7 @@ impl PreparedCast<'_> {
         });
     }
 
-    fn activate_quiet(self, active: &mut ActiveCasts, player: u32) -> (usize, u32) {
+    fn activate_quiet(self, active: &mut ActiveCasts, player: u32) -> (CastHandle, u32) {
         debug_assert!(!self.create_helper);
         active.head_mut(self.handle).fields.mPlayerNumber = player;
         active.activate(self.handle, self.class)
@@ -1296,46 +1291,46 @@ pub struct ActiveCasts {
     /// Casts between their target binding and their activation or release. Only the
     /// operation that staged one removes it, so clearing the world leaves them.
     staged: Vec<CastRecord>,
-    pub(crate) keys: crate::ids::KeyIssuer<crate::ids::CastHandle>,
+    pub(crate) keys: crate::ids::KeyIssuer<CastHandle>,
 }
 
 /// A cast outside the active list. No borrow of a record may span the delivery
 /// of an output: whoever receives it finds the record by its handle.
 #[derive(Debug)]
 struct CastRecord {
-    handle: usize,
+    handle: CastHandle,
     head: Box<CalamityHead>,
 }
 
 impl ActiveCasts {
     fn issue(&mut self, head: Box<CalamityHead>) -> CastRecord {
-        CastRecord { handle: self.keys.issue().raw(), head }
+        CastRecord { handle: self.keys.issue(), head }
     }
 
-    fn stage(&mut self, head: Box<CalamityHead>) -> usize {
+    fn stage(&mut self, head: Box<CalamityHead>) -> CastHandle {
         let record = self.issue(head);
         let handle = record.handle;
         self.staged.push(record);
         handle
     }
 
-    fn unstage(&mut self, handle: usize) -> CastRecord {
+    fn unstage(&mut self, handle: CastHandle) -> CastRecord {
         let index = self.staged.iter().position(|cast| cast.handle == handle).expect("staged cast");
         self.staged.remove(index)
     }
 
     /// The record of a cast that is active, starting or being released.
-    pub fn get(&self, handle: usize) -> Option<&CalamityHead> {
+    pub fn get(&self, handle: CastHandle) -> Option<&CalamityHead> {
         let staged = self.staged.iter().map(|cast| (cast.handle, &*cast.head));
         let active = self.active.iter().map(|cast| (cast.handle, &*cast.head));
         staged.chain(active).find_map(|(key, head)| (key == handle).then_some(head))
     }
 
-    pub fn head(&self, handle: usize) -> &CalamityHead {
+    pub fn head(&self, handle: CastHandle) -> &CalamityHead {
         self.get(handle).expect("live cast")
     }
 
-    pub fn head_mut(&mut self, handle: usize) -> &mut CalamityHead {
+    pub fn head_mut(&mut self, handle: CastHandle) -> &mut CalamityHead {
         let staged = self.staged.iter_mut().map(|cast| (cast.handle, &mut *cast.head));
         let active = self.active.iter_mut().map(|cast| (cast.handle, &mut *cast.head));
         staged.chain(active).find_map(|(key, head)| (key == handle).then_some(head)).expect("live cast")
@@ -1350,14 +1345,14 @@ pub(super) type UnitSpell<'a> = CastStep<'a, ClassSnapshot>;
 
 #[cfg(not(test))]
 enum StoppingSpell<'a> {
-    Warp { step: UnitSpell<'a>, complex: Option<u64> },
+    Warp { step: UnitSpell<'a>, complex: Option<UnitHandle> },
     Infection(UnitSpell<'a>),
 }
 
 pub(super) struct CastStep<'a, C> {
     pub(super) owner: &'a dyn GameWorld,
     pub(super) class: C,
-    pub(super) handle: usize,
+    pub(super) handle: CastHandle,
     pub(super) capture: bool,
     pub(super) fields: EeCalamityFields,
     pub(super) links: EeCalamityLinks,
@@ -1370,7 +1365,13 @@ pub(super) trait CastWrite {
 }
 
 impl<'a, C> CastStep<'a, C> {
-    pub(super) fn read(owner: &'a dyn GameWorld, class: C, handle: usize, head: &CalamityHead, capture: bool) -> Self {
+    pub(super) fn read(
+        owner: &'a dyn GameWorld,
+        class: C,
+        handle: CastHandle,
+        head: &CalamityHead,
+        capture: bool,
+    ) -> Self {
         Self {
             owner,
             class,
@@ -1389,7 +1390,7 @@ impl<'a> DisasterStep<'a> {
     pub(super) fn fixture(owner: &'a dyn GameWorld, class: &'a ClassSnapshot, links: EeCalamityLinks) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
-        Self::read(owner, class, 1, &head, false)
+        Self::read(owner, class, CastHandle::fixture(1), &head, false)
     }
 }
 
@@ -1411,7 +1412,7 @@ impl<'a> UnitSpell<'a> {
     pub(super) fn fixture(owner: &'a dyn GameWorld, class: &ClassSnapshot, links: EeCalamityLinks) -> Self {
         let mut head = CalamityHead::empty();
         head.links = links;
-        Self::read(owner, *class, 1, &head, false)
+        Self::read(owner, *class, CastHandle::fixture(1), &head, false)
     }
 }
 
@@ -1449,7 +1450,7 @@ where
 /// Every active record has one stable identity, including restored casts.
 #[derive(Debug)]
 struct ActiveRecord {
-    handle: usize,
+    handle: CastHandle,
     kind: i32,
     head: Box<CalamityHead>,
     media: bool,
@@ -1495,24 +1496,24 @@ impl ActiveRecord {
     }
 }
 
-type OrderSnapshot = (usize, i32, EeCalamityFields, EeCalamityLinks);
+type OrderSnapshot = (CastHandle, i32, EeCalamityFields, EeCalamityLinks);
 
 impl ActiveCasts {
     /// The save and capture readers name the cast by the handle this returns.
-    pub fn activate_order(&mut self, head: Box<CalamityHead>, class: &ClassSnapshot) -> (usize, u32) {
+    pub fn activate_order(&mut self, head: Box<CalamityHead>, class: &ClassSnapshot) -> (CastHandle, u32) {
         let record = self.issue(head);
         self.push(record, class)
     }
 
-    fn activate(&mut self, handle: usize, class: &ClassSnapshot) -> (usize, u32) {
+    fn activate(&mut self, handle: CastHandle, class: &ClassSnapshot) -> (CastHandle, u32) {
         let record = self.unstage(handle);
         self.push(record, class)
     }
 
-    fn push(&mut self, record: CastRecord, class: &ClassSnapshot) -> (usize, u32) {
+    fn push(&mut self, record: CastRecord, class: &ClassSnapshot) -> (CastHandle, u32) {
         assert!(class.is_simulation_order());
         debug_assert!(class.owns_media() || class.assets().next().is_none());
-        assert_eq!(record.head.links.mClass as u64, class.handle);
+        assert_eq!(record.head.links.mClass, class.handle);
         let (handle, slot) = (record.handle, self.active.len() as u32);
         self.active.push(ActiveRecord::new(record, class, true));
         (handle, slot)
@@ -1524,11 +1525,11 @@ impl ActiveCasts {
         Some((record.handle, record.kind, head.fields, head.links))
     }
 
-    pub(super) fn clear_effect(&mut self, slot: usize, handle: usize) {
+    pub(super) fn clear_effect(&mut self, slot: usize, handle: CastHandle) {
         self.edit_order(slot, handle, |head| head.links.mEffectHandle.mValue = 0);
     }
 
-    fn edit_order(&mut self, slot: usize, handle: usize, edit: impl FnOnce(&mut CalamityHead)) {
+    fn edit_order(&mut self, slot: usize, handle: CastHandle, edit: impl FnOnce(&mut CalamityHead)) {
         let current = &mut self.active[slot];
         assert_eq!(current.handle, handle);
         edit(&mut current.head);
@@ -1581,8 +1582,7 @@ impl Calamities {
         use super::calamity_update::kind;
         let (handle, kind, fields, links) = snapshot;
         if DISASTERS.contains(&kind) {
-            let class =
-                sim_world.calamity_classes.class(ClassKey::Handle(links.mClass as u64)).expect("live disaster class");
+            let class = sim_world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live disaster class");
             let mut step = self.disaster_step(owner, &class, slot, snapshot);
             match kind {
                 kind::EARTHQUAKE => super::calamity_quake::stop(&mut step, sim_world),
@@ -1610,10 +1610,10 @@ impl Calamities {
             let cast = Some((slot, handle));
             if kind == kind::MORALE {
                 let class =
-                    sim_world.calamity_classes.class(ClassKey::Handle(links.mClass as u64)).expect("live morale class");
-                if links.mTargetUnit != 0 {
+                    sim_world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live morale class");
+                if let Some(target) = links.mTargetUnit {
                     super::calamity_orders::EffectEnd::Morale {
-                        target: links.mTargetUnit as u64,
+                        target,
                         positive: class.positive,
                         applied: fields.mBoolPlaceHolder1,
                         effect: links.mEffectHandle.mValue,
@@ -1623,17 +1623,14 @@ impl Calamities {
                 }
             } else {
                 if kind == kind::DROP_OBJECT {
-                    let class = sim_world
-                        .calamity_classes
-                        .class(ClassKey::Handle(links.mClass as u64))
-                        .expect("live drop class");
+                    let class =
+                        sim_world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live drop class");
                     super::calamity_drop::perform(owner, &links, &class, sim_world);
                 }
                 let end = super::calamity_orders::EffectEnd::Visual(links.mEffectHandle.mValue).retire(cast);
-                if kind == kind::LOGIC_BOMB && links.mTargetUnit != 0 {
-                    super::calamity_bomb::restore(owner, links.mTargetUnit as u64, end, &self.recording, sim_world);
-                } else {
-                    end.finish(owner, self.recording.active(), sim_world);
+                match links.mTargetUnit.filter(|_| kind == kind::LOGIC_BOMB) {
+                    Some(target) => super::calamity_bomb::restore(owner, target, end, &self.recording, sim_world),
+                    None => end.finish(owner, self.recording.active(), sim_world),
                 }
             }
             OrderMedia::StopSounds { handle }.emit(owner, sim_world);
@@ -1657,13 +1654,13 @@ impl Calamities {
             #[cfg(not(test))]
             Stop(StopEvent),
             #[cfg(not(test))]
-            Sight(usize, super::calamity_orders::SightChange),
+            Sight(CastHandle, super::calamity_orders::SightChange),
             Final(crate::units::FinalRelease),
-            Media(usize, Release),
+            Media(CastHandle, Release),
         }
         let mut pass = None;
         #[cfg(not(test))]
-        let mut sight: Option<(usize, super::calamity_orders::SightChange)> = None;
+        let mut sight: Option<(CastHandle, super::calamity_orders::SightChange)> = None;
         let mut destruction = Destruction::default();
         let mut pending = None;
         loop {
@@ -1704,7 +1701,7 @@ impl Calamities {
                         if kind == kind::TIME_WARP || INFECTIONS.contains(&kind) {
                             let class = world
                                 .calamity_classes
-                                .class(ClassKey::Handle(links.mClass as u64))
+                                .class(ClassKey::Handle(links.mClass))
                                 .expect("live unit spell class");
                             let mut step = self.unit_spell_in(world, owner, &class, slot);
                             spell = Some(if kind == kind::TIME_WARP {
@@ -1714,15 +1711,13 @@ impl Calamities {
                                 StoppingSpell::Infection(step)
                             });
                         } else if kind == kind::TELEPORT {
-                            super::calamity_teleport::stop(world, links.mCasterUnit as u64);
+                            super::calamity_teleport::stop(world, links.mCasterUnit);
                         } else if kind == kind::LINE_OF_SIGHT {
-                            let class = world
-                                .calamity_classes
-                                .class(ClassKey::Handle(links.mClass as u64))
-                                .expect("live sight class");
+                            let class =
+                                world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live sight class");
                             if let Some(change) = super::calamity_orders::SightChange::prepare(
                                 world,
-                                links.mCasterUnit as u64,
+                                links.mCasterUnit,
                                 false,
                                 class.sight_bonus,
                             ) {
@@ -1745,7 +1740,7 @@ impl Calamities {
                     };
                     match pending.take().or_else(|| destruction.advance(&head.fields, &mut head.links)) {
                         Some(Release::Unit(unit)) => {
-                            if let Some(last) = crate::units::FinalRelease::take(world, unit) {
+                            if let Some(last) = crate::units::FinalRelease::take(world, unit.raw_u64()) {
                                 return Continue(Pause::Final(last));
                             }
                         }
@@ -1817,9 +1812,9 @@ impl Calamities {
 }
 
 enum ReleaseScope<'a> {
-    Pending { handle: usize },
+    Pending { handle: CastHandle },
     Keep(usize),
-    Retire { slot: usize, handle: usize },
+    Retire { slot: usize, handle: CastHandle },
     Replace { count: usize, restored: Option<&'a mut RepairedCasts> },
 }
 
@@ -1829,13 +1824,13 @@ struct ReleasePass {
     stops: std::ops::Range<usize>,
     links: std::ops::Range<usize>,
     observed: Option<OrderSnapshot>,
-    cloak: Option<(usize, super::calamity_cloak::Stop)>,
+    cloak: Option<(CastHandle, super::calamity_cloak::Stop)>,
 }
 
 enum StopEvent {
     Cloak(super::calamity_cloak::Callback),
-    Stopped(usize),
-    Observe(usize),
+    Stopped(CastHandle),
+    Observe(CastHandle),
     Dispatch { slot: usize, snapshot: OrderSnapshot, observe: bool },
 }
 
@@ -1856,7 +1851,7 @@ impl ReleasePass {
             }
             let next = self.next_stop(&world.active_casts, capture)?;
             if let StopEvent::Dispatch { snapshot: (handle, kind::CLOAKING, _, links), .. } = next {
-                self.cloak = Some((handle, super::calamity_cloak::Stop::new(links.mCasterUnit as u64, handle)));
+                self.cloak = Some((handle, super::calamity_cloak::Stop::new(links.mCasterUnit, handle)));
             } else {
                 return Some(next);
             }
@@ -1920,9 +1915,8 @@ impl ReleaseScope<'_> {
                 casts.active.drain(..*count);
                 if let Some(records) = restored {
                     for record in records.0.iter_mut().filter_map(Option::take) {
-                        let class = classes
-                            .class(ClassKey::Handle(record.head.links.mClass as u64))
-                            .expect("repaired calamity class");
+                        let class =
+                            classes.class(ClassKey::Handle(record.head.links.mClass)).expect("repaired calamity class");
                         casts.push(record, &class);
                     }
                 }
@@ -1984,12 +1978,12 @@ pub struct CalamityTick {
 struct ActiveCast<'a> {
     tick: &'a mut CalamityTick,
     kind: i32,
-    pub handle: usize,
+    pub handle: CastHandle,
 }
 
 #[must_use]
 struct Retirement<'a> {
-    handle: usize,
+    handle: CastHandle,
     tick: &'a mut CalamityTick,
 }
 
@@ -2019,9 +2013,8 @@ impl CalamityTick {
                 OrderObservation::Updating { handle, elapsed }.emit(owner, sim_world);
             }
             let disaster = DISASTERS.contains(&kind);
-            let class = (capture || disaster).then(|| {
-                sim_world.calamity_classes.class(ClassKey::Handle(links.mClass as u64)).expect("live order class")
-            });
+            let class = (capture || disaster)
+                .then(|| sim_world.calamity_classes.class(ClassKey::Handle(links.mClass)).expect("live order class"));
             let lifetime = class.as_ref().map_or(0., |c| c.lifetime);
             let result = if disaster {
                 let mut step = self.db.disaster_step(owner, class.as_ref().expect("disaster class"), slot, snapshot);
@@ -2102,7 +2095,7 @@ impl<'a> ActiveCast<'a> {
 
 impl Retirement<'_> {
     #[cfg(test)]
-    fn handle(&self) -> usize {
+    fn handle(&self) -> CastHandle {
         self.handle
     }
 
@@ -2128,7 +2121,7 @@ impl RepairedCasts {
     }
 
     fn repair_one(owner: &dyn GameWorld, record: CalamityHead, sim_world: &mut crate::World) -> Option<CastRecord> {
-        let class = sim_world.calamity_classes.class(ClassKey::Handle(record.links.mClass as u64))?;
+        let class = sim_world.calamity_classes.class(ClassKey::Handle(record.links.mClass))?;
         let request = CastBinding::Saved { class: &class, head: Box::new(record) };
         let (_, BoundCast::Prepared(PreparedCast { handle, missing_link, .. })) = request.acquire(owner, sim_world)?
         else {
@@ -2150,33 +2143,32 @@ impl RepairedCasts {
     /// Use the save's player bucket, never an unrelated unit with the same
     /// low bits. A published roster is authoritative during game restore.
     /// A cast outlives its caster, so a dead unit comes from the save's ghosts.
-    fn retain_saved(world: &mut crate::World, id: u32) -> u64 {
+    fn retain_saved(world: &mut crate::World, id: u32) -> Option<UnitHandle> {
         let slot = (id >> 24) as usize;
         let player = match crate::world::WorldView::from_world(world) {
             Some(view) if slot < view.num_players() as usize => view.player(slot).map(|player| player.key()),
-            Some(_) => return 0,
+            Some(_) => return None,
             None => crate::ids::PlayerId::from_index(slot).and_then(|player| world.player_key(player)),
         };
         let live = player
             .and_then(|player| crate::units::player_units::player_unit_in(world, player, id))
             .map(|unit| unit.as_handle());
-        let handle = live.unwrap_or_else(|| crate::units::world_save::held_ghost(world, id));
-        let Some(key) = world.units().id_of_handle(handle) else { return 0 };
+        let unit = UnitHandle::from_u64(live.unwrap_or_else(|| crate::units::world_save::held_ghost(world, id)))?;
+        let key = world.units().id_of_handle(unit)?;
         world.units_mut().add_holder(key).expect("saved unit holder");
-        handle
+        Some(unit)
     }
 
-    pub fn handles(&self) -> Vec<u64> {
-        self.0.iter().map(|record| record.as_ref().map_or(0, |cast| cast.handle as u64)).collect()
+    pub fn handles(&self) -> Vec<Option<CastHandle>> {
+        self.0.iter().map(|record| record.as_ref().map(|cast| cast.handle)).collect()
     }
 
     /// What a contagion helper keeps of the repaired cast at each file index.
     pub fn sources(&self, classes: &CalamityClasses) -> Vec<Option<super::contagion_store::HelperSource>> {
         let source = |cast: &CastRecord| {
-            let class =
-                classes.class(ClassKey::Handle(cast.head.links.mClass as u64)).expect("repaired calamity class");
+            let class = classes.class(ClassKey::Handle(cast.head.links.mClass)).expect("repaired calamity class");
             super::contagion_store::HelperSource {
-                calamity: cast.handle as u64,
+                calamity: Some(cast.handle),
                 functor: class.functor_handle,
                 class_flags: class.class_flags,
             }
@@ -2198,7 +2190,7 @@ impl ActiveCasts {
     }
 
     /// The most recently added live instance, in the same order used for saves.
-    pub fn last_active(&self, class_enum: i32) -> Option<usize> {
+    pub fn last_active(&self, class_enum: i32) -> Option<CastHandle> {
         self.active.iter().rev().find_map(|entry| (entry.kind == class_enum).then_some(entry.handle))
     }
 
@@ -2206,7 +2198,7 @@ impl ActiveCasts {
         self.active.len()
     }
 
-    pub fn active_handle(&self, index: usize) -> Option<usize> {
+    pub fn active_handle(&self, index: usize) -> Option<CastHandle> {
         self.active.get(index).map(|entry| entry.handle)
     }
 
@@ -2219,7 +2211,7 @@ impl ActiveCasts {
         })
     }
 
-    pub fn active_handles(&self) -> Vec<usize> {
+    pub fn active_handles(&self) -> Vec<CastHandle> {
         self.active.iter().map(|entry| entry.handle).collect()
     }
 
@@ -2247,17 +2239,18 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     let mut a = crate::World::new();
     let b = crate::World::new();
     let index = &mut a.calamity_classes;
-    let row = ClassSnapshot { handle: 17, kind: 23, ..Default::default() };
+    let handle = Some(CalamityClassHandle::fixture(17));
+    let row = ClassSnapshot { handle, kind: 23, ..Default::default() };
     index.replace_classes(vec![None, Some(row)]);
     assert!(index.class(ClassKey::Index(0)).is_none());
-    assert_eq!(index.class_index(0), Some(0));
-    assert_eq!(index.class_index(17), Some(1));
+    assert_eq!(index.class_index(None), Some(0));
+    assert_eq!(index.class_index(handle), Some(1));
     assert_eq!(index.class(ClassKey::Index(1)).unwrap().kind, 23);
-    assert_eq!(index.class(ClassKey::Handle(17)).unwrap().handle, 17);
-    assert!(b.calamity_classes.class(ClassKey::Handle(17)).is_none());
+    assert_eq!(index.class(ClassKey::Handle(handle)).unwrap().handle, handle);
+    assert!(b.calamity_classes.class(ClassKey::Handle(handle)).is_none());
     let mut add = |kind| {
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = row.handle as usize;
+        head.links.mClass = row.handle;
         head.fields.mPlayerNumber = kind as u32;
         a.active_casts.activate_order(head, &ClassSnapshot { kind, ..row }).0
     };
@@ -2280,7 +2273,7 @@ fn calamities_keep_database_holes_and_restore_order_per_world() {
     let index = &mut a.calamity_classes;
     index.unload();
     assert!(!index.loaded());
-    assert!(index.class(ClassKey::Handle(17)).is_none());
+    assert!(index.class(ClassKey::Handle(handle)).is_none());
 
     let owner = crate::world::game_hooks::WorldAccess::new(a);
     owner.update(|w| {

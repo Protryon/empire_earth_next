@@ -22,7 +22,7 @@ pub(super) fn start(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) -
     };
     step.commit(sim_world);
     // Admission holds the caster through media loading and Start.
-    if step.links.mCasterUnit != 0 {
+    if step.links.mCasterUnit.is_some() {
         if step.capture {
             OrderObservation::StartPoint(at).emit(step.owner, sim_world);
         }
@@ -60,7 +60,7 @@ fn track(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World
     let handle = step.handle;
     // Creation and save repair both retain the target until Stop. Its
     // presence selects the sound before we sample its current position.
-    if step.links.mTargetUnit == 0 {
+    if step.links.mTargetUnit.is_none() {
         let created = calamity_storm::create(step, sim_world);
         if step.capture {
             OrderObservation::CreateStorm(created).emit(step.owner, sim_world);
@@ -76,7 +76,7 @@ fn track(step: &mut DisasterStep<'_>, elapsed: f32, sim_world: &mut crate::World
 /// that collects the strike candidates. Publish the full elapsed timer
 /// for observers and leave its remainder until all hits are delivered.
 pub(super) fn sample(world: &mut crate::World, step: &mut DisasterStep<'_>, elapsed: f32) -> Option<Strike> {
-    let key = crate::units::rec::unit_in(world, step.links.mTargetUnit as u64)?.unit.mComplexUnit?;
+    let key = crate::units::rec::unit_in(world, step.links.mTargetUnit)?.unit.mComplexUnit?;
     let storm = world.units_mut().get_mut(key)?;
     storm.complex.mIsDeletable = false;
     step.links.mTargetLocation = crate::units::pm::position(&storm.physical_model.location);
@@ -112,13 +112,12 @@ pub(super) fn stop(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) {
         _ => unreachable!("unexpected disaster unit"),
     }
     .emit(step.owner, sim_world);
-    let target = step.links.mTargetUnit as u64;
-    if target != 0 {
+    if let Some(target) = step.links.mTargetUnit {
         super::calamity_volcano::kill_target(step.owner, target, sim_world);
-        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(step.owner, target.raw_u64(), sim_world);
         step.fields.mTargetUnitID = u32::MAX;
         step.fields.mHasTargetUnit = false;
-        step.links.mTargetUnit = 0;
+        step.links.mTargetUnit = None;
     }
 }
 
@@ -147,12 +146,12 @@ mod tests {
         let mut storm = Box::new(Unit::new(true));
         storm.complex.mIsDeletable = true;
         storm.physical_model.location.m[0][3] = 5.5;
-        let (key, _) = world.units_mut().insert(storm, false);
-        let (part, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (key, _) = world.units_mut().insert_unit(storm, false);
+        let (part, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         let class = ClassSnapshot { damage: 4, storm_tick_time: 30, ..Default::default() };
         let owner = TestOwner::default();
         let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
-        step.links.mTargetUnit = target as usize;
+        step.links.mTargetUnit = Some(target);
         assert_eq!(sample(&mut world, &mut step, 25.), None);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(key);
         assert_eq!(sample(&mut world, &mut step, 10.), None);
@@ -162,7 +161,7 @@ mod tests {
         assert_eq!(sample(&mut world, &mut step, 25.), Some(Strike { damage: 4, remainder: 5 }));
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
         world.units_mut().remove(key);
-        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         assert_eq!(sample(&mut world, &mut step, 30.), None);
         assert_eq!(step.fields.mIntPlaceHolder1, 35);
     }

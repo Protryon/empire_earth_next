@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{UnitClassHandle, UnitHandle};
+use crate::ids::{UnitClassHandle, UnitHandle, UnitHandleKey};
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -23,10 +23,7 @@ pub(crate) fn with_units_mut<R>(f: impl FnOnce(&mut crate::world::unit::Units) -
 
 /// Resolves `handle` to a [`UnitId`](crate::ids::UnitId) in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
-pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
-    if handle == 0 {
-        return None;
-    }
+pub(crate) fn unit_id_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
 }
 
@@ -43,16 +40,13 @@ pub(crate) fn complex_of(w: &crate::World, unit: Option<UnitHandle>) -> Option<U
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
-pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
-    if handle == 0 {
-        return None;
-    }
+pub fn unit_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<&Unit> {
     w.units().get_by_handle(handle)
 }
 
 /// Looks up the arena [`Unit`] and its optional [`UnitClass`] for `handle` in `w`.
 #[inline]
-pub(crate) fn unit_and_class_in(w: &crate::World, handle: u64) -> Option<(&Unit, Option<&UnitClass>)> {
+pub(crate) fn unit_and_class_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<(&Unit, Option<&UnitClass>)> {
     let u = unit_in(w, handle)?;
     let cls = u.unit.mUnitClass.and_then(|cid| w.class(cid));
     Some((u, cls))
@@ -60,10 +54,7 @@ pub(crate) fn unit_and_class_in(w: &crate::World, handle: u64) -> Option<(&Unit,
 
 /// Looks up the arena [`Unit`] mutably for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
-pub fn unit_mut_in(w: &mut crate::World, handle: u64) -> Option<&mut Unit> {
-    if handle == 0 {
-        return None;
-    }
+pub fn unit_mut_in(w: &mut crate::World, handle: impl UnitHandleKey) -> Option<&mut Unit> {
     w.units_mut().get_by_handle_mut(handle)
 }
 
@@ -158,7 +149,7 @@ pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId
 
 /// The handle of the class of the unit `handle`; none for a missing unit or one without a class.
 #[inline]
-pub(crate) fn unit_class_handle_in(w: &crate::World, handle: u64) -> Option<UnitClassHandle> {
+pub(crate) fn unit_class_handle_in(w: &crate::World, handle: impl UnitHandleKey) -> Option<UnitClassHandle> {
     unit_and_class_in(w, handle).and_then(|(_, cls)| cls).map(crate::world::UnitClass::as_handle)
 }
 

@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -639,6 +639,7 @@ impl Driver {
                 // A scripted ignition targets the first passenger. The second
                 // passenger is exposed to the same spread test as a live helper.
                 let passengers = self.passengers.expect("physics fire fixture");
+                let passengers = passengers.map(|unit| UnitHandle::from_u64(unit).expect("a passenger"));
                 let fire = ContagionFunctor {
                     fields: EeContagionFunctorFields {
                         mKind: EE_CALAMITY_FUNCTOR_FIRE,
@@ -666,7 +667,7 @@ impl Driver {
                             params.chance,
                             params.radius * params.radius,
                             || world.borrow_mut().draw(),
-                            || contagion_store::held_distance_in(&world.borrow(), source, near),
+                            || contagion_store::held_distance_in(&world.borrow(), Some(source), near),
                         )
                     });
                     if spread.takes {

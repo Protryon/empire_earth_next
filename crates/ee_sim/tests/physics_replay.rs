@@ -6,7 +6,7 @@ pub mod climate;
 mod physics;
 use ee_base::random::RandomStream;
 use ee_sim::app::{active::StepList, active_ffi::active_set_list_in, capture::Writer};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{CalamityClassHandle, PlayerId};
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
@@ -794,11 +794,12 @@ fn post_unit_callbacks_can_change_the_cast_queue_and_the_log_clock() {
     assert_eq!(sampled.game_clock, before.mGameClock);
     set_fixture_clock(&store, |clock| *clock = before);
 
-    let sight = ClassSnapshot { handle: 1, kind: 25, lifetime: 500., ..Default::default() };
+    let sight =
+        ClassSnapshot { handle: CalamityClassHandle::from_u64(1), kind: 25, lifetime: 500., ..Default::default() };
     store.update(|world| world.calamity_classes.replace_classes(vec![Some(sight)]));
     let activate = |age| {
         let mut head = Box::new(CalamityHead::empty());
-        head.links.mClass = sight.handle as usize;
+        head.links.mClass = sight.handle;
         head.fields.mTimeAlive = age;
         store.update(|w| w.active_casts.activate_order(head, &sight))
     };
@@ -834,10 +835,10 @@ fn replay_retires_a_restored_conscription_before_the_log_phase() {
 
     for connected in [false, true] {
         let mut driver = Driver::new(123);
-        let class = ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
+        let class = ClassSnapshot { handle: CalamityClassHandle::from_u64(1), kind: 20, ..Default::default() };
         driver.store.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
         let mut record = Box::new(CalamityHead::empty());
-        record.links.mClass = class.handle as usize;
+        record.links.mClass = class.handle;
         driver.store.update(|w| w.active_casts.activate_order(record, &class));
         let expected = Driver::new(123).step(connected);
         assert_eq!(driver.step(connected), expected);
