@@ -133,7 +133,7 @@ impl ag::AgRecords for crate::World {
         if goal == 0 {
             return None;
         }
-        let record = self.goals().get_raw(goal)?;
+        let record = self.goals().get(goal)?;
         if i32::from(record.kind) != ag::GOAL_GATHER {
             return None;
         }
@@ -180,11 +180,7 @@ pub(super) fn prepare_order(world: &mut crate::World, plan: &mut ag::Plan) -> Op
     if unload {
         go::GroupOrder { group: plan.group, together: Some(true), ..go::GroupOrder::new(plan.group) }.apply_in(world);
     }
-    Some(super::goal_obj::GoalCall::from_record(
-        goal,
-        super::rust_goal::GoalAction::Location,
-        world.goals().get_raw(goal),
-    ))
+    Some(super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::Location, world.goals().get(goal)))
 }
 
 struct Assignment {

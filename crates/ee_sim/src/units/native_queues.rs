@@ -126,7 +126,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
 
 fn repair_goal(world: &mut World, goal: u64, version: (u32, u32)) -> Result<(), &'static str> {
     use crate::units::gather::Edit;
-    let record = world.goals().get_raw(goal).ok_or("missing native order")?;
+    let record = world.goals().get(goal).ok_or("missing native order")?;
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(_)) | (GOAL_EXPLORE, GoalKind::Explore(_)) => {}
         (GOAL_BUILD_REPAIR, GoalKind::Build(order)) => {
@@ -245,7 +245,7 @@ mod tests {
             assert_eq!(restored.timer, q.timer);
             assert_eq!(restored.goals.len(), q.goals.len());
             for (&raw, (base, body)) in restored.goals.iter().zip(&q.goals) {
-                let goal = world.goals().get_raw(raw).unwrap();
+                let goal = world.goals().get(raw).unwrap();
                 assert!(goal.is_active);
                 assert_eq!((goal.action, goal.id, goal.path_attempts), (base.action, base.id, base.path_attempts));
                 assert_eq!((goal.creation_time, goal.start_time, goal.b1c, goal.b1d), (2, 5, true, true));
@@ -254,7 +254,7 @@ mod tests {
         }
         let queue = worker.owned_goal_queue(2).unwrap();
         assert!(
-            matches!(&world.goals().get_raw(queue.goals[1]).unwrap().state,GoalKind::Gather(g) if g.resource==Held::Saved(7) && g.storage==Held::Saved(u32::MAX))
+            matches!(&world.goals().get(queue.goals[1]).unwrap().state,GoalKind::Gather(g) if g.resource==Held::Saved(7) && g.storage==Held::Saved(u32::MAX))
         );
         assert!(saved.stage_queues(&mut world, owner).is_err());
         assert_eq!(world.goals().len(), 5);

@@ -530,7 +530,7 @@ mod tests {
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = crate::ids::GoalId::from_raw(goal);
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
-        world.goals_mut().get_raw_mut(goal).unwrap().is_active = false;
+        world.goals_mut().get_mut(goal).unwrap().is_active = false;
         assert_eq!(
             inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState),
             Some(EEUnitActionID::kActionIdle as u32)
@@ -761,7 +761,7 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!(ai.out.path, 2);
         let goal = crate::units::goal_obj::goal_new_in(&mut w, crate::units::gather::GOAL_GATHER, false, 0);
-        w.goals_mut().get_raw_mut(goal).unwrap().is_active = false;
+        w.goals_mut().get_mut(goal).unwrap().is_active = false;
         let cx = &mut w.units_mut().get_mut(id).unwrap().complex;
         cx.mGoalState = crate::ids::GoalId::from_raw(goal);
         cx.mIsCitizen = true;

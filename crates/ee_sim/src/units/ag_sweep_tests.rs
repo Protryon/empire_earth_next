@@ -53,7 +53,7 @@ fn a_record_reads_new_queues_after_capturing_the_current_goal() {
     let CaptureStep::Location(call) = pass.advance(&mut world, &mut r) else { panic!("missing goal") };
     let _ = call;
     let start = r.data.len();
-    let base = world.goals().get_raw(goal).unwrap();
+    let base = world.goals().get(goal).unwrap();
     assert_eq!(&r.data[start - 8..start - 4], &i32::from(base.kind).to_le_bytes());
     assert_eq!(&r.data[start - 4..], &base.id.to_le_bytes());
     write_location(&mut r, [3., 2., 1.]);
@@ -90,7 +90,7 @@ fn a_move_carries_its_yaw_and_together_flag() {
     world.goals_mut().enable_fixture_orders();
     for (location, together, yaw) in [([1., 2., 3.], true, 0.5), ([4., 5., 6.], false, 0.)] {
         let goal = moving(location, together, yaw).insert_in(&mut world, true).unwrap();
-        let crate::world::GoalKind::Location(state) = &world.goals().get_raw(goal).unwrap().state else {
+        let crate::world::GoalKind::Location(state) = &world.goals().get(goal).unwrap().state else {
             panic!("location goal")
         };
         assert_eq!(state.location, location);

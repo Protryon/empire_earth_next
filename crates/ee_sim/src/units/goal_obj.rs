@@ -22,7 +22,7 @@ pub(super) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
 
 /// A goal object's `mKind` in `w` (0 for none/stale).
 pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
-    w.goals().get_raw(goal as u64).map_or(0, |x| x.kind)
+    w.goals().get(goal as u64).map_or(0, |x| x.kind)
 }
 
 /// The diagnostic line reports the base kind byte and the low 32 bits
@@ -34,12 +34,12 @@ pub fn checksum_entry(world: &World, goal: u64) -> (u8, u32) {
 
 /// A goal object's `mID` in `w` (0 for none/stale).
 pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
-    w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
+    w.goals().get(goal as u64).map_or(0, |x| x.id)
 }
 
 /// A goal object's `mB1C` flag in `w` (false for none/stale).
 pub fn goal_b1c_in(w: &World, goal: u64) -> bool {
-    w.goals().get_raw(goal).is_some_and(|x| x.b1c)
+    w.goals().get(goal).is_some_and(|x| x.b1c)
 }
 
 /// A goal object's `mB1C` flag (false for none/stale).
@@ -50,24 +50,24 @@ pub fn goal_b1c(goal: u64, sim_world: &crate::World) -> bool {
 
 /// A goal object's `mB1D` flag in `w` (false for none/stale).
 pub fn goal_b1d_in(w: &World, goal: u64) -> bool {
-    w.goals().get_raw(goal).is_some_and(|x| x.b1d)
+    w.goals().get(goal).is_some_and(|x| x.b1d)
 }
 
 /// Sets a goal object's `mB1D` flag in `w`.
 pub fn goal_set_b1d_in(w: &mut World, goal: u64, value: bool) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.b1d = value;
     }
 }
 
 /// A goal object's `mPathAttempts` in `w` (0 for none/stale).
 pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
-    w.goals().get_raw(goal).map_or(0, |x| x.path_attempts)
+    w.goals().get(goal).map_or(0, |x| x.path_attempts)
 }
 
 /// Sets a goal object's `mPathAttempts` in `w`.
 pub fn goal_set_path_attempts_in(w: &mut World, goal: u64, value: i32) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.path_attempts = value;
     }
 }
@@ -78,7 +78,7 @@ pub fn goal_set_path_attempts_in(w: &mut World, goal: u64, value: i32) {
 pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: Option<u32>, _explicit_host: bool) {
     #[cfg(test)]
     let reset_sidestep = _explicit_host || goals.executes_orders();
-    let Some(g) = goals.get_raw_mut(goal) else { return };
+    let Some(g) = goals.get_mut(goal) else { return };
     if let Some(action) = action {
         g.action = action;
     }
@@ -97,36 +97,36 @@ pub(super) fn update_attempts(goals: &mut Goals, goal: u64, value: i32, action: 
 
 /// Adds `delta` (wrapping) to a goal object's `mPathAttempts` in `w`.
 pub fn goal_add_path_attempts_in(w: &mut World, goal: u64, delta: i32) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.path_attempts = x.path_attempts.wrapping_add(delta);
     }
 }
 
 /// A goal object's `mIsActive` flag in `w` (false for none/stale).
 pub fn goal_is_active_in(w: &World, goal: u64) -> bool {
-    w.goals().get_raw(goal).is_some_and(|x| x.is_active)
+    w.goals().get(goal).is_some_and(|x| x.is_active)
 }
 
 /// A goal object's `mStartTime` in `w` (0 for none/stale).
 pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
-    w.goals().get_raw(goal).map_or(0, |x| x.start_time)
+    w.goals().get(goal).map_or(0, |x| x.start_time)
 }
 
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
 pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
-    w.goals().get_raw(goal).map_or(0, |x| x.creation_time)
+    w.goals().get(goal).map_or(0, |x| x.creation_time)
 }
 
 /// Sets a goal object's `mAction` in `w`.
 pub fn goal_set_action_in(w: &mut World, goal: u64, value: u32) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.action = value;
     }
 }
 
 /// Sets a goal object's `mStartTime` in `w`.
 pub fn goal_set_start_time_in(w: &mut World, goal: u64, value: u32) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.start_time = value;
     }
 }
@@ -140,7 +140,7 @@ pub(super) fn start_current(world: &mut World, unit: u64) {
 
 /// Sets a goal object's `mID` in `w`.
 pub fn goal_set_id_in(w: &mut World, goal: u64, value: u32) {
-    if let Some(x) = w.goals_mut().get_raw_mut(goal) {
+    if let Some(x) = w.goals_mut().get_mut(goal) {
         x.id = value;
     }
 }
@@ -149,7 +149,7 @@ pub fn goal_set_id_in(w: &mut World, goal: u64, value: u32) {
 #[cfg(test)]
 pub fn goal_set_id(goal: u64, value: u32) {
     with_goals_mut(|g| {
-        if let Some(x) = g.get_raw_mut(goal) {
+        if let Some(x) = g.get_mut(goal) {
             x.id = value;
         }
     });
@@ -173,7 +173,7 @@ pub struct GoalBaseSnapshot {
 
 /// Returns a copy of a live goal's base fields from `w`, if present.
 pub fn goal_base_in(w: &World, goal: u64) -> Option<GoalBaseSnapshot> {
-    w.goals().get_raw(goal).map(snapshot)
+    w.goals().get(goal).map(snapshot)
 }
 
 fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
@@ -202,7 +202,7 @@ pub(crate) struct GoalRecord<'a> {
 
 impl<'a> GoalRecord<'a> {
     pub(crate) fn in_world(world: &'a World, goal: u64) -> Self {
-        Self::from_base(world, goal, world.goals().get_raw(goal))
+        Self::from_base(world, goal, world.goals().get(goal))
     }
 
     fn from_base(world: &'a World, _goal: u64, base: Option<&'a crate::world::Goal>) -> Self {
@@ -323,7 +323,7 @@ impl GoalOrder {
 
     #[inline]
     pub(super) fn read_in(goals: &Goals, goal: u64) -> Self {
-        if let Some(record) = goals.get_raw(goal) {
+        if let Some(record) = goals.get(goal) {
             return Self::from_record(record);
         }
         // Standalone replay goals can have a body without an arena record.
@@ -552,7 +552,7 @@ impl GoalLinks {
         if !world.goals().executes_orders() {
             return None;
         }
-        let links = match world.goals().get_raw(goal)?.kind {
+        let links = match world.goals().get(goal)?.kind {
             GOAL_BUILD_REPAIR => Self::SavedBuild { major: version.major, minor: version.minor },
             GOAL_CAST_CALAMITY => Self::SavedCast,
             crate::combat::goal_heal::GOAL_HEAL_UNIT => Self::SavedHeal,
@@ -936,7 +936,7 @@ impl GoalCall {
         if !goals.executes_orders() {
             return None;
         }
-        let record = goals.get_raw_mut(goal);
+        let record = goals.get_mut(goal);
         if let Some(attack) = record.filter(|g| g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT) {
             match &mut attack.state {
                 GoalKind::AttackUnit(state) => state.attacker = owner,
@@ -951,7 +951,7 @@ impl GoalCall {
         }
         // These goal kinds inherit the empty SetOwner. Keep the fallback for
         // missing or unknown kinds, which use the combat dispatcher's default.
-        let record = goals.get_raw(goal);
+        let record = goals.get(goal);
         if record.is_some_and(|g| {
             matches!(
                 g.kind,
@@ -1186,7 +1186,7 @@ pub(super) fn retire_in(goals: &mut Goals, goal: u64) -> GoalEffect {
         rust_goal::{GOAL_CAST_CALAMITY, GOAL_EXPLORE, GOAL_PATROL, GOAL_UNLOAD_TRANSPORT},
     };
     use crate::world::GoalKind;
-    let Some(record) = goals.get_raw_mut(goal) else {
+    let Some(record) = goals.get_mut(goal) else {
         return GoalEffect::Done;
     };
     match (record.kind, &record.state) {
@@ -1201,7 +1201,7 @@ pub(super) fn retire_in(goals: &mut Goals, goal: u64) -> GoalEffect {
             | GOAL_PATROL,
             GoalKind::Empty,
         ) => {
-            goals.remove_raw(goal);
+            goals.remove(goal);
             GoalEffect::Done
         }
         (GOAL_BUILD_REPAIR, GoalKind::Build(_))
@@ -1337,7 +1337,7 @@ impl CloneOrder {
         if !world.goals().executes_orders() {
             return None;
         }
-        let record = world.goals().get_raw(self.goal);
+        let record = world.goals().get(self.goal);
         if record.is_none() && !self.dispatch_missing {
             return None;
         }
@@ -1409,7 +1409,7 @@ pub(crate) use goal_delete_in as delete_goal_in;
 /// Frees the goal object `goal` in `w` without its destroy.
 pub fn dealloc_in(w: &mut World, goal: u64) {
     if goal != 0 {
-        w.goals_mut().remove_raw(goal);
+        w.goals_mut().remove(goal);
     }
 }
 
@@ -1489,7 +1489,7 @@ mod tests {
         for (goal, transport, tile, arg) in
             [(first, saved, (-3, 4), true), (second, live, (2, 1), false), (copy, saved, (-3, 4), true)]
         {
-            let record = world.goals().get_raw(goal).unwrap();
+            let record = world.goals().get(goal).unwrap();
             let crate::world::GoalKind::Unload(u) = &record.state else { panic!("expected unload state") };
             assert_eq!((u.transport(), u.destination(), record.b1c), (transport, tile, arg));
         }
@@ -1685,7 +1685,7 @@ mod tests {
         );
         for (attempts, reset, expected) in [(2, true, 5), (0, false, 5), (0, true, 0)] {
             update_attempts(&mut goals, goal, attempts, Some(8), reset);
-            let g = goals.get_raw(goal).unwrap();
+            let g = goals.get(goal).unwrap();
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
             assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
         }
@@ -1755,15 +1755,15 @@ mod tests {
         };
         world.goals_mut().enable_fixture_orders();
         let source = GoalSeed::Location(state).insert_in(&mut world, true).unwrap();
-        let original = world.goals_mut().get_raw_mut(source).unwrap();
+        let original = world.goals_mut().get_mut(source).unwrap();
         original.path_attempts = 77;
         let Some(PreparedClone::Copied(copy)) =
             (CloneOrder { goal: source, dispatch_missing: false }).prepare_in(&mut world)
         else {
             panic!("location clone must not run a constructor callback")
         };
-        let copied = world.goals().get_raw(copy).unwrap();
-        assert_ne!(copied.id, world.goals().get_raw(source).unwrap().id);
+        let copied = world.goals().get(copy).unwrap();
+        assert_ne!(copied.id, world.goals().get(source).unwrap().id);
         assert_eq!((copied.b1c, copied.path_attempts), (true, 0));
         assert!(matches!(&copied.state,GoalKind::Location(l) if *l==state));
     }

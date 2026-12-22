@@ -695,7 +695,7 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
             let member = worker.complex.mActiveGoal.unwrap().to_raw();
             assert_ne!(group.goal, member);
             for goal in [group.goal, member] {
-                let GoalKind::AttackGround(point) = &world.goals().get_raw(goal).unwrap().state else {
+                let GoalKind::AttackGround(point) = &world.goals().get(goal).unwrap().state else {
                     panic!("expected ground attack");
                 };
                 assert_eq!(point.target.map(f32::from_bits), [9.5, 6.5, 0.]);

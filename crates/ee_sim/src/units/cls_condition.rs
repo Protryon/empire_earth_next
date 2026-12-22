@@ -751,7 +751,7 @@ impl Goal {
     }
 
     pub(crate) fn from_world(world: &crate::World, obj: u64) -> Self {
-        Self::from_record(obj, world.goals().get_raw(obj))
+        Self::from_record(obj, world.goals().get(obj))
     }
 
     pub(super) fn from_record(obj: u64, record: Option<&crate::world::Goal>) -> Self {

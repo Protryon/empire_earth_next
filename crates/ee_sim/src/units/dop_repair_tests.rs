@@ -409,7 +409,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     assert_eq!(record.owned_goal_queue(0).unwrap().goals, goals[..2]);
     assert_eq!(record.complex.mActiveGoal, crate::ids::GoalId::from_raw(goals[1]));
     for (slot, goal) in goals.into_iter().enumerate() {
-        assert_eq!(world.goals().get_raw(goal).is_some(), slot < 2);
+        assert_eq!(world.goals().get(goal).is_some(), slot < 2);
     }
 }
 

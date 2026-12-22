@@ -735,11 +735,11 @@ mod tests {
         let table = EeUnitsGoalHost::default();
         let mut host = OpHost::with_owner(&table, &session);
         for (radius, claim) in [(5, None), (0, Some(handle))] {
-            host.world_owner().update(|world| world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 3);
+            host.world_owner().update(|world| world.goals_mut().get_mut(goal).unwrap().path_attempts = 3);
             let search = Explore { x: 20, y: 11, radius, ..Default::default() };
             host.finish_search(goal, search.clone(), claim, &mut session.0.lock().unwrap());
             host.world_owner().inspect(|world| {
-                let row = world.goals().get_raw(goal).unwrap();
+                let row = world.goals().get(goal).unwrap();
                 assert_eq!(row.path_attempts, 0);
                 assert!(matches!(&row.state, GoalKind::Explore(state) if *state == search));
                 let destinations = &world.groups().get(group).unwrap().destinations;
@@ -980,7 +980,7 @@ mod tests {
         step(goal, worker, &mut h, &mut world);
         let q = world.units().get(key).unwrap().owned_goal_queue(0).unwrap();
         assert_eq!(q.len(), 1);
-        let order = world.goals().get_raw(q.goal(0).unwrap()).unwrap();
+        let order = world.goals().get(q.goal(0).unwrap()).unwrap();
         let GoalKind::Gather(gather) = &order.state else { panic!("expected a fishing order") };
         assert_eq!(gather.handles(), (fish, 0));
         assert_eq!(h.log, [format!("start {worker:x} {}", crate::units::gather::ACTION_MOVE_TO_WAITING_AREA)]);

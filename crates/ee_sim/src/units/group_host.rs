@@ -344,7 +344,7 @@ mod live {
             crate::units::goal_obj::delete_goal_in(self.world_owner(), goal, sim_world);
         }
         fn goal_moves_together(world: &crate::World, goal: u64) -> bool {
-            world.goals().get_raw(goal).is_some_and(|g| {
+            world.goals().get(goal).is_some_and(|g| {
                 g.kind == GOAL_LOCATION
                     && matches!(&g.state,crate::world::goal::GoalKind::Location(l) if l.group_movement)
             })
@@ -709,7 +709,7 @@ mod tests {
             let (_, handle) = world.units_mut().insert(unit, true);
             world.groups_mut().get_mut(group).unwrap().units = vec![handle];
             assert!(OrderEnd::Clear.retire(world, group, Some(released)).is_none());
-            assert!(world.goals().get_raw(goal).is_none());
+            assert!(world.goals().get(goal).is_none());
             assert_eq!(group_obj::goal_of(world, group), 0);
             assert_eq!(command_id(world, first_unit(world, group)), 117);
         });
@@ -762,7 +762,7 @@ mod tests {
         });
         owner.update(|sim_world| group_obj::finish(&mut GameGroups::for_owner(owner), group, sim_world));
         owner.inspect(|w| {
-            assert!(w.goals().get_raw(goal).is_none());
+            assert!(w.goals().get(goal).is_none());
             assert_eq!(group_obj::goal_of(w, group), 0);
             assert_eq!(group_obj::references(w, group), 2);
             let lists = w.player_by_handle(player).unwrap().group_lists.as_ref().unwrap();

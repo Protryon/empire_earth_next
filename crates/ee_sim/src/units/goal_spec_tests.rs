@@ -161,7 +161,7 @@ fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_e
     {
         let (id, pending) = Order::Spec(spec).prepare_in(&mut world).unwrap();
         assert!(pending.is_none());
-        let goal = world.goals().get_raw(id).unwrap();
+        let goal = world.goals().get(id).unwrap();
         assert!(goal.b1c);
         match (&goal.state, index) {
             (GoalKind::AttackUnit(attack), 0) => {
@@ -189,7 +189,7 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     world.goals_mut().enable_fixture_orders();
     let (id, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
     assert!(deferred.is_none());
-    let goal = world.goals().get_raw(id).unwrap();
+    let goal = world.goals().get(id).unwrap();
     assert!(goal.b1c);
     let crate::world::GoalKind::Location(l) = &goal.state else { panic!() };
     assert_eq!(l.location.map(f32::to_bits), [2.5, 3.25, -0.0].map(f32::to_bits));
@@ -221,7 +221,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     let pending = Order::Spec(&spec).prepare_in(&mut world).unwrap();
     let goal = pending.0;
     assert!(matches!(&pending.1, Some(Constructor::Unload(_))));
-    assert!(matches!(&world.goals().get_raw(goal).unwrap().state, GoalKind::Empty));
+    assert!(matches!(&world.goals().get(goal).unwrap().state, GoalKind::Empty));
     assert_eq!(world.units().holders(carrier), Some(holders + 1));
     world.unit_ids.register(7, 0);
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
@@ -231,7 +231,7 @@ fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_b
     );
     let owner: &dyn crate::world::game_hooks::GameWorld = &owner;
     owner.inspect(|world| {
-        let GoalKind::Unload(u) = &world.goals().get_raw(goal).unwrap().state else { panic!("completed unload order") };
+        let GoalKind::Unload(u) = &world.goals().get(goal).unwrap().state else { panic!("completed unload order") };
         assert_eq!((u.transport(), u.destination()), (handle, (8, 11)));
         assert_eq!(world.units().holders(carrier), Some(holders + 1));
     });
@@ -276,14 +276,14 @@ fn explicit_patient_resolves_live_ids_without_requiring_a_present_spec_target() 
     assert!(Order::Spec(&spec).prepare_in(&mut world).is_none());
     let (empty, pending) = Construction::Heal { patient, arg: false }.prepare_in(&mut world).unwrap();
     assert!(pending.is_none());
-    let GoalKind::Heal(state) = &world.goals().get_raw(empty).unwrap().state else { panic!("empty healing order") };
+    let GoalKind::Heal(state) = &world.goals().get(empty).unwrap().state else { panic!("empty healing order") };
     assert_eq!(state.target, 0);
     world.unit_ids.register(8, target as usize);
     let (bound, pending) = Construction::Heal { patient, arg: true }.prepare_in(&mut world).unwrap();
     assert!(pending.is_none());
     assert_eq!(world.units().holders(key), Some(initial + 1));
     world.unit_ids.register(8, 0);
-    let record = world.goals().get_raw(bound).unwrap();
+    let record = world.goals().get(bound).unwrap();
     assert!(record.b1c);
     let GoalKind::Heal(state) = &record.state else { panic!("bound healing order") };
     assert_eq!(state.target, target);

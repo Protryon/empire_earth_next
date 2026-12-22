@@ -712,14 +712,14 @@ mod tests {
         assert_eq!(world.units().holders(dst), Some(2));
         let fresh = GoalSeed::Cast(Cast::new((caster, target), [3, 4], 5)).insert_in(&mut world, true).unwrap();
         assert!(
-            matches!(world.goals().get_raw(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
+            matches!(world.goals().get(fresh).unwrap().state,GoalKind::Calamity(c) if c.x==3 && c.y==4 && c.technology==5)
         );
         world.unit_ids.unregister(10, caster as usize);
         let missing = GoalSeed::Bare(GOAL_CAST_CALAMITY).insert_in(&mut world, false).unwrap();
         world.goals_mut().set_kind_state(missing, GoalKind::Calamity(saved));
         assert_eq!((missing, GoalLinks::SavedCast).prepare_in(&mut world), 3);
         assert!(
-            matches!(world.goals().get_raw(missing).unwrap().state,GoalKind::Calamity(c) if c.source==Held::None && c.target==Held::None)
+            matches!(world.goals().get(missing).unwrap().state,GoalKind::Calamity(c) if c.source==Held::None && c.target==Held::None)
         );
         assert_eq!(world.units().holders(src), Some(3));
         assert_eq!(world.units().holders(dst), Some(3));

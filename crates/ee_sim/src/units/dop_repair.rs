@@ -290,7 +290,7 @@ impl RecordUpdate for Repaired {
     fn apply(self, world: &mut crate::World, unit: u64) -> bool {
         use crate::world::GoalKind;
         let goal = self.goal;
-        let Some(record) = world.goals().get_raw(goal) else {
+        let Some(record) = world.goals().get(goal) else {
             return false;
         };
         match self.follow_up(record.kind) {
@@ -413,7 +413,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
                 let call = super::goal_obj::GoalCall::from_record(
                     goal,
                     super::rust_goal::GoalAction::Repair,
-                    world.goals().get_raw(goal),
+                    world.goals().get(goal),
                 );
                 return GoalWork::Repair(goal, call);
             }

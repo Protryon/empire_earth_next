@@ -53,7 +53,7 @@ impl FlightOrder {
     fn read(world: &crate::World, (class, unit): (u64, u64), retained: Option<u64>) -> Self {
         let aircraft = crate::units::rec::unit_and_class_in(world, unit);
         let goal = retained.or_else(|| aircraft?.0.complex.mGoalState.map(crate::ids::GoalId::to_raw)).unwrap_or(0);
-        let record = world.goals().get_raw(goal);
+        let record = world.goals().get(goal);
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {

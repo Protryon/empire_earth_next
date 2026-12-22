@@ -347,7 +347,7 @@ impl CopyPair<'_> {
         let goal = world.units().get_by_handle(self.source)?.owned_goal_queue(queue)?.goal(index)?;
         let unload = world
             .goals()
-            .get_raw(goal)
+            .get(goal)
             .filter(|r| r.kind == GOAL_UNLOAD_TRANSPORT && self.read(Query::SamePlayer(self.source)) != 0)
             .map(|r| {
                 super::goal_obj::GoalCall::from_record(goal, super::rust_goal::GoalAction::UnloadSetTransport, Some(r))

@@ -122,7 +122,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
         w.session().update(|sim_world| crate::units::goal_obj::clone_goal_in(w.session(), source, sim_world));
     assert_ne!(destination, source);
     w.session().inspect(|world| {
-        let record = world.goals().get_raw(destination).unwrap();
+        let record = world.goals().get(destination).unwrap();
         assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
     });
     assert_eq!(

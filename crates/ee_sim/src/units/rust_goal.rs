@@ -479,7 +479,7 @@ impl GoalUpdate {
             Self::Detach => return goals.take_kind_state(goal).map_or(GoalEffect::Done, GoalEffect::Detached),
             Self::Delete => return goal_obj::retire_in(goals, goal),
             Self::FreeSlot => {
-                goals.remove_raw(goal);
+                goals.remove(goal);
             }
             Self::Path(edit) => edit.apply_in(goals, goal),
             Self::Gather(edit) => edit.apply_in(goals, goal),
@@ -499,12 +499,12 @@ impl GoalUpdate {
             }
             Self::ExploreTile(tile) => crate::units::explore::set_tile_in(goals, goal, tile),
             Self::Active(active) => {
-                if let Some(g) = goals.get_raw_mut(goal) {
+                if let Some(g) = goals.get_mut(goal) {
                     g.is_active = active
                 }
             }
             Self::Restore(f) => {
-                let Some(g) = goals.get_raw_mut(goal) else { return GoalEffect::Restored(BodySnapshot::Other) };
+                let Some(g) = goals.get_mut(goal) else { return GoalEffect::Restored(BodySnapshot::Other) };
                 g.action = f.action;
                 g.b1c = f.b1c;
                 g.id = f.id;
@@ -1811,7 +1811,7 @@ impl LoadHost for OpHost<'_> {
                     .and_then(|owner| world.units().get_by_handle(owner))
                     .and_then(|u| u.owned_goal_queue(1))
                     .and_then(|queue| queue.goal(0))
-                    .and_then(|goal| world.goals().get_raw(goal));
+                    .and_then(|goal| world.goals().get(goal));
                 if queued.is_some_and(|goal| goal.kind == GOAL_LOAD_GARRISON) {
                     Replacement::ClearGarrison
                 } else if same {

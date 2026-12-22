@@ -177,7 +177,7 @@ impl super::cls_condition::NearbyRequest {
         if self.check_targeting && !super::cls_condition::OrderRule::Target.read(world, unit) {
             return None;
         }
-        LiveSearch { world, unit, goal: world.goals().get_raw(self.goal) }.plan()
+        LiveSearch { world, unit, goal: world.goals().get(self.goal) }.plan()
     }
 }
 
@@ -222,7 +222,7 @@ impl TargetInput for crate::World {
     }
     fn current_goal(&mut self, unit: u64) -> Option<(u8, bool)> {
         let id = crate::units::rec::unit_in(self, unit)?.complex.mGoalState?;
-        let goal = self.goals().get_raw(id.to_raw())?;
+        let goal = self.goals().get(id.to_raw())?;
         Some((goal.kind, goal.b1c))
     }
     fn is_land_building(&mut self, target: u64) -> bool {

@@ -921,7 +921,7 @@ mod tests {
         assert_ne!(copy, original);
         assert_eq!(group_in(&world, copy), group);
         assert_eq!(order_point(&world, copy), first);
-        assert!(world.goals().get_raw(copy).unwrap().b1c);
+        assert!(world.goals().get(copy).unwrap().b1c);
         assert_eq!(world.units().holders(a), Some(before.0 + 1));
         assert_eq!(world.units().holders(b), Some(before.1 + 1));
     }
@@ -944,7 +944,7 @@ mod tests {
             let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
             let patrol = Patrol { group: Held::Object(group), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
-            world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 7;
+            world.goals_mut().get_mut(goal).unwrap().path_attempts = 7;
             if retained {
                 world.units_mut().add_holder(last_id);
             }
@@ -957,14 +957,14 @@ mod tests {
                 assert_eq!(release.unit, last);
                 let turned = Patrol { forward: false, ..patrol };
                 assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==turned));
-                assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 7);
+                assert_eq!(world.goals().get(goal).unwrap().path_attempts, 7);
                 assert_eq!(world.units().holders(first_id), Some(1));
                 world.units_mut().remove(last_id);
                 assert!(matches!(PointChange::Resume(selection).prepare_in(&mut world), ControlFlow::Break(true)));
             }
             assert_eq!(order_point(&world, goal), first);
             assert_eq!(world.units().holders(first_id), Some(2));
-            assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 0);
+            assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
         }
     }
 
@@ -1006,17 +1006,17 @@ mod tests {
                 let copy = GoalSeed::CopyPatrol(p).insert_in(&mut world, true).unwrap();
                 assert_eq!(group_in(&world, copy), group.to_raw());
                 assert_eq!(order_point(&world, copy), first);
-                assert!(world.goals().get_raw(copy).unwrap().b1c);
+                assert!(world.goals().get(copy).unwrap().b1c);
                 assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 1);
                 // The release callback observes the old point with the new direction.
                 let (patrol, next) = step.unwrap();
                 assert!(matches!(world.goals().kind_state(goal),Some(GoalKind::Patrol(current)) if *current==patrol));
                 assert_eq!(patrol.target.object(), last);
-                world.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 7;
+                world.goals_mut().get_mut(goal).unwrap().path_attempts = 7;
                 assert!(SelectPoint { goal, patrol, point: PatrolPoint::Next(next) }.prepare_in(&mut world));
                 assert_eq!(order_point(&world, goal), first);
                 assert_eq!(world.units().get_by_handle(first).unwrap().reference_count, before + 2);
-                assert_eq!(world.goals().get_raw(goal).unwrap().path_attempts, 0);
+                assert_eq!(world.goals().get(goal).unwrap().path_attempts, 0);
             }
         }
     }

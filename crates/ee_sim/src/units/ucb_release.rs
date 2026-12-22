@@ -339,7 +339,7 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(
 
 /// A suitable attack on a live target can be cloned. Otherwise issue a move order.
 fn attack_destination(world: &crate::World, goal: u64, suits: bool) -> Option<[i32; 2]> {
-    let target = world.goals().get_raw(goal).and_then(|g| match &g.state {
+    let target = world.goals().get(goal).and_then(|g| match &g.state {
         crate::world::GoalKind::AttackUnit(attack)
             if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
         {

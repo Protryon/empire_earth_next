@@ -18,7 +18,7 @@ pub(crate) struct WorkerTarget {
 impl WorkerTarget {
     pub(crate) fn read(world: &crate::World, goal: u64) -> Self {
         use crate::world::GoalKind;
-        let Some(record) = world.goals().get_raw(goal) else { return Self::default() };
+        let Some(record) = world.goals().get(goal) else { return Self::default() };
         match (record.kind, &record.state) {
             (super::gather::GOAL_GATHER, state) => {
                 let (unit, waiting) = match state {
@@ -321,7 +321,7 @@ pub fn visual_location_in(world: &crate::World, goal: u64) -> [f32; 3] {
 /// unit already, so drawing a segment needs no goal action or new holder.
 pub fn visual_target_in(world: &crate::World, goal: u64) -> Option<crate::ids::UnitId> {
     use crate::world::GoalKind;
-    let order = world.goals().get_raw(goal)?;
+    let order = world.goals().get(goal)?;
     let target = match &order.state {
         GoalKind::Load(load) if order.kind == super::load::GOAL_LOAD_GARRISON => load.container(),
         GoalKind::AttackUnit(attack) if order.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT => attack.target,
@@ -501,7 +501,7 @@ mod tests {
             assert!(!facts.site_taken(&world));
         }
         assert_eq!(WorkerTarget::read(&crate::World::new(), goal).gather_waiting, None);
-        world.goals_mut().remove_raw(goal);
+        world.goals_mut().remove(goal);
         assert_eq!(WorkerTarget::read(&world, goal).unit, 0);
     }
 
@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(goals.kind_id(loaded), (9, u32::MAX));
         let next = goals.alloc(1, true, 0).to_raw();
         assert_eq!(goals.kind_id(next), (1, 0));
-        goals.remove_raw(loaded);
+        goals.remove(loaded);
         assert_eq!(goals.kind_id(loaded), (0, 0));
     }
 
@@ -561,7 +561,7 @@ mod tests {
         AddPassengers::Handles(goal, &[carrier, early, carrier]).prepare_in(&mut world);
         assert_eq!(passengers_in(&world, goal), [0, early, late, carrier]);
         assert_eq!(holders(&world, carrier), Some(3));
-        world.goals_mut().remove_raw(goal);
+        world.goals_mut().remove(goal);
         let retired = world.units().id_of_handle(carrier).unwrap();
         world.units_mut().remove(retired);
         let replacement = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[] }.prepare_in(&mut world).goal;
@@ -612,7 +612,7 @@ mod tests {
         world.goals_mut().set_counter(29);
         for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
             let handle = GoalSeed::Saved(kind).insert_in(&mut world, false).unwrap();
-            let record = world.goals().get_raw(handle).unwrap();
+            let record = world.goals().get(handle).unwrap();
             assert_eq!(record.kind, kind);
             assert_eq!(record.id, 29);
             assert_eq!(world.goals().counter(), 29);

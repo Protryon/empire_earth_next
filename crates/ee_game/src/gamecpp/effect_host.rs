@@ -475,7 +475,7 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
             let cx = world.units().get(source.unit.mComplexUnit?)?;
             let queue = cx.owned_goal_queue(queue as usize).expect("live unit goal queue");
             let goal = queue.goals.last().copied().unwrap_or(0);
-            let location = world.goals().get_raw(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
+            let location = world.goals().get(goal).is_some_and(|g| i64::from(g.kind) == FX_GOAL_LOCATION);
             let unloading = cx
                 .complex
                 .mActiveGoal
@@ -693,7 +693,7 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
     use ee_sim::units::goal_calls;
     let queue = unit.owned_goal_queue(segment.queue as usize)?;
     let goal = queue.goal(segment.goal as usize).unwrap_or(0);
-    let kind = world.goals().get_raw(goal).map_or(0, |r| i64::from(r.kind));
+    let kind = world.goals().get(goal).map_or(0, |r| i64::from(r.kind));
     let mut step = EeGfxGoalStep { kind: GoalKind::of(kind), ..Default::default() };
     if step.kind == GoalKind::Location && goal_calls::location_goal_of_in(world, goal).auto_waypoint {
         step.auto_waypoint = true;

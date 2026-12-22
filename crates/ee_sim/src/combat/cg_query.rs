@@ -813,16 +813,16 @@ mod tests {
         let attack = |target| {
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() })
         };
-        w.goals_mut().get_raw_mut(goal).unwrap().state = attack(target);
+        w.goals_mut().get_mut(goal).unwrap().state = attack(target);
         let path = || super::super::world::AttackRoute { target, reachable: true, tile: Some((0, 0)) };
         let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, goal);
         assert!(!check.melee);
         let no_tile = super::super::world::AttackRoute { tile: None, ..path() };
         assert_eq!(no_tile.capture_from_zero(), (check.target, [0, 0, 0]));
-        w.goals_mut().get_raw_mut(goal).unwrap().path_attempts = 25;
+        w.goals_mut().get_mut(goal).unwrap().path_attempts = 25;
         assert!((check, Some(path())).prepare_in(&mut w));
         let check = ReachCheck::read(GoalRecord::in_world(&w, goal), unit, goal);
-        let base = w.goals_mut().get_raw_mut(goal).unwrap();
+        let base = w.goals_mut().get_mut(goal).unwrap();
         base.path_attempts = 26;
         base.state = attack(other);
         assert!(!(check, Some(path())).prepare_in(&mut w));

@@ -276,7 +276,7 @@ impl MoveHost for ClsGame<'_> {
                         if let Some(goal) = step
                             .world
                             .goals()
-                            .get_raw(attack)
+                            .get(attack)
                             .filter(|g| g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8)
                         {
                             let first = match &goal.state {

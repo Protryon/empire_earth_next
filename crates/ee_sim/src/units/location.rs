@@ -138,7 +138,7 @@ pub(super) enum PathEdit {
 
 impl PathEdit {
     pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
-        let Some(record) = goals.get_raw_mut(goal) else {
+        let Some(record) = goals.get_mut(goal) else {
             // Synthetic handles in unit tests keep their kind state outside the arena.
             #[cfg(test)]
             if !matches!(self, Self::Formation { .. } | Self::MovementPoint(_)) {

@@ -262,7 +262,7 @@ impl Inheritance {
     /// BuildFields and LoadFields only return held handles and populate scratch IO.
     /// Read those targets with the order, after Suits has finished.
     fn suitable(world: &crate::World, queued: u64, created: u64) -> Self {
-        let Some(order) = world.goals().get_raw(queued) else { return Self::Copy(queued) };
+        let Some(order) = world.goals().get(queued) else { return Self::Copy(queued) };
         match order.kind {
             GOAL_BUILD_REPAIR => Self::Build(match &order.state {
                 crate::world::GoalKind::Build(build) => build.target(),
@@ -613,7 +613,7 @@ pub(crate) mod game {
     use super::*;
 
     fn active_load(world: &crate::World, queued: u64) -> Option<goal_obj::GoalCall> {
-        let source = world.goals().get_raw(queued)?;
+        let source = world.goals().get(queued)?;
         let (GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(manifest)) = (source.kind, &source.state) else {
             return None;
         };

@@ -314,11 +314,8 @@ pub(super) fn transport_assignment(
     let units = world.units();
     let complex =
         crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
-    let call = crate::units::goal_obj::GoalCall::from_record(
-        goal,
-        GoalAction::UnloadSetTransport,
-        world.goals().get_raw(goal),
-    );
+    let call =
+        crate::units::goal_obj::GoalCall::from_record(goal, GoalAction::UnloadSetTransport, world.goals().get(goal));
     (call, complex)
 }
 

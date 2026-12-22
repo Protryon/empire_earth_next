@@ -685,7 +685,7 @@ fn the_heal_goal_through_the_dispatch() {
         .update(|sim_world| run(GoalAction::Clone, goal, 0, 1, &mut w, &mut p, sim_world))
         .0 as u64;
     w.session().inspect(|world| {
-        let record = world.goals().get_raw(copy).unwrap();
+        let record = world.goals().get(copy).unwrap();
         assert_eq!((record.kind, record.b1c), (GOAL_HEAL_UNIT, true));
     });
     assert_eq!(

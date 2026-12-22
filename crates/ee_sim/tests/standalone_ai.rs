@@ -1957,7 +1957,7 @@ fn installed_rally_updates_only_the_production_goal_queue() {
         assert!(producer.owned_goal_queue(0).unwrap().goals.is_empty());
         let queue = producer.owned_goal_queue(1).unwrap();
         assert_eq!(queue.goals.len(), 1);
-        let GoalKind::Location(location) = &world.goals().get_raw(queue.goals[0]).unwrap().state else {
+        let GoalKind::Location(location) = &world.goals().get(queue.goals[0]).unwrap().state else {
             panic!("expected a move goal")
         };
         assert_eq!([location.location[0], location.location[1]], [10.5, 9.5]);
@@ -2325,7 +2325,7 @@ fn installed_boarding_clones_the_carrier_order_for_its_passenger() {
                 let queue = unit.owned_goal_queue(0).unwrap();
                 assert_eq!(queue.goals.len(), 1, "{verb}: {handle}");
                 let goal = queue.goals[0];
-                assert_eq!(world.goals().get_raw(goal).unwrap().kind, kind);
+                assert_eq!(world.goals().get(goal).unwrap().kind, kind);
                 goal
             });
             assert_ne!(goals[0], goals[1]);
@@ -2790,7 +2790,7 @@ fn installed_warship_hit_orders_a_retreat_and_respects_the_match_clock() {
             assert_eq!(zones.iter().map(|zone| zone.time).collect::<Vec<_>>(), expected);
             let queue = world.units().get_by_handle(worker).unwrap().owned_goal_queue(0).unwrap();
             assert!(queue.goals.iter().any(|&key| matches!(
-                &world.goals().get_raw(key).unwrap().state,
+                &world.goals().get(key).unwrap().state,
                 GoalKind::Location(location) if location.forced_move && location.location == [5.,4.,0.]
             )));
         });
@@ -2883,7 +2883,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
         let formation = ee_sim::formations::units::formation_fields_in(world, group.formation);
         assert_eq!(formation.mType, 5);
         assert!(formation.mB5C);
-        let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(group.goal).unwrap().state else {
+        let ee_sim::world::GoalKind::Location(location) = &world.goals().get(group.goal).unwrap().state else {
             panic!("missing location order")
         };
         assert!(location.forced_move);
@@ -2906,7 +2906,7 @@ fn installed_citizen_receives_a_forced_move_to_a_valid_tile() {
             .goals
             .iter()
             .filter_map(|&key| {
-                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key)?.state else {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get(key)?.state else {
                     return None;
                 };
                 location.auto_waypoint.then_some([location.location[0], location.location[1]])
@@ -3648,7 +3648,7 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
             let cx = &actor.complex;
             let goals = &actor.owned_goal_queue(0).unwrap().goals;
             let destination = goals.first().map(|&key| {
-                let ee_sim::world::GoalKind::Location(location) = &world.goals().get_raw(key).unwrap().state else {
+                let ee_sim::world::GoalKind::Location(location) = &world.goals().get(key).unwrap().state else {
                     panic!("expected a move goal")
                 };
                 location.location

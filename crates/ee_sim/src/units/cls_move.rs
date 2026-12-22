@@ -165,7 +165,7 @@ impl super::step::UnitStep<'_> {
 
     /// After dropping a path, the attack handle and route may both have changed.
     pub(super) fn begin_route(self, class: u64, attack: u64) -> (i32, Option<Ge3DPoint>) {
-        if self.world.goals().get_raw(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
+        if self.world.goals().get(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
             Sidestep::Reset.apply_in(self.world, attack);
         }
         Route::read(self.world, class, self.world.units().get_by_handle(self.handle)).start()
@@ -181,7 +181,7 @@ impl super::goal_obj::GoalMutation for FleeGoal {
     type Pending = (u64, bool);
 
     fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
-        let keep = world.goals().get_raw(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
+        let keep = world.goals().get(self.previous).is_some_and(|goal| i32::from(goal.kind) == MV_GOAL_EXPLORE);
         let goal = super::goal_obj::GoalSeed::Location(super::location::EeUnitsLocationGoal {
             location: [self.to[0], self.to[1], 0.],
             forced_move: true,
@@ -271,7 +271,7 @@ pub(super) fn retarget_candidate(world: &crate::World, attack: u64, goal: u64) -
     };
     let target = super::rec::complex_handle_in(world, target);
     let wall = super::rec::unit_and_class_in(world, target).and_then(|(_, c)| c).is_some_and(|c| c.fields.mIsWall);
-    (wall || !world.goals().get_raw(goal).is_some_and(|g| g.b1c)).then_some(target)
+    (wall || !world.goals().get(goal).is_some_and(|g| g.b1c)).then_some(target)
 }
 
 /// Capture the two goal handles with the actor's current collision geometry.
@@ -1123,7 +1123,7 @@ impl crate::units::step::UnitStep<'_> {
             unit.rts.mPlayer
         });
         let player = crate::units::rec::player_handle_in(self.world, owner);
-        let record = self.world.goals_mut().get_raw_mut(goal);
+        let record = self.world.goals_mut().get_mut(goal);
         let b1d = record.as_ref().is_some_and(|g| g.b1d);
         let location_order = record.filter(|g| i32::from(g.kind) == MV_GOAL_LOCATION);
         let options = match location_order {

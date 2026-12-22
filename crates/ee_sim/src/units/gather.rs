@@ -1286,7 +1286,7 @@ mod tests {
         for (point, reached) in [([3., 4., 0.], true), ([3., 6., 0.], false)] {
             session.0.lock().unwrap().units_mut().get_mut(key).unwrap().waypoints.as_mut().unwrap().add(point, [0.; 3]);
             host.path_taken(goal, unit, &mut session.0.lock().unwrap());
-            assert_eq!(session.0.lock().unwrap().goals().get_raw(goal).unwrap().is_active, reached);
+            assert_eq!(session.0.lock().unwrap().goals().get(goal).unwrap().is_active, reached);
         }
     }
 

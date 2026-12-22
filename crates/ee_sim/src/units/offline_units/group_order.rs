@@ -46,7 +46,7 @@ impl GroupOrder {
             None
         } else {
             let base = goal_base_in(w, key).ok_or("missing group goal")?;
-            match &w.goals().get_raw(key).unwrap().state {
+            match &w.goals().get(key).unwrap().state {
                 GoalKind::Location(g) if base.kind == GOAL_LOCATION => Some((base, Plan::Location(*g))),
                 GoalKind::Explore(g) if base.kind == GOAL_EXPLORE => Some((base, Plan::Explore(g.clone()))),
                 GoalKind::Gather(g) if base.kind == GOAL_GATHER => {

@@ -270,6 +270,44 @@ define_generational_id! {
     GhostId;
 }
 
+impl GoalId {
+    /// A key no arena hands out, for test hosts that never store the goal. It resolves to nothing, like a stale key.
+    #[cfg(test)]
+    pub(crate) const fn fixture(tag: u32) -> Self {
+        Self::from_parts(tag, u32::MAX)
+    }
+}
+
+/// What the goal store and the goal queries take while the callers move from packed `u64` handles to [`GoalId`].
+/// The `u64` implementation goes with its last caller.
+pub trait GoalKey: Copy {
+    /// The key, or `None` when no goal is linked.
+    fn goal_id(self) -> Option<GoalId>;
+}
+
+impl GoalKey for GoalId {
+    fn goal_id(self) -> Option<GoalId> {
+        Some(self)
+    }
+}
+
+impl GoalKey for Option<GoalId> {
+    fn goal_id(self) -> Option<GoalId> {
+        self
+    }
+}
+
+impl GoalKey for u64 {
+    fn goal_id(self) -> Option<GoalId> {
+        // Test hosts use small numbers without a generation.
+        #[cfg(test)]
+        if self != 0 && self >> 32 == 0 {
+            return Some(GoalId::fixture(self as u32));
+        }
+        GoalId::from_raw(self)
+    }
+}
+
 macro_rules! define_opaque_handle {
     ($($(#[$meta:meta])* $name:ident;)*) => {
         $(

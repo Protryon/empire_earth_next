@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(1), Some(&before));
         assert_eq!(visual_location_in(&world, goal), [1., 2., 3.]);
         world.groups_mut().remove(group);
-        world.goals_mut().remove_raw(goal);
+        world.goals_mut().remove(goal);
         world.units_mut().remove(id);
         assert_eq!(
             delayed,

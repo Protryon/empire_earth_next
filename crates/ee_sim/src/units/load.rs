@@ -145,7 +145,7 @@ impl Load {
 /// A manifest is immutable for the lifetime of an operation. Reentrant
 /// edits publish a new manifest before issuing any reference callbacks.
 pub(crate) fn passengers_in(world: &crate::World, goal: u64) -> &[u64] {
-    let Some(record) = world.goals().get_raw(goal) else { return &[] };
+    let Some(record) = world.goals().get(goal) else { return &[] };
     match (record.kind, &record.state) {
         (GOAL_LOAD_TRANSPORT | GOAL_LOAD_GARRISON, crate::world::GoalKind::Load(load)) => &load.units,
         _ => &[],
@@ -480,7 +480,7 @@ fn is_load(kind: u8) -> bool {
 pub(super) fn contains_in(world: &crate::World, goal: u64, unit: u64) -> bool {
     world
         .goals()
-        .get_raw(goal)
+        .get(goal)
         .is_some_and(|g| is_load(g.kind) && matches!(&g.state,GoalKind::Load(l) if l.units.contains(&unit)))
 }
 
@@ -638,7 +638,7 @@ impl NewManifest {
     /// tiles in that same borrow, still addressing the original generation.
     pub(super) fn publish(self, world: &mut crate::World) -> u64 {
         let Some(mut load) = self.load else { return self.goal };
-        if world.goals().get_raw(self.goal).is_none() {
+        if world.goals().get(self.goal).is_none() {
             return self.goal;
         }
         if !load.garrison() {

@@ -301,7 +301,7 @@ fn independent_orders_rebind_current_and_active_goals_and_preserve_queue_order()
     assert_eq!(later.time_left(7), 18);
     assert_eq!(dest.goals().get(current).unwrap().id, 41);
     assert_eq!(dest.goals().get(active).unwrap().id, 42);
-    assert_eq!(dest.goals().get_raw(later.goals[0]).unwrap().id, 43);
+    assert_eq!(dest.goals().get(later.goals[0]).unwrap().id, 43);
     assert_eq!(dest.goal_counter(), 43);
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     dest.goals_mut().get_mut(active).unwrap().path_attempts = 9;
@@ -345,7 +345,7 @@ fn member_path_phases_survive_without_the_original_formation() {
 fn a_tagged_member_location_requires_a_nonzero_known_phase() {
     let (mut world, key) = issued_route();
     let last = world.units().get(key).unwrap().owned_goal_queue(1).unwrap().goals[0];
-    let ee_sim::world::GoalKind::Location(goal) = &mut world.goals_mut().get_raw_mut(last).unwrap().state else {
+    let ee_sim::world::GoalKind::Location(goal) = &mut world.goals_mut().get_mut(last).unwrap().state else {
         unreachable!()
     };
     goal.group_path_state = 2;
@@ -824,7 +824,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     let heal = source.update(|sim_world| goal_calls::heal_in(&source, false, patient, sim_world));
     source.update(|sim_world| unit_set_goal_in(&source, healer, QueueEntry { index: 0, goal: heal }, false, sim_world));
     let bytes = source.update(|w| {
-        let GoalKind::Heal(g) = &mut w.goals_mut().get_raw_mut(heal).unwrap().state else { unreachable!() };
+        let GoalKind::Heal(g) = &mut w.goals_mut().get_mut(heal).unwrap().state else { unreachable!() };
         g.elapsed = 230;
         let command =
             script::class_action(w, w.class(ClassId::new(18)).unwrap(), script::action_id(b"TurnToFaceHealee"));

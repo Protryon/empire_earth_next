@@ -668,7 +668,7 @@ pub(super) fn tick(
 // DropUnsuitedGoals over its queues and its mGoalState and mActiveGoal)
 
 pub(crate) fn auto_waypoint_in(goals: &crate::world::goal::Goals, goal: u64) -> bool {
-    goals.get_raw(goal).is_some_and(automatic_location)
+    goals.get(goal).is_some_and(automatic_location)
 }
 
 fn automatic_location(record: &crate::world::Goal) -> bool {
@@ -1193,7 +1193,7 @@ impl QueuePass {
                         return Some(Callback::Abandon(goal_obj::GoalCall::from_record(
                             goal,
                             GoalAction::Abandon,
-                            world.goals().get_raw(goal),
+                            world.goals().get(goal),
                         )));
                     }
                     Phase::Clear
@@ -1205,7 +1205,7 @@ impl QueuePass {
                         return Some(Callback::Abandon(goal_obj::GoalCall::from_record(
                             goal,
                             GoalAction::Abandon,
-                            world.goals().get_raw(goal),
+                            world.goals().get(goal),
                         )));
                     }
                     Phase::Relink(LinkUpdate::Both)
@@ -1222,8 +1222,7 @@ impl QueuePass {
                     refresh_both_in(world, unit);
                     if let Some(goal) = front {
                         self.phase = Phase::Relink(LinkUpdate::Both);
-                        let suits =
-                            goal_obj::GoalCall::from_record(goal, GoalAction::Suits, world.goals().get_raw(goal));
+                        let suits = goal_obj::GoalCall::from_record(goal, GoalAction::Suits, world.goals().get(goal));
                         return Some(Callback::StartOrCancel { suits, goal });
                     }
                     Phase::Relink(LinkUpdate::Both)
@@ -1320,7 +1319,7 @@ impl QueuePass {
                         return Some(Callback::Suits(goal_obj::GoalCall::from_record(
                             goal,
                             GoalAction::Suits,
-                            world.goals().get_raw(goal),
+                            world.goals().get(goal),
                         )));
                     }
                     next
@@ -1348,7 +1347,7 @@ impl QueuePass {
                 }
                 Phase::Advance { start_all } => {
                     let goal = update_links_in(world, unit, LinkUpdate::Current);
-                    let record = world.goals().get_raw(goal);
+                    let record = world.goals().get(goal);
                     let auto = record.is_some_and(automatic_location);
                     let next = if auto { Phase::DropFinished { start_all } } else { Phase::Relink(LinkUpdate::Both) };
                     if goal != 0 && (start_all || !auto) {
@@ -1674,7 +1673,7 @@ mod tests {
                     assert!(!state.forced_move);
                 } else {
                     assert_eq!(queue, &[goal]);
-                    assert!(w.goals().get_raw(old).is_none());
+                    assert!(w.goals().get(old).is_none());
                     assert!(matches!(w.goals().kind_state(goal), Some(GoalKind::AttackUnit(a)) if a.target == target));
                 }
             });
@@ -2098,17 +2097,17 @@ mod tests {
         let pending = clear.advance(&mut world, unit);
         assert!(pending.is_some());
         assert_eq!(clear.slots.start, 2);
-        assert!(world.goals().get_raw(first).is_none());
-        assert!(world.goals().get_raw(combat).is_some());
+        assert!(world.goals().get(first).is_none());
+        assert!(world.goals().get(combat).is_some());
         // Model a destructor replacing slot 2 and appending a fourth goal.
         let q = world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap();
         q.goals[2] = replacement;
         q.goals.push(appended);
-        world.goals_mut().remove_raw(combat);
+        world.goals_mut().remove(combat);
         assert!(clear.advance(&mut world, unit).is_none());
-        assert!(world.goals().get_raw(removed).is_some());
-        assert!(world.goals().get_raw(replacement).is_none());
-        assert!(world.goals().get_raw(appended).is_some());
+        assert!(world.goals().get(removed).is_some());
+        assert!(world.goals().get(replacement).is_none());
+        assert!(world.goals().get(appended).is_some());
         assert_eq!(world.units().get(id).unwrap().owned_goal_queue(0), Some(&queue(unit, &[])));
     }
 

@@ -144,7 +144,7 @@ fn the_ground_goal_through_the_dispatch() {
         .update(|sim_world| run(GoalAction::Clone, GOAL_ATTACK_GROUND, goal, 0, 1, &mut h, &mut q, sim_world))
         .0 as u64;
     h.session().inspect(|world| {
-        let record = world.goals().get_raw(copy).unwrap();
+        let record = world.goals().get(copy).unwrap();
         assert_eq!((record.kind, record.b1c), (GOAL_ATTACK_GROUND, true));
     });
     let mut r = [0.0f32; 3];

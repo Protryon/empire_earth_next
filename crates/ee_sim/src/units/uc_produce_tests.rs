@@ -470,7 +470,7 @@ fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
     let (id, boat) = launch(CATEGORY_NAVAL_CITIZEN as u32);
     assert_eq!(default_fishing_order(&mut world, land), None);
     let order = default_fishing_order(&mut world, boat).unwrap();
-    assert!(matches!(world.goals().get_raw(order).unwrap().state, crate::world::GoalKind::Gather(_)));
+    assert!(matches!(world.goals().get(order).unwrap().state, crate::world::GoalKind::Gather(_)));
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(order);
     assert_eq!(default_fishing_order(&mut world, boat), None);
     world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();

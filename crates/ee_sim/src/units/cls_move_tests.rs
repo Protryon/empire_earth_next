@@ -1025,7 +1025,7 @@ fn fleeing_preserves_only_the_original_explore_generation() {
     let flee = || FleeGoal { previous: explore.to_raw(), to: [5., 6.] };
     let (location, keep) = flee().prepare_in(&mut world);
     assert!(keep);
-    let crate::world::GoalKind::Location(record) = &world.goals().get_raw(location).unwrap().state else {
+    let crate::world::GoalKind::Location(record) = &world.goals().get(location).unwrap().state else {
         panic!("expected flee location");
     };
     assert_eq!(record.location, [5., 6., 0.]);

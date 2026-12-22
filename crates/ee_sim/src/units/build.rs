@@ -2396,14 +2396,14 @@ pub(crate) mod tests {
         let first = goal();
         let second = goal();
         assert!(matches!((first, GoalUpdate::Delete).prepare_in(&mut world), GoalEffect::Done));
-        assert!(world.goals().get_raw(first).is_none());
+        assert!(world.goals().get(first).is_none());
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 1);
         assert_eq!(world.units().holders(key), Some(1));
         let GoalEffect::Final(release) = (second, GoalUpdate::Delete).prepare_in(&mut world) else {
             panic!("last holder must yield to unit teardown")
         };
         assert_eq!(release.unit, target);
-        assert!(matches!(world.goals().get_raw(second).unwrap().state, GoalKind::Empty));
+        assert!(matches!(world.goals().get(second).unwrap().state, GoalKind::Empty));
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
         // LastDereference keeps the final holder visible through model cleanup.
         assert_eq!(world.units().holders(key), Some(1));

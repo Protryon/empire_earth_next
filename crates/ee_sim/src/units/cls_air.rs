@@ -1028,7 +1028,7 @@ mod tests {
             let point = Ge3DPoint { x: 0.25, y: 0.5, z: 6. };
             let (goal, keep) = FlightGoal { unit, point, runway }.prepare_in(world);
             assert_eq!(keep, runway);
-            let crate::world::GoalKind::Location(location) = &world.goals().get_raw(goal).unwrap().state else {
+            let crate::world::GoalKind::Location(location) = &world.goals().get(goal).unwrap().state else {
                 panic!("expected a location")
             };
             assert_eq!(location.location, [0.25, 0.5, expected]);

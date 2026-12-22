@@ -881,7 +881,7 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
             return None;
         }
         let goal = view.goal_handle();
-        let base = world.goals().get_raw(goal);
+        let base = world.goals().get(goal);
         let kind = base.map_or(0, |g| g.kind);
         let attack = kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
         let keep_attack = attack && base.is_some_and(|g| !g.b1c);
@@ -930,7 +930,7 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
         if self.replaced {
             return true;
         }
-        let Some(record) = world.goals().get_raw(current) else { return false };
+        let Some(record) = world.goals().get(current) else { return false };
         let Some(order) = movement_of(record) else { return false };
         let tile = |p: [f32; 3]| (um::floor(p[0]), um::floor(p[1]));
         let target = tile(order.location);

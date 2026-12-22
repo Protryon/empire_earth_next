@@ -375,7 +375,7 @@ fn group_delivery_resolves_the_live_goal_again_after_each_insertion() {
     };
     for (point, flag) in [(2., false), (1., true)] {
         let Delivery::Goal { goal, keep_attack: false } = delivery.apply(&mut world, handle) else { panic!() };
-        assert_eq!(world.goals().get_raw(goal).unwrap().b1c, flag);
+        assert_eq!(world.goals().get(goal).unwrap().b1c, flag);
         let Some(GoalKind::Location(move_to)) = world.goals().kind_state(goal) else { panic!() };
         assert_eq!(move_to.location, [point; 3]);
         assert!(move_to.auto_waypoint);
