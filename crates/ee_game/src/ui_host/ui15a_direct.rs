@@ -89,40 +89,27 @@ pub(crate) fn cem_save(sim_world: &mut ee_sim::World) -> u32 {
     crate::campaign::with_error(err, |error| crate::campaign::campaign_save(editor_campaign(), error, sim_world)) as u32
 }
 
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->FindFile(CEC.GetCampaignName() + gCampaignExtension, kScratchCampaignEditorSpec)`.
-pub(crate) fn cem_find_campaign() -> i64 {
+/// The editor's campaign file in the campaigns' folder; the caller deletes it.
+pub(crate) fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::new();
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     joined.extend_from_slice(gobj::gCampaignExtension);
-    let status = slots::with_campaign_path(0, |path| match path.find_owned(&joined) {
-        Ok(found) => {
-            slots::CAMPAIGN_EDITOR_SPEC.set(found.into_handle());
-            0
-        }
-        Err(error) => error.code(),
-    });
-    i64::from(status)
+    slots::with_campaign_path(0, |path| path.find_owned(&joined)).map(|found| found.into_handle())
 }
 
-/// `archive->FindFile("Scenarios\\" + gU52A280 + EEShimText(text) + gScenarioExtension, kScratchCampaignEditorFile)`.
+/// The scenario `text` in the campaign's archive; the caller deletes it.
 pub(crate) fn cem_archive_find(
     archive: crate::menu::file_archive::ArchiveKey,
     text: EeScreensShimText,
-) -> ee_base::fs::Result<()> {
+) -> ee_base::fs::Result<FileHandle> {
     let mut joined = Vec::from(&b"Scenarios\\"[..]);
     joined.extend_from_slice(gobj::gU52A280);
     joined.extend_from_slice(until_nul(text.bytes()));
     joined.extend_from_slice(gobj::gScenarioExtension);
     crate::menu::file_archive::with(archive, |a| {
         let (found, status) = archive_find_file(a, &joined).ok_or(ee_base::fs::Error::NotFound)?;
-        slots::CAMPAIGN_EDITOR_FILE.set(found.into_handle());
-        status
+        status.map(|()| found.into_handle())
     })
-}
-
-/// `delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)`.
-pub(crate) fn cem_file_delete() {
-    fs_direct::spec_delete(slots::CAMPAIGN_EDITOR_FILE.take());
 }
 
 // ---- sounds (EEScreens.cpp)
@@ -1912,46 +1899,25 @@ pub(crate) fn open_save_game_file(
     Ok(())
 }
 
-// Staged names and the editor's media report are distinct.
-// No list lock may span file I/O or a callback to the simulation.
-type NameList = std::sync::Mutex<Vec<Vec<u8>>>;
-static EDITOR_SCENARIOS: NameList = NameList::new(Vec::new());
-static EDITOR_LINES: NameList = NameList::new(Vec::new());
-
-pub(crate) fn cem_scenarios_clear() {
-    EDITOR_SCENARIOS.lock().unwrap().clear();
-}
-pub(crate) fn cem_scenarios_add(text: EeScreensShimText) {
-    crate::campaign::list_push(&mut EDITOR_SCENARIOS.lock().unwrap(), text.bytes());
-}
-pub(crate) fn cem_set_scenarios() {
-    let names = EDITOR_SCENARIOS.lock().unwrap().clone();
+pub(crate) fn cem_set_scenarios(lines: &[Vec<u8>]) {
+    let mut names = Vec::with_capacity(lines.len());
+    for name in lines {
+        crate::campaign::list_push(&mut names, name);
+    }
     crate::campaign::replace_editor_scenarios(&names);
 }
-pub(crate) fn cem_lines_clear() {
-    EDITOR_LINES.lock().unwrap().clear();
-}
-pub(crate) fn cem_list(sim_world: &mut ee_sim::World) -> u32 {
+/// Appends to `lines`, even if a later file fails.
+pub(crate) fn cem_list(lines: &mut Vec<Vec<u8>>, sim_world: &mut ee_sim::World) -> u32 {
     let err = str_direct::scratch(S::kScratchCampaignEditorKept);
-    // ListScenarioFiles appends, deduplicating against previous entries even if a later file fails.
-    let mut lines = std::mem::take(&mut *EDITOR_LINES.lock().unwrap());
-    let result = crate::campaign::with_error(err, |error| {
-        crate::campaign::list_scenario_files(editor_campaign(), &mut lines, error, false, false, sim_world)
-    });
-    *EDITOR_LINES.lock().unwrap() = lines;
-    result as u32
+    crate::campaign::with_error(err, |error| {
+        crate::campaign::list_scenario_files(editor_campaign(), lines, error, false, false, sim_world)
+    }) as u32
 }
 pub(crate) fn cem_scenario_count() -> u32 {
     crate::campaign::scenario_count(editor_campaign()) as u32
 }
 pub(crate) fn cem_scenario(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&crate::campaign::scenario_at(editor_campaign(), index as usize));
-}
-pub(crate) fn cem_line_count() -> u32 {
-    EDITOR_LINES.lock().unwrap().len() as u32
-}
-pub(crate) fn cem_line(index: u32, out: EeScreensShimOut) {
-    out.0.extend_from_slice(&EDITOR_LINES.lock().unwrap()[index as usize]);
 }
 
 /// Names as a text gives them: each ended by a 0 byte.

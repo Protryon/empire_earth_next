@@ -559,14 +559,6 @@ pub fn lobby_copy_exists() -> bool {
     lobby_copy() != 0
 }
 
-pub fn cem_spec_clear() {
-    slots::CAMPAIGN_EDITOR_SPEC.set(FileHandle::NULL)
-}
-
-pub fn cem_file_clear() {
-    slots::CAMPAIGN_EDITOR_FILE.set(FileHandle::NULL)
-}
-
 pub fn ll_check_clear() {
     slots::LL_CHECK.set(FileHandle::NULL)
 }
@@ -585,11 +577,6 @@ pub fn sc_dsu_unit_clear() {
 
 pub fn sc_dsu_has_sound() -> bool {
     !slots::DEBUG_SOUND.get().is_null()
-}
-
-/// `EEScratch<unsigned char>(kScratchCEMByte)`.
-pub fn cem_file_byte() -> u32 {
-    u32::from(slots::CEM_BYTE.load(Ordering::Relaxed))
 }
 
 // ---- the chat log's colour

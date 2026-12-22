@@ -221,6 +221,7 @@ plain_args!(
     [Option<EventKey>; 4],
     HotKey,
     &[u32],
+    &[Vec<u8>],
     &ee_sim::app::capture::Recording
 );
 
@@ -230,6 +231,13 @@ impl ShimArg for &mut Vec<u8> {
         if let Some(queue) = fake.texts.get_mut(name).filter(|q| !q.is_empty()) {
             self.extend(queue.remove(0));
         }
+    }
+}
+
+impl ShimArg for &mut Vec<Vec<u8>> {
+    #[cfg(test)]
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        self.append(fake.texts.entry(name).or_default());
     }
 }
 
@@ -331,6 +339,14 @@ impl ShimRet for ee_base::fs::Result<u32> {
         } else {
             Ok(v as u32)
         }
+    }
+}
+
+/// A file: a negative answer is the negated error code, anything else the handle's number.
+#[cfg(test)]
+impl ShimRet for ee_base::fs::Result<FileHandle> {
+    fn from_fake(v: i64) -> Self {
+        ee_base::fs::Result::<u32>::from_fake(v).map(|raw| FileHandle::from_raw(raw as usize))
     }
 }
 
@@ -1244,21 +1260,16 @@ shims! {
     fn cem_set_civilization(text: EeScreensShimText) = es_direct::cem_set_civilization;
     fn cem_set_description(text: EeScreensShimText) = es_direct::cem_set_description;
     fn cem_set_password(text: EeScreensShimText) = es_direct::cem_set_password;
-    fn cem_scenarios_clear() = ui15a_direct::cem_scenarios_clear;
-    fn cem_scenarios_add(text: EeScreensShimText) = ui15a_direct::cem_scenarios_add;
-    fn cem_set_scenarios() = ui15a_direct::cem_set_scenarios;
+    fn cem_set_scenarios(names: &[Vec<u8>]) = ui15a_direct::cem_set_scenarios;
     @sim_world: &mut ee_sim::World; fn cem_load(file: EeScreensShimText) -> u32 = ui15a_direct::cem_load;
     @sim_world: &mut ee_sim::World; fn cem_save() -> u32 = ui15a_direct::cem_save;
-    fn cem_lines_clear() = ui15a_direct::cem_lines_clear;
-    @sim_world: &mut ee_sim::World; fn cem_list() -> u32 = ui15a_direct::cem_list;
+    @sim_world: &mut ee_sim::World; fn cem_list(lines: &mut Vec<Vec<u8>>) -> u32 = ui15a_direct::cem_list;
     fn cem_delete_reset() = fs_direct::cem_delete_reset;
     fn cem_delete_volume() = fs_direct::cem_delete_volume;
     fn cem_delete_directory() = fs_direct::cem_delete_directory;
     fn cem_delete_file(text: EeScreensShimText) = fs_direct::cem_delete_file;
     fn cem_delete() -> bool = fs_direct::cem_delete;
     fn cem_files_clear() = str_direct::cem_files_clear;
-    fn cem_spec_clear() = es_direct::cem_spec_clear;
-    fn cem_file_clear() = es_direct::cem_file_clear;
     fn cem_path_new(index: u32) = fs_direct::cem_path_new;
     fn cem_set_directory() = es_direct::cem_set_directory;
     fn cem_directory_volume() = fs_direct::cem_directory_volume;
@@ -1268,24 +1279,21 @@ shims! {
     fn cem_list_scenario_files() = str_direct::cem_list_scenario_files;
     fn cem_list_campaign_files() = str_direct::cem_list_campaign_files;
     @sim_world: &mut ee_sim::World; fn cem_built_in(text: EeScreensShimText) -> u32 = es_direct::cem_built_in;
-    fn cem_find_campaign() -> i64 = ui15a_direct::cem_find_campaign;
-    fn cem_archive_new() -> ArchiveKey = fs_direct::cem_archive_new;
+    fn cem_find_campaign() -> ee_base::fs::Result<FileHandle> = ui15a_direct::cem_find_campaign;
+    fn cem_archive_new(campaign: FileHandle) -> ArchiveKey = fs_direct::cem_archive_new;
     fn cem_archive_open(archive: ArchiveKey) -> ee_base::fs::Result<()> = fs_direct::cem_archive_open;
-    fn cem_archive_find(archive: ArchiveKey, text: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::cem_archive_find;
+    fn cem_archive_find(archive: ArchiveKey, text: EeScreensShimText) -> ee_base::fs::Result<FileHandle> = ui15a_direct::cem_archive_find;
     fn cem_archive_close(archive: ArchiveKey) = fs_direct::cem_archive_close;
     fn cem_archive_delete(archive: ArchiveKey) = fs_direct::cem_archive_delete;
-    fn cem_file_open() -> ee_base::fs::Result<()> = fs_direct::cem_file_open;
-    fn cem_file_length() -> ee_base::fs::Result<u32> = fs_direct::cem_file_length;
-    fn cem_file_read() = fs_direct::cem_file_read;
-    fn cem_file_byte() -> u32 = es_direct::cem_file_byte;
+    fn cem_file_open(file: FileHandle) -> ee_base::fs::Result<()> = fs_direct::cem_file_open;
+    fn cem_file_length(file: FileHandle) -> ee_base::fs::Result<u32> = fs_direct::cem_file_length;
+    fn cem_file_byte(file: FileHandle) -> ee_base::fs::Result<u32> = fs_direct::cem_file_byte;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = fs_direct::cem_file_checksum;
     fn cem_differs_format() = str_direct::cem_differs_format;
     fn cem_differs_print(text: EeScreensShimText, name: EeScreensShimText) = str_direct::cem_differs_print;
     fn cem_differs_show() = scr_direct::cem_differs_show;
-    fn cem_file_close() = fs_direct::cem_file_close;
-    fn cem_file_delete() = ui15a_direct::cem_file_delete;
+    fn cem_file_close(file: FileHandle) = fs_direct::cem_file_close;
     fn cem_path_dereference(index: u32) = fs_direct::cem_path_dereference;
-    fn cem_spec_delete() = fs_direct::cem_spec_delete;
     fn cem_name(out: EeScreensShimOut) = es_direct::cem_name;
     fn cem_author(out: EeScreensShimOut) = es_direct::cem_author;
     fn cem_email(out: EeScreensShimOut) = es_direct::cem_email;
@@ -1296,8 +1304,6 @@ shims! {
     fn cem_scenario_count() -> u32 = ui15a_direct::cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_scenario;
     fn cem_kept(out: EeScreensShimOut) = str_direct::cem_kept;
-    fn cem_line_count() -> u32 = ui15a_direct::cem_line_count;
-    fn cem_line(index: u32, out: EeScreensShimOut) = ui15a_direct::cem_line;
     fn cem_file_count() -> u32 = str_direct::cem_file_count;
     fn cem_file_name(index: u32, out: EeScreensShimOut) = str_direct::cem_file_name;
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
