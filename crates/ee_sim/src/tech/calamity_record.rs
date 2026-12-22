@@ -2148,6 +2148,7 @@ impl RepairedCasts {
 
     /// Use the save's player bucket, never an unrelated unit with the same
     /// low bits. A published roster is authoritative during game restore.
+    /// A cast outlives its caster, so a dead unit comes from the save's ghosts.
     fn retain_saved(world: &mut crate::World, id: u32) -> u64 {
         let slot = (id >> 24) as usize;
         let player = match crate::world::WorldView::from_world(world) {
@@ -2155,11 +2156,10 @@ impl RepairedCasts {
             Some(_) => return 0,
             None => crate::ids::PlayerId::from_index(slot).and_then(|player| world.player_key(player)),
         };
-        let Some(unit) = crate::units::player_units::player_unit_in(world, PlayerHandle::opt_u64(player), id) else {
-            return 0;
-        };
-        let handle = unit.as_handle();
-        let key = world.units().id_of_handle(handle).expect("live saved unit");
+        let live = crate::units::player_units::player_unit_in(world, PlayerHandle::opt_u64(player), id)
+            .map(|unit| unit.as_handle());
+        let handle = live.unwrap_or_else(|| crate::units::world_save::cast_ghost(world, id));
+        let Some(key) = world.units().id_of_handle(handle) else { return 0 };
         world.units_mut().add_holder(key).expect("saved unit holder");
         handle
     }
