@@ -9,6 +9,7 @@ use crate::editor::editor_calls as calls;
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_object::{self as object, ObjectMode};
 use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
 use crate::editor::editor_whole::SewKind;
 use crate::editor::scenario_editor::{EditorAction, SeHost};
 use crate::gamecpp::game_actions_cpp_host::{ga_new, with_fields};
@@ -94,7 +95,7 @@ impl SeHost for Editor {
     }
 
     fn reselect_unit_type(&mut self, sim_world: &mut ee_sim::World) {
-        calls::seun_call(self.tab(TAB_UNITS), calls::EE_SCREENS_SEUN_RESELECT, 0, 0, sim_world);
+        send_unit_event(self.tab(TAB_UNITS), UnitEvent::Reselect, sim_world);
     }
     fn fill_tech_lists(&mut self, sim_world: &mut ee_sim::World) {
         calls::with_players(self.tab(TAB_PLAYERS), |tab, h| tab.fill_tech_lists(h, sim_world));
@@ -113,7 +114,7 @@ impl SeHost for Editor {
         crate::ui_runtime::ui_objects_ffi::post_editor_civ_builder(self.0)
     }
     fn load_triggers(&mut self, sim_world: &mut ee_sim::World) {
-        crate::editor::editor_sefmx::load_triggers(&mut crate::editor::editor_sefmx::cpp, sim_world);
+        crate::editor::editor_form_host::load_triggers(sim_world);
     }
 
     fn in_editor(&mut self) -> bool {

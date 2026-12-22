@@ -3,18 +3,8 @@
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use ee_base::math::types::GeRectangle;
-
 use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement};
 use ee_base::fs::ResultCode as _;
-
-/// `EESEOut`: stores a handle in `i[0]` (low 32 bits) and `i[1]` (high 32 bits).
-fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
-    let v = v as u64;
-    i[0] = v as u32 as i32;
-    i[1] = (v >> 32) as u32 as i32;
-    0
-}
 
 pub(crate) fn unit_gate(tab: usize) -> Placement<EeScreensBuildGateFields> {
     EeScreensSeUnitParts::lookup(tab).expect("live unit tab").gate
@@ -87,7 +77,7 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4], sim_world: &mut ee_sim::World) -> Opti
 
 /// Quick loads read the scenario from disk. Keep the save's in-memory file
 /// and the load's mode independent even when both requests are queued.
-fn editor_quick_action(load: bool) -> usize {
+pub(crate) fn editor_quick_action(load: bool) -> usize {
     let mut extension = Vec::new();
     crate::ui_host::str_direct::scenario_extension(crate::ui_host::game_cpp::EeScreensShimOut::of(&mut extension));
     named_editor_quick_action(load, &extension)
@@ -109,47 +99,6 @@ pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> usize {
 
 pub(crate) fn new_editor_quick_load() -> usize {
     editor_quick_action(true)
-}
-
-/// The form's statements (were `ee_screenscpp_sefmx` cases: p0 the statement's object); None for the C++ host's.
-pub(crate) fn sefmx(
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    _f: &[f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    use crate::editor::editor_sefmx::*;
-    use crate::editor::editor_selt_direct::post;
-    match op {
-        EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
-        EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
-            let pts = crate::editor::es_direct::civ_builder_points() as u32;
-            // construct_editor passes the newly allocated editor, before the manager registers it.
-            let Some(owner) = crate::ui_runtime::world_form::editor_owner(p[1]) else { return Some(0) };
-            let mut civ = owner.lock().unwrap();
-            civ.mMaxPoints = pts;
-            civ.mAvailablePoints = pts;
-        }
-        EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, EeScreensSeUnitParts::register())),
-        EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
-            crate::editor::editor_groups_ffi::remove(p[0] as usize, sim_world);
-        }
-        EE_SCREENS_SEFMX_SCROLL_EDGES => {
-            let w = crate::ui_host::obj_direct::gb_window_width();
-            let h = crate::ui_host::obj_direct::gb_window_height();
-            crate::gamecpp::game_actions_cpp_host::with_fields(p[0], |fields| {
-                fields.data.edges = GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
-            });
-        }
-        // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
-        EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0, sim_world),
-        EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0, sim_world),
-        EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0, sim_world),
-        EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0, sim_world),
-        _ => return None,
-    }
-    Some(0)
 }
 
 /// The load thread and localization file operations.

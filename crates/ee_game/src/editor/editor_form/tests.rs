@@ -8,49 +8,66 @@ type Trigger = (EeScenarioTriggerFields, &'static str, &'static str, Vec<[i32; 3
 struct Scenario {
     triggers: Vec<Trigger>,
     conditions: Vec<(EeScenarioConditionFields, &'static str)>,
-    effects: Vec<(EeScenarioEffectFields, &'static str, Vec<i32>)>,
+    effects: Vec<(EeScenarioEffectFields, &'static str, Vec<u32>)>,
     objects: Vec<(EeScenarioObjectFields, &'static str)>,
     areas: Vec<&'static str>,
 }
 
 impl ScenarioRecords for Scenario {
-    fn count(&mut self, list: i32, _sim_world: &mut ee_sim::World) -> usize {
+    fn count(&self, list: ScenarioElementKind) -> usize {
         match list {
-            EE_SCREENS_SEFM_LIST_TRIGGERS => self.triggers.len(),
-            EE_SCREENS_SEFM_LIST_CONDITIONS => self.conditions.len(),
-            EE_SCREENS_SEFM_LIST_EFFECTS => self.effects.len(),
-            EE_SCREENS_SEFM_LIST_OBJECTS => self.objects.len(),
-            _ => self.areas.len(),
+            ScenarioElementKind::Triggers => self.triggers.len(),
+            ScenarioElementKind::Conditions => self.conditions.len(),
+            ScenarioElementKind::Effects => self.effects.len(),
+            ScenarioElementKind::Objects => self.objects.len(),
+            ScenarioElementKind::Areas => self.areas.len(),
+            ScenarioElementKind::Pending => 0,
         }
     }
-    fn trigger(&mut self, index: usize, _sim_world: &mut ee_sim::World) -> Option<EeScenarioTriggerFields> {
+    fn trigger(&self, index: usize) -> Option<EeScenarioTriggerFields> {
         self.triggers.get(index).map(|t| t.0)
     }
-    fn condition(&mut self, index: usize, _sim_world: &mut ee_sim::World) -> Option<EeScenarioConditionFields> {
+    fn condition(&self, index: usize) -> Option<EeScenarioConditionFields> {
         self.conditions.get(index).map(|t| t.0)
     }
-    fn effect(&mut self, index: usize, _sim_world: &mut ee_sim::World) -> Option<EeScenarioEffectFields> {
+    fn effect(&self, index: usize) -> Option<EeScenarioEffectFields> {
         self.effects.get(index).map(|t| t.0)
     }
-    fn object(&mut self, index: usize, _sim_world: &mut ee_sim::World) -> Option<EeScenarioObjectFields> {
+    fn object(&self, index: usize) -> Option<EeScenarioObjectFields> {
         self.objects.get(index).map(|t| t.0)
     }
-    fn text(&mut self, list: i32, index: usize, which: i32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        let s = match list {
-            EE_SCREENS_SEFM_LIST_TRIGGERS => self.triggers.get(index).map(|t| if which == 0 { t.1 } else { t.2 }),
-            EE_SCREENS_SEFM_LIST_CONDITIONS => self.conditions.get(index).map(|t| t.1),
-            EE_SCREENS_SEFM_LIST_EFFECTS => self.effects.get(index).map(|t| t.1),
-            EE_SCREENS_SEFM_LIST_OBJECTS => self.objects.get(index).map(|t| t.1),
-            _ => self.areas.get(index).copied(),
+    fn name(&self, list: ScenarioElementKind, index: usize) -> Vec<u8> {
+        let name = match list {
+            ScenarioElementKind::Triggers => self.triggers.get(index).map(|t| t.1),
+            ScenarioElementKind::Conditions => self.conditions.get(index).map(|t| t.1),
+            ScenarioElementKind::Effects => self.effects.get(index).map(|t| t.1),
+            ScenarioElementKind::Objects => self.objects.get(index).map(|t| t.1),
+            ScenarioElementKind::Areas => self.areas.get(index).copied(),
+            ScenarioElementKind::Pending => None,
         };
-        s.unwrap_or("").as_bytes().to_vec()
+        name.unwrap_or("").into()
     }
-    fn vec(&mut self, which: i32, index: usize, _sim_world: &mut ee_sim::World) -> Vec<[i32; 3]> {
-        match which {
-            EE_SCREENS_SEFM_VEC_CONDITIONS => self.triggers[index].3.clone(),
-            EE_SCREENS_SEFM_VEC_EFFECTS => self.triggers[index].4.clone(),
-            _ => self.effects[index].2.iter().map(|&o| [o, 0, 0]).collect(),
-        }
+    fn trigger_description(&self, index: usize) -> Vec<u8> {
+        self.triggers.get(index).map_or("", |t| t.2).into()
+    }
+    fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper> {
+        let entry = |&[not, value, operator]: &[i32; 3]| EeScenarioTConditionWrapper {
+            mIsNot: not != 0,
+            mValue: value as u32,
+            mOperator: operator,
+        };
+        self.triggers[index].3.iter().map(entry).collect()
+    }
+    fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper> {
+        let entry = |&[delay, effect, operator]: &[i32; 3]| EeScenarioTEffectWrapper {
+            mDelay: delay as u32,
+            mEffectIndex: effect as u32,
+            mOperator: operator,
+        };
+        self.triggers[index].4.iter().map(entry).collect()
+    }
+    fn effect_objects(&self, index: usize) -> Vec<u32> {
+        self.effects[index].2.clone()
     }
 }
 
@@ -75,10 +92,9 @@ fn object(parent: u32, area: u32) -> EeScenarioObjectFields {
 /// area, and a looping trigger's effect naming the class.
 #[test]
 fn trigger_report_matches_the_original() {
-    let sim_world = &mut ee_sim::World::new();
     let mut e3 = effect(2, 0);
     e3.mTaskArea = 3;
-    let mut s = Scenario {
+    let s = Scenario {
         triggers: vec![
             (trigger(false, 7, true), "Alpha", "Desc", vec![[1, 1, 2], [0, 9, 0]], vec![[4, 1, 1], [0, 9, 0]]),
             (trigger(true, 0, false), "Beta", "", vec![[0, 0, 0]], vec![[0, 2, 0]]),
@@ -108,51 +124,151 @@ fn trigger_report_matches_the_original() {
                 Area: (A4) is not used in any condition, effect or Object\n\
                 WARNING: Potential performance issue with looping Trigger (Alpha) calling effect (E1) which repeatedly \
                 sets the objects name, class attribute or player tech\n";
-    assert_eq!(String::from_utf8(trigger_report(&mut s, sim_world)).unwrap(), want);
+    assert_eq!(String::from_utf8(trigger_report(&s)).unwrap(), want);
 }
 
 /// An object only a condition names is used when a trigger uses that condition; an empty scenario reports nothing.
 #[test]
 fn trigger_report_object_conditions_and_empty() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut s = Scenario::default();
-    assert!(trigger_report(&mut s, sim_world).is_empty());
-    let mut s = Scenario {
+    assert!(trigger_report(&Scenario::default()).is_empty());
+    let s = Scenario {
         triggers: vec![(trigger(true, 0, false), "T", "", vec![[0, 1, 0]], vec![])],
         conditions: vec![(condition(0, 0), "Always"), (condition(1, 1), "Obj")],
         effects: vec![(effect(0, 0), "None", vec![])],
         objects: vec![(object(0, 0), "O0"), (object(0, 0), "O1")],
         areas: vec!["Off", "Previous"],
     };
-    assert_eq!(String::from_utf8(trigger_report(&mut s, sim_world)).unwrap(), "T\n\tIf  (Obj) \n\tThen \n\n");
+    assert_eq!(String::from_utf8(trigger_report(&s)).unwrap(), "T\n\tIf  (Obj) \n\tThen \n\n");
 }
 
-/// A recording host: every op logged with its numbers; made objects are counted addresses; the units are
-/// `0x1000 + id` with cargo for ids at least 100.
+/// A recording host: every call logged in the original host's operation numbers; made objects are counted addresses;
+/// the units are `0x1000 + id` with cargo for ids at least 100.
 #[derive(Default)]
 struct Rec {
     loader_preview: Option<std::sync::Arc<ee_sim::app::ghosts::GhostPreview>>,
     log: Vec<String>,
     next: usize,
-    keys: Vec<(i32, i32)>,
-    shortcuts: Vec<(u32, i32, [i32; 2], [usize; 3])>,
+    keys: Vec<(EditorKey, KeyState)>,
+    shortcuts: Vec<Shortcut>,
+}
+
+/// A bound shortcut: its group, key, modifiers and events.
+type Shortcut = (u32, EditorKey, [Option<EditorKey>; 2], [usize; 3]);
+
+const PRESSED: KeyState = KeyState { just_pressed: true, held: false };
+const HELD: KeyState = KeyState { just_pressed: false, held: true };
+
+impl Rec {
+    /// One line: the operation, its objects, first number and floats.
+    fn record(&mut self, op: u32, p: [usize; 3], i: [i32; 4], f: [f32; 4]) {
+        self.log.push(format!("{op} {:#x},{:#x},{:#x} {i:?} {f:?}", p[0], p[1], p[2]));
+    }
+    fn number(&mut self, op: u32, object: usize, i: i32) {
+        self.record(op, [object, 0, 0], [i, 0, 0, 0], [0.0; 4]);
+    }
+}
+
+impl TabHost for Rec {
+    fn group_call(&mut self, group: usize, call: GroupCall, _: &mut ee_sim::World) {
+        let (slot, [x, y]) = match call {
+            GroupCall::Update => (0, [0.0; 2]),
+            GroupCall::Leave => (1, [0.0; 2]),
+            GroupCall::Disable => (3, [0.0; 2]),
+            GroupCall::Load => (4, [0.0; 2]),
+            GroupCall::Enter => (5, [0.0; 2]),
+            GroupCall::Store => (6, [0.0; 2]),
+            GroupCall::Enable => (7, [0.0; 2]),
+            GroupCall::MouseMove(at) => (8, at),
+            GroupCall::UpdateKeys => (9, [0.0; 2]),
+        };
+        self.record(821, [group, 0, 0], [slot, 0, 0, 0], [x, y, 0.0, 0.0]);
+    }
+    fn set_full_view(&mut self, full: bool) {
+        self.number(822, 0, i32::from(full));
+    }
+    fn redraw(&mut self) {
+        self.number(823, 0, 0);
+    }
+    fn set_game_view(&mut self, rectangle: [f32; 4]) {
+        self.record(831, [0; 3], [0; 4], rectangle);
+    }
 }
 
 impl EditorFormHost for Rec {
-    fn mark(&mut self, _: &EditorForm, unit: usize, change: SelectionChange, sim_world: &mut ee_sim::World) {
-        let reference = match change {
-            SelectionChange::Select => 1,
-            SelectionChange::Unmark => 0,
-            SelectionChange::Release => -1,
+    fn release_event(&mut self, event: usize) {
+        self.number(819, event, 0);
+    }
+    fn release_action(&mut self, action: usize, _: &mut ee_sim::World) {
+        self.number(819, action, 1);
+    }
+    fn delete_tab_group(&mut self, group: usize, _: &mut ee_sim::World) {
+        self.number(820, group, 1);
+    }
+    fn player_changed(&mut self, _sim_world: &mut ee_sim::World) {
+        self.log.push("PlayerChanged".into());
+    }
+
+    fn unit_id(&mut self, unit: usize, _: &ee_sim::World) -> u32 {
+        (unit - 0x1000) as u32
+    }
+    fn carries_cargo(&mut self, unit: usize, _: &ee_sim::World) -> bool {
+        unit >= 0x1000 + 100
+    }
+    fn show_cargo(&mut self, group: usize, shown: bool, _: &mut ee_sim::World) {
+        self.number(829, group, i32::from(shown));
+    }
+    fn show_status(&mut self, group: usize, unit: usize, _: &mut ee_sim::World) {
+        self.record(830, [group, unit, 0], [0; 4], [0.0; 4]);
+    }
+
+    fn post_to_loader(&mut self, thread: usize, post: LoadPost, _: &mut ee_sim::World) {
+        let (post, object) = match post {
+            LoadPost::Quit => (1, 0),
+            LoadPost::TestFromEditor => (2, 0),
+            LoadPost::TestFromGame => (3, 0),
+            LoadPost::Event(event) => (4, event),
+            LoadPost::LoadedObject(object) => (5, object),
         };
-        op(
-            self,
-            EE_SCREENS_SEFM_OP_UNIT_SELECT,
-            [unit, 0, 0],
-            [i32::from(change == SelectionChange::Select), reference, 0, 0],
-            [0.0; 4],
-            sim_world,
-        );
+        self.record(832, [0, thread, object], [post, 0, 0, 0], [0.0; 4]);
+    }
+    fn in_editor(&mut self) -> bool {
+        self.number(833, 0, 1);
+        false
+    }
+    fn open_camera(&mut self, _: &mut ee_sim::World) {
+        self.number(834, 0, 0);
+    }
+    fn open_form(&mut self, shell: usize, _: &mut ee_sim::World) {
+        self.record(837, [0, shell, 0], [0; 4], [0.0; 4]);
+    }
+    fn post_exit(&mut self, _: &mut ee_sim::World) {
+        self.number(839, 0, 0);
+    }
+
+    fn edge_scroll(&mut self, scroll: usize, _: &mut ee_sim::World) {
+        self.number(842, scroll, 0);
+    }
+    fn key(&mut self, key: EditorKey) -> KeyState {
+        self.keys.iter().find(|k| k.0 == key).map_or(KeyState::default(), |k| k.1)
+    }
+    fn step_grid(&mut self, back: bool) {
+        self.number(847, 0, i32::from(back));
+    }
+    fn mouse(&mut self) -> [f32; 2] {
+        [71.0, 93.0]
+    }
+    fn save_triggers(&mut self, _: &mut ee_sim::World) -> i32 {
+        self.number(857, 0, 0);
+        0
+    }
+
+    fn mark(&mut self, _: &EditorForm, unit: usize, change: SelectionChange, _: &mut ee_sim::World) {
+        let (selected, reference) = match change {
+            SelectionChange::Select => (1, 1),
+            SelectionChange::Unmark => (0, 0),
+            SelectionChange::Release => (0, -1),
+        };
+        self.record(827, [unit, 0, 0], [selected, reference, 0, 0], [0.0; 4]);
     }
 
     fn open_world(
@@ -194,22 +310,10 @@ impl EditorFormHost for Rec {
             EditorHandle::QuickAction => ("QuickAction", 0),
             EditorHandle::ScreenEvent(code) => ("ScreenEvent", code as i32),
             EditorHandle::SaveTriggers => ("SaveTriggers", 0),
-            EditorHandle::Record { .. } => return 0,
         };
         self.next += 1;
         self.log.push(format!("{op} {:?} -> {:#x}", [code, 0, 0, 0], 0x200 + self.next));
         0x200 + self.next
-    }
-
-    fn scenario_text(
-        &mut self,
-        _: &crate::sim_world::WorldCell,
-        _: i32,
-        _: usize,
-        _: bool,
-        _sim_world: &mut ee_sim::World,
-    ) -> Vec<u8> {
-        Vec::new()
     }
 
     fn write_trigger_report(&mut self, text: &[u8]) {
@@ -220,40 +324,19 @@ impl EditorFormHost for Rec {
         false
     }
 
-    fn shortcut(&mut self, _form: &EditorForm, group: u32, key: i32, modifiers: [i32; 2], events: [usize; 3]) {
+    fn shortcut(
+        &mut self,
+        _form: &EditorForm,
+        group: u32,
+        key: EditorKey,
+        modifiers: [Option<EditorKey>; 2],
+        events: [usize; 3],
+    ) {
         self.shortcuts.push((group, key, modifiers, events));
     }
 
     fn quick_file(&mut self, command: QuickFile, _sim_world: &mut ee_sim::World) {
         self.log.push(if command == QuickFile::Save { "QuickSave" } else { "QuickLoad" }.into());
-    }
-}
-
-impl SeplHost for Rec {
-    fn player_changed(&mut self, _sim_world: &mut ee_sim::World) {
-        self.log.push("PlayerChanged".into());
-    }
-
-    fn op(
-        &mut self,
-        op: u32,
-        p: [usize; 3],
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        _sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        match op {
-            EE_SCREENS_SEFM_OP_MOUSE => {
-                *f = [71.0, 93.0, 0.0, 0.0];
-                return 0;
-            }
-            EE_SCREENS_SEFM_OP_UNIT_ID => return (p[0] - 0x1000) as i32,
-            EE_SCREENS_SEFM_OP_UNIT_CARGO => return i32::from(p[0] >= 0x1000 + 100),
-            EE_SCREENS_SEFM_OP_KEY => return self.keys.iter().find(|k| k.0 == i[0]).map_or(0, |k| k.1),
-            _ => {}
-        }
-        self.log.push(format!("{op} {:#x},{:#x},{:#x} {:?} {:?}", p[0], p[1], p[2], i, f));
-        0
     }
 }
 
@@ -289,14 +372,13 @@ fn build_makes_the_controls_in_order() {
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.
     assert_eq!(h.shortcuts.len(), 9);
-    let none = EE_SCREENS_SEFM_KEY_NONE;
-    let ctrl = EE_SCREENS_SEFM_KEY_CONTROL;
+    let ctrl = Some(EditorKey::Control);
     assert_eq!(
         h.shortcuts[2],
         (
             0,
-            EE_SCREENS_SEFM_KEY_GRAVE,
-            [none; 2],
+            EditorKey::Grave,
+            [None; 2],
             [
                 form.get(EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT),
                 form.get(EE_SCREENS_SEFM_ROTATE_EVENT),
@@ -305,11 +387,11 @@ fn build_makes_the_controls_in_order() {
         )
     );
     let (group, key, mods, events) = h.shortcuts[4];
-    assert_eq!((group, key, mods), (0, EE_SCREENS_SEFM_KEY_S, [ctrl, none]));
+    assert_eq!((group, key, mods), (0, EditorKey::S, [ctrl, None]));
     assert_eq!(&events[..2], &[0, 0]);
     assert_ne!(events[2], 0);
     assert_eq!(h.shortcuts[8].0, 1);
-    assert_eq!(h.shortcuts[8].2, [ctrl, EE_SCREENS_SEFM_KEY_SHIFT]);
+    assert_eq!(h.shortcuts[8].2, [ctrl, Some(EditorKey::Shift)]);
     assert!(log.contains("SaveTriggers [0, 0, 0, 0]"));
 }
 
@@ -447,13 +529,13 @@ fn update_keyboard_keys() {
     let form = EditorForm::new(0x50, Default::default());
     form.model().player_selector.reset(11);
     form.model().player_selector.visible = true;
-    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
+    let mut h = Rec { keys: vec![(EditorKey::Semicolon, PRESSED)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h, sim_world));
     assert!(h.log.iter().any(|l| l == "QuickSave"));
-    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SLASH, 1)], ..Default::default() };
+    let mut h = Rec { keys: vec![(EditorKey::Slash, PRESSED)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h, sim_world));
     assert!(h.log.iter().any(|l| l == "QuickLoad"));
-    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_1 + 2, 1), (EE_SCREENS_SEFM_KEY_ALT, 2)], ..Default::default() };
+    let mut h = Rec { keys: vec![(EditorKey::Digit(3), PRESSED), (EditorKey::Alt, HELD)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h, sim_world));
     assert_eq!(form.snapshot().player_selector.selected, Some(10));
     assert!(h.log.iter().any(|l| l == "PlayerChanged"));
@@ -466,7 +548,7 @@ fn update_keyboard_keys() {
     assert!(form.update_keyboard(&mut h, sim_world));
     assert!(h.log.iter().any(|l| l.starts_with("821 ") && l.ends_with("[9, 0, 0, 0] [0.0, 0.0, 0.0, 0.0]")));
     form.set(EE_SCREENS_SEFM_SUSPENDED, 1);
-    let mut h = Rec { keys: vec![(EE_SCREENS_SEFM_KEY_SEMICOLON, 1)], ..Default::default() };
+    let mut h = Rec { keys: vec![(EditorKey::Semicolon, PRESSED)], ..Default::default() };
     assert!(!form.update_keyboard(&mut h, sim_world));
     assert!(h.log.is_empty());
 }

@@ -26,6 +26,8 @@ pub mod editor_events;
 pub mod editor_form;
 #[cfg(not(test))]
 pub(crate) mod editor_form_ffi;
+#[cfg(not(test))]
+mod editor_form_host;
 pub mod editor_groups;
 #[cfg(not(test))]
 pub(crate) mod editor_groups_ffi;
@@ -56,7 +58,6 @@ mod editor_seax_ffi;
 mod editor_seax_more;
 #[cfg(not(test))]
 mod editor_seax_native;
-pub mod editor_sefmx;
 #[cfg(not(test))]
 mod editor_sefmx_direct;
 pub mod editor_selt;

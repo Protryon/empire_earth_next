@@ -20,7 +20,7 @@ fn unit_tab() -> usize {
 
 /// The statements answered here; None for the C++ host's.
 pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_sim::World) -> Option<isize> {
-    use crate::editor::editor_unit_ffi::{EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION};
+    use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
     use crate::input::input_direct::{world_write_lock, world_write_unlock};
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
     const SEP: u32 = EE_SCREENS_SEAX_SEP;
@@ -75,7 +75,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             0
         }
         SELECT_UNIT_TYPE => {
-            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_SELECT, 0, 0, sim_world);
+            send_unit_event(unit_tab(), UnitEvent::Select, sim_world);
             0
         }
         UNDER_MOUSE => {
@@ -107,7 +107,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32], sim_world: &mut ee_si
             0
         }
         UPDATE_SELECTION | EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION => {
-            calls::seun_call(unit_tab(), EE_SCREENS_SEUN_UPDATE_SELECTION, 0, 0, sim_world);
+            send_unit_event(unit_tab(), UnitEvent::UpdateSelection, sim_world);
             0
         }
         EE_SCREENS_SEAX_TECH_FILL => {

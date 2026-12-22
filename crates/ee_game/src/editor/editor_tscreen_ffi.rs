@@ -1,8 +1,6 @@
 //! Trigger tab lifetime and dispatch to the five detail pages.
 //! The surrounding form owns the model shared by their iced views.
 
-use core::ffi::c_void;
-
 use crate::editor::editor_tscreen::*;
 use crate::editor::editor_tsubs::*;
 
@@ -83,9 +81,9 @@ pub(crate) struct TriggerPages {
 
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
-    pub(crate) fn new(form: *mut c_void, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
-        let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form as usize);
-        let tab = TriggerTab::new(form as usize, index, model.clone());
+    pub(crate) fn new(form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
+        let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
+        let tab = TriggerTab::new(form, index, model.clone());
         let pages = Self {
             owner,
             camera: session.camera.clone(),

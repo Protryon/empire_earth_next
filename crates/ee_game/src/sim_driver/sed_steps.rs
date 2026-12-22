@@ -2045,19 +2045,9 @@ fn with_command(
             // terrainmouse X Y | terrainmouse update: the tab's MouseMove or Update
             #[cfg(not(test))]
             {
-                use crate::editor::editor_form::{EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, EE_SCREENS_SEFM_GROUP_UPDATE};
-                let t = x::tab_group(2);
-                if w1 == "update" {
-                    crate::editor::editor_groups_ffi::dispatch(t, EE_SCREENS_SEFM_GROUP_UPDATE, 0.0, 0.0, sim_world);
-                } else {
-                    crate::editor::editor_groups_ffi::dispatch(
-                        t,
-                        EE_SCREENS_SEFM_GROUP_MOUSE_MOVE,
-                        f(1),
-                        f(2),
-                        sim_world,
-                    );
-                }
+                use crate::editor::editor_form::GroupCall;
+                let call = if w1 == "update" { GroupCall::Update } else { GroupCall::MouseMove([f(1), f(2)]) };
+                crate::editor::editor_groups_ffi::dispatch(x::tab_group(2), call, sim_world);
             }
         }),
         "brushhl" => Box::new(|_, _| {

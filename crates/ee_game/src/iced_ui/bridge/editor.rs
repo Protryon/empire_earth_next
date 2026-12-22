@@ -958,21 +958,14 @@ pub(crate) fn dispatch_editor_triggers_action(action: editor_triggers::Action, s
 mod tests {
     use super::*;
     use crate::editor::editor_events::QuickFile;
-    use crate::editor::editor_form::{EditorForm, EE_SCREENS_SEFM_UI_HIDDEN};
-    use crate::editor::editor_players::SeplHost;
+    use crate::editor::editor_form::{EditorForm, GroupCall, TabHost, EE_SCREENS_SEFM_UI_HIDDEN};
 
-    struct DummySeplHost;
-    impl SeplHost for DummySeplHost {
-        fn op(
-            &mut self,
-            _op: u32,
-            _p: [usize; 3],
-            _i: &mut [i32; 4],
-            _f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            0
-        }
+    struct DummyTabHost;
+    impl TabHost for DummyTabHost {
+        fn group_call(&mut self, _: usize, _: GroupCall, _: &mut ee_sim::World) {}
+        fn set_full_view(&mut self, _: bool) {}
+        fn redraw(&mut self) {}
+        fn set_game_view(&mut self, _: [f32; 4]) {}
     }
 
     struct DummyUiHost;
@@ -1052,9 +1045,9 @@ mod tests {
         assert_eq!(first, [0., 0., 1024., 606.]);
         assert_eq!(second, [0., 0., 1024., 447.]);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
-        form.set_game_view(&mut DummySeplHost, first, true, world);
+        form.set_game_view(&mut DummyTabHost, first, true, world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 1);
-        form.set_game_view(&mut DummySeplHost, second, false, world);
+        form.set_game_view(&mut DummyTabHost, second, false, world);
         assert_eq!(form.get(EE_SCREENS_SEFM_UI_HIDDEN), 0);
     }
 }

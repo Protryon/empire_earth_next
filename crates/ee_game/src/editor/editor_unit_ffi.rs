@@ -449,27 +449,6 @@ fn statement(
 use crate::editor::editor_groups_ffi::unit_tab;
 use std::sync::Arc;
 
-/// The tab's members without arguments: `Update`, `Leave`, `Enter`, `UpdateKeys`, `PlaceWall`, `EndWall`,
-/// `PlaceGate`, `EndGate`, `ReselectUnitType`, `SelectUnitType`, `UpdateSelection`, `RefreshUnitList`.
-pub const EE_SCREENS_SEUN_UPDATE: u32 = 1;
-pub const EE_SCREENS_SEUN_LEAVE: u32 = 2;
-pub const EE_SCREENS_SEUN_ENTER: u32 = 3;
-pub const EE_SCREENS_SEUN_UPDATE_KEYS: u32 = 4;
-pub const EE_SCREENS_SEUN_PLACE_WALL: u32 = 5;
-pub const EE_SCREENS_SEUN_END_WALL: u32 = 6;
-pub const EE_SCREENS_SEUN_PLACE_GATE: u32 = 7;
-pub const EE_SCREENS_SEUN_END_GATE: u32 = 8;
-pub const EE_SCREENS_SEUN_RESELECT: u32 = 9;
-pub const EE_SCREENS_SEUN_SELECT: u32 = 10;
-pub const EE_SCREENS_SEUN_UPDATE_SELECTION: u32 = 11;
-pub const EE_SCREENS_SEUN_REFRESH: u32 = 12;
-/// The build tools' `Cancel` (p the C++ tool): `cancel_gate`, `cancel_wall`.
-pub const EE_SCREENS_SEUN_CANCEL_GATE: u32 = 2000;
-pub const EE_SCREENS_SEUN_CANCEL_WALL: u32 = 2001;
-/// With an argument `a`: `ShowCargo(a != 0)`, `MouseMove(x, y)`; `ShowUnitStatus(p)`, `Draw(p: the rectangle)`.
-pub const EE_SCREENS_SEUN_SHOW_CARGO: u32 = 13;
-pub const EE_SCREENS_SEUN_MOUSE_MOVE: u32 = 14;
-pub const EE_SCREENS_SEUN_SHOW_UNIT: u32 = 15;
 /// Initialize the Units tab for the live form and reserve its logical replay slots.
 pub(crate) fn ee_screens_seun_new(
     shell: usize,
@@ -491,9 +470,7 @@ pub(crate) enum UnitEvent {
     Enter,
     UpdateKeys,
     PlaceWall,
-    EndWall,
     PlaceGate,
-    EndGate,
     Reselect,
     Select,
     UpdateSelection,
@@ -503,32 +480,6 @@ pub(crate) enum UnitEvent {
     ShowUnit(usize),
     CancelGate(usize),
     CancelWall(usize),
-}
-
-impl UnitEvent {
-    /// Convert replay and legacy shell slots once, before entering the tab.
-    pub(crate) fn decode(slot: u32, show: bool, [x, y]: [f32; 2], target: usize) -> Option<Self> {
-        Some(match slot {
-            EE_SCREENS_SEUN_UPDATE => UnitEvent::Update,
-            EE_SCREENS_SEUN_LEAVE => UnitEvent::Leave,
-            EE_SCREENS_SEUN_ENTER => UnitEvent::Enter,
-            EE_SCREENS_SEUN_UPDATE_KEYS => UnitEvent::UpdateKeys,
-            EE_SCREENS_SEUN_PLACE_WALL => UnitEvent::PlaceWall,
-            EE_SCREENS_SEUN_END_WALL => UnitEvent::EndWall,
-            EE_SCREENS_SEUN_PLACE_GATE => UnitEvent::PlaceGate,
-            EE_SCREENS_SEUN_END_GATE => UnitEvent::EndGate,
-            EE_SCREENS_SEUN_RESELECT => UnitEvent::Reselect,
-            EE_SCREENS_SEUN_SELECT => UnitEvent::Select,
-            EE_SCREENS_SEUN_UPDATE_SELECTION => UnitEvent::UpdateSelection,
-            EE_SCREENS_SEUN_REFRESH => UnitEvent::Refresh,
-            EE_SCREENS_SEUN_SHOW_CARGO => UnitEvent::ShowCargo(show),
-            EE_SCREENS_SEUN_MOUSE_MOVE => UnitEvent::MouseMove([x, y]),
-            EE_SCREENS_SEUN_SHOW_UNIT => UnitEvent::ShowUnit(target),
-            EE_SCREENS_SEUN_CANCEL_GATE => UnitEvent::CancelGate(target),
-            EE_SCREENS_SEUN_CANCEL_WALL => UnitEvent::CancelWall(target),
-            _ => return None,
-        })
-    }
 }
 
 pub(crate) fn send_unit_event(group: usize, event: UnitEvent, sim_world: &mut ee_sim::World) {
@@ -551,9 +502,7 @@ pub(crate) fn dispatch_unit(u: &UnitTab, event: UnitEvent, sim_world: &mut ee_si
             rotation_keys(u.form, sim_world);
         }
         UnitEvent::PlaceWall => u.place_wall(h, sim_world),
-        UnitEvent::EndWall => u.end_wall(h, sim_world),
         UnitEvent::PlaceGate => u.place_gate(h, sim_world),
-        UnitEvent::EndGate => u.end_gate(h, sim_world),
         UnitEvent::Reselect => u.reselect_unit_type(h, sim_world),
         UnitEvent::Select => u.select_unit_type(h, sim_world),
         UnitEvent::UpdateSelection => u.update_selection(h, sim_world),
