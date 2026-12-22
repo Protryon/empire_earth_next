@@ -1314,7 +1314,8 @@ impl TreeChecksum {
 impl store::TechStore {
     /// Visit node records in epoch/map order, then the epochs themselves.
     /// The file uses the IDs recorded on the nodes, not their map keys.
-    fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
+    /// The ids of a tree's technologies, then of its epochs.
+    pub(crate) fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
         let epochs = self.tree_fields(tree).epochs();
         let nodes = epochs.iter().filter_map(move |&e| self.lists(e)).flat_map(|l| l.nodes.values());
         nodes.chain(epochs).map(move |&record| self.node_data(record).expect("loaded technology").fields.mID)

@@ -50,8 +50,8 @@ fn the_elevation_level_comes_from_the_sliders_unless_sampling() {
         state.set_position(tool, position);
         let mut c = Fake::default();
         assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || unreachable!(), sim_world), want);
-        assert_eq!(c.calls(), "sh_key_load(2)\nsh_key_value()");
-        c.answer("sh_key_value", &[1]).answer("shim_tile_exists", &[1]).answer("shim_tile_height", &[2]);
+        assert_eq!(c.calls(), "sh_key_down(Level)");
+        c.answer("sh_key_down", &[1]).answer("shim_tile_exists", &[1]).answer("shim_tile_height", &[2]);
         assert_eq!(level(&mut c, [5., 6.], state.paint(), None, || 1., sim_world), 4);
     }
 }
