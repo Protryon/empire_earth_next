@@ -90,11 +90,12 @@ def first_loads(lines, seat, start, targets):
                 wood_in_five_minutes=sum(n for _, _, n in loads))
 
 
-def follow_cutters(lines, seat, cutoff, accepted, *, bypass):
-    """Give each worker two minutes after its first qualifying order, once per game."""
+def follow_cutters(lines, seat, cutoff, accepted, *, bypass, minutes=2):
+    """Give each worker a complete window after its first qualifying order, once per game."""
+    interval = minutes * 60_000
     start, deposits, losses = {}, [], {}
     for t, worker, old, new, _ in accepted:
-        if t + 120_000 <= cutoff:
+        if t + interval <= cutoff:
             start.setdefault(worker, (t, old if bypass else new))
 
     def read():
@@ -123,14 +124,15 @@ def follow_cutters(lines, seat, cutoff, accepted, *, bypass):
     until = {}
     for worker, (t, target) in start.items():
         h = audit["histories"][worker]
-        end = t + 120_000
+        end = t + interval
         hits += any(t < x <= end for x in h["hits"])
         deaths += t < losses.get(worker, 0) <= end
         until[worker] = until_next(h["orders"], worker, t, target, end)
         changed += until[worker] <= end
     loads = [(w, a) for t, w, a in deposits if start[w][0] < t < until[w]]
-    return dict(followed_2m=len(start), returned_2m=len({w for w, _ in loads}), wood_2m=sum(a for _, a in loads),
-                reassigned_2m=changed, hit_2m=hits, lost_2m=deaths)
+    counts = dict(followed=len(start), returned=len({w for w, _ in loads}), wood=sum(a for _, a in loads),
+                  reassigned=changed, hit=hits, lost=deaths)
+    return {f"{key}_{minutes}m": value for key, value in counts.items()}
 
 
 def local_trees(watch, change):
@@ -157,12 +159,14 @@ def local_trees(watch, change):
         accepted = [r for r in moves if r[4]]
         cutters = {r[1] for r in accepted}
         outcomes_2m = follow_cutters(game_log.path_lines(log), seat, cutoff, accepted, bypass=i == 0)
+        outcomes_5m = follow_cutters(game_log.path_lines(log), seat, cutoff, accepted, bypass=i == 0, minutes=5)
         recruits = [r for r in arrival_paths.paths(game_log.path_lines(log), seat, info["start_ms"], cutoff)
                     if r["worker"] in cutters and any(w == r["worker"] and r["born_ms"] <= t < r["stop_ms"]
                                                      for t, w, *_ in accepted)]
         outcomes = {key: sum(r["outcome"] == key for r in recruits) for key in ("delivered", "lost", "off_map", "pending")}
         yield dict(**info, first_redirect_ms=start, first_batch=len(batch), **loads, requests=len(moves),
-                   accepted=len(accepted), cutters=len(cutters), before_first=len(recruits), **outcomes, **outcomes_2m)
+                   accepted=len(accepted), cutters=len(cutters), before_first=len(recruits), **outcomes,
+                   **outcomes_2m, **outcomes_5m)
 
 
 def check_first_command(before, after, seat, redirect, tick):

@@ -64,6 +64,8 @@ class TreeTests(unittest.TestCase):
         result = trees.follow_cutters(lines, 1, 120105, orders, bypass=False)
         self.assertEqual(result, dict(followed_2m=2, returned_2m=2, wood_2m=30,
                                       reassigned_2m=1, hit_2m=1, lost_2m=1))
+        later = trees.follow_cutters(lines, 1, 300105, orders, bypass=False, minutes=5)
+        self.assertEqual((later["followed_5m"], later["wood_5m"]), (2, 45))
         with self.assertRaisesRegex(ValueError, "unmatched"):
             trees.follow_cutters(lines, 1, 120105, orders, bypass=True)
 
