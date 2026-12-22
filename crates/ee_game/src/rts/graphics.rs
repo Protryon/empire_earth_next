@@ -24,7 +24,7 @@ use core::num::NonZeroUsize;
 use ee_render::ge::cppobj::SurfaceShell;
 use ee_render::ge::rastobj::RasterizerId;
 
-/// The graphics object (`gGraphics`): the key of its [`EeRtsGraphicsFields`] record, never null.
+/// The graphics object: the key of its [`EeRtsGraphicsFields`] record, never null.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GraphicsId(NonZeroUsize);
 
@@ -34,9 +34,10 @@ impl GraphicsId {
         NonZeroUsize::new(raw).map(Self)
     }
 
-    /// `gGraphics` (none before the graphics object is made and after it is deleted).
+    /// The registered graphics object: from its construction's end until its deletion starts. A stopping worker
+    /// still counts, but refuses new posts.
     pub fn current() -> Option<Self> {
-        Self::from_raw(crate::gamecpp::globals::get!(gGraphics) as usize)
+        SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|sender| sender.address)
     }
 
     /// The record's key.
@@ -251,7 +252,6 @@ pub struct EeRtsGraphicsFields {
     /// (named by the ctor's asserts)
     mThread: Option<Arc<ee_base::ts::MessageThread>>,
     pub mRasterizer: usize,
-    pub mMouse: usize,
     /// the screen's secondary surface
     pub mSurface: usize,
     /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
@@ -285,8 +285,6 @@ ee_base::seam! {
     fn set_rasterizer(graphics: GraphicsId, rasterizer: Option<RasterizerId>) = rust::set_rasterizer;
     fn surface(graphics: GraphicsId) -> usize = rust::surface;
     fn set_surface_field(graphics: GraphicsId, surface: usize) = rust::set_surface_field;
-    fn mouse(graphics: GraphicsId) -> usize = rust::mouse;
-    fn set_mouse(graphics: GraphicsId, mouse: usize) = rust::set_mouse;
     fn handle_message(graphics: GraphicsId, message: u32, first: usize, second: usize) = rust::game_handle_message;
     fn render(graphics: GraphicsId, draw_mouse: bool, show_scene: bool) = rust::render;
     fn restore_surfaces(graphics: GraphicsId) -> i32 = rust::game_restore_surfaces;
@@ -408,12 +406,6 @@ mod rust {
     pub fn set_surface_field(graphics: GraphicsId, surface: usize) {
         edit(graphics.raw(), |r| r.mSurface = surface)
     }
-    pub fn mouse(graphics: GraphicsId) -> usize {
-        edit(graphics.raw(), |r| r.mMouse)
-    }
-    pub fn set_mouse(graphics: GraphicsId, mouse: usize) {
-        edit(graphics.raw(), |r| r.mMouse = mouse)
-    }
 }
 
 const OK: i32 = 0;
@@ -448,7 +440,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     graphics: GraphicsId,
     rasterizer: Option<RasterizerId>,
     screen: u32,
-    mouse: usize,
     priority: ee_base::ts::ThreadPriority,
 ) {
     let render_now = Some(Event::new(false));
@@ -466,7 +457,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface.map_or(0, SurfaceShell::handle));
-    c.set_mouse(graphics, mouse);
     let key = c.fields(graphics);
     let (r, thread) = edit(key, |f| {
         f.session = Some(session);
@@ -628,7 +618,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     c.mouse_refresh_xy();
     c.mouse_update();
     c.mouse_input_leave();
-    let pointer = super::frame::pointer(c.mouse(graphics));
+    let pointer = super::frame::pointer();
     let (width, height) = (c.surf_width(target) as f32, c.surf_height(target) as f32);
     let rast = super::ge_direct::rs(rasterizer, screen);
     let (shown, leftovers) = frame_access(graphics, |g| {
@@ -696,7 +686,7 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
 pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool, show_scene: bool) {
     // Read the pointer and enter the world before taking the graphics system.
     #[cfg(not(test))]
-    let pointer = draw_mouse.then(|| super::frame::pointer(c.mouse(graphics))).flatten();
+    let pointer = draw_mouse.then(super::frame::pointer).flatten();
     #[cfg(all(feature = "test_profile", not(test)))]
     let before_world = std::time::Instant::now();
     #[cfg(not(test))]
@@ -953,10 +943,9 @@ pub fn construct_direct(
     graphics: GraphicsId,
     rasterizer: Option<RasterizerId>,
     screen: u32,
-    mouse: usize,
     priority: ee_base::ts::ThreadPriority,
 ) {
-    construct(&mut Ffi, &mut Plat, (owner, shared), graphics, rasterizer, screen, mouse, priority);
+    construct(&mut Ffi, &mut Plat, (owner, shared), graphics, rasterizer, screen, priority);
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
@@ -1045,7 +1034,6 @@ mod tests {
             mIsSlowPlayback: false,
             mThread: None,
             mRasterizer: 0,
-            mMouse: 0,
             mSurface: 0,
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
@@ -1065,7 +1053,6 @@ mod tests {
         let mut c = Fake::default();
         c.answer("fields", &[key as i64; 64]);
         c.answer("surface", &[0x80; 64]);
-        c.answer("mouse", &[0x90; 64]);
         (c, Registered(key))
     }
 
@@ -1200,7 +1187,7 @@ mod tests {
             .log
             .iter()
             .map(|l| l.split('(').next().unwrap())
-            .filter(|n| *n != "fields" && *n != "rasterizer" && *n != "surface" && *n != "mouse")
+            .filter(|n| *n != "fields" && *n != "rasterizer" && *n != "surface")
             .collect();
         assert_eq!(
             order,

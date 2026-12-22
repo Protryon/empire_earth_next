@@ -112,7 +112,6 @@ mod imp {
     use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
-    use super::super::globals as g;
     use super::super::rast::rast_on;
     use super::super::records as rec;
     use super::super::{wstr, P};
@@ -508,10 +507,8 @@ mod imp {
             obj,
             crate::gamecpp::rast::current(),
             sid,
-            g::get!(gMouse) as usize,
             ee_base::ts::ThreadPriority::Normal,
         );
-        g::set!(gGraphics, core::ptr::without_provenance_mut(obj.raw()));
     }
 
     pub(crate) fn scenario_manager_new(

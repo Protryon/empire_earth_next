@@ -10,6 +10,17 @@ to a common destination and compares the two economies with
 Classic playing the same map from both sides. The [assignment history](CLASSIC_GAME_3.md#where-the-miners-went)
 shows how the economy dismantled working mine crews while trying to restore food.
 
+[Results since game three](CLASSIC_SINCE_GAME3.md) compare the old
+and shipped scripts on the same simulator. The report separates
+the loss of food production from the accumulation of unspent wood.
+The [workforce study](CLASSIC_WORKFORCE.md) traces the old
+243-worker target to the population limit. Classic now hires
+for available land jobs and 12 extra citizens for construction,
+repair and replacements. The [16-map comparison](CLASSIC_WORKFORCE.md#sixteen-low-starts)
+tracks age progression, actual orders, casualties, army strength
+and the loss on 514. On [the High rematch](CLASSIC_WORKFORCE.md#starting-from-pre)
+the new rule reached Dark by 110:46.
+
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
 Use it to distinguish a shortage of workers from a shortage of

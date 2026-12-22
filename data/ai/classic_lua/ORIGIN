@@ -73,7 +73,10 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 New, AI_RESEARCH 8.78: a citizen batch waits up to 30 s while a settlement is filled to become a town
                 centre, so both centres share it),
                 StartProduction (round robin at the least busy producers: ai.train), DropObsoleteRequests,
-                GetWantedCitizens (with max_citizen_share). DEVIATIONS: the units in production are the producers'
+                GetWantedCitizens (with max_citizen_share on the original path). On ordinary land maps, the demand
+                planner hires for accessible jobs and twelve spare citizens. The population share caps the total,
+                including boats. Both paid citizen types count before trimming pending requests. See
+                docs/CLASSIC_WORKFORCE.md for the matching food plan. DEVIATIONS: the units in production are the producers'
                 queue lengths; the transports'
                 priority (ChooseTransportClass) is not ported (the navy stage); BalanceProduction is not ported.
   EECPBuildManager.cpp
@@ -102,7 +105,7 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
   EECPResourceManager.cpp
                 PARTLY -> econ.lua, resource.lua: the gatherer lists, the needs ledger (AddCosts / RemoveCosts / Earn,
                 Spend from the view's income_total), UpdateWantedGatherers with the stock correction and the army
-                floor (demand_split false) or EECPRMSplitByDemand with GetDemand's tiers and GetGatherCapacity (the untapped sites, `untapped`, for the citizen target; every site with something left for a resource's own room, as the fixed C++)
+                floor (demand_split false) or EECPRMSplitByDemand with GetDemand's tiers and GetGatherCapacity (the untapped sites, `untapped`, for the original citizen target; every site with something left for a resource's own room, as the fixed C++)
                 (demand_split true), EECPRMActivateNeeded (the patches kept claimed, claim_needed), EECPRMSettlePatches,
                 EECPRMGuardSites, the claim range and its growth, RebalanceGatherers (the done builders freed,
                 moves_per_cycle), AssignGatherers (food: the bushes near with a drop site, the idle farms, the game
@@ -238,7 +241,8 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
   EECPPersonnel.cpp             PARTLY -> army.lua: the requests (a slot per class: a free unit of the class, else
                 one ordered once through the unit manager's RequestUnits; the 600 s deadline drops the open slots);
                 the free pool is the soldiers the engine holds; KillUnitsForMilitary every 30 s (ChooseUnitsToKill's
-                citizens over the citizen share of the population limit deleted, the idle first). ENGINE:
+                citizens over the citizen share of the population limit deleted, the idle first). With demand_split,
+                this deletion waits until the population is full. ENGINE:
                 RetireObsoleteUnits. NOT STARTED: its transports' rule, UnloadTransport.
   EECPIntelligence.cpp, EECPIArmy.cpp
                 PARTLY -> army.lua: the player files (every 30 s from ai.memory: military, gatherers, the military's

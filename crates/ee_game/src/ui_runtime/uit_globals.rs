@@ -1,28 +1,27 @@
 //! The UI thread's shims over the game's globals and Rust exports, answered in Rust (LLE/UI round 12):
-//! `EEUserInterface.cpp`'s one-statement shims that read a global the Rust stores (gamecpp globals.rs) or call an
+//! `EEUserInterface.cpp`'s one-statement shims that read a session's value or call an
 //! export of another Rust module (the ghosts, the tech tree, the button objects, the physics' clock, the computer
 //! players). Each is the shim's statement; the logic over [`Cpp`](crate::ui_host::game_cpp::Cpp) is unchanged.
 
-use crate::gamecpp::globals::{get, have};
 use crate::ui_host::game_cpp::EeScreensShimULongOut;
 
 // ---- the globals
 
 pub(crate) fn communications() -> usize {
-    get!(gCommunications) as usize
+    crate::gamecpp::session_objs::current().map_or(0, |session| session.raw())
 }
 pub(crate) fn comms_present() -> bool {
-    have!(gCommunications)
+    crate::gamecpp::net::present()
 }
 pub(crate) fn ug_has_communications() -> bool {
-    have!(gCommunications)
+    crate::gamecpp::net::present()
 }
 pub(crate) fn conductor() -> usize {
-    get!(gConductor) as usize
+    ee_audio::sound::mixerobj::active().map_or(0, |m| m.raw())
 }
-/// `gSoundManager` (`None`: no sound manager).
+/// The current sound manager.
 pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-    crate::gamecpp::globals::sound_manager()
+    ee_audio::sound::managerobj::current()
 }
 pub(crate) fn uim_has_manager() -> bool {
     crate::ui_runtime::ui_objects::ready_manager().is_some()

@@ -34,9 +34,9 @@ pub(crate) fn game_window_width() -> u32 {
 pub(crate) fn game_window_height() -> u32 {
     window_size(true) as u32
 }
-/// `gGameWindow`.
+/// The game window's handle (0: none).
 pub(crate) fn game_window() -> usize {
-    crate::gamecpp::globals::get!(gGameWindow) as usize
+    crate::gamecpp::game_window().map_or(0, |window| window.handle())
 }
 /// `gGameWindow != NULL`.
 pub(crate) fn ui_has_window() -> bool {

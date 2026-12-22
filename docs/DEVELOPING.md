@@ -233,6 +233,15 @@ epoch, citizens, army, buildings, population and resources every `--sample-secon
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
+**What a tick costs** (`tools/sim_perf.py`, Linux perf). `cost` compares the user-mode instructions a tick takes in
+two or more builds, over the same seeded games. The count holds still (0.01%) while other work loads the machine,
+where a time does not; confirm a speedup with a timed run on an idle one. `profile` samples one game.
+
+```
+python -I tools/sim_perf.py cost BASE/ee-sim build/game/ee-sim --sudo
+python -I tools/sim_perf.py profile --build --sudo --from 600    # -> build/sim/perf/<time>/self.txt, inclusive.txt
+```
+
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:

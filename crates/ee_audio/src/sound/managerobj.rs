@@ -101,12 +101,18 @@ impl GamePace {
 struct Managers {
     live: BTreeMap<SoundManagerId, Arc<EeSoundManager>>,
     next: usize,
+    current: Option<SoundManagerId>,
 }
 
-static MANAGERS: Mutex<Managers> = Mutex::new(Managers { live: BTreeMap::new(), next: 1 });
+static MANAGERS: Mutex<Managers> = Mutex::new(Managers { live: BTreeMap::new(), next: 1, current: None });
 
 fn managers() -> std::sync::MutexGuard<'static, Managers> {
     MANAGERS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The manager the game plays through: the last one made, until its destruction starts.
+pub fn current() -> Option<SoundManagerId> {
+    managers().current
 }
 
 impl SoundManagerId {
@@ -327,6 +333,7 @@ fn create(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_
     let id = SoundManagerId::from_raw(tbl.next).expect("a sound manager handle is never 0");
     tbl.next += 1;
     tbl.live.insert(id, mgr);
+    tbl.current = Some(id);
     id
 }
 
@@ -334,6 +341,8 @@ fn create(path: SoundPath, mixer: Option<MixerId>, category_count: u32, channel_
 /// instance dropped, every sample and category deleted, the mixer's channels stopped and destroyed; the path
 /// dereferenced.
 fn destroy(m: SoundManagerId) {
+    // No new sound may find the manager while its music and samples go.
+    managers().current.take_if(|current| *current == m);
     super::menu_music::release(m);
     let Some(me) = managers().live.remove(&m) else {
         return;

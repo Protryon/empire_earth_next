@@ -72,6 +72,8 @@ pub struct UiRegistration {
     target: UiTarget,
     pending: Mutex<PendingChat>,
     group: RwLock<Weak<PanelReset>>,
+    /// TEST ONLY: the simulation driver answers the scenario dialogs, so none is shown.
+    pub dialogs_answered: AtomicBool,
 }
 
 /// A delayed post follows the originating UI registration across replacements.
@@ -203,6 +205,8 @@ impl<T> Endpoint<T> {
 pub struct EditorRegistration {
     pub mode: Endpoint<AtomicBool>,
     pub hover: Endpoint<AtomicI32>,
+    /// The trigger tab is filling its controls from the open entry, not writing them back into it.
+    pub showing_trigger: AtomicBool,
 }
 
 impl EditorRegistration {

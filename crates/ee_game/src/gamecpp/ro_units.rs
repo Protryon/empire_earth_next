@@ -107,8 +107,10 @@ fn ru_units_effects(g: &mut System) {
 /// graphics system the caller holds (`g`).
 pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::SharedWorld, labels: bool) {
     let camera = &session.camera;
-    // SAFETY: the address of gU4E9330 (a float)
-    let grid_phase = super::globals::get!(gU4E9330);
+    let (grid_phase, camera_yaw) = {
+        let scene = super::render_object::scene_of(g);
+        (scene.grid_phase(), scene.environment(|e| e.env.camera_yaw))
+    };
     let scene = EeGfxUnitsScene {
         viewport: &camera.frame,
         orthographic: super::orthographic(),
@@ -119,7 +121,7 @@ pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::S
         free_camera: camera.free(),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
-        camera_yaw: super::render_object::camera_yaw(),
+        camera_yaw,
         window_width: super::gfxops_direct::window_size(false),
         window_height: super::gfxops_direct::window_size(true),
         units: &[],

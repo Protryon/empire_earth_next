@@ -136,7 +136,7 @@ fn quiet_table() -> EeGfxRaster {
         camera_pitch: || 0.0,
         batch_draw: |_, _, _, _| {},
         can_modulate_alpha: || true,
-        lighting_inputs: EeGfxLightingInputs::default,
+        lighting_inputs: |_| EeGfxLightingInputs::default(),
     }
 }
 

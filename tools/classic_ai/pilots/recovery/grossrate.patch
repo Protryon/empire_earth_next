@@ -1,0 +1,28 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -353,12 +353,23 @@
+     local um = M.state(memory)
+     local recent = um.deliveries
+     if not recent or recent.rate.food == nil then return end
++    -- Forecast with the stock at the first check plus every delivery
++    -- since. Spending past income cannot create another spending window.
++    local plan = um.savings
++    if not plan or plan.epoch ~= view.epoch then
++        plan = {epoch = view.epoch, goal = {}}
++        for _, r in ipairs(RES) do
++            plan.goal[r] = view.income_total[r] + (reserved[r] or 0) - view.stock[r]
++        end
++        um.savings = plan
++    end
+     local left, slow = 0, "-"
+     for _, r in ipairs(RES) do
+-        local need = (reserved[r] or 0) - view.stock[r]
++        local short = (reserved[r] or 0) - view.stock[r]
++        if short > 0 and recent.rate[r] == 0 then return end
++        local need = math.min(short, plan.goal[r] - view.income_total[r])
+         if need > 0 then
+             local rate = recent.rate[r]
+-            if rate == 0 then return end
+             local ms = (need * 60000 + rate - 1) // rate
+             if ms > left then left, slow = ms, r end
+         end

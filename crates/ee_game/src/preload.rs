@@ -244,10 +244,7 @@ fn load_game(
         );
         net.local_input(response, SLOT_NONE).ok();
         if net.is_client() {
-            crate::gamecpp::session_objs::with_client_tail(
-                crate::gamecpp::globals::get!(gCommunications) as usize,
-                |t| t.mHasLoaded = true,
-            );
+            crate::gamecpp::session_objs::with_current_client(|t| t.mHasLoaded = true);
         }
     } else {
         owner.command(crate::gamecpp::utilities::exit_game);

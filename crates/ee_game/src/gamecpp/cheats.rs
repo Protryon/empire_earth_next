@@ -76,7 +76,7 @@ pub(super) fn apply(
 ) {
     while let Some(output) = plan.advance(owner, sim_world) {
         match output {
-            CheatOutput::List => game_cheats().list(&mut Host(Some(recording), Some(owner))),
+            CheatOutput::List => owner.cheats.expect().list(&mut Host(Some(recording), Some(owner))),
             CheatOutput::MakeVisible { slot } => {
                 let message =
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
@@ -90,30 +90,41 @@ pub(super) fn apply(
     }
 }
 
-static CHEATS: super::slots::Slots<EeAppCheats> = super::slots::Slots::new();
-pub(super) fn initialize() {
-    let key = CHEATS.insert(EeAppCheats::new(&mut Host(None, None)));
-    let old = super::globals::swap!(gCheatCodes, core::ptr::without_provenance_mut(key));
-    CHEATS.remove(old as usize);
+/// The session's cheat codes, from the game objects' creation to their deletion. The UI parses chat lines and the
+/// physics applies the cheats, so a call holds its own reference and never the lock.
+#[derive(Default)]
+pub(crate) struct CheatCodes(std::sync::Mutex<Option<std::sync::Arc<EeAppCheats>>>);
+
+impl CheatCodes {
+    pub(super) fn initialize(&self) {
+        let codes = std::sync::Arc::new(EeAppCheats::new(&mut Host(None, None)));
+        *self.0.lock().unwrap() = Some(codes);
+    }
+
+    pub(super) fn shutdown(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    fn get(&self) -> Option<std::sync::Arc<EeAppCheats>> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn expect(&self) -> std::sync::Arc<EeAppCheats> {
+        self.get().expect("cheats initialized")
+    }
 }
-pub(super) fn shutdown() {
-    let old = super::globals::swap!(gCheatCodes, core::ptr::null_mut());
-    CHEATS.remove(old as usize);
-}
-fn game_cheats() -> std::sync::Arc<EeAppCheats> {
-    CHEATS.get(super::globals::get!(gCheatCodes) as usize).expect("cheats initialized")
-}
+
 /// Parse the screen text up to the first terminator, preserving the original
 /// parameter when the line does not provide a number.
 pub(crate) fn parse(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     text: &[u8],
     code: &mut i32,
     parameter: &mut i32,
     sim_world: &mut ee_sim::World,
 ) {
     let text = ee_base::ustring::until_nul(text);
-    game_cheats().parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
+    owner.cheats.expect().parse(&mut Host(None, Some(owner)), text, code, parameter, sim_world);
 }
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
@@ -173,7 +184,7 @@ pub fn ee_gamecpp_capture_cheat_sweep(
     recording: &Recording,
     sim_world: &mut ee_sim::World,
 ) {
-    if !recording.active() || !crate::gamecpp::globals::have!(gCheatCodes) {
+    if !recording.active() || owner.cheats.get().is_none() {
         return;
     }
     capture_cheat_sweep(&mut SweepHost(recording, owner), world, sim_world);

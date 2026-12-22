@@ -122,7 +122,7 @@ mod game {
     use ee_sim::world::outputs::PlayerAlert;
 
     fn sound_manager() -> Option<SoundManagerId> {
-        crate::gamecpp::globals::sound_manager()
+        ee_audio::sound::managerobj::current()
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.

@@ -225,7 +225,20 @@ def deliveries(lines, seat, end, values):
     return result
 
 
-def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False, supply=False, deposits=False):
+def balances_at(samples, end):
+    """Keep the stock and surviving asset value at the paired cutoff, even if the game continues."""
+    matches = [row for ms, row in samples if ms == end]
+    if len(matches) != 1:
+        raise ValueError(f"expected one balance sample at {end} ms")
+    row, = matches
+    stock = game_log.five(row["stock"])
+    result = {"stock_" + resource: amount
+              for resource, amount in zip(food_supply.RESOURCES, stock, strict=True)}
+    return dict(result, value=int(row["value"]), economy=int(row["value"]) + sum(stock))
+
+
+def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False, supply=False,
+             deposits=False, balances=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -264,6 +277,8 @@ def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=F
         record.update(worker_counts(log, seat, samples[seat], end, withdrawals=withdrawals, supply=supply))
     if deposits:
         record.update(deliveries(game_log.path_lines(log), seat, end, values))
+    if balances:
+        record.update(balances_at(samples[seat], end))
     if "cap_sample_ms" in values:
         # Full games can continue long after the first defeat. Keep the
         # final state separate from the matched sample, in the same seat.

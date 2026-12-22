@@ -88,7 +88,7 @@ pub(crate) fn status_box_unit(call: &BoxCallHead, sim_world: &ee_sim::World) -> 
     crate::gamecpp::records::unit_handle_opt_in(call.o.mUnit, sim_world) as i64
 }
 // ---- the engine's subsystems' records (graphics, mouse and simulation: each class's plain members, a base the
-// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
+// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are their owners')
 
 use crate::rts::graphics::is_paused as graphics_paused;
 
