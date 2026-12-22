@@ -213,9 +213,9 @@ impl Things {
 
         // ---- what its research does
         let effects = [
-            self.add_effect(SET_PREREQUISITE, new_id, -1, -1),
-            self.add_effect(MAKE_OBSOLETE, old_id, -1, -1),
-            self.add_effect(CONVERT_UNITS, new_id, old_class, new_class),
+            self.add_effect(new_id, Change::Prerequisite),
+            self.add_effect(old_id, Change::Obsolete),
+            self.add_effect(new_id, Change::Units { from: old_class, to: new_class }),
         ];
         let events = self.table_mut(EVENTS);
         let event = events.add_row(0);
@@ -302,7 +302,12 @@ impl Things {
         Ok(serial)
     }
 
-    fn add_effect(&mut self, kind: i64, technology: i64, from: i64, to: i64) -> usize {
+    fn add_effect(&mut self, technology: i64, change: Change) -> usize {
+        let (kind, from, to) = match change {
+            Change::Prerequisite => (SET_PREREQUISITE, -1, -1),
+            Change::Obsolete => (MAKE_OBSOLETE, -1, -1),
+            Change::Units { from, to } => (CONVERT_UNITS, from, to),
+        };
         let effects = self.table_mut(EFFECTS);
         let row = effects.add_row(0);
         for field in ["mValue", "mOffset", "mFactor", "mAreaEffect", "mTerrainType"] {
@@ -325,6 +330,13 @@ impl Things {
         buttons.set_number(row, "mHotKey", key);
         Ok(row as i64)
     }
+}
+
+/// What an upgrade's event does with a technology.
+enum Change {
+    Prerequisite,
+    Obsolete,
+    Units { from: i64, to: i64 },
 }
 
 fn technologies(tree: &ModTable) -> impl Iterator<Item = usize> + '_ {

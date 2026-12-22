@@ -591,7 +591,7 @@ pub fn resolve(
             let epochs: Vec<i32> = match &look.epochs {
                 Epochs::Listed(rows) => {
                     let mut places: Vec<i32> = rows.iter().filter_map(|row| epoch(*row)).collect();
-                    places.sort_unstable();
+                    places.sort();
                     places.dedup();
                     places
                 }
