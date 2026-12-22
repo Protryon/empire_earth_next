@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 170 reconstructions matched the original script
+All 185 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2144,4 +2144,152 @@ cmp "$fresh/guards/bankwatch/506/ticks" "$source_game/resume-6600000/ticks" || e
 python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply --metal --fishing \
     --deposits "${trials[@]}" > "$fresh/guard_506.csv"
 cmp docs/classic_guard_506.csv "$fresh/guard_506.csv" || exit 1
+```
+
+## Timing income against the next advance
+
+The [income study](CLASSIC_INCOME.md) uses the same controls
+as the [Granary retry](CLASSIC_GRANARY_RETRY.md). The reader
+scores all requests from Copper onwards in the controls,
+including requests still unpaid at cutoff. In the first five
+replays keep the entire existing seat except the new
+`units.lua`. Use the same sources and shell variables as above.
+
+```bash
+income="$helpdir/income"
+mkdir -p "$income"
+python3 -I "$recipes/income_windows_tests.py" || exit 1
+python3 -I "$recipes/budget_orders_tests.py" || exit 1
+games=()
+for seed in {504..519}; do games+=("$plots/final/$seed"); done
+python3 -I "$recipes/income_windows.py" "${games[@]}" "$late" > "$income/forecasts.csv" || exit 1
+cmp docs/classic_income_forecasts.csv "$income/forecasts.csv" || exit 1
+
+score_income() {
+    local table=$1
+    shift
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply --metal --fishing \
+        --deposits "$@" > "$income/$table.csv" || return 1
+    cmp "docs/classic_income_$table.csv" "$income/$table.csv"
+}
+
+for args in '3450 4320 metal_early early' '5040 6300 metal late'
+do
+    read -r at until_s source_dir table <<< "$args"
+    source_game="$helpdir/$source_dir/517"
+    trials=()
+    tags=(byminute onefromrate quietmetal minuterest sync syncmean keepmetal syncmetal syncanchor pace paceguard)
+    for tag in "${tags[@]}"
+    do
+        run="$income/$table/$tag/517.2.$at"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --source "$source_game" --candidate-seat 2 --incumbent "$danger/whole-livecash" \
+            --control "$plots/turn-seat" --candidate "$moves/$tag/classic_lua" \
+            --at-ms "${at}000" --until-seconds "$until_s" || exit 1
+        trials+=(--trial "$tag" "$run")
+    done
+    score_income "$table" "${trials[@]}" || exit 1
+done
+
+trials=()
+for seed in 506 511
+do
+    for tag in bankwatch byminute onefromrate duedate sync syncmean syncanchor pace
+    do
+        run="$income/guards/$tag/$seed"
+        replay_110 "$tag" "$seed" "$helpdir/saves/$seed" "$plots/turn-seat" "$run" || exit 1
+        trials+=(--trial "$tag" "$run")
+    done
+    cmp "$income/guards/bankwatch/$seed/ticks" "$helpdir/saves/$seed/resume-6600000/ticks" || exit 1
+done
+score_income guards "${trials[@]}" || exit 1
+
+trials=()
+for tag in byminute onefromrate sync syncmean syncanchor pace
+do
+    run="$income/high/$tag"
+    high_replay "$tag" "$run" || exit 1
+    trials+=(--trial "$tag" "$run")
+done
+score_income high "${trials[@]}" || exit 1
+```
+
+Replay from Prehistoric on the two maps chosen for heavy
+worker losses. Check the seat, opponent, changed module and
+first tick where the simulations differ. To audit a forecast,
+look for the next command in the same step, with the same
+unit class, and read the balances before and after it.
+
+```bash
+for tag in onefromrate syncmean
+do
+    table=open
+    if [[ $tag == syncmean ]]; then table=mean_open; fi
+    pairs=()
+    for seed in 506 517
+    do
+        low_start "$tag" "$seed" "$income" "" || exit 1
+        pairs+=(--pair "$plots/final/$seed" "$income/$tag/$seed")
+    done
+    python3 -I "$recipes/granary_pairs.py" --label "$tag" --module units.lua "${pairs[@]}" \
+        --positions "$income/$table.csv" --sites "$income/$table-sites.csv" || exit 1
+    cmp "docs/classic_income_$table.csv" "$income/$table.csv" || exit 1
+done
+python3 -I "$recipes/budget_orders.py" "$income/onefromrate/506" "$income/onefromrate/517" \
+    > "$income/fixed_orders.csv" || exit 1
+cmp docs/classic_income_fixed_orders.csv "$income/fixed_orders.csv" || exit 1
+```
+
+### Spending during training
+
+Use the [backup Granary](#testing-a-backup-granary-near-home) as the baseline
+for the following games. Keep both players' scripts fixed
+except for `units.lua` on the challenger. The helpers check
+the new seat against the corresponding Low or High baseline.
+
+```bash
+for tag in syncpay standrate firstdate
+do
+    lua "$recipes/income_tests.lua" "$moves/$tag" || exit 1
+done
+
+income_high() {
+    local tag=$1 table=$2 at=$3
+    local options=()
+    if [[ -n $at ]]; then options+=(--verify-save-at-ms "$at"); fi
+    cp -R "$backup/whole-backupgrain" "$income/whole-$tag" || return 1
+    cp "$moves/$tag/classic_lua/units.lua" "$income/whole-$tag/" || return 1
+    python3 -I "$runner/local_duel.py" "$income/rematch/$tag" --exe "$simLiving" \
+        --incumbent "$danger/old" --candidate "$income/whole-$tag" \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+        --local-player-limits --seed 1323416794 --seconds 7200 "${options[@]}" || return 1
+    python3 -I "$recipes/granary_pairs.py" --label "$tag" --module units.lua \
+        --pair "$backup/backupgrain" "$income/rematch/$tag" \
+        --positions "$income/$table.csv" --sites "$income/$table-sites.csv" || return 1
+    cmp "docs/classic_income_$table.csv" "$income/$table.csv"
+}
+
+income_low() {
+    local tag=$1 table=$2 seed
+    shift 2
+    local pairs=() runs=()
+    cp -R "$backup/low/backupgrain-seat" "$income/$tag-seat" || return 1
+    cp "$moves/$tag/classic_lua/units.lua" "$income/$tag-seat/" || return 1
+    for seed in "$@"
+    do
+        low_start "$tag" "$seed" "$income" "" || return 1
+        runs+=("$income/$tag/$seed")
+        pairs+=(--pair "$backup/low/backupgrain/$seed" "$income/$tag/$seed")
+    done
+    python3 -I "$recipes/granary_pairs.py" --label "$tag" --module units.lua "${pairs[@]}" \
+        --positions "$income/$table.csv" --sites "$income/$table-sites.csv" || return 1
+    cmp "docs/classic_income_$table.csv" "$income/$table.csv" || return 1
+    python3 -I "$recipes/budget_orders.py" "${runs[@]}" > "$income/${table}_orders.csv" || return 1
+    cmp "docs/classic_income_${table}_orders.csv" "$income/${table}_orders.csv"
+}
+
+income_high syncpay game3 3960000 || exit 1
+python3 -I "$recipes/budget_orders.py" "$income/syncmean/506" "$income/syncmean/517" \
+    "$income/rematch/syncpay" > "$income/mean_orders.csv" || exit 1
+cmp docs/classic_income_mean_orders.csv "$income/mean_orders.csv" || exit 1
 ```

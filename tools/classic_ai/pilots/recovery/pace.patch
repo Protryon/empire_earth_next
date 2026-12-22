@@ -1,0 +1,27 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -366,6 +366,12 @@
+     -- Improved deliveries can bring payment forward. Spending cannot
+     -- move the deadline later and thereby create its own extra budget.
+     if um.limit_epoch ~= view.epoch then
++        -- Pace each metal and food from the stock we started with.
++        -- Only spend new deliveries in excess of the required rate.
++        um.start_ms, um.begin_stock = view.time, {}
++        for _, r in ipairs(RES) do
++            um.begin_stock[r] = math.min(view.stock[r], reserved[r] or 0)
++        end
+         um.pay_by = view.time + left
+     else
+         um.pay_by = math.min(um.pay_by, view.time + left)
+@@ -380,7 +386,10 @@
+     end
+     local floor = {}
+     for _, r in ipairs(RES) do
+-        floor[r] = math.max(0, (reserved[r] or 0) - recent.rate[r] * left // 60000)
++        local price = reserved[r] or 0
++        local starting_gap = price - um.begin_stock[r]
++        local scheduled = price - starting_gap * left // (um.pay_by - um.start_ms)
++        floor[r] = math.max(scheduled, price - recent.rate[r] * left // 60000)
+     end
+     return floor
+ end
