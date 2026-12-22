@@ -1,0 +1,45 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -589,13 +589,17 @@
+     return false
+ end
+
+--- After an outnumbered withdrawal at home, keep replacements out
+--- of the fighting for the same 30 seconds as the work-site warning.
++-- An outnumbered withdrawal at home starts emergency hiring. Recheck
++-- exposure every batch, including while replacing continuous losses.
+ -- Keep parallel queues. A lone quiet center may fall before it clears
+ -- a full batch, leaving the town without new workers.
+ local function training_sites(view, memory, units)
+     local fled = memory.militia and memory.militia.home_evacuation
+-    if not fled or view.time - fled >= 30000 or #units < 3 then return units end
++    local um = M.state(memory)
++    local continuing = um.sheltered_until and view.time < um.sheltered_until
++    if not continuing and (not fled or view.time - fled >= 30000) then return units end
++    um.sheltered_until = nil
++    if #units < 3 then return units end
+     local quiet = {}
+     for _, u in ipairs(units) do
+         local half = (R.class_of(u.type).size or 0) // 2
+@@ -632,6 +636,7 @@
+         end
+         -- The next request can use this same building in this step.
+         if units ~= ranked then
++            M.state(memory).sheltered_until = view.time + 30000
+             local before = ranked[(i-1) % #ranked + 1]
+             if units[j] ~= before then
+                 print(string.format("classic_lua labor.relocate from=%d to=%d clear=%d total=%d",
+@@ -672,6 +677,13 @@
+     -- Remove only unpaid requests. Paid training always finishes.
+     local pending = um.waiting[C.citizen] or 0
+     local paid = production(view, C.citizen) + production(view, C.female_citizen)
++    -- The prior batch may take longer than the warning, particularly
++    -- when ten hires share a few quiet sites. End emergency hiring
++    -- after thirty seconds without training or a new evacuation.
++    if um.sheltered_until then
++        if view.time >= um.sheltered_until then um.sheltered_until = nil
++        elseif paid > 0 then um.sheltered_until = view.time + 30000 end
++    end
+     if pending > 0 and M.hire_for_jobs(memory) then
+         local openings = math.max(0, M.wanted_citizens(view, memory) - M.workers(view, memory) - paid)
+         if pending > openings then

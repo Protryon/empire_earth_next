@@ -57,6 +57,30 @@ class Granaries(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gp.skipped_orders([other], changed, seat)
 
+    def test_blocked_plot_rechecks_and_cooldown(self):
+        queue = build(10).replace(" |", " e=2 |")
+        block = build(10).replace("build.queue b_granary", "granary.blocked id=7 fields=5")
+        skip = build(15).replace("build.queue b_granary", "granary.skip id=7 reason=reopened")
+        done = build(15, "start")
+        demand = build(60009).replace("build.queue b_granary", "demand of=80 granary=unfinished")
+        cool = demand.replace("unfinished", "cooldown")
+        extra = [queue, block, skip, done]
+        for why in ("reopened", "no_home_site"):
+            events = [queue, block, skip.replace("reopened", why), done, cool]
+            self.assertEqual(gp.skipped_orders([demand], events, 2, blocked=True), 1)
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([demand], events, 2)
+        for before, after in (
+            (demand, [cool]), (demand, [*extra, cool.replace("of=80", "of=81")]),
+            (demand, [*extra, cool.replace("f=15", "f=20")]),
+            (demand.replace("60009", "60010"), [*extra, cool.replace("60009", "60010")]),
+            (demand, [queue, block.replace("fields=5", "fields=12"), skip, done, cool]),
+            (demand, [queue, block, skip.replace("id=7", "id=8"), done, cool]),
+            (demand, [queue, block, skip, build(16, "start"), cool]),
+        ):
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([before], after, 2, blocked=True)
+
     def test_module_list_requires_every_change_and_excludes_unrelated_edits(self):
         old = {"civ.lua": "old", "build.lua": "same"}
         new = {"civ.lua": "new", "build.lua": "same"}

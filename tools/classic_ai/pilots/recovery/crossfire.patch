@@ -1,0 +1,12 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -936,6 +936,9 @@
+                 if risks[res.id] and not R.danger_at(memory, u.x, u.y) and not firing_at(u.x, u.y, 200) then
+                     print(string.format("classic_lua crew.range worker=%d at=%d,%d tree=%d dest=%d,%d enemy=%d wood=%d want=%d",
+                         u.id, u.x, u.y, res.id, res.x, res.y, risks[res.id], #rm.lists.wood, rm.wanted.wood))
++                    -- Suppress the exploration fallback too. Allow a mine
++                    -- later in this pass and retry on the next assignment.
++                    res, sent = nil, true
+                 end
+             end
+             if res ~= nil then

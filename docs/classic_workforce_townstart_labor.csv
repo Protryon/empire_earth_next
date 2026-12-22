@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+511,2,townstart,0,,0,,198,40,1,3,4,10,0,0,0,145,46,61,74,141,53,0,104,77,66,0
+514,1,townstart,0,,0,,262,52,0,0,0,96,0,0,0,145,37,78,72,137,67,0,100,48,45,0

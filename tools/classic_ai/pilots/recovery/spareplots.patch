@@ -1,0 +1,15 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -632,8 +632,10 @@
+ -- foundation, try a smaller Granary near town without adding builders
+ -- to the dangerous site. Normal queues, staff and vacancy checks apply.
+ local function blocked_ring(view, memory, rm, farm)
+-    if memory.t.deathmatch or view.stock.food >= 2 * (U().cost(C.citizen).food or 0)
+-        or view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
++    -- Food demand and spare labor were checked by the caller. Use the
++    -- normal wood surplus so a blocked ring cannot delay the next one
++    -- until the town is down to its last two purchases.
++    if not U().hire_for_jobs(memory) or view.stock.wood < memory.t.personality.surplus then return end
+     local fields = ai.units{type = farm, built = false, limit = 12}
+     if #fields < 4 or #fields >= 12 or rm.relief_field == fields[1] or #R.farms(memory, false, 1) > 0 then return end
+     local request = B().queue(view, memory, C.granary, true, false)

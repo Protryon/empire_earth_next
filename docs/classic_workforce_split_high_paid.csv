@@ -1,0 +1,3 @@
+seed,seat,policy,until_ms,spending_ms,reports,orders,low_food,cancels,citizens,soldiers,buildings,techs,epochs,boats,improve,other,food,wood,stone,gold,iron,total
+1323416794,2,control,7200014,7188101,235,169,100,0,8450,14260,10325,0,16142,1750,0,50,21284,12545,2670,6574,7904,50977
+1323416794,2,splitwood,7200014,7188101,235,161,78,1,8050,15195,9741,0,9674,1650,0,50,18806,11328,2393,4594,7239,44360

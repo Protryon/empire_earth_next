@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -411,6 +411,21 @@
+                 ids[#ids + 1] = c.id
+             end
+             retreat(memory, ids, hx, hy, time, "militia")
++            -- Record the fallback and direction after the command. Keep
++            -- the current attack out of the list of previous danger zones.
++            local which = fallback and "drop" or tower and tower.x == hx and tower.y == hy and "tower" or "town"
++            local threats = ai.seen{enemy=true, armed=true, near={hx, hy, FLEE_RANGE}, limit=1}
++            local foe = threats[1] and ai.unit(threats[1])
++            local cx, cy, rx, ry = 0, 0, 0, 0
++            for _, c in ipairs(citizens) do cx, cy = cx + c.x, cy + c.y end
++            for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++            local n, m = #citizens, #raiders
++            local dot = (hx * n - cx) * (cx * m - rx * n) + (hy * n - cy) * (cy * m - ry * n)
++            print(string.format("classic_lua militia.shelter kind=%s at=%d,%d to=%d,%d n=%d town=%d,%d"
++                .. " recent=%d threat=%d class=%s source=%d,%d range=%d dot=%d land=%d",
++                which, x, y, hx, hy, n, tx or -1, ty or -1, R.danger_at(memory, hx, hy) and 1 or 0,
++                threats[1] or -1, foe and foe.category or "-", foe and foe.x or -1, foe and foe.y or -1,
++                foe and foe.range or -1, dot, ai.reach(x, y, hx, hy) and 1 or 0))
+         end
+         if hx ~= nil and nearby > 0 then
+             add_zone(memory, x, y, time, "militia", targeted)
