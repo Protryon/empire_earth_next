@@ -99,7 +99,7 @@ The bytes of the messages left are unchanged. The goldens lost only what the tra
 |---|---|
 | `golden_msgmgr.txt` | the 1,462 calls of the transfer, and 150 file operations inside others |
 | `golden_server.txt` | the transfer thread, its two events and its calls; the events are numbered again (18) |
-| `golden_client.txt` | the transfer's connection and reads; 100 wakes for its data became waits that timed out, so the times stay |
+| `golden_client.txt` | the transfer's connection and reads; 100 wakes for its data became waits that timed out, so the times stay; its 35 status messages are inputs of the driver now, as they move the input throttle |
 | `golden_lobby_form.txt` | 41 of 1,917 cases (38 progress updates, 3 starts a running transfer refused), the transfer column and lines |
 | `golden_lobby2.txt` | 52 of 3,000 start checks, refused for a running transfer, and the column |
 | `golden_ui_thread.txt` | the 41 posts of the progress |
