@@ -87,17 +87,30 @@ By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 - `astar/cm_file.rs` `load` (the continent regions) and `astar/pm.rs` `CFile::bytes` (a path search's storage)
   allocated the declared u32 size first. They now read in 64 KiB pieces. `CFile` has no target of its own; it shares
   the tested function.
+- `units/player_save.rs`, the off-map records: the list was sized from the file's count before the first record, so a
+  count of 2^32 - 1 asked for 103 GB and ended the process. The records are made as they are read now.
 
 ## Suspicions
 
-The first two were read, not reproduced. The YAML ones were seen, but do no harm under the game's conditions.
-
-- One address after another can take all 254 client places of a host (base-safety.md has it too).
-- `ee_sim/src/units/player_save.rs`, the off-map records: a list sized from a count in the file. It keeps the
-  original's order (resize, then read) on purpose, so it was not changed.
-- YAML nested about 50 deep (`- - - ...`, 100 bytes) overflows a 1 MiB stack in the dev profile. On the game's 16 MiB
-  it is fine up to the reader's limit of 64 levels. It matters only if a small thread reads YAML.
-- A YAML alias bomb is refused by the crate's node budget, after about 256 MiB of allocations in all.
+- One machine can take all 254 client places of a host (base-safety.md has it too). `ee_net_tcp`'s `receive_from`
+  gives a place to every new sender of a join, and never gives one back: `reset_client_connection` only sets the
+  place's port to 0. The test `receive_from_never_numbers_a_client_as_the_server` fills a host from one address. Not
+  changed. The options:
+  - Use a place again once its client is reset. No wire change, but late messages of the old client must not count as
+    the new one's.
+  - Take a place back when no transfer connection follows the join in some seconds. No wire change; it needs a clock
+    in the plugin and a chosen time.
+  - Limit the places of one address that have no transfer connection yet. Simple, but the number is chosen, players
+    behind one router share an address, and on a LAN a sender's address can be forged.
+  - Ask for a secret from the lobby in the join. The only one that keeps strangers out; it changes the protocol.
+- `ee_sim/src/units/player_save.rs`, the herds: the list of handles is sized from the file's count
+  (`install_sites` in `player_archive.rs`, 8 bytes each) before the first herd is read. Read, not reproduced: that
+  file is not in the unit-test build.
+- YAML nested as deep as the reader allows (64 levels) needs over 2 MiB of stack in the dev profile, some 35 KiB a
+  level. The game thread has 16 MiB. The release profile reads it on 512 KiB. Our own files are at most 5 deep. Left
+  as it is.
+- A YAML alias bomb (700 bytes for 10^12 values) is refused by the crate's node budget with at most 75 MiB in use,
+  after 0.3 s in the release profile and 2.6 s in the dev one. Left as it is.
 
 ## Not covered
 

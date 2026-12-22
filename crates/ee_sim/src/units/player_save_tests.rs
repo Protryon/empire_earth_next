@@ -611,6 +611,21 @@ fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
     assert_eq!(trace(off + 3, Trace::WonderPush), [71]);
 }
 
+/// The count is the file's: 4 billion records of a file that holds two must not be allocated first.
+#[test]
+fn off_map_records_are_made_as_they_are_read() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    let off = file.iter().position(|t| *t == Tok::Obj("off map", 0)).unwrap();
+    file.truncate(off + 1);
+    file.push(Tok::Obj("off map", 1));
+    file[off - 1] = Tok::U(i64::from(u32::MAX));
+    let (result, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    assert_eq!(result, 5);
+    // the two, and the one that the file's end cut short
+    assert!(h.log.contains(&(Trace::OffmapResize, 0, 3)));
+}
+
 #[test]
 fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
     let sim_world = &mut crate::World::new();
