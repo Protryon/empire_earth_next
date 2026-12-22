@@ -1,0 +1,4 @@
+seed,seat,policy,start_ms,end_ms,group,observed,samples,queue_matches,quiet_queue,quiet_to_exposed,exposed_to_quiet,exposed,exposed_no_cover,clear_then_uncovered,clear_then_uncovered_before_hit,ever_uncovered,job_seen,first_tree,first_farm,first_build,far_job,clear_then_foe_before_hit,gather_before_foe,gathering_prior_sample,tree_prior_sample,far_tree_prior_sample
+517,2,roadwatch,6600146,9000017,all,39,1472,36,35,0,0,1,0,6,6,6,38,26,7,0,23,10,10,9,7,6
+517,2,roadwatch,6600146,9000017,delivered,38,1471,35,34,0,0,1,0,6,6,6,38,26,7,0,23,10,10,9,7,6
+517,2,roadwatch,6600146,9000017,off_map,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0

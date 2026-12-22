@@ -290,7 +290,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut header = crate::world::view_tests::FakeWorld::default();
         let mut map = Box::new(crate::world::Map::new(1.0));
-        header.rts.mMap = std::ptr::from_mut(map.as_mut()).addr();
+        header.rts.mMap = world.name_map(&mut map) as usize;
         world.install_map(map);
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let token = WorldRead::for_outputs(&world);
@@ -310,8 +310,8 @@ mod tests {
         let mut world = crate::World::new();
         let mut old = Box::new(crate::world::Map::new(1.0));
         let mut active = Box::new(crate::world::Map::new(2.0));
-        let old_ptr = std::ptr::from_mut(old.as_mut()).addr();
-        let active_ptr = std::ptr::from_mut(active.as_mut()).addr();
+        let old_ptr = world.name_map(&mut old) as usize;
+        let active_ptr = world.name_map(&mut active) as usize;
         world.install_map(old);
         world.install_map(active);
         assert!(published_map(None, world.map().unwrap()).is_none());
@@ -325,6 +325,7 @@ mod tests {
     #[test]
     fn sight_hash_only_reads_tiles_owned_by_the_map() {
         let mut map = crate::world::Map::new(1.0);
+        crate::World::new().name_map(&mut map);
         map.rts.mSize = 4;
         map.rts.mU19561C = 4;
         map.reserve_tiles(16);

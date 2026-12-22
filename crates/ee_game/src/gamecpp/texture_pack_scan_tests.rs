@@ -28,6 +28,7 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("ee_render/src/openformats/find.rs", "find_texture_in_path(", 1, "the search path: every read is reported to EE_TEXTURE_PACK_LOG"),
     ("ee_render/src/ge/texobj.rs", "find_texture_in_path(", 1, "GE's texture manager: the pack's name first (texobj load)"),
     ("ee_render/src/bin/eemodel_gate.rs", "png_to_texture(", 1, "the model gate tool hashes the media files, draws nothing"),
+    ("ee_fuzz/src/targets/media.rs", "png_to_texture(", 1, "a fuzz target decodes the bytes it is given, draws nothing"),
     ("ee_render/src/renderer/textures.rs", "Data/Textures/", 1, "the name cache's fallback after its reader missed (reported)"),
     ("ee_render/src/renderer/textures.rs", "png_to_texture(", 1, "the same fallback"),
     ("ee_game/src/gamecpp/preferences.rs", "texture_png(", 1, "pack_texture_png: the pack's file for the readers outside the manager"),

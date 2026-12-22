@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -16,7 +17,7 @@ use crate::units::rec::with_unit_in;
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
 ) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
     crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
 }
@@ -44,18 +45,17 @@ pub fn player_class_media(
 
 use crate::units::upgrade_media::game::unit_class_media;
 
-pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u64 {
-    if class == 0 {
-        return 0;
-    }
-    let Some(cat) = class_fields_in(world, class).map(|f| f.mCategory as usize) else {
-        return 0;
-    };
+pub(crate) fn class_of_kind_in(
+    world: &crate::World,
+    class: Option<UnitClassHandle>,
+    mask: u64,
+) -> Option<UnitClassHandle> {
+    let cat = class_fields_in(world, class)?.mCategory as usize;
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & mask != 0
     {
         class
     } else {
-        0
+        None
     }
 }
 
@@ -115,7 +115,7 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 pub(super) fn pay_class(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) {
     super::player::PlayerEdit::run(
@@ -173,7 +173,7 @@ pub(crate) fn restore_cloaks(
             .iter()
             .enumerate()
             .skip(index)
-            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.area_effects.fields(effect.raw())))?
+            .find(|(_, effect)| crate::tech::area_effect::affects_cloak(&world.area_effects.fields(**effect)))?
             .0
             + 1;
 
@@ -428,7 +428,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
 pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, include_gather: bool) -> bool {
-    let query = super::unit_queries::UnitQueries { unit: candidate, class: 0 }.resolve(world);
+    let query = super::unit_queries::UnitQueries { unit: candidate, class: None }.resolve(world);
     let Some(unit) = query.unit() else { return false };
     if include_gather && unit.complex.mLauncherClass.is_some() {
         return false;
@@ -456,7 +456,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn append_goal_copy(&mut self, unit: u64, entry: crate::units::goals::QueueEntry, sim_world: &mut crate::World) {
         crate::units::goals::append_copy(crate::units::cu_body::CuHost::world_owner(self), unit, entry, sim_world);
     }
-    fn queue_goal(&mut self, unit: u64, entry: (u64, i64), sim_world: &mut crate::World) {
+    fn queue_goal(&mut self, unit: u64, entry: (Option<GoalId>, i64), sim_world: &mut crate::World) {
         let (goal, queue) = entry;
         crate::units::goals::unit_queue_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
@@ -465,7 +465,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
             sim_world,
         );
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, options: (bool, i64), sim_world: &mut crate::World) {
+    fn set_goal(&mut self, unit: u64, goal: Option<GoalId>, options: (bool, i64), sim_world: &mut crate::World) {
         let (keep, queue) = options;
         if let Ok(index) = usize::try_from(queue as i32) {
             crate::units::goals::unit_set_goal_in(
@@ -491,7 +491,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
         crate::units::goals::unit_set_goal_in(
             crate::units::cu_body::CuHost::world_owner(self),
             unit,
-            crate::units::goals::QueueEntry { index: 0, goal },
+            crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
             false,
             sim_world,
         );
@@ -534,7 +534,7 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_
     fn goal_queue_clear(&mut self, unit: u64, index: usize, sim_world: &mut crate::World) {
         crate::units::goals::clear_queue_in(crate::units::cu_body::CuHost::world_owner(self), unit, index, sim_world);
     }
-    fn goal_clone(&mut self, _unit: u64, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn goal_clone(&mut self, _unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) -> Option<GoalId> {
         crate::units::goal_obj::clone_unit_order_in(crate::units::cu_body::CuHost::world_owner(self), goal, sim_world)
     }
     fn graphic_num_parts(

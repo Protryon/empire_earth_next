@@ -486,7 +486,9 @@ impl TerrainField {
 
     /// `Load(major, minor, file)`: the map size (then a flat mesh of it), each tile's texture set (an id whose
     /// `valid_sets` entry is 0, an unregistered set, becomes 0) and water info, each point's height and colour, the
-    /// fractal seed (the fractal recomputed from it), then every normal; returns the first read error.
+    /// fractal seed (the fractal recomputed from it), then every normal; returns the first read error, or `Failed`
+    /// when a height gives no normal (a damaged file's NaN, infinity or a height near the largest f32: those points
+    /// keep the flat mesh's normal).
     pub fn load(&mut self, io: &mut impl FieldIo, valid_sets: &[u8; 256]) -> ee_base::fs::Result<()> {
         mesh::load_size(io, &mut self.playable_width, &mut self.playable_height)?;
         let (w, h) = (self.playable_width, self.playable_height);
@@ -506,13 +508,19 @@ impl TerrainField {
         if state.compute_fractal {
             self.compute_colour_fractal();
         }
+        let mut normals = Ok(());
         for j in 0..self.point_rows.len() {
             let (start, count) = (self.point_rows[j].start, self.point_rows[j].count);
             for i in 0..count {
-                self.compute_vertex_normal(start.wrapping_add(i), j as u32);
+                let x = start.wrapping_add(i);
+                let normal = mesh::vertex_normal(&self.point_rows, x, j as u32);
+                match ee_base::math::quantized::quantized_vector(normal) {
+                    Some(normal) => self.point_mut(x, j as u32).normal = Some(normal),
+                    None => normals = Err(ee_base::fs::Error::Failed),
+                }
             }
         }
-        result
+        result.and(normals)
     }
 
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.

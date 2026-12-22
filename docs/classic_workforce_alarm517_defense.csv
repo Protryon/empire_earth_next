@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+517,2,control,6600146,9000017,0,0,0,22,193,79,15,677,115,53,42,15,12,56,2,0,0,0,0,51,0,0,0,0
+517,2,evaclook,6600146,9000017,0,0,0,47,482,134,36,1413,359,121,100,15,12,89,7,4,4,4,0,81,0,0,0,0
+517,2,evacchain,6600146,9000017,0,0,0,47,482,134,36,1413,359,121,100,15,12,89,7,4,4,4,0,81,0,0,0,0

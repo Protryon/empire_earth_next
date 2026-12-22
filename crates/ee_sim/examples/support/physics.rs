@@ -321,7 +321,7 @@ impl Driver {
         pl.fields.mHealsUnits = true;
         pl.saved.mHealTimer = 10_000.;
         pl.lists = Some(Box::default());
-        let player = pl.as_handle();
+        let player = world.name_player(&mut pl);
         world.set_player(slot, pl);
         world.initialize_player_groups(slot);
         let tree = world.tech_mut().new_tree();

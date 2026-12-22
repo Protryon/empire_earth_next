@@ -467,9 +467,14 @@ impl Importer<'_, '_> {
         let mut have_r0 = pair_list(jr0, nmat);
         if have_r0 {
             if let Some(Value::Array(items)) = jr0 {
+                let mut end = 0;
                 for i in 0..nmat {
                     have_r0 = have_r0 && pair_at(&items[i], 1) == (pidx[i].len() / 3) as u64;
+                    end = end.max(pair_at(&items[i], 0) + pair_at(&items[i], 1));
                 }
+                // more triangles than the primitives have leave a gap, so those ranges are not used (and the starts are
+                // 32-bit numbers: the triangles would not fit in memory)
+                have_r0 = have_r0 && end <= pidx.iter().map(|p| p.len() as u64 / 3).sum();
             }
         }
         let mut r0: Vec<(u32, u32)> = Vec::with_capacity(nmat);
@@ -1097,6 +1102,19 @@ mod tests {
             nodes.join(",")
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn lod_ranges_with_a_gap_are_not_used() {
+        let with = |start: &str| {
+            let name = r#""name":"box.001","#;
+            let extension = format!(r#"{name}"extensions":{{"EE_model":{{"lod0Ranges":[[{start},1]]}}}},"#);
+            String::from_utf8(triangle_gltf()).unwrap().replace(name, &extension)
+        };
+        let plain = gltf_to_model(&triangle_gltf(), None, SharedFrames(&[])).unwrap();
+        for start in ["0", "1", "4294967295"] {
+            assert_eq!(gltf_to_model(with(start).as_bytes(), None, SharedFrames(&[])).unwrap(), plain, "{start}");
+        }
     }
 
     /// Each nested model is a recursive call: a long chain of them ended the game with a stack overflow.

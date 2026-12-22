@@ -8,7 +8,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
     player.rts.mPlayerID = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
     let [unit, first, last, plain] = [1u32, 2, 3, 4].map(|index| {
         let mut record = Box::new(crate::world::Unit::new(index != 4));
         record.rts.mUnitID = 0x0100_0000 | index;
@@ -155,7 +155,7 @@ fn observation_uses_the_complex_owner_and_the_simple_units_footprint() {
         }
     }
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = std::ptr::from_mut(map.as_mut()).addr();
+    header.rts.mMap = w.name_map(&mut map) as usize;
     w.install_map(map);
     // A standalone unit can expose the same tile without an RTS header.
     // Its simple image must sample the installed mesh at the centre.
@@ -179,6 +179,7 @@ fn simple_image_waits_for_media_before_reference_and_tile() {
     use crate::units::dop_records::NewImage;
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
+    world.name_map(&mut map);
     map.reserve_tiles(1);
     let (_, tile) = map.take_next_tile(0.0).unwrap();
     world.install_map(map);

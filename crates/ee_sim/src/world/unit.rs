@@ -17,9 +17,9 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitId};
 use crate::records::EeAreaEffectList;
-use crate::world::addr_map::AddrMap;
+use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 #[cfg(not(test))]
@@ -265,14 +265,15 @@ pub struct Unit {
     pub physical_model: UnitPhysicalModel,
     /// Temporary saved unit IDs loaded before `RepairPointers` resolves them to [`UnitId`]s.
     pub pending_load_refs: Option<Box<PendingComplexUnitRefs>>,
-    /// Transitional goal-queue pointers kept in sync with `owned_goal_queues` for legacy readers.
-    goal_queues_buf: Vec<usize>,
-    /// Owned goal queues for complex units (heap-pinned so `goal_queues_buf` addresses stay stable across pushes).
-    owned_goal_queues: Vec<std::pin::Pin<Box<crate::units::goals::EeUnitsGoalQueue>>>,
+    /// Goal queues of a complex unit.
+    #[allow(clippy::vec_box)]
+    owned_goal_queues: Vec<Box<crate::units::goals::EeUnitsGoalQueue>>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
     contacts: Vec<u64>,
     /// Whether this unit was constructed as an `EEComplexUnit` (vs a simple `EEUnit`).
     is_complex_alloc: bool,
+    /// Issued by the arena that first took the unit in.
+    key: Option<UnitHandle>,
 }
 
 impl Unit {
@@ -293,17 +294,19 @@ impl Unit {
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),
             pending_load_refs: None,
-            goal_queues_buf: Vec::new(),
             owned_goal_queues: Vec::new(),
             contacts: Vec::new(),
             is_complex_alloc,
+            key: None,
         }
     }
 
-    /// Stable transitional handle (the boxed `Unit`'s address) while Wave C callers migrate to [`UnitId`].
+    /// The handle [`Units::insert`] gave the unit, for callers that do not take a [`UnitId`] yet. A unit outside the
+    /// arena has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        core::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a unit has no handle before it is inserted");
+        UnitHandle::opt_u64(self.key)
     }
 
     /// Whether this allocation was constructed as an `EEComplexUnit`.
@@ -312,58 +315,37 @@ impl Unit {
         self.is_complex_alloc
     }
 
-    /// Returns the unit's goal-queue handles in index order.
+    /// The number of goal queues.
     #[inline]
-    pub fn goal_queues(&self) -> &[usize] {
-        &self.goal_queues_buf
-    }
-
-    /// Pushes a goal-queue handle onto the end of `goal_queues_buf`.
-    pub fn push_goal_queue(&mut self, queue: usize) {
-        self.goal_queues_buf.push(queue);
-    }
-
-    /// Pops and returns the last goal-queue handle.
-    pub fn pop_goal_queue(&mut self) -> Option<usize> {
-        self.goal_queues_buf.pop()
-    }
-
-    /// Drains all goal-queue handles in index order.
-    pub fn drain_goal_queues(&mut self) -> Vec<usize> {
-        self.owned_goal_queues.clear();
-        core::mem::take(&mut self.goal_queues_buf)
+    pub fn goal_queue_count(&self) -> usize {
+        self.owned_goal_queues.len()
     }
 
     /// Borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue(&self, index: usize) -> Option<&crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get(index).map(|q| q.as_ref().get_ref())
+        self.owned_goal_queues.get(index).map(|q| &**q)
     }
 
     /// Mutably borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue_mut(&mut self, index: usize) -> Option<&mut crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get_mut(index).map(|q| q.as_mut().get_mut())
+        self.owned_goal_queues.get_mut(index).map(|q| &mut **q)
     }
 
-    /// Pushes an owned goal queue and mirrors its stable box address in `goal_queues_buf`.
+    /// Pushes an owned goal queue.
     pub fn push_owned_goal_queue(&mut self, queue: Box<crate::units::goals::EeUnitsGoalQueue>) {
-        let pinned = std::pin::Pin::new(queue);
-        let addr = core::ptr::from_ref(pinned.as_ref().get_ref()).addr();
-        self.goal_queues_buf.push(addr);
-        self.owned_goal_queues.push(pinned);
+        self.owned_goal_queues.push(queue);
     }
 
     /// Pops and returns the last owned goal queue.
     pub fn pop_owned_goal_queue(&mut self) -> Option<Box<crate::units::goals::EeUnitsGoalQueue>> {
-        self.goal_queues_buf.pop();
-        self.owned_goal_queues.pop().map(std::pin::Pin::into_inner)
+        self.owned_goal_queues.pop()
     }
 
     /// Drains and returns all owned goal queues in index order.
     pub fn drain_owned_goal_queues(&mut self) -> Vec<Box<crate::units::goals::EeUnitsGoalQueue>> {
-        self.goal_queues_buf.clear();
-        core::mem::take(&mut self.owned_goal_queues).into_iter().map(std::pin::Pin::into_inner).collect()
+        core::mem::take(&mut self.owned_goal_queues)
     }
 
     // ---- Contacts (H5 prepend order, replacing EeUtilList + NODE_POOL) ----
@@ -421,7 +403,7 @@ impl Unit {
 /// One arena slot's entry in [`Units`], pairing the owned `Box<Unit>` with its H6 lifecycle state and holder count.
 #[derive(Debug)]
 pub struct UnitEntry {
-    /// Owned unit payload (boxed so its address remains stable for transitional Wave C callers).
+    /// Owned unit payload (boxed: it moves in and out of the arena whole).
     pub unit: Box<Unit>,
     /// H6 lifecycle state (`Live` or `Dying`).
     pub life: UnitLife,
@@ -602,7 +584,7 @@ impl ContactLocPool {
 }
 
 impl UnitEntry {
-    /// Returns the transitional `u64` handle (heap address) of this entry's unit.
+    /// Returns the `u64` handle of this entry's unit.
     #[inline]
     pub fn handle(&self) -> u64 {
         self.unit.as_handle()
@@ -622,7 +604,9 @@ pub struct Units {
     resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
-    by_addr: AddrMap<UnitId>,
+    by_handle: HandleMap<UnitId>,
+    /// Lives as long as the arena, so no unit gets the handle of an earlier one.
+    pub(super) keys: KeyIssuer<UnitHandle>,
     /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
     /// for fields `EEComplexUnit::Reset` leaves untouched (verified by `PMST` capture).
     contact_loc_pool: ContactLocPool,
@@ -689,8 +673,14 @@ impl Units {
         self.contact_loc_pool.set_size(chunk_size, max_chunks)
     }
 
+    /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
+    pub fn name(&mut self, unit: &mut Unit) -> u64 {
+        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key.raw() as u64)));
+        unit.as_handle()
+    }
+
     /// Inserts an owned `Box<Unit>` into the arena with `life = UnitLife::Live` and `holders = 1`.
-    /// Returns its generational [`UnitId`] and stable transitional `u64` handle.
+    /// Returns its generational [`UnitId`] and `u64` handle.
     pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
         unit.reference_count = 1;
         let pool_slot = if pooled && unit.is_complex_alloc() {
@@ -700,10 +690,13 @@ impl Units {
         } else {
             None
         };
-        let handle = unit.as_handle();
+        let handle = self.name(&mut unit);
+        let key = unit.key;
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
-        self.by_addr.insert(handle, id);
+        if let Some(key) = key {
+            self.by_handle.insert(key.raw() as u64, id);
+        }
         (id, handle)
     }
 
@@ -817,15 +810,14 @@ impl Units {
         }
     }
 
-    /// Removes and returns the entry for `id`, cleaning up `by_addr` and `by_saved_id`.
+    /// Removes and returns the entry for `id`, cleaning up `by_handle` and `by_saved_id`.
     pub fn remove(&mut self, id: UnitId) -> Option<UnitEntry> {
         let entry = self.arena.remove(id)?;
         if let Some(slot) = entry.pool_slot {
             self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
-        let handle = entry.handle();
-        if self.by_addr.get(handle) == Some(&id) {
-            self.by_addr.remove(handle);
+        if let Some(key) = entry.unit.key {
+            self.by_handle.remove(key.raw() as u64);
         }
         if let Some(saved) = entry.saved_id {
             if self.by_saved_id.get(&saved) == Some(&id) {
@@ -838,7 +830,7 @@ impl Units {
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
     #[inline]
     pub fn id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        self.by_addr.get(handle).copied()
+        self.by_handle.get(handle).copied()
     }
 
     /// Returns the transitional `u64` unit handle for `id`, if present.
@@ -973,7 +965,7 @@ impl Units {
             }
         }
         self.by_saved_id.clear();
-        self.by_addr.clear();
+        self.by_handle.clear();
         self.arena.clear();
         self.contact_loc_pool.release();
         out
@@ -1165,19 +1157,23 @@ mod tests {
 
     #[test]
     fn goal_queues_push_pop_and_drain() {
+        let queue = |unit| Box::new(crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
+        let owners = |u: &Unit| -> Vec<u64> {
+            (0..u.goal_queue_count()).map(|index| u.owned_goal_queue(index).unwrap().unit).collect()
+        };
         let mut u = Unit::new(true);
-        assert!(u.goal_queues().is_empty());
+        assert_eq!(u.goal_queue_count(), 0);
 
-        u.push_goal_queue(0x1111);
-        u.push_goal_queue(0x2222);
-        assert_eq!(u.goal_queues(), &[0x1111, 0x2222]);
-        assert_eq!(u.pop_goal_queue(), Some(0x2222));
-        assert_eq!(u.goal_queues(), &[0x1111]);
+        u.push_owned_goal_queue(queue(1));
+        u.push_owned_goal_queue(queue(2));
+        assert_eq!(owners(&u), [1, 2]);
+        assert_eq!(u.pop_owned_goal_queue().map(|q| q.unit), Some(2));
+        assert_eq!(owners(&u), [1]);
 
-        u.push_goal_queue(0x3333);
-        let drained = u.drain_goal_queues();
-        assert_eq!(drained, vec![0x1111, 0x3333]);
-        assert!(u.goal_queues().is_empty());
+        u.push_owned_goal_queue(queue(3));
+        let drained: Vec<_> = u.drain_owned_goal_queues().into_iter().map(|q| q.unit).collect();
+        assert_eq!(drained, [1, 3]);
+        assert_eq!(u.goal_queue_count(), 0);
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! Trigger tab lifetime and dispatch to the five detail pages.
 //! The surrounding form owns the model shared by their iced views.
 
-use core::ffi::c_void;
-
+use crate::editor::editor_area::AreaMode;
+use crate::editor::editor_form::FormCommand;
+use crate::editor::editor_subscreens::TypeChoice;
+use crate::editor::editor_trigger::StatementAction;
 use crate::editor::editor_tscreen::*;
 use crate::editor::editor_tsubs::*;
 
@@ -16,12 +18,25 @@ use crate::editor::{
 };
 
 impl TriggerHost for Host<'_> {
-    fn set_view(&mut self, editor: usize, enter: bool, sim_world: &mut ee_sim::World) {
-        crate::editor::editor_trigx_ffi::sets_view(self.0.owner, editor, enter, &self.0.camera, sim_world);
+    fn set_view(&mut self, enter: bool, sim_world: &mut ee_sim::World) {
+        use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+        let view = game_view(enter);
+        if enter {
+            let [left, top, right, bottom] = view;
+            Ffi.set_game_view(left, top, right, bottom);
+        }
+        crate::editor::editor_calls::run_form_command(
+            FormCommand::SetView { rectangle: view, hidden: false },
+            sim_world,
+        );
+        self.0.camera.set_scene_current(false);
+        self.0.camera.set_following(false);
+        self.0.camera.set_lists_current(false);
+        self.redraw();
     }
-    fn entry_names(&mut self, page: i32, sim_world: &mut ee_sim::World) -> Vec<String> {
+    fn entry_names(&mut self, page: usize, sim_world: &mut ee_sim::World) -> Vec<String> {
         use ee_sim::scenario::lists::*;
-        let list = match page as usize {
+        let list = match page {
             SUB_TRIGGER => NameList::Triggers,
             SUB_CONDITION => NameList::UserConditions,
             SUB_EFFECT => NameList::UserEffects,
@@ -29,40 +44,30 @@ impl TriggerHost for Host<'_> {
             SUB_AREA => NameList::UserAreas,
             _ => return Vec::new(),
         };
-        crate::editor::editor_trigx_ffi::display_names(self.0.owner, list, sim_world)
+        crate::editor::editor_scenario_lists::display_names(self.0.owner, list, sim_world)
     }
 
-    fn op(
-        &mut self,
-        op: u32,
-        _p: [usize; 3],
-        i: &mut [i32; 4],
-        f: &mut [f32; 4],
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        match op {
-            EE_SCREENS_SETS_OP_SCREEN => {
-                self.0.route(i[0], i[1], f[0], f[1], sim_world);
-            }
-            EE_SCREENS_SETS_OP_SELECTION => return self.0.pages.selection(i[0], &mut i[1]),
-            EE_SCREENS_SETS_OP_SET_SELECTION => self.0.pages.set_selection(i[0], i[1], i[2]),
-            EE_SCREENS_SETS_OP_REDRAW => crate::editor::editor_hosts::redraw_all(),
-            EE_SCREENS_SETS_OP_STORING => {
-                self.0.owner.ui.showing_trigger.store(i[0] == 0, std::sync::atomic::Ordering::Release);
-            }
-            EE_SCREENS_SETS_OP_DEBUG_IDS => {
-                return ee_sim::ids::ScenarioManagerId::from_raw(
-                    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as u64,
-                )
-                .and_then(|mid| {
-                    let world = &*sim_world;
-                    world.scenario().manager(mid).map(|mgr| mgr.fields.mShowDebugIDs as i32)
-                })
-                .unwrap_or(0);
-            }
-            _ => {}
+    fn page_event(&mut self, page: usize, event: PageEvent, sim_world: &mut ee_sim::World) {
+        self.0.page_event(page, event, sim_world);
+    }
+    fn selection(&mut self, page: usize) -> (u32, bool) {
+        self.0.pages.get(page).map(Sub::current).unwrap_or_default()
+    }
+    fn set_selection(&mut self, page: usize, entry: Option<u32>, valid: Option<bool>) {
+        if let Some(sub) = self.0.pages.get(page) {
+            sub.set(entry, valid);
         }
-        0
+    }
+    fn set_storing(&mut self, storing: bool) {
+        self.0.owner.ui.showing_trigger.store(!storing, std::sync::atomic::Ordering::Release);
+    }
+    fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool {
+        crate::editor::editor_world::current_manager(sim_world)
+            .and_then(|manager| sim_world.scenario().manager(manager))
+            .is_some_and(|manager| manager.fields.mShowDebugIDs)
+    }
+    fn redraw(&mut self) {
+        crate::frame::request_redraw();
     }
 }
 
@@ -83,9 +88,9 @@ pub(crate) struct TriggerPages {
 
 impl TriggerPages {
     /// Reserve the logical slots and create the pages in the original order.
-    pub(crate) fn new(form: *mut c_void, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
-        let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form as usize);
-        let tab = TriggerTab::new(form as usize, index, model.clone());
+    pub(crate) fn new(form: usize, index: &mut u32, sim_world: &mut ee_sim::World) -> Self {
+        let (model, owner, session) = crate::editor::editor_form_ffi::building_tab(form);
+        let tab = TriggerTab::new(index, model.clone());
         let pages = Self {
             owner,
             camera: owner.camera.clone(),
@@ -101,52 +106,82 @@ impl TriggerPages {
         pages
     }
 
-    pub(crate) fn sub(&self, k: u32) -> Option<(i32, bool)> {
-        Some(self.pages.get(k as i32)?.current())
+    /// The page `page`'s selected entry, and whether it has one.
+    pub(crate) fn sub(&self, page: usize) -> Option<(u32, bool)> {
+        Some(self.pages.get(page)?.current())
     }
 
-    pub(crate) fn select(&self, k: u32, selection: i32) {
-        if let Some(sub) = self.pages.get(k as i32) {
-            sub.set(Some(selection), None);
+    pub(crate) fn select(&self, page: usize, entry: u32) {
+        if let Some(sub) = self.pages.get(page) {
+            sub.set(Some(entry), None);
         }
     }
 
-    pub(crate) fn sub_op(&self, k: u32, what: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-        let Some((selection, _)) = self.sub(k) else { return 0 };
-        let args = op_args(k as usize, what, a, b, selection);
-        self.dispatch(k as usize, what, args, sim_world)
+    /// The page's selected entry: the last one when it is no longer selected.
+    fn entry(&self, page: usize) -> u32 {
+        self.sub(page).unwrap_or_default().0
     }
 
-    fn dispatch(&self, k: usize, what: u32, (a, b): (u32, u32), sim_world: &mut ee_sim::World) -> u32 {
-        match k {
-            SUB_TRIGGER => self.trigger.call(what, a, b, sim_world),
-            SUB_CONDITION => self.condition.call(what, a as i32, sim_world),
-            SUB_EFFECT => self.effect.call(what, a as i32, sim_world),
-            SUB_OBJECT => return self.object.call(what, a, b, sim_world),
-            SUB_AREA => self.area.call(what, a as i32, b as i32, sim_world),
+    pub(crate) fn page_event(&self, page: usize, event: PageEvent, sim_world: &mut ee_sim::World) {
+        let entry = self.entry(page);
+        match page {
+            SUB_TRIGGER => self.trigger.event(event, entry, sim_world),
+            SUB_CONDITION => self.condition.event(event, entry, sim_world),
+            SUB_EFFECT => self.effect.event(event, entry, sim_world),
+            SUB_OBJECT => self.object.event(event, entry, sim_world),
+            SUB_AREA => self.area.event(event, entry, sim_world),
             _ => {}
         }
-        0
     }
 
-    fn route(&self, k: i32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        let Some(sub) = self.pages.get(k) else { return };
-        let selection = sub.current().0;
-        match route(k as usize, slot) {
-            Route::None => {}
-            Route::MouseMove => match k as usize {
-                SUB_OBJECT => self.object.mouse_move(x, y, sim_world),
-                SUB_AREA => self.area.mouse_move(x, y, sim_world),
-                _ => {}
-            },
-            Route::Call(what, a, b) => {
-                self.dispatch(k as usize, what, (arg(a, selection), arg(b, selection)), sim_world);
-            }
+    // ---- the pages' own controls
+
+    pub(crate) fn statement_action(&self, action: StatementAction, sim_world: &mut ee_sim::World) {
+        self.trigger.statement_action(action, self.entry(SUB_TRIGGER), sim_world);
+    }
+
+    /// The type chosen in the shared model shown on its page.
+    pub(crate) fn change_type(&self, choice: TypeChoice, sim_world: &mut ee_sim::World) {
+        match choice {
+            TypeChoice::Condition(_) => self.condition.change_type(self.entry(SUB_CONDITION), sim_world),
+            TypeChoice::Effect(_) => self.effect.change_type(self.entry(SUB_EFFECT), sim_world),
         }
     }
 
-    pub(crate) fn sub_call(&self, k: u32, slot: i32, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        self.route(k as i32, slot, x, y, sim_world);
+    pub(crate) fn change_effect_action(&self, sim_world: &mut ee_sim::World) {
+        self.effect.change_action(self.entry(SUB_EFFECT), sim_world);
+    }
+
+    pub(crate) fn show_ai_attribute(&self, sim_world: &mut ee_sim::World) {
+        self.effect.show_ai_attribute(sim_world);
+    }
+
+    pub(crate) fn choose_effect_radio(&self, index: usize, sim_world: &mut ee_sim::World) {
+        self.effect.choose_radio(index, sim_world);
+    }
+
+    pub(crate) fn update_object_selection(&self, sim_world: &mut ee_sim::World) {
+        self.object.update_selection(self.entry(SUB_OBJECT), sim_world);
+    }
+
+    pub(crate) fn object_on_map(&self) -> bool {
+        self.object.is_select_on_map()
+    }
+
+    pub(crate) fn set_object_on_map(&self, on_map: bool, sim_world: &mut ee_sim::World) {
+        self.object.set_select_on_map(on_map, sim_world);
+    }
+
+    pub(crate) fn clear_object_unit_list(&self) {
+        self.object.clear_unit_list();
+    }
+
+    pub(crate) fn clear_object_unit_ids(&self) {
+        self.object.clear_unit_ids();
+    }
+
+    pub(crate) fn set_area_mode(&self, mode: AreaMode) {
+        self.area.set_mode(mode);
     }
 
     pub(crate) fn handle(&self, command: TriggerCommand, sim_world: &mut ee_sim::World) {
@@ -171,19 +206,9 @@ impl TriggerPages {
             TriggerCommand::Enter => t.enter(h, sim_world),
             TriggerCommand::SelectName => t.select_name(h, sim_world),
             TriggerCommand::Enable => t.enable(h, sim_world),
-            TriggerCommand::UpdateKeys => t.when_selected(
-                h,
-                crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_UPDATE_KEYS,
-                0.0,
-                0.0,
-                sim_world,
-            ),
-            TriggerCommand::MouseMove([x, y]) => {
-                t.when_selected(h, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_MOUSE_MOVE, x, y, sim_world)
-            }
-            TriggerCommand::RefreshScreen => {
-                t.when_selected(h, crate::editor::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0, sim_world)
-            }
+            TriggerCommand::UpdateKeys => t.when_selected(h, PageEvent::UpdateKeys, sim_world),
+            TriggerCommand::MouseMove(point) => t.when_selected(h, PageEvent::MouseMove(point), sim_world),
+            TriggerCommand::RefreshScreen => t.when_selected(h, PageEvent::Refresh, sim_world),
             TriggerCommand::ChooseEntry(a) => t.choose_entry(h, a, sim_world),
         }
     }

@@ -55,26 +55,46 @@ def sites(log, seat, stop):
         raise ValueError(f"unexpected Granary foundations in {log}")
 
 
-def skipped_orders(before, after, seat=None):
+def skipped_orders(before, after, seat=None, *, blocked=False):
     """Require the same decisions except complete, unplaced backup requests."""
     expected = iter(before)
     line = next(expected, None)
-    stages = (r"build\.queue b_granary e=\d+", r"granary\.second id=(\d+) age=\d+",
-              r"granary\.skip id=(\d+) reason=no_home_site", r"build\.start b_granary")
+    reason = r"(?:no_home_site|reopened)" if blocked else "no_home_site"
+    request = (r"granary\.blocked id=(\d+) fields=(?:[4-9]|10|11)" if blocked
+               else r"granary\.second id=(\d+) age=\d+")
+    stages = (r"build\.queue b_granary e=\d+", request, rf"granary\.skip id=(\d+) reason={reason}",
+              r"build\.start b_granary")
+    header = rf"EE-AI \d+ p{seat} next next\.print classic_lua "
+    queued = skipped = None
     foundation = None
     count = stage = 0
     for event in after:
         if event == line:
             line = next(expected, None)
             continue
-        header = rf"EE-AI \d+ p{seat} next next\.print classic_lua "
+        # A failed request starts the usual minute of cooldown. Require
+        # identical report fields and stocks apart from that reason.
+        if (blocked and not stage and count and re.match(header + r"demand .+ granary=cooldown\b", event)
+                and line == event.replace("granary=cooldown", "granary=unfinished", 1)
+                and skipped <= int(event.split()[1]) < queued + 60_000):
+            line = next(expected, None)
+            continue
         match = re.fullmatch(header + stages[stage], event.partition(" | ")[0].rstrip())
         if not seat or not match:
             raise ValueError(f"unexpected decision on identical ticks: {event!r}")
-        if stage == 1:
+        ms = int(event.split()[1])
+        if stage == 0:
+            queued = ms
+        elif stage == 1:
+            if blocked and ms != queued:
+                raise ValueError(f"mismatched request time: {event!r}")
             foundation = match[1]
-        elif stage == 2 and match[1] != foundation:
-            raise ValueError(f"unexpected skip: {event!r}")
+        elif stage == 2:
+            if match[1] != foundation or (blocked and ms < queued):
+                raise ValueError(f"unexpected skip: {event!r}")
+            skipped = ms
+        elif blocked and ms != skipped:
+            raise ValueError(f"mismatched skip time: {event!r}")
         stage = (stage + 1) % len(stages)
         if stage == 0:
             count += 1
@@ -130,7 +150,7 @@ def check_refills(before, after, seat):
         raise ValueError("different job counts on identical ticks")
 
 
-def first_change(a, b, audit_seat=None, refill_seat=None):
+def first_change(a, b, audit_seat=None, refill_seat=None, blocked=False):
     def decisions(root):
         return (line for line in checks.events(root) if " next.save " not in line)
     traces = [sim_oracle.tick_lines(root / "ticks") for root in (a, b)]
@@ -139,7 +159,7 @@ def first_change(a, b, audit_seat=None, refill_seat=None):
         if refill_seat is not None:
             check_refills(decisions(a), decisions(b), refill_seat)
             return None, None
-        return None, skipped_orders(decisions(a), decisions(b), audit_seat)
+        return None, skipped_orders(decisions(a), decisions(b), audit_seat, blocked=blocked)
     index, _, reason = change
     if reason != "differs":
         raise ValueError(f"one run stops without diverging in {b}")
@@ -153,7 +173,7 @@ def check_modules(old, new, expected):
 
 
 def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False,
-            audit_refills=False):
+            audit_refills=False, audit_blocked=False):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -162,7 +182,8 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
     check_modules(old, new, modules)
     for folder in (a, b):
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
-    change, skipped = first_change(a, b, seat if audit_skips else None, seat if audit_refills else None)
+    change, skipped = first_change(a, b, seat if audit_skips or audit_blocked else None,
+                                   seat if audit_refills else None, audit_blocked)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
@@ -171,11 +192,35 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
         position = territory.describe(score, log, seat, policy, withdrawals=True, metal=True,
                                       fishing=True, supply=True, deposits=True, balances=balances)
         position["first_changed_tick_ms"] = change
-        if audit_skips:
+        if audit_skips or audit_blocked:
             position["extra_skips_same_ticks"] = skipped
         requests = [dict(seed=seed, seat=seat, policy=policy, **r)
                     for r in sites(log, seat, int(score["last_sample_ms"]))]
         yield position, requests
+
+
+def check_change(first, tick, seed):
+    """Allow one logged tick between the order and its first effect."""
+    if ((first is None) != (not tick)
+            or (first is not None and not 0 <= int(tick) - first < 1000)):
+        raise ValueError(f"first order {first} and tick {tick} disagree on {seed}")
+
+
+def score_pairs(inputs):
+    """Read matched scores together with the respective game logs."""
+    seen = set()
+    for scores, baseline, changed in inputs:
+        with scores.open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        if not rows or len(rows) % 2:
+            raise ValueError(f"unpaired scores in {scores}")
+        for before, after in zip(rows[::2], rows[1::2], strict=True):
+            seed, seat, label = after["seed"], int(after["seat"]), after["policy"]
+            if (before["policy"] != "control" or label == "control" or (seed, seat, label) in seen
+                    or any(before[k] != after[k] for k in ("seed", "seat", "last_sample_ms", "first_changed_tick_ms"))):
+                raise ValueError(f"invalid score pair on {seed} in {scores}")
+            seen.add((seed, seat, label))
+            yield (before, baseline / seed / "game.log"), (after, changed / seed / "game.log")
 
 
 def write(path, rows):
@@ -196,6 +241,8 @@ if __name__ == "__main__":
     audit = parser.add_mutually_exclusive_group()
     audit.add_argument("--audit-skips", action="store_true",
                        help="on identical ticks allow and count only complete extra no_home_site requests")
+    audit.add_argument("--audit-blocked", action="store_true",
+                       help="on identical ticks check skipped blocked-plot requests and their cooldown reports")
     audit.add_argument("--audit-refills", action="store_true",
                        help="on identical ticks check commands and allow only the unpaid citizen ledger to differ")
     args = parser.parse_args()
@@ -204,7 +251,8 @@ if __name__ == "__main__":
     prices = bank.exchange.prices()
     modules = args.module or ["build.lua"]
     results = [record for a, b in args.pair
-               for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances, args.audit_refills)]
+               for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances,
+                                     args.audit_refills, args.audit_blocked)]
     positions = [row for row, _ in results]
     requests = [site for _, rows in results for site in rows]
     if len({(row["seed"], row["seat"], row["policy"]) for row in positions}) != len(positions):

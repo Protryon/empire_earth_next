@@ -340,7 +340,7 @@ the caller passes the view in as a value tree and gets the orders back as one.
 
 **Determinism over an unmodified Lua** (the runtime fixes what Lua's build leaves to chance; `lua_host.rs`):
 - **The string hash seed** is fixed (`lua_newstate`'s seed argument, new in 5.5).
-- **`table.sort`** is the runtime's (`lua_sort.rs`: Lua 5.5's quicksort with a constant in the place of the pivot
+- **`table.sort`** is the runtime's (`ee_lua::sort`: Lua 5.5's quicksort with a constant in the place of the pivot
   randomisation, which reads the time and addresses).
 - **Float text**: `tostring`, `print` and `string.format("%s")` spell NaN and the infinities `nan`, `inf` and
   `-inf` (UCRT prints `-nan(ind)`). Finite floats are Lua 5.5's: `%.15g`, or `%.17g` when that does not read back.

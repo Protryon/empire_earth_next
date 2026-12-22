@@ -1,7 +1,7 @@
 //! Exercise production spell payment and effects without a connected output sink.
 use ee_sim::ids::{ClassId, PlayerId, UnitId};
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
-use ee_sim::tech::calamity_class::{ClassSnapshot, EeCalamityClassFields};
+use ee_sim::tech::calamity_class::{ClassKey, ClassSnapshot, EeCalamityClassFields};
 use ee_sim::tech::calamity_record::{CalamityTick, CastOrder, CastTarget, RepairedCasts};
 use ee_sim::tech_tree_ids::EETechTreeTechID;
 use ee_sim::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
@@ -44,21 +44,20 @@ struct Session {
     _header: Box<Header>,
 }
 
-fn address<T>(record: &T) -> usize {
-    std::ptr::from_ref(record).expose_provenance()
-}
-
 impl Session {
     fn new(stock: i32, living: bool) -> Self {
         Self::with_class(stock, living, CONSCRIPTION)
     }
 
     fn with_class(stock: i32, living: bool, kind: i32) -> Self {
-        Self::class_fixture(stock, living, kind, true)
+        Self::class_fixture(0, stock, living, kind, true)
     }
 
-    fn class_fixture(stock: i32, living: bool, kind: i32, publish: bool) -> Self {
+    /// Two worlds number their records alike, so the second of two leaves out the first serials: a handle of one is then
+    /// foreign to the other.
+    fn class_fixture(serial: u32, stock: i32, living: bool, kind: i32, publish: bool) -> Self {
         let mut world = World::new();
+        world.skip_handles(serial);
         let seat = PlayerId::new(1).unwrap();
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 1;
@@ -169,7 +168,7 @@ impl Session {
             use ee_sim::world::group::{Group, GroupKind};
 
             // Taking a unit off the map deselects it from both live groups.
-            let owner = player.as_handle();
+            let owner = world.name_player(&mut player);
             let mut selection = || {
                 let group = Group { player: owner, kind: GroupKind::Selected, ..Default::default() };
                 Some(world.groups_mut().alloc(group))
@@ -227,7 +226,7 @@ impl Session {
             header.spells.push(spell);
         }
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
         if publish {
             let publication = PublishedWorld::new(
                 WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
@@ -238,8 +237,9 @@ impl Session {
             world.set_standalone_rate(20, 1.);
         }
         world.set_player(seat, player);
-        let classes = header.spells.iter().map(|row| Some(ClassSnapshot::read(address(row) as u64, row))).collect();
-        world.calamity_classes.replace_classes(classes);
+        let first = u64::from(serial) + 1;
+        let classes = (first..).zip(header.spells.iter()).map(|(handle, row)| Some(ClassSnapshot::read(handle, row)));
+        world.calamity_classes.replace_classes(classes.collect());
         Self { store: WorldStore::new(world), ids, _header: header }
     }
 
@@ -614,7 +614,7 @@ fn portable_morale_orders_resume_on_different_units_and_classes_at_the_same_tick
     use ee_sim::tech::calamity_record::CalamityCheckpoint;
 
     let source = Session::with_class(0, true, MORALE);
-    let destination = Session::with_class(0, true, MORALE);
+    let destination = Session::class_fixture(9, 0, true, MORALE, true);
     source.issue_class(POSITIVE, PART, true);
     source.issue_class(NEGATIVE, PART, true);
     source.advance_casts(1.);
@@ -626,7 +626,8 @@ fn portable_morale_orders_resume_on_different_units_and_classes_at_the_same_tick
     destination.store.update(|world| pending.restore(world)).unwrap();
     let handles = |s: &Session| s.store.inspect(|w| s.ids.map(|id| w.units().handle_of(id).unwrap()));
     assert!(handles(&source).into_iter().zip(handles(&destination)).all(|(a, b)| a != b));
-    assert_ne!(source._header.spells.as_ptr(), destination._header.spells.as_ptr());
+    let class = |s: &Session| s.store.inspect(|w| w.calamity_classes.class(ClassKey::Index(POSITIVE)).unwrap().handle);
+    assert_ne!(class(&source), class(&destination));
     assert_eq!(save(&destination), bytes);
     for (elapsed, morale, active) in [(1., [0, 1], 2), (1., [1, 1], 2), (3., [1, 0], 1), (4., [0, 0], 0)] {
         for session in [&source, &destination] {
@@ -822,9 +823,9 @@ impl Session {
             let generated = caster.complex.mAreaEffects.items();
             assert_eq!(generated.len(), usize::from(active));
             if active {
-                let fields = areas.fields(generated[0].raw());
+                let fields = areas.fields(generated[0]);
                 assert_eq!(fields.mKind, EE_AREA_EFFECT_CLOAKING);
-                assert!(areas.effects.read(generated[0].raw(), |e| e
+                assert!(areas.effects.read(generated[0], |e| e
                     .template
                     .as_ref()
                     .unwrap()
@@ -1449,7 +1450,7 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
     use ee_sim::unit_ids::EEUnitTypeID;
     use ee_sim::world::UnitClassUpgrade;
 
-    let session = Session::class_fixture(0, true, HURRICANE, publish);
+    let session = Session::class_fixture(0, 0, true, HURRICANE, publish);
     let id = ClassId::new(session._header.spells[0].mUnitClassIndex as u16);
     let seat = PlayerId::new(1).unwrap();
     let unit_type = EEUnitTypeID::kUnitTypeHurricane as u32;

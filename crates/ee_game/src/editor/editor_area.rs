@@ -1,59 +1,57 @@
 //! The trigger tab's area editor. The shared model owns both geometry and selection mode.
 //! Iced renders the controls. The host supplies scenario data, map picking and pointer capture.
 
+use crate::editor::editor_effects::ListEdit;
 use crate::editor::editor_form::SharedEditorModel;
+use crate::editor::editor_tsubs::PageEvent;
 
-use crate::editor::editor_object::{
-    EE_SCREENS_SEOB_SM_DELETE, EE_SCREENS_SEOB_SM_DOWN, EE_SCREENS_SEOB_SM_DUPLICATE, EE_SCREENS_SEOB_SM_NEW,
-    EE_SCREENS_SEOB_SM_SORT, EE_SCREENS_SEOB_SM_UP,
-};
-use crate::editor::editor_players::SeplHost;
+/// An area as the scenario holds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StoredArea {
+    pub rectangle: [f32; 4],
+    pub anchor: [i32; 2],
+    pub has_rectangle: bool,
+    pub has_anchor: bool,
+    pub mode: AreaMode,
+}
 
-// ---- the screen's host (`ee_screenscpp_sear`)
+/// The left mouse button.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftButton {
+    pub held: bool,
+    pub just_pressed: bool,
+    pub just_released: bool,
+}
 
-/// The areas' list operation i0 (`EE_SCREENS_SEOB_SM_*`) on the area i1 (the selection + 2).
-pub const EE_SCREENS_SEAR_OP_LIST: u32 = 600;
-/// The trigger tab's text box hidden and alphabetic sort shown (`Activate`) / its text box shown (`Load`).
-pub const EE_SCREENS_SEAR_OP_ACTIVATE: u32 = 605;
-pub const EE_SCREENS_SEAR_OP_SHOW_TEXT: u32 = 606;
-/// The area i0: -> whether there is one; its rectangle into f, its anchor into i1, i2, its flags into i3 (1 a
-/// rectangle, 2 an anchor) and its select mode into i0 (`Load`'s reads, the name and text boxes set
-/// from it).
-pub const EE_SCREENS_SEAR_OP_LOAD: u32 = 607;
-/// The area i0's name and text from the trigger tab's boxes, its select mode from i1 (`Store`'s
-/// first lines) / its rectangle set to f (`EESMArea::SetRectangle`) / its anchor to (i1, i2) (`SetAnchor`).
-pub const EE_SCREENS_SEAR_OP_STORE: u32 = 608;
-pub const EE_SCREENS_SEAR_OP_SET_RECT: u32 = 609;
-pub const EE_SCREENS_SEAR_OP_SET_ANCHOR: u32 = 610;
-/// -> whether the point (f0, f1) (the mouse's with i0 = 1) is in the game view.
-pub const EE_SCREENS_SEAR_OP_IN_VIEW: u32 = 612;
-/// The tile under the point (f0, f1) (the mouse's with i0 = 1) -> whether the map picks one (`PickScreenTile`),
-/// its x, y into i1, i2; / the ground point under it (`GetTileAt`, the screen line solved at the tile's height)
-/// -> its x, y truncated into i1, i2.
-pub const EE_SCREENS_SEAR_OP_PICK: u32 = 613;
-pub const EE_SCREENS_SEAR_OP_GROUND: u32 = 614;
-/// -> the left mouse button: 1 held (value above 0), 2 just pressed, 4 just released.
-pub const EE_SCREENS_SEAR_OP_LBUTTON: u32 = 615;
-/// Confine the mouse and edge scrolling to the view during a drag, then restore the window bounds.
-pub const EE_SCREENS_SEAR_OP_PAINT_BEGIN: u32 = 616;
-pub const EE_SCREENS_SEAR_OP_PAINT_END: u32 = 618;
+/// The scenario's areas, the map under a point of the screen and the mouse. An area is named by its place in the
+/// scenario's list; nothing happens for one that is not there.
+pub trait AreaHost {
+    /// The trigger tab's text box hidden and its alphabetical sort shown.
+    fn activate(&mut self, sim_world: &mut ee_sim::World);
+    fn edit_list(&mut self, edit: ListEdit, sim_world: &mut ee_sim::World);
+    /// The area, its name and text shown on the trigger tab.
+    fn load(&mut self, area: u32, sim_world: &mut ee_sim::World) -> Option<StoredArea>;
+    /// The area's name and text from the trigger tab, and its mode.
+    fn store(&mut self, area: u32, mode: AreaMode, sim_world: &mut ee_sim::World);
+    fn set_rectangle(&mut self, area: u32, rectangle: [f32; 4], sim_world: &mut ee_sim::World);
+    fn set_anchor(&mut self, area: u32, anchor: [i32; 2], sim_world: &mut ee_sim::World);
 
-/// The screen's slots (`ee_screens_sear_call`, with the selection): `Sort`, `Update`, `MoveDown`, `Delete`,
-/// `Deactivate`, `Duplicate`, `Activate`, `Store`, `Hide`, `Load`, `MoveUp`, `New`, `Show`; `SetAreaMode(a)`.
-pub const EE_SCREENS_SEAR_SORT: u32 = 1;
-pub const EE_SCREENS_SEAR_UPDATE: u32 = 2;
-pub const EE_SCREENS_SEAR_MOVE_DOWN: u32 = 3;
-pub const EE_SCREENS_SEAR_DELETE: u32 = 4;
-pub const EE_SCREENS_SEAR_DEACTIVATE: u32 = 5;
-pub const EE_SCREENS_SEAR_DUPLICATE: u32 = 6;
-pub const EE_SCREENS_SEAR_ACTIVATE: u32 = 7;
-pub const EE_SCREENS_SEAR_STORE: u32 = 8;
-pub const EE_SCREENS_SEAR_HIDE: u32 = 9;
-pub const EE_SCREENS_SEAR_LOAD: u32 = 10;
-pub const EE_SCREENS_SEAR_MOVE_UP: u32 = 11;
-pub const EE_SCREENS_SEAR_NEW: u32 = 12;
-pub const EE_SCREENS_SEAR_SHOW: u32 = 13;
-pub const EE_SCREENS_SEAR_SET_MODE: u32 = 14;
+    fn mouse(&self) -> [f32; 2];
+    fn left_button(&self) -> LeftButton;
+    fn in_view(&self, point: [f32; 2]) -> bool;
+    /// The tile the map picks under the point.
+    fn pick(&self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[i32; 2]>;
+    /// The ground under the point, at the height of the closest tile.
+    fn ground(&self, point: [f32; 2], sim_world: &ee_sim::World) -> [i32; 2];
+    /// The mouse and the edge scrolling confined to the game view for a drag / given the window again.
+    fn begin_paint(&mut self);
+    fn end_paint(&mut self);
+}
+
+/// The lines the edge scrolling starts at within `bounds`: its last column and row.
+pub(crate) fn scroll_edges([left, top, right, bottom]: [f32; 4]) -> [f32; 4] {
+    [left, top, right - 1.0, bottom - 1.0]
+}
 
 /// Persisted scenario selection modes. Both tile modes use an anchor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,25 +65,9 @@ pub enum AreaMode {
 
 impl AreaMode {
     pub const ALL: [Self; 3] = [Self::Rectangle, Self::ContinentTile, Self::TownTile];
-    fn from_index(index: i32) -> Self {
+    pub(crate) fn from_index(index: u32) -> Self {
         Self::ALL.get(index as usize).copied().unwrap_or_default()
     }
-}
-
-fn call<H: SeplHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    i: [i32; 4],
-    f: [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> (i32, [i32; 4], [f32; 4]) {
-    let (mut i, mut f) = (i, f);
-    let r = h.op(op, [0; 3], &mut i, &mut f, sim_world);
-    (r, i, f)
-}
-
-fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, a: i32, sim_world: &mut ee_sim::World) -> i32 {
-    call(h, op, [a, 0, 0, 0], [0.0; 4], sim_world).0
 }
 
 /// Area selected in the trigger editor, shared with the presentation and fixture readers.
@@ -157,7 +139,7 @@ impl AreaScreen {
     }
 
     /// Publish the result and clear capture before going back to the host, which may re-enter the screen.
-    fn end_paint<H: SeplHost + ?Sized>(&self, h: &mut H, commit: bool, sim_world: &mut ee_sim::World) {
+    fn end_paint<H: AreaHost + ?Sized>(&self, h: &mut H, commit: bool) {
         {
             let mut model = self.model.lock();
             let Some(drag) = model.trigger_area.drag.take() else { return };
@@ -166,7 +148,7 @@ impl AreaScreen {
                 model.trigger_area.has_rectangle = true;
             }
         }
-        op(h, EE_SCREENS_SEAR_OP_PAINT_END, 0, sim_world);
+        h.end_paint();
     }
 
     fn show_area(&self, has: Option<[f32; 4]>, labels: bool) {
@@ -180,74 +162,58 @@ impl AreaScreen {
         }
     }
 
-    /// The slot `what` (`EE_SCREENS_SEAR_*`) with the sub-screen's selection `sel` and argument `a`.
-    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, a: i32, sim_world: &mut ee_sim::World) {
+    /// What the trigger tab asks of the page with its selection `sel`.
+    pub fn event<H: AreaHost + ?Sized>(&self, h: &mut H, event: PageEvent, sel: u32, sim_world: &mut ee_sim::World) {
+        // the list starts with two built-in areas
         let area = sel.wrapping_add(2);
-        let list = |h: &mut H, o: i32, k: i32, sim_world: &mut ee_sim::World| {
-            call(h, EE_SCREENS_SEAR_OP_LIST, [o, k, 0, 0], [0.0; 4], sim_world);
-        };
-        if matches!(
-            what,
-            EE_SCREENS_SEAR_DEACTIVATE | EE_SCREENS_SEAR_LOAD | EE_SCREENS_SEAR_DELETE | EE_SCREENS_SEAR_NEW
-        ) {
-            self.end_paint(h, false, sim_world);
+        if matches!(event, PageEvent::Deactivate | PageEvent::Load | PageEvent::Delete | PageEvent::New) {
+            self.end_paint(h, false);
         }
-        match what {
-            EE_SCREENS_SEAR_SORT => list(h, EE_SCREENS_SEOB_SM_SORT, 0, sim_world),
-            EE_SCREENS_SEAR_UPDATE => self.update(h, sim_world),
-            EE_SCREENS_SEAR_MOVE_DOWN => list(h, EE_SCREENS_SEOB_SM_DOWN, area, sim_world),
-            EE_SCREENS_SEAR_MOVE_UP => list(h, EE_SCREENS_SEOB_SM_UP, area, sim_world),
-            EE_SCREENS_SEAR_DELETE => {
-                list(h, EE_SCREENS_SEOB_SM_DELETE, area, sim_world);
-                self.model.lock().brush.shown = false;
-            }
-            EE_SCREENS_SEAR_DEACTIVATE => self.model.lock().brush.shown = false,
-            EE_SCREENS_SEAR_DUPLICATE => list(h, EE_SCREENS_SEOB_SM_DUPLICATE, area, sim_world),
-            EE_SCREENS_SEAR_NEW => list(h, EE_SCREENS_SEOB_SM_NEW, 0, sim_world),
-            EE_SCREENS_SEAR_ACTIVATE => {
-                op(h, EE_SCREENS_SEAR_OP_ACTIVATE, 0, sim_world);
-            }
-            EE_SCREENS_SEAR_STORE => self.store(h, area, sim_world),
-            EE_SCREENS_SEAR_HIDE => self.model.lock().trigger_area.no_selection_visible = false,
-            EE_SCREENS_SEAR_LOAD => self.load(h, area, sim_world),
-            EE_SCREENS_SEAR_SHOW => {
+        if let Some(edit) = event.list_edit(area) {
+            h.edit_list(edit, sim_world);
+        }
+        match event {
+            PageEvent::Delete => self.model.lock().brush.shown = false,
+            PageEvent::Deactivate => self.model.lock().brush.shown = false,
+            PageEvent::Activate => h.activate(sim_world),
+            PageEvent::Store => self.store(h, area, sim_world),
+            PageEvent::Load => self.load(h, area, sim_world),
+            PageEvent::Hide => self.model.lock().trigger_area.no_selection_visible = false,
+            PageEvent::Show => {
                 let mut model = self.model.lock();
                 let area = &mut model.trigger_area;
                 area.no_selection_visible = !area.has_rectangle && !area.has_point;
             }
-            EE_SCREENS_SEAR_SET_MODE => self.set_area_mode(h, AreaMode::from_index(a), sim_world),
+            PageEvent::Update => self.update(h, sim_world),
+            PageEvent::MouseMove(point) => self.mouse_move(h, point, sim_world),
             _ => {}
         }
     }
 
     /// `Store` (0x57d272): the area's name, text and select mode, then its rectangle and anchor if the screen
     /// has them.
-    fn store<H: SeplHost + ?Sized>(&self, h: &mut H, area: i32, sim_world: &mut ee_sim::World) {
+    fn store<H: AreaHost + ?Sized>(&self, h: &mut H, area: u32, sim_world: &mut ee_sim::World) {
         let state = self.state();
-        call(h, EE_SCREENS_SEAR_OP_STORE, [area, state.mode as i32, 0, 0], [0.0; 4], sim_world);
+        h.store(area, state.mode, sim_world);
         if state.has_rectangle {
-            call(h, EE_SCREENS_SEAR_OP_SET_RECT, [area, 0, 0, 0], state.rectangle, sim_world);
+            h.set_rectangle(area, state.rectangle, sim_world);
         }
         if state.has_point {
-            let p = state.point;
-            call(h, EE_SCREENS_SEAR_OP_SET_ANCHOR, [area, p[0] as i32, p[1] as i32, 0], [0.0; 4], sim_world);
+            h.set_anchor(area, state.point.map(|n| n as i32), sim_world);
         }
     }
 
     /// `Load` (0x57d41b): the area's texts and mode, its rectangle or anchor highlighted (or the label shown).
-    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, area: i32, sim_world: &mut ee_sim::World) {
-        let (there, i, f) = call(h, EE_SCREENS_SEAR_OP_LOAD, [area, 0, 0, 0], [0.0; 4], sim_world);
-        if there == 0 {
-            return;
-        }
+    fn load<H: AreaHost + ?Sized>(&self, h: &mut H, area: u32, sim_world: &mut ee_sim::World) {
+        let Some(stored) = h.load(area, sim_world) else { return };
         let state = {
             let mut model = self.model.lock();
             let state = &mut model.trigger_area;
-            state.mode = AreaMode::from_index(i[0]);
-            state.rectangle = f;
-            state.point = [i[1] as f32, i[2] as f32];
-            state.has_rectangle = i[3] & 1 != 0;
-            state.has_point = i[3] & 2 != 0;
+            state.mode = stored.mode;
+            state.rectangle = stored.rectangle;
+            state.point = stored.anchor.map(|n| n as f32);
+            state.has_rectangle = stored.has_rectangle;
+            state.has_point = stored.has_anchor;
             *state
         };
         let has =
@@ -255,14 +221,14 @@ impl AreaScreen {
         self.show_area(has, true);
         // Selecting the loaded mode used to fire the combo's selection callback after loading the geometry.
         // Keep the initial brush rectangle but highlight only a shape belonging to the active mode.
-        self.set_area_mode(h, state.mode, sim_world);
+        self.set_area_mode(h, state.mode);
     }
 
     /// `SetAreaMode` (0x57d5c5): rectangle or point mode; the area drawn in that mode highlighted, the label or
     /// the button shown unless the editor's UI is hidden.
-    pub fn set_area_mode<H: SeplHost + ?Sized>(&self, h: &mut H, mode: AreaMode, sim_world: &mut ee_sim::World) {
+    pub fn set_area_mode<H: AreaHost + ?Sized>(&self, h: &mut H, mode: AreaMode) {
         if mode != AreaMode::Rectangle {
-            self.end_paint(h, false, sim_world);
+            self.end_paint(h, false);
         }
         self.model.lock().trigger_area.mode = mode;
         let state = self.state();
@@ -275,100 +241,75 @@ impl AreaScreen {
         self.show_area(has, labels);
     }
 
-    /// The tile under the point (`mouse`: the mouse's), else the ground point under it.
-    fn tile<H: SeplHost + ?Sized>(
-        &self,
-        h: &mut H,
-        mouse: bool,
-        x: f32,
-        y: f32,
-        sim_world: &mut ee_sim::World,
-    ) -> (bool, i32, i32) {
-        let (picked, i, _) = call(h, EE_SCREENS_SEAR_OP_PICK, [mouse as i32, 0, 0, 0], [x, y, 0.0, 0.0], sim_world);
-        (picked != 0, i[1], i[2])
-    }
-
-    fn ground<H: SeplHost + ?Sized>(
-        &self,
-        h: &mut H,
-        mouse: bool,
-        x: f32,
-        y: f32,
-        sim_world: &mut ee_sim::World,
-    ) -> (i32, i32) {
-        let i = call(h, EE_SCREENS_SEAR_OP_GROUND, [mouse as i32, 0, 0, 0], [x, y, 0.0, 0.0], sim_world).1;
-        (i[1], i[2])
-    }
-
-    fn corner(&self, x: i32, y: i32) {
+    fn corner(&self, corner: [i32; 2]) {
         let mut model = self.model.lock();
         if let Some(drag) = &mut model.trigger_area.drag {
-            if drag.end != [x, y] {
-                drag.end = [x, y];
+            if drag.end != corner {
+                drag.end = corner;
                 model.brush.rect = drag.bounds();
             }
         }
     }
 
+    /// The tile under the point, else the ground.
+    fn corner_at<H: AreaHost + ?Sized>(&self, h: &mut H, point: [f32; 2], sim_world: &ee_sim::World) {
+        self.corner(h.pick(point, sim_world).unwrap_or_else(|| h.ground(point, sim_world)));
+    }
+
     /// `Update` (0x57d0eb): the painted rectangle's corner dragged to the tile under the mouse (or the ground point).
-    pub fn update<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub fn update<H: AreaHost + ?Sized>(&self, h: &mut H, sim_world: &ee_sim::World) {
         let area = self.state();
         if area.mode != AreaMode::Rectangle || area.drag.is_none() {
             return;
         }
-        if call(h, EE_SCREENS_SEAR_OP_IN_VIEW, [1, 0, 0, 0], [0.0; 4], sim_world).0 == 0 {
-            return;
+        let mouse = h.mouse();
+        if h.in_view(mouse) {
+            self.corner_at(h, mouse, sim_world);
         }
-        let (picked, mut x, mut y) = self.tile(h, true, 0.0, 0.0, sim_world);
-        if !picked {
-            (x, y) = self.ground(h, true, 0.0, 0.0, sim_world);
-        }
-        self.corner(x, y);
     }
 
-    /// `MouseMove` (0x57d6a9) at (`mx`, `my`): in rectangle mode the left button paints the rectangle (begun on a
+    /// `MouseMove` (0x57d6a9) at `point`: in rectangle mode the left button paints the rectangle (begun on a
     /// tile, its corner dragged while held, ended on release); in point mode its release on a tile sets the anchor.
-    pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, mx: f32, my: f32, sim_world: &mut ee_sim::World) {
-        if call(h, EE_SCREENS_SEAR_OP_IN_VIEW, [0; 4], [mx, my, 0.0, 0.0], sim_world).0 == 0 {
-            if self.state().drag.is_some() && op(h, EE_SCREENS_SEAR_OP_LBUTTON, 0, sim_world) & 1 == 0 {
-                self.end_paint(h, false, sim_world);
-                self.set_area_mode(h, AreaMode::Rectangle, sim_world);
+    pub fn mouse_move<H: AreaHost + ?Sized>(&self, h: &mut H, point: [f32; 2], sim_world: &ee_sim::World) {
+        let state = self.state();
+        let button = h.left_button();
+        if !h.in_view(point) {
+            if state.drag.is_some() && !button.held {
+                self.end_paint(h, false);
+                self.set_area_mode(h, AreaMode::Rectangle);
             }
             return;
         }
-        let (picked, mut x, mut y) = self.tile(h, false, mx, my, sim_world);
-        let button = op(h, EE_SCREENS_SEAR_OP_LBUTTON, 0, sim_world);
-        if self.state().mode == AreaMode::Rectangle {
-            if self.state().drag.is_some() {
-                if button & 1 != 0 {
-                    if !picked {
-                        (x, y) = self.ground(h, false, mx, my, sim_world);
-                    }
-                    self.corner(x, y);
-                } else if button & 4 != 0 {
-                    self.end_paint(h, true, sim_world);
-                } else if button & 2 == 0 {
-                    self.end_paint(h, false, sim_world);
-                    self.set_area_mode(h, AreaMode::Rectangle, sim_world);
+        if state.mode == AreaMode::Rectangle {
+            if state.drag.is_some() {
+                if button.held {
+                    self.corner_at(h, point, sim_world);
+                } else if button.just_released {
+                    self.end_paint(h, true);
+                } else if !button.just_pressed {
+                    self.end_paint(h, false);
+                    self.set_area_mode(h, AreaMode::Rectangle);
                 }
                 return;
             }
-            if button & 2 == 0 || !picked {
+            if !button.just_pressed {
                 return;
             }
-            let drag = AreaDrag { start: [x, y], end: [x, y] };
+            let Some(tile) = h.pick(point, sim_world) else { return };
+            let drag = AreaDrag { start: tile, end: tile };
             self.model.lock().trigger_area.drag = Some(drag);
             let labels = !self.model.lock().ui_hidden;
             self.show_area(Some(drag.bounds()), labels);
-            op(h, EE_SCREENS_SEAR_OP_PAINT_BEGIN, 0, sim_world);
+            h.begin_paint();
         } else {
-            if button & 4 == 0 || !picked {
+            if !button.just_released {
                 return;
             }
+            let Some(tile) = h.pick(point, sim_world) else { return };
             let (rect, labels) = {
                 let mut model = self.model.lock();
                 model.trigger_area.has_point = true;
-                model.trigger_area.point = [x as f32, y as f32];
+                model.trigger_area.point = tile.map(|n| n as f32);
                 (model.trigger_area.point_rect(), !model.ui_hidden)
             };
             self.show_area(Some(rect), labels);
@@ -380,49 +321,77 @@ impl AreaScreen {
 mod tests {
     use super::*;
 
+    #[derive(Debug, PartialEq)]
+    enum Did {
+        Load(u32),
+        Store(u32, AreaMode),
+        Rectangle(u32, [f32; 4]),
+        Anchor(u32, [i32; 2]),
+        List(ListEdit),
+        BeginPaint,
+        EndPaint,
+    }
+
+    const RELEASED: LeftButton = LeftButton { held: false, just_pressed: false, just_released: false };
+    const PRESS: LeftButton = LeftButton { just_pressed: true, ..RELEASED };
+    const HOLD: LeftButton = LeftButton { held: true, ..RELEASED };
+    const RELEASE: LeftButton = LeftButton { just_released: true, ..RELEASED };
+
     /// A host with one loaded area and controllable tile picking.
     #[derive(Default)]
     struct Rec {
-        ops: Vec<(u32, usize, [i32; 4], [f32; 4])>,
+        did: Vec<Did>,
         outside: bool,
-        select_mode: i32,
-        button: i32,
+        missing: bool,
+        select_mode: AreaMode,
+        button: LeftButton,
         picked: bool,
     }
 
-    impl SeplHost for Rec {
-        fn op(
-            &mut self,
-            op: u32,
-            p: [usize; 3],
-            i: &mut [i32; 4],
-            f: &mut [f32; 4],
-            _sim_world: &mut ee_sim::World,
-        ) -> i32 {
-            self.ops.push((op, p[0], *i, *f));
-            match op {
-                EE_SCREENS_SEAR_OP_IN_VIEW => i32::from(!self.outside),
-                EE_SCREENS_SEAR_OP_LBUTTON => self.button,
-                EE_SCREENS_SEAR_OP_PICK => {
-                    i[1] = 7;
-                    i[2] = 9;
-                    self.picked as i32
-                }
-                EE_SCREENS_SEAR_OP_GROUND => {
-                    i[1] = 70;
-                    i[2] = 90;
-                    0
-                }
-                EE_SCREENS_SEAR_OP_LOAD => {
-                    i[0] = self.select_mode;
-                    *f = [10.0, 12.0, 20.0, 30.0];
-                    i[1] = 5;
-                    i[2] = 6;
-                    i[3] = 2;
-                    1
-                }
-                _ => 0,
-            }
+    impl AreaHost for Rec {
+        fn activate(&mut self, _: &mut ee_sim::World) {}
+        fn edit_list(&mut self, edit: ListEdit, _: &mut ee_sim::World) {
+            self.did.push(Did::List(edit));
+        }
+        fn load(&mut self, area: u32, _: &mut ee_sim::World) -> Option<StoredArea> {
+            self.did.push(Did::Load(area));
+            (!self.missing).then_some(StoredArea {
+                rectangle: [10.0, 12.0, 20.0, 30.0],
+                anchor: [5, 6],
+                has_rectangle: false,
+                has_anchor: true,
+                mode: self.select_mode,
+            })
+        }
+        fn store(&mut self, area: u32, mode: AreaMode, _: &mut ee_sim::World) {
+            self.did.push(Did::Store(area, mode));
+        }
+        fn set_rectangle(&mut self, area: u32, rectangle: [f32; 4], _: &mut ee_sim::World) {
+            self.did.push(Did::Rectangle(area, rectangle));
+        }
+        fn set_anchor(&mut self, area: u32, anchor: [i32; 2], _: &mut ee_sim::World) {
+            self.did.push(Did::Anchor(area, anchor));
+        }
+        fn mouse(&self) -> [f32; 2] {
+            [0.0; 2]
+        }
+        fn left_button(&self) -> LeftButton {
+            self.button
+        }
+        fn in_view(&self, _: [f32; 2]) -> bool {
+            !self.outside
+        }
+        fn pick(&self, _: [f32; 2], _: &ee_sim::World) -> Option<[i32; 2]> {
+            self.picked.then_some([7, 9])
+        }
+        fn ground(&self, _: [f32; 2], _: &ee_sim::World) -> [i32; 2] {
+            [70, 90]
+        }
+        fn begin_paint(&mut self) {
+            self.did.push(Did::BeginPaint);
+        }
+        fn end_paint(&mut self) {
+            self.did.push(Did::EndPaint);
         }
     }
 
@@ -455,16 +424,16 @@ mod tests {
     fn load_of_an_anchor_shows_the_button_and_highlights_the_point() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
-        s.call(&mut h, EE_SCREENS_SEAR_LOAD, 1, 0, sim_world);
+        s.event(&mut h, PageEvent::Load, 1, sim_world);
         // the area's index is the selection + 2
-        assert_eq!(h.ops[0].2[0], 3);
+        assert_eq!(h.did, [Did::Load(3)]);
         assert_eq!(s.state().flags(), 1 | 4);
         assert_eq!(s.model.lock().brush.rect, [5., 6., 5., 6.]);
         assert!(!s.model.lock().brush.shown);
         assert!(s.state().no_selection_visible);
         // rectangle mode with no rectangle: no centre; point mode: the anchor
         assert_eq!(s.state().center(), None);
-        s.call(&mut h, EE_SCREENS_SEAR_SET_MODE, 1, 1, sim_world);
+        s.set_area_mode(&mut h, AreaMode::ContinentTile);
         assert_eq!(s.state().center(), Some([5.0, 6.0]));
     }
 
@@ -472,14 +441,32 @@ mod tests {
     fn point_mode_round_trips_without_reading_a_combo() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
-        s.set_area_mode(&mut h, AreaMode::TownTile, sim_world);
-        h.ops.clear();
-        s.call(&mut h, EE_SCREENS_SEAR_STORE, 0, 0, sim_world);
-        assert_eq!(h.ops, vec![(EE_SCREENS_SEAR_OP_STORE, 0, [2, 2, 0, 0], [0.0; 4])]);
-        s.set_area_mode(&mut h, AreaMode::Rectangle, sim_world);
-        h.select_mode = 2;
-        s.call(&mut h, EE_SCREENS_SEAR_LOAD, 0, 0, sim_world);
+        s.set_area_mode(&mut h, AreaMode::TownTile);
+        h.did.clear();
+        s.event(&mut h, PageEvent::Store, 0, sim_world);
+        assert_eq!(h.did, [Did::Store(2, AreaMode::TownTile)]);
+        s.set_area_mode(&mut h, AreaMode::Rectangle);
+        h.select_mode = AreaMode::TownTile;
+        s.event(&mut h, PageEvent::Load, 0, sim_world);
         assert_eq!(s.state().center(), Some([5.0, 6.0]));
+    }
+
+    #[test]
+    fn a_missing_area_leaves_the_screen_as_it_was() {
+        let sim_world = &mut ee_sim::World::new();
+        let (mut h, s) = screen();
+        h.missing = true;
+        let before = s.state();
+        s.event(&mut h, PageEvent::Load, 0, sim_world);
+        assert_eq!(s.state(), before);
+        s.event(&mut h, PageEvent::MoveUp, 3, sim_world);
+        assert_eq!(h.did, [Did::Load(2), Did::List(ListEdit::MoveUp(5))]);
+    }
+
+    #[test]
+    fn edge_scrolling_starts_a_pixel_inside_the_bounds() {
+        assert_eq!(scroll_edges([10.0, 20.0, 1034.0, 467.0]), [10.0, 20.0, 1033.0, 466.0]);
+        assert_eq!(scroll_edges([0.0, 0.0, 1024.0, 768.0]), [0.0, 0.0, 1023.0, 767.0]);
     }
 
     #[test]
@@ -487,7 +474,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
         s.model.lock().ui_hidden = true;
-        s.set_area_mode(&mut h, AreaMode::TownTile, sim_world);
+        s.set_area_mode(&mut h, AreaMode::TownTile);
         assert!(!s.state().no_selection_visible);
         assert!(!s.model.lock().brush.shown);
     }
@@ -497,47 +484,44 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
         h.picked = true;
-        h.button = 2;
-        s.mouse_move(&mut h, 100.0, 100.0, sim_world);
+        h.button = PRESS;
+        s.mouse_move(&mut h, [100.0, 100.0], sim_world);
         assert_eq!(s.model.lock().brush.rect, [7., 9., 7., 9.]);
         assert_eq!(s.state().flags(), 1 | 8);
-        h.button = 1;
+        h.button = HOLD;
         h.picked = false;
-        s.mouse_move(&mut h, 120.0, 110.0, sim_world);
+        s.mouse_move(&mut h, [120.0, 110.0], sim_world);
         assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
         assert!(!s.state().has_rectangle);
-        h.button = 4;
-        s.mouse_move(&mut h, 120.0, 110.0, sim_world);
+        h.button = RELEASE;
+        s.mouse_move(&mut h, [120.0, 110.0], sim_world);
         assert_eq!(s.state().flags(), 1 | 2);
         assert_eq!(s.state().rectangle, [7., 9., 70., 90.]);
         assert_eq!(s.state().center(), Some([38.5, 49.5]));
         // store: the rectangle set on the selected area, no anchor
-        h.ops.clear();
-        s.call(&mut h, EE_SCREENS_SEAR_STORE, 0, 0, sim_world);
-        let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
-        assert_eq!(ops, vec![EE_SCREENS_SEAR_OP_STORE, EE_SCREENS_SEAR_OP_SET_RECT]);
+        h.did.clear();
+        s.event(&mut h, PageEvent::Store, 0, sim_world);
+        assert_eq!(h.did, [Did::Store(2, AreaMode::Rectangle), Did::Rectangle(2, [7., 9., 70., 90.])]);
     }
 
     #[test]
     fn changing_page_or_mode_ends_a_drag_once_without_storing_the_preview() {
         let sim_world = &mut ee_sim::World::new();
-        for change in [
-            EE_SCREENS_SEAR_DEACTIVATE,
-            EE_SCREENS_SEAR_SET_MODE,
-            EE_SCREENS_SEAR_LOAD,
-            EE_SCREENS_SEAR_DELETE,
-            EE_SCREENS_SEAR_NEW,
-        ] {
+        let events = [PageEvent::Deactivate, PageEvent::Load, PageEvent::Delete, PageEvent::New];
+        for change in events.map(Some).into_iter().chain([None]) {
             let (mut h, s) = screen();
             h.picked = true;
-            h.button = 2;
-            s.mouse_move(&mut h, 100., 100., sim_world);
+            h.button = PRESS;
+            s.mouse_move(&mut h, [100., 100.], sim_world);
             assert!(s.state().drag.is_some());
-            s.call(&mut h, change, 0, 1, sim_world);
+            match change {
+                Some(event) => s.event(&mut h, event, 0, sim_world),
+                None => s.set_area_mode(&mut h, AreaMode::ContinentTile),
+            }
             assert!(s.state().drag.is_none());
             assert!(!s.state().has_rectangle);
-            s.call(&mut h, EE_SCREENS_SEAR_DEACTIVATE, 0, 0, sim_world);
-            assert_eq!(h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_END).count(), 1);
+            s.event(&mut h, PageEvent::Deactivate, 0, sim_world);
+            assert_eq!(h.did.iter().filter(|did| **did == Did::EndPaint).count(), 1);
         }
     }
 
@@ -552,10 +536,10 @@ mod tests {
             model.trigger_area.has_rectangle = true;
         }
         h.picked = true;
-        h.button = 2;
-        s.mouse_move(&mut h, 100., 100., sim_world);
-        h.button = 0;
-        s.mouse_move(&mut h, 125., 120., sim_world);
+        h.button = PRESS;
+        s.mouse_move(&mut h, [100., 100.], sim_world);
+        h.button = RELEASED;
+        s.mouse_move(&mut h, [125., 120.], sim_world);
         assert!(s.state().drag.is_none());
         assert_eq!(s.state().rectangle, saved);
         assert_eq!(s.model.lock().brush.rect, saved);
@@ -566,29 +550,46 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
         h.picked = true;
-        h.button = 2;
-        s.mouse_move(&mut h, 100., 100., sim_world);
-        s.corner(1, 2);
+        h.button = PRESS;
+        s.mouse_move(&mut h, [100., 100.], sim_world);
+        s.corner([1, 2]);
         assert_eq!(s.model.lock().brush.rect, [1., 2., 7., 9.]);
         assert!(!s.state().has_rectangle);
         h.outside = true;
-        h.button = 4;
-        s.mouse_move(&mut h, -1., 5., sim_world);
+        h.button = RELEASE;
+        s.mouse_move(&mut h, [-1., 5.], sim_world);
         assert!(s.state().drag.is_none());
         assert!(!s.model.lock().brush.shown);
         assert!(!s.state().has_rectangle);
     }
 
     #[test]
+    fn a_drag_follows_the_mouse_between_its_moves() {
+        let sim_world = &mut ee_sim::World::new();
+        let (mut h, s) = screen();
+        h.picked = true;
+        h.button = PRESS;
+        s.mouse_move(&mut h, [1.0, 1.0], sim_world);
+        assert_eq!(h.did, [Did::BeginPaint]);
+        h.picked = false;
+        s.event(&mut h, PageEvent::Update, 0, sim_world);
+        assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
+        h.outside = true;
+        h.picked = true;
+        s.event(&mut h, PageEvent::Update, 0, sim_world);
+        assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
+    }
+
+    #[test]
     fn point_mode_sets_the_anchor_on_release_over_a_tile() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
-        s.set_area_mode(&mut h, AreaMode::TownTile, sim_world);
-        h.button = 4;
-        s.mouse_move(&mut h, 1.0, 1.0, sim_world);
+        s.set_area_mode(&mut h, AreaMode::TownTile);
+        h.button = RELEASE;
+        s.mouse_move(&mut h, [1.0, 1.0], sim_world);
         assert_eq!(s.state().flags(), 0);
         h.picked = true;
-        s.mouse_move(&mut h, 1.0, 1.0, sim_world);
+        s.mouse_move(&mut h, [1.0, 1.0], sim_world);
         assert_eq!(s.state().flags(), 4);
         assert_eq!(s.state().point, [7.0, 9.0]);
     }

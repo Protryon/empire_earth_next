@@ -6,19 +6,18 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 
-use ee_base::ustring::UString;
+use ee_base::ustring::{until_nul, ByteText};
 
-use crate::ids::ClassId;
-use crate::world::addr_map::AddrMap;
+use crate::ids::{ClassId, KeyIssuer, UnitClassHandle};
+use crate::world::handle_map::HandleMap;
 use crate::world::heads::UnitClassHead;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
 ///
-/// The leading fields preserve the prefix offsets expected by transitional screen/UI code
-/// (`UnitClassHead`, `ai_script_name`, `name`, and `(begin, end, cap)` for research tech ids).
+/// The leading fields preserve the prefix offsets expected by transitional screen/UI code (`UnitClassHead`).
 #[repr(C)]
 pub struct UnitClass {
     /// Transitional padding matching the two pointer words of `UReferenceCounterHead`.
@@ -28,13 +27,6 @@ pub struct UnitClass {
     pub fields: EeUnitsUnitClassFields,
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
-    /// Owned strings keep the pointer-sized slots of the legacy class prefix.
-    ai_script_name_rec: UString,
-    name_rec: UString,
-    /// Transitional `(begin, end, cap)` mirror of `research_technologies` for screen readers.
-    research_begin: usize,
-    research_end: usize,
-    research_cap: usize,
     // ---- Pure-Rust owned fields ----
     /// Typed table id (`ClassId(mUnitType)`).
     pub id: ClassId,
@@ -42,23 +34,20 @@ pub struct UnitClass {
     research_technologies: Vec<i32>,
     /// Owned AI script name text.
     ai_script_name_text: String,
-    /// Owned class name text.
+    /// The class name as the table holds it: lists sort by these bytes and the map scripts find classes by them.
+    name: ByteText,
+    /// The class name for display (invalid bytes replaced).
     name_text: String,
     /// Typed related class ids (projectile, scaffolding, death, death spawn, packed, remains).
     pub related_ids: [Option<ClassId>; 6],
+    /// Issued by the table that first took the class in.
+    key: Option<UnitClassHandle>,
 }
 
 // Compile-time guarantees for transitional screen/view prefix offsets.
 const _: () = {
     assert!(offset_of!(UnitClass, fields) == offset_of!(UnitClassHead, fields));
     assert!(offset_of!(UnitClass, links) == offset_of!(UnitClassHead, links));
-    assert!(
-        offset_of!(UnitClass, ai_script_name_rec)
-            == offset_of!(UnitClassHead, links) + size_of::<EeUnitsUnitClassLinks>()
-    );
-    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<UString>());
-    assert!(offset_of!(UnitClass, research_begin) == offset_of!(UnitClass, name_rec) + size_of::<UString>());
-    assert!(offset_of!(UnitClass, research_cap) == offset_of!(UnitClass, research_begin) + 2 * size_of::<usize>());
 };
 
 impl std::fmt::Debug for UnitClass {
@@ -74,22 +63,19 @@ impl UnitClass {
             _head_pad: [0; 2],
             fields: EeUnitsUnitClassFields::default(),
             links: EeUnitsUnitClassLinks::default(),
-            ai_script_name_rec: UString::default(),
-            name_rec: UString::default(),
-            research_begin: 0,
-            research_end: 0,
-            research_cap: 0,
             id: ClassId::new(0),
             research_technologies: Vec::new(),
             ai_script_name_text: String::new(),
+            name: ByteText::new(),
             name_text: String::new(),
             related_ids: [None; 6],
+            key: None,
         })
     }
 
-    /// Stable address of this `Box<UnitClass>` for transitional handle callers.
-    pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+    /// The handle the table gave the class. Unlike its [`ClassId`], no later class in the slot has the same.
+    pub fn as_handle(&self) -> UnitClassHandle {
+        self.key.expect("a class has no handle before a table takes it in")
     }
 
     /// `GetEffects()[i]` (the class's i-th `EEGraphicEffect*`, `i < 29`; 0: none).
@@ -113,24 +99,20 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    pub fn name_ustring(&self) -> &UString {
-        &self.name_rec
-    }
-
-    fn assign_owned_ustring(record: &mut UString, raw: &[u8]) -> String {
-        let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        record.assign_bytes(&raw[..len]);
-        String::from_utf8_lossy(&raw[..len]).into_owned()
+    /// Class name as the table holds it.
+    pub fn name_bytes(&self) -> &[u8] {
+        &self.name
     }
 
     /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_name_bytes(&mut self, raw: &[u8]) {
-        self.name_text = Self::assign_owned_ustring(&mut self.name_rec, raw);
+        self.name.assign_bytes(raw);
+        self.name_text = String::from_utf8_lossy(&self.name).into_owned();
     }
 
     /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
-        self.ai_script_name_text = Self::assign_owned_ustring(&mut self.ai_script_name_rec, raw);
+        self.ai_script_name_text = String::from_utf8_lossy(until_nul(raw)).into_owned();
     }
 
     /// Length of `mAIScriptName`.
@@ -143,32 +125,15 @@ impl UnitClass {
         &self.research_technologies
     }
 
-    /// Resizes `research_technologies` and keeps the transitional `(begin, end, cap)` mirror in sync.
+    /// Resizes `research_technologies`.
     pub fn resize_research(&mut self, new_len: usize) {
         self.research_technologies.resize(new_len, 0);
-        self.sync_research_mirror();
     }
 
     /// Sets `research_technologies[index] = tech`.
     pub fn set_research(&mut self, index: usize, tech: i32) {
         if let Some(slot) = self.research_technologies.get_mut(index) {
             *slot = tech;
-        }
-    }
-
-    fn sync_research_mirror(&mut self) {
-        let len = self.research_technologies.len();
-        let cap = self.research_technologies.capacity();
-        if cap == 0 {
-            self.research_begin = 0;
-            self.research_end = 0;
-            self.research_cap = 0;
-        } else {
-            let ptr = self.research_technologies.as_ptr() as usize;
-            let stride = size_of::<i32>();
-            self.research_begin = ptr;
-            self.research_end = ptr + len * stride;
-            self.research_cap = ptr + cap * stride;
         }
     }
 
@@ -196,9 +161,11 @@ pub struct UnitClassTable {
     /// independently and survives class slot allocation and teardown.
     pub(crate) unit_sets: crate::app::unit_sets::UnitSetTable,
     slots: Vec<Option<Box<UnitClass>>>,
-    /// O(1) reverse map from stable `Box<UnitClass>` handle (`u64`) to its registered [`ClassId`].
-    handle_to_id: AddrMap<ClassId>,
-    /// Newly allocated classes awaiting `register` during `CreateUnitClasses` (boxed for address stability).
+    /// Lives as long as the table, so no class gets the handle of an earlier one.
+    pub(super) keys: KeyIssuer<UnitClassHandle>,
+    /// O(1) reverse map from a class's handle to its registered [`ClassId`].
+    handle_to_id: HandleMap<ClassId>,
+    /// Newly allocated classes awaiting `register` during `CreateUnitClasses`.
     #[allow(clippy::vec_box)]
     pending: Vec<Box<UnitClass>>,
     /// Registered class ids sorted by name (`EEUnitClass::sUnitTypes`).
@@ -228,9 +195,10 @@ impl UnitClassTable {
         self.slots.resize_with(slot_count, || None);
     }
 
-    /// Allocates a new `UnitClass` in `pending` and returns its stable handle (`u64`).
-    pub fn alloc_pending(&mut self) -> u64 {
-        let cls = UnitClass::new();
+    /// Allocates a new `UnitClass` in `pending` and returns its stable handle.
+    pub fn alloc_pending(&mut self) -> UnitClassHandle {
+        let mut cls = UnitClass::new();
+        cls.key = Some(self.keys.issue());
         let handle = cls.as_handle();
         self.pending.push(cls);
         handle
@@ -238,51 +206,54 @@ impl UnitClassTable {
 
     /// A newly constructed class only exists in the pending list. Read its
     /// type before moving the box into the indexed table and publishing it.
-    pub(crate) fn register_pending(&mut self, handle: u64) {
+    pub(crate) fn register_pending(&mut self, handle: UnitClassHandle) {
         let Some(class) = self.pending.iter().find(|class| class.as_handle() == handle) else { return };
         let id = ClassId::new(class.fields.mUnitType as u16);
         if id.index() < self.slots.len() {
-            self.set_slot(id, handle);
+            self.set_slot(id, Some(handle));
             self.push_sorted_type(id);
         }
     }
 
     /// Registers a class (previously allocated via [`alloc_pending`]) into slot `id`, or
-    /// releases slot `id` when `handle == 0`.
-    pub fn set_slot(&mut self, id: ClassId, handle: u64) {
+    /// releases slot `id` when there is no handle.
+    pub fn set_slot(&mut self, id: ClassId, handle: Option<UnitClassHandle>) {
         let idx = id.index();
         if idx >= self.slots.len() {
             return;
         }
-        if handle == 0 {
+        let Some(handle) = handle else {
             if let Some(old) = self.slots[idx].take() {
-                self.handle_to_id.remove(old.as_handle());
+                self.handle_to_id.remove(old.as_handle().raw_u64());
             }
             return;
-        }
+        };
         if let Some(pos) = self.pending.iter().position(|c| c.as_handle() == handle) {
             let mut cls = self.pending.swap_remove(pos);
             cls.id = id;
-            let addr = cls.as_handle() as usize;
             if let Some(old) = self.slots[idx].replace(cls) {
-                self.handle_to_id.remove(old.as_handle());
+                self.handle_to_id.remove(old.as_handle().raw_u64());
             }
-            self.handle_to_id.insert(addr as u64, id);
+            self.handle_to_id.insert(handle.raw_u64(), id);
         }
     }
 
     /// Inserts an already-built `Box<UnitClass>` directly at `id` (growing the table if needed).
-    pub fn insert(&mut self, id: ClassId, mut cls: Box<UnitClass>) -> u64 {
+    pub fn insert(&mut self, id: ClassId, mut cls: Box<UnitClass>) -> UnitClassHandle {
         let idx = id.index();
         if idx >= self.slots.len() {
             self.slots.resize_with(idx + 1, || None);
         }
         cls.id = id;
+        let taken = |key: UnitClassHandle| {
+            self.handle_to_id.contains(key.raw_u64()) || self.pending.iter().any(|c| c.key == Some(key))
+        };
+        cls.key = Some(self.keys.admit(cls.key, taken));
         let handle = cls.as_handle();
         if let Some(old) = self.slots[idx].replace(cls) {
-            self.handle_to_id.remove(old.as_handle());
+            self.handle_to_id.remove(old.as_handle().raw_u64());
         }
-        self.handle_to_id.insert(handle, id);
+        self.handle_to_id.insert(handle.raw_u64(), id);
         handle
     }
 
@@ -305,8 +276,8 @@ impl UnitClassTable {
         self.slots.get(index).and_then(Option::as_deref)
     }
 
-    /// Returns the transitional `u64` handle at `index`, or `None` if empty or out of bounds.
-    pub fn handle_at(&self, index: usize) -> Option<u64> {
+    /// The handle of the class at `index`, or `None` if empty or out of bounds.
+    pub fn handle_at(&self, index: usize) -> Option<UnitClassHandle> {
         self.at(index).map(UnitClass::as_handle)
     }
 
@@ -315,37 +286,30 @@ impl UnitClassTable {
         self.slots.get_mut(id.index()).and_then(|s| s.as_deref_mut())
     }
 
-    /// Looks up a class by its stable handle (`u64`) in O(1).
-    pub fn by_handle(&self, handle: u64) -> Option<&UnitClass> {
+    /// Looks up a class by its handle in O(1).
+    pub fn by_handle(&self, handle: impl Into<Option<UnitClassHandle>>) -> Option<&UnitClass> {
         let id = self.id_of_handle(handle)?;
         self.get(id)
     }
 
     /// Placement checks the category before the class necessarily has a slot.
-    pub(crate) fn by_handle_or_pending(&self, handle: u64) -> Option<&UnitClass> {
-        if handle == 0 {
-            return None;
-        }
+    pub(crate) fn by_handle_or_pending(&self, handle: Option<UnitClassHandle>) -> Option<&UnitClass> {
+        let handle = handle?;
         self.by_handle(handle).or_else(|| self.pending.iter().map(Box::as_ref).find(|c| c.as_handle() == handle))
     }
 
-    /// Mutably looks up a class (registered or pending) by its stable handle (`u64`).
-    pub fn by_handle_mut(&mut self, handle: u64) -> Option<&mut UnitClass> {
-        if handle == 0 {
-            return None;
-        }
+    /// Mutably looks up a class (registered or pending) by its handle.
+    pub fn by_handle_mut(&mut self, handle: impl Into<Option<UnitClassHandle>>) -> Option<&mut UnitClass> {
+        let handle = handle.into()?;
         if let Some(id) = self.id_of_handle(handle) {
             return self.get_mut(id);
         }
         self.pending.iter_mut().map(Box::as_mut).find(|c| c.as_handle() == handle)
     }
 
-    /// Looks up the [`ClassId`] of a registered class by its stable handle (`u64`) in O(1).
-    pub fn id_of_handle(&self, handle: u64) -> Option<ClassId> {
-        if handle == 0 {
-            return None;
-        }
-        self.handle_to_id.get(handle).copied()
+    /// Looks up the [`ClassId`] of a registered class by its handle in O(1).
+    pub fn id_of_handle(&self, handle: impl Into<Option<UnitClassHandle>>) -> Option<ClassId> {
+        self.handle_to_id.get(handle.into()?.raw_u64()).copied()
     }
 
     /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.
@@ -391,19 +355,19 @@ impl UnitClassTable {
 
 /// TEST ONLY: installs `classes` (slot `i` = `classes[i]`) as the World's unit-class table, through the World lock as
 /// the game's own `CreateUnitClasses` does, until the guard drops (the table is cleared then). Returns the guard and
-/// each slot's handle (0 for an empty slot).
+/// each slot's handle.
 #[cfg(test)]
-pub fn install_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> (TestClassTable, Vec<u64>) {
+pub fn install_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> (TestClassTable, Vec<Option<UnitClassHandle>>) {
     (TestClassTable(()), set_test_classes(classes))
 }
 
 /// The World's unit-class table set to `classes` (each slot's handle back).
 #[cfg(test)]
-fn set_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> Vec<u64> {
+fn set_test_classes(classes: Vec<Option<Box<UnitClass>>>) -> Vec<Option<UnitClassHandle>> {
     crate::world::game_hooks::with_world_mut(|w| {
         let table = w.unit_classes_mut();
         table.clear();
-        classes.into_iter().enumerate().map(|(i, c)| c.map_or(0, |c| table.insert(ClassId::new(i as u16), c))).collect()
+        classes.into_iter().enumerate().map(|(i, c)| c.map(|c| table.insert(ClassId::new(i as u16), c))).collect()
     })
 }
 
@@ -427,12 +391,12 @@ mod tests {
         let mut class = UnitClass::new();
         class.set_name_bytes(b"A\xff\0unused");
         class.set_ai_script_name_bytes(b"worker\0unused");
-        assert_eq!(class.name_ustring().bytes(), b"A\xff");
+        assert_eq!(class.name_bytes(), b"A\xff");
         assert_eq!(class.name_str(), "A�");
         assert_eq!(class.ai_script_name_str(), "worker");
         class.set_name_bytes(b"");
-        assert!(class.name_ustring().bytes().is_empty());
-        assert_eq!(class.ai_script_name_rec.bytes(), b"worker");
+        assert!(class.name_bytes().is_empty());
+        assert_eq!(class.ai_script_name_str(), "worker");
     }
 
     #[test]
@@ -443,7 +407,7 @@ mod tests {
         assert!(table.get(ClassId::new(3)).is_none());
 
         let h = table.alloc_pending();
-        table.set_slot(ClassId::new(3), h);
+        table.set_slot(ClassId::new(3), Some(h));
         let cls = table.get(ClassId::new(3)).expect("registered class");
         assert_eq!(cls.id(), ClassId::new(3));
         assert_eq!(cls.as_handle(), h);
@@ -456,7 +420,7 @@ mod tests {
         table.get_mut(ClassId::new(3)).unwrap().set_research(1, 202);
         assert_eq!(table.get(ClassId::new(3)).unwrap().research_technologies(), &[101, 202]);
 
-        table.set_slot(ClassId::new(3), 0);
+        table.set_slot(ClassId::new(3), None);
         assert!(table.get(ClassId::new(3)).is_none());
         assert_eq!(table.handle_at(3), None);
         assert_eq!(table.id_of_handle(h), None);
@@ -472,6 +436,7 @@ mod tests {
 
         let mut first = crate::World::new();
         let mut second = crate::World::new();
+        second.skip_handles(9);
         let id = ClassId::new(4);
 
         let mut a = UnitClass::new();
@@ -486,9 +451,9 @@ mod tests {
 
         assert_eq!(ClassRef::Slot(id).resolve(&first).unwrap().name_str(), "Alpha");
         assert_eq!(ClassRef::Slot(id).resolve(&second).unwrap().name_str(), "Bravo");
-        assert_eq!(ClassRef::Handle(handle_a).resolve(&first).unwrap().fields.mUnitType, 17);
-        assert_eq!(ClassRef::Handle(handle_b).resolve(&second).unwrap().fields.mUnitType, 42);
-        assert!(ClassRef::Handle(handle_a).resolve(&second).is_none());
-        assert!(ClassRef::Handle(handle_b).resolve(&first).is_none());
+        assert_eq!(ClassRef::Handle(Some(handle_a)).resolve(&first).unwrap().fields.mUnitType, 17);
+        assert_eq!(ClassRef::Handle(Some(handle_b)).resolve(&second).unwrap().fields.mUnitType, 42);
+        assert!(ClassRef::Handle(Some(handle_a)).resolve(&second).is_none());
+        assert!(ClassRef::Handle(Some(handle_b)).resolve(&first).is_none());
     }
 }

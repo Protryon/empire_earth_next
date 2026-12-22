@@ -9,10 +9,9 @@ use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::ui_game::*;
 use ee_base::fs::FileHandle;
 
-/// The game host's op `op` on the UI object `ui` (an `EEUserInterface*`); 0 for an op that is none of these.
+/// The game host's op `op`; 0 for an op that is none of these.
 pub(crate) fn ui_game<C: Cpp + ?Sized>(
     c: &mut C,
-    ui: usize,
     op: u32,
     a: i64,
     b: i64,
@@ -24,7 +23,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_PATH_RESET => c.ug_path_reset(sim_world, world_cell),
         EE_SCREENS_UG_OP_SIGHT_ON => c.ug_sight_on(sim_world),
         EE_SCREENS_UG_OP_RESTART_UNITS => c.ug_restart_units(sim_world, world_cell),
-        EE_SCREENS_UG_OP_RESIZE_GAME => c.ug_resize_game(ui, a != 0, b != 0, sim_world),
+        EE_SCREENS_UG_OP_RESIZE_GAME => c.ug_resize_game(a != 0, b != 0, sim_world),
         EE_SCREENS_UG_OP_PHYSICS_POST => c.ug_physics_post(a as u64, world_cell),
         EE_SCREENS_UG_OP_MUSIC => c.ug_music(),
         EE_SCREENS_UG_OP_PREPARE_SAVE => c.ug_prepare_save(sim_world, world_cell),
@@ -35,7 +34,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
         EE_SCREENS_UG_OP_OPTIONS_DEFAULTS => c.ug_options_defaults(sim_world),
         EE_SCREENS_UG_OP_SIM_RUN => return c.ug_sim_run() as i64,
         EE_SCREENS_UG_OP_SCREEN_INACTIVE => c.ug_screen_active(false, sim_world),
-        EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(ui, a != 0, b != 0, sim_world),
+        EE_SCREENS_UG_OP_RESIZE_MENU => c.ug_resize_menu(a != 0, b != 0, sim_world),
         EE_SCREENS_UG_OP_SERVER_LOST => {
             return (c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading()) as i64
         }
@@ -102,7 +101,7 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
         fake.answer("ug_has_communications", &[1]);
-        assert_eq!(ui_game(&mut fake, 1, EE_SCREENS_UG_OP_SERVER_LOST, 0, 0, sim_world, crate::sim_world::cell()), 0);
+        assert_eq!(ui_game(&mut fake, EE_SCREENS_UG_OP_SERVER_LOST, 0, 0, sim_world, crate::sim_world::cell()), 0);
         assert_eq!(fake.calls(), "ug_has_communications()\nug_is_client()");
     }
 
@@ -110,9 +109,9 @@ mod tests {
     fn the_screen_and_the_resizes() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        ui_game(&mut fake, 1, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0, 0, sim_world, crate::sim_world::cell());
-        ui_game(&mut fake, 1, EE_SCREENS_UG_OP_RESIZE_MENU, 1, 0, sim_world, crate::sim_world::cell());
-        assert_eq!(fake.calls(), "ug_screen_active(false)\nug_resize_menu(1, true, false)");
-        assert_eq!(ui_game(&mut fake, 1, 9999, 0, 0, sim_world, crate::sim_world::cell()), 0);
+        ui_game(&mut fake, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0, 0, sim_world, crate::sim_world::cell());
+        ui_game(&mut fake, EE_SCREENS_UG_OP_RESIZE_MENU, 1, 0, sim_world, crate::sim_world::cell());
+        assert_eq!(fake.calls(), "ug_screen_active(false)\nug_resize_menu(true, false)");
+        assert_eq!(ui_game(&mut fake, 9999, 0, 0, sim_world, crate::sim_world::cell()), 0);
     }
 }

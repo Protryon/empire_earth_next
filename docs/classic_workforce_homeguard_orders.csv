@@ -1,0 +1,9 @@
+seed,seat,policy,from_ms,through_ms,views,no_land_army,blocked_steps,blocked_empty,first_block,first_block_empty,guards,first_guard,last_guard,trained
+511,2,control,6600146,9000017,79,56,0,0,,,0,,,
+511,2,homeguard,6600146,9000017,79,52,0,0,,,4,7526681,7530785,arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman/cav03_horseman
+514,1,control,5400581,7950020,82,66,0,0,,,0,,,
+514,1,homeguard,5400581,7950020,82,37,0,0,,,4,5761448,5929712,arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman/arch03_simple_bowman
+517,2,control,7560311,9000017,48,39,0,0,,,0,,,
+517,2,homeguard,7560311,9000017,48,41,0,0,,,4,7560539,7563617,arch04_chariot_archer/cav05_persian_cavalry/cav05_persian_cavalry/cav05_persian_cavalry
+530,1,control,7560311,9000017,45,17,0,0,,,0,,,
+530,1,homeguard,7560311,9000017,45,13,0,0,,,4,8286434,8289512,inf05_barbarian/inf05_barbarian/inf05_barbarian/inf05_pilum

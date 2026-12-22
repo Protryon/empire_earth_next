@@ -2,6 +2,7 @@
 //! apply unit-set flags after related classes have been linked. Effects are still
 //! referenced individually in constructor order before being stored.
 
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::EE_UNIT_CLASS_KINDS;
 use crate::units::unit_class_fields::EeUnitsUnitClassFillIn;
 use crate::world::UnitClassTable;
@@ -116,7 +117,7 @@ impl ClassMedia {
 
 /// Read all nine memberships before mutating the class. Membership can itself
 /// consult the unit-class table to test a family's inclusion.
-fn apply_unit_sets(classes: &mut UnitClassTable, class: u64) -> Option<()> {
+fn apply_unit_sets(classes: &mut UnitClassTable, class: UnitClassHandle) -> Option<()> {
     let id = classes.id_of_handle(class)?;
     let ty = classes.get(id)?.fields.mUnitType;
     let [wall, cyber, horse, human, medic, flare, trap, bomber, skips] =
@@ -204,7 +205,7 @@ impl ClassSpec {
     }
 
     // Forward references become valid only after every pending class is published.
-    fn link(&self, classes: &mut UnitClassTable) -> Option<u64> {
+    fn link(&self, classes: &mut UnitClassTable) -> Option<UnitClassHandle> {
         let handle = classes.handle_at(self.kind as usize)?;
         let targets = self.related.map(|kind| {
             if kind <= 0 {
@@ -268,11 +269,10 @@ impl Pending<'_> {
         );
         let mut has_patrol_action = false;
         if !self.name.is_empty() {
-            let Some(script) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
+            let Some((key, script)) = world.scripts.get_or_publish(self.name.as_bytes(), loaded) else {
                 return Some(self);
             };
-            self.links.mAIScript =
-                crate::world::unit_class_fields::AiScriptHandle::from_raw(std::ptr::from_ref(script) as usize);
+            self.links.mAIScript = key;
             has_patrol_action = crate::units::unit_class_fields::has_patrol_action(script);
         }
         let tech = world.tech();

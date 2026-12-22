@@ -24,6 +24,7 @@ const API_VERSION: &str = "1";
 /// The whole pocket lobby as one router; serve it with connect info ([`crate::auth::Peer`]).
 pub(crate) fn app(pocket: Pocket) -> Router {
     let body_limit = pocket.config.limits.max_body_bytes;
+    let max_file_bytes = pocket.config.limits.max_file_bytes;
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/info", get(info))
@@ -42,7 +43,7 @@ pub(crate) fn app(pocket: Pocket) -> Router {
         .route("/v1/games/{game_id}/launch", post(launch_game))
         .layer(DefaultBodyLimit::max(body_limit))
         // Uploads stream under their own limit (`max_file_bytes`).
-        .merge(files::routes().layer(DefaultBodyLimit::disable()))
+        .merge(files::routes(max_file_bytes).layer(DefaultBodyLimit::disable()))
         .fallback(|| async { ApiError::not_served() })
         .method_not_allowed_fallback(|| async { ApiError::not_served() })
         .with_state(pocket)

@@ -243,7 +243,7 @@ mod tests {
             assert!(!world.has_outputs());
             let u = world.units().get_by_handle(member).unwrap();
             assert_eq!(u.complex.mPower, 9);
-            assert_eq!(u.complex.mGoalState.unwrap().to_raw(), goal);
+            assert_eq!(u.complex.mGoalState.unwrap(), goal);
             assert!(matches!(world.goals().kind_state(goal), Some(GoalKind::Calamity(_))));
             let id = world.units().id_of_handle(second).unwrap();
             world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;

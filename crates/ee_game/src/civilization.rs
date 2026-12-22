@@ -2,7 +2,7 @@
 //! EEVCWonder.cpp's bodies): the civilization's defaults, its
 //! purchases and the order a loaded civilization's upgrades apply in (ee_sim tech civilization.rs's), and the team's
 //! wonder count and countdown. Each C++ call or member is a one-statement case of EECivilization.cpp's
-//! `EECore10OpD5` or EEVCWonder.cpp's `EECore10OpD6` ([`crate::gamecpp::EeGameCpp`]'s `Dv`, `Dw` ops). Its own
+//! `EECore10OpD5` or EEVCWonder.cpp's `EECore10OpD6`. Its own
 //! module since the player/tech lane's round 1: ee/EECivilization.h, which every includer of ee/EEPlayer.h reads,
 //! includes its small header (rust/game/civilization.h), not gamecpp.h.
 //!

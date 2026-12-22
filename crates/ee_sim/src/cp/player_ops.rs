@@ -1021,7 +1021,7 @@ mod tests {
         lists.list_center(crate::cp::lists::new_center(), true);
         let front = lists.handle_at(0);
         assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((b, vec![front, first])));
-        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers.clear();
+        w.player_by_handle_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers.take();
         assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), Some((b, vec![])));
         assert_eq!(next_drop_site(&w, player, &pairs, &mut remaining), None);
     }

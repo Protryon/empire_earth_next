@@ -56,7 +56,7 @@ impl Key {
     }
 }
 
-/// The driver's world: the hot keys (a `HotKey` is an index + 1 into `keys`), the events' reference counts, the
+/// The driver's world: the hot keys (named by their index in `keys`), the events' reference counts, the
 /// file, the log.
 #[derive(Default)]
 struct World {
@@ -68,17 +68,13 @@ struct World {
     at: usize,
     fail_at: i64,
     reads: i64,
-    table: Vec<HotKey>,
+    table: Vec<Option<usize>>,
     slot: usize,
 }
 
-fn handle(i: usize) -> HotKey {
-    HotKey(i + 1)
-}
-
 impl World {
-    fn key(&mut self, k: HotKey) -> &mut Key {
-        &mut self.keys[k.0 - 1]
+    fn key(&mut self, k: usize) -> &mut Key {
+        &mut self.keys[k]
     }
     fn read(&mut self, out: &mut [u8]) -> i32 {
         let r = self.reads;
@@ -94,20 +90,15 @@ impl World {
 }
 
 impl EventSlotHost for World {
-    fn get(&self) -> Event {
-        let e = self.keys[0].events[self.slot];
-        if e < 0 {
-            0
-        } else {
-            (e + 1) as Event
-        }
+    type Event = usize;
+    fn get(&self) -> Option<usize> {
+        usize::try_from(self.keys[0].events[self.slot]).ok()
     }
-    fn set(&mut self, e: Event) {
+    fn set(&mut self, e: Option<usize>) {
         let slot = self.slot;
-        self.keys[0].events[slot] = e as i32 - 1;
+        self.keys[0].events[slot] = e.map_or(-1, |e| e as i32);
     }
-    fn call(&mut self, e: Event, c: EventCall) {
-        let i = e - 1;
+    fn call(&mut self, i: usize, c: EventCall) {
         match c {
             EventCall::Uninitialize => self.out.push(format!("  uninit {i}")),
             EventCall::Dereference => self.refs[i] -= 1,
@@ -118,7 +109,8 @@ impl EventSlotHost for World {
 }
 
 impl KeysHost for World {
-    fn get_entity(&mut self, key: HotKey, ScanCode(code): ScanCode, member: usize) -> i32 {
+    type Key = usize;
+    fn get_entity(&mut self, key: usize, ScanCode(code): ScanCode, member: usize) -> i32 {
         self.out.push(format!("  entity {code}"));
         let id = (code & 0xff) as i32;
         let k = self.key(key);
@@ -136,16 +128,16 @@ impl KeysHost for World {
     fn modifier_state(&mut self, ScanCode(code): ScanCode) -> u32 {
         compute_modifier_state(code)
     }
-    fn state(&self, key: HotKey) -> u32 {
-        self.keys[key.0 - 1].state
+    fn state(&self, key: usize) -> u32 {
+        self.keys[key].state
     }
-    fn set_state(&mut self, key: HotKey, state: u32) {
+    fn set_state(&mut self, key: usize, state: u32) {
         self.key(key).state = state;
     }
-    fn clear_modifier(&mut self, key: HotKey, slot: usize) {
+    fn clear_modifier(&mut self, key: usize, slot: usize) {
         self.key(key).mods[slot] = -1;
     }
-    fn count_keys(&mut self, key: HotKey) {
+    fn count_keys(&mut self, key: usize) {
         let k = self.key(key);
         k.count = key_count(k.key >= 0, [k.mods[0] >= 0, k.mods[1] >= 0, k.mods[2] >= 0]);
     }
@@ -166,11 +158,11 @@ impl CreateHost for World {
     fn read_record(&mut self, record: &mut HotKeyRecord) -> i32 {
         self.read(record)
     }
-    fn create(&mut self) -> HotKey {
+    fn create(&mut self) -> usize {
         self.keys.push(Key::new());
-        handle(self.keys.len() - 1)
+        self.keys.len() - 1
     }
-    fn push(&mut self, key: HotKey) {
+    fn push(&mut self, key: Option<usize>) {
         self.table.push(key);
     }
     fn close(&mut self) {
@@ -204,11 +196,11 @@ fn replay(golden: &str) -> (usize, usize) {
             "op" => {
                 w.out.push(line.to_string());
                 if t[1] == "modifier" {
-                    set_modifier(&mut w, handle(0), ScanCode(t[2].parse().unwrap()), t[3].parse().unwrap());
+                    set_modifier(&mut w, 0, ScanCode(t[2].parse().unwrap()), t[3].parse().unwrap());
                 } else {
                     w.slot = t[2].parse().unwrap();
                     let e: i32 = t[3].parse().unwrap();
-                    set_event(&mut w, (e + 1) as Event);
+                    set_event(&mut w, usize::try_from(e).ok());
                 }
                 let k = w.keys[0];
                 w.out.push(k.text("k"));
@@ -218,7 +210,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 // the hot key's events released (the driver's four SetX(NULL)), before the line
                 for slot in 0..4 {
                     w.slot = slot;
-                    set_event(&mut w, 0);
+                    set_event(&mut w, None);
                 }
                 w.out.push("end".into());
                 refs(&mut w);
@@ -249,7 +241,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 let result = create(&mut w);
                 w.out.push(format!("  result {result} table {}", w.table.len()));
                 for (n, k) in w.table.clone().iter().enumerate() {
-                    let l = if k.0 == 0 { format!("  {n} null") } else { w.keys[k.0 - 1].text(&n.to_string()) };
+                    let l = k.map_or_else(|| format!("  {n} null"), |k| w.keys[k].text(&n.to_string()));
                     w.out.push(l);
                 }
             }

@@ -4,15 +4,16 @@
 use std::sync::Arc;
 
 use super::editor_elevation_ffi::CanvasHost;
+use super::editor_selt::LoadJob;
 use super::editor_terrain::{TerrainChange, TerrainHost, TerrainTab};
 
 impl TerrainHost for CanvasHost {
     fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World) {
-        let (message, id) = match change {
-            TerrainChange::Load(id) => (0x408, id),
-            TerrainChange::Unload(id) => (0x409, id),
+        let job = match change {
+            TerrainChange::Load(id) => LoadJob::LoadTerrain(id as u32),
+            TerrainChange::Unload(id) => LoadJob::UnloadTerrain(id as u32),
         };
-        super::editor_selt_direct::post_editor(message, id as isize as usize, 0, world);
+        super::editor_selt_direct::post_editor(job, world);
     }
 }
 

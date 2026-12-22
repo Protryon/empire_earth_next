@@ -6,6 +6,7 @@
 //! goal-to-unit heading, +-20 degrees, on its land continent, up to 13 tries).
 
 use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
@@ -176,14 +177,14 @@ impl super::step::UnitStep<'_> {
 /// callback. A new order on the aircraft must not replace that goal.
 pub(super) enum Altitude {
     Cruise,
-    Explore(u64),
+    Explore(Option<crate::ids::GoalId>),
 }
 
 impl Altitude {
-    pub(super) fn apply(self, world: &crate::World, class: u64, target: &mut [f32; 3]) {
+    pub(super) fn apply(self, world: &crate::World, class: Option<UnitClassHandle>, target: &mut [f32; 3]) {
         if let Self::Explore(goal) = self {
             let kind = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
-            if super::goal_obj::goal_kind_at_in(world, goal as usize) != kind {
+            if super::goal_obj::goal_kind_at_in(world, goal) != kind {
                 return;
             }
         }
@@ -222,12 +223,9 @@ pub fn random_point_ahead_in(
         owner,
         unit,
         |world, u| {
-            let handle = u.goal_handle();
-            if handle == 0 {
-                return None;
-            }
+            let handle = u.goal_id()?;
             let goal = super::goal_obj::GoalRecord::in_world(world, handle)
-                .prepare(handle, super::rust_goal::GoalAction::Location)
+                .prepare(Some(handle), super::rust_goal::GoalAction::Location)
                 .2;
             let (x, y) = u.tile_xy();
             Some((

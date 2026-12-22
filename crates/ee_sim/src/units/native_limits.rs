@@ -87,7 +87,7 @@ mod tests {
             p.saved.mGameResult = u32::from(raw == 3);
             p.saved.mPopulationCount = 73;
             p.saved.mPopLimit = 42;
-            seats.push(p.as_handle() as usize);
+            seats.push(world.name_player(&mut p) as usize);
             world.set_player(PlayerId::new(raw as u8).unwrap(), p);
         }
         (world, seats)

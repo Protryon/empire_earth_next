@@ -2,6 +2,7 @@
 //! Placement, goals and decals happen after the decision has been recorded.
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
+use crate::ids::UnitClassHandle;
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -18,7 +19,7 @@ struct ImpactTarget<'a> {
 impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: u64) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
-        let target = match goal.and_then(|id| world.goals().kind_state(id.to_raw())) {
+        let target = match world.goals().kind_state(goal) {
             Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
             _ => 0,
         };
@@ -74,7 +75,7 @@ pub(crate) trait ImpactActions: PlacementHost {
 
 struct Terrain<'w> {
     world: &'w crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     location: Option<[f32; 3]>,
 }
@@ -116,14 +117,14 @@ impl ImpactHost for Terrain<'_> {
 /// Keep the launch and goal fields across a location callback. The
 /// footprint and terrain are evaluated against the world after it returns.
 struct ImpactRequest {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     input: EeCombatImpactIn,
     trace: FormulaTrace,
 }
 
 enum ImpactPhase {
-    Locate { goal: u64, request: ImpactRequest },
+    Locate { goal: Option<crate::ids::GoalId>, request: ImpactRequest },
     Ready(ImpactResult),
 }
 
@@ -135,7 +136,7 @@ struct ImpactResult {
 }
 
 impl ImpactRequest {
-    fn start(world: &crate::World, class: u64, unit: u64, water: bool) -> Option<ImpactPhase> {
+    fn start(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Option<ImpactPhase> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
@@ -171,10 +172,10 @@ impl ImpactRequest {
         } else {
             return None;
         }
-        let goal = actor.and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw);
+        let goal = actor.and_then(|u| u.complex.mGoalState);
         if matches!(input.kind, EE_COMBAT_IMPACT_PROJECTILE_GROUND | EE_COMBAT_IMPACT_MISSILE_GROUND) {
-            input.has_goal = i32::from(goal != 0);
-            input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal as usize));
+            input.has_goal = i32::from(goal.is_some());
+            input.goal_kind = i32::from(super::goal_obj::goal_kind_at_in(world, goal));
             input.shell_hole = i32::from(
                 actor
                     .and_then(|u| world.class(u.unit.mUnitClass?))
@@ -182,7 +183,7 @@ impl ImpactRequest {
             );
         }
         let request = Self { class, unit, input, trace: FormulaTrace::for_session(&world.shared) };
-        if input.kind == EE_COMBAT_IMPACT_MISSILE_GROUND && goal != 0 && missile_eligible(&input) {
+        if input.kind == EE_COMBAT_IMPACT_MISSILE_GROUND && goal.is_some() && missile_eligible(&input) {
             return Some(ImpactPhase::Locate { goal, request });
         }
         Some(ImpactPhase::Ready(request.resolve(world, None)))
@@ -226,7 +227,7 @@ impl ImpactResult {
 #[cfg(not(test))]
 pub fn check_impact(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     water: bool,
     sim_world: &mut crate::World,
@@ -244,7 +245,7 @@ pub(crate) struct PreparedImpact(Option<ImpactPhase>);
 
 #[cfg(not(test))]
 impl PreparedImpact {
-    pub(crate) fn read(world: &crate::World, class: u64, unit: u64, water: bool) -> Self {
+    pub(crate) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Self {
         Self(ImpactRequest::start(world, class, unit, water))
     }
 

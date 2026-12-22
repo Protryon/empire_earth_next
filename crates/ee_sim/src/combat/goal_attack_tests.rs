@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::goal_objects::test_file::Field;
 use crate::combat::goal_objects::test_file::File;
+use crate::ids::GoalId;
 use crate::ids::{ClassId, PlayerId};
 use crate::units::goal_obj::GoalFile;
 use crate::world::{Player, Unit, UnitClass};
@@ -11,7 +12,7 @@ struct World {
     file: File<3>,
     told: Option<(u64, [u32; 3])>,
     actors: [u64; 4],
-    retarget: Option<(u64, u64)>,
+    retarget: Option<(Option<GoalId>, u64)>,
 }
 
 impl World {
@@ -81,7 +82,7 @@ fn world() -> World {
 
 #[test]
 fn create_counts_references_and_tiles_and_destroy_undoes_them() {
-    let goal = 0x7001;
+    let goal = Some(GoalId::fixture(0x7001));
     let mut w = world();
     let [attacker, target, _, _] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -114,7 +115,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
     let [attacker, target, _, _] = w.actors;
     let source = w.session().update(|world| {
         world.goals_mut().enable_fixture_orders();
-        world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0).to_raw()
+        Some(world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false, 0))
     });
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, source, attacker, target, true, sim_world));
@@ -122,7 +123,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
         w.session().update(|sim_world| crate::units::goal_obj::clone_goal_in(w.session(), source, sim_world));
     assert_ne!(destination, source);
     w.session().inspect(|world| {
-        let record = world.goals().get_raw(destination).unwrap();
+        let record = world.goals().get(destination).unwrap();
         assert_eq!((record.kind, record.b1c), (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, false));
     });
     assert_eq!(
@@ -141,7 +142,7 @@ fn cloning_counts_a_second_attacker_and_holds_its_own_reference() {
 
 #[test]
 fn multipart_attacks_count_once_and_preserve_the_original_destination() {
-    let goal = 0x7002;
+    let goal = Some(GoalId::fixture(0x7002));
     let mut w = world();
     let [attacker, target, complex, part] = w.actors;
     w.session().update(|world| {
@@ -187,7 +188,7 @@ fn multipart_attacks_count_once_and_preserve_the_original_destination() {
 
 #[test]
 fn set_target_replace_and_gate() {
-    let goal = 0x7003;
+    let goal = Some(GoalId::fixture(0x7003));
     let mut w = world();
     let [attacker, target, complex, part] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -251,7 +252,7 @@ fn set_target_replace_and_gate() {
 #[test]
 fn firing_callback_can_replace_target_before_destination_commit() {
     let mut w = world();
-    let goal = 0x7005;
+    let goal = Some(GoalId::fixture(0x7005));
     let [attacker, target, _, next] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create(&mut w, goal, attacker, target, false, sim_world));
@@ -270,7 +271,7 @@ fn firing_callback_can_replace_target_before_destination_commit() {
 
 #[test]
 fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
-    let goal = 0x7004;
+    let goal = Some(GoalId::fixture(0x7004));
     let mut w = world();
     let [attacker, target, complex, _] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -312,7 +313,7 @@ fn destination_leads_a_moving_target_and_keeps_a_partial_firing_point() {
 
 #[test]
 fn suits_an_enemy_target() {
-    let goal = 0x7005;
+    let goal = Some(GoalId::fixture(0x7005));
     let w = world();
     let one = PlayerId::new(1).unwrap();
     let two = PlayerId::new(2).unwrap();
@@ -373,7 +374,7 @@ fn suits_an_enemy_target() {
 fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
     let sim_world = &mut crate::World::new();
     let mut w = world();
-    let goal = 0x70ff;
+    let goal = Some(GoalId::fixture(0x70ff));
     for (handle, expected) in [(0, NO_ID), (0xdead, 0)] {
         put(
             w.session(),
@@ -390,7 +391,7 @@ fn save_and_checksum_distinguish_absent_and_unresolved_handles() {
 
 #[test]
 fn save_load_round_trip_with_and_without_the_live_state() {
-    let goal = 0x7006;
+    let goal = Some(GoalId::fixture(0x7006));
     let mut w = world();
     let [attacker, target, _, _] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -419,7 +420,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
             Field::U32(2)
         ]
     );
-    let loaded = 0x7007;
+    let loaded = Some(GoalId::fixture(0x7007));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create_empty(w.session.as_ref(), loaded, sim_world));
     assert_eq!(
@@ -452,7 +453,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     assert_eq!(w.file.fields.len(), 5, "no live state");
     assert_eq!(w.file.fields[0], Field::U32(u32::MAX));
     w.file.read_at = 0;
-    let old = 0x7008;
+    let old = Some(GoalId::fixture(0x7008));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create_empty(w.session.as_ref(), old, sim_world));
     // a save before 0.238 has no convert flag
@@ -487,7 +488,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
     // a failed read stops at its place
     w.file.read_at = 0;
     w.file.fail_at = Some(1);
-    let failed = 0x7009;
+    let failed = Some(GoalId::fixture(0x7009));
     (w.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| create_empty(w.session.as_ref(), failed, sim_world));
     assert_eq!(
@@ -514,7 +515,7 @@ fn save_load_round_trip_with_and_without_the_live_state() {
 
 #[test]
 fn the_checksum_sums_bits_ids_and_tile() {
-    let goal = 0x700a;
+    let goal = Some(GoalId::fixture(0x700a));
     let mut w = world();
     let [attacker, target, _, _] = w.actors;
     (w.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
@@ -540,26 +541,32 @@ fn the_checksum_sums_bits_ids_and_tile() {
 fn a_sidestep_updates_both_counters_even_when_the_goals_alias() {
     let mut world = crate::World::new();
     let attack = world.goals_mut().alloc(crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, true, 0);
-    let raw = attack.to_raw();
     let goal = world.goals_mut().get_mut(attack).unwrap();
     goal.path_attempts = i32::MAX;
     goal.state = GoalKind::AttackUnit(EeCombatAttackGoal { target: 77, sidestep: u32::MAX, ..Default::default() });
-    Sidestep::Completed { path: raw }.apply_in(&mut world, raw);
+    Sidestep::Completed { path: Some(attack) }.apply_in(&mut world, Some(attack));
     assert_eq!(world.goals().get(attack).unwrap().path_attempts, i32::MAX.wrapping_add(8));
     for (step, expected) in [(None, 0), (Some(Sidestep::Blocked), 1), (Some(Sidestep::Reset), 0)] {
         if let Some(step) = step {
-            step.apply_in(&mut world, raw);
+            step.apply_in(&mut world, Some(attack));
         }
         let GoalKind::AttackUnit(state) = &world.goals().get(attack).unwrap().state else { panic!() };
         assert_eq!((state.target, state.sidestep), (77, expected));
     }
 }
 
-fn save(h: &mut impl GoalHost, goal: u64, live: bool, ghosts: bool, sim_world: &crate::World) -> i32 {
+fn save(h: &mut impl GoalHost, goal: Option<GoalId>, live: bool, ghosts: bool, sim_world: &crate::World) -> i32 {
     let snapshot = read_goal(h.session(), goal, AttackSnapshot::from_record, sim_world);
     save_snapshot(h, snapshot, live, ghosts)
 }
-fn load(h: &mut impl GoalHost, goal: u64, major: u32, minor: u32, live: bool, sim_world: &mut crate::World) -> i32 {
+fn load(
+    h: &mut impl GoalHost,
+    goal: Option<GoalId>,
+    major: u32,
+    minor: u32,
+    live: bool,
+    sim_world: &mut crate::World,
+) -> i32 {
     let state = attack_of_for(h.session(), goal, sim_world);
     load_snapshot(h, goal, state, (major, minor), live, sim_world)
 }

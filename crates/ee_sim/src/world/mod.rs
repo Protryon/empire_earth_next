@@ -6,7 +6,6 @@
 //! `TileView`, `WorldView`), each bound to a [`WorldRead`] token. [`check`] is the TEST ONLY VWCK digest the C++
 //! compares with its own every tick.
 
-pub(crate) mod addr_map;
 pub mod appended;
 pub mod camera_targets;
 pub mod check;
@@ -21,6 +20,7 @@ pub mod game_log;
 pub mod goal;
 pub mod graphic_effects;
 pub mod group;
+pub(crate) mod handle_map;
 pub mod heads;
 pub mod map;
 pub mod map_fields;

@@ -888,14 +888,20 @@ pub(crate) fn ga(
                 use crate::tech_tree::objects::{player_tree, with_tree};
                 let players = &r.data.players;
                 let pl_idx = players[i[1] as usize] as usize;
-                let (message, epoch) = if key == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESET_POST403) {
-                    (0x403, 0)
+                use crate::editor::editor_selt::LoadJob;
+                let player = pl_idx as u32;
+                let job = if key == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_RESET_POST403) {
+                    LoadJob::ReloadTech { player, full: false }
                 } else {
                     let tree = player_tree(rec::player_at(&sim_world.shared, pl_idx), sim_world);
-                    let epoch = with_tree(tree, |t| t.mStartEpoch as isize as usize, sim_world);
-                    (if key == EE_SCREENS_GAH_E_POST406 { 0x406 } else { 0x407 }, epoch)
+                    let count = with_tree(tree, |t| t.mStartEpoch as u32, sim_world);
+                    if key == EE_SCREENS_GAH_E_POST406 {
+                        LoadJob::LoadEpochs { player, count }
+                    } else {
+                        LoadJob::UnloadEpochs { player, count }
+                    }
                 };
-                crate::editor::editor_selt_direct::post_editor(message, pl_idx, epoch, sim_world);
+                crate::editor::editor_selt_direct::post_editor(job, sim_world);
             }
             0
         }
@@ -917,13 +923,7 @@ pub(crate) fn ga(
                         + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_TRIGGERS as u32,
                 );
                 if let Some(tab) = crate::editor::editor_groups_ffi::trigger_tab(grp) {
-                    tab.sub_op(
-                        crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        crate::editor::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION,
-                        0,
-                        0,
-                        sim_world,
-                    );
+                    tab.update_object_selection(sim_world);
                 }
             }
             0
@@ -980,6 +980,7 @@ mod hud_action_tests {
 
         let mut world = ee_sim::World::new();
         let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, key) = map.take_next_tile(0.0).unwrap();
         let tile = map.tile_by_array_index_mut(index as usize).unwrap();

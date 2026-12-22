@@ -10,8 +10,9 @@
 //! The fields the playback thread shares with the caller's thread are atomics or slots, as the original shared them
 //! without a lock. Kept as the original did: a live message passed while playing back is dropped without being given back;
 //! a message read by the playback thread when it is told to quit is never given back.
-//! Changed on paths where the original crashed: `PlaybackComplete`, `SetSlowPlayback` and `SetNormalPlayback`
-//! without the playback thread's events (a network playback, or no playback) answer false / do nothing.
+//! Changed on paths where the original crashed: a record file that ends early ends the playback with the next read;
+//! `PlaybackComplete`, `SetSlowPlayback` and `SetNormalPlayback` without the playback thread's events (a network
+//! playback, or no playback) answer false / do nothing.
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Mutex, PoisonError};
@@ -81,6 +82,24 @@ impl<H: QHost> RecPlay<H> {
         f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f, value))
     }
 
+    /// A message's `size` bytes. The size is the file's word, so they are read in pieces. Of a message cut short, the
+    /// piece with the cut is the last, zeros after it; the original passed such a message on too.
+    fn read_message(&self, file: Option<H::File>, size: usize) -> Vec<u8> {
+        const PIECE: usize = 64 << 10;
+        let mut message = Vec::new();
+        loop {
+            let at = message.len();
+            message.resize(size.min(at + PIECE), 0);
+            let read = file.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read(f, &mut message[at..]));
+            if read.is_err() {
+                self.host.record_cut_short(185);
+            }
+            if message.len() == size || read.map_or(true, |read| at + read < message.len()) {
+                return message;
+            }
+        }
+    }
+
     pub fn mode(&self) -> u8 {
         self.mode.load(SeqCst)
     }
@@ -111,8 +130,9 @@ impl<H: QHost> RecPlay<H> {
         let start = self.host.time();
         match self.playback_target.load(SeqCst) {
             TARGET_FILE => {
-                let r = self.read_u32(file, &mut record_start);
-                self.verify(r.is_ok(), 142);
+                if self.read_u32(file, &mut record_start).is_err() {
+                    self.host.record_cut_short(142);
+                }
             }
             TARGET_NETWORK => self.host.verify(UNIT, 146),
             _ => self.host.verify(UNIT, 150),
@@ -122,16 +142,12 @@ impl<H: QHost> RecPlay<H> {
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
-                    if self.read_u32(file, &mut message_time).is_err() {
+                    let head = self.read_u32(file, &mut message_time).and_then(|()| self.read_u32(file, &mut size));
+                    if head.is_err() {
                         self.exiting.set(&self.host);
                         return 0;
                     }
-                    let r = self.read_u32(file, &mut size);
-                    self.verify(r.is_ok(), 180);
-                    let mut buf = vec![0u8; size as usize];
-                    let r = file.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read(f, &mut buf));
-                    self.verify(r.is_ok(), 185);
-                    payload = Some(buf);
+                    payload = Some(self.read_message(file, size as usize));
                 }
                 TARGET_NETWORK => self.host.verify(UNIT, 189),
                 _ => self.host.verify(UNIT, 193),

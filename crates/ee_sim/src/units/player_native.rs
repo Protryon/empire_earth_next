@@ -23,6 +23,7 @@ use super::player_areas::{
 };
 use super::player_lists::PlayerList;
 use crate::cp::{herd_game, town_game};
+use crate::ids::GoalId;
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -184,7 +185,7 @@ impl AreaRoster for PlayerEdit<'_> {
     ) -> Option<Self::Patrol> {
         scan.advance(self.world, self.player, mode)
     }
-    fn next_patrol(&self, mut previous: u64) -> Option<(u64, u64)> {
+    fn next_patrol(&self, mut previous: u64) -> Option<(u64, GoalId)> {
         let w = &*self.world;
         loop {
             let u = super::player_units::next_unit_in(w, self.player, previous)?;
@@ -199,8 +200,8 @@ impl AreaRoster for PlayerEdit<'_> {
             let Some(goal) = complex.complex_fields().mGoalState else {
                 continue;
             };
-            if super::goal_obj::goal_kind_at_in(w, goal.to_raw() as usize) == 9 {
-                return Some((u, goal.to_raw()));
+            if super::goal_obj::goal_kind_at_in(w, goal) == 9 {
+                return Some((u, goal));
             }
         }
     }
@@ -285,11 +286,11 @@ impl Areas for OwnedPlayerAreas<'_> {
     fn release(&mut self, group: u64, sim_world: &mut crate::World) {
         patrol_group::game_dereference(self.owner, group, sim_world);
     }
-    fn patrol_group(&self, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn patrol_group(&self, goal: GoalId, sim_world: &mut crate::World) -> u64 {
         super::goal_obj::invoke_in(self.owner, goal, super::rust_goal::GoalAction::PatrolGroup, (0, 0), sim_world)
             as u64
     }
-    fn set_patrol(&mut self, goal: u64, group: u64, sim_world: &mut crate::World) {
+    fn set_patrol(&mut self, goal: GoalId, group: u64, sim_world: &mut crate::World) {
         super::goal_obj::invoke_in(
             self.owner,
             goal,

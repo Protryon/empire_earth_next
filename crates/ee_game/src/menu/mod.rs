@@ -10,8 +10,6 @@ pub(crate) mod campaign_model_ffi;
 pub mod chat;
 #[cfg(not(test))]
 pub(crate) mod chat_ffi;
-#[cfg(test)]
-pub mod chat_line;
 pub mod chat_log;
 pub(crate) mod chat_log_ffi;
 pub mod custom_campaign;

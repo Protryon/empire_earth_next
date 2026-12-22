@@ -30,7 +30,7 @@ static INTRO_FORMS: Mutex<BTreeMap<usize, EeScreensSciForm>> = Mutex::new(BTreeM
 /// The campaign picker and the post-game summary share this mailbox-owned
 /// selection. The game holds the campaign itself by handle for archive I/O.
 pub(crate) struct CampaignManager {
-    pub(crate) campaign: crate::gamecpp::OwnedPtr,
+    pub(crate) campaign: crate::gamecpp::OwnedPtr<crate::campaign::CampaignKey>,
     pub(crate) description: Vec<u8>,
     pub(crate) campaign_name: Vec<u8>,
     pub(crate) scenario_name: Vec<u8>,

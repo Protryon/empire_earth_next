@@ -45,10 +45,9 @@ fn wide_strings_read_and_assign_in_place() {
     assert_eq!(text.bytes(), b"hello");
     text.with_wide(|wide| {
         wide.assign_bytes(b"bye\0rest");
-        assert_eq!(wide.length(), 3);
+        assert_eq!(wide.char_count(), 3);
     });
     assert_eq!(text.bytes(), b"bye");
-    assert!(CppWide::unallocated().bytes().is_empty());
 }
 
 fn head<'a>(scope: &'a crate::sim_world::WorldScope, text: &str) -> FormCallHead<'a> {
@@ -168,80 +167,42 @@ fn the_cursor_reads_answer_zero_without_units() {
 }
 
 #[test]
-fn the_main_groups_button_ops_pass_the_others_on() {
-    use crate::hud::main_group::*;
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
-}
-
-#[test]
 fn the_status_box_starts_with_no_assigned_attribute_slots() {
     let fields = crate::hud::main_form_fields::EeScreensStatusBoxFields::default();
-    assert_eq!(fields.mAttributes, [-1; 14]);
-    assert_eq!((fields.mArmorAttributeCount, fields.mAttributeCount), (0, 0));
-    assert!(!fields.mIsResourceShown);
+    assert_eq!(fields.icons, [None; 14]);
+    assert_eq!((fields.armor_icon_count, fields.icon_count), (0, 0));
+    assert!(!fields.resource_shown);
 }
 
 #[test]
 fn replacing_a_group_preserves_only_in_flight_status_updates() {
     use crate::hud::main_form_fields::EEUIFMGMainGroup;
-    use crate::hud::status_box::*;
     let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner: 0, status: Default::default() });
     let mut group = make_group();
     let previous = std::sync::Arc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
     fill.o.mBox = group.status.clone();
-    let field = EE_SCREENS_BOX_FIELD_ATTRIBUTES + 2;
-    assert_eq!(status_box(&mut fill, EE_SCREENS_BOX_OP_SET, field, 42, 0, &ee_sim::World::new()), Some(0));
+    fill.edit_fields(|fields| fields.icons[2] = Some(4));
     let mut refresh = BoxCallHead::default();
     refresh.o.mBox = group.status.clone();
     drop(fill);
     group = make_group();
-    assert_eq!(status_box(&mut refresh, EE_SCREENS_BOX_OP_GET, field, 0, 0, &ee_sim::World::new()), Some(42));
-    assert_eq!(group.status.lock().unwrap().mAttributes[2], -1);
+    assert_eq!(refresh.fields().icons[2], Some(4));
+    assert_eq!(group.status.lock().unwrap().icons[2], None);
     drop(refresh);
     assert!(previous.upgrade().is_none());
 }
 
 #[test]
-fn the_status_box_fields_and_formats() {
-    use crate::hud::status_box::*;
+fn the_status_box_keeps_its_two_counts() {
+    use crate::hud::status_box::IconCount;
     let mut call = BoxCallHead::default();
     call.text.assign_bytes(b"x\0ignored");
     assert_eq!(call.text.bytes(), b"x");
-    let op = status_box;
-    assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_COUNT, 5, 0, &ee_sim::World::new()), Some(0));
-    assert_eq!(
-        op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_ATTRIBUTES + 3, 9, 0, &ee_sim::World::new()),
-        Some(0)
-    );
-    assert_eq!(
-        op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 2, 0, &ee_sim::World::new()),
-        Some(0)
-    );
-    assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_GET, EE_SCREENS_BOX_FIELD_COUNT, 0, 0, &ee_sim::World::new()), Some(5));
-    assert_eq!(
-        op(&mut call, EE_SCREENS_BOX_OP_GET, EE_SCREENS_BOX_FIELD_ATTRIBUTES + 3, 0, 0, &ee_sim::World::new()),
-        Some(9)
-    );
-    assert_eq!(
-        op(&mut call, EE_SCREENS_BOX_OP_GET, EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 0, 0, &ee_sim::World::new()),
-        Some(1)
-    );
-    for (fmt, b, c, want) in [
-        (EE_SCREENS_BOX_FMT_PAIR, 3, 40, "3/40"),
-        (EE_SCREENS_BOX_FMT_BONUS, 2, 0, "+ 2"),
-        (EE_SCREENS_BOX_FMT_SUM, -1, 7, "-1+7"),
-        (EE_SCREENS_BOX_FMT_ONE, 12, 0, "12"),
-        (EE_SCREENS_BOX_FMT_EMPTY, 1, 1, ""),
-    ] {
-        assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_FORMAT, fmt, b, c, &ee_sim::World::new()), Some(0));
-        assert_eq!(call.text.bytes(), want.as_bytes());
-    }
-    // the C++'s ops (the unit's, the bars', the bitmaps')
-    assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_NAME, 0, 0, 0, &ee_sim::World::new()), None);
-    assert_eq!(call.o.mBox.lock().unwrap().mAttributeCount, 5);
+    call.set_count(IconCount::All, 5);
+    call.set_count(IconCount::Armor, 7);
+    assert_eq!((call.count(IconCount::All), call.count(IconCount::Armor)), (5, 7));
+    assert_eq!((call.fields().icon_count, call.fields().armor_icon_count), (5, 7));
 }
 
 #[test]

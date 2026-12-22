@@ -35,11 +35,11 @@ pub(super) fn new_manager(
     sim_world: &mut ee_sim::World,
 ) -> std::sync::Arc<EeScreensUiManagerFields> {
     let rec = ui_objects::new_manager(owner, session, sim_world);
-    ui_manager::construct(&mut ManagerCall::new(rec.identity(), owner), sim_world);
+    ui_manager::construct(&mut ManagerCall::new(rec.key(), owner), sim_world);
     rec
 }
 
-pub(crate) fn start_editor(manager: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn start_editor(manager: ui_objects::ManagerKey, sim_world: &mut ee_sim::World) {
     if let Some(record) = ui_objects::manager_for(manager) {
         ui_manager::start_scenario_editor(&mut ManagerCall::new(manager, record.owner), sim_world);
     }

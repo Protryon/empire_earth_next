@@ -4,7 +4,7 @@
 //! `EeMapObjects` / `MapHead`, manual 3-pointer doppelganger buffers, and raw visibility word
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
-use crate::ids::TilePos;
+use crate::ids::{KeyKind, MapHandle, TilePos};
 
 /// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,7 +32,18 @@ pub struct Tile {
     visibility: Vec<u32>,
     /// Building doppelgangers visible on this tile.
     doppelgangers: Vec<crate::ids::DoppelgangerId>,
+    /// See [`tile_handle`]. 0 while the map is not installed.
+    handle: u64,
 }
+
+/// The handle of a tile: its installed map's serial and its place in the dense array.
+fn tile_handle(map: MapHandle, index: usize) -> u64 {
+    let serial = map.raw_u64() & ((1 << 48) - 1);
+    assert!(serial < 1 << 24 && index < (1 << TILE_INDEX_BITS) - 1, "a tile past the range of the handles");
+    (KeyKind::Tile as u64) << 48 | serial << TILE_INDEX_BITS | (index as u64 + 1)
+}
+
+const TILE_INDEX_BITS: u32 = 24;
 
 impl Tile {
     /// Creates a zeroed tile with `vis_words` cleared visibility words.
@@ -44,13 +55,16 @@ impl Tile {
             units: Vec::new(),
             visibility: vec![0u32; vis_words],
             doppelgangers: Vec::new(),
+            handle: 0,
         }
     }
 
-    /// Stable address of this tile inside `Map`'s fixed tile buffer (for transitional handle callers).
+    /// The tile's handle, which names its installed map and its index. A tile of a map that was never installed has
+    /// none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.handle != 0, "a tile has no handle before its map is installed");
+        self.handle
     }
 
     /// Terrain kind (`mTerrainType`).
@@ -215,6 +229,14 @@ impl Tile {
     }
 }
 
+/// Names one region table of one map. Two are equal only while the same table is in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitRegionsId {
+    map: Option<MapHandle>,
+    /// The map had made this many tables when it made this one.
+    made: u32,
+}
+
 /// Owned game map (`EEMap` + `RTSMap`) stored inside [`World`](crate::world::World).
 #[derive(Debug)]
 pub struct Map {
@@ -236,6 +258,8 @@ pub struct Map {
     words_per_tile: usize,
     /// Owned unit spatial regions (`EEMap::mUnitRegions`).
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
+    /// How many region tables this map has made.
+    unit_regions_made: u32,
     /// Derived from placed units on first use after standalone setup or restore.
     pub(crate) standalone_influence: Option<Box<crate::cp::influence::EeCpInfluence>>,
     /// The effects' spatial regions (`EEMap::mEffectRegions`).
@@ -248,6 +272,8 @@ pub struct Map {
     pub tile_runs: Vec<EeMapTileRun>,
     /// Legacy `mL1955EC` member (zeroed on construct).
     pub l1955ec: i32,
+    /// Issued by the world that installed the map.
+    key: Option<MapHandle>,
 }
 
 impl Default for Map {
@@ -278,19 +304,39 @@ impl Map {
             grid: Vec::new(),
             words_per_tile: 0,
             unit_regions: None,
+            unit_regions_made: 0,
             standalone_influence: None,
             effect_regions: None,
             terrain: crate::terrain::TerrainField::default(),
             colored_rectangles: Vec::new(),
             tile_runs: Vec::new(),
             l1955ec: 0,
+            key: None,
         }
     }
 
-    /// Stable address of this `Box<Map>` for transitional handle callers.
+    /// The handle [`World::install_map`](crate::world::World::install_map) gave the map. A map that was never
+    /// installed has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a map has no handle before it is installed");
+        MapHandle::opt_u64(self.key)
+    }
+
+    pub(super) fn key(&self) -> Option<MapHandle> {
+        self.key
+    }
+
+    pub(super) fn set_key(&mut self, key: MapHandle) {
+        self.key = Some(key);
+        self.name_tiles();
+    }
+
+    fn name_tiles(&mut self) {
+        let Some(key) = self.key else { return };
+        for (index, tile) in self.tiles.iter_mut().enumerate() {
+            tile.handle = tile_handle(key, index);
+        }
     }
 
     /// Set the playable diamond and player count as in RTSMap::Create.
@@ -433,6 +479,7 @@ impl Map {
         self.tiles = (0..count).map(|_| Tile::with_visibility_words(wpt)).collect();
         self.fields.mNextTile = 0;
         self.fields.mTileArrayCount = count as _;
+        self.name_tiles();
     }
 
     /// Allocates a cleared `size * size` tile grid (`None` everywhere).
@@ -441,12 +488,13 @@ impl Map {
         self.grid = vec![None; count];
     }
 
-    /// Takes the next reserved tile, sets its height, and returns its dense index and handle.
+    /// Takes the next reserved tile, sets its height, and returns its dense index and handle (0 before the
+    /// map is installed).
     pub fn take_next_tile(&mut self, height: f32) -> Option<(u32, u64)> {
         let next = self.fields.mNextTile as usize;
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
-        let handle = tile.as_handle();
+        let handle = tile.handle;
         self.fields.mNextTile = (next + 1) as _;
         Some((next as u32, handle))
     }
@@ -459,20 +507,10 @@ impl Map {
         }
     }
 
-    /// Finds the dense index of `tile_handle` inside `self.tiles` (pointer arithmetic within the dense slice).
+    /// The dense index of `tile_handle` if it names one of this map's tiles.
     pub fn array_index_of_handle(&self, tile_handle: u64) -> Option<u32> {
-        if tile_handle == 0 || self.tiles.is_empty() {
-            return None;
-        }
-        let base = self.tiles.as_ptr() as usize;
-        let stride = std::mem::size_of::<Tile>();
-        let end = base + self.tiles.len() * stride;
-        let addr = tile_handle as usize;
-        if addr >= base && addr < end && (addr - base).is_multiple_of(stride) {
-            Some(((addr - base) / stride) as u32)
-        } else {
-            None
-        }
+        let index = (tile_handle & ((1 << TILE_INDEX_BITS) - 1)).checked_sub(1)?;
+        self.tiles.get(index as usize).filter(|tile| tile.handle == tile_handle).map(|_| index as u32)
     }
 
     /// Resizes every tile's visibility words for `players`, keeping existing visibility data.
@@ -504,6 +542,7 @@ impl Map {
     pub fn init_unit_regions(&mut self, side: u32, size: i32) {
         self.standalone_influence = None;
         self.unit_regions = Some(Box::new(crate::combat::regions::EeCombatUnitRegions::new(side, size)));
+        self.unit_regions_made += 1;
     }
 
     /// Drops the owned unit spatial regions table, if any.
@@ -513,10 +552,11 @@ impl Map {
         self.unit_regions = None;
     }
 
-    /// Transitional raw address of the owned unit regions (`0` if none).
+    /// Which region table the map has now (`None` without one).
     #[inline]
-    pub fn unit_regions_handle(&self) -> usize {
-        self.unit_regions.as_deref().map_or(0, |r| std::ptr::from_ref(r) as usize)
+    pub fn unit_regions_id(&self) -> Option<UnitRegionsId> {
+        self.unit_regions.as_ref()?;
+        Some(UnitRegionsId { map: self.key, made: self.unit_regions_made })
     }
 
     /// The renderer's effect region table for this map (none before the map's regions are made).
@@ -650,6 +690,7 @@ mod tests {
     #[test]
     fn map_reserve_grid_and_handle_lookup() {
         let mut m = Map::new(1.0);
+        crate::World::new().name_map(&mut m);
         m.rts.mSize = 4;
         m.rts.mU19561C = 4;
         m.reserve_tiles(16);

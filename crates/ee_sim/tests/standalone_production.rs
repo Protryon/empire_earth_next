@@ -214,7 +214,7 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     let slot = PlayerId::new(1).unwrap();
     let (mut world, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
     training_ground(&mut world);
-    let class = world.unit_classes().handle_at(31).unwrap();
+    let class = world.unit_classes().handle_at(31);
     let store = WorldStore::new(world);
     let request =
         FindPlacement { point: [0.; 3], unit: 0, class, x: 7, y: 6, size: 2, rings: 1, flags: [false; 4], target: 0 };

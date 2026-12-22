@@ -12,7 +12,7 @@ use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
-use crate::gfx::rfil::{with_object, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair};
+use crate::gfx::rfil::{with_object, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
@@ -133,13 +133,17 @@ fn object_record(graphics: Option<&GraphicLibrary>, s: &EeGfxFillObject) -> EeGf
 }
 
 /// The pool indices of a map's or a selection's entries (the pool's used entries: an entry outside them is left out).
-fn indices(entries: impl IntoIterator<Item = usize>, index: impl Fn(usize) -> Option<u32>) -> Vec<u32> {
-    entries.into_iter().filter_map(index).collect()
+fn indices<S: PoolSlot>(entries: impl IntoIterator<Item = S>, used: usize) -> Vec<u32> {
+    entries.into_iter().map(PoolSlot::index).filter(|&i| i < used).map(|i| i as u32).collect()
+}
+
+fn slots<S: PoolSlot>(map: &EeGfxRfilPairs<S>) -> impl Iterator<Item = S> + '_ {
+    map.iter().map(|pair| pair.slot)
 }
 
 /// An entry's pool index, -1 for none.
-fn index_or_none(index: Option<u32>) -> i32 {
-    index.map_or(-1, |i| i as i32)
+fn index_or_none(slot: Option<impl PoolSlot>, used: usize) -> i32 {
+    slot.map(PoolSlot::index).filter(|&i| i < used).map_or(-1, |i| i as i32)
 }
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
@@ -171,16 +175,14 @@ pub fn draw_lists(
         })
         .collect();
     let objects: Vec<EeGfxRenderObject> = f.shadows.iter().map(|s| object_record(f.graphics, s)).collect();
-    let map = |i: usize| f.maps[i].iter().map(|p: &EeGfxRfilPair| p.value).collect::<Vec<_>>();
-    let unit = |address| f.unit_index(address);
-    let shadow = |address| f.shadow_index(address);
+    let (unit_count, object_count) = (f.units.len(), f.shadows.len());
     let lists = [
-        indices(map(0), unit),
-        indices(map(1), unit),
-        indices(f.selected_units.iter().copied(), unit),
-        indices(map(3), shadow),
-        indices(map(4), shadow),
-        indices(f.selected_objects.iter().copied(), shadow),
+        indices(slots(&f.unit_maps[0]), unit_count),
+        indices(slots(&f.unit_maps[1]), unit_count),
+        indices(f.selected_units.iter().copied(), unit_count),
+        indices(slots(&f.object_maps[0]), object_count),
+        indices(slots(&f.object_maps[1]), object_count),
+        indices(f.selected_objects.iter().copied(), object_count),
     ];
     let s = EeGfxUnitsScene {
         units: &units,
@@ -191,10 +193,10 @@ pub fn draw_lists(
         objects0: &lists[3],
         objects1: &lists[4],
         selected_objects: &lists[5],
-        selected_unit: index_or_none(f.unit_index(f.selected_unit)),
-        selected_object: index_or_none(f.shadow_index(f.selected_object)),
+        selected_unit: index_or_none(f.selected_unit, unit_count),
+        selected_object: index_or_none(f.selected_object, object_count),
         ghosts: &ghosts,
-        debug_unit: index_or_none(f.unit_index(f.label_unit)),
+        debug_unit: index_or_none(f.label_unit, unit_count),
         debug_text: f.label_name,
         ..s
     };

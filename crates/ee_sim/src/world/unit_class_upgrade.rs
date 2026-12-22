@@ -28,6 +28,8 @@ pub struct UnitClassUpgrade {
     /// A load of its media or buttons has begun and not finished.
     pub(crate) loading_media: bool,
     pub(crate) loading_buttons: bool,
+    /// The world's handle for this record while it is registered.
+    pub(super) key: Option<crate::ids::StatsHandle>,
 }
 
 const _: () = {
@@ -55,6 +57,7 @@ impl UnitClassUpgrade {
             name: WideText::new(),
             loading_media: false,
             loading_buttons: false,
+            key: None,
         })
     }
 

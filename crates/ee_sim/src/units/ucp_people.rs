@@ -8,6 +8,7 @@
 use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cu_life::{PulseSample, PulseTint};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
@@ -42,7 +43,7 @@ pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index
     let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
         return 0;
     };
-    crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
+    crate::units::goal_obj::goal_kind_at_in(world, goal)
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -81,7 +82,7 @@ trait CitizenHost: UcHost {
         sound.one_shot(self.action_owner(), params, sim_world);
     }
     fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction;
-    fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World);
+    fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World);
 }
 
 fn idle_for_goal(kind: u8) -> bool {
@@ -175,7 +176,7 @@ enum CitizenStage {
 }
 
 enum CitizenAction {
-    Work { goal: u64, step: i32 },
+    Work { goal: GoalId, step: i32 },
     Sample(PulseSample),
     Research(i64),
     Effect { technology: i64, stop: Option<bool> },
@@ -189,13 +190,13 @@ impl CitizenAction {
     }
 }
 
-fn due_work(world: &mut crate::World, unit: UnitRef) -> Option<(u64, i32)> {
+fn due_work(world: &mut crate::World, unit: UnitRef) -> Option<(GoalId, i32)> {
     let id = unit.id_in(world.units())?;
     let timer = world.units().get(id)?.complex.mWorkTimer;
     let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.mTickTimeMs) } else { 0 };
     let fields = &mut world.units_mut().get_mut(id)?.complex;
     let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
-    let goal = fields.mGoalState?.to_raw();
+    let goal = fields.mGoalState?;
     let action = crate::world::UnitView::from_world_id(world, id)?.command_type();
     is_work(action).then_some((goal, step))
 }
@@ -256,7 +257,7 @@ fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
 /// The expired timer is cleared even when the node is missing or produces
 /// a unit. Effects and research callbacks run after this edit returns.
 fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
-    let source = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+    let source = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
     let fields = &source.unit()?.complex;
     if i64::from(fields.mCurrentResearch) == TECH_NONE {
         return None;
@@ -306,7 +307,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
 fn update_conversion<H: ConversionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     convert: impl FnMut(&mut H, u64, &mut crate::World) -> u64,
     sim_world: &mut crate::World,
@@ -316,7 +317,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         h.release(unit, sim_world);
         h.clear_goals(unit, sim_world);
         h.finish_conversion(UnitQueries { unit, class }, None, sim_world);
-        if h.current_goal(unit, sim_world) == 0 {
+        if h.current_goal(unit, sim_world).is_none() {
             h.start_unit_action(unit, ACTION_IDLE, sim_world);
         }
         h.class_action_changed(class, unit, sim_world);
@@ -336,7 +337,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
 /// every convertible seen unit nearby too), the faith spent, the creation sound for the two players involved.
 fn convert_target<H: ConversionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     mut convert: impl FnMut(&mut H, u64, &mut crate::World) -> u64,
@@ -546,7 +547,7 @@ impl ConversionStep {
         if now.wrapping_sub(priest.complex.mConversionStartTime) < min {
             return None;
         }
-        let other = (UnitQueries { unit: target, class: 0 }).resolve(world);
+        let other = (UnitQueries { unit: target, class: None }).resolve(world);
         let resistance = FloatField::ConversionResistance.resolve(world, target);
         let eligible = resistance == 1.
             && !priest
@@ -592,7 +593,12 @@ impl TowerEffect {
 }
 
 trait ConversionHost: UcHost {
-    fn begin_conversion(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) -> Option<ConversionStart>;
+    fn begin_conversion(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<ConversionStart>;
     fn release(&mut self, unit: u64, sim_world: &mut crate::World);
     fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
     fn finish_conversion(
@@ -604,7 +610,7 @@ trait ConversionHost: UcHost {
     fn conversion_step(
         &mut self,
         unit: u64,
-        class: u64,
+        class: Option<UnitClassHandle>,
         target: u64,
         warn: bool,
         sim_world: &mut crate::World,
@@ -660,7 +666,7 @@ fn can_convert<H: ConversionHost + ?Sized>(
         .evaluate(h)
 }
 
-fn temple(world: &crate::World, class: u64) -> bool {
+fn temple(world: &crate::World, class: Option<UnitClassHandle>) -> bool {
     crate::world::ClassView::from_world_handle(world, class)
         .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
 }
@@ -1010,7 +1016,7 @@ pub mod game {
         fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
             self.records.records(|world| stage.advance(world, unit), sim_world)
         }
-        fn work(&mut self, goal: u64, unit: u64, sim_world: &mut crate::World) {
+        fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) {
             crate::units::goal_obj::invoke_in(
                 self.records.owner,
                 goal,
@@ -1022,7 +1028,12 @@ pub mod game {
     }
 
     impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
-        fn begin_conversion(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) -> Option<ConversionStart> {
+        fn begin_conversion(
+            &mut self,
+            class: Option<UnitClassHandle>,
+            unit: u64,
+            sim_world: &mut crate::World,
+        ) -> Option<ConversionStart> {
             use std::ops::ControlFlow::Break;
             let mut setup = None;
             loop {
@@ -1030,7 +1041,7 @@ pub mod game {
                     let setup = match setup.as_mut() {
                         Some(started) => started,
                         None => {
-                            let source = UnitQueries { unit, class: 0 }.resolve(world);
+                            let source = UnitQueries { unit, class: None }.resolve(world);
                             let power = source.unit().map_or(0, |u| u.complex.mPower);
                             if power < crate::units::uc_host_fwd::conversion_cost_in(&source).0 {
                                 return Break(None);
@@ -1072,7 +1083,7 @@ pub mod game {
         fn conversion_step(
             &mut self,
             unit: u64,
-            class: u64,
+            class: Option<UnitClassHandle>,
             target: u64,
             warn: bool,
             sim_world: &mut crate::World,
@@ -1125,7 +1136,7 @@ pub mod game {
             let mut i = EeCombatCanConvertIn { same_category: 1, ..Default::default() };
             self.records.records(
                 |world| {
-                    let source = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 }.resolve(world);
+                    let source = crate::units::unit_queries::UnitQueries { unit: priest, class: None }.resolve(world);
                     let candidate = query.resolve(&source);
                     // Each visible candidate has a cost record, followed by the
                     // final charge even when there were no nearby units.
@@ -1233,7 +1244,7 @@ pub mod game {
 
     pub(in crate::units) fn hide_effects(
         host: &mut crate::units::uc_body::game::SessionGame<'_>,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -1254,7 +1265,7 @@ pub mod game {
     /// observes the current owner after any effects from earlier conversions.
     pub(crate) fn convert_due(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {

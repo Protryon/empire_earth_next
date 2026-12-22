@@ -4,6 +4,7 @@
 use super::damage::{HitKind, HitResult};
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::ceil;
+use crate::ids::UnitClassHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackPath {
@@ -125,7 +126,7 @@ pub trait WorldHost: QueryHost {
         let _ = (unit, target, range, point);
         panic!("unexpected firing_ring")
     }
-    fn goal_location(&mut self, goal: u64, sim_world: &mut crate::World) -> Ge3DPoint {
+    fn goal_location(&mut self, goal: Option<crate::ids::GoalId>, sim_world: &mut crate::World) -> Ge3DPoint {
         #[cfg(not(test))]
         {
             crate::combat::cg_context::goal_location(self.action_session(), goal, sim_world)
@@ -136,8 +137,8 @@ pub trait WorldHost: QueryHost {
             panic!("unexpected goal_location")
         }
     }
-    fn combat_class(&self) -> u64 {
-        0
+    fn combat_class(&self) -> Option<UnitClassHandle> {
+        None
     }
 
     #[cfg(test)]
@@ -186,7 +187,7 @@ pub trait WorldHost: QueryHost {
 }
 
 impl<H: WorldHost> WorldHost for Stored<'_, H> {
-    fn combat_class(&self) -> u64 {
+    fn combat_class(&self) -> Option<UnitClassHandle> {
         self.host.combat_class()
     }
 
@@ -839,21 +840,21 @@ pub(crate) fn high_shot(world: &crate::World, unit: u64) -> bool {
 /// Animation delivery can change the frame and even replace the shooter's
 /// class. Resolve both with weapon and reload data from the new generation.
 pub(crate) enum ShotTrigger {
-    Direct { class: u64 },
+    Direct { class: Option<UnitClassHandle> },
     Animation { sound: i32, reload: i32 },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct ShotLaunch {
-    class: u64,
+    class: Option<UnitClassHandle>,
     tags: Option<u32>,
 }
 
 enum ShotStart {
     MissingClass,
     Reload(crate::units::cu_world::Reload),
-    Stored { class: u64 },
-    Fire { class: u64, tags: u32, draw: Option<crate::units::cu_world::Reload> },
+    Stored { class: Option<UnitClassHandle> },
+    Fire { class: Option<UnitClassHandle>, tags: u32, draw: Option<crate::units::cu_world::Reload> },
 }
 
 impl ShotTrigger {
@@ -872,7 +873,7 @@ impl ShotTrigger {
                 let Some(class) = view.and_then(|u| u.class_in(step.world)) else {
                     return (frame, ShotStart::MissingClass);
                 };
-                (frame, class.handle())
+                (frame, Some(class.handle()))
             }
         };
         let (tags, _) = weapon_tags(step.world, step.handle);
@@ -1043,7 +1044,7 @@ impl ShotEvent {
     /// next tag, ammunition count or class. Finish requests a capture.
     fn advance(
         step: &mut crate::units::step::UnitStep<'_>,
-        class: u64,
+        class: Option<UnitClassHandle>,
         events: &mut impl Iterator<Item = Self>,
     ) -> bool {
         use super::world_views;
@@ -1139,7 +1140,7 @@ fn fire_shot<H: ShotHost>(h: &mut H, unit: EeCombatHandle, tags: Option<u32>, si
 pub struct EeCombatWorldHost<'a> {
     pub query: EeCombatQueryHost<'a>,
     /// the call's class (`EEUnitClass*`: Attacked's or FireShot's, else the unit's)
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 
 impl QueryHost for EeCombatWorldHost<'_> {
@@ -1191,7 +1192,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
 }
 
 impl WorldHost for EeCombatWorldHost<'_> {
-    fn combat_class(&self) -> u64 {
+    fn combat_class(&self) -> Option<UnitClassHandle> {
         self.class
     }
 

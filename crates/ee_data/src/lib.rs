@@ -13,6 +13,7 @@ pub mod db_tables;
 pub mod dump;
 pub mod ffi;
 pub mod gate;
+pub mod keys;
 pub mod media;
 pub mod msg;
 pub mod node;

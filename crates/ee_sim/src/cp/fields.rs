@@ -305,7 +305,7 @@ pub struct EeCpFields {
 
 impl EeCpFields {
     /// Loading updates tuning and history in a detached snapshot. The host
-    /// restores centres on the live player and keeps their addresses stable.
+    /// restores centres on the live player and keeps their handles.
     pub(super) fn apply_load(&mut self, mut loaded: Self) {
         if let (Some(live), Some(saved)) = (&mut self.mLists, &mut loaded.mLists) {
             live.history = std::mem::take(&mut saved.history);

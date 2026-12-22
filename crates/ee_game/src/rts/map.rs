@@ -79,6 +79,7 @@ mod tests {
     #[test]
     fn create_makes_the_diamond_of_tiles() {
         let mut m = new_map(1.0);
+        ee_sim::World::new().name_map(&mut m);
         create(&mut m, 2, 3, 4, true);
         assert_eq!(m.rts.mSize, 5);
         assert_eq!((m.rts.mL195608, m.rts.mL195614, m.rts.mL195610, m.rts.mU19561C, m.rts.mL19560C), (2, 2, 3, 4, 6));

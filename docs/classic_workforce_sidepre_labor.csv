@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+542,1,sidewood,0,,0,,257,117,0,15,17,46,0,0,0,145,25,190,135,233,176,0,88,43,41,0
+543,1,sidewood,0,,0,,177,81,0,5,5,128,0,0,0,138,1,27,74.5,105,27,0,62,22,22,0
+545,2,sidewood,0,,0,,229,114,0,7,10,20,0,0,0,145,53,179,152,210,170,0,99,61,56,0
+546,2,sidewood,0,,0,,348,93,2,1,1,27,0,0,0,145,22,35,76,109,33,0,58,20,17,0
+549,2,sidewood,0,,0,,223,60,3,1,1,9,0,0,0,145,77,54,94,160,53,0,101,80,76,0
+550,1,sidewood,0,,0,,243,41,1,2,2,91,0,0,0,131,15,36,68,122,27,0,72,46,43,0

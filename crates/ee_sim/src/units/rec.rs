@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -153,10 +154,10 @@ pub(crate) fn player_handle_in(w: &crate::World, id: Option<crate::ids::PlayerId
     id.map_or(0, |pid| w.player_handle(pid))
 }
 
-/// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
+/// The handle of the class of the unit `handle`; none for a missing unit or one without a class.
 #[inline]
-pub(crate) fn unit_class_handle_in(w: &crate::World, handle: u64) -> u64 {
-    unit_and_class_in(w, handle).and_then(|(_, cls)| cls).map_or(0, UnitClass::as_handle)
+pub(crate) fn unit_class_handle_in(w: &crate::World, handle: u64) -> Option<UnitClassHandle> {
+    unit_and_class_in(w, handle).and_then(|(_, cls)| cls).map(crate::world::UnitClass::as_handle)
 }
 
 /// Resolves an `Option<TilePos>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
@@ -267,7 +268,7 @@ impl MapSource {
     }
 
     fn published_handle(world: &crate::World) -> Option<u64> {
-        // Only take the address. The arena validates it before any map read.
+        // Only take the handle. The arena validates it before any map read.
         Some(WorldView::from_world(world)?.rts().get().mMap as u64)
     }
 
@@ -344,12 +345,19 @@ pub(super) struct Tick {
 /// Lookup in the registered class table, either from an object link or a table slot.
 #[derive(Clone, Copy)]
 pub enum ClassRef {
-    Handle(u64),
+    /// No class still names a unit to create: one with the base class's behaviour.
+    Handle(Option<UnitClassHandle>),
     Slot(crate::ids::ClassId),
 }
 
-impl From<u64> for ClassRef {
-    fn from(handle: u64) -> Self {
+impl From<UnitClassHandle> for ClassRef {
+    fn from(handle: UnitClassHandle) -> Self {
+        Self::Handle(Some(handle))
+    }
+}
+
+impl From<Option<UnitClassHandle>> for ClassRef {
+    fn from(handle: Option<UnitClassHandle>) -> Self {
         Self::Handle(handle)
     }
 }
@@ -394,8 +402,8 @@ mod terrain_tests {
     fn order_inputs_require_standalone_rate_and_yield_to_empty_publication() {
         use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, WorldView};
         let mut world = crate::World::new();
-        let player = Box::new(Player::new());
-        let handle = player.as_handle();
+        let mut player = Box::new(Player::new());
+        let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let map = world.install_map(Box::new(Map::new(1.)));
         assert!(MapSource::Order.select(&world).is_none());
@@ -453,10 +461,12 @@ mod terrain_tests {
         use crate::world::game_hooks::{GameWorld, TestOwner};
         let a: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
         let b: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(crate::World::new()));
+        b.update(|world| world.skip_handles(9));
         let install = |owner: &dyn GameWorld, height| {
             owner.update(|world| {
                 let mut map = Box::new(crate::world::Map::new(1.0));
                 map.rts.mSize = 1;
+                world.name_map(&mut map);
                 map.reserve_tiles(1);
                 map.reset_grid(1);
                 let (idx, tile) = map.take_next_tile(height).unwrap();
@@ -531,16 +541,16 @@ mod terrain_tests {
         let project = |class: &UnitClass, classes: &UnitClassTable| {
             class.links.mProjectileClass.and_then(|id| classes.get(id)).map(UnitClass::as_handle)
         };
-        for key in [ClassRef::Handle(handle), ClassRef::Slot(source)] {
+        for key in [ClassRef::Handle(Some(handle)), ClassRef::Slot(source)] {
             assert_eq!(key.resolve(&world).map(|c| project(c, world.unit_classes())), Some(Some(projectile)));
         }
-        let query = crate::units::unit_queries::UnitQueries { class: handle, unit: 0 };
+        let query = crate::units::unit_queries::UnitQueries { class: Some(handle), unit: 0 };
         assert!(query.resolve(&world).dispatch().unwrap().unit.is_none());
-        world.unit_classes_mut().set_slot(target, 0);
+        world.unit_classes_mut().set_slot(target, None);
         assert_eq!(ClassRef::Slot(source).resolve(&world).map(|c| project(c, world.unit_classes())), Some(None),);
         world.clear_unit_classes();
         assert!(query.resolve(&world).dispatch().is_none());
-        assert_eq!(ClassRef::Handle(handle).resolve(&world).map(|c| project(c, world.unit_classes())), None);
+        assert_eq!(ClassRef::Handle(Some(handle)).resolve(&world).map(|c| project(c, world.unit_classes())), None);
     }
 
     #[test]

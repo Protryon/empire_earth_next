@@ -178,18 +178,18 @@ mod tests {
             location::{EeUnitsLocationGoal, GOAL_LOCATION},
         };
         let mut world = World::new();
-        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0).to_raw();
+        let goal = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         world.goals_mut().set_kind_state(
             goal,
             crate::world::GoalKind::Location(EeUnitsLocationGoal { location: [1., -1., 0.], ..Default::default() }),
         );
         let mut first = Box::new(crate::world::Unit::new(true));
         first.rts.mObjectKind.mValue = kinds::EE_OBJECT_UNIT;
-        first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![goal], ..Default::default() }));
+        first.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![Some(goal)], ..Default::default() }));
         let (id, _) = world.units_mut().insert(first, true);
         let mut second = Box::new(crate::world::Unit::new(true));
         second.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
-        for goals in [vec![goal, 0], vec![], vec![goal]] {
+        for goals in [vec![Some(goal), None], vec![], vec![Some(goal)]] {
             second.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
         }
         let (_, next) = world.units_mut().insert(second, true);

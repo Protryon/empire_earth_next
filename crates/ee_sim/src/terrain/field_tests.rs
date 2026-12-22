@@ -164,6 +164,24 @@ fn a_saved_field_loads_back_with_its_heights_tiles_and_normals() {
     assert_eq!(q.load(&mut short, &valid), END_OF_FILE);
 }
 
+/// Found by fuzzing (docs/progress/fuzzing.md): such a height ended the process in `GetQuantizedVersion`'s verify.
+#[test]
+fn a_loaded_height_without_a_normal_fails_the_load() {
+    let p = field(1, 1);
+    let mut out = BufferIo::writer();
+    assert_eq!(p.save(&mut out), Ok(()));
+    // the points follow the size and the tiles; each is a height and a colour byte, and the seed comes last
+    let points = valid_points(&p, 8).len();
+    let first = out.bytes.len() - 4 - 5 * points;
+    for z in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        let mut bytes = out.bytes.clone();
+        bytes[first..first + 4].copy_from_slice(&z.to_le_bytes());
+        let mut q = TerrainField::new(42);
+        assert_eq!(q.load(&mut BufferIo::reader(bytes), &[1; 256]), Err(ee_base::fs::Error::Failed), "{z}");
+        assert!(valid_points(&q, 8).iter().all(|&(x, y)| q.point(x, y).normal.is_some()));
+    }
+}
+
 #[test]
 fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
     let mut p = field(3, 3);

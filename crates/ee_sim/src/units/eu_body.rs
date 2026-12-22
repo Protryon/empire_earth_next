@@ -3,6 +3,8 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
+
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
 /// `kUnitTypeFarm`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`, `kUnitCategoryNaval`,
@@ -24,7 +26,7 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 pub struct MoveOrigin {
     release: Option<super::cu_records::FinalRelease>,
     pub coords: (i64, i64),
-    pub regions: u64,
+    pub regions: Option<crate::world::map::UnitRegionsId>,
     pub on_tile: bool,
     pub complex: bool,
     pub owner: u64,
@@ -59,7 +61,7 @@ impl MoveOrigin {
             release: None,
             visibility: MoveVisibility::default(),
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
-            regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
+            regions: map.and_then(|m| m.unit_regions_id()),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
             complex: world.units().handle_of_opt(unit.unit.mComplexUnit) != 0,
             owner: crate::units::rec::player_handle_in(world, unit.rts.mPlayer),
@@ -148,7 +150,7 @@ pub(super) trait Relocation {
     fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
-    fn enter_region(&mut self, class: u64, to: (i64, i64), sim_world: &mut crate::World);
+    fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World);
 }
 
 pub(super) fn within_region((ox, oy): (i64, i64), (x, y): (i64, i64), size: i32) -> bool {
@@ -193,7 +195,7 @@ enum MoveEdit {
 enum MoveStage {
     Edit(MoveEdit),
     Origin(MoveOrigin),
-    Enter { class: u64, after: AfterMove },
+    Enter { class: Option<UnitClassHandle>, after: AfterMove },
     Done,
 }
 
@@ -360,7 +362,7 @@ impl super::step::UnitStep<'_> {
 /// Without them the resource edit and sight origin belong to the health edit.
 pub(super) enum DeathPhase<S = (u32, u32)> {
     Effect(u64),
-    Sound { link: u64, class: u64 },
+    Sound { link: u64, class: Option<UnitClassHandle> },
     Ready { complex: bool, sight: Option<S> },
 }
 
@@ -497,11 +499,16 @@ fn kill(h: &mut impl UnitLife, killed: bool, keep_research: bool, other: bool, s
 
 /// The class used for gather-point capture belongs to the same source
 /// that passed the gather test. No other query intervenes.
-pub fn gather_class_in(world: &crate::World, units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> Option<u64> {
+pub fn gather_class_in(
+    world: &crate::World,
+    units: (u64, u64),
+    tile: (i64, i64),
+    flags: (bool, bool),
+) -> Option<Option<UnitClassHandle>> {
     let (unit, class) = crate::units::rec::unit_and_class_in(world, units.0)?;
     let target = if units.1 == 0 { unit } else { crate::units::rec::unit_in(world, units.1)? };
     can_gather(world, unit, class.map_or(0, |c| i64::from(c.fields.mCategory)), target, tile, flags)
-        .then(|| class.map_or(0, crate::world::UnitClass::as_handle))
+        .then(|| class.map(crate::world::UnitClass::as_handle))
 }
 
 /// All gather decisions are reads. Keep the source, target, classes and

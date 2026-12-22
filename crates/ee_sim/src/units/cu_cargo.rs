@@ -9,6 +9,7 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
+use crate::ids::UnitClassHandle;
 use crate::units::cu_body::{CuHost, ProductionNotice};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query};
 
@@ -49,7 +50,7 @@ impl Placement {
         let request = crate::units::uc_produce::FindPlacement {
             point: [0.; 3],
             unit: self.unit,
-            class: 0,
+            class: None,
             x: self.x,
             y: self.y,
             size: self.size,
@@ -118,8 +119,8 @@ impl crate::units::cu_records::RecordQuery for HeroClass {
         peer: Option<u64>,
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> bool {
-        let class = Query::LookupClass(self.0).recorded(peer, &mut read) as u64;
-        class != 0 && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == AI_KIND_HERO
+        let class = UnitClassHandle::from_u64(Query::LookupClass(self.0).recorded(peer, &mut read) as u64);
+        class.is_some() && Query::SelectedClass(class, ClassField::AiKind).recorded(peer, read) == AI_KIND_HERO
     }
 }
 
@@ -1834,13 +1835,13 @@ fn identity() -> [[f32; 4]; 4] {
     m
 }
 
-pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
+pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> Option<UnitClassHandle> {
     let category = cls.fields.mCategory;
     let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
     if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
-        cls.as_handle()
+        Some(cls.as_handle())
     } else {
-        0
+        None
     }
 }
 
@@ -1848,7 +1849,7 @@ pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
 /// as the selected passenger. Record the room check before testing life.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoomCheck {
-    pub(super) class: u64,
+    pub(super) class: Option<UnitClassHandle>,
     pub(super) complex: u64,
 }
 
@@ -1918,7 +1919,7 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
                 (index, handle)
             }
         };
-        let check = (read(Trace::IsTransport, 0, 0) != 0).then_some(RoomCheck { class: 0, complex: cargo });
+        let check = (read(Trace::IsTransport, 0, 0) != 0).then_some(RoomCheck { class: None, complex: cargo });
         Some(Passenger { index, cargo, check })
     }
 }
@@ -1932,7 +1933,7 @@ impl super::cu_records::RecordQuery for UnloadStart {
     fn resolve(self, world: &crate::World, unit: u64) -> bool {
         super::rec::unit_and_class_in(world, unit)
             .and_then(|(_, c)| c)
-            .is_some_and(|c| c.fields.is_transport() && transport_handle(c) != 0)
+            .is_some_and(|c| c.fields.is_transport() && transport_handle(c).is_some())
     }
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> bool {
@@ -1959,7 +1960,7 @@ impl super::cu_records::RecordQuery for UnloadFailure {
         }
         Some(
             class
-                .filter(|c| transport_handle(c) != 0)
+                .filter(|c| transport_handle(c).is_some())
                 .map_or(0, |c| super::cls_dispatch::unload_message(c.fields.mCategory)),
         )
     }

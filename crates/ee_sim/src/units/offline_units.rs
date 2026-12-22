@@ -476,7 +476,7 @@ impl UnitArchive {
                 (EE_OBJECT_UNIT, false, None)
                     if u.complex == Default::default()
                         && u.waypoints.is_none()
-                        && u.goal_queues().is_empty()
+                        && u.goal_queue_count() == 0
                         && u.owned_goal_queue(0).is_none() =>
                 {
                     None

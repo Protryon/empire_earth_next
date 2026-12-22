@@ -19,19 +19,21 @@ pub(crate) fn deliver_events(
     }
 }
 
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
+
 /// A player's five alerts and the one node retained for playback checks.
 #[derive(Debug, Default)]
 struct AlertSounds {
-    samples: [usize; 5],
+    samples: [SoundObjectHandle; 5],
     current: usize,
 }
 
 impl AlertSounds {
-    fn load(mut get: impl FnMut(u32) -> usize, mut load: impl FnMut(usize)) -> Self {
+    fn load(mut get: impl FnMut(u32) -> SoundObjectHandle, mut load: impl FnMut(SoundObjectHandle)) -> Self {
         // Attack, garrison, flare and the two unused slots.
         let samples = [397, 134, 8, 0x7d0, 0x7d0].map(|index| {
             let sample = get(index);
-            if sample != 0 {
+            if !sample.is_null() {
                 load(sample);
             }
             sample
@@ -43,7 +45,7 @@ impl AlertSounds {
         &mut self,
         sound: AlertSound,
         playing: impl FnOnce(usize) -> bool,
-        play: impl FnOnce(usize) -> usize,
+        play: impl FnOnce(SoundObjectHandle) -> usize,
         retain: impl FnOnce(usize),
         mut release: impl FnMut(usize),
     ) {
@@ -55,7 +57,7 @@ impl AlertSounds {
             AlertSound::Garrison => 1,
             AlertSound::Flare => 2,
         }];
-        if sample == 0 {
+        if sample.is_null() {
             return;
         }
         // Play returns a referenced node. Replace the previous node before
@@ -71,9 +73,9 @@ impl AlertSounds {
         }
     }
 
-    fn shutdown(&mut self, mut unload: impl FnMut(usize), release: impl FnOnce(usize)) {
+    fn shutdown(&mut self, mut unload: impl FnMut(SoundObjectHandle), release: impl FnOnce(usize)) {
         for sample in std::mem::take(&mut self.samples) {
-            if sample != 0 {
+            if !sample.is_null() {
                 unload(sample);
             }
         }
@@ -116,19 +118,18 @@ impl AlertChannels {
 #[cfg(not(test))]
 mod game {
     use super::{AlertChannels, AlertSounds};
-    use crate::gamecpp::P;
     use ee_audio::sound::managerobj::{Node, SoundManagerId};
     use ee_audio::sound::objects::{node_dereference, node_reference};
     use ee_sim::app::minimap::Change;
     use ee_sim::world::outputs::PlayerAlert;
+    use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
     fn sound_manager() -> Option<SoundManagerId> {
         ee_audio::sound::managerobj::current()
     }
 
     /// An `EESoundObject`'s `GetSampleID()`.
-    fn sample_id(sound: P) -> u32 {
-        // SAFETY: a live sound object's member at the world layout's offset
+    fn sample_id(sound: SoundObjectHandle) -> u32 {
         crate::preload_media::sound_sample_id(sound)
     }
 
@@ -196,8 +197,11 @@ mod alert_tests {
     #[test]
     fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
         let mut loaded = Vec::new();
-        let mut alerts = AlertSounds::load(|id| if id == 8 { 0 } else { id as usize }, |sound| loaded.push(sound));
-        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0]);
+        let mut alerts = AlertSounds::load(
+            |id| SoundObjectHandle::from_raw(if id == 8 { 0 } else { id as usize }),
+            |sound| loaded.push(sound),
+        );
+        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0].map(SoundObjectHandle::from_raw));
         let mut unloaded = Vec::new();
         alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
         assert_eq!(loaded, unloaded);
@@ -229,7 +233,7 @@ mod alert_tests {
     #[test]
     fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
         let log = RefCell::new(Vec::new());
-        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0], current: 7 };
+        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0].map(SoundObjectHandle::from_raw), current: 7 };
         let release = |id| log.borrow_mut().push(("release", id));
         let retain = |id| log.borrow_mut().push(("retain", id));
         alerts.play_if_idle(AlertSound::UnderAttack, |node| node == 7, |_| panic!("still playing"), retain, release);
@@ -239,14 +243,14 @@ mod alert_tests {
             AlertSound::UnderAttack,
             |_| false,
             |id| {
-                log.borrow_mut().push(("play", id));
+                log.borrow_mut().push(("play", id.raw()));
                 9
             },
             retain,
             release,
         );
         assert_eq!(alerts.current, 9);
-        alerts.shutdown(|id| log.borrow_mut().push(("unload", id)), release);
+        alerts.shutdown(|id| log.borrow_mut().push(("unload", id.raw())), release);
         alerts.shutdown(|_| panic!("already unloaded"), release);
         assert_eq!(
             log.into_inner(),

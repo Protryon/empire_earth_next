@@ -1,0 +1,69 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -313,6 +313,49 @@
+         R.danger_at(memory, x, y) and 1 or 0))
+ end
+
++-- A new worker can spend up to ten seconds waiting for the first job.
++-- When it comes out in weapon range, move it away from the nearest
++-- attacker towards a reachable, quiet drop site in our own town.
++local function clear_exit(view, memory, id)
++    local worker = ai.unit(id)
++    if not worker or worker.inside or worker.action ~= "idle" then return end
++    local x, y = worker.x, worker.y
++    local foe
++    for _, other in ipairs(ai.seen{enemy=true, armed=true, near={x,y,12}, limit=16}) do
++        local u = ai.unit(other)
++        if u and u.category ~= "citizen" then
++            local r = math.max(3, 2 + (u.range or 0) / 100)
++            if R.d2(x, y, u.x, u.y) <= r * r and ai.can_hurt(u.type, worker.type) then
++                foe = u
++                break
++            end
++        end
++    end
++    if not foe then return end
++    local best, dist
++    local dx, dy = x - foe.x, y - foe.y
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(x, y, d.x, d.y)
++        if d.built and dd >= 16 and dd <= 24 * 24 and (not dist or dd < dist)
++            and R.d2(d.x, d.y, view.town_x, view.town_y) <= 24 * 24
++            and (d.x - x) * dx + (d.y - y) * dy >= 0
++            and not R.danger_at(memory, d.x, d.y)
++            and not R.tower_risk(memory, worker, d, true)
++            and ai.reach(x, y, d.x, d.y)
++            and #ai.seen{enemy=true, armed=true, near={d.x,d.y,8}, limit=1} == 0 then
++            best, dist = d, dd
++        end
++    end
++    if best then
++        local code = ai.move({id}, best.x, best.y, {forced=true})
++        print(string.format("classic_lua arrival.leave id=%d from=%d,%d foe=%d at=%d,%d to=%d,%d code=%s",
++            id, x, y, foe.id, foe.x, foe.y, best.x, best.y, tostring(code)))
++        R.touch(id)
++    else
++        print(string.format("classic_lua arrival.blocked id=%d foe=%d", id, foe.id))
++    end
++end
++
+ local function events(view, memory)
+     local cp = memory.cp
+     local list = memory.hits or {}
+@@ -569,12 +612,16 @@
+     end
+     -- the citizens and boats are the script's (the classic runners never take them)
+     local free = ai.units{category = "citizen", held = "engine"}
++    local land = #free
+     for _, id in ipairs(free) do entry(memory, id, "free", view.time) end
+     for _, id in ipairs(ai.units{category = "boat", held = "engine"}) do
+         free[#free + 1] = id
+     end
+     if #free > 0 then
+         ai.take(free)
++        if view.epoch >= 2 and U.hire_for_jobs(memory) and view.town_x and view.town_x >= 0 then
++            for i = 1, math.min(land, 10) do clear_exit(view, memory, free[i]) end
++        end
+     end
+     if cp.epoch ~= view.epoch then
+         cp.epoch = view.epoch

@@ -2,6 +2,7 @@
 #![cfg(not(test))]
 
 use crate::combat::world::ShotClass;
+use crate::ids::UnitClassHandle;
 use crate::world::game_hooks::GameWorld;
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(
@@ -21,7 +22,7 @@ pub(crate) fn cg_set_transformation(
 
 /// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
 /// effect).
-pub(super) fn shot_class(world: &crate::World, class: u64) -> ShotClass {
+pub(super) fn shot_class(world: &crate::World, class: Option<UnitClassHandle>) -> ShotClass {
     world
         .unit_classes()
         .by_handle(class)

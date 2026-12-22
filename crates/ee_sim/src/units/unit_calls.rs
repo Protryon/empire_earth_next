@@ -197,7 +197,7 @@ pub mod game {
     pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
         use crate::units::upgrade_media;
         use crate::world::preload::PreloadPost;
-        let source = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        let source = crate::units::unit_queries::UnitQueries { unit, class: None };
         let (complex, background) = source.inspect_link_for(
             owner,
             |world, row| {

@@ -425,7 +425,7 @@ mod game {
             .items()
             .iter()
             .copied()
-            .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
+            .find(|&e| records.fields(e).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
     }
 }
 
@@ -493,7 +493,8 @@ mod tests {
         let mut cm = EeAStarCmRecord::new();
         cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = vec![0, 11, 22, 33];
         let mut player = Box::new(crate::world::Player::new_computer());
-        let town = w.towns_mut().alloc_town(player.as_handle()).1;
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 1;
         row.area.area.hull_center.x = 2;
@@ -701,7 +702,7 @@ mod tests {
         fields.mDropOffDistance = 9;
         fields.mTowerSpacing = 0.5;
         let first = layout_in(&world, &player);
-        let mut placement = super::super::placement::EeCpPlacementObj::new(player.as_handle());
+        let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
         placement.town = [13, 17];
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
@@ -766,8 +767,9 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
-        let town = w.towns_mut().alloc_town(player.as_handle()).1;
-        let stale = w.towns_mut().alloc_town(player.as_handle()).1;
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let stale = w.towns_mut().alloc_town(owner_handle).1;
         w.towns_mut().remove_town(stale).unwrap();
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 13;

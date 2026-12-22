@@ -20,14 +20,14 @@ impl Rec {
 }
 
 impl ShellHost for Rec {
-    fn call(&self, _ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
+    fn call(&self, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         self.calls.borrow_mut().push((op, a, b, *f));
         self.answers.iter().find(|&&(o, _)| o == op).map_or(0, |&(_, r)| r)
     }
 }
 
 fn ctx(h: &Rec) -> Ctx<'_> {
-    Ctx { ctl: core::ptr::null_mut(), host: h }
+    Ctx { host: h }
 }
 
 #[test]

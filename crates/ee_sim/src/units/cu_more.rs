@@ -142,7 +142,7 @@ pub fn effect_height<H: CuMoreHost + ?Sized>(
     current_frame: bool,
     sim_world: &crate::World,
 ) -> f32 {
-    super::unit_queries::UnitQueries { unit, class: 0 }
+    super::unit_queries::UnitQueries { unit, class: None }
         .inspect_link_for(h.world_owner(), |world, record| EffectHeight::read(world, unit, record), sim_world)
         .resolve(current_frame)
 }
@@ -351,7 +351,7 @@ pub mod game {
             )
         }
         fn project_target(&mut self, target: u64, point: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
-            let loc = crate::units::unit_queries::UnitQueries { unit: target, class: 0 }.inspect_link_for(
+            let loc = crate::units::unit_queries::UnitQueries { unit: target, class: None }.inspect_link_for(
                 self.world_owner(),
                 |world, source| {
                     let complex = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));

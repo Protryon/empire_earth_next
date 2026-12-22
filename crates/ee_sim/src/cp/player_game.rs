@@ -14,6 +14,7 @@
 #[cfg(not(test))]
 use crate::ai::trace_line::scope;
 use crate::cp::Selection;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::player_econ::PopulationRules;
 use crate::units::player_views::TotalPopulation;
 
@@ -585,7 +586,7 @@ pub(crate) fn can_produce_in(
     (tech, class, count): (i32, i32, i32),
     check_cost: bool,
     wonder_mode: i32,
-    reason: Option<&mut ee_base::ustring::UWideString>,
+    reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
     let buyer = world.player_by_handle(player).expect("computer player");
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::CAN_PRODUCE);
@@ -996,7 +997,12 @@ impl DamageTaken {
 }
 
 /// The payment notification closes before the purchased improvement is queued.
-pub(crate) fn improvement_scope(world: &crate::World, player: u64, class: u64, index: i32) -> Option<EeCpPlaceScope> {
+pub(crate) fn improvement_scope(
+    world: &crate::World,
+    player: u64,
+    class: UnitClassHandle,
+    index: i32,
+) -> Option<EeCpPlaceScope> {
     let buyer = world.player_by_handle(player).filter(|p| p.is_computer())?;
     let mut scope = pc::event_in(world, &buyer.ai_session().recording, player, cpev::PAY_IMPROVEMENT)?;
     let unit_type = ClassView::from_world_handle(world, class).map_or(-1, |c| c.unit_type() as i32);
@@ -1055,13 +1061,13 @@ pub(crate) fn pay_in(world: &mut crate::World, player: u64, tech: u64, unit_type
 /// Capture the action and the initial roster together with the original
 /// queue length. Clearing each passenger may change the live manifest.
 enum IdleTransport {
-    Load { goal: u64, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
-    RetryUnload(u64),
+    Load { goal: GoalId, roster: std::vec::IntoIter<crate::ids::UnitId>, changed: bool },
+    RetryUnload(GoalId),
 }
 
 impl IdleTransport {
     fn read(world: &crate::World, owner: &crate::world::Player, unit: &UnitView<'_>) -> Option<Self> {
-        let goal = unit.active_goal_handle();
+        let goal = unit.active_goal_id()?;
         match unit.active_goal_in(world)?.0 {
             ops::GOAL_LOAD_TRANSPORT if !crate::units::load::passengers_in(world, goal).is_empty() => {
                 let roster: Vec<_> =
@@ -1079,9 +1085,9 @@ impl IdleTransport {
 /// Only operations that can call the game leave the unit step.
 pub(crate) enum GoalCallback {
     Passenger(u64),
-    ClearLoad(Option<u64>),
-    RetryUnload(u64),
-    Return { goal: u64 },
+    ClearLoad(Option<GoalId>),
+    RetryUnload(GoalId),
+    Return { goal: GoalId },
     ClearGoals,
     Leave(crate::ids::GroupId),
 }
@@ -1109,7 +1115,7 @@ impl GoalCallback {
                 let queued = crate::units::goals::append_and_set_owner_in(
                     owner,
                     unit,
-                    crate::units::goals::QueueEntry { index: 0, goal },
+                    crate::units::goals::QueueEntry { index: 0, goal: Some(goal) },
                     sim_world,
                 );
                 pending.expect("computer transport").returning = Some(ops::ReturnToBase { unit, queued });
@@ -1176,7 +1182,7 @@ impl GoalCallback {
                     crate::units::goals::unit_queue_goal_in(
                         owner,
                         unit,
-                        crate::units::goals::QueueEntry { index: 0, goal: new },
+                        crate::units::goals::QueueEntry { index: 0, goal: Some(new) },
                         sim_world,
                     );
                 }
@@ -1217,7 +1223,7 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     });
     // The berth and its placement must refer to the same roster. Only
     // assigning the goal owner can call back into unit logic.
-    let berth = (class.handle(), sorted[0].handle);
+    let berth = (Some(class.handle()), sorted[0].handle);
     let mut m = [[0.0f32; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         row[i] = 1.0;

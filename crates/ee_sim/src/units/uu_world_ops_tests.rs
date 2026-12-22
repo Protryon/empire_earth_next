@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitClassHandle;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -211,14 +212,14 @@ impl UuOps for Mock {
     }
     fn create_unit(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         _player: u64,
         x: i32,
         _y: i32,
         _foundation: bool,
         _sim_world: &mut crate::World,
     ) -> u64 {
-        self.record(CreateUnit, class, x)
+        self.record(CreateUnit, UnitClassHandle::opt_u64(class), x)
     }
     fn set_hit_points(&mut self, unit: u64, amount: i32, _sim_world: &mut crate::World) {
         self.record(SetHitPoints, unit, amount);
@@ -226,8 +227,8 @@ impl UuOps for Mock {
     fn add_unseen(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.record(AddUnseen, unit, 0);
     }
-    fn pay(&mut self, class: u64, _player: u64, _sim_world: &mut crate::World) {
-        self.record(Pay, class, 0);
+    fn pay(&mut self, class: Option<UnitClassHandle>, _player: u64, _sim_world: &mut crate::World) {
+        self.record(Pay, UnitClassHandle::opt_u64(class), 0);
     }
     fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
         if completed_by.is_some_and(|player| self.read(|r| needs_energy_wall(r, unit, player), sim_world)) {
@@ -273,8 +274,14 @@ fn notes_come_before_their_statements() {
     restart_idle(&mut m, 5, sim_world);
     assert_eq!(m.which(), vec![UnitId, ClearGoals, StartIdle, ActionChanged]);
     let mut m = Mock::default();
-    let movement =
-        crate::units::uu_world::SiteMove { complex: 5, player: 1, class: 2, at: [3, 4], force: true, id: 50 };
+    let movement = crate::units::uu_world::SiteMove {
+        complex: 5,
+        player: 1,
+        class: Some(UnitClassHandle::fixture(2)),
+        at: [3, 4],
+        force: true,
+        id: 50,
+    };
     step_aside(&mut m, movement, None, sim_world);
     assert_eq!(m.reads, 0);
     assert_eq!(m.notes, vec![(50, 3, 4)]);
@@ -331,7 +338,7 @@ fn wall_piece_foundation_and_built() {
     m.world_any.insert(RaisedCorners, 2);
     m.world_any.insert(TileVisibility, 1);
     use crate::units::uu_world::WallPlacement;
-    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Foundation, sim_world);
+    make_wall_piece(&mut m, Some(UnitClassHandle::fixture(1)), 2, 3, 4, 5, &mut WallPlacement::Foundation, sim_world);
     assert_eq!(m.shaped, vec![(71, 5, 2)]);
     let w = m.which();
     assert_eq!(w.iter().filter(|&&c| c == TileVisibility).count(), 2);
@@ -346,7 +353,7 @@ fn wall_piece_foundation_and_built() {
     let mut completed = Vec::new();
     make_wall_piece(
         &mut m,
-        1,
+        Some(UnitClassHandle::fixture(1)),
         2,
         3,
         4,

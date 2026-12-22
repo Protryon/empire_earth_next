@@ -11,6 +11,7 @@ use crate::combat::search_ffi::SearchCallbacks;
 use crate::combat::walks::{
     choose_target, units_in_area, EeCombatFindTargetIn, RegionCandidate, TargetCheck, TargetHost,
 };
+use crate::ids::{GoalId, UnitClassHandle};
 
 /// `EEFindNewTarget`'s screen (units round 19: was the C++ family EEFOFindNewTargetScreenBase, its virtual
 /// `Virtual04`/`Virtual08`, one ICF body in each class): which candidates the search may pick.
@@ -127,7 +128,7 @@ pub trait SearchData {
     fn wall(&self, t: u64) -> bool;
     fn candidate(&mut self, unit: u64, t: u64, technology: TechnologyOwner) -> Candidate;
     fn attacked_by(&mut self, unit: u64, t: u64) -> bool;
-    fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<u64>;
+    fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle>;
 
     fn stats(&self, unit: u64) -> EeCombatSearchIn;
     fn pursuit_record(&self) -> Option<Record>;
@@ -136,9 +137,9 @@ pub trait SearchData {
     fn pursuing(&mut self, t: u64, unit: u64, include_gather: bool) -> bool;
     fn complex(&mut self, unit: u64) -> u64;
     fn id(&mut self, unit: u64) -> i32;
-    fn class(&mut self, unit: u64) -> u64;
-    fn priest(&mut self, class: u64) -> bool;
-    fn can_attack_class(&mut self, unit: u64, class: u64) -> bool;
+    fn class(&mut self, unit: u64) -> Option<UnitClassHandle>;
+    fn priest(&mut self, class: Option<UnitClassHandle>) -> bool;
+    fn can_attack_class(&mut self, unit: u64, class: Option<UnitClassHandle>) -> bool;
     fn has_ignored(&mut self, unit: u64) -> bool;
 
     fn attackable(&mut self, unit: u64, target: u64) -> bool {
@@ -151,11 +152,16 @@ pub trait SrHost {
     type Data<'w>: SearchData;
     fn read<R>(&mut self, f: impl FnOnce(&mut Self::Data<'_>) -> R, sim_world: &crate::World) -> R;
     fn list_stats(&mut self, unit: u64, sim_world: &crate::World) -> EeCombatSearchIn;
-    fn region_part_allowed(&mut self, unit: u64, target_and_class: (u64, u64), sim_world: &mut crate::World) -> bool;
+    fn region_part_allowed(
+        &mut self,
+        unit: u64,
+        target_and_class: (u64, UnitClassHandle),
+        sim_world: &mut crate::World,
+    ) -> bool;
     fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool;
     fn ignored(&mut self, unit: u64, t: u64, check_location: bool, sim_world: &mut crate::World) -> bool;
     fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World);
-    fn retarget(&mut self, unit: u64, goal: u64, t: u64, sim_world: &mut crate::World);
+    fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World);
     fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
     fn attack_factor(&mut self, unit: u64, t: u64, sim_world: &crate::World) -> f32;
     /// `EESimCaptureRecord::Active()`
@@ -606,7 +612,7 @@ fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
 pub fn find_new_target<H: SrHost + ?Sized>(
     h: &mut H,
     screen: TargetScreen,
-    (goal, unit): (u64, u64),
+    (goal, unit): (Option<GoalId>, u64),
     tile: (i32, i32),
     radius: i32,
     skip_kind: bool,
@@ -708,7 +714,7 @@ pub mod game {
             self,
             owner: &dyn crate::world::game_hooks::GameWorld,
             screen: TargetScreen,
-            goal: u64,
+            goal: Option<GoalId>,
             unit: u64,
             skip_kind: bool,
             sim_world: &mut crate::World,
@@ -781,7 +787,7 @@ pub mod game {
         fn attacked_by(&mut self, unit: u64, t: u64) -> bool {
             crate::combat::leaves::is_attacked_by(self.0, unit, t)
         }
-        fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
+        fn visible_class(&mut self, unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle> {
             // Along the sorted list the class and health belong to the part, while
             // foundation and visibility tests use its complex unit.
             let w = self.0;
@@ -800,7 +806,7 @@ pub mod game {
             let player = rec::player_handle_in(w, rec::unit_in(w, unit).and_then(|u| u.rts.mPlayer));
             let class = class.as_handle();
             (crate::combat::leaves::seen_by_in(w, complex, Some(player), true)
-                && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, class, complex)))
+                && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
             .then_some(class)
         }
         fn stats(&self, unit: u64) -> EeCombatSearchIn {
@@ -827,13 +833,13 @@ pub mod game {
         fn id(&mut self, unit: u64) -> i32 {
             rec::unit_in(self.0, unit).map_or(0, |u| u.rts.mUnitID as i32)
         }
-        fn class(&mut self, unit: u64) -> u64 {
+        fn class(&mut self, unit: u64) -> Option<UnitClassHandle> {
             rec::unit_class_handle_in(self.0, unit)
         }
-        fn priest(&mut self, class: u64) -> bool {
+        fn priest(&mut self, class: Option<UnitClassHandle>) -> bool {
             self.0.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
         }
-        fn can_attack_class(&mut self, unit: u64, class: u64) -> bool {
+        fn can_attack_class(&mut self, unit: u64, class: Option<UnitClassHandle>) -> bool {
             crate::units::uh_body::attack_class(self.0, unit, class)
         }
         fn has_ignored(&mut self, unit: u64) -> bool {
@@ -852,10 +858,15 @@ pub mod game {
             self.recording = Some(recording);
             stats
         }
-        fn region_part_allowed(&mut self, unit: u64, (t, class): (u64, u64), sim_world: &mut crate::World) -> bool {
+        fn region_part_allowed(
+            &mut self,
+            unit: u64,
+            (t, class): (u64, UnitClassHandle),
+            sim_world: &mut crate::World,
+        ) -> bool {
             // Flight reachability may change the gate before the part test.
             !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
-                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, class, t), sim_world)
+                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
         }
         fn can_convert(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) -> bool {
             uu_body::game::can_priest_convert(self.owner, unit, t, sim_world)
@@ -872,7 +883,7 @@ pub mod game {
         fn ignore(&mut self, unit: u64, t: u64, sim_world: &mut crate::World) {
             cu_small::ignore_target(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
         }
-        fn retarget(&mut self, unit: u64, goal: u64, t: u64, sim_world: &mut crate::World) {
+        fn retarget(&mut self, unit: u64, goal: Option<GoalId>, t: u64, sim_world: &mut crate::World) {
             uu_body::retarget_attack(&mut uu_body::game::Game::for_owner(self.owner), unit, goal, t, sim_world)
         }
         fn distance_squared(&mut self, unit: u64, t: u64, x: f32, y: f32, sim_world: &mut crate::World) -> f32 {

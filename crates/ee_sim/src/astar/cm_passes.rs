@@ -10,7 +10,7 @@
 //! fill borrows the current pass grid until it returns.
 //!
 //! RUST_PLAN 2.1: the C++'s loops (from the last tile, x outer), its maps by id (`BTreeMap`), its set of path areas
-//! by address (`BTreeSet` of the handles), its f32 sums.
+//! (`BTreeSet` of the ids, in the order the areas were made), its f32 sums.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 

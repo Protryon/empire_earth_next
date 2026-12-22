@@ -1,7 +1,8 @@
 //! Main game and editor shortcuts. Permanent bindings survive closing and reopening the HUD.
 //! The selection replaces its own group whenever the command panel refreshes.
 
-use ee_base::input::hotkey::{self, HotKey};
+use crate::input::hotkeyobj::HotKey;
+use ee_base::input::hotkey;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Binding {
@@ -45,7 +46,7 @@ pub(crate) mod live {
     use super::*;
     use crate::editor::editor_form::EditorForm;
     use crate::input::hotkeyobj::{hotkey as lookup, EeUiHotKey};
-    use crate::ui_runtime::game_event;
+    use crate::ui_runtime::game_event::{self, EventKey};
     use ee_base::input::hotkey::{HotKeyEvent, HotKeyGroups};
 
     /// Keep all form-record access scoped to the operation. Firing a shortcut can
@@ -95,7 +96,14 @@ pub(crate) mod live {
         }
 
         /// Retain each event for the binding. The caller owns the original references.
-        pub(crate) fn register(&self, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
+        pub(crate) fn register(
+            &self,
+            group: u32,
+            scan: u32,
+            modifiers: [u32; 3],
+            events: [Option<EventKey>; 4],
+            always: bool,
+        ) {
             let target = match self {
                 Self::Hud(form) => form.0,
                 Self::Editor(editor) => editor.shell(),
@@ -109,7 +117,7 @@ pub(crate) mod live {
             }
             use HotKeyEvent::*;
             for (kind, event) in [JustPressed, Pressed, JustUnpressed, DoublePressed].into_iter().zip(events) {
-                if event != 0 {
+                if event.is_some() {
                     h.set_event(kind, event);
                 }
             }
@@ -120,13 +128,20 @@ pub(crate) mod live {
 
     impl Shortcuts {
         pub(crate) fn copy_command(self, key: HotKey) {
-            let key = crate::ui_runtime::game_event::shortcuts::copy(self.0, key);
+            let key = crate::ui_runtime::game_event::shortcuts::copy(self.0, Some(key));
             Owner::Hud(self).publish(2, key);
         }
 
-        pub(crate) fn bind(self, group: u32, scan: u32, modifiers: [u32; 3], events: [usize; 4], always: bool) {
+        pub(crate) fn bind(
+            self,
+            group: u32,
+            scan: u32,
+            modifiers: [u32; 3],
+            events: [Option<EventKey>; 4],
+            always: bool,
+        ) {
             Owner::Hud(self).register(group, scan, modifiers, events, always);
-            for event in events.into_iter().filter(|event| *event != 0) {
+            for event in events.into_iter().flatten() {
                 game_event::release(event);
             }
         }
@@ -146,8 +161,8 @@ pub(crate) mod live {
         let modifiers = [K::Control as u32, K::NoKey as u32, K::NoKey as u32];
         if let Some(unit) = unit {
             let id = crate::input::hot_keys::selection_event(unit, false, false, false);
-            let event = if id == 0 { 0 } else { crate::ui_host::cpp_direct::screen_event_new(id) };
-            form.bind(0, scan, modifiers, [event, 0, 0, 0], false);
+            let event = crate::ui_host::cpp_direct::screen_event_new(id);
+            form.bind(0, scan, modifiers, [event, None, None, None], false);
             return;
         }
         let entity = |code| Entity::key(ScanCode(code)).ok().flatten().map_or(0, Entity::to_raw);
@@ -187,20 +202,21 @@ pub(crate) mod live {
 
     struct Dispatch<'a, 'w>(Owner<'a>, &'w mut ee_sim::World);
     impl HotKeyGroups for Dispatch<'_, '_> {
+        type Key = Option<HotKey>;
         fn groups(&self) -> usize {
             self.0.with(|keys| keys.0.len())
         }
         fn hot_keys(&self, group: usize) -> usize {
             self.0.with(|keys| keys.group(group).len())
         }
-        fn hot_key(&self, group: usize, index: usize) -> HotKey {
-            self.0.with(|keys| keys.group(group).get(index).map(|b| b.key).unwrap_or_default())
+        fn hot_key(&self, group: usize, index: usize) -> Option<HotKey> {
+            self.0.with(|keys| keys.group(group).get(index).map(|b| b.key))
         }
-        fn always_fire(&self, key: HotKey) -> bool {
-            lookup(key).is_some_and(|k| k.always_fire())
+        fn always_fire(&self, key: Option<HotKey>) -> bool {
+            key.and_then(lookup).is_some_and(|k| k.always_fire())
         }
-        fn fire(&mut self, key: HotKey) -> bool {
-            lookup(key).is_some_and(|k| k.fire_events(self.1))
+        fn fire(&mut self, key: Option<HotKey>) -> bool {
+            key.and_then(lookup).is_some_and(|k| k.fire_events(self.1))
         }
     }
 }
@@ -208,29 +224,35 @@ pub(crate) mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_data::keys::KeyIssuer;
+
     #[test]
     fn dock_refresh_removes_only_the_first_matching_permanent_shortcut() {
         let mut groups = Groups::default();
-        for (group, id) in [(0, 1), (0, 2), (0, 3), (2, 4)] {
-            groups.add(group, Binding { key: HotKey(id), always: false, count: 2 });
+        let mut issuer = KeyIssuer::new();
+        let [first, second, third, other] = [(); 4].map(|()| issuer.issue());
+        for (group, key) in [(0, first), (0, second), (0, third), (2, other)] {
+            groups.add(group, Binding { key, always: false, count: 2 });
         }
-        assert_eq!(groups.remove_first(0, |key| key.0 > 1), Some(HotKey(2)));
-        assert_eq!(groups.group(0).iter().map(|b| b.key.0).collect::<Vec<_>>(), [1, 3]);
-        assert_eq!(groups.remove_first(0, |key| key.0 == 4), None);
-        assert_eq!(groups.group(2)[0].key, HotKey(4));
+        assert_eq!(groups.remove_first(0, |key| key > first), Some(second));
+        assert_eq!(groups.group(0).iter().map(|b| b.key).collect::<Vec<_>>(), [first, third]);
+        assert_eq!(groups.remove_first(0, |key| key == other), None);
+        assert_eq!(groups.group(2)[0].key, other);
     }
 
     #[test]
     fn selection_shortcuts_sort_by_priority_and_clear_without_removing_permanent_keys() {
         let mut groups = Groups::default();
-        let b = |key, always, count| Binding { key: HotKey(key), always, count };
+        let mut issuer = KeyIssuer::new();
+        let keys: [HotKey; 5] = [(); 5].map(|()| issuer.issue());
+        let b = |key: usize, always, count| Binding { key: keys[key - 1], always, count };
         groups.add(0, b(1, false, 1));
         groups.add(2, b(2, false, 1));
         groups.add(2, b(3, true, 1));
         groups.add(2, b(4, false, 2));
         groups.add(2, b(5, false, 2));
-        let order: Vec<_> = groups.group(2).iter().rev().map(|b| b.key.0).collect();
-        assert_eq!(order, [3, 5, 4, 2]);
+        let order: Vec<_> = groups.group(2).iter().rev().map(|b| b.key).collect();
+        assert_eq!(order, [3, 5, 4, 2].map(|key: usize| keys[key - 1]));
         assert_eq!(groups.take(2).len(), 4);
         assert!(groups.group(2).is_empty());
         assert_eq!(groups.group(0), [b(1, false, 1)]);

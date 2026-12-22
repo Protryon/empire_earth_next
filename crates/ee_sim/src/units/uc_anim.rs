@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
@@ -60,7 +61,7 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(world: &crate::World, class: u64, unit: impl Into<UnitRef>) -> Self {
+    pub(super) fn sample(world: &crate::World, class: Option<UnitClassHandle>, unit: impl Into<UnitRef>) -> Self {
         // A published header keeps its own timing even during startup.
         // Only an explicit standalone rate supplies an unpublished clock.
         let tick = match crate::world::WorldView::from_world(world) {
@@ -70,7 +71,12 @@ impl AnimationSnapshot {
         Self::read(world, unit.into().get_in(world.units()), class, tick)
     }
 
-    fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
+    fn read(
+        w: &crate::World,
+        unit: Option<&crate::world::Unit>,
+        class: Option<UnitClassHandle>,
+        tick_ms: Option<u32>,
+    ) -> Self {
         let fields = w.unit_classes().by_handle(class).map(|c| &c.fields);
         let graphic = unit.map(|u| UnitGraphic::read(w, u));
         let stats = graphic.as_ref().and_then(|g| g.stats);
@@ -234,7 +240,7 @@ fn attack_model(
     unit: u64,
     sim_world: &crate::World,
 ) -> Option<(EeUnitsAnimateIn, u32)> {
-    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit, class: None };
     let (graphics, model, state, frame) = query.inspect_target_for(
         owner,
         |target| {
@@ -254,7 +260,7 @@ fn attack_model(
 #[cfg(test)]
 fn animation_fields<H: UcHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &crate::World,
 ) -> EeUnitsAnimateIn {
@@ -271,7 +277,7 @@ fn animation_fields<H: UcHost + ?Sized>(
 /// horse's breath, the frame sounds; the number of frames stepped.
 pub fn animate<H: UnitActionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) -> u32 {
@@ -344,7 +350,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
 /// attack set's sound frames.
 pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     steps: u32,
     frame: u32,
@@ -379,7 +385,7 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 impl super::step::UnitStep<'_> {
     /// The catalog lookup pins a single immutable layout. It never takes
     /// the renderer's mutable storage lock or calls the goal under this borrow.
-    pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<u64> {
+    pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
         let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
         let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
@@ -434,7 +440,7 @@ impl super::step::UnitStep<'_> {
 pub(super) enum TurretAim {
     Rest,
     Point([f32; 2]),
-    Location(u64),
+    Location(GoalId),
 }
 
 impl TurretAim {
@@ -461,12 +467,12 @@ impl TurretAim {
                     )
                 }
             }
-            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id.to_raw()),
+            GOAL_ATTACK_GROUND | GOAL_CAST_CALAMITY | GOAL_HEAL_UNIT => Self::Location(id),
             _ => Self::Rest,
         }
     }
 
-    fn input(self) -> Result<EeUnitsTurretsIn, u64> {
+    fn input(self) -> Result<EeUnitsTurretsIn, GoalId> {
         match self {
             Self::Rest => Ok(EeUnitsTurretsIn::default()),
             Self::Point([target_x, target_y]) => {
@@ -480,7 +486,7 @@ impl TurretAim {
     pub(super) fn turn<H: UnitActionHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) {
         let input = self.input().unwrap_or_else(|goal| {
             let mut target = [0.; 3];
-            h.read_goal_location(goal, &mut target, sim_world);
+            h.read_goal_location(Some(goal), &mut target, sim_world);
             Self::Point([target[0], target[1]]).input().unwrap()
         });
         h.turn_mounts(unit, input, sim_world);
@@ -488,7 +494,12 @@ impl TurretAim {
 }
 
 /// `UpdateTrail(unit)`: the trail timer counted down; the class's trail effect each time it runs out.
-pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn update_trail<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     if let Some(reset) = h.trail_reset(class, unit, sim_world) {
         h.edit_unit(unit, reset, sim_world);
     }
@@ -522,7 +533,7 @@ impl RippleStep {
     #[cfg(not(test))]
     pub(super) fn read(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: UnitRef,
         projectile: bool,
         sim_world: &crate::World,
@@ -593,7 +604,7 @@ impl RippleStep {
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
 pub fn update_ripples<H: UnitActionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: impl Into<UnitRef>,
     sim_world: &mut crate::World,
 ) {
@@ -607,7 +618,7 @@ impl RippleStep {
     pub(super) fn advance(
         self,
         h: &mut (impl UnitActionHost + ?Sized),
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -636,7 +647,7 @@ pub struct RippleSource {
 /// Only visible units leave ripples, at model tags below the water surface.
 fn create_ripples<H: UnitActionHost + ?Sized>(
     _h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     RippleSource { model, tags }: RippleSource,
     sim_world: &mut crate::World,
@@ -722,13 +733,13 @@ pub enum Healing {
     Body,
     Garrison,
     #[cfg(not(test))]
-    Priest(u64),
+    Priest(Option<UnitClassHandle>),
 }
 
 enum HealingStage {
     Begin(Healing),
     #[cfg(not(test))]
-    AfterWork(u64),
+    AfterWork(Option<UnitClassHandle>),
     Passengers(GarrisonScan),
     Finish,
 }
@@ -869,7 +880,12 @@ impl HealingPass {
 }
 
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
-pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn heal_garrison<H: UcHost + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     h.heal(unit, Healing::Garrison, sim_world);
     #[cfg(test)]
@@ -897,7 +913,12 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
-pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn regenerate<H: UcHost + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     h.heal(unit, Healing::Body, sim_world);
     #[cfg(test)]

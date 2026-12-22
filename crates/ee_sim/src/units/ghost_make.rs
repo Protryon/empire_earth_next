@@ -2,6 +2,7 @@
 //! ghost, an airport's runways, a granary's farm ghosts), `CreateGate` (a gate's three parts) and `EEBuildWallGhosts`
 //! (one ghost per planned wall tile). Construction follows the original statement order.
 
+use crate::ids::UnitClassHandle;
 use crate::units::{ghost_body::*, obj_fields::GhostEdit};
 /// `kUnitTypeAirport`, `kUnitTypeAirportRunway`, the granaries, `kUnitTypeRoboticFarm`
 const UNIT_TYPE_AIRPORT: i64 = 0x42;
@@ -99,7 +100,7 @@ pub fn create<H: GhostHost + ?Sized>(
 pub fn create_gate<H: GhostHost + ?Sized>(
     h: &mut H,
     rotation: f32,
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
     sim_world: &mut crate::World,
 ) {

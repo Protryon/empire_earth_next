@@ -104,7 +104,7 @@ impl Stop {
                         .items
                         .iter()
                         .copied()
-                        .find(|e| world.area_effects.fields(e.raw()).mKind == EE_AREA_EFFECT_CLOAKING)?;
+                        .find(|&e| world.area_effects.fields(e).mKind == EE_AREA_EFFECT_CLOAKING)?;
                     Some((key, effect))
                 });
                 if let Some((key, effect)) = link {
@@ -268,13 +268,10 @@ mod tests {
         ));
         owner.update(|sim_world| stop(owner, caster, 7, sim_world));
         assert_eq!(state(), (2, 0, vec![second]));
-        owner.update(|world| world.area_effects.effects.retain(second.raw()));
+        owner.update(|world| world.area_effects.effects.retain(second));
         owner.update(|sim_world| stop(owner, caster, 8, sim_world));
         assert_eq!(state(), (2, 0, vec![]));
-        assert_eq!(
-            owner.inspect(|world| world.area_effects.effects.read(second.raw(), |e| e.count.mReferenceCount)),
-            1
-        );
+        assert_eq!(owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.mReferenceCount)), 1);
         owner.update(|sim_world| records.release(owner, second, sim_world));
         assert_eq!(state(), (1, 0, vec![]));
     }

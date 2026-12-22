@@ -8,8 +8,8 @@ goals with the retail data, saves or multiplayer.
 Read first: `README.md` (what builds and how), `docs/DEVELOPING.md` (requirements, data, testing, benches),
 `docs/idiomatic.md` (the state of the Rust code), `docs/PORTING.md` (how lanes, branches and checks work, and the
 port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met and its fix; keep it current),
-`docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/DATA_FORMATS.md`, `docs/MODEL_FORMATS.md`,
-`docs/AI_RESEARCH.md`, `tools/harness/README.md`.
+`docs/MODDING_PLAN.md` (rules as data, lifted caps, status), `docs/MODS.md` (mods), `docs/DATA_FORMATS.md`,
+`docs/MODEL_FORMATS.md`, `docs/AI_RESEARCH.md`, `tools/harness/README.md`.
 
 ## Project structure
 
@@ -32,6 +32,7 @@ port's lessons), `PORT.md` (the port), `PORT_LEARNINGS.md` (every problem met an
 | `ee_lua` | The Lua 5.5 VM | none |
 | `ee_game_platform` | Native services for the executables: faults, splash, stdio | none |
 | `ee_data` | The db tables, their text compiler, the rules documents | base |
+| `ee_mods` | Mods in OpenEE64's format: a mod's Lua over the db tables, and the changed tables as text (docs/MODS.md; a library and a tool, not in the game yet) | base, data, lua |
 | `ee_models` | Model records shared by simulation and renderer; the glTF decoder is its `gltf` feature | base |
 | `ee_sim` | The simulation. Never render, audio, network or UI (`rust_build.py sim-deps` checks it) | base, data, models, lua |
 | `ee_render` | The wgpu renderer (`renderer/`) and the older layers it has not replaced yet (`ge`, `gfx`, `gx`, `dx7`) | base, data, models, sim |

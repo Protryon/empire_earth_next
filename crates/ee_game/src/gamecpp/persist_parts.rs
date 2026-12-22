@@ -3,8 +3,7 @@
 //! next engine's state and the per-unit Lua state), the header's (EEPSaveGameHeader.cpp, 0x14b7a5..0x14bd64), the
 //! multiplayer state's (EEPMultiplayerHelper.cpp: the physics and the network's tick counters), the calamities'
 //! (EEPCalamityHelper.cpp: the active calamities and the contagions) and the checksum's (EEPChecksum.cpp). Each C++
-//! call or member is a case of EEPPlayerHelper.cpp's `EEPHelpersOp` or EESaveLoad.cpp's `EECore9OpC`
-//! ([`super::EeGameCpp`]'s lane C section); the methods forward here.
+//! call or member is a case of EEPPlayerHelper.cpp's `EEPHelpersOp` or EESaveLoad.cpp's `EECore9OpC`; the methods forward here.
 
 #![allow(non_snake_case)]
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
@@ -15,8 +14,9 @@ use std::ffi::CStr;
 
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::fs::FileHandle;
-use ee_base::ustring::{UString, UWideString};
+use ee_base::ustring::{save_wide_text, ByteText};
 use ee_sim::tech::calamity_record::RepairedCasts;
+use ee_sim::wide_text::WideText;
 
 use super::persistent::{chunk, ChunkKind, Pf, SaveChunk, PF_FAILED, PF_OK};
 use super::P;
@@ -472,14 +472,14 @@ fn player_type(pl: P, sim_world: &ee_sim::World) -> i32 {
 #[derive(Default)]
 pub struct EeGameSaveHeaderFields {
     /// "Load game name"
-    pub mName: ee_base::ustring::UString,
+    pub mName: ByteText,
     /// "Load game description"
-    pub mDescription: ee_base::ustring::UString,
+    pub mDescription: ByteText,
     pub mMajorVersion: u32,
     /// (LoadHeader: major 0 with minor < 0xc5 is too old)
     pub mMinorVersion: u32,
-    pub mPlayerNames: ee_base::ustring::UString,
-    pub mDate: ee_base::ustring::UString,
+    pub mPlayerNames: ByteText,
+    pub mDate: ByteText,
     pub mL4E4: u32,
     /// (3)
     pub mNumPlayers: u32,
@@ -489,10 +489,16 @@ pub struct EeGameSaveHeaderFields {
 }
 
 /// Header fields and media share a lock.
-#[derive(Default)]
 struct HeaderPart {
     fields: EeGameSaveHeaderFields,
-    media: [super::global_objects::UWideStringM; 7],
+    media: [WideText; 7],
+}
+
+impl Default for HeaderPart {
+    /// The media names are empty, not null: a null [`WideText`] would drop what is written to it.
+    fn default() -> Self {
+        Self { fields: Default::default(), media: std::array::from_fn(|_| WideText::new()) }
+    }
 }
 
 /// An owned header. The game options have their own lock and need a stable
@@ -508,8 +514,8 @@ impl Header {
             super::OwnedPtr::new(super::global_objects::new_options(), super::global_objects::delete_game_options);
         super::options::init(sim_world.tech().epoch_count(), options.0);
         let mut part = HeaderPart::default();
-        part.fields.mName.assign_str("Load game name");
-        part.fields.mDescription.assign_str("Load game description");
+        part.fields.mName.assign_bytes(b"Load game name");
+        part.fields.mDescription.assign_bytes(b"Load game description");
         part.fields.mMinorVersion = 1;
         part.fields.mNumPlayers = 3;
         Self { part: std::sync::Mutex::new(part), options }
@@ -535,28 +541,18 @@ impl Header {
         self.options.0
     }
 
-    pub(crate) fn media<T>(&self, f: impl FnOnce(&mut [UWideString; 7]) -> T) -> T {
+    pub(crate) fn media<T>(&self, f: impl FnOnce(&mut [WideText; 7]) -> T) -> T {
         f(&mut self.lock().media)
     }
 }
 
-/// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
-fn load_header_text(s: &mut UString, file: Pf) -> i64 {
-    if !s.is_allocated() {
-        return PF_FAILED;
-    }
-    s.load(&mut { file.0 }).code() as i64
+/// One of the save's narrow texts.
+fn load_narrow(text: &mut ByteText, file: Pf) -> i64 {
+    text.load(&mut { file.0 }).code() as i64
 }
 
-fn save_header_text(s: &UString, file: Pf) -> i64 {
-    if !s.is_allocated() {
-        return PF_FAILED;
-    }
-    save_text(s, file)
-}
-
-fn save_text(rec: &UString, file: Pf) -> i64 {
-    rec.save(&mut { file.0 }).code() as i64
+fn save_narrow(text: &[u8], file: Pf) -> i64 {
+    save_wide_text(&mut { file.0 }, text).code() as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -592,11 +588,11 @@ fn load_header(header: &Header, file: Pf) -> i64 {
 }
 
 fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
-    let mut r = load_header_text(&mut f.mName, file);
+    let mut r = load_narrow(&mut f.mName, file);
     if r != PF_OK {
         return r;
     }
-    r = load_header_text(&mut f.mDescription, file);
+    r = load_narrow(&mut f.mDescription, file);
     if r != PF_OK {
         return r;
     }
@@ -616,12 +612,10 @@ fn load_header_fields(f: &mut EeGameSaveHeaderFields, file: Pf) -> i64 {
 fn media_io(header: &Header, file: Pf, save: bool) -> i64 {
     #[cfg(not(test))]
     {
-        use ee_sim::wide_text::WideText;
         let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
         header.media(|strings| {
             for (k, src) in strings.iter().enumerate() {
-                *media.string(k) =
-                    if !src.is_allocated() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
+                *media.string(k) = src.clone();
             }
         });
         let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0, save);
@@ -644,9 +638,9 @@ fn media_io(header: &Header, file: Pf, save: bool) -> i64 {
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: &Header, file: Pf, sim_world: &ee_sim::World) -> i64 {
     let mut r = header.edit(|f| {
-        let mut r = load_header_text(&mut f.mPlayerNames, file);
+        let mut r = load_narrow(&mut f.mPlayerNames, file);
         if r == PF_OK {
-            r = load_header_text(&mut f.mDate, file);
+            r = load_narrow(&mut f.mDate, file);
         }
         if r == PF_OK {
             r = file.read_ulong(&mut f.mL4E4);
@@ -706,11 +700,11 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
     let file = Pf(file);
     // the header part
     let mut r = header.read(|f| {
-        let mut r = save_header_text(&f.mName, file);
+        let mut r = save_narrow(&f.mName, file);
         if r != PF_OK {
             return r;
         }
-        r = save_header_text(&f.mDescription, file);
+        r = save_narrow(&f.mDescription, file);
         if r != PF_OK {
             return r;
         }
@@ -722,11 +716,11 @@ pub(super) fn save_header(header: &Header, file: FileHandle) -> i32 {
             return r;
         }
         // the body
-        r = save_header_text(&f.mPlayerNames, file);
+        r = save_narrow(&f.mPlayerNames, file);
         if r != PF_OK {
             return r;
         }
-        r = save_header_text(&f.mDate, file);
+        r = save_narrow(&f.mDate, file);
         if r != PF_OK {
             return r;
         }
@@ -1022,10 +1016,10 @@ fn load_checksum(set: &mut ErrorChecksum, file: Pf) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    let mut description = ee_base::ustring::UString::new();
+    let mut description = ByteText::new();
     let mut i = 0;
     while i < count && r == PF_OK {
-        r = load_header_text(&mut description, file);
+        r = load_narrow(&mut description, file);
         if r != PF_OK {
             i += 1;
             continue;
@@ -1058,8 +1052,7 @@ fn save_checksum(set: &ErrorChecksum, file: Pf) -> i32 {
     let mut i = 0;
     while i < count && r == PF_OK {
         let entry = &set.entries[i];
-        let us = UString::from_bytes(&entry.description);
-        r = save_text(&us, file);
+        r = save_narrow(&entry.description, file);
         if r == PF_OK {
             r = file.write_ulong(entry.checksum);
         }
@@ -1080,6 +1073,8 @@ mod tests {
         let pending = new_calamities();
         let mut first = ee_sim::World::new();
         let mut second = ee_sim::World::new();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        second.skip_handles(9);
         let activate = |world: &mut ee_sim::World| {
             let class = ee_sim::tech::calamity_class::ClassSnapshot { handle: 1, kind: 20, ..Default::default() };
             let mut head = Box::new(ee_sim::world::heads::CalamityHead::empty());
@@ -1088,8 +1083,7 @@ mod tests {
         };
         let live_handle = activate(&mut first);
         let pending_handle = activate(&mut second);
-        // Each World numbers its own casts, so only the owner tells the two chunks apart.
-        assert_eq!(live_handle, pending_handle);
+        assert_ne!(live_handle, pending_handle);
         with_pch(live, |c| c.owner = Some(first.shared.environment.clone()));
         assert!(calamity_owner(pending).is_none());
         let in_flight = calamity_owner(live).unwrap();
@@ -1143,7 +1137,7 @@ mod tests {
             assert_eq!(f.mNumPlayers, 3);
             assert_eq!(f.mMinorVersion, 1);
         });
-        a.edit(|f| f.mName.assign_str("First"));
+        a.edit(|f| f.mName.assign_bytes(b"First"));
         a.media(|media| media[6].assign_str("intro"));
         a.edit(|f| f.mChunkTypes.push(77));
         assert_eq!(a.tags(), [77]);
@@ -1151,6 +1145,31 @@ mod tests {
         assert_eq!(b.read(|f| f.mName.bytes().to_vec()), b"Load game name");
         assert_eq!(b.media(|media| media[6].length()), 0);
         assert!(b.tags().is_empty());
+    }
+
+    /// The texts as a save holds them: the byte count with the terminator, the bytes as they are, a NUL.
+    #[test]
+    fn the_header_starts_with_its_texts_and_version() {
+        let header = Header::new(&ee_sim::World::new());
+        header.edit(|f| {
+            f.mName.assign_bytes(b"Ch\xe9teau\0rest");
+            f.mDescription.assign_bytes(b"");
+            (f.mMajorVersion, f.mMinorVersion, f.mL4E4) = (0, 293, 9);
+            f.mPlayerNames.assign_bytes("Zo\u{eb} Al".as_bytes());
+            f.mDate.assign_bytes(b"Sun\n");
+        });
+        let mut memory = super::super::persistent::MemFile::new(64, 1);
+        assert_eq!(save_header(&header, memory.handle()), PF_OK as i32);
+        let want = [
+            &b"\x08\0\0\0Ch\xe9teau\0"[..],
+            b"\x01\0\0\0\0",
+            b"\0\0\0\0\x25\x01\0\0",
+            b"\x08\0\0\0Zo\xc3\xab Al\0",
+            b"\x05\0\0\0Sun\n\0",
+            b"\x09\0\0\0",
+        ]
+        .concat();
+        memory.with_state(|file| assert_eq!(file.contents()[..want.len()], want));
     }
 
     #[test]

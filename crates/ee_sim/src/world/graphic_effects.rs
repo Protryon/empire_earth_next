@@ -2,15 +2,25 @@
 //! long as its catalog, also after the database shutdown empties the index.
 use super::appended::Appended;
 use crate::geom::graphic_store::GraphicLibrary;
+use crate::ids::{IssuedKey, KeyIssuer, KeyKind};
 use ee_data::tables::EeDataGraphicEffectFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::OnceLock;
 
 pub const KINDS: usize = 0x48;
 
 /// An `EEGraphicEffect*`: a row handle in the session's graphic effect table (never 0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GraphicEffectId(std::num::NonZeroUsize);
+
+impl IssuedKey for GraphicEffectId {
+    const KIND: KeyKind = KeyKind::GraphicEffect;
+
+    fn from_issued(value: std::num::NonZeroUsize) -> Self {
+        Self(value)
+    }
+}
 
 impl GraphicEffectId {
     /// The id of a table handle (0: none).
@@ -66,16 +76,12 @@ struct Row {
 }
 
 impl Row {
-    fn new(row: &EffectRow) -> Box<Self> {
-        Box::new(Self {
+    fn new(row: &EffectRow) -> Self {
+        Self {
             record: GraphicEffectRecord { fields: row.fields, object: row.object, linked: [0; 3] },
             lent_kind: AtomicI64::new(OWN_KIND),
             missed: Default::default(),
-        })
-    }
-
-    fn handle(&self) -> usize {
-        std::ptr::from_ref::<Self>(self) as usize
+        }
     }
 
     fn read<T>(&self, f: impl FnOnce(&GraphicEffectRecord) -> T) -> T {
@@ -95,7 +101,9 @@ impl Row {
 struct Rows {
     /// The table's rows by database index (0: vacant). None: extra rows outside the table.
     indices: Option<Vec<usize>>,
-    records: BTreeMap<usize, Box<Row>>,
+    records: BTreeMap<usize, Row>,
+    /// Where the next load goes on numbering.
+    keys: KeyIssuer<GraphicEffectId>,
 }
 
 #[derive(Default)]
@@ -103,6 +111,8 @@ pub struct GraphicEffects {
     detail: AtomicU32,
     capture_depth: AtomicU32,
     rows: Appended<Rows>,
+    /// The catalog the rows' keys are numbered in, 0 until the session enters one.
+    catalog: OnceLock<u16>,
     /// Media handles with their kind, in the order they were filed.
     by_kind: Appended<Vec<(usize, usize)>>,
 }
@@ -142,7 +152,7 @@ impl GraphicEffects {
     }
 
     fn row(&self, handle: usize) -> Option<&Row> {
-        self.rows.iter().find_map(|rows| rows.records.get(&handle)).map(|row| &**row)
+        self.rows.iter().find_map(|rows| rows.records.get(&handle))
     }
 
     /// The rows by database index of the last load.
@@ -163,23 +173,41 @@ impl GraphicEffects {
 
     #[cfg(any(test, feature = "test-world"))]
     pub fn fixture(&self, fields: EeDataGraphicEffectFields, object: usize) -> usize {
+        let mut keys = self.next_keys();
+        let handle = keys.issue().handle();
         let row = Row::new(&EffectRow { fields, object, linked: [0; 3] });
-        let handle = row.handle();
-        self.rows.push(Rows { indices: None, records: [(handle, row)].into() });
+        self.rows.push(Rows { indices: None, records: [(handle, row)].into(), keys });
         handle
     }
 
     /// Index these rows instead of the present ones, whose records remain readable.
     pub fn replace(&self, rows: Vec<Option<EffectRow>>) {
-        let mut records: Vec<_> = rows.iter().map(|row| row.as_ref().map(Row::new)).collect();
-        let indices: Vec<_> = records.iter().map(|record| record.as_deref().map_or(0, Row::handle)).collect();
-        for (record, row) in records.iter_mut().zip(rows) {
-            if let (Some(record), Some(row)) = (record, row) {
+        let mut keys = self.next_keys();
+        let indices: Vec<_> = rows.iter().map(|row| row.as_ref().map_or(0, |_| keys.issue().handle())).collect();
+        let mut records = BTreeMap::new();
+        for (&handle, row) in indices.iter().zip(rows) {
+            if let Some(row) = row {
+                let mut record = Row::new(&row);
                 record.record.linked = row.linked.map(|index| indices.get(index as usize).copied().unwrap_or(0));
+                records.insert(handle, record);
             }
         }
-        let records = records.into_iter().flatten().map(|record| (record.handle(), record)).collect();
-        self.rows.push(Rows { indices: Some(indices), records });
+        self.rows.push(Rows { indices: Some(indices), records, keys });
+    }
+
+    /// Number this table's rows in a catalog of their own, so their keys differ from every other catalog's. It must
+    /// happen before the first row. The catalog in use is returned.
+    pub fn enter_catalog(&self, catalog: u16) -> u16 {
+        if self.rows.iter().next().is_none() {
+            self.catalog.get_or_init(|| catalog);
+        }
+        self.catalog.get().copied().unwrap_or_default()
+    }
+
+    /// The keys after those of the last load. Only the thread that loads the db adds rows.
+    fn next_keys(&self) -> KeyIssuer<GraphicEffectId> {
+        let last = self.rows.iter().last().map(|rows| rows.keys.continued());
+        last.unwrap_or_else(|| KeyIssuer::in_catalog(self.catalog.get().copied().unwrap_or_default()))
     }
 
     /// The current row at this database index. Vacant and missing rows have no id.

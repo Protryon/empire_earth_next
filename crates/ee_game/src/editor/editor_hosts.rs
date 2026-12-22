@@ -1,36 +1,13 @@
 //! Trigger editor operations over the shared form and world.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::cell::RefCell;
-
-use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPoint};
-
-use crate::editor::editor_area::*;
 use crate::editor::editor_calls as calls;
 
 use crate::editor::editor_form::*;
 use crate::editor::editor_ids::*;
-use crate::editor::editor_object::*;
-use crate::editor::editor_trigx::*;
-use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 /// cbindgen:ignore
 mod sys {}
-
-/// The area screen's kept point, its tile's coordinates, the screen line and its ground location (were the C++'s
-/// `sSearPoint`, `sSearX`, `sSearY`, `sSearLine`, `sSearLocation`).
-#[derive(Default)]
-struct Sear {
-    point: Ge2DPoint,
-    x: i32,
-    y: i32,
-    line: Ge3DLine,
-    location: Ge3DPoint,
-}
-
-thread_local! {
-    static SEAR: RefCell<Sear> = RefCell::new(Sear::default());
-}
 
 /// The editor's tab group `group`'s tab (`GetTab`).
 fn tab(group: i32) -> usize {
@@ -38,163 +15,8 @@ fn tab(group: i32) -> usize {
 }
 
 /// The editor's trigger tab (`GetTriggerTab`).
-fn trigger_tab() -> usize {
+pub(crate) fn trigger_tab() -> usize {
     tab(EE_SCREENS_SE_EDITOR_TAB_TRIGGERS)
-}
-
-// ---------------------------------------------------------------------------------------- the trigger screen
-
-/// Resolve the tab when jumping to a condition or effect from a row.
-pub(crate) fn setrx(op: u32, call: &mut crate::editor::editor_trigx::Statement<'_>) -> i32 {
-    if op == EE_SCREENS_SETRX_TRIGGER_TAB {
-        call.found(trigger_tab());
-    }
-    0
-}
-
-// ---------------------------------------------------------------------------------------- the area screen
-
-pub(crate) fn area_tile_at(map: usize, sim_world: &ee_sim::World) -> usize {
-    SEAR.with(|s| {
-        let s = &mut *s.borrow_mut();
-        let (tile, x, y) = crate::gamecpp::map::closest_tile(map, s.point, sim_world);
-        (s.x, s.y) = (x, y);
-        tile
-    })
-}
-
-/// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
-pub(crate) fn searx(
-    map: usize,
-    op: u32,
-    p: [usize; 3],
-    i: &mut [i32; 4],
-    f: &mut [f32; 4],
-    sim_world: &ee_sim::World,
-) -> i32 {
-    match op {
-        EE_SCREENS_SEAR_OP_IN_VIEW => {
-            let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
-            return Ffi.view_contains(x, y) as i32;
-        }
-        EE_SCREENS_SEARX_POINT => SEAR.with(|s| {
-            let mut s = s.borrow_mut();
-            s.point = if i[0] != 0 {
-                Ge2DPoint { x: Ffi.mouse_x(), y: Ffi.mouse_y() }
-            } else {
-                Ge2DPoint { x: f[0], y: f[1] }
-            };
-        }),
-        EE_SCREENS_SEARX_XY_RESET => SEAR.with(|s| (s.borrow_mut().x, s.borrow_mut().y) = (0, 0)),
-        EE_SCREENS_SEARX_LOCATION_RESET => SEAR.with(|s| s.borrow_mut().location = Ge3DPoint::default()),
-        EE_SCREENS_SEARX_PICK => {
-            return SEAR.with(|s| {
-                let s = &mut *s.borrow_mut();
-                let (tile, pos) = crate::gamecpp::map_more::pick_tile(map as usize, s.point, true, sim_world);
-                if let Some(pos) = pos {
-                    (s.x, s.y) = pos;
-                }
-                (tile != 0) as i32
-            });
-        }
-        EE_SCREENS_SEARX_SCREEN_LINE => SEAR.with(|s| {
-            let s = &mut *s.borrow_mut();
-            s.line = crate::gamecpp::map::screen_line(s.point);
-        }),
-        EE_SCREENS_SEARX_SOLVE => {
-            let z = crate::gamecpp::map::tile_height(p[0] as _, sim_world);
-            SEAR.with(|s| {
-                let s = &mut *s.borrow_mut();
-                if let Some((_, at)) = s.line.solve_for_z_point(z) {
-                    s.location = at;
-                }
-            });
-        }
-        EE_SCREENS_SEARX_GROUND_X => SEAR.with(|s| {
-            let s = &mut *s.borrow_mut();
-            s.x = s.location.x as i32;
-        }),
-        EE_SCREENS_SEARX_GROUND_Y => SEAR.with(|s| {
-            let s = &mut *s.borrow_mut();
-            s.y = s.location.y as i32;
-        }),
-        EE_SCREENS_SEARX_X => return SEAR.with(|s| s.borrow().x as i32),
-        EE_SCREENS_SEARX_Y => return SEAR.with(|s| s.borrow().y as i32),
-        EE_SCREENS_SEARX_LBUTTON_DOWN => return Ffi.mouse_left_down() as i32,
-        EE_SCREENS_SEARX_LBUTTON_PRESSED => return Ffi.mouse_left_just_pressed() as i32,
-        EE_SCREENS_SEARX_LBUTTON_UNPRESSED => return Ffi.mouse_left_just_unpressed() as i32,
-        EE_SCREENS_SEARX_BOUNDS_VIEW => {
-            Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
-        }
-        EE_SCREENS_SEARX_VIEW_LEFT => f[0] = Ffi.view_left(),
-        EE_SCREENS_SEARX_VIEW_TOP => f[0] = Ffi.view_top(),
-        EE_SCREENS_SEARX_VIEW_RIGHT => f[0] = Ffi.view_right(),
-        EE_SCREENS_SEARX_VIEW_BOTTOM => f[0] = Ffi.view_bottom(),
-        EE_SCREENS_SEARX_BOUNDS_WINDOW => {
-            let (w, h) = (window_size(false), window_size(true));
-            Ffi.mouse_set_bounds(0.0, 0.0, w, h);
-        }
-        EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
-        EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
-        EE_SCREENS_SEARX_SET_EDGES => {
-            let scroll = crate::editor::editor_form_ffi::active_handle(EE_SCREENS_SEFM_EDGE_SCROLL);
-            crate::ui_host::ui15a_direct::ga_set_edges(scroll, f[0], f[1], f[2], f[3]);
-        }
-        _ => {}
-    }
-    0
-}
-
-/// The game window's width (`height` false) or height as a float (`GameWindow::size`).
-fn window_size(height: bool) -> f32 {
-    if height {
-        crate::ui_host::obj_direct::gb_window_height()
-    } else {
-        crate::ui_host::obj_direct::gb_window_width()
-    }
-}
-
-// ---------------------------------------------------------------------------------------- the object screen
-
-/// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
-pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    match op {
-        EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
-            calls::run_form_command(FormCommand::ClearSelection, sim_world);
-        }
-        EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
-            let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-            return calls::with_players(players, |tab, _| tab.player_count()) as i32;
-        }
-        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => {
-            return crate::editor::editor_form_ffi::selected_unit_id(i[0] as u32) as i32
-        }
-        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return calls::sefm_selected_count() as i32,
-        _ => return crate::editor::editor_seunx_direct::seobx(op, p, i, f, sim_world).unwrap_or(0),
-    }
-    0
-}
-
-// ---------------------------------------------------------------------------------------- the trigger tab
-
-/// `gUIManager->RedrawAll()`.
-pub(crate) fn redraw_all() {
-    crate::frame::request_redraw();
-}
-
-/// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
-pub(crate) fn setsx(op: u32, f: &[f32; 4], sim_world: &mut ee_sim::World) -> i32 {
-    match op {
-        EE_SCREENS_SETSX_SET_GAME_VIEW => {
-            calls::run_form_command(FormCommand::SetView { rectangle: *f, hidden: false }, sim_world);
-        }
-        EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
-        EE_SCREENS_SETSX_CLEAR_529066 => sim_world.shared.camera.set_scene_current(false),
-        EE_SCREENS_SETSX_CLEAR_529068 => sim_world.shared.camera.set_lists_current(false),
-        EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
-        _ => {}
-    }
-    0
 }
 
 pub(crate) fn player_count() -> i32 {
@@ -202,6 +24,7 @@ pub(crate) fn player_count() -> i32 {
     calls::with_players(players, |tab, _| tab.player_count()) as i32
 }
 
-pub(crate) fn trigger_call(action: u32, world: &mut ee_sim::World) {
-    calls::sets_call(trigger_tab(), action, 0, world);
+/// Send the editor's trigger tab a command.
+pub(crate) fn trigger_command(command: crate::editor::editor_tscreen::TriggerCommand, world: &mut ee_sim::World) {
+    calls::send_trigger(trigger_tab(), command, world);
 }

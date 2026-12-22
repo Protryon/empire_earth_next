@@ -11,7 +11,6 @@ pub(crate) mod editor_calls;
 pub mod editor_conditions;
 #[cfg(test)]
 mod editor_cpp_consts_tests;
-mod editor_direct;
 pub mod editor_effects;
 mod editor_effects_ids;
 pub mod editor_effects_more;
@@ -22,10 +21,13 @@ mod editor_effects_tests;
 pub mod editor_elevation;
 #[cfg(not(test))]
 mod editor_elevation_ffi;
+mod editor_elevation_file;
 pub mod editor_events;
 pub mod editor_form;
 #[cfg(not(test))]
 pub(crate) mod editor_form_ffi;
+#[cfg(not(test))]
+mod editor_form_host;
 pub mod editor_groups;
 #[cfg(not(test))]
 pub(crate) mod editor_groups_ffi;
@@ -45,31 +47,21 @@ pub mod editor_object;
 mod editor_object_ffi;
 pub(crate) mod editor_paint;
 pub mod editor_place;
+#[cfg(not(test))]
+mod editor_place_host;
 pub mod editor_players;
 #[cfg(not(test))]
 pub(crate) mod editor_players_ffi;
 pub(crate) mod editor_records;
-pub mod editor_seax;
 #[cfg(not(test))]
-mod editor_seax_ffi;
-#[cfg(not(test))]
-mod editor_seax_more;
-#[cfg(not(test))]
-mod editor_seax_native;
-pub mod editor_sefmx;
-#[cfg(not(test))]
-mod editor_sefmx_direct;
+pub(crate) mod editor_scenario_lists;
 pub mod editor_selt;
 #[cfg(not(test))]
 pub(crate) mod editor_selt_direct;
 #[cfg(not(test))]
 pub(crate) mod editor_selt_ffi;
-pub mod editor_sepl;
 pub mod editor_seplx;
 pub mod editor_setnx;
-pub mod editor_seunx;
-#[cfg(not(test))]
-mod editor_seunx_direct;
 mod editor_sorted;
 pub mod editor_subscreens;
 #[cfg(not(test))]
@@ -81,10 +73,7 @@ pub mod editor_terrain;
 pub(crate) mod editor_terrain_ffi;
 pub mod editor_trigger;
 #[cfg(not(test))]
-mod editor_trigger_ffi;
-pub mod editor_trigx;
-#[cfg(not(test))]
-pub(crate) mod editor_trigx_ffi;
+pub(crate) mod editor_trigger_ffi;
 pub mod editor_tscreen;
 #[cfg(not(test))]
 pub(crate) mod editor_tscreen_ffi;

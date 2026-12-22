@@ -353,7 +353,7 @@ pub(crate) mod game {
         prepare: impl FnOnce(Option<&crate::world::Unit>) -> ReadCapture,
         sim_world: &crate::World,
     ) {
-        let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+        let query = crate::units::unit_queries::UnitQueries { unit, class: None };
         if let Some(sample) = query.inspect_target_for(
             world_owner,
             |source| {

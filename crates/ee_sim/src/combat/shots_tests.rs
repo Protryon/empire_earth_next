@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 
 #[derive(Debug, PartialEq)]
 enum Event {
@@ -23,7 +24,7 @@ enum Event {
     ActionChanged,
     Remains,
     Ground([f32; 3], bool),
-    Retarget(u64, u64),
+    Retarget(Option<GoalId>, u64),
     BaseAction,
     Population(i32),
     Hide,
@@ -172,13 +173,13 @@ impl Shot<'_> {
     pub(super) fn attack_ground(&mut self, at: [f32; 3], _sim_world: &mut crate::World) {
         self.events.push(Ground(at, false));
     }
-    pub(super) fn retarget(&mut self, goal: u64, target: u64, _sim_world: &mut crate::World) {
+    pub(super) fn retarget(&mut self, goal: Option<GoalId>, target: u64, _sim_world: &mut crate::World) {
         self.events.push(Retarget(goal, target));
     }
     pub(super) fn base_action(&mut self, _sim_world: &mut crate::World) {
         self.events.push(BaseAction);
     }
-    pub(super) fn switch_to_ground(&mut self, goal: u64, _sim_world: &mut crate::World) {
+    pub(super) fn switch_to_ground(&mut self, goal: Option<GoalId>, _sim_world: &mut crate::World) {
         assert_eq!(goal, self.target.goal);
         self.events.push(Ground(self.attack_location.0, self.attack_location.1));
     }
@@ -334,12 +335,12 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
 fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() {
     for (missile, health, want) in [
         (false, 0, vec![Ground([4., 7., 2.5], false)]),
-        (false, 5, vec![Retarget(61, 97)]),
+        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
         (true, 0, vec![Start(A_DYING), ActionChanged]),
-        (true, 5, vec![Retarget(61, 97)]),
+        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
     ] {
         let mut m = Shot::new(A_SELECT_NEW_TARGET);
-        m.target = AttackTarget { goal: 61, health, tile: [4., 7., 2.5], container: 97 };
+        m.target = AttackTarget { goal: Some(GoalId::fixture(61)), health, tile: [4., 7., 2.5], container: 97 };
         if missile {
             m.run(missile_action)
         } else {
@@ -486,7 +487,7 @@ fn shot_entries_freeze_only_the_initial_state_before_physics() {
     unit.rts.mTileX = OFF_MAP;
     unit.unit.mHitPoints = 91;
     let (id, handle) = world.units_mut().insert(unit, false);
-    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let action = ShotAction::read(&query.resolve(&world), true);
     let tick = ShotTick::read(&world, world.units().get(id).unwrap());
     let unit = world.units_mut().get_mut(id).unwrap();

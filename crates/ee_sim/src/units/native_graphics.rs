@@ -17,7 +17,7 @@ use ee_data::tables::{
 type Names = [Box<[u8]>; GRAPHIC_NAMES];
 
 // Compiled database strings are length-delimited (including zero-length
-// holes). UString exposes the bytes before the first NUL.
+// holes). A name is the bytes before the first NUL.
 fn name<'a>(file: &mut NativeFields<'a>) -> Result<&'a [u8], &'static str> {
     let len = file.number()? as usize;
     let (bytes, rest) = file.0.split_at_checked(len).ok_or("truncated graphic name")?;

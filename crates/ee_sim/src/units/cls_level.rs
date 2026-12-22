@@ -2,6 +2,7 @@
 //! can reenter the simulation, so it consumes a plan after that borrow ends.
 
 use super::rec::MapSource;
+use crate::ids::UnitClassHandle;
 use crate::World;
 
 /// Unit types with special terrain rules.
@@ -23,7 +24,7 @@ use k::*;
 
 /// The original sums granary corners in x-major order. For a larger land
 /// building the lowest nonnegative corner wins, and underwater tiles survive.
-pub fn level_ground(world: &mut World, cls: u64, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
+pub fn level_ground(world: &mut World, cls: Option<UnitClassHandle>, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
     let Some(map) = MapSource::Order.select(world) else { return };
     if map.tile(i64::from(x0 as i32), i64::from(y0 as i32)).is_none() {
         return;
@@ -118,7 +119,7 @@ impl LevelSite {
             }
         };
         let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.as_handle()) else { return };
-        level_ground(world, class, mesh, x, y, z);
+        level_ground(world, Some(class), mesh, x, y, z);
     }
 }
 
@@ -157,7 +158,7 @@ pub trait RunwayHost {
     #[allow(clippy::too_many_arguments)]
     fn create_unit(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
         player: i64,
@@ -217,11 +218,11 @@ pub struct RunwayPlan {
     heading: u64,
     origin: [i64; 2],
     step: [i64; 2],
-    runway: u64,
+    runway: Option<UnitClassHandle>,
     camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
 }
 
-pub fn prepare_runways(world: &mut World, cls: u64, unit: u64) -> RunwayPlan {
+pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: u64) -> RunwayPlan {
     let (heading, origin, footprint) = super::rec::unit_and_class_in(world, unit).map_or((0, [0, 0], 0), |(u, c)| {
         (
             u64::from(u.complex.mFacing),
@@ -231,7 +232,7 @@ pub fn prepare_runways(world: &mut World, cls: u64, unit: u64) -> RunwayPlan {
     });
     // The dispatch class controls spacing. The airport's class controls levelling.
     let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.mTileSize));
-    let runway = world.unit_classes().handle_at(T_AIRPORT_RUNWAY as usize).unwrap_or(0);
+    let runway = world.unit_classes().handle_at(T_AIRPORT_RUNWAY as usize);
     level_runway(world, origin, footprint, heading);
     let step = match heading {
         0 => [0, size],

@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ee_base::ts::ReentrantMutex;
@@ -15,7 +16,7 @@ fn section() -> &'static ReentrantMutex {
 
 /// A single acquisition. The thread that entered the section must also release it.
 #[must_use = "keep the guard alive while accessing UI data"]
-pub struct FrameGuard(PhantomData<*mut ()>);
+pub struct FrameGuard(PhantomData<Rc<()>>);
 
 impl FrameGuard {
     pub fn hold() -> Self {

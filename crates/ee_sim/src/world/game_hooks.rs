@@ -548,7 +548,7 @@ impl dyn GameWorld + '_ {
 impl dyn GameWorld + '_ {
     /// Observations between edits refer to live compatibility records. Send
     /// under the usual guard after any earlier deferred messages. A standalone
-    /// session must never retain the address beyond this delivery point.
+    /// session must never retain one beyond this delivery point.
     pub(crate) fn deliver_immediate(&self, output: Output, sim_world: &mut crate::World) {
         self.flush_outputs_in(sim_world);
         if let Access::Connected { store, sink } = self.access(Location::caller()) {

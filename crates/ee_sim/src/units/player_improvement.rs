@@ -1,6 +1,7 @@
 //! Read the linked class, upgrade and queue from the same player. A payment
 //! can change all three, so the queue edit after payment resolves them again.
 use super::*;
+use crate::ids::UnitClassHandle;
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 #[derive(Clone, Copy)]
@@ -60,7 +61,7 @@ impl PlayerQuery for Progress {
 }
 
 pub(crate) struct Offer {
-    pub class: u64,
+    pub class: UnitClassHandle,
     pub tech: i32,
     pub improvement: Improvement,
     pub level: i32,
@@ -84,7 +85,7 @@ impl Offer {
         matches!(self.can_buy(|_, _| true), Ok(Some(_)))
     }
 
-    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<u64>, Rejection> {
+    pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<UnitClassHandle>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
             return Ok(None);
@@ -117,19 +118,19 @@ impl PlayerQuery for Order {
         let points = queue
             .iter()
             .fold(improvement.total, |total, &item| total.wrapping_add(crate::units::improve::cost(item as i32)));
-        Some(Offer { class: class.handle, tech: class.tech, improvement, level, points })
+        Some(Offer { class: class.handle?, tech: class.tech, improvement, level, points })
     }
 }
 
 pub(super) struct ClassCharge {
-    pub class: u64,
+    pub class: UnitClassHandle,
     pub index: i32,
 }
 impl PlayerQuery for ClassCharge {
     type Output = (u32, Option<(u64, f32)>);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let unit_type =
-            crate::units::rec::ClassRef::Handle(self.class).resolve(world).map_or(0, |c| c.fields.mUnitType);
+            crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map_or(0, |c| c.fields.mUnitType);
         (unit_type, Charge(Order { unit_type, index: self.index }).read(world, player))
     }
 }
@@ -151,7 +152,7 @@ impl PlayerQuery for Charge {
 
 pub(in crate::units) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
-    type Output = Result<Option<u64>, Rejection>;
+    type Output = Result<Option<UnitClassHandle>, Rejection>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
@@ -192,16 +193,14 @@ impl PlayerEdit<'_> {
     pub(in crate::units) fn buy_and_queue(&mut self, order: Order) {
         let Ok(Some(class)) = CheckBuy(order).read(self.world, self.player) else { return };
         let scope = crate::cp::player_game::improvement_scope(self.world, self.player, class, order.index);
-        if class != 0 {
-            self.pay_class(class, order.index);
-        }
+        self.pay_class(class, order.index);
         if let Some(scope) = scope {
             scope.finish_event(self.world);
         }
         order.enqueue(self.queue(), false);
     }
 
-    pub(super) fn pay_class(&mut self, class: u64, index: i32) -> u32 {
+    pub(super) fn pay_class(&mut self, class: UnitClassHandle, index: i32) -> u32 {
         let (unit_type, charge) = ClassCharge { class, index }.read(self.world, self.player);
         if let Some((node, scale)) = charge {
             self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));

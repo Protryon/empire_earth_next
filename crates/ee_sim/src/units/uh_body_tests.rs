@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -112,11 +113,11 @@ impl UhHost for Mock {
         self.record(Trace::AddPatrolGroup, player, 70, 0, 0);
         70
     }
-    fn pg_goal_point(&mut self, player: u64, goal: u64, _: [i32; 2], _sim_world: &mut crate::World) {
-        self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0);
+    fn pg_goal_point(&mut self, player: u64, goal: Option<GoalId>, _: [i32; 2], _sim_world: &mut crate::World) {
+        self.record(Trace::GoalPatrolGroup, 0, GoalId::tag(goal), 0, 0);
         self.record(Trace::PlayerId, player, 0, 0, 0);
         self.rust.push("add");
-        let group = self.record(Trace::GoalPatrolGroup, 0, goal, 0, 0) as u64;
+        let group = self.record(Trace::GoalPatrolGroup, 0, GoalId::tag(goal), 0, 0) as u64;
         self.record(Trace::AddPatrolGroup, player, group, 0, 0);
     }
     fn pg_dereference(&mut self, _group: u64, _sim_world: &mut crate::World) {
@@ -129,10 +130,10 @@ impl UhHost for Mock {
         passengers: &[u32],
         arg: bool,
         _sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> GoalId {
         let container = self.record(Trace::Complex, carrier as u64, 0, 0, 0) as u64;
         self.loads.push((kind, container, passengers.iter().copied().map(u64::from).collect(), arg));
-        *self.answers.get(&(Trace::NewLoad, container, 0, 0)).unwrap_or(&0) as u64
+        GoalId::tagged(*self.answers.get(&(Trace::NewLoad, container, 0, 0)).unwrap_or(&0) as u64).unwrap()
     }
     fn placed_building(&mut self, unit: u64, _sim_world: &crate::World) -> Option<u64> {
         (self.record(Trace::HasTileNode, 0, unit, 0, 0) != 0).then_some(unit)
@@ -268,7 +269,7 @@ fn the_farm_orders_are_the_comparators() {
 fn the_garrison_rally_load() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Complex, 6, 0, 0, 66).answer(Trace::NewLoad, 66, 0, 0, 60);
-    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 0);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), None);
     assert_eq!(*h.ops().last().unwrap(), Trace::DeleteGoal);
     assert_eq!(h.loads, vec![(GOAL_LOAD_GARRISON, 66, vec![], true)]);
     let mut h = Mock::default()
@@ -276,10 +277,10 @@ fn the_garrison_rally_load() {
         .answer(Trace::NewLoad, 66, 0, 0, 60)
         .answer(Trace::LoadValid, 0, 60, 0, 1)
         .answer(Trace::GoalClone, 0, 60, 0, 61);
-    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 61);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
     assert_eq!(h.asked(Trace::CStartAction)[0].3, ACTION_PICKED_UP_LOADABLE_UNITS);
     let mut h = h.float(Trace::MaxVelocity, 1.);
-    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), 61);
+    assert_eq!(garrison_rally_load(&mut h, 6, sim_world), Some(GoalId::fixture(61)));
     assert_eq!(h.asked(Trace::CStartAction)[1].3, ACTION_PREPARE_TO_MOVE);
 }
 
@@ -409,17 +410,17 @@ impl UnitOrders for Mock {
     fn order_repair(&mut self, id: u32, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::OrderRepair, id as u64, target as u64, 0, 0);
     }
-    fn set_goal(&mut self, id: u32, goal: u64, _sim_world: &mut crate::World) {
-        self.record(Trace::SetGoal, id as u64, goal, 0, 0);
+    fn set_goal(&mut self, id: u32, goal: GoalId, _sim_world: &mut crate::World) {
+        self.record(Trace::SetGoal, id as u64, GoalId::tag(goal), 0, 0);
     }
-    fn load_valid(&mut self, goal: u64, _sim_world: &crate::World) -> bool {
-        self.record(Trace::LoadValid, 0, goal, 0, 0) != 0
+    fn load_valid(&mut self, goal: GoalId, _sim_world: &crate::World) -> bool {
+        self.record(Trace::LoadValid, 0, GoalId::tag(goal), 0, 0) != 0
     }
-    fn delete_goal(&mut self, goal: u64, _sim_world: &mut crate::World) {
-        self.record(Trace::DeleteGoal, 0, goal, 0, 0);
+    fn delete_goal(&mut self, goal: GoalId, _sim_world: &mut crate::World) {
+        self.record(Trace::DeleteGoal, 0, GoalId::tag(goal), 0, 0);
     }
-    fn goal_clone(&mut self, goal: u64, _sim_world: &mut crate::World) -> u64 {
-        self.record(Trace::GoalClone, 0, goal, 0, 0) as u64
+    fn goal_clone(&mut self, goal: GoalId, _sim_world: &mut crate::World) -> Option<GoalId> {
+        GoalId::tagged(self.record(Trace::GoalClone, 0, GoalId::tag(goal), 0, 0) as u64)
     }
     fn free_farm_ids(&mut self, unit: u32, out: &mut Vec<u32>) {
         let site = self.record(Trace::Complex, unit as u64, 0, 0, 0) as u64;
@@ -583,7 +584,8 @@ fn off_map_projection_uses_published_terrain_and_only_reads_active_tiles() {
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
     let mut header = FakeWorld::default();
-    let map = order_map();
+    let mut map = order_map();
+    world.name_map(&mut map);
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-0.5, 2.5, 0.]);
     let center = (x as f32 + 0.5, y as f32 + 0.5);
     header.rts.mMap = world.install_map(map) as usize;
@@ -647,12 +649,12 @@ fn boarding_uses_live_class_stats_and_the_requested_goal_generation() {
     world.unit_ids.register(3, handle as usize);
     let order = UnitQueries::order(3).resolve(&world);
     assert_eq!(order.load_traits(), EE_UNITS_LOAD_TRANSPORT | EE_UNITS_LOAD_CAN_GARRISON | EE_UNITS_LOAD_MOVES);
-    assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), queued.to_raw());
-    assert_eq!(order.load_goal(GOAL_LOAD_TRANSPORT), active.to_raw());
-    assert_eq!(order.load_goal(4), 0);
+    assert_eq!(order.load_goal(GOAL_LOAD_GARRISON), Some(queued));
+    assert_eq!(order.load_goal(GOAL_LOAD_TRANSPORT), Some(active));
+    assert_eq!(order.load_goal(4), None);
     world.goals_mut().remove(queued);
     world.goals_mut().alloc(GOAL_LOAD_GARRISON, false, 0);
-    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(GOAL_LOAD_GARRISON), 0);
+    assert_eq!(UnitQueries::order(3).resolve(&world).load_goal(GOAL_LOAD_GARRISON), None);
     assert_eq!(UnitQueries::order(4).resolve(&world).load_traits(), 0);
 }
 
@@ -695,7 +697,7 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     first.rts.mUnitID = 23;
     let (_, original) = world.units_mut().insert(first, true);
     world.unit_ids.register(23, original as usize);
-    let direct = UnitQueries { unit: original, class: 0 };
+    let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
     assert_eq!(order.resolve(&world).handle, original);
     world.unit_ids.unregister(23, original as usize);

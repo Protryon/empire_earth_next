@@ -49,8 +49,8 @@ fn the_campaign_archive_and_header() {
     );
     assert_eq!(
         f.calls(),
-        "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(9, FileHandle(30))\ndata_add_archive(9)\nset_data_paths()\n\
-         spec_delete(FileHandle(30))\narchive_delete(9)"
+        "archive_new()\ndata_find_file(\"c.eec\", out)\narchive_set(ArchiveKey(9), FileHandle(30))\ndata_add_archive(ArchiveKey(9))\nset_data_paths()\n\
+         spec_delete(FileHandle(30))\narchive_delete(ArchiveKey(9))"
     );
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();

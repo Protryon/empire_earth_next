@@ -957,7 +957,10 @@ fn live_players_host(page: usize) -> PlayersPageHost {
     h.diplomacy.insert((0, 2), DiplomaticStance::Enemy);
     h.diplomacy.insert((1, 2), DiplomaticStance::Enemy);
     // These rules place the 500 limit at x=640 in the original fixture.
-    let mut options = crate::editor::editor_players::options::GameOptions::new(0, [100, 1160, 500, 0]);
+    let mut options = crate::editor::editor_players::options::GameOptions::new(
+        0,
+        crate::editor::editor_players::UnitLimits { min: 100, max: 1160, default: 500 },
+    );
     options.checks[1] = true;
     h.options = Some(options);
     PlayersPageHost(h, page)

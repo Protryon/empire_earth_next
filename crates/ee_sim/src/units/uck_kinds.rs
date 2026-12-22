@@ -1,4 +1,7 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
+#[cfg(not(test))]
+use super::unit_queries::DispatchClass;
+use crate::ids::UnitClassHandle;
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -11,7 +14,7 @@ enum Action {
 /// runs only after the caller releases the unit and class tables.
 #[cfg_attr(test, derive(Debug, Copy, Clone, PartialEq, Eq))]
 pub(crate) struct ActionChange {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     action: Action,
     #[cfg(not(test))]
@@ -27,7 +30,7 @@ impl ActionChange {
 
     pub(crate) fn for_unit(world: &crate::World, unit: impl Into<UnitRef>) -> Self {
         let unit = unit.into();
-        Self::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world).current_class())
+        Self::read(super::unit_queries::UnitQueries { unit, class: None }.resolve(world).current_class())
     }
 
     fn read(target: super::unit_queries::Target<'_>) -> Self {
@@ -61,10 +64,10 @@ fn action_change_resolves_the_current_class_of_the_complex_unit() {
     part.unit.mComplexUnit = Some(cid);
     let (_, part) = world.units_mut().insert(part, false);
     let change = ActionChange::for_part(&world, part);
-    assert_eq!((change.unit, change.class, change.action), (complex, handle, action_for(class_kinds_of(3))));
+    assert_eq!((change.unit, change.class, change.action), (complex, Some(handle), action_for(class_kinds_of(3))));
     world.units_mut().remove(cid);
     let stale = ActionChange::for_part(&world, part);
-    assert_eq!((stale.unit, stale.class, stale.action), (0, 0, action_for(0)));
+    assert_eq!((stale.unit, stale.class, stale.action), (0, None, action_for(0)));
 }
 
 fn action_for(k: u64) -> Action {
@@ -186,7 +189,7 @@ pub(super) struct ClassUpdate {
     #[cfg(not(test))]
     capture: Option<std::sync::Arc<crate::app::capture::Recording>>,
     target: crate::units::upd_entry::UpdateTarget,
-    class: u64,
+    class: UnitClassHandle,
     update: Update,
     shot: Option<crate::combat::shots::ShotTick>,
 }
@@ -376,7 +379,7 @@ pub mod game {
 
     pub(crate) fn collect_surrounding(
         world: &crate::World,
-        objects: (u64, u64),
+        objects: (Option<UnitClassHandle>, u64),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
@@ -392,7 +395,7 @@ pub mod game {
     }
     pub fn action_changed_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -401,23 +404,32 @@ pub mod game {
     pub(crate) fn action_in_scope_in(
         owner: &dyn crate::world::game_hooks::GameWorld,
         scope: CaptureScope,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
-        change_for(owner, unit, Some(class), sim_world).deliver_in(owner, scope, sim_world);
+        change_for(owner, unit, DispatchClass::Given(class), sim_world).deliver_in(owner, scope, sim_world);
     }
 
     /// A supplied dispatch class may differ from the unit's current class.
     fn change_for(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        class: Option<u64>,
+        class: DispatchClass,
         sim_world: &crate::World,
     ) -> ActionChange {
-        crate::units::unit_queries::UnitQueries { unit, class: class.unwrap_or(0) }.inspect_target_for(
+        let given = match class {
+            DispatchClass::Own => None,
+            DispatchClass::Given(class) => class,
+        };
+        crate::units::unit_queries::UnitQueries { unit, class: given }.inspect_target_for(
             owner,
-            |target| ActionChange::read(if class.is_some() { target } else { target.current_class() }),
+            |target| {
+                ActionChange::read(match class {
+                    DispatchClass::Own => target.current_class(),
+                    DispatchClass::Given(_) => target,
+                })
+            },
             sim_world,
         )
     }
@@ -430,8 +442,8 @@ pub mod game {
         require_class: bool,
         sim_world: &mut crate::World,
     ) {
-        let change = change_for(owner, unit, None, sim_world);
-        if !require_class || change.class != 0 {
+        let change = change_for(owner, unit, DispatchClass::Own, sim_world);
+        if !require_class || change.class.is_some() {
             change.deliver(owner, sim_world);
         }
     }
@@ -457,7 +469,7 @@ pub mod game {
 
     pub(crate) fn action_for_owner(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -483,8 +495,8 @@ pub mod game {
                 });
             }
             Update::Priest => {
-                if ucb_release::priest_update(&mut Game::for_owner(owner), class, unit, sim_world) {
-                    crate::units::ucp_people::game::convert_due(owner, class, unit, sim_world);
+                if ucb_release::priest_update(&mut Game::for_owner(owner), Some(class), unit, sim_world) {
+                    crate::units::ucp_people::game::convert_due(owner, Some(class), unit, sim_world);
                 }
             }
             kind @ (Update::Torpedo | Update::Missile | Update::Bomb | Update::Projectile) => {
@@ -493,7 +505,14 @@ pub mod game {
                     Update::Missile => crate::combat::shots::FlightTimer::Missile,
                     _ => crate::combat::shots::FlightTimer::Projectile,
                 };
-                update.shot.expect("shot update").run(owner, class, unit, update.capture.as_deref(), tick, sim_world);
+                update.shot.expect("shot update").run(
+                    owner,
+                    Some(class),
+                    unit,
+                    update.capture.as_deref(),
+                    tick,
+                    sim_world,
+                );
             }
             Update::Citizen => crate::units::ucp_people::game::citizen(owner, unit, sim_world),
             Update::None => {}
@@ -503,7 +522,7 @@ pub mod game {
 
     pub(crate) fn update_effects(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: impl Into<UnitRef>,
         sim_world: &mut crate::World,
     ) {
@@ -581,7 +600,7 @@ pub mod game {
             note.i(-2).i(if unit == 0 { -2 } else { 0 }).f(value);
             return false;
         };
-        let class = c.map_or(0, |c| c.as_handle());
+        let class = c.map(|c| c.as_handle());
         let kinds = c.map_or(0, |c| class_kinds_of(c.fields.mCategory));
         note.i(c.map_or(-2, |c| i64::from(c.fields.mUnitType))).i(i64::from(u.rts.mUnitID)).f(value);
         use super::super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
@@ -609,7 +628,11 @@ pub mod game {
             Arrival::OffshoreBuilding | Arrival::Naval | Arrival::Submerged => water_arrival(world, u, check, value),
         }
     }
-    pub(crate) fn select_to_release(world: &mut crate::World, class: u64, unit: u64) -> Option<ucb_release::Departure> {
+    pub(crate) fn select_to_release(
+        world: &mut crate::World,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+    ) -> Option<ucb_release::Departure> {
         let flags = world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory));
         let naval = flags & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0;
         if !naval && flags & EE_CLASS_KIND_BUILDING == 0 {

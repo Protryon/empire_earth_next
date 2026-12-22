@@ -72,7 +72,7 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
 }
 
 pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume.assign(&startup_path(false)));
+    with_global_spec(|spec| spec.volume = startup_path(false));
 }
 
 pub(crate) fn cbh_f_directory(t: EeScreensShimText) {
@@ -319,7 +319,7 @@ pub(crate) fn pdcs_load(file: EeScreensShimText, sim_world: &ee_sim::World) -> u
     let name = crate::ui_host::str_direct::pdcs_name_at();
     let result = load_civilization(
         &mut Ffi,
-        crate::civilization::civ_host::Host::default().files(sim_world),
+        &ee_sim::tech::capture_rec::CivilizationFiles::from_world(sim_world),
         raw_bytes(&file),
         false,
         name,

@@ -37,20 +37,25 @@ enum Op {
 }
 
 #[derive(Debug)]
-struct Trace(fn(HotKey, Op, isize, isize) -> isize);
+struct Trace(fn(Option<HotKey>, Op, isize, isize) -> isize);
+
+/// The event the golden numbers `n` (0: none).
+fn event(n: usize) -> Option<EventKey> {
+    EventKey::from_raw(n)
+}
 
 impl Trace {
     fn read(&self, op: Op, arg: usize) -> isize {
-        self.0(HotKey::default(), op, arg as isize, 0)
+        self.0(None, op, arg as isize, 0)
     }
 }
 
 impl HotKeyHost for Trace {
-    fn event_call(&self, key: HotKey, event: hotkey::Event, call: EventCall) {
-        self.0(key, Op::EventCall, event as isize, call as isize);
+    fn event_call(&self, key: HotKey, event: EventKey, call: EventCall) {
+        self.0(Some(key), Op::EventCall, event.raw() as isize, call as isize);
     }
-    fn process(&self, key: HotKey, event: hotkey::Event, _sim_world: &mut ee_sim::World) {
-        self.0(key, Op::Process, event as isize, 0);
+    fn process(&self, key: HotKey, event: EventKey, _sim_world: &mut ee_sim::World) {
+        self.0(Some(key), Op::Process, event.raw() as isize, 0);
     }
     fn binding(&self, scan: ScanCode) -> (usize, i32) {
         (self.read(Op::Entity, scan.0 as usize) as usize, self.read(Op::EntityResult, scan.0 as usize) as i32)
@@ -139,7 +144,7 @@ fn dispatch(keys: &[Option<HotKeyRef>; 2], call: u32, a: isize, b: isize, sim_wo
                         2 => HotKeyEvent::Pressed,
                         _ => HotKeyEvent::JustUnpressed,
                     };
-                    hk.set_event(e, b as usize);
+                    hk.set_event(e, event(b as usize));
                 }
                 5 => hk.set_modifier(a as u32, b as usize),
                 6 => hk.set_key(a as u32),
@@ -166,7 +171,7 @@ thread_local! {
 
 const ZERO: &str = "00000000 00000000 00000000 00000000";
 
-fn host_current(_: HotKey, op: Op, a: isize, b: isize) -> isize {
+fn host_current(_: Option<HotKey>, op: Op, a: isize, b: isize) -> isize {
     WORLD.with_borrow_mut(|world| match op {
         Op::EventCall | Op::Process => {
             world.trace.push_back(format!("op {} {a} {b} 0 0 {ZERO}", op as u32));
@@ -269,7 +274,7 @@ fn database_slots_and_copies_have_separate_lifetimes() {
             assert_eq!(self.0, 3);
         }
     }
-    fn keyboard(_: HotKey, op: Op, a: isize, _: isize) -> isize {
+    fn keyboard(_: Option<HotKey>, op: Op, a: isize, _: isize) -> isize {
         match op {
             Op::Entity => a + 1000,
             Op::ModifierState => 1,
@@ -281,18 +286,18 @@ fn database_slots_and_copies_have_separate_lifetimes() {
     assert!(table().is_empty());
     assert_eq!(create_all(&mut File(0), &Trace(keyboard)), 0);
     assert_eq!(table().len(), 3);
-    assert_ne!(table()[0], HotKey::default(), "slot zero is populated but reserved");
+    assert!(table()[0].is_some(), "slot zero is populated but reserved");
     for i in [-1, 0, 2, 3, i32::MAX] {
-        assert_eq!(database_key(i), HotKey::default());
+        assert_eq!(database_key(i), None);
     }
-    let key = database_key(1);
+    let key = database_key(1).unwrap();
     let src = hotkey(key).unwrap();
     assert_eq!(src.key(), 1037);
     assert_eq!(src.modifier(0), 1042);
     assert_eq!(src.key_count(), 2);
     let copy = EeUiHotKey::create_copy(&Trace(keyboard), &src, 0);
     delete_all();
-    assert_eq!(database_key(1), HotKey::default());
+    assert_eq!(database_key(1), None);
     assert!(hotkey(key).is_none());
     assert_eq!(hotkey(copy).unwrap().key_count(), 2);
     EeUiHotKey::destroy(copy);
@@ -301,23 +306,22 @@ fn database_slots_and_copies_have_separate_lifetimes() {
 
 #[test]
 fn release_callbacks_see_the_handle_already_removed() {
-    fn host(key: HotKey, op: Op, _: isize, call: isize) -> isize {
+    fn host(key: Option<HotKey>, op: Op, _: isize, call: isize) -> isize {
         assert_eq!(op, Op::EventCall);
         let releasing = call == EventCall::Uninitialize as isize || call == EventCall::Dereference as isize;
-        assert_eq!(hotkey(key).is_none(), releasing);
+        assert_eq!(hotkey(key.unwrap()).is_none(), releasing);
         0
     }
     let key = EeUiHotKey::create(&Trace(host));
-    let event = 1;
     let live = hotkey(key).unwrap();
-    live.set_event(HotKeyEvent::JustPressed, event);
+    live.set_event(HotKeyEvent::JustPressed, event(1));
     EeUiHotKey::destroy(key);
-    assert_eq!(live.event(HotKeyEvent::JustPressed), 0);
+    assert_eq!(live.event(HotKeyEvent::JustPressed), None);
 }
 
 #[test]
 fn temporary_key_is_registered_with_its_form_and_binding() {
-    fn keyboard(_: HotKey, op: Op, a: isize, _: isize) -> isize {
+    fn keyboard(_: Option<HotKey>, op: Op, a: isize, _: isize) -> isize {
         match op {
             Op::Entity => a + 1000,
             Op::EntityResult => 0,
@@ -339,7 +343,6 @@ fn temporary_key_is_registered_with_its_form_and_binding() {
 #[test]
 fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     let sim_world = &mut ee_sim::World::new();
-    use super::hotkey::Event;
     use ee_base::input::DeviceEvent;
     let key_event = |scan_code, down| system::handle_event(DeviceEvent::Key { scan_code, down });
 
@@ -353,10 +356,10 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     let _shutdown = Shutdown;
     let k = system::keyboard().unwrap();
     #[derive(Debug)]
-    struct Events(Mutex<Vec<Event>>);
+    struct Events(Mutex<Vec<EventKey>>);
     impl HotKeyHost for Events {
-        fn event_call(&self, _: HotKey, _: Event, _: EventCall) {}
-        fn process(&self, _: HotKey, event: Event, _sim_world: &mut ee_sim::World) {
+        fn event_call(&self, _: HotKey, _: EventKey, _: EventCall) {}
+        fn process(&self, _: HotKey, event: EventKey, _sim_world: &mut ee_sim::World) {
             self.0.lock().unwrap().push(event);
         }
     }
@@ -364,9 +367,9 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     let key = EeUiHotKey::new_detached(&EVENTS);
     key.set_modifier(0xe1, 0);
     key.set_key(0x1e);
-    key.set_event(HotKeyEvent::JustPressed, 17);
-    key.set_event(HotKeyEvent::Pressed, 18);
-    key.set_event(HotKeyEvent::JustUnpressed, 19);
+    key.set_event(HotKeyEvent::JustPressed, event(17));
+    key.set_event(HotKeyEvent::Pressed, event(18));
+    key.set_event(HotKeyEvent::JustUnpressed, event(19));
     assert_eq!(key.key_count(), 2);
     k.resume_at(0);
     key_event(0x36, true);
@@ -389,6 +392,6 @@ fn shift_and_a_dispatch_press_hold_and_release_on_the_system_keyboard() {
     assert!(key.fire_events(sim_world));
     k.refresh_at(60);
     assert!(!key.fire_events(sim_world));
-    assert_eq!(*EVENTS.0.lock().unwrap(), [17, 18, 19]);
+    assert_eq!(EVENTS.0.lock().unwrap().iter().map(|e| e.raw()).collect::<Vec<_>>(), [17, 18, 19]);
     key.release();
 }

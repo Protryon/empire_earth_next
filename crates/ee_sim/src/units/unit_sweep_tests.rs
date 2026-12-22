@@ -54,9 +54,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
     let mut world = crate::World::new();
     let class_id = ClassId::new(4);
-    let class = UnitClass::new();
-    let handle = class.as_handle();
-    world.unit_classes_mut().insert(class_id, class);
+    let handle = world.unit_classes_mut().insert(class_id, UnitClass::new());
     let mut armed = UnitClassUpgrade::new(Some(class_id));
     armed.fields.mAttack = 10.0;
     let stats = world.register_upgrade(armed);
@@ -85,7 +83,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     let mut classes = 5..9;
     let mut failed = 0;
     let request =
-        Production { class: handle, index: 3, domains: 1, producer: Producer { unit: head, class: 0 }, before: 10 };
+        Production { class: handle, index: 3, domains: 1, producer: Producer { unit: head, class: None }, before: 10 };
     let next = next_production(&world, p, head, &[0; 5], &mut classes, Some(request), &mut failed);
     assert!(matches!(next, Some(ProductionStep::Order { unit, attack: true, .. }) if unit == tail));
     assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class
@@ -130,7 +128,7 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     else {
         panic!("expected the first producer request")
     };
-    assert_eq!(plan.producer.class, plan.class);
+    assert_eq!(plan.producer.class, Some(plan.class));
     assert_eq!((plan.producer.unit, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;

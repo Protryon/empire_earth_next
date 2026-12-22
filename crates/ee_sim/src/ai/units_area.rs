@@ -462,7 +462,7 @@ mod tests {
     fn shore_uses_visible_land_and_matches_both_region_filters() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::Map::new(1.));
-        let handle = map.as_handle();
+        let handle = world.name_map(&mut map);
         map.rts.mSize = 2;
         map.reserve_tiles(2);
         map.reset_grid(4);

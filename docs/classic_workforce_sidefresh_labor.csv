@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+543,1,control,6600146,7830035,0,7830035,46,1,0,0,0,14,0,0,0,20,3,27,33.0,86,27,0,11,8,7,0
+543,1,sidelog,6600146,7830035,0,7830035,45,1,0,0,0,15,0,0,0,20,3,29,33.5,86,29,0,13,8,7,0
+546,2,control,4200161,9000017,0,9000017,170,10,1,0,0,51,0,0,0,78,5,28,64.5,98,28,0,31,10,8,0
+546,2,sidelog,4200161,9000017,0,9000017,230,38,2,0,0,13,0,0,0,78,7,35,75.0,98,33,0,31,8,6,0
+549,2,control,6600146,9000017,0,9000017,214,10,0,0,0,13,0,0,0,40,14,43,52.0,91,40,0,29,20,17,0
+549,2,sidelog,6600146,9000017,0,9000017,170,0,0,0,0,0,0,0,0,40,24,41,55.5,98,36,0,33,26,21,0

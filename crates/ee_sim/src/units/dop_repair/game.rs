@@ -25,7 +25,7 @@ enum Stage {
 }
 
 enum Work {
-    RepairGoal(u64, crate::units::goal_obj::GoalCall),
+    RepairGoal(Option<crate::ids::GoalId>, crate::units::goal_obj::GoalCall),
     Clear(usize),
     Idle,
     Create(crate::units::world_save::GhostInit),

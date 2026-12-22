@@ -16,7 +16,7 @@ const SLOTS: usize = 6;
 
 /// The box's host, `ee_screenscpp_dialog(box, slots, op, a, b)`.
 pub(crate) trait DialogCpp {
-    fn dialog(&self, form: Cpp, slots: &[Cell<usize>; SLOTS], op: u32, a: u32, b: u32) -> u32;
+    fn dialog(&self, slots: &[Cell<usize>; SLOTS], op: u32, a: u32, b: u32) -> u32;
 }
 
 /// `EEUIFError`: the slots and the mode (`mMode`, 0..4).
@@ -28,7 +28,6 @@ pub(crate) struct Dialog<D: DialogCpp> {
 
 /// The plans' host on the box: the mode is the kind's, the rest the box's host's over the slots.
 struct Plan<'a, D: DialogCpp> {
-    form: Cpp,
     dialog: &'a Dialog<D>,
 }
 
@@ -38,7 +37,7 @@ impl<D: DialogCpp> DialogHost for Plan<'_, D> {
             self.dialog.mode.set(a);
             return 0;
         }
-        self.dialog.cpp.dialog(self.form, &self.dialog.slots, op, a, b)
+        self.dialog.cpp.dialog(&self.dialog.slots, op, a, b)
     }
 }
 
@@ -52,11 +51,11 @@ impl<D: DialogCpp> Dialog<D> {
     pub(crate) fn new(cpp: D) -> Self {
         Dialog { slots: Default::default(), mode: Cell::new(0), cpp }
     }
-    fn plan(&self, c: &Ctx) -> Plan<'_, D> {
-        Plan { form: c.ctl, dialog: self }
+    fn plan(&self) -> Plan<'_, D> {
+        Plan { dialog: self }
     }
-    fn host(&self, c: &Ctx, op: u32) {
-        self.cpp.dialog(c.ctl, &self.slots, op, 0, 0);
+    fn host(&self, op: u32) {
+        self.cpp.dialog(&self.slots, op, 0, 0);
     }
 }
 
@@ -67,30 +66,30 @@ impl<D: DialogCpp> Kind for Dialog<D> {
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_OPEN) | (1 << EE_SCREENS_SV_CLOSE)
     }
-    fn init(&self, c: &Ctx) {
-        dialog::construct(&mut self.plan(c));
+    fn init(&self, _c: &Ctx) {
+        dialog::construct(&mut self.plan());
     }
     fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
         match v {
             EE_SCREENS_SV_OPEN => {
                 c.form_base(EE_SCREENS_SV_OPEN, 0, 0, f);
-                self.host(c, EE_SCREENS_DLG_SCALE_BACKGROUND);
-                dialog::open(&mut self.plan(c), self.mode.get());
+                self.host(EE_SCREENS_DLG_SCALE_BACKGROUND);
+                dialog::open(&mut self.plan(), self.mode.get());
                 0
             }
             EE_SCREENS_SV_CLOSE => {
-                self.host(c, EE_SCREENS_DLG_POST_CLOSED);
+                self.host(EE_SCREENS_DLG_POST_CLOSED);
                 c.form_base(EE_SCREENS_SV_CLOSE, 0, 0, f);
                 0
             }
             _ => c.form_base(v, a, b, f),
         }
     }
-    fn display_dialog(&self, c: &Ctx, display: dialog::Display) {
-        dialog::show(&mut self.plan(c), display.mode, 1, display.flag);
+    fn display_dialog(&self, _c: &Ctx, display: dialog::Display) {
+        dialog::show(&mut self.plan(), display.mode, 1, display.flag);
     }
-    fn free(&self, c: &Ctx) {
-        self.host(c, EE_SCREENS_DLG_DELETE);
+    fn free(&self, _c: &Ctx) {
+        self.host(EE_SCREENS_DLG_DELETE);
     }
 }
 

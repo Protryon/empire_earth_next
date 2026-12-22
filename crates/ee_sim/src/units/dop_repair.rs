@@ -1,7 +1,7 @@
 //! Resolve saved complex unit references in simulation order. World leases
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
-use crate::ids::{BehaviorId, UnitId};
+use crate::ids::{BehaviorId, GoalId, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -245,7 +245,7 @@ fn behavior(
 /// fixes invokes media, goal destruction, or unit callbacks.
 #[derive(Clone, Copy)]
 pub(super) struct Repaired {
-    goal: u64,
+    goal: Option<GoalId>,
     version: Version,
     classed: bool,
     primary: bool,
@@ -263,7 +263,7 @@ enum FollowUp {
 
 impl Repaired {
     /// The native staging pass requires a class and rejects failed repairs.
-    pub(super) fn native(goal: u64, (major, minor): (u32, u32), primary: bool) -> Self {
+    pub(super) fn native(goal: Option<GoalId>, (major, minor): (u32, u32), primary: bool) -> Self {
         Self { goal, version: Version { major, minor }, classed: true, primary, success: true }
     }
 
@@ -290,7 +290,7 @@ impl RecordUpdate for Repaired {
     fn apply(self, world: &mut crate::World, unit: u64) -> bool {
         use crate::world::GoalKind;
         let goal = self.goal;
-        let Some(record) = world.goals().get_raw(goal) else {
+        let Some(record) = world.goals().get(goal) else {
             return false;
         };
         match self.follow_up(record.kind) {
@@ -350,19 +350,19 @@ impl GoalRepairs {
 }
 
 struct RepairResult {
-    goal: u64,
+    goal: Option<GoalId>,
     status: i32,
 }
 
 enum Returned {
     Start,
-    Goal { goal: u64, status: i32 },
+    Goal { goal: Option<GoalId>, status: i32 },
     Cleared(usize),
     Idled,
 }
 
 enum GoalWork {
-    Repair(u64, super::goal_obj::GoalCall),
+    Repair(Option<GoalId>, super::goal_obj::GoalCall),
     Clear(usize),
     Idle,
     Classless,
@@ -402,7 +402,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
         // count only at the boundary between queues, as in the save reader.
         loop {
             let record = super::rec::unit_in(world, unit);
-            if walk.index == 0 && record.is_none_or(|u| walk.queue >= u.goal_queues().len()) {
+            if walk.index == 0 && record.is_none_or(|u| walk.queue >= u.goal_queue_count()) {
                 break;
             }
             if let Some(goal) = record.and_then(|u| u.owned_goal_queue(walk.queue)?.goal(walk.index)) {
@@ -413,7 +413,7 @@ impl RecordUpdate for (&mut GoalRepairs, Returned) {
                 let call = super::goal_obj::GoalCall::from_record(
                     goal,
                     super::rust_goal::GoalAction::Repair,
-                    world.goals().get_raw(goal),
+                    world.goals().get(goal),
                 );
                 return GoalWork::Repair(goal, call);
             }

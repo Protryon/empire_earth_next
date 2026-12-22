@@ -547,6 +547,9 @@ The Rust rewrite reuses steps 1, 3 and the schemas unchanged. Only the engine si
 
 ### Phase 3: mod layer
 
+**Superseded (2026-12-22):** the mod layer is OpenEE64's format, not the `mod.yaml` below or the triggers as data of 3.4.
+See [MODS.md](MODS.md) and [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
+
 1. `mod.yaml` manifest, load-order resolution, merge operators, provenance and conflict report, and the
    `ee-content validate|explain|diff` CLI.
 2. Runtime id assignment with legacy ids preserved; the key table written into saves (new persistent chunk,

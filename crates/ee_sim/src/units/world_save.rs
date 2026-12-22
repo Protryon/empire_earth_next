@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::UnitId;
+use crate::ids::{UnitClassHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -1416,7 +1416,7 @@ impl RecordUpdate for EeUnitsWorldGhost {
 
 pub(crate) struct GhostInit {
     pub record: EeUnitsWorldGhost,
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
 }
 
@@ -1430,11 +1430,11 @@ impl GhostInit {
             return None;
         }
         let player = *view.rts().get().mPlayers.get(ghost.player as usize)? as u64;
-        Self::new(*ghost, class, player)
+        Self::new(*ghost, Some(class), player)
     }
 
-    pub(super) fn new(record: EeUnitsWorldGhost, class: u64, player: u64) -> Option<Self> {
-        (class != 0 && player != 0).then_some(Self { record, class, player })
+    pub(super) fn new(record: EeUnitsWorldGhost, class: Option<UnitClassHandle>, player: u64) -> Option<Self> {
+        (class.is_some() && player != 0).then_some(Self { record, class, player })
     }
 
     /// Only complex constructors can reenter. Complete a simple resource
@@ -1533,7 +1533,7 @@ impl SavedTarget {
 
 #[derive(Clone, Copy)]
 pub(super) struct RestoreTarget {
-    pub goal: u64,
+    pub goal: Option<crate::ids::GoalId>,
     pub target: SavedTarget,
 }
 

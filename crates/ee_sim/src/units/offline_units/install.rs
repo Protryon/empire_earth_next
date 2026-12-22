@@ -137,6 +137,8 @@ impl UnitArchive {
             u.rts.mPrevious = previous;
             u.unit.mUnitClass = b.class.as_ref().map(|c| c.id);
             u.unit.mStats = stats;
+            // The goal queues it rebuilds name their unit.
+            world.units_mut().name(&mut u);
             row.apply(&mut u, command);
             models.apply(id, &mut u);
             let units = world.units_mut();
@@ -216,7 +218,7 @@ impl UnitArchive {
     }
 
     // Rebuild live lookup and refresh the pinned record only after the
-    // owner lists, addresses, coordinates and spatial links are final.
+    // owner lists, handles, coordinates and spatial links are final.
     pub(super) fn publish_units(&self, world: &mut World) {
         for (&id, row) in &self.rows {
             if !row.binding.stored {

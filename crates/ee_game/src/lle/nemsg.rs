@@ -6,8 +6,6 @@
 //! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
-use core::ffi::c_char;
-
 use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
@@ -184,7 +182,7 @@ fn with_outgoing<R>(m: usize, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::Outgoi
 }
 
 /// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
-pub fn label(m: usize) -> *const c_char {
+pub fn label(m: usize) -> &'static str {
     let t = message_type(m);
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).label,
@@ -206,7 +204,21 @@ pub fn execute(
     crate::gamecpp::mrecord::execute(owner, m, crate::gamecpp::mrecord::Framing::Raw, shared, sim_world)
 }
 
-/// Select the factory from the type byte within the received packet.
+/// Whether a type names a message that [`convert_memory`] can build.
+pub(super) fn is_defined(kind: u8) -> bool {
+    use ee_sim::netmsg::{
+        ffi::ee_netmsg_class_of_type, ne_records::ee_netmsg_ne_type, records::ee_netmsg_record_class,
+    };
+    match kind {
+        0x20..=0x3c => ee_netmsg_ne_type(kind).class_id != u32::MAX,
+        0x41..=0xfd => {
+            crate::gamecpp::msg_objs::builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind))
+        }
+        _ => false,
+    }
+}
+
+/// Select the factory from the type byte within the received packet. A type that names no message gives 0.
 pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
     match data.get(1) {
         Some(0x20..=0x3c) => super::netrecord::build(data, recording),
@@ -428,7 +440,7 @@ mod tests {
         assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
         assert_eq!(number, 0x12345678);
         let mut out = [0; 3];
-        assert_eq!(q.file_read(file.handle(), &mut out), Ok(()));
+        assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
         assert_eq!(&out, b"abc");
         assert!((q.io.file_read)(file.handle(), &mut out).is_err());
     }

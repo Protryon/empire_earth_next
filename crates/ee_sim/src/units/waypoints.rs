@@ -6,6 +6,7 @@
 
 use crate::astar::pm::{PathCall, WaypointProbe};
 use crate::astar::pm_host::PathDelivery;
+use crate::ids::GoalId;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
     rust_goal::GoalAction,
@@ -88,7 +89,7 @@ pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crat
     let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
     if view.active_group_handle() == 0
         || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
-        || super::location::get_in(world, view.goal_handle()).auto_waypoint
+        || super::location::get_in(world, view.goal_id()).auto_waypoint
     {
         return false;
     }
@@ -433,7 +434,7 @@ impl Snap {
                 None => Self::Location(link.prepare(GoalAction::Location)),
             }
         } else {
-            Self::Ready((taken && link.handle != 0).then(|| link.prepare(GoalAction::PathTaken)))
+            Self::Ready((taken && link.id.is_some()).then(|| link.prepare(GoalAction::PathTaken)))
         }
     }
 }
@@ -515,7 +516,7 @@ impl UnitStep<'_> {
         {
             return None;
         }
-        let goal = super::location::get_in(self.world, view.goal_handle());
+        let goal = super::location::get_in(self.world, view.goal_id());
         let [x, y, _] = goal.location;
         let (tx, ty) = (um::floor(x), um::floor(y));
         let (sx, sy) = (u.rts.mTileX, u.rts.mTileY);
@@ -608,7 +609,7 @@ impl UnitStep<'_> {
         {
             return None;
         }
-        let goal = super::location::get_in(self.world, view.goal_handle());
+        let goal = super::location::get_in(self.world, view.goal_id());
         let [tx, ty, _] = goal.location.map(um::floor);
         let start = [u.rts.mTileX, u.rts.mTileY];
         let distance = start[0].abs_diff(tx).max(start[1].abs_diff(ty));
@@ -691,7 +692,7 @@ impl UnitStep<'_> {
         if view.active_group_handle() == 0
             || !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
-            || super::location::get_in(self.world, view.goal_handle()).auto_waypoint
+            || super::location::get_in(self.world, view.goal_id()).auto_waypoint
         {
             return None;
         }
@@ -798,7 +799,7 @@ pub fn advance_outside(unit: &mut crate::world::Unit, [left, top, right, bottom]
 
 #[derive(Clone, Copy)]
 pub(crate) enum WaypointSource {
-    Group(Option<u64>),
+    Group(Option<GoalId>),
     Individual { forced: bool },
 }
 
@@ -825,7 +826,7 @@ fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (b
 
 /// Resolve the live queue flag and allocate its location together. The
 /// caller must publish the goal before preparing the following waypoint.
-pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
+pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: WaypointSource, at: [f32; 3]) -> GoalId {
     let (arg, forced_move) = waypoint_flags(world, unit, source);
     let record = crate::units::location::EeUnitsLocationGoal {
         location: at,
@@ -844,7 +845,7 @@ struct GroupPath<'a> {
 
 struct Route {
     keep_attack: bool,
-    original: Option<u64>,
+    original: Option<GoalId>,
     points: Vec<[f32; 3]>,
 }
 
@@ -880,12 +881,12 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
         if view.hit_points() < 1 || view.complex_fields().mIsDisabled || view.tile_in(world).is_none() {
             return None;
         }
-        let goal = view.goal_handle();
-        let base = world.goals().get_raw(goal);
+        let goal = view.goal_id();
+        let base = world.goals().get(goal);
         let kind = base.map_or(0, |g| g.kind);
         let attack = kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
         let keep_attack = attack && base.is_some_and(|g| !g.b1c);
-        let original = (kind == GOAL_LOCATION).then_some(goal);
+        let original = goal.filter(|_| kind == GOAL_LOCATION);
         if !attack
             && original.is_none()
             && kind != GOAL_HEAL_UNIT
@@ -930,7 +931,7 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
         if self.replaced {
             return true;
         }
-        let Some(record) = world.goals().get_raw(current) else { return false };
+        let Some(record) = world.goals().get(current) else { return false };
         let Some(order) = movement_of(record) else { return false };
         let tile = |p: [f32; 3]| (um::floor(p[0]), um::floor(p[1]));
         let target = tile(order.location);
@@ -956,7 +957,7 @@ enum GroupDelivery<'a> {
 
 #[derive(Debug, PartialEq)]
 enum Delivery {
-    Goal { goal: u64, keep_attack: bool },
+    Goal { goal: Option<GoalId>, keep_attack: bool },
     Move,
     Done,
 }
@@ -975,7 +976,7 @@ impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
         let GroupDelivery::Following { route, replaced } = self else { unreachable!() };
         if let Some(at) = route.points.pop() {
             let goal = auto_waypoint_in(world, unit, WaypointSource::Group(route.original), at);
-            Delivery::Goal { goal, keep_attack: route.keep_attack }
+            Delivery::Goal { goal: Some(goal), keep_attack: route.keep_attack }
         } else if (ResumeRoute { replaced: *replaced }).apply(world, unit) {
             Delivery::Move
         } else {
@@ -1096,7 +1097,7 @@ enum AfterPath {
 
 pub(super) fn auto_waypoint_queued(world: &crate::World, unit: u64) -> bool {
     let Some(u) = crate::units::rec::unit_in(world, unit) else { return false };
-    u.complex.mGoalState.is_some_and(|goal| super::goals::auto_waypoint_in(world.goals(), goal.to_raw()))
+    u.complex.mGoalState.is_some_and(|goal| super::goals::auto_waypoint_in(world.goals(), goal))
         && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1)
 }
 

@@ -11,24 +11,7 @@ use crate::editor::editor_conditions::{ConditionTypes, Cx};
 use crate::editor::editor_effects::*;
 use crate::editor::editor_form::SharedEditorModel;
 use crate::editor::editor_records::Fields;
-
-// ---- the screens' slots (`ee_screens_secd_call`'s and `ee_screens_sefx_call`'s `what`)
-
-pub const CHOOSE_EFFECT_RADIO: u32 = 18;
-pub const EE_SCREENS_SESC_SORT: u32 = 1;
-pub const EE_SCREENS_SESC_MOVE_DOWN: u32 = 2;
-pub const EE_SCREENS_SESC_MOVE_UP: u32 = 3;
-pub const EE_SCREENS_SESC_DELETE: u32 = 4;
-pub const EE_SCREENS_SESC_DUPLICATE: u32 = 5;
-pub const EE_SCREENS_SESC_NEW: u32 = 6;
-pub const EE_SCREENS_SESC_ACTIVATE: u32 = 7;
-pub const EE_SCREENS_SESC_STORE: u32 = 8;
-pub const EE_SCREENS_SESC_LOAD: u32 = 10;
-pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
-/// `ChangeConditionType` / `ChangeEffectType`; `ChangeEffectAction`.
-pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
-pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
-pub const EE_SCREENS_SESC_AI_ATTRIBUTE: u32 = 15;
+use crate::editor::editor_tsubs::PageEvent;
 
 /// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,19 +103,6 @@ fn store_texts<H: DetailHost + ?Sized, F>(c: &mut Fx<H, F>, fields: [RecordText;
     c.set_record_text(fields[1], &text, sim_world);
 }
 
-fn list_op(what: u32, k: i32) -> Option<ListEdit> {
-    let index = k as u32;
-    Some(match what {
-        EE_SCREENS_SESC_SORT => ListEdit::Sort,
-        EE_SCREENS_SESC_MOVE_DOWN => ListEdit::MoveDown(index),
-        EE_SCREENS_SESC_MOVE_UP => ListEdit::MoveUp(index),
-        EE_SCREENS_SESC_DELETE => ListEdit::Delete(index),
-        EE_SCREENS_SESC_DUPLICATE => ListEdit::Duplicate(index),
-        EE_SCREENS_SESC_NEW => ListEdit::New,
-        _ => return None,
-    })
-}
-
 // ---- the condition screen
 
 /// The model-backed condition screen (`EESETSCondition`).
@@ -178,8 +148,8 @@ impl ConditionScreen {
         at(h, self.types.model.clone(), entry)
     }
 
-    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
-        h.entry(sel.wrapping_add(1) as u32, sim_world)
+    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) -> Entry {
+        h.entry(sel.wrapping_add(1), sim_world)
     }
 
     fn type_call<H: DetailHost + ?Sized>(
@@ -197,14 +167,14 @@ impl ConditionScreen {
         );
     }
 
-    /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
-    pub fn call<H: DetailHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
-        if let Some(op) = list_op(what, sel.wrapping_add(1)) {
-            h.edit_list(op, sim_world);
+    /// What the trigger tab asks of the page with its selection `sel`.
+    pub fn event<H: DetailHost + ?Sized>(&self, h: &mut H, event: PageEvent, sel: u32, sim_world: &mut ee_sim::World) {
+        if let Some(edit) = event.list_edit(sel.wrapping_add(1)) {
+            h.edit_list(edit, sim_world);
             return;
         }
-        match what {
-            EE_SCREENS_SESC_ACTIVATE => {
+        match event {
+            PageEvent::Activate => {
                 {
                     let n = h.player_count();
                     let mut model = self.types.model.lock();
@@ -219,7 +189,7 @@ impl ConditionScreen {
                 self.type_call(h, DetailEvent::Show, None, sim_world);
                 self.refresh(h, sel, sim_world);
             }
-            EE_SCREENS_SESC_STORE => {
+            PageEvent::Store => {
                 // the original reads a missing condition: nothing here
                 let Some(e) = self.entry(h, sel, sim_world) else { return };
                 self.with_cx(
@@ -235,30 +205,32 @@ impl ConditionScreen {
                     sim_world,
                 );
             }
-            EE_SCREENS_SESC_LOAD => self.load(h, sel, sim_world),
-            EE_SCREENS_SESC_REFRESH => self.refresh(h, sel, sim_world),
-            EE_SCREENS_SESC_CHANGE_TYPE => {
-                let e = self.entry(h, sel, sim_world);
-                let ty = self.types.model.lock().trigger_types.condition;
-                if ty == self.ty.load(Ordering::Relaxed) {
-                    return;
-                }
-                self.type_call(h, DetailEvent::Hide, None, sim_world);
-                self.ty.store(ty, Ordering::Relaxed);
-                self.type_call(h, DetailEvent::Show, None, sim_world);
-                // the original loads a missing condition: not here
-                if e.is_some() {
-                    self.type_call(h, DetailEvent::Load, e, sim_world);
-                }
-                self.refresh(h, sel, sim_world);
-            }
+            PageEvent::Load => self.load(h, sel, sim_world),
+            PageEvent::Refresh => self.refresh(h, sel, sim_world),
             _ => {}
         }
     }
 
+    /// `ChangeConditionType`: the type chosen in the shared model shown, the entry loaded into it.
+    pub fn change_type<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
+        let e = self.entry(h, sel, sim_world);
+        let ty = self.types.model.lock().trigger_types.condition;
+        if ty == self.ty.load(Ordering::Relaxed) {
+            return;
+        }
+        self.type_call(h, DetailEvent::Hide, None, sim_world);
+        self.ty.store(ty, Ordering::Relaxed);
+        self.type_call(h, DetailEvent::Show, None, sim_world);
+        // the original loads a missing condition: not here
+        if e.is_some() {
+            self.type_call(h, DetailEvent::Load, e, sim_world);
+        }
+        self.refresh(h, sel, sim_world);
+    }
+
     /// `Load`: the selected condition's name and text, its type shown and loaded (an object condition keeps its
     /// own screen).
-    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let entry_ty = self.with_cx(
             h,
@@ -284,7 +256,7 @@ impl ConditionScreen {
     }
 
     /// `RefreshControls`: a condition still named `<...>` renamed from its type, player, chat text or trigger.
-    fn refresh<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn refresh<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let mut c = self.cx(h, Some(e));
         if c.record_text(RecordText::ConditionName, sim_world).first() != Some(&b'<') {
@@ -371,8 +343,8 @@ impl EffectScreen {
         at(h, self.types.model.clone(), entry)
     }
 
-    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) -> Entry {
-        h.entry(sel.wrapping_add(1) as u32, sim_world)
+    fn entry<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) -> Entry {
+        h.entry(sel.wrapping_add(1), sim_world)
     }
 
     fn type_call<H: DetailHost + ?Sized>(
@@ -390,18 +362,17 @@ impl EffectScreen {
         );
     }
 
-    /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
-    pub fn call<H: DetailHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32, sim_world: &mut ee_sim::World) {
-        if let Some(op) = list_op(what, sel.wrapping_add(1)) {
-            h.edit_list(op, sim_world);
-            if what == EE_SCREENS_SESC_DELETE {
+    /// What the trigger tab asks of the page with its selection `sel`.
+    pub fn event<H: DetailHost + ?Sized>(&self, h: &mut H, event: PageEvent, sel: u32, sim_world: &mut ee_sim::World) {
+        if let Some(edit) = event.list_edit(sel.wrapping_add(1)) {
+            h.edit_list(edit, sim_world);
+            if event == PageEvent::Delete {
                 self.type_call(h, DetailEvent::Hide, None, sim_world);
             }
             return;
         }
-        match what {
-            CHOOSE_EFFECT_RADIO => self.fx(h, None).choose_radio(sel as usize, sim_world),
-            EE_SCREENS_SESC_ACTIVATE => {
+        match event {
+            PageEvent::Activate => {
                 {
                     let n = h.player_count();
                     for picker in &mut self.types.model.lock().trigger_draft.effect_players {
@@ -413,7 +384,7 @@ impl EffectScreen {
                 toolbar.description_visible = false;
                 toolbar.alpha_sort_visible = true;
             }
-            EE_SCREENS_SESC_STORE => {
+            PageEvent::Store => {
                 // the original reads a missing effect: nothing here
                 let Some(e) = self.entry(h, sel, sim_world) else { return };
                 self.with_fx(
@@ -427,44 +398,54 @@ impl EffectScreen {
                     sim_world,
                 );
             }
-            EE_SCREENS_SESC_LOAD => self.load(h, sel, sim_world),
-            EE_SCREENS_SESC_REFRESH => {
+            PageEvent::Load => self.load(h, sel, sim_world),
+            PageEvent::Refresh => {
                 if let Some(e) = self.entry(h, sel, sim_world) {
                     self.type_call(h, DetailEvent::UpdateName, Some(e), sim_world);
-                }
-            }
-            EE_SCREENS_SESC_CHANGE_TYPE => {
-                let e = self.entry(h, sel, sim_world);
-                let ty = self.types.model.lock().trigger_types.effect;
-                if ty == self.ty.load(Ordering::Relaxed) {
-                    return;
-                }
-                self.type_call(h, DetailEvent::Hide, None, sim_world);
-                self.ty.store(ty, Ordering::Relaxed);
-                self.type_call(h, DetailEvent::Show, None, sim_world);
-                // the original loads a missing effect: not here
-                if e.is_some() {
-                    self.type_call(h, DetailEvent::Load, e, sim_world);
-                }
-            }
-            EE_SCREENS_SESC_AI_ATTRIBUTE => {
-                let mut c = self.fx(h, None);
-                let line = c.choice(1).selected.unwrap_or(u32::MAX);
-                self.types.ai.show_ranges(&mut c, line, sim_world);
-            }
-            EE_SCREENS_SESC_CHANGE_ACTION => {
-                // the original passes a missing effect on: not here
-                let e = self.entry(h, sel, sim_world);
-                if e.is_some() {
-                    self.type_call(h, DetailEvent::ChangeAction, e, sim_world);
                 }
             }
             _ => {}
         }
     }
 
+    /// `ChangeEffectType`: the type chosen in the shared model shown, the entry loaded into it.
+    pub fn change_type<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
+        let e = self.entry(h, sel, sim_world);
+        let ty = self.types.model.lock().trigger_types.effect;
+        if ty == self.ty.load(Ordering::Relaxed) {
+            return;
+        }
+        self.type_call(h, DetailEvent::Hide, None, sim_world);
+        self.ty.store(ty, Ordering::Relaxed);
+        self.type_call(h, DetailEvent::Show, None, sim_world);
+        // the original loads a missing effect: not here
+        if e.is_some() {
+            self.type_call(h, DetailEvent::Load, e, sim_world);
+        }
+    }
+
+    /// `ChangeEffectAction`: the type rearranged for the chosen action.
+    pub fn change_action<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
+        // the original passes a missing effect on: not here
+        let e = self.entry(h, sel, sim_world);
+        if e.is_some() {
+            self.type_call(h, DetailEvent::ChangeAction, e, sim_world);
+        }
+    }
+
+    /// The AI effect's ranges for its chosen attribute.
+    pub fn show_ai_attribute<H: DetailHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let mut c = self.fx(h, None);
+        let line = c.choice(1).selected.unwrap_or(u32::MAX);
+        self.types.ai.show_ranges(&mut c, line, sim_world);
+    }
+
+    pub fn choose_radio<H: DetailHost + ?Sized>(&self, h: &mut H, index: usize, sim_world: &mut ee_sim::World) {
+        self.fx(h, None).choose_radio(index, sim_world);
+    }
+
     /// `Load`: the selected effect's name and text, its type shown and loaded.
-    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: i32, sim_world: &mut ee_sim::World) {
+    fn load<H: DetailHost + ?Sized>(&self, h: &mut H, sel: u32, sim_world: &mut ee_sim::World) {
         let Some(e) = self.entry(h, sel, sim_world) else { return };
         let entry_ty = self.with_fx(
             h,
@@ -570,16 +551,13 @@ mod tests {
 
     #[test]
     fn list_slots_pass_the_entry_after_the_selection() {
-        assert_eq!(list_op(EE_SCREENS_SESC_MOVE_UP, 5), Some(ListEdit::MoveUp(5)));
-        assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some(ListEdit::Sort));
-        assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
         h.edits.clear();
         assert!(screen.types.model.lock().trigger_draft.effect_captions[..3].iter().all(|label| label.visible));
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_DELETE, 2, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Delete, 2, sim_world));
         assert_eq!(h.edits, [ListEdit::Delete(3)]);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_none());
         assert!(h.lookups.is_empty());
@@ -596,7 +574,7 @@ mod tests {
             draft.set(false, b"Entry");
             draft.set(true, b"Description");
         }
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_STORE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Store, 0, sim_world));
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(screen.owner.command(|sim_world| effect_type(&h, sim_world)), 0);
         assert_eq!(h.lookups, [1]);
@@ -613,14 +591,14 @@ mod tests {
         let owner = crate::sim_world::cell();
         let screen = EffectScreen { ty: AtomicU32::new(3), owner, types: Default::default() };
         let mut h = log(screen.owner, 3);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
         {
             let target = &mut screen.types.model.lock().trigger_draft.effect_targets.choices[0];
             target.lines = vec![Vec::new(); 6].into();
             target.select(5);
         }
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_CHANGE_ACTION, 0, sim_world));
+        screen.owner.command(|sim_world| screen.change_action(&mut h, 0, sim_world));
         let numbers =
             screen.owner.command(|sim_world| Fields::read(owner, h.effect, sim_world)).unwrap().effect().unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 3, 3));
@@ -631,13 +609,13 @@ mod tests {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(screen.owner, 0);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.change_type(&mut h, 0, sim_world));
         assert_eq!(h.lookups, [1]);
         assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
         let mut h = log(screen.owner, 0);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.change_type(&mut h, 0, sim_world));
         assert_eq!(screen.ty.load(Ordering::Relaxed), 1);
     }
 
@@ -645,7 +623,7 @@ mod tests {
     fn effect_load_publishes_the_builtin_type() {
         let screen = EffectScreen { ty: AtomicU32::new(3), owner: crate::sim_world::cell(), types: Default::default() };
         let mut h = log(screen.owner, 0);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Load, 0, sim_world));
         assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
         assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
     }
@@ -709,7 +687,7 @@ mod tests {
             types: Default::default(),
         };
         let mut h = log(screen.owner, 0);
-        screen.owner.command(|sim_world| screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0, sim_world));
+        screen.owner.command(|sim_world| screen.event(&mut h, PageEvent::Activate, 0, sim_world));
         assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
         assert_eq!(h.player_requests, 1);
     }

@@ -85,18 +85,22 @@ impl<'a> SavedUnit<'a> {
         )
     }
 
-    pub(super) fn prepare_transport(&self, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
+    pub(super) fn prepare_transport(
+        &self,
+        group: u64,
+        load: &mut Vec<u64>,
+    ) -> (Option<crate::ids::UnitClassHandle>, u64) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get_raw(group) {
             load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
         }
-        let Some(unit) = world.units().get_by_handle(handle) else { return (0, 0) };
+        let Some(unit) = world.units().get_by_handle(handle) else { return (None, 0) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
             crate::units::kinds::EE_UNIT_CLASS_KINDS
                 .get(c.fields.mCategory as usize)
                 .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
         });
-        (class.map_or(0, crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
+        (class.map(crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
     }
 }
 
@@ -222,7 +226,7 @@ mod tests {
                 let missing = records.saved(u32::MAX);
                 assert_eq!(missing.target_tile(), None);
                 assert!(!missing.can_gather(0));
-                assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (0, 0));
+                assert_eq!(missing.prepare_transport(0, &mut Vec::new()), (None, 0));
                 assert_eq!(missing.attribute(33, true), 0);
             },
             sim_world,
@@ -241,7 +245,7 @@ mod tests {
             assert_eq!(target.target_tile(), Some((handle, [15, 7])));
             assert_eq!(target.living_handle(), None);
             assert_ne!(target.complex_handle(), 0);
-            assert_eq!(target.prepare_transport(0, &mut Vec::new()), (0, target.complex_handle()));
+            assert_eq!(target.prepare_transport(0, &mut Vec::new()), (None, target.complex_handle()));
         });
     }
 

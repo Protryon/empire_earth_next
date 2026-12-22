@@ -36,7 +36,7 @@ compiled unmodified from the `lua-src` crate by `mlua-sys` (`lua55`, `vendored`)
   | Old macro | Now |
   |---|---|
   | fixed hash seed | `lua_newstate(alloc, host, HASH_SEED)` |
-  | `table.sort` without pivot randomisation | `ai/lua_sort.rs`: 5.5.1's quicksort, statement for statement, with `l_randomizePivot` a constant (`~0`, what ltablib.c suggests); installed over the library's function |
+  | `table.sort` without pivot randomisation | `ee_lua::sort`: 5.5.1's quicksort, statement for statement, with `l_randomizePivot` a constant (`~0`, what ltablib.c suggests); installed over the library's function |
   | `nan`, `inf`, `-inf` | the host's `tostring`, `print` and `string.format("%s")`; `..` of a non-finite float gives the C library's text |
   | `^` integral only | not kept: `^` is the C library's `pow` (x^2 is x*x). No script uses `^` |
   | ASCII character classes | not kept: the string library follows the C locale for bytes above 127. The scripts and the names the engine hands them are ASCII |

@@ -593,18 +593,21 @@ impl MenuHost for Form {
             }
             MenuEffect::Multiplayer(enabled) => game.sc_game_state_multiplayer(enabled),
             MenuEffect::DeleteEditor => {
-                let manager = game.tp_ui_manager();
-                game.rc_delete_editor(manager, sim_world);
+                if let Some(manager) = game.tp_ui_manager() {
+                    game.rc_delete_editor(manager, sim_world);
+                }
             }
             // AoC has no EE1 service object. The historical replay host does.
             MenuEffect::DisconnectLegacyLobby => {}
             MenuEffect::CreateEditor => {
-                let manager = game.tp_ui_manager();
-                game.rc_create_editor(manager, sim_world);
+                if let Some(manager) = game.tp_ui_manager() {
+                    game.rc_create_editor(manager, sim_world);
+                }
             }
             MenuEffect::StartEditor => {
-                let manager = game.tp_ui_manager();
-                game.rc_start_editor(manager, sim_world);
+                if let Some(manager) = game.tp_ui_manager() {
+                    game.rc_start_editor(manager, sim_world);
+                }
             }
             MenuEffect::NewCivilization => game_calls::new_civilization(&mut game),
             MenuEffect::ForgetMainForm => game.rc_forget_main_form(),

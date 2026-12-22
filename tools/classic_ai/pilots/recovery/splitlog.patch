@@ -1,0 +1,57 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -889,6 +889,34 @@
+     end
+ end
+
++-- A whole pass can pick one tree. Share the nearest stand when
++-- another reachable tree has room for the new cutter.
++local function tree_for(view, memory, worker, first)
++    if view.epoch < 2 or not U().hire_for_jobs(memory) then return first end
++    local limit = T.b(memory, "mining_limit")
++    if R.gatherers(first.id) < limit then return first end
++    local near = R.memo("trees_" .. first.id, function()
++        local sites = {}
++        for _, id in ipairs(ai.resources{kind="wood", near={first.x,first.y,4}, limit=12}) do
++            local t = R.unit(id)
++            if id ~= first.id and t and not R.danger_at(memory, t.x, t.y)
++                and #ai.seen{enemy=true, armed=true, near={t.x,t.y,8}, limit=1} == 0 then
++                sites[#sites+1] = t
++            end
++        end
++        return sites
++    end)
++    for _, t in ipairs(near) do
++        if R.gatherers(t.id) < limit and ai.reach(worker.x, worker.y, t.x, t.y)
++            and not R.tower_risk(memory, worker, t, true) then
++            print(string.format("classic_lua arrival.split id=%d from=%d to=%d before=%d after=%d",
++                worker.id, first.id, t.id, R.gatherers(first.id), R.gatherers(t.id)))
++            return t
++        end
++    end
++    return first
++end
++
+ local function log_wood_order(rm, u, tree, pass)
+     local old = u.released
+     print(string.format("classic_lua crew.%s worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+@@ -918,6 +946,7 @@
+             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
+                 or R.find_resource_target(view, memory, r, u, false)
+             if res ~= nil then
++                if res.kind == "wood" then res = tree_for(view, memory, u, res) end
+                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                     log_wood_order(rm, u, res, "fallback")
+                 end
+@@ -1109,8 +1138,9 @@
+                         while n > 0 and #idle > 0 do
+                             if R.tower_risk(memory, idle[1], target) then break end
+                             local u = take()
+-                            if R.send_to_gather(memory, u.id, target) and u.released then
+-                                log_wood_order(rm, u, target, "demand")
++                            local tree = tree_for(view, memory, u, target)
++                            if R.send_to_gather(memory, u.id, tree) and u.released then
++                                log_wood_order(rm, u, tree, "demand")
+                             end
+                             n = n - 1
+                         end

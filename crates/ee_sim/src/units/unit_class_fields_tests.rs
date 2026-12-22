@@ -171,7 +171,7 @@ fn behaviour_and_patrol_from_the_first_eight_commands() {
     assert_eq!(f.mCommands[8], COMMAND_BEHAVIOR);
     let mut scripts = crate::units::script::Scripts::default();
     let name = b"ucf_test_patrol";
-    let script =
+    let (_, script) =
         scripts.get_or_publish(name, Some(crate::units::script::prepare_script(name, &mut OneScript))).unwrap();
     assert!(script.actions.contains_key(&ACTION_GET_NEXT_PATROL_POINT));
     let f = fill(&r, &EeUnitsUnitClassFillIn { has_patrol_action: has_patrol_action(script), ..input() });

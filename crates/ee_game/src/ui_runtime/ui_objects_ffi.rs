@@ -136,7 +136,7 @@ pub(crate) fn ui_message(
         }
         EE_SCREENS_UI_OP_PROCESS_EVENT => {
             if let Some(event) = UI.matching(owner).and_then(|rec| rec.take_event(a as usize)) {
-                event.process(0, b as usize, sim_world);
+                event.process(0, None, sim_world);
             }
             0
         }

@@ -766,6 +766,7 @@ mod multi_world_tests {
         world.unit_classes_mut().insert(class_id, cls);
 
         let mut map = Box::new(Map::new(1.0));
+        world.name_map(&mut map);
         map.rts.mSize = 2;
         map.set_player_count(2);
         map.reserve_tiles(1);
@@ -778,7 +779,7 @@ mod multi_world_tests {
         let mut sim_player = Box::new(Player::new());
         sim_player.rts.mPlayerID = 1;
         sim_player.rts.mSaveVisMap = true;
-        let player = sim_player.as_handle();
+        let player = world.name_player(&mut sim_player);
         let player_id = PlayerId::new(1).unwrap();
         world.set_player(player_id, sim_player);
 

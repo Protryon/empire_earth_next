@@ -92,6 +92,11 @@ fn put32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+/// The most rows a table's text may leave out (its row count, or a row number, past the rows it lists). Each one takes
+/// a whole record and nothing in the text, so a short text could ask for gigabytes. The game's own tables leave out up
+/// to about 3,700 (dbtechtree); a row that is listed does not count.
+const MAX_UNLISTED: i64 = 1 << 16;
+
 fn new_record(bytes: Option<&'static [u8]>, size: usize) -> Vec<u8> {
     match bytes {
         Some(b) => b.to_vec(),
@@ -119,7 +124,7 @@ fn push_record(recs: &mut Vec<u8>, bytes: Option<&'static [u8]>, size: usize) ->
 }
 
 /// "A|B[n]" -> A, B, n (B empty for "A[n]"; n 0 for a single string).
-fn lead_spec(spec: &str) -> (&str, &str, usize) {
+pub fn lead_spec(spec: &str) -> (&str, &str, usize) {
     let bar = spec.find('|');
     let br = spec.find('[');
     let n = match br {
@@ -991,12 +996,14 @@ impl Content {
     /// Row storage for n rows, or a failure as the C++ vector's allocation failure (`Run` reports it the same way).
     /// Past `MAX_ROWS` it fails without asking: macOS and Linux overcommit, so a reservation of billions of rows
     /// succeeds there and the process is killed when the rows are written, where Windows refuses it. The limit makes
-    /// every platform refuse the same tables.
-    fn row_slots(name: &str, n: i64) -> Res<Vec<Row>> {
+    /// every platform refuse the same tables. `unlisted` is how many more rows of the table the text may leave out
+    /// ([`MAX_UNLISTED`]); this list's come off it.
+    fn row_slots(name: &str, n: i64, listed: usize, unlisted: &mut i64) -> Res<Vec<Row>> {
         /// 16,777,216 rows, thousands of times any real table: a count past it is a typo or a broken file.
         const MAX_ROWS: i64 = 1 << 24;
         let mut rows: Vec<Row> = Vec::new();
-        if !(0..=MAX_ROWS).contains(&n) || rows.try_reserve_exact(n as usize).is_err() {
+        *unlisted -= n - listed as i64;
+        if *unlisted < 0 || !(0..=MAX_ROWS).contains(&n) || rows.try_reserve_exact(n as usize).is_err() {
             fail!(name, ": bad allocation");
         }
         rows.resize_with(n as usize, Row::default);
@@ -1020,6 +1027,7 @@ impl Content {
             let the_id = t.find_field("mID").expect("mID");
             let layout = self.get_layout()?;
             let mut recs: Vec<u8> = Vec::new();
+            let mut unlisted = MAX_UNLISTED;
             for (k, b) in layout.blocks.iter().enumerate() {
                 let k64 = k as i64;
                 let at = Placed { pos: k64, list: layout.epochs.clone(), at: k, line: b.line };
@@ -1036,7 +1044,7 @@ impl Content {
                 for p in &b.nodes {
                     n = n.max(p.pos + 1);
                 }
-                let mut rows = Content::row_slots(t.name, n)?;
+                let mut rows = Content::row_slots(t.name, n, b.nodes.len(), &mut unlisted)?;
                 for p in &b.nodes {
                     let r = self.build_row(t, p, false, &NODE_KEYS, &mut recs)?;
                     if !present(p.map().find(b"mID")) {
@@ -1061,7 +1069,7 @@ impl Content {
             for p in &d.rows {
                 n = n.max(p.pos + 1);
             }
-            let mut rows = Content::row_slots(t.name, n)?;
+            let mut rows = Content::row_slots(t.name, n, d.rows.len(), &mut { MAX_UNLISTED })?;
             let mut listed = vec![false; n as usize];
             let mut recs: Vec<u8> = Vec::new();
             reserve(&mut recs, t.record.size as usize * d.rows.len(), t.name)?;
@@ -1291,11 +1299,26 @@ mod tests {
     #[test]
     fn huge_row_counts_fail_as_allocation_failures() {
         // refused on every platform, not only where the allocation fails (one past the limit too)
-        for rows in ["4294967295", "16777217"] {
+        for rows in ["4294967295", "16777217", "65537"] {
             let text = format!("#rows {rows}\nrow,id\n");
             let mut c = content_of(&[("dbworld", &text)]);
             assert!(err_text(c.compile(table("dbworld"))).contains("bad allocation"), "{rows}");
         }
+    }
+
+    #[test]
+    fn only_the_rows_left_out_are_limited() {
+        let compile = |text: &str| content_of(&[("dbworld", text)]).compile(table("dbworld"));
+        let size = table("dbworld").record.size as usize;
+        for (last, fits) in [(65_536, true), (65_537, false)] {
+            // 65,536 or 65,537 unlisted rows, then the one that is
+            let built = compile(&dbworld_csv(&format!("{last},far,1,0,0,0\n")));
+            assert_eq!(built.as_ref().map(Vec::len).ok(), fits.then_some(4 + (last + 1) * size), "{last}");
+        }
+        // more rows than that, listed
+        let rows: String = (1_000..71_000).map(|i| format!("{i},r{i},1,0,0,0\n")).collect();
+        let built = compile(&dbworld_csv(&rows)).map_err(|e| String::from_utf8_lossy(&e.text).into_owned());
+        assert_eq!(built.map(|b| b.len()), Ok(4 + 71_000 * size));
     }
 
     #[test]

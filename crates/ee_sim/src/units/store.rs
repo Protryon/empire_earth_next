@@ -109,7 +109,7 @@ impl EeUnitRecord {
             r.commandable = p.mIsCommandable.into();
             r.formation_slot = p.mFormationSlot.into();
             if let Some(goal) = p.mGoalState {
-                r.goal_kind = world.goals().kind_id(goal.to_raw()).0.into();
+                r.goal_kind = world.goals().kind_id(goal).0.into();
             }
             r.command = crate::units::script::command_kind(world, p.mCommand).into();
         }
@@ -377,7 +377,7 @@ pub(crate) fn stage(world: &mut crate::World, r: EeUnitRecord) -> u64 {
     u.complex.mIsCommandable = r.commandable != 0;
     u.complex.mFormationSlot = r.formation_slot as u32;
     u.complex.mCommand = command;
-    u.complex.mGoalState = goal.and_then(crate::ids::GoalId::from_raw);
+    u.complex.mGoalState = goal;
     u.rts.mInUnitStore = true;
     let object = u.as_handle();
     world.insert_listing(r.id, Listing { unit, object, owner: r.owner, player: r.player });

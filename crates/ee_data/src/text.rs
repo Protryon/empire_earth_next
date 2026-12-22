@@ -435,26 +435,47 @@ pub fn encode_text_into(text: &[u8], out: &mut Vec<u8>) -> Res<()> {
     Ok(())
 }
 
+/// A character past ASCII's printable ones that a YAML document must not hold as it is (YAML 1.2, 5.1).
+fn unprintable(ch: char) -> bool {
+    matches!(ch, '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
+}
+
+fn escape(ch: char, out: &mut Vec<u8>) {
+    let cp = ch as u32;
+    out.extend_from_slice(if cp <= 0xff { format!("\\x{cp:02x}") } else { format!("\\u{cp:04x}") }.as_bytes());
+}
+
 /// The game's text (UTF-8) -> a double-quoted YAML scalar: what `encode_text` reads back. A byte that is not part of
 /// a well-formed sequence is written as U+FFFD.
 pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
     let mut out = vec![b'"'];
     for ch in String::from_utf8_lossy(bytes).chars() {
-        let cp = ch as u32;
         if ch == '"' || ch == '\\' {
             out.push(b'\\');
-            out.push(cp as u8);
-        } else if cp < 0x20 {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.extend_from_slice(b"\\x");
-            out.push(HEX[(cp >> 4) as usize]);
-            out.push(HEX[(cp & 15) as usize]);
+            out.push(ch as u8);
+        } else if ch < ' ' || unprintable(ch) {
+            escape(ch, &mut out);
         } else {
             out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
         }
     }
     out.push(b'"');
     out
+}
+
+/// A document of `quote_text`'s scalars from before it escaped [`unprintable`] characters -> the one it writes now;
+/// none when it has no such character.
+pub fn escape_unprintable(document: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(document).ok().filter(|t| t.contains(unprintable))?;
+    let mut out = Vec::with_capacity(document.len());
+    for ch in text.chars() {
+        if unprintable(ch) {
+            escape(ch, &mut out);
+        } else {
+            out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+    }
+    Some(out)
 }
 
 /// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/tables.py ID_RE).
@@ -940,6 +961,14 @@ b: [1]
         // what quote_text writes, the reader gives back as the same bytes
         let n = yaml(&format!("k: {}\n", String::from_utf8(quote_text("x\"\\\n\té😀".as_bytes())).unwrap())).unwrap();
         assert_eq!(text_value(n.find(b"k"), b"w", "k").unwrap(), "x\"\\\n\té😀".as_bytes());
+        // every character there is, one name each: ASCII's printable ones as they are
+        for block in 0..=0x10ffff / 256u32 {
+            let name: String = (block * 256..(block + 1) * 256).filter_map(char::from_u32).collect();
+            let quoted = quote_text(name.as_bytes());
+            let n = yaml(&format!("k: {}\n", String::from_utf8(quoted).unwrap())).unwrap();
+            assert_eq!(text_value(n.find(b"k"), b"w", "k").unwrap(), name.as_bytes(), "{block:#x}00");
+        }
+        assert_eq!(quote_text("\x7f\u{85}\u{9f}\u{ffff}".as_bytes()), "\"\\x7f\u{85}\\x9f\\uffff\"".as_bytes());
         // a stray byte is written as U+FFFD
         assert_eq!(quote_text(b"a\xe9"), "\"a\u{fffd}\"".as_bytes().to_vec());
     }

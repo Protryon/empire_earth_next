@@ -18,7 +18,7 @@ use crate::world::state::World;
 use crate::world::ui_posts::UiPost;
 use std::collections::BTreeMap;
 
-use crate::ids::GroupId;
+use crate::ids::{GoalId, GroupId, UnitClassHandle};
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
 /// follow it, the units' flags (zero but for a loaded request) and a word (0 but for a loaded request).
@@ -54,12 +54,12 @@ fn group_in(world: &World, g: GroupId) -> &Group {
     world.groups().get(g).expect("live group")
 }
 
-/// Returns the owning player handle of group `g` in `w` (0 if none/stale).
+/// Returns the owning player handle of group `g` in `w` (`None` for a missing group).
 pub fn player_of_in(w: &World, g: GroupId) -> u64 {
     w.groups().get(g).map_or(0, |gr| gr.player)
 }
 
-/// Returns the formation handle of group `g` in `w` (0 if none/stale).
+/// Returns the formation handle of group `g` in `w` (`None` for a missing group).
 pub fn formation_of_in(w: &World, g: GroupId) -> u64 {
     w.groups().get(g).map_or(0, |gr| gr.formation)
 }
@@ -92,22 +92,22 @@ pub fn selected_formation_type(world: &World) -> i32 {
     SelectedFormation.query_in(world, super::player_units::Roster::Current)
 }
 
-/// Returns `mKindFlags` of group `g` (0 if none/stale).
+/// Returns `mKindFlags` of group `g` (`None` for a missing group).
 pub fn kind_flags_of(world: &World, g: GroupId) -> i32 {
     world.groups().get(g).map_or(0, |gr| gr.kind_flags)
 }
 
-/// Returns the active group's owned goal handle (0 if none/stale).
-pub fn goal_of(world: &World, g: GroupId) -> u64 {
-    world.groups().get(g).map_or(0, |gr| gr.goal)
+/// Returns the active group's owned goal handle (`None` for a missing group).
+pub fn goal_of(world: &World, g: GroupId) -> Option<GoalId> {
+    world.groups().get(g).and_then(|gr| gr.goal)
 }
 
 #[cfg(test)]
-pub(crate) fn set_goal_raw(h: &impl GroupHost, g: GroupId, goal: u64, sim_world: &mut crate::World) {
+pub(crate) fn set_goal_raw(h: &impl GroupHost, g: GroupId, goal: Option<GoalId>, sim_world: &mut crate::World) {
     apply_group_mutation(h, GroupOrder { group: g, goal: Some(goal), ..GroupOrder::new(g) }, sim_world);
 }
 
-/// Returns a selection's saved-group handle (0 if none/stale).
+/// Returns a selection's saved-group handle (`None` for a missing group).
 pub fn saved_group_of(world: &World, g: GroupId) -> u64 {
     world.groups().get(g).map_or(0, |gr| gr.saved_group)
 }
@@ -117,7 +117,7 @@ pub fn set_saved_group_in<H: GroupHost>(h: &H, g: GroupId, saved: u64, sim_world
     apply_group_mutation(h, SelectionChange { group: g, saved: Some(saved), stamp: false }, sim_world);
 }
 
-/// Returns a selection's last change timestamp (0 if none/stale).
+/// Returns a selection's last change timestamp (`None` for a missing group).
 pub fn change_time_of(world: &World, g: GroupId) -> i32 {
     world.groups().get(g).map_or(0, |gr| gr.change_time)
 }
@@ -141,7 +141,8 @@ pub(crate) struct GroupOrder {
     pub together: Option<bool>,
     pub special_attack: bool,
     pub reset_offsets: bool,
-    pub goal: Option<u64>,
+    /// `Some(None)` takes the group's goal away; `None` leaves it.
+    pub goal: Option<Option<GoalId>>,
 }
 
 impl GroupOrder {
@@ -202,7 +203,7 @@ pub struct GroupUnit {
     pub player: u64,
     pub complex: u64,
     pub active_group: Option<GroupId>,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub unit_type: i64,
     pub kind_flags: i64,
     pub category: i64,
@@ -803,9 +804,9 @@ pub trait GroupHost: super::group_host::GroupWorld {
         }
     }
     /// `delete goal`
-    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World);
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World);
     /// the goal is a location goal using group movement (`SetGoal`)
-    fn goal_moves_together(world: &World, goal: u64) -> bool;
+    fn goal_moves_together(world: &World, goal: Option<GoalId>) -> bool;
     /// Recompute the local selection's outlines, optionally only for a changed building.
     /// Returns whether a removal changed the local player's selection.
     fn refresh_outlines(&mut self, group: GroupId, update: SelectionRefresh, sim_world: &mut crate::World) -> bool {
@@ -910,7 +911,9 @@ impl PlayerMutation for ReleaseGroup {
     fn apply_in(self, world: &mut World) -> Self::Output {
         let clear = self.begin(world)?;
         let group = group_in(world, clear.group);
-        if clear.needs_callback() || (clear.kind == GroupKind::Active && group.goal != 0) || !group.requests.is_empty()
+        if clear.needs_callback()
+            || (clear.kind == GroupKind::Active && group.goal.is_some())
+            || !group.requests.is_empty()
         {
             return Some(clear);
         }
@@ -1129,8 +1132,8 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     // Two IDs of -2, a non-complex plane with no ID contribution, and kinds 1 and 3.
     assert_eq!(PlayerGroups { world: &world, player: &player }.air_traffic_checksum(), 16);
     let slot = crate::ids::PlayerId::new(3).unwrap();
-    let installed = Box::new(player);
-    let handle = installed.as_handle();
+    let mut installed = Box::new(player);
+    let handle = world.name_player(&mut installed);
     world.set_player(slot, installed);
     assert!(PlayerGroups::in_world(&world, 0).is_none());
     assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 9);
@@ -1892,7 +1895,7 @@ impl PlayerMutation for GroupSetup<'_> {
             Self::Fill { group, selection } => {
                 let gr = world.groups_mut().get_mut(group).expect("live active group");
                 gr.fields.mAction = ACTION_IDLE;
-                gr.goal = 0;
+                gr.goal = None;
                 let formation = world.groups().get(selection).expect("live selection").formation;
                 formations::replace_group_in(world, group, FormationSource::Shared(formation));
             }
@@ -2277,7 +2280,7 @@ impl ClusterBatch {
             (*location, subset.or(all.as_deref()).expect("path request members"))
         } else {
             let group = group_in(world, g);
-            let goal = super::goal_obj::GoalLink::read(world, crate::ids::GoalId::from_raw(group.goal));
+            let goal = super::goal_obj::GoalLink::read(world, group.goal);
             let Some(location) = goal.stored_location() else {
                 // Only dispatched goals can change the group. Preserve
                 // the original order but sample tiles after dispatch.
@@ -2610,7 +2613,7 @@ pub(super) struct GroupValidation {
 pub(super) enum GroupAction {
     Remove { group: GroupId, unit: u64 },
     Move(GroupId),
-    Finish { group: GroupId, goal: u64 },
+    Finish { group: GroupId, goal: Option<GoalId> },
     Button(i32),
 }
 
@@ -2979,7 +2982,7 @@ pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: GroupI
 // ---- the active group (EEActiveGroup)
 
 fn admissible(unit: &GroupUnit) -> bool {
-    unit.hit_points > 0 && unit.class != 0 && unit.unit_type != TYPE_NAVAL_MINE
+    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != TYPE_NAVAL_MINE
 }
 
 /// Admission is checked exactly once. Removing a previous member or
@@ -3191,7 +3194,7 @@ pub fn add_member<H: GroupHost>(h: &mut H, g: GroupId, unit: u64, remove_old: bo
 pub enum OrderEnd {
     /// The caller already disposed of the previous goal.
     Install {
-        goal: u64,
+        goal: Option<GoalId>,
         queued: bool,
         action: Option<i32>,
     },
@@ -3200,11 +3203,11 @@ pub enum OrderEnd {
     /// A smart farmers order transfers its initial reference to this player's
     /// pending list before any goal destructor can inspect the group.
     FinishPending(u64),
-    Validated(u64),
+    Validated(Option<GoalId>),
 }
 
 impl OrderEnd {
-    pub(super) fn goal(self, world: &World, group: GroupId) -> u64 {
+    pub(super) fn goal(self, world: &World, group: GroupId) -> Option<GoalId> {
         match self {
             Self::Validated(goal) => goal,
             Self::Install { .. } => unreachable!("install does not delete the new goal"),
@@ -3218,7 +3221,7 @@ impl OrderEnd {
         self,
         world: &mut World,
         group: GroupId,
-        released: Option<u64>,
+        released: Option<GoalId>,
     ) -> Option<super::goal_obj::PendingDelete> {
         if let Self::Install { goal, queued, action } = self {
             install_goal::<super::group_host::GameGroups<'_>>(world, group, goal, queued, action);
@@ -3243,7 +3246,7 @@ impl OrderEnd {
 
     pub(super) fn publish(self, world: &mut World, group: GroupId) -> Option<u64> {
         if matches!(self, Self::Clear) {
-            live_group(world, group).goal = 0;
+            live_group(world, group).goal = None;
             None
         } else {
             Some(finish_in(world, group))
@@ -3257,11 +3260,17 @@ pub fn clear_goal<H: GroupHost>(h: &mut H, g: GroupId, sim_world: &mut crate::Wo
 }
 
 /// `SetGoal(goal, queued)`: the group moves together for a location goal asking for it.
-pub fn set_goal<H: GroupHost>(h: &mut H, g: GroupId, goal: u64, queued: bool, sim_world: &mut crate::World) {
+pub fn set_goal<H: GroupHost>(h: &mut H, g: GroupId, goal: Option<GoalId>, queued: bool, sim_world: &mut crate::World) {
     order_goal(h, g, goal, queued, None, sim_world);
 }
 
-pub(crate) fn install_goal<H: GroupHost>(world: &mut World, g: GroupId, goal: u64, queued: bool, action: Option<i32>) {
+pub(crate) fn install_goal<H: GroupHost>(
+    world: &mut World,
+    g: GroupId,
+    goal: Option<GoalId>,
+    queued: bool,
+    action: Option<i32>,
+) {
     let together = H::goal_moves_together(world, goal);
     GroupOrder {
         group: g,
@@ -3278,7 +3287,7 @@ pub(crate) fn install_goal<H: GroupHost>(world: &mut World, g: GroupId, goal: u6
 pub(crate) fn order_goal<H: GroupHost>(
     h: &mut H,
     g: GroupId,
-    goal: u64,
+    goal: Option<GoalId>,
     queued: bool,
     action: Option<i32>,
     sim_world: &mut crate::World,
@@ -3295,7 +3304,7 @@ pub fn finish<H: GroupHost>(h: &mut H, g: GroupId, sim_world: &mut crate::World)
 /// the list's reference and marking completion need no further callbacks.
 pub(super) fn finish_in(world: &mut World, group: GroupId) -> u64 {
     let gr = live_group(world, group);
-    gr.goal = 0;
+    gr.goal = None;
     let player = gr.player;
     HoldGroup { group, finished: true }.apply_in(world);
     player
@@ -3358,12 +3367,12 @@ pub fn fill<H: GroupHost>(
     sim_world: &mut crate::World,
 ) {
     let (count, goal) = (len(sim_world, selection), group_in(sim_world, g).goal);
-    if goal != 0 {
+    if let Some(goal) = goal {
         h.delete_goal(goal, sim_world);
     }
     let clear = {
         let world = &mut *sim_world;
-        GroupOrder { group: g, goal: Some(0), reset_offsets: true, ..GroupOrder::new(g) }
+        GroupOrder { group: g, goal: Some(None), reset_offsets: true, ..GroupOrder::new(g) }
             .apply_in(world)
             .expect("live group handle");
         ClearGroup::begin(world, g)
@@ -4183,7 +4192,7 @@ enum RemovalStep {
 }
 
 pub(super) enum GroupCallback {
-    DeleteGoal(u64),
+    DeleteGoal(GoalId),
     Clear(ClearGroup),
     Destroy(ClearGroup),
 }
@@ -4221,8 +4230,8 @@ impl GroupRemovals {
                             continue;
                         }
                         self.resume = RemovalStep::Publish(group);
-                        if gr.goal != 0 {
-                            self.callback = Some(GroupCallback::DeleteGoal(gr.goal));
+                        if let Some(goal) = gr.goal {
+                            self.callback = Some(GroupCallback::DeleteGoal(goal));
                             return true;
                         }
                         continue;
@@ -4529,7 +4538,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
     let goal = super::goal_obj::goal_new_in(&mut w, super::rust_goal::GOAL_UNLOAD_TRANSPORT, false, 0);
     w.goals_mut().set_kind_state(goal, crate::world::GoalKind::Unload(super::unload::EMPTY));
     w.groups_mut().get_mut(g).unwrap().units.remove(0);
-    let facing = super::ag::FormationFacing::Unload(goal);
+    let facing = super::ag::FormationFacing::Unload(Some(goal));
     let plan = Arrange { group: g, center: [5., 7., 0.], facing };
     assert_eq!(plan.apply_in(&mut w).unwrap().members.len(), 2);
     let state = formations::formation_fields_in(&w, f);
@@ -4622,8 +4631,8 @@ mod retirement_tests {
         assert!(world.groups().get_raw(key).is_none());
 
         let pending = new_in(&mut world, GroupKind::Active, 0, 0);
-        live_group(&mut world, pending).goal = 7;
+        live_group(&mut world, pending).goal = Some(GoalId::fixture(7));
         assert!(ReleaseGroup(pending).apply_in(&mut world).is_some());
-        assert_eq!(group_in(&world, pending).goal, 7);
+        assert_eq!(group_in(&world, pending).goal, Some(GoalId::fixture(7)));
     }
 }

@@ -5,17 +5,15 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use ee_base::ustring::ByteText;
 use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
 use crate::ui_runtime::world_form;
 
 use crate::hud::main_form::*;
+use crate::hud::status_box::IconCount;
 
 // ------------------------------------------------------------------------------------------------ the strings
-
-/// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; User Interface.cpp asserts
-/// `sizeof(UWideString) == sizeof(void*)`).
-pub(crate) type CppWide = ee_base::ustring::UWideString;
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
@@ -263,29 +261,11 @@ pub(crate) fn main_form(
     })
 }
 
-// ------------------------------------------------------------------------------------------ the command buttons
-
-/// Resolve command sprites and queue bindings by form slot, including the first
-/// refresh before the new selection has published any icons.
-pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
-    use crate::hud::main_group::*;
-    match op {
-        EE_SCREENS_MGR_OP_COPY_BITMAPS => {
-            crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
-            Some(0)
-        }
-        EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH => {
-            Some(crate::iced_ui::hud_model::command_queue(a as u32, op, b as i32))
-        }
-        _ => None,
-    }
-}
-
 // --------------------------------------------------------------------------------------------- the status box
 
 /// The action owns the string buffer. Native operations borrow it for the length of one call.
 #[derive(Default)]
-pub(crate) struct CallText(ee_base::ustring::UWideString);
+pub(crate) struct CallText(ByteText);
 
 impl CallText {
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -295,7 +275,7 @@ impl CallText {
         self.0.assign_bytes(source);
     }
 
-    pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut CppWide) -> T) -> T {
+    pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut ByteText) -> T) -> T {
         f(&mut self.0)
     }
 }
@@ -307,57 +287,26 @@ pub(crate) struct BoxCallHead {
     pub(crate) text: CallText,
 }
 
-/// Lock the shared status fields for one GET or SET only. All other operations
-/// may call back into the UI without holding the lock.
-pub(crate) fn status_box(
-    call: &mut BoxCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    c: i64,
-    sim_world: &ee_sim::World,
-) -> Option<i64> {
-    use crate::hud::status_box::*;
-    if op == EE_SCREENS_BOX_OP_FORMAT {
-        let (b, c) = (b as i32, c as i32);
-        call.text.assign_bytes(
-            match a {
-                EE_SCREENS_BOX_FMT_PAIR => format!("{b}/{c}"),
-                EE_SCREENS_BOX_FMT_BONUS => format!("+ {b}"),
-                EE_SCREENS_BOX_FMT_SUM => format!("{b}+{c}"),
-                EE_SCREENS_BOX_FMT_ONE => format!("{b}"),
-                _ => String::new(),
-            }
-            .as_bytes(),
-        );
-        return Some(0);
+/// Each call locks the shared status fields once and lets go: the box's other calls may call back into the UI.
+impl BoxCallHead {
+    pub(crate) fn fields(&self) -> crate::hud::main_form_fields::EeScreensStatusBoxFields {
+        *self.o.mBox.lock().expect("status fields")
     }
-    if op == EE_SCREENS_BOX_OP_IN_CINEMATIC {
-        // SAFETY: the UI thread holds the world's lock over the box's update
-        return Some(ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic()) as i64);
+    pub(crate) fn edit_fields(&self, edit: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensStatusBoxFields)) {
+        edit(&mut self.o.mBox.lock().expect("status fields"))
     }
-    if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
-        return None;
-    }
-    let mut rec = call.o.mBox.lock().expect("status fields");
-    Some(match op {
-        EE_SCREENS_BOX_OP_GET => match a {
-            EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount as i64,
-            EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount as i64,
-            EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown as i64,
-            _ => *rec.mAttributes.get((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? as i64,
-        },
-        EE_SCREENS_BOX_OP_SET => {
-            match a {
-                EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown = b != 0,
-                _ => *rec.mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as i32,
-            }
-            0
+    pub(crate) fn count(&self, which: IconCount) -> u32 {
+        match which {
+            IconCount::All => self.fields().icon_count,
+            IconCount::Armor => self.fields().armor_icon_count,
         }
-        _ => return None,
-    })
+    }
+    pub(crate) fn set_count(&self, which: IconCount, count: u32) {
+        self.edit_fields(|fields| match which {
+            IconCount::All => fields.icon_count = count,
+            IconCount::Armor => fields.armor_icon_count = count,
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------- the main game form's events

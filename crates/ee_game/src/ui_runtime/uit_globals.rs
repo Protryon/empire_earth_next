@@ -48,9 +48,9 @@ pub(crate) fn pt_node_build_time(node: usize, sim_world: &ee_sim::World) -> i64 
         ee_sim::tech::tree_objects::build_time(world, node)
     }) as i64
 }
-pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> usize {
+pub(crate) fn sbt_node_hot_key(node: usize, sim_world: &ee_sim::World) -> Option<crate::input::hotkeyobj::HotKey> {
     use crate::tech_tree::objects::{live, nd};
-    crate::input::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey).0
+    crate::input::hotkeyobj::database_key(nd(live(node), sim_world).mHotKey)
 }
 /// `order_at_cursor(&GE2DPoint(x, y), NULL)`.
 pub(crate) fn md_order_at_none(x: f32, y: f32, sim_world: &mut ee_sim::World) {

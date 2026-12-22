@@ -214,12 +214,12 @@ fn aircraft_queues(
 fn unload_destination(
     sim_world: &mut crate::World,
     target: &crate::scenario::effect::EffectUnit,
-    goal: u64,
-    can_unload: impl FnOnce(&mut crate::World, u64) -> bool,
-    delete: impl FnOnce(&mut crate::World, u64),
+    goal: GoalId,
+    can_unload: impl FnOnce(&mut crate::World, GoalId) -> bool,
+    delete: impl FnOnce(&mut crate::World, GoalId),
     clear: impl FnOnce(&mut crate::World),
-    move_goal: impl FnOnce(&mut crate::World) -> u64,
-) -> u64 {
+    move_goal: impl FnOnce(&mut crate::World) -> GoalId,
+) -> GoalId {
     let unload = target.transport && target.cargo > 0 && can_unload(sim_world, goal);
     if !unload {
         delete(sim_world, goal);
@@ -250,7 +250,7 @@ mod live {
         [x, y]: [f32; 2],
         forced: bool,
         sim_world: &mut crate::World,
-    ) -> u64 {
+    ) -> GoalId {
         goal_calls::goal_new_location_in(
             owner,
             true,
@@ -274,7 +274,7 @@ mod live {
         }
         fn order_heal(&mut self, healer: u32, target: u32, sim_world: &mut crate::World) {
             let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
             self.clear_queue(healer, 0, sim_world);
             self.apply_unit_goal(healer, sim_world);
             self.unit_action(healer, kActionTurnToFaceHealee as i32, sim_world);
@@ -320,11 +320,10 @@ mod live {
             };
             let state = self.ctx.run_state_mut().expect("effect run");
             if let Some(key) = reuse {
-                let goal = key.to_raw();
-                state.mGoal = goal;
+                state.mGoal = Some(key);
                 goal_calls::append_load_order(
                     owner,
-                    crate::units::load::AddPassengers::Handles(goal, &state.lists().load),
+                    crate::units::load::AddPassengers::Handles(key, &state.lists().load),
                     sim_world,
                 );
                 return LoadPreparation::Reused;
@@ -333,7 +332,7 @@ mod live {
             let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load;
-            state.mGoal = goal;
+            state.mGoal = Some(goal);
             LoadPreparation::Created
         }
         fn load_goal_valid(&mut self, sim_world: &crate::World) -> bool {
@@ -408,7 +407,7 @@ mod live {
                     goals::unit_queue_goal_in(
                         owner,
                         SavedComplex(unit),
-                        goals::QueueEntry { index: queue as usize, goal },
+                        goals::QueueEntry { index: queue as usize, goal: Some(goal) },
                         sim_world,
                     );
                 },
@@ -432,7 +431,7 @@ mod live {
             sim_world: &mut crate::World,
         ) {
             let goal = location(self.scene.owner(), point, forced, sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
             self.clear_goals(unit, 0, sim_world);
             self.apply_unit_goal(unit, sim_world);
             if !skip_carried || self.effect_unit(unit, sim_world).unwrap_or_default().container.is_none() {
@@ -442,7 +441,7 @@ mod live {
         fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World) {
             let owner = self.scene.owner();
             let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32), sim_world);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
             let target = self.effect_unit(unit, sim_world).unwrap_or_default();
             let destination = unload_destination(
                 sim_world,
@@ -453,7 +452,7 @@ mod live {
                 |sim_world| self.clear_goals(unit, 0, sim_world),
                 |sim_world| location(owner, point, true, sim_world),
             );
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = destination;
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(destination);
             self.apply_unit_goal(unit, sim_world);
             self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
         }
@@ -522,32 +521,32 @@ mod tests {
             let goal = unload_destination(
                 &mut crate::World::new(),
                 &target,
-                42,
+                GoalId::fixture(42),
                 |_, id| {
-                    assert_eq!(id, 42);
+                    assert_eq!(id, GoalId::fixture(42));
                     events.borrow_mut().push("probe");
                     allowed
                 },
                 |_, id| {
-                    assert_eq!(id, 42);
+                    assert_eq!(id, GoalId::fixture(42));
                     events.borrow_mut().push("delete");
                 },
                 |_| events.borrow_mut().push("clear"),
                 |_| {
                     events.borrow_mut().push("move");
-                    43
+                    GoalId::fixture(43)
                 },
             );
             let log = events.into_inner();
             if !transport || cargo == 0 {
                 assert_eq!(log, ["delete", "clear", "move"]);
-                assert_eq!(goal, 43);
+                assert_eq!(goal, GoalId::fixture(43));
             } else if allowed {
                 assert_eq!(log, ["probe", "clear"]);
-                assert_eq!(goal, 42);
+                assert_eq!(goal, GoalId::fixture(42));
             } else {
                 assert_eq!(log, ["probe", "delete", "clear", "move"]);
-                assert_eq!(goal, 43);
+                assert_eq!(goal, GoalId::fixture(43));
             }
         }
     }

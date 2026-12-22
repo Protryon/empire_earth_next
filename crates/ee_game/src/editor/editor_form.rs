@@ -16,11 +16,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
+    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTConditionWrapper,
+    EeScenarioTEffectWrapper, EeScenarioTriggerFields,
 };
 
-use crate::editor::editor_players::SeplHost;
-use crate::editor::editor_records::Fields;
+use ee_sim::scenario::lists::ScenarioElementKind;
+use ee_sim::scenario::store::{ScenarioElement, ScenarioLists};
 
 // ---- Editor handles and model fields
 
@@ -63,6 +64,7 @@ const HANDLE_SLOTS: usize = EE_SCREENS_SEFM_CURRENT_TAB as usize;
 mod hover;
 mod model;
 pub(crate) mod registry;
+pub(crate) mod stage;
 pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
 /// Operations on the active editor. Only the selection and load operations
@@ -83,113 +85,61 @@ pub(crate) enum FormCommand {
 /// `<NONE>`, the music file name the constructor gives the form.
 pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 
-// ---- the form's host (`ee_screenscpp_sefm`)
+/// What the form asks of a tab group. Each tab answers the ones its class overrode (`editor_groups.rs`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GroupCall {
+    Update,
+    Leave,
+    Disable,
+    Load,
+    Enter,
+    Store,
+    Enable,
+    MouseMove([f32; 2]),
+    UpdateKeys,
+}
 
-/// The form's mouse wheel event (i0 = 0) or middle button's pressed and unpressed events (i0 = 1) set to p0.
-#[cfg(test)]
-pub const EE_SCREENS_SEFM_OP_MOUSE_EVENT: u32 = 813;
-/// The form p1's `AddHotKey(key i0, modifiers i1 and i2, none, the event p0 in event slot i3 & 3, group i3 >> 4,
-/// false)`.
-#[cfg(test)]
-pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
-#[cfg(test)]
-pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
-/// p0 dereferenced as an event (i0 = 0), a bitmap (1), an action (2) or the edge scroll (3).
-pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
-/// Release the tab group at p0.
-pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
-/// The tab group p0's member i0 (`EE_SCREENS_SEFM_GROUP_*`) with the point (f0, f1) or rectangle f.
-pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;
-/// The game's render list set to its base object (i0 = 1, the full view) or every object (0).
-pub const EE_SCREENS_SEFM_OP_RENDER_LIST: u32 = 822;
-/// Request the next editor frame.
-pub const EE_SCREENS_SEFM_OP_REDRAW_ALL: u32 = 823;
-pub const EE_SCREENS_SEFM_OP_UNIT_ID: u32 = 826;
-/// The unit p0's editor selection flag set to i0, then referenced (i1 = 1) or dereferenced (i1 = -1).
-#[cfg(test)]
-pub const EE_SCREENS_SEFM_OP_UNIT_SELECT: u32 = 827;
-/// -> whether the unit p0 is placed and has cargo room or cargo.
-pub const EE_SCREENS_SEFM_OP_UNIT_CARGO: u32 = 828;
-/// The unit tab p0's `ShowCargo(i0)` / `ShowUnitStatus(p1)`.
-pub const EE_SCREENS_SEFM_OP_SHOW_CARGO: u32 = 829;
-pub const EE_SCREENS_SEFM_OP_SHOW_STATUS: u32 = 830;
-/// The game view set to f (`EESetGameViewRectangle`).
-pub const EE_SCREENS_SEFM_OP_GAME_VIEW: u32 = 831;
-/// Post i0 (`EE_SCREENS_SEFM_POST_*`) to the load thread p1 with p2.
-pub const EE_SCREENS_SEFM_OP_LOAD_THREAD: u32 = 832;
-/// -> whether the user interface is in the scenario editor; the world's active units rebuilt first (i0 = 1).
-pub const EE_SCREENS_SEFM_OP_TEST_PREPARE: u32 = 833;
-/// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
-pub const EE_SCREENS_SEFM_OP_OPEN_CAMERA: u32 = 834;
-/// `Open`'s end: the scenario's camera move off, the mini map redrawn, `UIForm::Open`.
-pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
-/// The editor's exit action posted.
-pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
-/// The edge scroll p0 updated at the mouse.
-pub const EE_SCREENS_SEFM_OP_EDGE_SCROLL: u32 = 842;
-/// -> the key i0 (`KEY_*`): 1 just pressed, 2 held (its value).
-pub const EE_SCREENS_SEFM_OP_KEY: u32 = 845;
-/// The terrain's grid mode stepped (backwards with i0 = 1).
-pub const EE_SCREENS_SEFM_OP_GRID: u32 = 847;
-/// -> the mouse's location on the form into f0, f1.
-pub const EE_SCREENS_SEFM_OP_MOUSE: u32 = 851;
-/// The scenario's list i0 (`LIST_*`) count.
-pub const EE_SCREENS_SEFM_OP_SM_COUNT: u32 = 852;
-/// -> the length of the record i1's vector i0 (`VEC_*`) / its element i2 into i0 .. i2.
-pub const EE_SCREENS_SEFM_OP_SM_VEC_LEN: u32 = 855;
-pub const EE_SCREENS_SEFM_OP_SM_VEC_AT: u32 = 856;
-/// Save the scenario's triggers to ScenarioTriggers.scn and return the open result.
-pub const EE_SCREENS_SEFM_OP_REPORT_SAVE: u32 = 857;
+/// What the form posts to its load thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LoadPost {
+    /// The editor left and closed.
+    Quit,
+    /// The scenario tested, from the editor or from the game.
+    TestFromEditor,
+    TestFromGame,
+    /// A UI event to post once the editor has suspended.
+    Event(usize),
+    /// A loaded object to show.
+    LoadedObject(usize),
+}
 
-/// A tab group's members (`EE_SCREENS_SEFM_OP_GROUP_CALL`).
-pub const EE_SCREENS_SEFM_GROUP_UPDATE: i32 = 0;
-pub const EE_SCREENS_SEFM_GROUP_LEAVE: i32 = 1;
-pub const EE_SCREENS_SEFM_GROUP_DISABLE: i32 = 3;
-pub const EE_SCREENS_SEFM_GROUP_LOAD: i32 = 4;
-pub const EE_SCREENS_SEFM_GROUP_ENTER: i32 = 5;
-pub const EE_SCREENS_SEFM_GROUP_STORE: i32 = 6;
-pub const EE_SCREENS_SEFM_GROUP_ENABLE: i32 = 7;
-pub const EE_SCREENS_SEFM_GROUP_MOUSE_MOVE: i32 = 8;
-pub const EE_SCREENS_SEFM_GROUP_UPDATE_KEYS: i32 = 9;
+/// The keys the form reads or binds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditorKey {
+    Semicolon,
+    Slash,
+    T,
+    Shift,
+    Alt,
+    /// `1` to `8`.
+    Digit(u8),
+    RBracket,
+    LBracket,
+    Grave,
+    Home,
+    S,
+    L,
+    Tab,
+    D,
+    Control,
+}
 
-/// The load thread's posts (`EE_SCREENS_SEFM_OP_LOAD_THREAD`).
-pub const EE_SCREENS_SEFM_POST_401: i32 = 1;
-pub const EE_SCREENS_SEFM_POST_404: i32 = 2;
-pub const EE_SCREENS_SEFM_POST_405: i32 = 3;
-pub const EE_SCREENS_SEFM_POST_40B: i32 = 4;
-pub const EE_SCREENS_SEFM_POST_40C: i32 = 5;
-
-/// The scenario's lists (`EE_SCREENS_SEFM_OP_SM_*`).
-pub const EE_SCREENS_SEFM_LIST_TRIGGERS: i32 = 0;
-pub const EE_SCREENS_SEFM_LIST_CONDITIONS: i32 = 1;
-pub const EE_SCREENS_SEFM_LIST_EFFECTS: i32 = 2;
-pub const EE_SCREENS_SEFM_LIST_OBJECTS: i32 = 3;
-pub const EE_SCREENS_SEFM_LIST_AREAS: i32 = 4;
-/// A record's vectors: a trigger's condition wrappers (not, condition, operator), its effect wrappers (delay,
-/// effect, operator), an effect's objects.
-pub const EE_SCREENS_SEFM_VEC_CONDITIONS: i32 = 0;
-pub const EE_SCREENS_SEFM_VEC_EFFECTS: i32 = 1;
-pub const EE_SCREENS_SEFM_VEC_OBJECTS: i32 = 2;
-
-/// The keys the form reads or binds (the host's table of `kKey*`).
-pub const EE_SCREENS_SEFM_KEY_SEMICOLON: i32 = 0;
-pub const EE_SCREENS_SEFM_KEY_SLASH: i32 = 1;
-pub const EE_SCREENS_SEFM_KEY_T: i32 = 2;
-pub const EE_SCREENS_SEFM_KEY_SHIFT: i32 = 3;
-pub const EE_SCREENS_SEFM_KEY_ALT: i32 = 4;
-/// `1` .. `8`: 5 .. 12.
-pub const EE_SCREENS_SEFM_KEY_1: i32 = 5;
-pub const EE_SCREENS_SEFM_KEY_RBRACKET: i32 = 13;
-pub const EE_SCREENS_SEFM_KEY_LBRACKET: i32 = 14;
-pub const EE_SCREENS_SEFM_KEY_GRAVE: i32 = 15;
-pub const EE_SCREENS_SEFM_KEY_HOME: i32 = 16;
-pub const EE_SCREENS_SEFM_KEY_S: i32 = 17;
-pub const EE_SCREENS_SEFM_KEY_L: i32 = 18;
-pub const EE_SCREENS_SEFM_KEY_TAB: i32 = 19;
-pub const EE_SCREENS_SEFM_KEY_D: i32 = 20;
-pub const EE_SCREENS_SEFM_KEY_CONTROL: i32 = 21;
-pub const EE_SCREENS_SEFM_KEY_NONE: i32 = 22;
-pub const EE_SCREENS_SEFM_KEY_COUNT: i32 = 23;
+/// A key as the keyboard has it now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct KeyState {
+    pub just_pressed: bool,
+    pub held: bool,
+}
 
 /// One editor tab (0x4c46d0): its group, its order along the bottom, its help string, the normal and pressed corners
 /// in the button texture, its control group, whether it is a full view and whether it paints with the brush.
@@ -319,10 +269,6 @@ pub(crate) fn editor_width() -> f32 {
 /// The civilization builder's button's id and help string, its normal and pressed sources.
 pub(crate) const CIV_BUILDER_ID: u32 = 17;
 pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
-/// What `EE_SCREENS_SEFM_OP_DEREFERENCE` releases.
-const DEREF_EVENT: i32 = 0;
-const DEREF_ACTION: i32 = 1;
-const DEREF_SCROLL: i32 = 2;
 /// Numbered groups from the shared toolbar (0) through the trigger tab (14).
 pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
 
@@ -338,27 +284,14 @@ const PLAYER_ACTION_MODIFY_TECH_TREE: u32 = 5;
 const OPERATOR_AND: i32 = 1;
 const OPERATOR_OR: i32 = 2;
 
-fn op<H: SeplHost + ?Sized>(
-    h: &mut H,
-    op: u32,
-    p: [usize; 3],
-    i: [i32; 4],
-    f: [f32; 4],
-    sim_world: &mut ee_sim::World,
-) -> i32 {
-    let (mut i, mut f) = (i, f);
-    h.op(op, p, &mut i, &mut f, sim_world)
-}
-
 /// A handle returned directly to the editor. Only creating a tab advances
 /// the next logical row. No other request borrows that index.
-pub enum EditorHandle<'a> {
+pub(crate) enum EditorHandle<'a> {
     Tab { shell: usize, group: u32, index: &'a mut u32 },
     QuickAction,
     ScreenEvent(u32),
     SaveTriggers,
     Unit(u32),
-    Record { list: i32, index: usize },
 }
 
 /// Unmarking can precede release while cargo and status panels still need the unit.
@@ -369,9 +302,53 @@ pub enum SelectionChange {
     Release,
 }
 
+/// The active tab's group and the view it draws in.
+pub(crate) trait TabHost {
+    fn group_call(&mut self, group: usize, call: GroupCall, sim_world: &mut ee_sim::World);
+    /// The game's render list: only its base object for a full view, else every object.
+    fn set_full_view(&mut self, full: bool);
+    /// Request the next editor frame.
+    fn redraw(&mut self);
+    /// `EESetGameViewRectangle` (left, top, right, bottom).
+    fn set_game_view(&mut self, rectangle: [f32; 4]);
+}
+
 /// The main form can defer its first tab until the UI thread has installed it.
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
-pub trait EditorFormHost: SeplHost {
+pub(crate) trait EditorFormHost: TabHost {
+    fn release_event(&mut self, event: usize);
+    fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
+    fn delete_tab_group(&mut self, group: usize, sim_world: &mut ee_sim::World);
+    /// The active player changed: the unit and technology tabs follow.
+    fn player_changed(&mut self, sim_world: &mut ee_sim::World);
+
+    /// The unit's saved id.
+    fn unit_id(&mut self, unit: usize, sim_world: &ee_sim::World) -> u32;
+    /// Whether the unit is placed and has cargo room or cargo.
+    fn carries_cargo(&mut self, unit: usize, sim_world: &ee_sim::World) -> bool;
+    /// The units tab's cargo panel, and its status panel for `unit` (0: none).
+    fn show_cargo(&mut self, group: usize, shown: bool, sim_world: &mut ee_sim::World);
+    fn show_status(&mut self, group: usize, unit: usize, sim_world: &mut ee_sim::World);
+
+    fn post_to_loader(&mut self, thread: usize, post: LoadPost, sim_world: &mut ee_sim::World);
+    /// Whether the user interface is in the scenario editor.
+    fn in_editor(&mut self) -> bool;
+    /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
+    fn open_camera(&mut self, sim_world: &mut ee_sim::World);
+    /// `Open`'s end: the scenario's camera move off, the mini map redrawn, `UIForm::Open`.
+    fn open_form(&mut self, shell: usize, sim_world: &mut ee_sim::World);
+    /// The editor's exit action posted.
+    fn post_exit(&mut self, sim_world: &mut ee_sim::World);
+
+    /// The edge scroll updated at the mouse.
+    fn edge_scroll(&mut self, scroll: usize, sim_world: &mut ee_sim::World);
+    fn key(&mut self, key: EditorKey) -> KeyState;
+    /// The terrain's grid mode stepped.
+    fn step_grid(&mut self, back: bool);
+    fn mouse(&mut self) -> [f32; 2];
+
+    /// The scenario's triggers saved to ScenarioTriggers.scn; the open's result (0: saved).
+    fn save_triggers(&mut self, sim_world: &mut ee_sim::World) -> i32;
     fn mark(&mut self, form: &EditorForm, unit: usize, change: SelectionChange, sim_world: &mut ee_sim::World);
     /// Create the editor's edge scroll action.
     fn new_scroll(&mut self, sim_world: &mut ee_sim::World) -> usize;
@@ -395,19 +372,18 @@ pub trait EditorFormHost: SeplHost {
         sim_world: &mut ee_sim::World,
     ) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>, sim_world: &mut ee_sim::World) -> usize;
-    fn scenario_text(
-        &mut self,
-        owner: &crate::sim_world::WorldCell,
-        list: i32,
-        index: usize,
-        description: bool,
-        sim_world: &mut ee_sim::World,
-    ) -> Vec<u8>;
     fn write_trigger_report(&mut self, text: &[u8]);
     fn post_initial_tab(&mut self, tab: &EditorTab) -> bool;
     fn quick_file(&mut self, command: QuickFile, sim_world: &mut ee_sim::World);
     /// Bind borrowed events in just-pressed, pressed, just-unpressed order.
-    fn shortcut(&mut self, form: &EditorForm, group: u32, key: i32, modifiers: [i32; 2], events: [usize; 3]);
+    fn shortcut(
+        &mut self,
+        form: &EditorForm,
+        group: u32,
+        key: EditorKey,
+        modifiers: [Option<EditorKey>; 2],
+        events: [usize; 3],
+    );
 }
 
 /// The editor form.
@@ -433,7 +409,7 @@ impl EditorForm {
             FormCommand::Exit { test } => self.exit_editor(h, test, world),
             FormCommand::StoreGroup => self.store_group(h, world),
             FormCommand::ResumeGroup => self.resume_group(h, world),
-            FormCommand::PostLoad(event) => self.post_suspended(h, EE_SCREENS_SEFM_POST_40B, event, world),
+            FormCommand::PostLoad(event) => self.post_suspended(h, LoadPost::Event(event), world),
             FormCommand::Select(unit) => self.select_unit(h, unit, world),
             FormCommand::Deselect(unit) => self.deselect_unit(h, unit, world),
             FormCommand::DeselectFirst => self.deselect_first(h, world),
@@ -498,9 +474,8 @@ impl EditorForm {
         self.get(EE_SCREENS_SEFM_GROUP + self.current_tab().group)
     }
 
-    fn group_call<H: SeplHost + ?Sized>(&self, h: &mut H, which: i32, f: [f32; 4], sim_world: &mut ee_sim::World) {
-        let g = self.group();
-        op(h, EE_SCREENS_SEFM_OP_GROUP_CALL, [g, 0, 0], [which, 0, 0, 0], f, sim_world);
+    fn group_call<H: TabHost + ?Sized>(&self, h: &mut H, call: GroupCall, sim_world: &mut ee_sim::World) {
+        h.group_call(self.group(), call, sim_world);
     }
 
     fn unit_screen(&self) -> usize {
@@ -536,7 +511,7 @@ impl EditorForm {
 
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
-    pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.set(EE_SCREENS_SEFM_EDGE_SCROLL, h.new_scroll(sim_world));
         {
             let mut state = self.model();
@@ -587,13 +562,13 @@ impl EditorForm {
         use crate::input::camera::*;
         let zoom_in = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_IN, sim_world);
         self.set(EE_SCREENS_SEFM_ZOOM_IN_EVENT, zoom_in);
-        let hot = |h: &mut H, key: i32, events: [usize; 3]| {
-            h.shortcut(self, 0, key, [EE_SCREENS_SEFM_KEY_NONE; 2], events);
+        let hot = |h: &mut H, key: EditorKey, events: [usize; 3]| {
+            h.shortcut(self, 0, key, [None; 2], events);
         };
-        hot(h, EE_SCREENS_SEFM_KEY_RBRACKET, [0, zoom_in, 0]);
+        hot(h, EditorKey::RBracket, [0, zoom_in, 0]);
         let zoom_out = Self::screen_event(h, EE_SCREENS_CAM_ZOOM_OUT, sim_world);
         self.set(EE_SCREENS_SEFM_ZOOM_OUT_EVENT, zoom_out);
-        hot(h, EE_SCREENS_SEFM_KEY_LBRACKET, [0, zoom_out, 0]);
+        hot(h, EditorKey::LBracket, [0, zoom_out, 0]);
         let disable = Self::screen_event(h, EE_SCREENS_CAM_DISABLE_MOUSE_MOVE, sim_world);
         let enable = Self::screen_event(h, EE_SCREENS_CAM_ENABLE_MOUSE_MOVE, sim_world);
         let revolve = Self::screen_event(h, EE_SCREENS_CAM_REVOLVE, sim_world);
@@ -602,44 +577,30 @@ impl EditorForm {
         self.set(EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, enable);
         self.set(EE_SCREENS_SEFM_REVOLVE_EVENT, revolve);
         self.set(EE_SCREENS_SEFM_ROTATE_EVENT, rotate);
-        hot(h, EE_SCREENS_SEFM_KEY_GRAVE, [disable, rotate, enable]);
+        hot(h, EditorKey::Grave, [disable, rotate, enable]);
         let home = Self::screen_event(h, EE_SCREENS_SE_HOME_ROTATION, sim_world);
-        hot(h, EE_SCREENS_SEFM_KEY_HOME, [home, 0, 0]);
-        op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [home, 0, 0], [DEREF_EVENT, 0, 0, 0], [0.0; 4], sim_world);
+        hot(h, EditorKey::Home, [home, 0, 0]);
+        h.release_event(home);
 
-        let add = |h: &mut H,
-                   key: i32,
-                   mods: [i32; 2],
-                   slot: usize,
-                   group: u32,
-                   event: usize,
-                   sim_world: &mut ee_sim::World| {
+        let add = |h: &mut H, key: EditorKey, mods: [Option<EditorKey>; 2], slot: usize, group: u32, event: usize| {
             let mut events = [0; 3];
             events[slot] = event;
             h.shortcut(self, group, key, mods, events);
             if event != 0 {
-                op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [event, 0, 0], [DEREF_EVENT, 0, 0, 0], [0.0; 4], sim_world);
+                h.release_event(event);
             }
         };
-        let ctrl = [EE_SCREENS_SEFM_KEY_CONTROL, EE_SCREENS_SEFM_KEY_NONE];
+        let ctrl = [Some(EditorKey::Control), None];
         let save = h.handle(EditorHandle::SaveTriggers, sim_world);
-        add(h, EE_SCREENS_SEFM_KEY_S, ctrl, 2, 0, save, sim_world);
+        add(h, EditorKey::S, ctrl, 2, 0, save);
         let load = Self::screen_event(h, EE_SCREENS_SE_LOAD_TRIGGERS_ONLY, sim_world);
-        add(h, EE_SCREENS_SEFM_KEY_L, ctrl, 2, 0, load, sim_world);
+        add(h, EditorKey::L, ctrl, 2, 0, load);
         let toggle = Self::screen_event(h, EE_SCREENS_MG_TOGGLE_HIDDEN, sim_world);
-        add(h, EE_SCREENS_SEFM_KEY_TAB, [EE_SCREENS_SEFM_KEY_NONE; 2], 0, 0, toggle, sim_world);
+        add(h, EditorKey::Tab, [None; 2], 0, 0, toggle);
         let dump = Self::screen_event(h, EE_SCREENS_MG_DUMP_MEDIA_EDITOR, sim_world);
-        add(h, EE_SCREENS_SEFM_KEY_D, ctrl, 2, 1, dump, sim_world);
+        add(h, EditorKey::D, ctrl, 2, 1, dump);
         let dump_all = Self::screen_event(h, EE_SCREENS_MG_DUMP_MEDIA_EDITOR_ALL, sim_world);
-        add(
-            h,
-            EE_SCREENS_SEFM_KEY_D,
-            [EE_SCREENS_SEFM_KEY_CONTROL, EE_SCREENS_SEFM_KEY_SHIFT],
-            2,
-            1,
-            dump_all,
-            sim_world,
-        );
+        add(h, EditorKey::D, [Some(EditorKey::Control), Some(EditorKey::Shift)], 2, 1, dump_all);
     }
 
     /// `CreatePanels`: the brush group and the seven tab groups.
@@ -658,52 +619,53 @@ impl EditorForm {
     }
 
     /// The destructor's releases and deletes, in the original's order.
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        let deref = |h: &mut H, p: usize, kind: i32, sim_world: &mut ee_sim::World| {
-            op(h, EE_SCREENS_SEFM_OP_DEREFERENCE, [p, 0, 0], [kind, 0, 0, 0], [0.0; 4], sim_world);
-        };
-        let delete = |h: &mut H, p: usize, kind: i32, sim_world: &mut ee_sim::World| {
-            if p != 0 {
-                op(h, EE_SCREENS_SEFM_OP_DELETE, [p, 0, 0], [kind, 0, 0, 0], [0.0; 4], sim_world);
-            }
-        };
-        for (slot, kind) in [
-            (EE_SCREENS_SEFM_REVOLVE_EVENT, DEREF_EVENT),
-            (EE_SCREENS_SEFM_ROTATE_EVENT, DEREF_EVENT),
-            (EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT, DEREF_EVENT),
-            (EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT, DEREF_EVENT),
-            (EE_SCREENS_SEFM_EDGE_SCROLL, DEREF_SCROLL),
+    pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        for slot in [
+            EE_SCREENS_SEFM_REVOLVE_EVENT,
+            EE_SCREENS_SEFM_ROTATE_EVENT,
+            EE_SCREENS_SEFM_ENABLE_MOUSE_EVENT,
+            EE_SCREENS_SEFM_DISABLE_MOUSE_EVENT,
         ] {
-            deref(h, self.get(slot), kind, sim_world);
+            h.release_event(self.get(slot));
         }
+        h.release_action(self.get(EE_SCREENS_SEFM_EDGE_SCROLL), sim_world);
         for i in 0..7 {
-            delete(h, self.get(EE_SCREENS_SEFM_GROUP + i), 1, sim_world);
+            let group = self.get(EE_SCREENS_SEFM_GROUP + i);
+            if group != 0 {
+                h.delete_tab_group(group, sim_world);
+            }
         }
-        deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION, sim_world);
-        deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT, sim_world);
-        deref(h, self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT), DEREF_EVENT, sim_world);
+        h.release_action(self.quick_action.swap(0, Ordering::Relaxed), sim_world);
+        h.release_event(self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT));
+        h.release_event(self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT));
     }
 
     // ---- the tabs
 
     /// `LeaveTab`: the brush highlight off, the group left (unless switching), its controls disabled.
-    pub fn leave_tab<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn leave_tab<H: TabHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.model().brush.shown = false;
         if !self.model().switching {
-            self.group_call(h, EE_SCREENS_SEFM_GROUP_LEAVE, [0.0; 4], sim_world);
+            self.group_call(h, GroupCall::Leave, sim_world);
         }
         self.model().entity_group_enabled = false;
     }
 
     /// `SelectTab(flag, tab)`: the full view entered or left, the tab's controls enabled, its group entered and
     /// loaded, the brush highlight on for a painting tab.
-    pub fn select_tab<H: SeplHost + ?Sized>(&self, h: &mut H, flag: u32, tab: usize, sim_world: &mut ee_sim::World) {
+    pub(crate) fn select_tab<H: TabHost + ?Sized>(
+        &self,
+        h: &mut H,
+        flag: u32,
+        tab: usize,
+        sim_world: &mut ee_sim::World,
+    ) {
         let Some(next) = EDITOR_TABS.get(tab) else { return };
         let (from, to) = (self.current_tab().full_view, next.full_view);
         if from && !to {
-            self.leave_full_view(h, sim_world);
+            self.leave_full_view(h);
         } else if !from && to {
-            self.enter_full_view(h, sim_world);
+            self.enter_full_view(h);
         }
         self.leave_tab(h, sim_world);
         {
@@ -714,43 +676,43 @@ impl EditorForm {
                 state.viewport.enter_triggers(editor_width());
             }
         }
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4], sim_world);
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4], sim_world);
+        self.group_call(h, GroupCall::Enter, sim_world);
+        self.group_call(h, GroupCall::Load, sim_world);
         if self.current_tab().brush {
             self.model().brush.shown = true;
         }
     }
 
     /// `EnterFullView` / `LeaveFullView`: the game's render list, the mini map hidden or shown, everything redrawn.
-    pub fn enter_full_view<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        op(h, EE_SCREENS_SEFM_OP_RENDER_LIST, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world);
+    pub(crate) fn enter_full_view<H: TabHost + ?Sized>(&self, h: &mut H) {
+        h.set_full_view(true);
         self.model().minimap_visible = false;
-        op(h, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], [0; 4], [0.0; 4], sim_world);
+        h.redraw();
     }
 
-    pub fn leave_full_view<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        op(h, EE_SCREENS_SEFM_OP_RENDER_LIST, [0; 3], [0; 4], [0.0; 4], sim_world);
+    pub(crate) fn leave_full_view<H: TabHost + ?Sized>(&self, h: &mut H) {
+        h.set_full_view(false);
         self.model().minimap_visible = true;
-        op(h, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], [0; 4], [0.0; 4], sim_world);
+        h.redraw();
     }
 
     /// `ExitEditor(test)`: back on the map tab, the load thread asked to test the scenario (from the editor or the
     /// game) or to quit; the form suspended.
-    pub fn exit_editor<H: SeplHost + ?Sized>(&self, h: &mut H, test: bool, sim_world: &mut ee_sim::World) {
+    pub(crate) fn exit_editor<H: EditorFormHost + ?Sized>(&self, h: &mut H, test: bool, sim_world: &mut ee_sim::World) {
         self.select_tab(h, EDITOR_TABS[0].flag, 0, sim_world);
         self.model().switching = true;
         let post = if test {
             #[cfg(not(test))]
             crate::gamecpp::world::rebuild_active(self.owner, sim_world);
-            if op(h, EE_SCREENS_SEFM_OP_TEST_PREPARE, [0; 3], [1, 0, 0, 0], [0.0; 4], sim_world) != 0 {
-                EE_SCREENS_SEFM_POST_404
+            if h.in_editor() {
+                LoadPost::TestFromEditor
             } else {
-                EE_SCREENS_SEFM_POST_405
+                LoadPost::TestFromGame
             }
         } else {
-            EE_SCREENS_SEFM_POST_401
+            LoadPost::Quit
         };
-        self.post(h, post, 0, sim_world);
+        self.post(h, post, sim_world);
         self.set(EE_SCREENS_SEFM_LOAD_THREAD, 0);
         {
             let mut state = self.model();
@@ -759,58 +721,55 @@ impl EditorForm {
         }
     }
 
-    fn post<H: SeplHost + ?Sized>(&self, h: &mut H, post: i32, object: usize, sim_world: &mut ee_sim::World) {
-        let thread = self.get(EE_SCREENS_SEFM_LOAD_THREAD);
-        op(h, EE_SCREENS_SEFM_OP_LOAD_THREAD, [0, thread, object], [post, 0, 0, 0], [0.0; 4], sim_world);
+    fn post<H: EditorFormHost + ?Sized>(&self, h: &mut H, post: LoadPost, sim_world: &mut ee_sim::World) {
+        h.post_to_loader(self.get(EE_SCREENS_SEFM_LOAD_THREAD), post, sim_world);
     }
 
-    /// `PostLoadEvent` (`Post40B`) / `PostShowLoadedObject` (`Post40C`): the form suspended, the object passed on.
-    pub fn post_suspended<H: SeplHost + ?Sized>(
+    /// `PostLoadEvent` / `PostShowLoadedObject`: the form suspended, the object passed on.
+    pub(crate) fn post_suspended<H: EditorFormHost + ?Sized>(
         &self,
         h: &mut H,
-        post: i32,
-        object: usize,
+        post: LoadPost,
         sim_world: &mut ee_sim::World,
     ) {
         self.model().suspended = true;
-        self.post(h, post, object, sim_world);
+        self.post(h, post, sim_world);
     }
 
     /// `ResumeCurrentGroup`: the form resumed, the group loaded again.
-    pub fn resume_group<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn resume_group<H: TabHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         self.model().suspended = false;
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4], sim_world);
+        self.group_call(h, GroupCall::Load, sim_world);
     }
 
     /// `RefreshCurrentGroup`: the group stores its settings.
-    pub fn store_group<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_STORE, [0.0; 4], sim_world);
+    pub(crate) fn store_group<H: TabHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.group_call(h, GroupCall::Store, sim_world);
     }
 
     /// `SetGameView(rectangle, hidden)`: the game view set, the group disabled while the UI is hidden.
-    pub fn set_game_view<H: SeplHost + ?Sized>(
+    pub(crate) fn set_game_view<H: TabHost + ?Sized>(
         &self,
         h: &mut H,
         r: [f32; 4],
         hidden: bool,
         sim_world: &mut ee_sim::World,
     ) {
-        op(h, EE_SCREENS_SEFM_OP_GAME_VIEW, [0; 3], [0; 4], r, sim_world);
+        h.set_game_view(r);
         self.model().ui_hidden = hidden;
-        let which = if hidden { EE_SCREENS_SEFM_GROUP_DISABLE } else { EE_SCREENS_SEFM_GROUP_ENABLE };
-        self.group_call(h, which, [0.0; 4], sim_world);
+        self.group_call(h, if hidden { GroupCall::Disable } else { GroupCall::Enable }, sim_world);
     }
 
     /// `Open`: the editor camera, the load thread, the backgrounds, the full view, the paused music and ambient
     /// sounds, the editor's game view and mini map, the current tab entered and loaded; the exit action posted if a
     /// save asked to exit afterwards.
-    pub fn open<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn open<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         {
             let mut state = self.model();
             state.switching = true;
             state.suspended = false;
         }
-        op(h, EE_SCREENS_SEFM_OP_OPEN_CAMERA, [0; 3], [0; 4], [0.0; 4], sim_world);
+        h.open_camera(sim_world);
         if self.get(EE_SCREENS_SEFM_LOAD_THREAD) == 0 {
             let t = h.load_thread(
                 #[cfg(not(test))]
@@ -821,16 +780,16 @@ impl EditorForm {
             self.set(EE_SCREENS_SEFM_LOAD_THREAD, t);
         }
         if self.current_tab().full_view {
-            self.enter_full_view(h, sim_world);
+            self.enter_full_view(h);
         } else {
-            self.leave_full_view(h, sim_world);
+            self.leave_full_view(h);
         }
         let (players, scroll) = (self.get(EE_SCREENS_SEFM_GROUP + 5), self.get(EE_SCREENS_SEFM_EDGE_SCROLL));
         let saved = h.open_world(&self.session.camera, players, scroll, sim_world);
         self.model().saved_view = saved;
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4], sim_world);
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4], sim_world);
-        op(h, EE_SCREENS_SEFM_OP_OPEN_FORM, [0, self.shell, 0], [0; 4], [0.0; 4], sim_world);
+        self.group_call(h, GroupCall::Enter, sim_world);
+        self.group_call(h, GroupCall::Load, sim_world);
+        h.open_form(self.shell, sim_world);
         {
             let mut state = self.model();
             state.help = Default::default();
@@ -839,12 +798,12 @@ impl EditorForm {
                 return;
             }
         }
-        op(h, EE_SCREENS_SEFM_OP_POST_EXIT, [0; 3], [0; 4], [0.0; 4], sim_world);
+        h.post_exit(sim_world);
         self.model().exit_after_save = false;
     }
 
     /// Keep edge scrolling active throughout a brush stroke, except in full-view tabs.
-    pub fn copy_data<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn copy_data<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;
@@ -855,84 +814,68 @@ impl EditorForm {
             &self.session,
             sim_world,
         );
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE, [0.0; 4], sim_world);
+        self.group_call(h, GroupCall::Update, sim_world);
         if !self.current_tab().full_view {
-            op(
-                h,
-                EE_SCREENS_SEFM_OP_EDGE_SCROLL,
-                [self.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0, 0],
-                [0; 4],
-                [0.0; 4],
-                sim_world,
-            );
+            h.edge_scroll(self.get(EE_SCREENS_SEFM_EDGE_SCROLL), sim_world);
         }
-    }
-
-    fn key<H: SeplHost + ?Sized>(h: &mut H, key: i32, sim_world: &mut ee_sim::World) -> i32 {
-        op(h, EE_SCREENS_SEFM_OP_KEY, [0; 3], [key, 0, 0, 0], [0.0; 4], sim_world)
     }
 
     /// `UpdateKeyboard` before the form's own: `;` quick saves, `/` quick loads, T / Shift+T step the grid, 1-8 and
     /// Alt+1-8 pick a player while the player combo box is shown; else the group's keys. Returns whether the form's
     /// own runs (nothing handled, not suspended).
-    pub fn update_keyboard<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    pub(crate) fn update_keyboard<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
         if self.model().suspended {
             return false;
         }
         let mut handled = false;
-        if Self::key(h, EE_SCREENS_SEFM_KEY_SEMICOLON, sim_world) & 1 != 0 {
+        if h.key(EditorKey::Semicolon).just_pressed {
             h.quick_file(QuickFile::Save, sim_world);
             handled = true;
         }
-        if Self::key(h, EE_SCREENS_SEFM_KEY_SLASH, sim_world) & 1 != 0 {
+        if h.key(EditorKey::Slash).just_pressed {
             h.quick_file(QuickFile::Load, sim_world);
             handled = true;
         }
-        if Self::key(h, EE_SCREENS_SEFM_KEY_T, sim_world) & 1 != 0 {
-            let shift = Self::key(h, EE_SCREENS_SEFM_KEY_SHIFT, sim_world) & 2 != 0;
-            op(h, EE_SCREENS_SEFM_OP_GRID, [0; 3], [i32::from(shift), 0, 0, 0], [0.0; 4], sim_world);
+        if h.key(EditorKey::T).just_pressed {
+            let shift = h.key(EditorKey::Shift).held;
+            h.step_grid(shift);
             handled = true;
         }
         if self.model().player_selector.visible {
-            let alt = Self::key(h, EE_SCREENS_SEFM_KEY_ALT, sim_world);
+            let alt = h.key(EditorKey::Alt).held;
             let mut player = 0;
-            for k in 0..8 {
-                if Self::key(h, EE_SCREENS_SEFM_KEY_1 + k, sim_world) & 1 != 0 {
-                    player = k + 1;
+            for digit in 1..=8 {
+                if h.key(EditorKey::Digit(digit)).just_pressed {
+                    player = digit as usize;
                 }
             }
             if player > 0 {
-                if alt & 2 != 0 {
+                if alt {
                     player += 8;
                 }
-                if self.model().player_selector.select((player - 1) as usize) {
+                if self.model().player_selector.select(player - 1) {
                     h.player_changed(sim_world);
                 }
                 handled = true;
             }
         }
         if !handled {
-            self.group_call(h, EE_SCREENS_SEFM_GROUP_UPDATE_KEYS, [0.0; 4], sim_world);
+            self.group_call(h, GroupCall::UpdateKeys, sim_world);
         }
         !handled
     }
 
     /// Deliver the current pointer to the active tab before processing camera gestures.
-    pub fn update_mouse<H: SeplHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
+    pub(crate) fn update_mouse<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) -> bool {
         if self.model().suspended {
             return false;
         }
-        let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-        h.op(EE_SCREENS_SEFM_OP_MOUSE, [0, self.shell, 0], &mut i, &mut f, sim_world);
-        self.group_call(h, EE_SCREENS_SEFM_GROUP_MOUSE_MOVE, f, sim_world);
+        let at = h.mouse();
+        self.group_call(h, GroupCall::MouseMove(at), sim_world);
         true
     }
 
     // ---- the selection
-
-    fn has_cargo<H: SeplHost + ?Sized>(h: &mut H, unit: usize, sim_world: &mut ee_sim::World) -> bool {
-        op(h, EE_SCREENS_SEFM_OP_UNIT_CARGO, [unit, 0, 0], [0; 4], [0.0; 4], sim_world) != 0
-    }
 
     fn cargo_add(&self, delta: isize) -> isize {
         let mut state = self.model();
@@ -940,32 +883,30 @@ impl EditorForm {
         state.cargo_units
     }
 
-    fn show_cargo<H: SeplHost + ?Sized>(&self, h: &mut H, shown: bool, sim_world: &mut ee_sim::World) {
-        op(
-            h,
-            EE_SCREENS_SEFM_OP_SHOW_CARGO,
-            [self.unit_screen(), 0, 0],
-            [i32::from(shown), 0, 0, 0],
-            [0.0; 4],
-            sim_world,
-        );
+    fn show_cargo<H: EditorFormHost + ?Sized>(&self, h: &mut H, shown: bool, sim_world: &mut ee_sim::World) {
+        h.show_cargo(self.unit_screen(), shown, sim_world);
     }
 
-    fn show_status<H: SeplHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
-        op(h, EE_SCREENS_SEFM_OP_SHOW_STATUS, [self.unit_screen(), unit, 0], [0; 4], [0.0; 4], sim_world);
+    fn show_status<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
+        h.show_status(self.unit_screen(), unit, sim_world);
     }
 
     /// `SelectUnit(unit)`: referenced and added; a placed carrier counts and shows the cargo panel; a lone unit's
     /// status shown.
-    pub fn select_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
-        let id = op(h, EE_SCREENS_SEFM_OP_UNIT_ID, [unit, 0, 0], [0; 4], [0.0; 4], sim_world) as u32;
+    pub(crate) fn select_unit<H: EditorFormHost + ?Sized>(
+        &self,
+        h: &mut H,
+        unit: usize,
+        sim_world: &mut ee_sim::World,
+    ) {
+        let id = h.unit_id(unit, sim_world);
         h.mark(self, unit, SelectionChange::Select, sim_world);
         let count = {
             let mut s = self.selected.lock().unwrap_or_else(|e| e.into_inner());
             s.push(id);
             s.len()
         };
-        if Self::has_cargo(h, unit, sim_world) {
+        if h.carries_cargo(unit, sim_world) {
             self.cargo_add(1);
             self.show_cargo(h, true, sim_world);
         }
@@ -984,14 +925,14 @@ impl EditorForm {
 
     /// `DeselectFirstUnit`: the first unit taken out (the cargo panel hidden with the last carrier), dereferenced,
     /// the next one's status shown.
-    pub fn deselect_first<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn deselect_first<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         if self.selected_count() == 0 {
             return;
         }
         let unit = self.first_unit(h, sim_world);
         h.mark(self, unit, SelectionChange::Unmark, sim_world);
         self.remove(0);
-        if unit != 0 && Self::has_cargo(h, unit, sim_world) && self.cargo_add(-1) == 0 {
+        if unit != 0 && h.carries_cargo(unit, sim_world) && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false, sim_world);
         }
         h.mark(self, unit, SelectionChange::Release, sim_world);
@@ -1001,7 +942,12 @@ impl EditorForm {
 
     /// `DeselectUnit(unit)`: its entry (the first resolving to it) taken out as `DeselectFirstUnit`; the status
     /// shown again only if it was the first.
-    pub fn deselect_unit<H: EditorFormHost + ?Sized>(&self, h: &mut H, unit: usize, sim_world: &mut ee_sim::World) {
+    pub(crate) fn deselect_unit<H: EditorFormHost + ?Sized>(
+        &self,
+        h: &mut H,
+        unit: usize,
+        sim_world: &mut ee_sim::World,
+    ) {
         let ids: Vec<u32> = self.selected.lock().map(|s| s.clone()).unwrap_or_default();
         let Some(k) = ids.iter().position(|&id| Self::resolve(h, id, sim_world) == unit) else {
             return;
@@ -1009,7 +955,7 @@ impl EditorForm {
         let found = Self::resolve(h, ids[k], sim_world);
         h.mark(self, found, SelectionChange::Unmark, sim_world);
         let first = found == Self::resolve(h, ids[0], sim_world);
-        if found != 0 && Self::has_cargo(h, found, sim_world) && self.cargo_add(-1) == 0 {
+        if found != 0 && h.carries_cargo(found, sim_world) && self.cargo_add(-1) == 0 {
             self.show_cargo(h, false, sim_world);
         }
         self.remove(k);
@@ -1022,7 +968,7 @@ impl EditorForm {
 
     /// `ClearSelection`: every unit (from the last) unmarked and dereferenced, the cargo panel and the status
     /// hidden.
-    pub fn clear_selection<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+    pub(crate) fn clear_selection<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         loop {
             let last = self.selected.lock().ok().and_then(|s| s.last().copied());
             let Some(id) = last else { break };
@@ -1040,14 +986,10 @@ impl EditorForm {
 
     /// The scenario's triggers saved to ScenarioTriggers.scn and, if it opened, ScenarioTriggers.txt written with
     /// the report ([`trigger_report`]); the open's result.
-    pub fn save_triggers<H: EditorFormHost + ?Sized>(
-        owner: &crate::sim_world::WorldCell,
-        h: &mut H,
-        sim_world: &mut ee_sim::World,
-    ) -> i32 {
-        let result = op(h, EE_SCREENS_SEFM_OP_REPORT_SAVE, [0; 3], [0; 4], [0.0; 4], sim_world);
+    pub(crate) fn save_triggers<H: EditorFormHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
+        let result = h.save_triggers(sim_world);
         if result == 0 {
-            let text = trigger_report(&mut Records(h, owner), sim_world);
+            let text = trigger_report(&ScenarioLists::current(sim_world));
             h.write_trigger_report(&text);
         }
         result
@@ -1056,68 +998,54 @@ impl EditorForm {
 
 // ---- the trigger-only save's report over the scenario's records
 
-/// The scenario's records as the report reads them.
-pub trait ScenarioRecords {
-    fn count(&mut self, list: i32, sim_world: &mut ee_sim::World) -> usize;
-    fn trigger(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioTriggerFields>;
-    fn condition(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioConditionFields>;
-    fn effect(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioEffectFields>;
-    fn object(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioObjectFields>;
-    fn text(&mut self, list: i32, index: usize, which: i32, sim_world: &mut ee_sim::World) -> Vec<u8>;
-    /// A record's vector (`EE_SCREENS_SEFM_VEC_*`): each element's three numbers (an effect's objects: the first).
-    fn vec(&mut self, which: i32, index: usize, sim_world: &mut ee_sim::World) -> Vec<[i32; 3]>;
+/// The scenario's records as the report reads them, by their place in their list.
+pub(crate) trait ScenarioRecords {
+    fn count(&self, list: ScenarioElementKind) -> usize;
+    fn trigger(&self, index: usize) -> Option<EeScenarioTriggerFields>;
+    fn condition(&self, index: usize) -> Option<EeScenarioConditionFields>;
+    fn effect(&self, index: usize) -> Option<EeScenarioEffectFields>;
+    fn object(&self, index: usize) -> Option<EeScenarioObjectFields>;
+    fn name(&self, list: ScenarioElementKind, index: usize) -> Vec<u8>;
+    fn trigger_description(&self, index: usize) -> Vec<u8>;
+    fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper>;
+    fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper>;
+    /// The effect's own objects' indices.
+    fn effect_objects(&self, index: usize) -> Vec<u32>;
 }
 
-/// The records through the form's host.
-pub struct Records<'a, H: EditorFormHost + ?Sized>(pub &'a mut H, &'a crate::sim_world::WorldCell);
-
-impl<H: EditorFormHost + ?Sized> Records<'_, H> {
-    fn record(&mut self, list: i32, index: usize, sim_world: &mut ee_sim::World) -> usize {
-        self.0.handle(EditorHandle::Record { list, index }, sim_world)
+impl ScenarioRecords for ScenarioLists<'_> {
+    fn count(&self, list: ScenarioElementKind) -> usize {
+        self.list(list).len()
     }
-}
-
-impl<H: EditorFormHost + ?Sized> ScenarioRecords for Records<'_, H> {
-    fn count(&mut self, list: i32, sim_world: &mut ee_sim::World) -> usize {
-        op(self.0, EE_SCREENS_SEFM_OP_SM_COUNT, [0; 3], [list, 0, 0, 0], [0.0; 4], sim_world).max(0) as usize
+    fn trigger(&self, index: usize) -> Option<EeScenarioTriggerFields> {
+        Some(ScenarioLists::trigger(self, index)?.mFields)
     }
-    fn trigger(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioTriggerFields> {
-        let id = ee_sim::ids::ScenarioElementId::from_raw(
-            self.record(EE_SCREENS_SEFM_LIST_TRIGGERS, index, sim_world) as u64,
-        )?;
-        Fields::read(self.1, id, sim_world)?.trigger()
+    fn condition(&self, index: usize) -> Option<EeScenarioConditionFields> {
+        Some(self.element(ScenarioElementKind::Conditions, index)?.as_condition()?.mFields)
     }
-    fn condition(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioConditionFields> {
-        let id = ee_sim::ids::ScenarioElementId::from_raw(
-            self.record(EE_SCREENS_SEFM_LIST_CONDITIONS, index, sim_world) as u64,
-        )?;
-        Fields::read(self.1, id, sim_world)?.condition()
+    fn effect(&self, index: usize) -> Option<EeScenarioEffectFields> {
+        Some(self.element(ScenarioElementKind::Effects, index)?.as_effect()?.mFields)
     }
-    fn effect(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioEffectFields> {
-        let id = ee_sim::ids::ScenarioElementId::from_raw(
-            self.record(EE_SCREENS_SEFM_LIST_EFFECTS, index, sim_world) as u64
-        )?;
-        Fields::read(self.1, id, sim_world)?.effect()
+    fn object(&self, index: usize) -> Option<EeScenarioObjectFields> {
+        Some(ScenarioLists::object(self, index)?.mFields)
     }
-    fn object(&mut self, index: usize, sim_world: &mut ee_sim::World) -> Option<EeScenarioObjectFields> {
-        let id = ee_sim::ids::ScenarioElementId::from_raw(
-            self.record(EE_SCREENS_SEFM_LIST_OBJECTS, index, sim_world) as u64
-        )?;
-        Fields::read(self.1, id, sim_world)?.object()
+    fn name(&self, list: ScenarioElementKind, index: usize) -> Vec<u8> {
+        self.element(list, index).map(|element| element.name().bytes_vec()).unwrap_or_default()
     }
-    fn text(&mut self, list: i32, index: usize, which: i32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.0.scenario_text(self.1, list, index, which != 0, sim_world)
+    fn trigger_description(&self, index: usize) -> Vec<u8> {
+        ScenarioLists::trigger(self, index).map(|trigger| trigger.mText.bytes_vec()).unwrap_or_default()
     }
-    fn vec(&mut self, which: i32, index: usize, sim_world: &mut ee_sim::World) -> Vec<[i32; 3]> {
-        let n =
-            op(self.0, EE_SCREENS_SEFM_OP_SM_VEC_LEN, [0; 3], [which, index as i32, 0, 0], [0.0; 4], sim_world).max(0);
-        (0..n)
-            .map(|k| {
-                let (mut i, mut f) = ([which, index as i32, k, 0], [0.0f32; 4]);
-                self.0.op(EE_SCREENS_SEFM_OP_SM_VEC_AT, [0; 3], &mut i, &mut f, sim_world);
-                [i[0], i[1], i[2]]
-            })
-            .collect()
+    fn trigger_conditions(&self, index: usize) -> Vec<EeScenarioTConditionWrapper> {
+        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.mConditions.items);
+        entries.iter().map(|&entry| self.condition_entry(entry).copied().unwrap_or_default()).collect()
+    }
+    fn trigger_effects(&self, index: usize) -> Vec<EeScenarioTEffectWrapper> {
+        let entries = ScenarioLists::trigger(self, index).map_or(&[][..], |trigger| &trigger.mEffects.items);
+        entries.iter().map(|&entry| self.effect_entry(entry).copied().unwrap_or_default()).collect()
+    }
+    fn effect_objects(&self, index: usize) -> Vec<u32> {
+        let effect = self.element(ScenarioElementKind::Effects, index).and_then(ScenarioElement::as_effect);
+        effect.map(|effect| effect.mObjects.items.to_vec()).unwrap_or_default()
     }
 }
 
@@ -1138,17 +1066,16 @@ fn operator(out: &mut Vec<u8>, op: i32) {
 /// off, timed, looping, its conditions and effects), then the effects, conditions, objects and areas no trigger,
 /// condition, effect or object uses, then the looping triggers' effects that set a name, a class attribute or the
 /// tech tree each time.
-pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee_sim::World) -> Vec<u8> {
+pub(crate) fn trigger_report<R: ScenarioRecords + ?Sized>(r: &R) -> Vec<u8> {
+    use ScenarioElementKind::*;
     let mut out = Vec::new();
-    let n_triggers = r.count(EE_SCREENS_SEFM_LIST_TRIGGERS, sim_world);
-    let n_conditions = r.count(EE_SCREENS_SEFM_LIST_CONDITIONS, sim_world);
-    let n_effects = r.count(EE_SCREENS_SEFM_LIST_EFFECTS, sim_world);
-    let n_objects = r.count(EE_SCREENS_SEFM_LIST_OBJECTS, sim_world);
-    let n_areas = r.count(EE_SCREENS_SEFM_LIST_AREAS, sim_world);
-    let conditions_of: Vec<Vec<[i32; 3]>> =
-        (0..n_triggers).map(|t| r.vec(EE_SCREENS_SEFM_VEC_CONDITIONS, t, sim_world)).collect();
-    let effects_of: Vec<Vec<[i32; 3]>> =
-        (0..n_triggers).map(|t| r.vec(EE_SCREENS_SEFM_VEC_EFFECTS, t, sim_world)).collect();
+    let n_triggers = r.count(Triggers);
+    let n_conditions = r.count(Conditions);
+    let n_effects = r.count(Effects);
+    let n_objects = r.count(Objects);
+    let n_areas = r.count(Areas);
+    let conditions_of: Vec<_> = (0..n_triggers).map(|t| r.trigger_conditions(t)).collect();
+    let effects_of: Vec<_> = (0..n_triggers).map(|t| r.trigger_effects(t)).collect();
     let line = |out: &mut Vec<u8>, parts: &[&[u8]]| {
         for p in parts {
             out.extend_from_slice(p);
@@ -1156,10 +1083,10 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
     };
 
     for t in 0..n_triggers {
-        let Some(fields) = r.trigger(t, sim_world) else { continue };
-        let name = r.text(EE_SCREENS_SEFM_LIST_TRIGGERS, t, 0, sim_world);
+        let Some(fields) = r.trigger(t) else { continue };
+        let name = r.name(Triggers, t);
         line(&mut out, &[&name, b"\n"]);
-        let text = r.text(EE_SCREENS_SEFM_LIST_TRIGGERS, t, 1, sim_world);
+        let text = r.trigger_description(t);
         if !text.is_empty() {
             line(&mut out, &[b"Description:\n\"", &text, b"\"\n"]);
         }
@@ -1173,37 +1100,38 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
             out.extend_from_slice(b"\tLooping\n");
         }
         out.extend_from_slice(b"\tIf ");
-        for &[not, value, oper] in &conditions_of[t] {
-            if not != 0 {
+        for entry in &conditions_of[t] {
+            let condition = entry.mValue as usize;
+            if entry.mIsNot {
                 out.extend_from_slice(b" NOT");
             }
-            if r.condition(value as u32 as usize, sim_world).is_some() && (value as u32 as usize) < n_conditions {
-                let name = r.text(EE_SCREENS_SEFM_LIST_CONDITIONS, value as u32 as usize, 0, sim_world);
+            if r.condition(condition).is_some() && condition < n_conditions {
+                let name = r.name(Conditions, condition);
                 line(&mut out, &[b" (", &name, b") "]);
             } else {
                 out.extend_from_slice(b" (BAD CONDITION) ");
             }
-            operator(&mut out, oper);
+            operator(&mut out, entry.mOperator);
         }
         out.extend_from_slice(b"\n\tThen ");
-        for &[delay, effect, oper] in &effects_of[t] {
-            if delay != 0 {
-                line(&mut out, &[b" (Delay ", ld(delay).as_bytes(), b" sec) "]);
+        for entry in &effects_of[t] {
+            let effect = entry.mEffectIndex as usize;
+            if entry.mDelay != 0 {
+                line(&mut out, &[b" (Delay ", ld(entry.mDelay as i32).as_bytes(), b" sec) "]);
             }
-            if r.effect(effect as u32 as usize, sim_world).is_some() && (effect as u32 as usize) < n_effects {
-                let name = r.text(EE_SCREENS_SEFM_LIST_EFFECTS, effect as u32 as usize, 0, sim_world);
+            if r.effect(effect).is_some() && effect < n_effects {
+                let name = r.name(Effects, effect);
                 line(&mut out, &[b" (", &name, b") "]);
             } else {
                 out.extend_from_slice(b" (BAD EFFECT) ");
             }
-            operator(&mut out, oper);
+            operator(&mut out, entry.mOperator);
         }
         out.extend_from_slice(b"\n\n");
     }
 
-    let effects: Vec<Option<EeScenarioEffectFields>> = (0..n_effects).map(|e| r.effect(e, sim_world)).collect();
-    let effect_objects: Vec<Vec<[i32; 3]>> =
-        (0..n_effects).map(|e| r.vec(EE_SCREENS_SEFM_VEC_OBJECTS, e, sim_world)).collect();
+    let effects: Vec<Option<EeScenarioEffectFields>> = (0..n_effects).map(|e| r.effect(e)).collect();
+    let effect_objects: Vec<_> = (0..n_effects).map(|e| r.effect_objects(e)).collect();
     for (i, e) in effects.iter().enumerate().skip(1) {
         let Some(e) = e else { continue };
         let mut unused = e.mType != EFFECT_NONE;
@@ -1211,29 +1139,28 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
             if !unused {
                 break;
             }
-            if list.iter().any(|w| w[1] as u32 as usize == i) {
+            if list.iter().any(|entry| entry.mEffectIndex as usize == i) {
                 unused = false;
             }
         }
         if unused {
-            let name = r.text(EE_SCREENS_SEFM_LIST_EFFECTS, i, 0, sim_world);
+            let name = r.name(Effects, i);
             line(&mut out, &[b"Effect: (", &name, b") is not used in any trigger\n"]);
         }
     }
 
-    let conditions: Vec<Option<EeScenarioConditionFields>> =
-        (0..n_conditions).map(|c| r.condition(c, sim_world)).collect();
-    let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|w| w[1] as u32 as usize == c));
+    let conditions: Vec<Option<EeScenarioConditionFields>> = (0..n_conditions).map(|c| r.condition(c)).collect();
+    let used_condition = |c: usize| conditions_of.iter().any(|l| l.iter().any(|entry| entry.mValue as usize == c));
     for (i, c) in conditions.iter().enumerate().skip(1) {
         let Some(c) = c else { continue };
         let unused = c.mType >= CONDITION_PLAYER_ATTRIBUTE && !used_condition(i);
         if unused {
-            let name = r.text(EE_SCREENS_SEFM_LIST_CONDITIONS, i, 0, sim_world);
+            let name = r.name(Conditions, i);
             line(&mut out, &[b"Condition: (", &name, b") is not used in any trigger\n"]);
         }
     }
 
-    let objects: Vec<Option<EeScenarioObjectFields>> = (0..n_objects).map(|o| r.object(o, sim_world)).collect();
+    let objects: Vec<Option<EeScenarioObjectFields>> = (0..n_objects).map(|o| r.object(o)).collect();
     for i in 1..n_objects {
         if objects[i].is_none() {
             continue;
@@ -1245,7 +1172,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
                 break;
             }
             let Some(e) = e else { continue };
-            if effect_objects[j].iter().any(|o| o[0] as u32 == iv) {
+            if effect_objects[j].contains(&iv) {
                 unused = false;
             }
             if unused
@@ -1280,7 +1207,7 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
             }
         }
         if unused {
-            let name = r.text(EE_SCREENS_SEFM_LIST_OBJECTS, i, 0, sim_world);
+            let name = r.name(Objects, i);
             line(&mut out, &[b"Object: (", &name, b") is not used in any condition, effect or other object\n"]);
         }
     }
@@ -1296,26 +1223,26 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
             unused = false;
         }
         if unused {
-            let name = r.text(EE_SCREENS_SEFM_LIST_AREAS, i, 0, sim_world);
+            let name = r.name(Areas, i);
             line(&mut out, &[b"Area: (", &name, b") is not used in any condition, effect or Object\n"]);
         }
     }
 
     for (t, effects_of_t) in effects_of.iter().enumerate() {
-        let Some(fields) = r.trigger(t, sim_world) else { continue };
+        let Some(fields) = r.trigger(t) else { continue };
         if !fields.mIsLooping {
             continue;
         }
-        for w in effects_of_t {
-            let k = w[1] as u32 as usize;
+        for entry in effects_of_t {
+            let k = entry.mEffectIndex as usize;
             // a missing effect is listed as BAD EFFECT above
             let Some(e) = effects.get(k).copied().flatten() else { continue };
             if (e.mType == EFFECT_OBJECT
                 && (e.mObjectAction == OBJECT_ACTION_CLASS_NAME || e.mObjectAction == OBJECT_ACTION_CLASS_ATTRIBUTE))
                 || (e.mType == EFFECT_PLAYER && e.mPlayerAction == PLAYER_ACTION_MODIFY_TECH_TREE)
             {
-                let tn = r.text(EE_SCREENS_SEFM_LIST_TRIGGERS, t, 0, sim_world);
-                let en = r.text(EE_SCREENS_SEFM_LIST_EFFECTS, k, 0, sim_world);
+                let tn = r.name(Triggers, t);
+                let en = r.name(Effects, k);
                 line(
                     &mut out,
                     &[
@@ -1332,58 +1259,5 @@ pub fn trigger_report<R: ScenarioRecords + ?Sized>(r: &mut R, sim_world: &mut ee
     out
 }
 
-/// The constructor's sequence over the form's statements `x`; `make` makes, stores and builds the object.
-pub fn construct(
-    x: &mut crate::editor::editor_sefmx::Sefmx,
-    shell: usize,
-    make: impl FnOnce(&mut ee_sim::World),
-    sim_world: &mut ee_sim::World,
-) {
-    use crate::editor::editor_sefmx::*;
-    x(EE_SCREENS_SEFMX_SET_RECTANGLE, [0, shell, 0], &mut [0; 4], &mut [0.0, 0.0, 1023.0, 767.0], sim_world);
-    make(sim_world);
-    x(EE_SCREENS_SEFMX_CIVILIZATION_POINTS, [0, shell, 0], &mut [0; 4], &mut [0.0; 4], sim_world);
-    x(
-        EE_SCREENS_SEFMX_STRING,
-        [0, shell, 0],
-        &mut [EE_SCREENS_SEFM_IDS_SE_MAP_NONE as i32, 0, 0, 0],
-        &mut [0.0; 4],
-        sim_world,
-    );
-    x(EE_SCREENS_SEFMX_MUSIC_TEXT, [0, shell, 0], &mut [0; 4], &mut [0.0; 4], sim_world);
-}
-
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod construct_tests {
-    use super::*;
-    use crate::editor::editor_sefmx::*;
-
-    #[test]
-    fn the_constructor_sets_the_rectangle_makes_then_names_the_music() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut log: Vec<(u32, [i32; 4], [f32; 4])> = Vec::new();
-        let mut made = false;
-        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], _: &mut ee_sim::World| {
-            assert_eq!(p[1], 9);
-            log.push((op, *i, *f));
-            0
-        };
-        construct(&mut x, 9, |_| made = true, sim_world);
-        assert!(made);
-        let ops: Vec<u32> = log.iter().map(|l| l.0).collect();
-        assert_eq!(
-            ops,
-            [
-                EE_SCREENS_SEFMX_SET_RECTANGLE,
-                EE_SCREENS_SEFMX_CIVILIZATION_POINTS,
-                EE_SCREENS_SEFMX_STRING,
-                EE_SCREENS_SEFMX_MUSIC_TEXT
-            ]
-        );
-        assert_eq!(log[0].2, [0.0, 0.0, 1023.0, 767.0]);
-        assert_eq!(log[2].1[0], EE_SCREENS_SEFM_IDS_SE_MAP_NONE as i32);
-    }
-}

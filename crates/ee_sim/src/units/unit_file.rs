@@ -108,7 +108,7 @@ impl QueueWriter for SaveRecords<'_> {
     fn write_bool(&mut self, value: bool) -> i32 {
         self.write_u8(u8::from(value))
     }
-    fn prepare_entry(&self, goal: u64) -> (u8, Self::Entry) {
+    fn prepare_entry(&self, goal: Option<crate::ids::GoalId>) -> (u8, Self::Entry) {
         let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
         (kind, call)
     }
@@ -269,7 +269,7 @@ impl Writer for SaveRecords<'_> {
         dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.mTurretAngles[i]))
     }
     fn queue_count(&self) -> usize {
-        self.record.map_or(0, |u| u.goal_queues().len())
+        self.record.map_or(0, |u| u.goal_queue_count())
     }
     fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
         dop_save::ignored(self, targets.len(), |i| targets[i])

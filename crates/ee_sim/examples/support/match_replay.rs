@@ -81,6 +81,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.physical_model.location.m[0][3] = f32::from(x) + 0.5;
         unit.physical_model.location.m[1][3] = f32::from(y) + 0.5;
         unit.waypoints = Some(Box::default());
+        world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();
@@ -129,7 +130,9 @@ fn start_walk(driver: &Driver, guard: Option<SavedUnitId>) {
             sim_world,
         )
     });
-    owner.update(|sim_world| unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal }, false, sim_world));
+    owner.update(|sim_world| {
+        unit_set_goal_in(owner, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
+    });
     owner.update(|sim_world| goal_obj::invoke_in(owner, goal, GoalAction::Start, (worker, 0), sim_world));
 }
 
@@ -145,8 +148,8 @@ fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {
     let queue = actor.owned_goal_queue(0).unwrap();
     if matches!(tick, 8 | 12 | 24) {
         let goal = actor.complex.mActiveGoal.expect("active movement goal");
-        assert!(queue.goals.contains(&goal.to_raw()));
-        assert_eq!(ee_sim::units::location::get_in(world, goal.to_raw()).location, destination);
+        assert!(queue.goals.contains(&Some(goal)));
+        assert_eq!(ee_sim::units::location::get_in(world, goal).location, destination);
         assert_eq!(actor.complex.mNumPathRequests, 1, "worker requested a replacement route at tick {tick}");
         assert!(actor.complex.mIsPathDone);
         // A straight one-tile leg takes four ticks. At each checkpoint
@@ -701,10 +704,10 @@ fn ground_attack_rebinds_the_group_and_member_then_resumes_combat() -> io::Resul
         line.driver.store.inspect(|world| {
             let worker = world.units().get_by_saved(WORKER).unwrap();
             let group = world.groups().get_raw(worker.complex.mActiveGroup.unwrap().to_raw()).unwrap();
-            let member = worker.complex.mActiveGoal.unwrap().to_raw();
+            let member = worker.complex.mActiveGoal;
             assert_ne!(group.goal, member);
             for goal in [group.goal, member] {
-                let GoalKind::AttackGround(point) = &world.goals().get_raw(goal).unwrap().state else {
+                let GoalKind::AttackGround(point) = &world.goals().get(goal).unwrap().state else {
                     panic!("expected ground attack");
                 };
                 assert_eq!(point.target.map(f32::from_bits), [9.5, 6.5, 0.]);

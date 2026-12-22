@@ -8,7 +8,7 @@ struct Box_ {
 }
 
 impl DialogCpp for &Box_ {
-    fn dialog(&self, _form: Cpp, slots: &[Cell<usize>; SLOTS], op: u32, a: u32, b: u32) -> u32 {
+    fn dialog(&self, slots: &[Cell<usize>; SLOTS], op: u32, a: u32, b: u32) -> u32 {
         self.ops.borrow_mut().push((op, a, b));
         if op == crate::menu::dialog::EE_SCREENS_DLG_NEW {
             slots[a as usize].set(0x100 + a as usize);
@@ -24,7 +24,7 @@ struct Shell {
 }
 
 impl ShellHost for Shell {
-    fn call(&self, _ctl: Cpp, op: u32, a: i64, b: i64, _f: &mut [f32; 4]) -> i64 {
+    fn call(&self, op: u32, a: i64, b: i64, _f: &mut [f32; 4]) -> i64 {
         self.ops.borrow_mut().push((op, a, b));
         0
     }
@@ -34,7 +34,7 @@ impl ShellHost for Shell {
 fn the_box_makes_its_controls_into_its_slots_and_keeps_its_mode() {
     let cpp = Box_::default();
     let shell = Shell::default();
-    let c = Ctx { ctl: core::ptr::null_mut(), host: &shell };
+    let c = Ctx { host: &shell };
     let d = Dialog::new(&cpp);
     assert_eq!(d.name(), c"EEUIFError");
     d.init(&c);
@@ -61,7 +61,7 @@ fn the_box_makes_its_controls_into_its_slots_and_keeps_its_mode() {
 #[test]
 fn a_button_press_marks_it_and_closes_its_form() {
     let shell = Shell::default();
-    let c = Ctx { ctl: core::ptr::null_mut(), host: &shell };
+    let c = Ctx { host: &shell };
     let b = DialogButton::new(true);
     assert_eq!(b.name(), c"EEUIFEBCancel");
     assert_eq!(DialogButton::new(false).name(), c"EEUIFEBOK");

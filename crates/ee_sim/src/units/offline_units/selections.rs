@@ -118,7 +118,7 @@ impl Selection {
                 || group.references as usize
                     != 1 + if active { group.units.len() + usize::from(lists.finished(i - SLOTS)) } else { 0 }
                 || (!active
-                    && (group.goal != 0 || !group.destinations.is_empty() || group.fields != Default::default()))
+                    && (group.goal.is_some() || !group.destinations.is_empty() || group.fields != Default::default()))
                 || (!group.requests.is_empty() && (!active || !with_group_routes))
                 || !group.u48.is_empty()
                 || !group.u58.is_empty()

@@ -185,7 +185,7 @@ pub(crate) fn reset_game_view<C: Cpp + ?Sized>(c: &mut C) {
 
 pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
     let sound = c.sound_object(sound);
-    if sound != 0 {
+    if !sound.is_null() {
         c.sound_load_media(sound);
         c.sound_play(sound);
     }
@@ -213,9 +213,10 @@ pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
 }
 
 pub(crate) fn post_event<C: Cpp + ?Sized>(c: &mut C, event: u32) {
-    let event = c.screen_event_new(event);
-    c.post_event(event);
-    c.event_dereference(event);
+    if let Some(event) = c.screen_event_new(event) {
+        c.post_event(event);
+        c.event_dereference(event);
+    }
 }
 
 pub(crate) fn pause_server<C: Cpp + ?Sized>(c: &mut C) {
@@ -717,13 +718,15 @@ pub(crate) fn screen_count<C: Cpp + ?Sized>(c: &mut C, rasterizer: u32) -> u32 {
 }
 
 pub(crate) fn create_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let manager = c.tp_ui_manager();
-    c.rc_create_editor(manager, sim_world);
+    if let Some(manager) = c.tp_ui_manager() {
+        c.rc_create_editor(manager, sim_world);
+    }
 }
 
 pub(crate) fn start_editor<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    let manager = c.tp_ui_manager();
-    c.rc_start_editor(manager, sim_world);
+    if let Some(manager) = c.tp_ui_manager() {
+        c.rc_start_editor(manager, sim_world);
+    }
 }
 
 pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {

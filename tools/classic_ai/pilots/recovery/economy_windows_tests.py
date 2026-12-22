@@ -44,6 +44,13 @@ class EconomyWindows(unittest.TestCase):
             with self.assertRaises(ValueError):
                 windows.summarize(samples(), {}, [], *interval)
 
+    def test_resumed_windows_keep_original_timestamps(self):
+        resumed = {k + 220: dict(row, ms=row["ms"] + 6600000) for k, row in samples().items()}
+        with self.assertRaisesRegex(ValueError, "starting sample"):
+            windows.summarize(resumed, {}, [], 6570, 6660)
+        row = windows.summarize(resumed, {}, [], 6600, 6660)
+        self.assertEqual((row["start_ms"], row["end_ms"], row["wood_minutes"]), (6600001, 6660001, 2))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,6 @@
 //! Typed complex-unit services and shared reads for goals, classes and combat.
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::atc;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
@@ -41,11 +42,17 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         use super::goal_obj::GoalMutation;
         crate::units::uai_cond::NearbyTarget { unit, target }.commit_for(self.owner, sim_world)
     }
-    fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> u64 {
+    fn new_attack(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::attack_in(self.owner, false, unit, target, false, sim_world)
     }
-    fn set_goal(&mut self, unit: u64, goal: u64, keep: bool, sim_world: &mut crate::World) {
-        crate::units::goals::unit_set_goal_in(self.owner, unit, goals::QueueEntry { index: 0, goal }, keep, sim_world);
+    fn set_goal(&mut self, unit: u64, goal: GoalId, keep: bool, sim_world: &mut crate::World) {
+        crate::units::goals::unit_set_goal_in(
+            self.owner,
+            unit,
+            goals::QueueEntry { index: 0, goal: Some(goal) },
+            keep,
+            sim_world,
+        );
     }
     fn finish_search(&mut self, unit: u64, attacked: Option<u64>, sim_world: &mut crate::World) {
         use super::goal_obj::GoalMutation;
@@ -61,7 +68,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
             sim_world,
         )
     }
-    fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> u64 {
+    fn new_build_repair(&mut self, unit: u64, site: u64, sim_world: &mut crate::World) -> GoalId {
         crate::units::goal_calls::build_by_worker(self.owner, unit, site, sim_world)
     }
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World) {
@@ -72,13 +79,13 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
             sim_world,
         );
     }
-    fn select_to_release(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool {
         super::cls_host::ConditionAction::Select(class).run(self, unit, sim_world)
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit, sim_world)
     }
-    fn has_sunk(&mut self, unit: u64, class: u64, sim_world: &crate::World) -> bool {
+    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit, sim_world)
     }
 }
@@ -206,7 +213,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn is_air_base(&mut self, unit: u64, sim_world: &crate::World) -> bool {
         rec::with_unit_class_in(self.world_owner(), unit, |_, c| c.fields.is_air_base(), sim_world).unwrap_or(false)
     }
-    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> u64 {
+    fn queued_goal(&mut self, unit: u64, index: i64, sim_world: &crate::World) -> Option<GoalId> {
         goals::queued_goal_in(unit, index as u32 as usize, sim_world)
     }
     fn refresh_goals(&mut self, unit: u64, sim_world: &mut crate::World) {

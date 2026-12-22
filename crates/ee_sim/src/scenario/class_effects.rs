@@ -2,6 +2,7 @@
 //! must run after releasing the borrow of the upgrade and its class.
 use super::class_attribute::Adjustment;
 use super::effect_types::AttributeChange;
+use crate::ids::UnitClassHandle;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields as Upgrade;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields as Class;
 
@@ -188,7 +189,7 @@ fn capture_args(change: AttributeChange, player: i32, unit_type: Option<u32>) ->
 pub(super) struct SightChange {
     upgrade: u64,
     first: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     result: f32,
     nodes: Vec<u64>,
 }
@@ -204,7 +205,7 @@ impl SightChange {
         };
         loop {
             let owner = unit.complex_unit_handle_in(world);
-            if owner != 0 && unit.class_in(world).map_or(0, |c| c.handle()) == self.class {
+            if owner != 0 && unit.class_in(world).map(|c| c.handle()) == self.class {
                 return Some((unit.handle(), owner));
             }
             unit = unit.next_in(world)?;
@@ -248,7 +249,7 @@ impl ClassTarget {
             return Some(SightChange {
                 upgrade: self.upgrade,
                 first: crate::world::PlayerView::from_player(player).first_unit_in(world).map_or(0, |u| u.handle()),
-                class: class.map_or(0, crate::world::UnitClass::as_handle),
+                class: class.map(crate::world::UnitClass::as_handle),
                 result: adjustment(change).scalar(class.map_or(0., |c| c.fields.mLineOfSight), u.fields.mLineOfSight),
                 nodes: Vec::new(),
             });
@@ -498,7 +499,7 @@ mod tests {
             let upgrade = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
             let mut p = Box::new(crate::world::Player::new());
             p.objects.upgrades.push(upgrade);
-            let player = p.as_handle();
+            let player = world.name_player(&mut p);
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             (player, world.scenario_mut().new_manager())
         });

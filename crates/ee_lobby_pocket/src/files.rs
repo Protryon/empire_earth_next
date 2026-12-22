@@ -2,15 +2,19 @@
 //! uploadFile (`PUT`, the host), downloadFile (`GET`, whole files). Downloading the file the game names marks the
 //! player's slot `hasFiles`.
 
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use axum::body::Body as RawBody;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use bytes::{Bytes, BytesMut};
 use ee_lobby_api::{Id, ProblemCode, Sha256};
-use futures_util::StreamExt;
+use futures_util::{stream, StreamExt};
 use serde::Deserialize;
 use sha2::Digest;
 
@@ -18,8 +22,33 @@ use crate::auth::Caller;
 use crate::error::{ApiError, ApiResult, Params};
 use crate::state::Pocket;
 
-pub(crate) fn routes() -> Router<Pocket> {
-    Router::new().route("/v1/files/{sha256}", get(download_file).head(has_file).put(upload_file))
+/// The longest a refused upload is still read.
+const READ_REFUSED: Duration = Duration::from_secs(10);
+
+/// The routes; an upload may have `max_file_bytes`.
+pub(crate) fn routes(max_file_bytes: u64) -> Router<Pocket> {
+    Router::new()
+        .route("/v1/files/{sha256}", get(download_file).head(has_file).put(upload_file))
+        .layer(middleware::from_fn(move |request, next| read_to_end(max_file_bytes, request, next)))
+}
+
+/// Reads what a refusal left of the body, up to the size of a file, before the answer goes out. A connection closed on
+/// a sender that is still writing is aborted, and the sender then never sees the reason.
+async fn read_to_end(mut unread: u64, request: Request, next: Next) -> Response {
+    let (parts, body) = request.into_parts();
+    let body = Arc::new(Mutex::new(body.into_data_stream()));
+    let shared = body.clone();
+    let chunks = stream::poll_fn(move |cx| shared.lock().expect("body poisoned").poll_next_unpin(cx));
+    let response = next.run(Request::from_parts(parts, RawBody::from_stream(chunks))).await;
+    let mut rest = stream::poll_fn(move |cx| body.lock().expect("body poisoned").poll_next_unpin(cx));
+    let read = async {
+        while let Some(Ok(chunk)) = rest.next().await {
+            let Some(left) = unread.checked_sub(chunk.len() as u64) else { break };
+            unread = left;
+        }
+    };
+    let _ = tokio::time::timeout(READ_REFUSED, read).await;
+    response
 }
 
 fn hash(text: &str) -> ApiResult<Sha256> {

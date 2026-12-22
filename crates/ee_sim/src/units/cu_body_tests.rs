@@ -428,10 +428,10 @@ fn aircraft_admission_precedes_the_citizen_draw() {
         .answer(Trace::Read(Query::LookupClass(0)), 0, 120)
         .answer(Trace::BuildTimeScale, 0, bits(1.5))
         .answer(Trace::ClassIsAircraft, 120, 1)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::Weight)), 120, 4)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::Weight)), 120, 4)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::UnsignedType)), 120, UNIT_TYPE_CITIZEN)
         .answer(Trace::Random, 0, bits(0.5))
-        .sequence(Trace::Read(Query::AtcCargoRoom(0)), 120, &[3, 4]);
+        .sequence(Trace::Read(Query::AtcCargoRoom(None)), 120, &[3, 4]);
     start_production(&mut host, 1, sim_world);
     assert_eq!(host.count(Trace::Random), 0);
     assert_eq!(host.count(Trace::PlayEffect), 0);
@@ -829,14 +829,14 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     unit.unit.mUnitClass = Some(id);
     let handle = world.units_mut().insert(Box::new(unit), true).1;
     let citizen = |unit, slot| {
-        let target = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(&world);
+        let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(&world);
         let class = Query::LookupClass(slot).get(&world, unit) as u64;
-        Product::admit_class(target, class, 1.).unwrap().citizen
+        Product::admit_class(target, UnitClassHandle::from_u64(class), 1.).unwrap().citizen
     };
     assert!(!citizen(0, 4));
     assert!(citizen(handle, 3));
     assert!(citizen(handle, 4));
-    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let ordinary = Product::admit(query.resolve(&world), 0).unwrap();
     assert_eq!(ordinary.scale, 1.);
     assert!(!ordinary.citizen);
@@ -848,7 +848,7 @@ fn insurance_credits_live_totals_and_resumes_after_each_notice() {
     let mut world = crate::World::new();
     let key = crate::ids::PlayerId::new(1).unwrap();
     let mut player = Box::new(crate::world::Player::new());
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     player.saved.mInsuranceRefunds = [99, 10, 0, 0, 0];
     player.saved.mResourceCaps = [1, 1, 10, 10, 10, 10, 10];
     world.set_player(key, player);

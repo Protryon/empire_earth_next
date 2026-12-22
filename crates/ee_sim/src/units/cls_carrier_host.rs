@@ -2,6 +2,7 @@
 
 #![cfg(not(test))]
 
+use crate::ids::UnitClassHandle;
 use ee_base::math::types::Ge3DPoint;
 
 use super::unit_queries::UnitQueries;
@@ -18,7 +19,7 @@ fn home_in(world: &crate::World, unit: Option<&crate::world::Unit>) -> u64 {
 
 impl CarrierHost for ClsGame<'_> {
     fn stats(&mut self, unit: u64, sim_world: &crate::World) -> EeUnitsUnitClassUpgradeFields {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_target_for(
+        super::unit_queries::UnitQueries { unit, class: None }.inspect_target_for(
             self.owner,
             |t| t.stats().copied().unwrap_or_default(),
             sim_world,
@@ -37,10 +38,10 @@ impl CarrierHost for ClsGame<'_> {
         use crate::units::uc_body::{UcHost, UnitEdit};
         crate::units::uc_body::game::Game::for_owner(self.owner).edit_unit(unit, UnitEdit::ModelScale(s), sim_world);
     }
-    fn route_dock_waypoint(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn route_dock_waypoint(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         super::cls_move_host::RoutePlan::Dock(class).apply(self.owner, unit, sim_world);
     }
-    fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64, sim_world: &mut crate::World) {
+    fn fly_to_goal(&mut self, class: Option<UnitClassHandle>, p: Ge3DPoint, unit: u64, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::uca_air::fly_to_goal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
@@ -55,7 +56,7 @@ impl CarrierHost for ClsGame<'_> {
     fn land(&mut self, unit: u64, landing: cr::Landing, sim_world: &mut crate::World) {
         super::cls_move_host::RoutePlan::Land(landing).apply(self.owner, unit, sim_world);
     }
-    fn hold(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn hold(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         super::cls_move_host::RoutePlan::Holding(class, Holding::Begin).apply(self.owner, unit, sim_world);
     }
     fn circle(&mut self, unit: u64, sim_world: &mut crate::World) {
@@ -77,7 +78,11 @@ pub(super) enum HoldingPause {
 impl Holding {
     /// Keep the pre-assignment origin. Re-resolve the home and the airport
     /// tile when a final release or a failed assignment called gameplay.
-    pub(super) fn advance(self, mut step: super::step::UnitStep<'_>, class: u64) -> Option<HoldingPause> {
+    pub(super) fn advance(
+        self,
+        mut step: super::step::UnitStep<'_>,
+        class: Option<UnitClassHandle>,
+    ) -> Option<HoldingPause> {
         use super::{
             cu_records::{Link, Query},
             cu_world::{LinkChange, PendingLink},
@@ -132,7 +137,7 @@ impl Holding {
     }
 
     pub(super) fn resume(
-        class: u64,
+        class: Option<UnitClassHandle>,
         pause: HoldingPause,
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
@@ -166,7 +171,7 @@ impl super::step::UnitStep<'_> {
         if !super::rec::MapSource::Order.select(world).is_some_and(|map| map.terrain.is_space_map()) {
             return false;
         }
-        let rates = super::unit_queries::UnitQueries { unit, class: 0 }
+        let rates = super::unit_queries::UnitQueries { unit, class: None }
             .resolve(world)
             .stats()
             .map_or((0., 0.), |s| (s.mMaxVelocity, s.mMaxAngularVelocity));
@@ -186,7 +191,7 @@ impl super::step::UnitStep<'_> {
 /// `EEUnitClass::LandableReturnToAirport(unit)`.
 pub fn ee_units_cr_return_to_airport(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> u8 {
@@ -213,7 +218,7 @@ pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
     let carrier = home_in(step.world, super::rec::unit_in(step.world, step.handle));
     let at = super::uu_cases::View(step.world).transform(carrier);
     step.drop_path();
-    let target = super::unit_queries::UnitQueries { unit: carrier, class: 0 }.resolve(step.world);
+    let target = super::unit_queries::UnitQueries { unit: carrier, class: None }.resolve(step.world);
     cr::dock_point(&at, carrier_tag(target, step.handle, 2))
 }
 
@@ -227,12 +232,16 @@ fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> 
 
 /// The aircraft position precedes path removal. A missing deck still clears
 /// the path, but cannot issue a landing goal.
-pub(super) fn approach(mut step: super::step::UnitStep<'_>, class: u64, steep: bool) -> Option<cr::Landing> {
+pub(super) fn approach(
+    mut step: super::step::UnitStep<'_>,
+    class: Option<UnitClassHandle>,
+    steep: bool,
+) -> Option<cr::Landing> {
     let unit = step.handle;
     let carrier = home_in(step.world, super::rec::unit_in(step.world, unit));
     let [x, y, z] = super::unit_geom::position_of_in(step.world, unit);
     step.drop_path();
-    let target = UnitQueries { unit: carrier, class: 0 };
+    let target = UnitQueries { unit: carrier, class: None };
     let deck = carrier_tag(target.resolve(step.world), unit, 0)?;
     let aircraft = UnitQueries { unit, class };
     let flight = flight_in(step.world, aircraft);
@@ -249,12 +258,12 @@ pub(super) fn approach(mut step: super::step::UnitStep<'_>, class: u64, steep: b
 
 /// Retain both deck points across the transformation callback. The scale
 /// is deliberately read later because the callback can change the stats.
-pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: u64) -> cr::DeckLaunch {
+pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>) -> cr::DeckLaunch {
     let unit = step.handle;
     let carrier = home_in(step.world, super::rec::unit_in(step.world, unit));
     let center = super::uu_cases::View(step.world).transform(carrier);
     step.drop_path();
-    let target = UnitQueries { unit: carrier, class: 0 };
+    let target = UnitQueries { unit: carrier, class: None };
     let (start, end) = match carrier_tag(target.resolve(step.world), unit, 0) {
         Some(start) => (start, carrier_tag(target.resolve(step.world), unit, 2).expect("tags")),
         None => {
@@ -266,10 +275,10 @@ pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: u64) -> cr::Dec
 }
 
 pub(super) fn away_from_goal(world: &crate::World, unit: u64) -> bool {
-    let plane = UnitQueries { unit, class: 0 }.resolve(world);
+    let plane = UnitQueries { unit, class: None }.resolve(world);
     let carrier = home_in(world, plane.unit());
     let center = super::uu_cases::View(world).transform(carrier);
-    let target = UnitQueries { unit: carrier, class: 0 }.resolve(world);
+    let target = UnitQueries { unit: carrier, class: None }.resolve(world);
     let deck = cr::dock_point(&center, carrier_tag(target, unit, 0));
     let goal = plane
         .current_goal()
@@ -294,7 +303,7 @@ pub fn ee_units_cr_circle_side(
 /// `EEAirplaneHoldingPattern(class, unit)`.
 pub fn ee_units_cr_holding_pattern(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {

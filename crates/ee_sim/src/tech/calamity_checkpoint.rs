@@ -2,7 +2,7 @@
 //! matching class data and the already restored units, including gameplay
 //! changes such as sight bonuses. No Start, payment or media is replayed.
 
-use super::{ActiveRecord, CalamityHead, CastRecord, EeCalamityFields, EeCalamityTile, INFECTIONS};
+use super::{ActiveRecord, CalamityHead, EeCalamityFields, EeCalamityTile, INFECTIONS};
 use crate::ids::SavedUnitId;
 #[cfg(test)]
 use crate::ids::UnitId;
@@ -171,7 +171,6 @@ impl CalamityCheckpoint {
             return Err(Error::DestinationOccupied);
         }
         self.validate()?;
-        let handles = world.active_casts.issue_handles(self.orders.len());
         let ids = UnitsById::read(world);
         let mut holders = Vec::new();
         let mut link = |id: SavedUnitId| {
@@ -179,8 +178,8 @@ impl CalamityCheckpoint {
             holders.push(key);
             Ok::<_, Error>(world.units().handle_of(key).expect("resolved unit"))
         };
-        let mut pending = Vec::with_capacity(self.orders.len());
-        for (handle, order) in handles.zip(&self.orders) {
+        let mut heads = Vec::with_capacity(self.orders.len());
+        for order in &self.orders {
             let class = rows
                 .get(order.class_index as usize)
                 .and_then(Option::as_ref)
@@ -198,15 +197,22 @@ impl CalamityCheckpoint {
             head.links.mTargetLocation = order.location;
             head.tail.mTilePlaceHolder1 = order.tile;
             head.tail.mEffectGeneration.clone_from(&order.generations);
-            pending.push(ActiveRecord::new(CastRecord { handle, head }, class, false));
+            heads.push((head, class));
         }
+        let mut helper_units = Vec::with_capacity(self.helpers.len());
+        for helper in &self.helpers {
+            helper_units.push(helper.units.iter().copied().map(&mut link).collect::<Result<Vec<_>, _>>()?);
+        }
+        let pending: Vec<_> = heads
+            .into_iter()
+            .map(|(head, class)| ActiveRecord::new(world.active_casts.issue(head), class, false))
+            .collect();
         let mut manager = EeContagionManager::default();
         manager.next_id = self.next_helper_id;
         let mut marks = Vec::new();
-        for helper in &self.helpers {
+        for (helper, units) in self.helpers.iter().zip(helper_units) {
             let slot = helper.order as usize;
             let class = rows[self.orders[slot].class_index as usize].as_ref().expect("validated class");
-            let units = helper.units.iter().copied().map(&mut link).collect::<Result<Vec<_>, _>>()?;
             marks.extend(units.iter().map(|&unit| (unit, class.class_flags)));
             manager.stage_helper(helper.fields, class, pending[slot].handle as u64, units);
         }

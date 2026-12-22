@@ -4,6 +4,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::scenario::host::ScenarioRead;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -662,7 +663,7 @@ pub(super) fn effect_unit_in(world: &crate::World, view: Option<&WorldView>, han
         commandable: complex.is_some_and(|c| c.complex_fields().mIsCommandable),
         deletable: class.is_some_and(|k| k.unit_class().fields.mIsDeletable),
         wall: class.is_some_and(|k| k.wall()),
-        has_goal: complex.is_some_and(|c| c.goal_handle() != 0),
+        has_goal: complex.is_some_and(|c| c.goal_id().is_some()),
         tree: class.is_some_and(|k| k.tree()),
         // Plain units historically answered 0 for a missing complex record.
         container: if complex.is_none() { Some(0) } else { container.map(|c| c.id()) },
@@ -1178,7 +1179,7 @@ impl<'a> ScenarioRecords<'a> {
     }
 
     #[cfg(not(test))]
-    pub(super) fn wall_owner(&self, slot: i32, class: u64) -> Option<u64> {
+    pub(super) fn wall_owner(&self, slot: i32, class: Option<UnitClassHandle>) -> Option<u64> {
         if self.offline.is_none() && self.view.is_none() {
             return None;
         }
@@ -2181,8 +2182,8 @@ pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
         Some(CaptureComplex {
             location: data.physical_model.location.m,
             command: c.command_type() as u32,
-            goal_kind: capture_goal_kind(w, c.goal_handle()),
-            queues: (0..data.goal_queues().len())
+            goal_kind: capture_goal_kind(w, c.goal_id()),
+            queues: (0..data.goal_queue_count())
                 .map(|index| {
                     data.owned_goal_queue(index).map_or_else(Vec::new, |queue| {
                         queue.goals.iter().map(|&goal| capture_goal_kind(w, goal)).collect()
@@ -2223,11 +2224,11 @@ pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
     }
 }
 
-fn capture_goal_kind(world: &crate::World, goal: u64) -> i32 {
-    if goal == 0 {
+fn capture_goal_kind(world: &crate::World, goal: Option<crate::ids::GoalId>) -> i32 {
+    if goal.is_none() {
         -1
     } else {
-        crate::units::goal_obj::goal_kind_at_in(world, goal as usize) as i32
+        crate::units::goal_obj::goal_kind_at_in(world, goal) as i32
     }
 }
 

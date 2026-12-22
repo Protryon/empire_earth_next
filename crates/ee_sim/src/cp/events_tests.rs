@@ -314,7 +314,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-    let owner = player.as_handle();
+    let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
     human.kind.mKind = EeUnitsPlayerKindTag::Human;

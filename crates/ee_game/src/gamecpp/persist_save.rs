@@ -8,7 +8,6 @@
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison)]
 
 use super::state::StagedGame;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge3DPoint;
@@ -57,9 +56,11 @@ const PS_SLOT_SERVER: u8 = 0xfe;
 /// The load result for a file that is not a valid save, or a load that failed.
 const PS_NOT_LOADED: i64 = 9;
 
-/// The volumes MuteForSaveLoad mutes and UnmuteAfterSaveLoad restores (0x531cac, 0x531ca8).
-static MASTER_VOLUME: AtomicU32 = AtomicU32::new(0);
-static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
+/// The volumes from before a save or a load, which `unmute` restores. A failed load leaves the sound muted.
+struct Muted {
+    master: f32,
+    music: f32,
+}
 
 fn major() -> i64 {
     super::global_objects::kSaveGameMajorVersion as i64
@@ -92,9 +93,19 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list
 }
 
+/// The most bytes of player names a save's header holds.
+const PLAYER_NAMES_LENGTH: usize = 255;
+
+/// The header's player names, a space between them. A list too long for the header is cut there, inside a
+/// character if need be: saves have always held it like that.
+fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
+    let mut text = names.join(&b' ');
+    text.truncate(PLAYER_NAMES_LENGTH);
+    text
+}
+
 /// FillSaveGameHeader: name, versions, player names, date, chunk tags, scenario media strings and game options.
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
-    use ee_base::ustring as us;
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
     let scenario = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
@@ -104,18 +115,10 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
-        f.mDescription.assign_str("No game description provided.");
+        f.mDescription.assign_bytes(b"No game description provided.");
         f.mMajorVersion = major() as u32;
         f.mMinorVersion = minor() as u32;
-        if f.mPlayerNames.is_allocated() {
-            f.mPlayerNames.assign(&us::UString::new());
-        }
-        for (k, player) in names.iter().enumerate() {
-            f.mPlayerNames.append_bytes(player);
-            if k + 1 < names.len() {
-                f.mPlayerNames.append_str(" ");
-            }
-        }
+        f.mPlayerNames.assign_bytes(&player_names_text(&names));
         f.mDate.assign_bytes(&date);
         f.mChunkTypes.clear();
         f.mChunkTypes.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
@@ -286,10 +289,11 @@ pub fn load_file(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> i32 {
-    let r = if mute(true, quiet, sim_world) == 0 && validate(file, error_message(), sim_world) {
+    let muted = mute(true, quiet, sim_world);
+    let r = if validate(file, error_message(), sim_world) {
         let r = load_into_game(file, reload, StagedGame::current(), sim_world, world_cell);
         if r == 0 {
-            unmute(None, true, quiet, sim_world)
+            unmute(muted, None, true, quiet, sim_world)
         } else {
             r
         }
@@ -318,14 +322,13 @@ pub fn load_from_directory(
     if r != PF_OK {
         return r as i32;
     }
-    if mute(false, quiet, sim_world) == 0
-        && FileHandle::lend_spec(&mut file.0, |file| validate(file, error_message(), sim_world))
-    {
+    let muted = mute(false, quiet, sim_world);
+    if FileHandle::lend_spec(&mut file.0, |file| validate(file, error_message(), sim_world)) {
         r = FileHandle::lend_spec(&mut file.0, |file| {
             load_into_game(file, reload, StagedGame::current(), sim_world, world_cell)
         });
         if r == PF_OK {
-            r = unmute(None, true, quiet, sim_world);
+            r = unmute(muted, None, true, quiet, sim_world);
         }
     } else {
         r = PF_FAILED;
@@ -351,9 +354,9 @@ pub fn save_game(
     if r != PF_OK {
         return r as i32;
     }
-    mute(false, quiet, sim_world);
+    let muted = mute(false, quiet, sim_world);
     r = save_to_file(owner, &mut file.0, time, sim_world);
-    unmute(Some(owner), false, quiet, sim_world);
+    unmute(muted, Some(owner), false, quiet, sim_world);
     r as i32
 }
 
@@ -384,7 +387,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &
     r
 }
 
-/// `&gLoadSaveErrorMessage` (Rust-owned `UWideString`: the last save/load error message).
+/// `&gLoadSaveErrorMessage` (a Rust-owned `WideText`: the last save/load error message).
 #[cfg(not(test))]
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -433,26 +436,26 @@ fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
     ee_audio::sound::managerobj::current()
 }
 
-/// MuteForSaveLoad: the sound and music muted (their volumes kept) and 642 ms waited before a save or a load; before a
+/// MuteForSaveLoad: the sound and music muted (their volumes returned) and 642 ms waited before a save or a load; before a
 /// host's non-quiet load the splash form shown. (Before a save the original applied the map's queued vertex colours,
 /// which nothing queued: the queue is gone.)
-fn mute(loading: bool, quiet: bool, sim_world: &mut ee_sim::World) -> i64 {
-    MASTER_VOLUME.store(volume(false).to_bits(), Ordering::Relaxed);
-    MUSIC_VOLUME.store(volume(true).to_bits(), Ordering::Relaxed);
+fn mute(loading: bool, quiet: bool, sim_world: &mut ee_sim::World) -> Muted {
+    let muted = Muted { master: volume(false), music: volume(true) };
     set_volume(false, 0.0);
     set_volume(true, 0.0);
     ee_base::plat_core::time::sleep(0x282);
     if quiet || !super::net::present() || !crate::gamecpp::net::global().is_server() || loading != true {
-        return 0;
+        return muted;
     }
     let _frame = crate::frame::FrameGuard::hold();
     super::msg_direct::ui_swap_to_splash(sim_world);
-    0
+    muted
 }
 
 /// UnmuteAfterSaveLoad: the volumes restored after a save or a load; after a save the selection areas shown again,
 /// after a host's non-quiet load the main game form opened and the next render waited for.
 fn unmute(
+    muted: Muted,
     owner: Option<&crate::sim_world::WorldCell>,
     loading: bool,
     quiet: bool,
@@ -471,8 +474,8 @@ fn unmute(
             );
         }
     }
-    set_volume(false, f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)));
-    set_volume(true, f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed)));
+    set_volume(false, muted.master);
+    set_volume(true, muted.music);
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
@@ -1179,6 +1182,26 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
 mod tests {
     use super::*;
 
+    /// The saved bytes: the header was built in a fixed buffer, and saves hold what fitted.
+    #[test]
+    fn the_saved_player_names_stop_at_255_bytes() {
+        let long = |byte: &str, n: usize| byte.repeat(n).into_bytes();
+        let cut = vec![long("a", 200), long("b", 53), long("\u{e9}", 9), b"last".to_vec()];
+        let mut want = [long("a", 200), b" ".to_vec(), long("b", 53), b" ".to_vec()].concat();
+        assert_eq!(want.len(), 255);
+        assert_eq!(player_names_text(&cut), want);
+        let inside = vec![long("a", 200), long("b", 52), long("\u{e9}", 9)];
+        want.remove(253);
+        want.push(0xc3);
+        assert_eq!(player_names_text(&inside), want);
+        let exact = vec![long("a", 255), b"b".to_vec()];
+        assert_eq!(player_names_text(&exact), exact[0]);
+        assert_eq!(player_names_text(&[b"One".to_vec(), vec![], b"Two".to_vec()]), b"One  Two");
+        assert_eq!(player_names_text(&[]), b"");
+        let space = [long("a", 254), b" ".to_vec()].concat();
+        assert_eq!(player_names_text(&[long("a", 254), vec![], b"b".to_vec()]), space);
+    }
+
     #[test]
     fn save_tags_require_one_of_each_mandatory_chunk_and_allow_extensions() {
         let mut tags = vec![11, 10, 7, 6, 5, 4, 3, 2, 1, 8, 8, 42];
@@ -1260,11 +1283,5 @@ mod tests {
             [PS_TAG_CHECKSUM, PS_TAG_SEED, PS_TAG_CAMERA, PS_TAG_MAP, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_WORLD];
         assert_eq!(need, [1, 2, 3, 4, 5, 6, 7]);
         assert_eq!((PS_TAG_MULTIPLAYER, PS_TAG_EFFECTS, PS_TAG_CALAMITIES), (8, 10, 11));
-    }
-
-    #[test]
-    fn the_volumes_keep_their_bits() {
-        MASTER_VOLUME.store((-0.0f32).to_bits(), Ordering::Relaxed);
-        assert_eq!(f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed)).to_bits(), (-0.0f32).to_bits());
     }
 }

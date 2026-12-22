@@ -3,7 +3,6 @@ use super::db_media;
 use super::map_more as mx;
 use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
-use ee_base::ustring::UString;
 use ee_sim::rmap::game::EeRmapGameTerrainInfo;
 use ee_sim::rmap::generator::Step;
 use ee_sim::rmap::object::{sort_generators, Generator, GeneratorCatalog, MapGame, RandomMap, World};
@@ -17,10 +16,6 @@ struct RmapWorld<'a> {
     inputs: std::cell::RefCell<std::collections::BTreeMap<Vec<u8>, Option<Vec<u8>>>>,
 }
 
-fn startup(directory: bool) -> UString {
-    startup_path(directory)
-}
-
 /// `EERandomMap::CreateRandomMap` for `options`, `players`, `local_index`, `generator`, `seed`, `map`.
 pub(crate) fn create_random_map(
     owner: &crate::sim_world::WorldCell,
@@ -32,8 +27,8 @@ pub(crate) fn create_random_map(
     out_location: &mut [f32; 3],
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let mut directory = startup(false).bytes().to_vec();
-    directory.extend_from_slice(startup(true).bytes());
+    let mut directory = startup_path(false).to_vec();
+    directory.extend_from_slice(&startup_path(true));
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let Some(generator) = generator else {
         ee_base::error::verify("EERandomMap.cpp", 1340, "a[0] != 0");
@@ -207,10 +202,7 @@ impl RmapWorld<'_> {
         (0..db_media::terrains_len())
             .filter_map(|i| {
                 let p = db_media::terrain_get(i as i32)?;
-                let name = db_media::with_terrain(p, |t| {
-                    let name = &t.members.mName;
-                    name.is_allocated().then(|| name.text_bytes().to_vec())
-                })?;
+                let name = db_media::with_terrain(p, |t| t.members.mName.to_vec());
                 Some((script_name(&name)?, i as i32))
             })
             .collect()
@@ -227,8 +219,8 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
     {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
-        let (vol, dir) = (startup(false), startup(true));
-        directory.0.volume.assign(&vol);
+        let (vol, dir) = (startup_path(false), startup_path(true));
+        directory.0.volume.assign_bytes(&vol);
         let mut d = dir.bytes().to_vec();
         d.extend_from_slice(b"Data\\Random Map Scripts\\");
         directory.0.directory.assign_bytes(&d);

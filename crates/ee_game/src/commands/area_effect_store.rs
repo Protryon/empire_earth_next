@@ -10,12 +10,11 @@ pub(super) mod fixture {
         template: AreaTemplate,
         fields: EeAreaEffectFields,
     ) -> AreaEffectHandle {
-        let id = world.area_effects.effects.insert(AreaEffectHead {
+        world.area_effects.effects.insert(AreaEffectHead {
             template: Some(template.into()),
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields,
-        });
-        AreaEffectHandle::from_raw(id).unwrap()
+        })
     }
 
     pub(crate) fn template(world: &ee_sim::World, fields: EeAreaEffectTemplateFields) -> AreaTemplate {
@@ -71,10 +70,10 @@ mod morale_tests {
             source,
             EeAreaEffectFields { mKind: EE_AREA_EFFECT_HEALING, ..Default::default() },
         );
-        world.area_effects.mark_dirty(morale.raw());
-        world.area_effects.mark_dirty(healing.raw());
-        assert_eq!(world.area_effects.template_fields(morale.raw()).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
-        assert_eq!(world.area_effects.fields(morale.raw()), EeAreaEffectFields { mDirty: true, ..fields_before });
-        assert!(!world.area_effects.fields(healing.raw()).mDirty);
+        world.area_effects.mark_dirty(morale);
+        world.area_effects.mark_dirty(healing);
+        assert_eq!(world.area_effects.template_fields(morale).mKind, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS);
+        assert_eq!(world.area_effects.fields(morale), EeAreaEffectFields { mDirty: true, ..fields_before });
+        assert!(!world.area_effects.fields(healing).mDirty);
     }
 }

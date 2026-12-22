@@ -1289,7 +1289,7 @@ pub struct ActiveCasts {
     /// Casts between their target binding and their activation or release. Only the
     /// operation that staged one removes it, so clearing the world leaves them.
     staged: Vec<CastRecord>,
-    issued: usize,
+    pub(crate) keys: crate::ids::KeyIssuer<crate::ids::CastHandle>,
 }
 
 /// A cast outside the active list. No borrow of a record may span the delivery
@@ -1302,13 +1302,7 @@ struct CastRecord {
 
 impl ActiveCasts {
     fn issue(&mut self, head: Box<CalamityHead>) -> CastRecord {
-        CastRecord { handle: self.issue_handles(1).start, head }
-    }
-
-    fn issue_handles(&mut self, count: usize) -> std::ops::Range<usize> {
-        let first = self.issued + 1;
-        self.issued += count;
-        first..first + count
+        CastRecord { handle: self.keys.issue().raw(), head }
     }
 
     fn stage(&mut self, head: Box<CalamityHead>) -> usize {

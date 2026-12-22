@@ -13,6 +13,7 @@
 //! Reentrancy: no lock is held across a host call; `Start` and `FaceYaw` read the record before their host calls
 //! and write nothing.
 
+use crate::ids::GoalId;
 use crate::units::rust_goal::{BodySnapshot, GoalAction};
 use std::f32::consts::{PI, TAU};
 
@@ -57,26 +58,26 @@ pub struct EeUnitsLocationGoal {
 
 /// The goal's record (zeros for none).
 #[cfg(test)]
-pub fn get(goal: u64, sim_world: &crate::World) -> EeUnitsLocationGoal {
+pub fn get(goal: GoalId, sim_world: &crate::World) -> EeUnitsLocationGoal {
     with_argument(goal, sim_world).1
 }
 
 /// The goal's record in `world` (zeros for none).
-pub fn get_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {
+pub fn get_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> EeUnitsLocationGoal {
     GoalOrder::read_in(world.goals(), goal).body.location()
 }
 
-fn state(host: &dyn LocationHost, goal: u64, sim_world: &crate::World) -> EeUnitsLocationGoal {
+fn state(host: &dyn LocationHost, goal: GoalId, sim_world: &crate::World) -> EeUnitsLocationGoal {
     GoalOrder::read_for(host.world_owner(), goal, sim_world).body.location()
 }
 
 #[cfg(test)]
-pub(super) fn with_argument(goal: u64, sim_world: &crate::World) -> (bool, EeUnitsLocationGoal) {
+pub(super) fn with_argument(goal: GoalId, sim_world: &crate::World) -> (bool, EeUnitsLocationGoal) {
     let order = GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
     (order.base.is_some_and(|b| b.b1c), order.body.location())
 }
 
-pub fn with_argument_in(world: &crate::World, goal: u64) -> (bool, EeUnitsLocationGoal) {
+pub fn with_argument_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> (bool, EeUnitsLocationGoal) {
     let order = GoalOrder::read_in(world.goals(), goal);
     (order.base.is_some_and(|b| b.b1c), order.body.location())
 }
@@ -105,18 +106,12 @@ impl BodySnapshot {
 }
 
 #[cfg(test)]
-pub(super) fn movement(goal: u64, sim_world: &crate::World) -> EeUnitsLocationGoal {
-    if goal == 0 {
-        return EeUnitsLocationGoal::default();
-    }
+pub(super) fn movement(goal: impl Into<Option<GoalId>>, sim_world: &crate::World) -> EeUnitsLocationGoal {
     let order = GoalOrder::read_for(crate::units::rust_goal::TEST_GOAL_OWNER, goal, sim_world);
     order.base.and_then(|b| order.body.movement(b.kind)).unwrap_or_default()
 }
 
-pub(crate) fn movement_in(world: &crate::World, goal: u64) -> EeUnitsLocationGoal {
-    if goal == 0 {
-        return EeUnitsLocationGoal::default();
-    }
+pub(crate) fn movement_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> EeUnitsLocationGoal {
     let order = GoalOrder::read_in(world.goals(), goal);
     order.base.and_then(|b| order.body.movement(b.kind)).unwrap_or_default()
 }
@@ -137,8 +132,9 @@ pub(super) enum PathEdit {
 }
 
 impl PathEdit {
-    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: u64) {
-        let Some(record) = goals.get_raw_mut(goal) else {
+    pub(super) fn apply_in(self, goals: &mut crate::world::goal::Goals, goal: impl Into<Option<GoalId>>) {
+        let goal = goal.into();
+        let Some(record) = goals.get_mut(goal) else {
             // Synthetic handles in unit tests keep their kind state outside the arena.
             #[cfg(test)]
             if !matches!(self, Self::Formation { .. } | Self::MovementPoint(_)) {
@@ -198,15 +194,15 @@ impl PathEdit {
 }
 
 #[cfg(test)]
-pub(crate) fn put(goal: u64, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
+pub(crate) fn put(goal: GoalId, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
     crate::units::rust_goal::GoalUpdate::Path(PathEdit::Location(x)).apply(goal, sim_world);
 }
 
-fn put_for(host: &dyn LocationHost, goal: u64, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
+fn put_for(host: &dyn LocationHost, goal: GoalId, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
     crate::units::rust_goal::GoalUpdate::Path(PathEdit::Location(x)).apply_for(host.world_owner(), goal, sim_world);
 }
 
-fn remove_for(host: &dyn LocationHost, goal: u64, sim_world: &mut crate::World) {
+fn remove_for(host: &dyn LocationHost, goal: GoalId, sim_world: &mut crate::World) {
     crate::units::goal_obj::detach_for(host.world_owner(), goal, sim_world);
 }
 
@@ -227,12 +223,12 @@ pub trait LocationHost: GoalHost {
 
 /// The four constructors: the location, the forced-move, facing (with its yaw), auto-waypoint flags and the group path
 /// state; no group movement (the `(bool, ...)` load constructor: 0, 0, 0, yaw 0, no facing).
-fn create_for(host: &dyn LocationHost, goal: u64, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
+fn create_for(host: &dyn LocationHost, goal: GoalId, x: EeUnitsLocationGoal, sim_world: &mut crate::World) {
     put_for(host, goal, EeUnitsLocationGoal { group_movement: false, ..x }, sim_world);
 }
 
 /// `Clone`: a new goal with the location, the settings and the group movement flag (`b1c` the base goal's flag).
-pub fn clone_goal(goal: u64, b1c: bool, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> u64 {
+pub fn clone_goal(goal: GoalId, b1c: bool, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> GoalId {
     let x = state(host, goal, sim_world);
     let copy = host.new_goal(GOAL_LOCATION, b1c, sim_world);
     put_for(host, copy, x, sim_world);
@@ -240,7 +236,7 @@ pub fn clone_goal(goal: u64, b1c: bool, host: &mut dyn LocationHost, sim_world: 
 }
 
 /// `DumpOutOfSynch`: the location, yaw, flags and group path state (the base goal's dump is empty).
-pub fn dump(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::World) {
+pub fn dump(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) {
     let x = state(host, goal, sim_world);
     let p = "OUT OF SYNCH DUMP:  EEUGLocation - ";
     let [lx, ly, lz] = x.location.map(f64::from);
@@ -269,14 +265,14 @@ pub(super) fn checksum_of(x: EeUnitsLocationGoal) -> i64 {
 }
 
 /// `GetDebugLine`: "loc", the location and the auto-waypoint flag.
-pub fn debug_line(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::World) {
+pub fn debug_line(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) {
     let x = state(host, goal, sim_world);
     let [lx, ly, lz] = x.location.map(f64::from);
     host.append(&format!("loc {lx:.2},{ly:.2},{lz:.2}: auto({})", i32::from(x.auto_waypoint)));
 }
 
 /// `GetDebugText`: the location, auto-waypoint flag, yaw, attack move (not forced) and facing flag.
-pub fn debug_text(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::World) {
+pub fn debug_text(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) {
     let x = state(host, goal, sim_world);
     let [lx, ly, lz] = x.location.map(f64::from);
     let tf = |b: bool| if b { "true" } else { "false" };
@@ -291,7 +287,7 @@ pub fn debug_text(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::Wor
 
 /// `FaceYaw`: whether the unit already faces the goal's yaw (within one degree); if so, it is turned to that yaw
 /// exactly (its transformation's orientation set, the position kept, its tiles updated).
-pub fn face_yaw(goal: u64, unit: u64, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> bool {
+pub fn face_yaw(goal: GoalId, unit: u64, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> bool {
     let yaw = state(host, goal, sim_world).yaw;
     face_yaw_at(yaw, unit, host, sim_world)
 }
@@ -324,7 +320,7 @@ pub(crate) fn face_yaw_with(yaw: f32, t: GeTransformation, set: impl FnOnce(&GeT
 
 /// `Start`: a unit that is no aircraft and stands on the location turns to face (or idles); otherwise it prepares to
 /// move, an unforced move resetting its target search timer first. Each start also tells the class (`ActionChanged`).
-pub fn start(goal: u64, unit: u64, host: &mut dyn LocationHost, sim_world: &mut crate::World) {
+pub fn start(goal: GoalId, unit: u64, host: &mut dyn LocationHost, sim_world: &mut crate::World) {
     let destination = state(host, goal, sim_world);
     host.start_location(unit, destination, sim_world);
 }
@@ -362,7 +358,13 @@ impl EeUnitsLocationGoal {
 
 /// `EvaluateCondition`: facing done (`FaceYaw`), facing not required (no facing, or more goals queued after this
 /// one); any other event the base goal's.
-pub fn evaluate(goal: u64, unit: u64, event: i64, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> bool {
+pub fn evaluate(
+    goal: GoalId,
+    unit: u64,
+    event: i64,
+    host: &mut dyn LocationHost,
+    sim_world: &mut crate::World,
+) -> bool {
     evaluate_at(state(host, goal, sim_world), unit, event, host, sim_world)
 }
 
@@ -457,7 +459,7 @@ pub(crate) const GROUP_PATH_STATE_MINOR: u32 = 282;
 
 /// `Save`'s part after the base goal's: the location, forced-move flag, yaw, facing, auto-waypoint and group
 /// movement flags, then (new, 0.282) the group path state as a u32; the first failing status.
-pub fn save(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::World) -> i32 {
+pub fn save(goal: GoalId, host: &mut dyn LocationHost, sim_world: &crate::World) -> i32 {
     let x = state(host, goal, sim_world);
     let mut r = save_point(x.location, host);
     if r == 0 {
@@ -484,13 +486,13 @@ pub fn save(goal: u64, host: &mut dyn LocationHost, sim_world: &crate::World) ->
 /// `Load`'s part after the base goal's: the location and the settings the save's version has (forced move from
 /// 0.15, yaw and facing from 0.26, auto waypoint from 0.135, group movement from 0.173, the group path state from
 /// 0.282); a field not read keeps its value; the first failing status.
-pub fn load(goal: u64, major: u32, minor: u32, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> i32 {
+pub fn load(goal: GoalId, major: u32, minor: u32, host: &mut dyn LocationHost, sim_world: &mut crate::World) -> i32 {
     load_state(state(host, goal, sim_world), goal, (major, minor), host, sim_world)
 }
 
 pub(super) fn load_state(
     mut x: EeUnitsLocationGoal,
-    goal: u64,
+    goal: GoalId,
     (major, minor): (u32, u32),
     host: &mut dyn LocationHost,
     sim_world: &mut crate::World,
@@ -529,7 +531,7 @@ pub(super) fn load_state(
 /// The location goal's bodies (`ee_units_rust_goal`'s dispatch for `kGoalLocation`).
 pub fn body(
     op: GoalAction,
-    goal: u64,
+    goal: GoalId,
     a: u64,
     b: u64,
     io: &mut EeUnitsGoalIo,
@@ -555,7 +557,7 @@ pub fn body(
             sim_world,
         ),
         GoalAction::Destroy => remove_for(host, goal, sim_world),
-        GoalAction::Clone => return clone_goal(goal, b != 0, host, sim_world) as i64,
+        GoalAction::Clone => io.goal = Some(clone_goal(goal, b != 0, host, sim_world)),
         GoalAction::Checksum => return checksum_of(state(host, goal, sim_world)),
         GoalAction::Dump => dump(goal, host, sim_world),
         GoalAction::DebugLine => debug_line(goal, host, sim_world),
@@ -574,7 +576,7 @@ pub fn body(
 
 /// The goal's record into `out` (zeros for a goal that has none).
 #[cfg(test)]
-pub fn ee_units_location_goal_get(goal: u64, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
+pub fn ee_units_location_goal_get(goal: GoalId, out: &mut EeUnitsLocationGoal, sim_world: &crate::World) {
     *out = get(goal, sim_world);
 }
 

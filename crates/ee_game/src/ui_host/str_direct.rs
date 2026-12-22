@@ -53,7 +53,7 @@ fn audio_device_output_stops_at_nul_or_the_end_of_the_field() {
     assert_eq!(&out[128..], &[0xff]);
 }
 
-/// `x = UWideString()` empties the string while keeping its buffer.
+/// Empties the text.
 pub(crate) fn clear(w: usize) {
     wstr::with_handle(w, |value| value.clear());
 }
@@ -130,7 +130,7 @@ pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
 /// Assign source bytes to a live wide record without registering a temporary handle.
 pub(crate) fn assign_wide_text(target: usize, text: EeScreensShimText) {
     if target != 0 {
-        wstr::with_handle(target, |value| value.assign_text(text.bytes()));
+        wstr::with_handle(target, |value| value.assign_bytes(text.bytes()));
     }
 }
 
@@ -646,7 +646,7 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
 }
 
 /// The server's message of the day: the lobby service's Internet page shows its own, so nothing reads this one.
-pub(crate) fn uim_motd(_ui: usize, _game: usize, _system: usize) {}
+pub(crate) fn uim_motd(_game: usize, _system: usize) {}
 
 fn formatted_text(fmt: &[u8], args: &[PrintArg]) -> Vec<u8> {
     let mut bytes = c_print(fmt, args);
@@ -749,10 +749,8 @@ mod print_tests {
         assert_eq!(super::wstr::len(string.0), 2);
         out_wide(EeScreensShimOut::of(&mut bytes), string.0);
         assert_eq!(bytes, "prefix é가".as_bytes());
-        let capacity = super::wstr::with_handle(string.0, |s| s.capacity());
         assign_wide_text(string.0, EeScreensShimText::of(&[]));
         assert!(super::wstr::bytes(string.0).is_empty());
-        assert_eq!(super::wstr::with_handle(string.0, |s| s.capacity()), capacity);
     }
 
     #[test]

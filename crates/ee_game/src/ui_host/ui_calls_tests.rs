@@ -8,7 +8,7 @@ use crate::ui_runtime::ui_thread::EE_SCREENS_UI_EV_MUSIC_VOLUME;
 fn graphics_start_requests_redraw_before_resuming() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(ui_game(&mut f, 1, EE_SCREENS_UG_OP_GRAPHICS_START, 0, 0, sim_world, crate::sim_world::cell()), Some(0));
+    assert_eq!(ui_game(&mut f, EE_SCREENS_UG_OP_GRAPHICS_START, 0, 0, sim_world, crate::sim_world::cell()), Some(0));
     assert_eq!(f.calls(), "request_redraw()\ngfx_post_resume()");
 }
 
@@ -75,26 +75,18 @@ fn updates_the_interface() {
 fn the_game_starts() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    assert_eq!(ui_game(&mut f, 1, 0xffff_ffff, 0, 0, sim_world, crate::sim_world::cell()), None);
+    assert_eq!(ui_game(&mut f, 0xffff_ffff, 0, 0, sim_world, crate::sim_world::cell()), None);
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_PLAYER, 2, EE_SCREENS_UG_PLAYER_HERDS, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_PLAYER, 2, EE_SCREENS_UG_PLAYER_HERDS, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "player_register_herds(2)\nplayer_assign_herds(2)");
     let mut f = Fake::default();
     assert_eq!(
-        ui_game(
-            &mut f,
-            1,
-            EE_SCREENS_UG_OP_PLAYER,
-            2,
-            EE_SCREENS_UG_PLAYER_EXISTS,
-            sim_world,
-            crate::sim_world::cell()
-        ),
+        ui_game(&mut f, EE_SCREENS_UG_OP_PLAYER, 2, EE_SCREENS_UG_PLAYER_EXISTS, sim_world, crate::sim_world::cell()),
         None
     );
     let mut f = Fake::default();
     f.text("scenario_extension", b".scn");
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_SCENARIO_OPTIONS, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_SCENARIO_OPTIONS, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "scenario_extension(out)\nselect_default_scenario(\"ScenDefault.scn\")");
     let mut f = Fake::default();
     f.answer("header_new", &[3]);
@@ -105,28 +97,28 @@ fn the_game_starts() {
         "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, FileHandle(9))\nheader_delete(3)"
     );
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_FPU, 1, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_FPU, 1, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "fpu_precision_is_53()\nfpu_set_precision_53()\nfpu_rounding_mode()");
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_FPU, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_FPU, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "fpu_set_precision_53()");
     let mut f = Fake::default();
     f.answer("communications", &[1]);
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "communications()\ndelete_communications()\nnew_client()\nclient_start_threads()");
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_NEW_CLIENT, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(f.calls(), "communications()");
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_SERVER_LOAD, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_SERVER_LOAD, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(
         f.calls(),
         "server_allow_new_players(false)\nserver_set_load_responses(false)\nserver_set_load_state(true)\n\
          server_set_game_state(2)\nserver_set_humans(1)\nserver_set_multiplayer(false)"
     );
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_GRAPHICS, 0, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "ui_resume_graphics(1)");
+    ui_game(&mut f, EE_SCREENS_UG_OP_GRAPHICS, 0, 0, sim_world, crate::sim_world::cell());
+    assert_eq!(f.calls(), "ui_resume_graphics()");
 }
 
 #[test]
@@ -134,16 +126,16 @@ fn the_builder_music_and_choice() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
     f.text("form_music", b"menu.mp3");
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_CB_MUSIC, 0, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_CB_MUSIC, 1, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_CB_MUSIC, 2, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 1, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 2, 0, sim_world, crate::sim_world::cell());
     assert_eq!(
         f.calls(),
         "form_music(7, out)\nform_set_music(7, \"\")\n\
          form_set_music(7, \"menu.mp3\")"
     );
     let mut f = Fake::default();
-    ui_game(&mut f, 1, EE_SCREENS_UG_OP_CIV_CHOOSE, 0, 0, sim_world, crate::sim_world::cell());
+    ui_game(&mut f, EE_SCREENS_UG_OP_CIV_CHOOSE, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(
         f.calls(),
         "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"

@@ -72,6 +72,27 @@ impl Context<'_> {
 impl<'a> Context<'a> {
     lua_methods! {self,
         fn reserve_userdata(bytes: usize) [self.room(1);] => |l| { lua_newuserdatauv(l, bytes, 0); };
+        /// A handle: a userdata that holds `words`, a host's own numbers for a thing of its own. A script can only pass
+        /// it on. `to_handle` knows one by its user value slot, which no other userdata of this crate has.
+        fn push_handle(words: [u64; 2]) [self.room(1);] => |l| {
+            lua_newuserdatauv(l, std::mem::size_of::<[u64; 2]>(), 1).cast::<[u64; 2]>().write(words);
+        };
+        /// The words of the handle at `idx`; None for any other value.
+        fn to_handle(idx: i32) -> Option<[u64; 2]> [self.index(idx); self.room(1);] => |l| {
+            if lua_type(l, idx) != LUA_TUSERDATA {
+                return None;
+            }
+            let idx = lua_absindex(l, idx);
+            let is_handle = lua_getiuservalue(l, idx, 1) != -1; // LUA_TNONE: it has no such slot
+            lua_settop(l, -2);
+            is_handle.then(|| lua_touserdata(l, idx).cast::<[u64; 2]>().read())
+        };
+        /// Takes the table or nil on the top of the stack as the metatable of the table or userdata at `idx`.
+        fn set_metatable(idx: i32) [self.operands(idx, 1);] => |l| {
+            assert!(matches!(lua_type(l, idx), LUA_TTABLE | LUA_TUSERDATA));
+            assert!(matches!(lua_type(l, -1), LUA_TNIL | LUA_TTABLE));
+            lua_setmetatable(l, idx);
+        };
         fn at_panic(f: Function) [] => |l| { lua_atpanic(l, f.0); };
         fn set_hook(func: Option<Hook>, mask: i32, count: i32) [assert!(mask == 0 || (mask == LUA_MASKCOUNT && count > 0));] => |l| lua_sethook(l, func.map(|h| h.0), mask, count);
         fn abs_index(idx: i32) -> i32 [self.index(idx);] => |l| lua_absindex(l, idx);
@@ -115,17 +136,15 @@ impl<'a> Context<'a> {
         fn upvalue_userdata(n: i32) -> *mut c_void [assert!((1..=255).contains(&n));] => |l| lua_touserdata(l, lua_upvalueindex(n));
         fn push_nil() [self.room(1);] => |l| lua_pushnil(l);
         fn push_boolean(b: bool) [self.room(1);] => |l| lua_pushboolean(l, i32::from(b));
+        fn push_number(n: f64) [self.room(1);] => |l| lua_pushnumber(l, n);
         fn push_integer(n: i64) [self.room(1);] => |l| lua_pushinteger(l, n);
         fn push_bytes(s: &[u8]) [self.room(1);] => |l| {
             lua_pushlstring(l, s.as_ptr().cast(), s.len());
         };
         fn push_cstr(s: &CStr) [self.room(1);] => |l| {
-            lua_pushstring(l, s.as_ptr());
+            lua_pushlstring(l, s.as_ptr(), s.to_bytes().len());
         };
         fn push_cclosure(f: Function, n: i32) [assert!((0..=255).contains(&n) && n <= self.get_top()); self.room(1);] => |l| lua_pushcclosure(l, f.0, n);
-        // Lua stores a light userdata as an opaque value and never dereferences it, so the pointer is not read here
-        #[allow(clippy::not_unsafe_ptr_arg_deref)]
-        fn push_lightuserdata(p: *mut c_void) [self.room(1);] => |l| lua_pushlightuserdata(l, p);
         fn create_table(narr: i32, nrec: i32) [assert!(narr >= 0 && nrec >= 0); self.room(1);] => |l| lua_createtable(l, narr, nrec);
         fn get_metatable(idx: i32) -> bool [self.index(idx); self.room(1);] => |l| lua_getmetatable(l, idx) != 0;
         fn get_field(idx: i32, key: &CStr) -> i32 [self.index(idx); self.room(1);] => |l| lua_getfield(l, idx, key.as_ptr());

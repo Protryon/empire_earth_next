@@ -88,7 +88,7 @@ impl Window<'_> {
         (p, can)
     }
     pub(crate) fn blocking_inputs(&self, [x, y]: [i32; 2]) -> Option<(u64, u64, i32)> {
-        let p = self.placement().filter(|p| p.class.handle != 0)?;
+        let p = self.placement().filter(|p| p.class.handle.is_some())?;
         let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
         Some((p.player, tile, p.class.kind as i32))
     }
@@ -328,6 +328,7 @@ mod tests {
         let (_, handle) = world.units_mut().insert(unit, false);
         let mut map = Box::new(crate::world::Map::new(1.));
         map.rts.mSize = 2;
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         map.reset_grid(4);
         let (index, tile) = map.take_next_tile(0.).unwrap();

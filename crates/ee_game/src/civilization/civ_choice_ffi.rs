@@ -28,7 +28,7 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
         return None;
     }
     crate::iced_ui::with_civ_choice(|state| {
-        let mut form = FormHost { game: &mut Ffi, cb: &mut Host::catalog(sim_world), form: &mut state.form };
+        let mut form = FormHost { game: &mut Ffi, cb: &mut Host::catalog(Ffi, sim_world), form: &mut state.form };
         civ_choice::dispatch(&mut form, &mut state.loads, event, sim_world)
     })
 }
@@ -46,9 +46,7 @@ pub(crate) fn event(event: u32, sim_world: &mut ee_sim::World) {
 
 /// A click on the civilization list's line `line`: its selection and button-down events.
 pub(crate) fn click_line(line: u32, sim_world: &mut ee_sim::World) {
-    let events = crate::iced_ui::with_civ_choice(|state| {
-        civ_choice::click_line(&mut Host::catalog(sim_world), &mut state.form, line, sim_world)
-    });
+    let events = crate::iced_ui::with_civ_choice(|state| civ_choice::click_line(&mut state.form, line));
     for event in events {
         dispatch(event, sim_world);
     }
@@ -69,8 +67,8 @@ impl ChoiceCalls<Host> for Ffi {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
         Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        game_texts::put(
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32> {
+        let result = game_texts::put(
             self,
             0,
             EE_SCREENS_TEXT_PDCS_LOAD,
@@ -79,7 +77,12 @@ impl ChoiceCalls<Host> for Ffi {
             sim_world,
             crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
         )
-        .expect("civilization load")
+        .expect("civilization load");
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(result)
+        }
     }
     fn request(&mut self, sim_world: &mut ee_sim::World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
@@ -101,7 +104,7 @@ impl ChoiceCalls<Host> for Ffi {
             crate::iced_ui::nav_pop(sim_world);
         }
     }
-    fn message(&mut self, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-        texts_calls::put(self, 0, EE_SCREENS_TEXT_MESSAGE, arg, text, sim_world);
+    fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
+        texts_calls::put(self, 0, EE_SCREENS_TEXT_MESSAGE, 1, text, sim_world);
     }
 }

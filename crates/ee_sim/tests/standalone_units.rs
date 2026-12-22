@@ -19,8 +19,15 @@ fn installed(reverse: bool) -> (World, [UnitId; 2]) {
     roster(reverse, false)
 }
 
+/// A destination without units. Two worlds number their records alike, so it leaves out the first serials: a handle of
+/// the source is then foreign to it.
 fn content(complex: bool) -> (World, Box<Player>, ClassId, Option<StatsHandle>) {
+    content_after(9, complex)
+}
+
+fn content_after(serial: u32, complex: bool) -> (World, Box<Player>, ClassId, Option<StatsHandle>) {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 2;
     let class_id = ClassId::new(5);
@@ -35,7 +42,7 @@ fn content(complex: bool) -> (World, Box<Player>, ClassId, Option<StatsHandle>) 
 }
 
 fn roster(reverse: bool, complex: bool) -> (World, [UnitId; 2]) {
-    let (mut world, mut player, class_id, upgrade) = content(complex);
+    let (mut world, mut player, class_id, upgrade) = content_after(if reverse { 9 } else { 0 }, complex);
     let mut order = [1, 2];
     if reverse {
         order.reverse();
@@ -484,8 +491,8 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     };
     use ee_sim::world::game_hooks::WorldStore;
     let id = SavedUnitId::from_parts(seat(), 9);
-    let empty = || {
-        let (mut world, player, _, _) = content(false);
+    let empty = |serial| {
+        let (mut world, player, _, _) = content_after(serial, false);
         world.set_player(seat(), player);
         let tree = world.tech_mut().new_tree();
         world.player_mut(seat()).unwrap().objects.mTechnologies = Some(tree);
@@ -496,7 +503,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
         world.tech_mut().index_database_node(epoch, 0, citizen);
         world
     };
-    let mut source = empty();
+    let mut source = empty(0);
     let mut u = Box::new(Unit::new(false));
     u.rts.mPlayer = Some(seat());
     u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
@@ -513,7 +520,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
         UnitArchive::capture(source).unwrap().encode().unwrap()
     });
     let archive = UnitArchive::decode(&bytes).unwrap();
-    let mut target = empty();
+    let mut target = empty(9);
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
@@ -838,7 +845,7 @@ fn behavior_slots_rebind_without_source_handles_and_reject_changed_content_befor
 }
 
 fn complex_roster(reverse: bool) -> (World, [UnitId; 3]) {
-    let (mut world, mut player, class, _) = content(true);
+    let (mut world, mut player, class, _) = content_after(if reverse { 9 } else { 0 }, true);
     let order = if reverse { [3, 2, 1] } else { [1, 2, 3] };
     let mut keys = order.map(|seq| {
         let mut u = Box::new(Unit::new(true));

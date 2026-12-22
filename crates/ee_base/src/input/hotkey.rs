@@ -3,10 +3,6 @@
 //!
 //! The host supplies the input entities, event targets and per-form lists. Key names are UTF-8 bytes.
 
-/// Opaque shortcut identifier. Zero denotes an unused database slot.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct HotKey(pub usize);
-
 /// A keyboard scan code from the shortcut database or a form binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanCode(pub u32);
@@ -125,13 +121,15 @@ pub fn fire_events(h: &mut impl FireHost) -> bool {
 
 /// Ordered shortcut groups shared by HUD commands and editor forms.
 pub trait HotKeyGroups {
+    /// What names a hot key.
+    type Key: Copy;
     /// `mHotKeys.size()`, `mHotKeys[g].size()`.
     fn groups(&self) -> usize;
     fn hot_keys(&self, g: usize) -> usize;
     /// `mHotKeys[g][j]`; the hot key's `GetAlwaysFire()`, its virtual `FireEvents()`.
-    fn hot_key(&self, g: usize, j: usize) -> HotKey;
-    fn always_fire(&self, k: HotKey) -> bool;
-    fn fire(&mut self, k: HotKey) -> bool;
+    fn hot_key(&self, g: usize, j: usize) -> Self::Key;
+    fn always_fire(&self, k: Self::Key) -> bool;
+    fn fire(&mut self, k: Self::Key) -> bool;
 }
 
 /// The form as `UpdateKeyboard` asks about it.

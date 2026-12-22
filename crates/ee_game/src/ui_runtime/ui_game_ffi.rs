@@ -17,14 +17,14 @@ impl ui_game::GameLoader for GameHost<'_> {
 impl ui_game::CivilizationBuilder for GameHost<'_> {
     fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_whole::edit_civilization(
-            &mut crate::civilization::civ_host::Host::for_owner(self.0.owner),
+            &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
             &self.0.owner.camera,
             sim_world,
         );
     }
     fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_whole::create_civilization(
-            &mut crate::civilization::civ_host::Host::for_owner(self.0.owner),
+            &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
             &self.0.owner.camera,
             civ,
             reload,
@@ -68,11 +68,20 @@ impl ui_game::UiQueue for GameHost<'_> {
     fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: ee_base::ts::Posted) {
         use crate::ui_host::game_cpp::{Cpp, Ffi};
 
-        // These two messages join workers. The last physics tick, incoming
+        // These messages join workers. The last physics tick, incoming
         // network messages and queued media loads all need the world writer.
         let editor = match message.message {
             0x410 => true,
             0x412 => false,
+            // The editor loads its scenario over a test game. The sender already posted the physics' stop. Each tick,
+            // the last one and the ones still owed, takes the world for itself.
+            0x411 if message.first != 0 => {
+                while Ffi.ug_timer_running(owner) {
+                    Ffi.sleep(1);
+                }
+                self.0.owner.physics().run_owed_ticks();
+                return owner.command(|world| self.dispatch(message, world));
+            }
             _ => return owner.command(|world| self.dispatch(message, world)),
         };
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
@@ -180,7 +189,6 @@ impl UiHost for GameHost<'_> {
             crate::gamecpp::sim_calls::game_state_clear(self.0.owner, sim_world);
             return 0;
         }
-        let ui = core::ptr::from_ref(self.0) as usize;
         if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_game(self.0, op, a, sim_world) {
             return r;
         }
@@ -188,19 +196,11 @@ impl UiHost for GameHost<'_> {
             return r;
         }
         if let Some(r) =
-            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, ui, op, a, b, sim_world, self.0.owner)
+            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
         {
             return r;
         }
-        crate::ui_runtime::ui_game_calls::ui_game(
-            &mut crate::ui_host::game_cpp::Ffi,
-            ui,
-            op,
-            a,
-            b,
-            sim_world,
-            self.0.owner,
-        )
+        crate::ui_runtime::ui_game_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
     }
 }
 

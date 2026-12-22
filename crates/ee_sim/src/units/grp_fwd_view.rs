@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::units::ffi::UnitLookup;
 use crate::units::{
     uh_body::OrderAction,
@@ -77,16 +78,16 @@ impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'
         super::cu_cargo::BuildOrder::Linked { part: id, target }
             .repair(&mut super::cu_body::game::Game::for_owner(self.0), sim_world);
     }
-    fn set_goal(&mut self, id: u32, goal: u64, sim_world: &mut crate::World) {
+    fn set_goal(&mut self, id: u32, goal: GoalId, sim_world: &mut crate::World) {
         crate::units::goals::set_order_goal(self.0, id, goal, sim_world);
     }
-    fn load_valid(&mut self, goal: u64, sim_world: &crate::World) -> bool {
+    fn load_valid(&mut self, goal: GoalId, sim_world: &crate::World) -> bool {
         crate::units::load::is_valid(self.0, goal, sim_world)
     }
-    fn delete_goal(&mut self, goal: u64, sim_world: &mut crate::World) {
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World) {
         crate::units::goal_obj::delete_goal_in(self.0, goal, sim_world);
     }
-    fn goal_clone(&mut self, goal: u64, sim_world: &mut crate::World) -> u64 {
+    fn goal_clone(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<GoalId> {
         crate::units::goal_obj::clone_goal_in(self.0, goal, sim_world)
     }
 }

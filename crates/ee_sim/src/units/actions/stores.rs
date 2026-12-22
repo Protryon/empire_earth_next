@@ -55,12 +55,13 @@ impl Edit {
                 action.note(ActionNote::GateSound, 0, 0);
                 #[cfg(not(test))]
                 {
-                    use crate::units::{audio, cu_records::RecordQuery};
+                    use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
                     let sound = world.shared.sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32) as u64;
                     if sound != 0 {
-                        let params = crate::units::uck_dispatch::SoundClass(Some(action.host.class), sound)
-                            .resolve(world, step.handle);
+                        let params =
+                            crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), sound)
+                                .resolve(world, step.handle);
                         audio::Cue::new(world, sound).queue_once(world, params);
                     }
                 }
@@ -72,13 +73,14 @@ impl Edit {
                 }
                 #[cfg(not(test))]
                 {
-                    use crate::units::{audio, cu_records::RecordQuery};
+                    use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
                     let world = &mut *step.world;
                     let cue = audio::UnitCue::Death.resolve(world, step.handle);
                     if cue.handle != 0 {
                         action.note(ActionNote::DeathSound, 0, 0);
-                        let params = crate::units::uck_dispatch::SoundClass(Some(action.host.class), cue.handle)
-                            .resolve(world, step.handle);
+                        let params =
+                            crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), cue.handle)
+                                .resolve(world, step.handle);
                         cue.queue(world, audio::Playback::Spatial(params));
                     }
                 }

@@ -448,7 +448,7 @@ impl GraphSearch {
             self.st.init(self.node_count);
             // Prepare: the unit's terrain flags, the goal sub sector's sector center
             #[cfg(not(test))]
-            if self.goal.unit != 0 && crate::units::rec::unit_class_handle_in(world, self.goal.unit) != 0 {
+            if self.goal.unit != 0 && crate::units::rec::unit_class_handle_in(world, self.goal.unit).is_some() {
                 self.goal.path_flags = crate::units::gather_spot::unit_terrain_flags_in(world, self.goal.unit);
             }
             let center = sector(world, self.goal.to).center;
@@ -1565,14 +1565,14 @@ pub(super) mod tests {
         world.goals_mut().enable_fixture_orders();
         let original = world.goals_mut().alloc(GOAL_LOCATION, false, 0);
         let order = EeUnitsLocationGoal { forced_move: true, ..Default::default() };
-        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
+        world.goals_mut().set_kind_state(original, GoalKind::Location(order));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         unit.complex.mGoalState = Some(original);
         let (id, handle) = world.units_mut().insert(unit, false);
         world.units_mut().get_mut(id).unwrap().push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
             unit: handle,
-            goals: vec![original.to_raw()],
+            goals: vec![Some(original)],
             ..Default::default()
         }));
         (handle, original, order)
@@ -1593,7 +1593,7 @@ pub(super) mod tests {
         };
         assert_eq!(point(&mut world, &mut route), [10.5, 0.5, 0.]);
         order.forced_move = false;
-        world.goals_mut().set_kind_state(original.to_raw(), GoalKind::Location(order));
+        world.goals_mut().set_kind_state(original, GoalKind::Location(order));
         world.areas_mut().sub_mut(sectors[1] as u64).unwrap().rec.location =
             crate::astar::hull::EeHullPoint::new(31, 9);
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);

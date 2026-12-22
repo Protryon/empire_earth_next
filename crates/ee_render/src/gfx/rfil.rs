@@ -21,20 +21,48 @@ use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary};
 use ee_sim::geom::model_handle::ModelHandle;
 
+use crate::renderer::terrain_state::texture_key;
+use crate::renderer::textures::AnimatedTextureId;
+
 /// The record's tag ('RFIL').
 pub const EE_GFX_RFIL_TAG: u32 = 0x4c49_4652;
 const FNV_BASIS: u64 = 14_695_981_039_346_656_037;
 const FNV_PRIME: u64 = 1_099_511_628_211;
 
+/// A place in one of the frame's pools.
+pub trait PoolSlot: Copy {
+    fn index(self) -> usize;
+}
+
+/// A render unit's place in the units' pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitSlot(pub u32);
+
+/// A map object's place in the objects' pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectSlot(pub u32);
+
+impl PoolSlot for UnitSlot {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl PoolSlot for ObjectSlot {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// One entry of a texture map (`std::multimap<GETexture*, entry*>`), in the map's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeGfxRfilPair {
-    pub key: usize,
-    pub value: usize,
+pub struct EeGfxRfilPair<S> {
+    pub texture: Option<AnimatedTextureId>,
+    pub slot: S,
 }
 
 /// Keep the ordered entries alive while a reader has the frame.
-pub type EeGfxRfilPairs = std::sync::Arc<Vec<EeGfxRfilPair>>;
+pub type EeGfxRfilPairs<S> = std::sync::Arc<Vec<EeGfxRfilPair<S>>>;
 
 /// One render unit (`EERenderUnit`, Rust-owned since LLE/UI round 13: gamecpp ro_lists.rs holds the pool): the
 /// fill's head, the extra bars' fractions, the turning parts (yaw angles for the turrets' models, roll for the
@@ -131,7 +159,7 @@ pub struct EeGfxListLine {
 }
 
 /// One filled frame: its keys and the render lists borrowed from the pools (gamecpp ro_lists.rs `with_view`). An
-/// entry of the maps and selections is named by its address in its pool (0: none).
+/// entry of the maps and selections is named by its slot in its pool.
 /// cbindgen:ignore
 #[derive(Clone, Default)]
 pub struct EeGfxRfilFrame<'a> {
@@ -152,14 +180,15 @@ pub struct EeGfxRfilFrame<'a> {
     pub units: &'a [EeGfxListUnit],
     pub shadows: &'a [EeGfxFillObject],
     /// `mUnits0..2`, `mShadows0..2`
-    pub maps: [EeGfxRfilPairs; 6],
+    pub unit_maps: [EeGfxRfilPairs<UnitSlot>; 3],
+    pub object_maps: [EeGfxRfilPairs<ObjectSlot>; 3],
     /// `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`, `mSelectedObject`
-    pub selected_units: &'a [usize],
-    pub selected_objects: &'a [usize],
-    pub selected_unit: usize,
-    pub selected_object: usize,
+    pub selected_units: &'a [UnitSlot],
+    pub selected_objects: &'a [ObjectSlot],
+    pub selected_unit: Option<UnitSlot>,
+    pub selected_object: Option<ObjectSlot>,
     /// the labelled unit (`gU529044`) and its owner's name (`gU529030`'s text)
-    pub label_unit: usize,
+    pub label_unit: Option<UnitSlot>,
     pub label_name: &'a [u8],
     /// the rectangle's picked ids (`gU4E9230`)
     pub picked_ids: &'a [u32],
@@ -172,31 +201,14 @@ pub struct EeGfxRfilFrame<'a> {
 }
 
 impl<'a> EeGfxRfilFrame<'a> {
-    /// The pool's index of the entry at `address` (None: not one of the used entries).
-    fn index_in<T>(pool: &[T], address: usize) -> Option<usize> {
-        let stride = std::mem::size_of::<T>();
-        let offset = address.checked_sub(pool.as_ptr() as usize)?;
-        (offset % stride == 0 && offset / stride < pool.len()).then_some(offset / stride)
+    /// The render unit in `slot` (a map's or a selection's entry; none outside the used entries).
+    pub fn unit(&self, slot: UnitSlot) -> Option<&'a EeGfxListUnit> {
+        self.units.get(slot.index())
     }
 
-    /// The render unit at `address` (a map's or a selection's entry).
-    pub fn unit_at(&self, address: usize) -> Option<&'a EeGfxListUnit> {
-        Self::index_in(self.units, address).map(|i| &self.units[i])
-    }
-
-    /// The render object at `address`.
-    pub fn shadow_at(&self, address: usize) -> Option<&'a EeGfxFillObject> {
-        Self::index_in(self.shadows, address).map(|i| &self.shadows[i])
-    }
-
-    /// The pool index of the render unit at `address` (None: NULL or not a used entry).
-    pub(crate) fn unit_index(&self, address: usize) -> Option<u32> {
-        Self::index_in(self.units, address).map(|i| i as u32)
-    }
-
-    /// The pool index of the render object at `address`.
-    pub(crate) fn shadow_index(&self, address: usize) -> Option<u32> {
-        Self::index_in(self.shadows, address).map(|i| i as u32)
+    /// The map object in `slot`.
+    pub fn object(&self, slot: ObjectSlot) -> Option<&'a EeGfxFillObject> {
+        self.shadows.get(slot.index())
     }
 }
 
@@ -288,28 +300,22 @@ impl<'a> Digest<'a> {
     }
 }
 
-/// An entry's pool index: -1 for NULL, -2 outside the pool.
-pub fn pool_index(entry: usize, pool: usize, stride: usize, count: usize) -> i32 {
-    if entry == 0 {
-        return -1;
-    }
-    if entry < pool || entry >= pool + stride * count {
-        return -2;
-    }
-    ((entry - pool) / stride) as i32
+/// An entry's pool index: -1 for none, -2 outside the pool's `count` used entries.
+pub fn pool_index(entry: Option<impl PoolSlot>, count: usize) -> i32 {
+    entry.map_or(-1, |slot| if slot.index() < count { slot.index() as i32 } else { -2 })
 }
 
-/// A texture map: its size, then (the key's name, the entry's pool index) by key. The map orders its keys by address,
-/// which differs between runs: a key is named by its lowest pool index among its entries, and the keys are written
-/// in that order (a stable sort: each key's entries keep the map's order).
-pub fn texture_map(w: &mut Writer, entries: &[(usize, usize)], pool: usize, stride: usize, count: usize) {
+/// A texture map: its size, then (the texture's name, the entry's pool index) by texture. The map orders its textures
+/// by id, which differs between runs: a texture is named by its lowest pool index among its entries, and the textures
+/// are written in that order (a stable sort: each texture's entries keep the map's order).
+pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], count: usize) {
     let mut names: BTreeMap<usize, i32> = BTreeMap::new();
-    let indices: Vec<i32> = entries.iter().map(|&(_, v)| pool_index(v, pool, stride, count)).collect();
-    for (&(key, _), &index) in entries.iter().zip(&indices) {
-        names.entry(key).and_modify(|n| *n = (*n).min(index)).or_insert(index);
+    let indices: Vec<i32> = entries.iter().map(|p| pool_index(Some(p.slot), count)).collect();
+    for (pair, &index) in entries.iter().zip(&indices) {
+        names.entry(texture_key(pair.texture)).and_modify(|n| *n = (*n).min(index)).or_insert(index);
     }
     let mut out: Vec<(i32, i32)> =
-        entries.iter().zip(&indices).map(|(&(key, _), &index)| (names[&key], index)).collect();
+        entries.iter().zip(&indices).map(|(pair, &index)| (names[&texture_key(pair.texture)], index)).collect();
     out.sort_by_key(|e| e.0);
     w.u32(out.len() as u32);
     for (name, index) in out {
@@ -355,10 +361,10 @@ impl ClassNames {
     pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = u64>) -> Self {
         let mut names = Self::default();
         for handle in handles {
-            names
-                .0
-                .entry(handle)
-                .or_insert_with(|| ClassView::from_world_handle(world, handle).map_or(0, |c| c.unit_type() as u32));
+            names.0.entry(handle).or_insert_with(|| {
+                let class = ee_sim::ids::UnitClassHandle::from_u64(handle);
+                ClassView::from_world_handle(world, class).map_or(0, |c| c.unit_type() as u32)
+            });
         }
         names
     }
@@ -512,9 +518,6 @@ fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFil
 /// The frame's record (its bytes after the tag and length).
 pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: &EeGfxRfilFrame<'_>) -> Vec<u8> {
     let c = Ctx { models, classes, graphics: f.graphics };
-    let unit_stride = std::mem::size_of::<EeGfxListUnit>();
-    let shadow_stride = std::mem::size_of::<EeGfxFillObject>();
-    let (units, shadows) = (f.units.as_ptr() as usize, f.shadows.as_ptr() as usize);
     let (units_used, shadows_used) = (f.units.len(), f.shadows.len());
     let mut w = Writer::default();
     w.u32(f.frame);
@@ -541,26 +544,24 @@ pub fn record(models: &crate::model_cache::ModelCache, classes: &ClassNames, f: 
         let digest = shadow_digest(f.graphics, &mut w, s);
         w.u64(digest);
     }
-    for (k, map) in f.maps.iter().enumerate() {
-        let entries: Vec<(usize, usize)> = map.iter().map(|p| (p.key, p.value)).collect();
-        if k < 3 {
-            texture_map(&mut w, &entries, units, unit_stride, units_used);
-        } else {
-            texture_map(&mut w, &entries, shadows, shadow_stride, shadows_used);
-        }
+    for map in &f.unit_maps {
+        texture_map(&mut w, map, units_used);
+    }
+    for map in &f.object_maps {
+        texture_map(&mut w, map, shadows_used);
     }
     w.u32(f.selected_units.len() as u32);
     for &u in f.selected_units {
-        w.i32(pool_index(u, units, unit_stride, units_used));
+        w.i32(pool_index(Some(u), units_used));
     }
     w.u32(f.selected_objects.len() as u32);
     for &s in f.selected_objects {
-        w.i32(pool_index(s, shadows, shadow_stride, shadows_used));
+        w.i32(pool_index(Some(s), shadows_used));
     }
-    w.i32(pool_index(f.selected_unit, units, unit_stride, units_used));
-    w.i32(pool_index(f.selected_object, shadows, shadow_stride, shadows_used));
-    w.i32(pool_index(f.label_unit, units, unit_stride, units_used));
-    w.u32(if f.label_unit == 0 { 0 } else { text32(Some(f.label_name)) });
+    w.i32(pool_index(f.selected_unit, units_used));
+    w.i32(pool_index(f.selected_object, shadows_used));
+    w.i32(pool_index(f.label_unit, units_used));
+    w.u32(if f.label_unit.is_none() { 0 } else { text32(Some(f.label_name)) });
     w.u32(f.picked_ids.len() as u32);
     for &id in f.picked_ids {
         w.u32(id);

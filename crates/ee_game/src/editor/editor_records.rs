@@ -4,14 +4,14 @@ use crate::sim_world::WorldCell;
 use ee_sim::ids::ScenarioElementId;
 use ee_sim::scenario::{
     area_fields::EeScenarioAreaFields,
-    fields::{EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields},
+    fields::{EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields},
     store::{ScenarioElement, ScenarioStore},
     trigger_members::TriggerList,
 };
 use ee_sim::world::unit_arrays::VecMember;
 
+/// The numbers of a scenario entry other than a trigger.
 pub(crate) enum Fields {
-    Trigger(EeScenarioTriggerFields),
     Condition(EeScenarioConditionFields),
     Effect(EeScenarioEffectFields),
     Area(EeScenarioAreaFields),
@@ -22,20 +22,13 @@ impl Fields {
     pub(crate) fn read(_owner: &WorldCell, id: ScenarioElementId, sim_world: &ee_sim::World) -> Option<Self> {
         (|world: &ee_sim::World| {
             Some(match world.scenario().element(id)? {
-                ScenarioElement::Trigger(t) => Self::Trigger(t.mFields),
+                ScenarioElement::Trigger(_) => return None,
                 ScenarioElement::Condition(c) => Self::Condition(c.mFields),
                 ScenarioElement::Effect(e) => Self::Effect(e.mFields),
                 ScenarioElement::Area(a) => Self::Area(a.mFields),
                 ScenarioElement::Object(o) => Self::Object(o.mFields),
             })
         })(sim_world)
-    }
-    pub(crate) fn trigger(self) -> Option<EeScenarioTriggerFields> {
-        if let Self::Trigger(f) = self {
-            Some(f)
-        } else {
-            None
-        }
     }
     pub(crate) fn condition(self) -> Option<EeScenarioConditionFields> {
         if let Self::Condition(f) = self {

@@ -409,7 +409,7 @@ mod live {
     struct TurnGoal(f32);
 
     impl super::UnitMutation for TurnGoal {
-        type Output = Option<u64>;
+        type Output = Option<crate::ids::GoalId>;
         fn apply(self, world: &mut crate::World, part: u64) -> Self::Output {
             use crate::units::{goal_obj::GoalSeed, location::EeUnitsLocationGoal};
             let root = world.units().get_by_handle(part)?.unit.mComplexUnit?;
@@ -507,7 +507,7 @@ mod live {
             enum Action {
                 Next,
                 Face(u32, u64, Option<ee_base::math::types::GeTransformation>),
-                Apply(u32, Option<u64>),
+                Apply(u32, Option<crate::ids::GoalId>),
             }
             let mut scan = super::MemberScan::default();
             let mut phase = Phase::Scan;
@@ -550,7 +550,7 @@ mod live {
                     Some(Action::Next) => Phase::Scan,
                     Some(Action::Apply(id, goal)) => {
                         if let Some(goal) = goal {
-                            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
+                            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
                         }
                         self.apply_unit_goal(id, sim_world);
                         self.unit_action(id, crate::units::group::EE_ACTION_PREPARE_TO_MOVE, sim_world);
@@ -623,7 +623,7 @@ mod live {
             self.group_keep_mobile(sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.mGroupGoal =
-                crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target, sim_world);
+                Some(crate::units::goal_calls::patrol_in(self.scene.owner(), true, patrol.to_raw(), target, sim_world));
             self.plan_group(GroupTask::Patrol, sim_world);
         }
         fn change_unit_attribute(
@@ -891,7 +891,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = held as usize;
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(owner.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut owner) as usize;
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
@@ -1005,7 +1005,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();

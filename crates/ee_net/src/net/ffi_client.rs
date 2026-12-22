@@ -165,7 +165,7 @@ impl QHost for ClFfiHost {
     fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
         self.q.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<()> {
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         self.q.file_read(f, buf)
     }
 }

@@ -104,7 +104,7 @@ pub(crate) fn with_unit_mut<R>(u: P, edit: impl FnOnce(&mut Unit) -> R, sim_worl
 /// Read unit class `c` (its transitional handle) under a shared borrow of the game's `World`.
 #[track_caller]
 pub(crate) fn with_class<R>(c: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R, world: &ee_sim::World) -> R {
-    ClassRef::Handle(c as u64).resolve(world).map(read).expect("live unit class")
+    ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(c)).resolve(world).map(read).expect("live unit class")
 }
 
 /// Read class upgrade `s` (a unit's `mStats`, its transitional handle) under a shared borrow of the game's `World`.
@@ -206,7 +206,7 @@ pub(crate) fn try_with_class_in<R>(
     handle: P,
     read: impl FnOnce(&ee_sim::world::UnitClass) -> R,
 ) -> Option<R> {
-    ClassRef::Handle(handle as u64).resolve(world).map(read)
+    ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(handle)).resolve(world).map(read)
 }
 
 #[test]
@@ -216,14 +216,14 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     let handle = world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
     assert_eq!(ClassRef::at(1).unwrap().resolve(&world).unwrap().as_handle(), handle);
     assert!(ClassRef::at(65537).is_none());
-    assert!(ClassRef::Handle(handle).resolve(&ee_sim::World::new()).is_none());
+    assert!(ClassRef::from(handle).resolve(&ee_sim::World::new()).is_none());
     world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
-    assert!(ClassRef::Handle(handle).resolve(&world).is_none());
+    assert!(ClassRef::from(handle).resolve(&world).is_none());
 }
 
 /// Resolve a unit class in the caller's arena.
 pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
-    with_class_at_in(world, k, |c| c.handle() as P).unwrap_or(0)
+    with_class_at_in(world, k, |c| c.handle().raw()).unwrap_or(0)
 }
 
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`] inside an already-held `Units` borrow.
@@ -462,7 +462,7 @@ pub(crate) fn try_with_unit_class<R>(
 /// `u->mUnitClass` in `owner` as a transitional handle (`0` when `None` or absent).
 #[track_caller]
 pub fn unit_class_in(u: P, sim_world: &ee_sim::World) -> P {
-    try_with_unit_class_in(u, |class| class.as_handle() as P, sim_world).unwrap_or(0)
+    try_with_unit_class_in(u, |class| class.as_handle().raw(), sim_world).unwrap_or(0)
 }
 
 /// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
@@ -497,7 +497,7 @@ pub fn unit_complex_class(unit: P, sim_world: &ee_sim::World) -> P {
         UnitKey::Handle(unit),
         |world, unit| {
             let complex = world.units().get(unit.unit.mComplexUnit?)?;
-            Some(world.class(complex.unit.mUnitClass?)?.as_handle() as P)
+            Some(world.class(complex.unit.mUnitClass?)?.as_handle().raw())
         },
         sim_world,
     )
@@ -728,6 +728,8 @@ mod tests {
 
         let first = crate::sim_world::WorldCell::isolated();
         let second = crate::sim_world::WorldCell::isolated();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        second.update(std::panic::Location::caller(), |world| world.skip_handles(9));
         let (first_src_id, first_src, first_cx_id, first_cx) = populate(&first, (100, 40, 10));
         let (second_src_id, second_src, second_cx_id, second_cx) = populate(&second, (100, 95, 25));
 
@@ -990,7 +992,7 @@ pub mod dop {
             class: class.map(|c| {
                 let f = &c.fields;
                 ImageClass {
-                    handle: c.as_handle() as P,
+                    handle: c.as_handle().raw(),
                     tree: f.mIsTree,
                     obstacle: f.mIsObstacle,
                     faces_camera: f.mFacesCamera,

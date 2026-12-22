@@ -308,7 +308,7 @@ class Pursuits:
 
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
                   include_evacuations=False, include_returns=False, targets=None, include_transfers=False,
-                  include_pursuits=False):
+                  include_pursuits=False, history_for=None):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -642,6 +642,14 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         result["interruptions"], result["quick_recalls"] = interruptions(commands, struck, deliveries, unknown)
     if include_evacuations:
         result["evacuations"] = evacuations
+    if history_for is not None:
+        # A recall reason can arrive after the move receipt. Copy the
+        # orders only once every group and its following log have been read.
+        result["histories"] = {
+            worker: dict(orders=[order.record() for _, order in commands.get(worker, ())],
+                         hits=struck.get(worker, []))
+            for worker in history_for
+        }
     if pursuits:
         result["pursuits"] = pursuits.finish(through, deposits)
     if targets:

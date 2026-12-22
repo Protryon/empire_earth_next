@@ -1,6 +1,7 @@
 //! Action side effects. Capture tags are only serialized to the USST
 //! digest, and never select which operation runs.
 use super::{ActionNote, ActionReads};
+use crate::ids::UnitClassHandle;
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
 use crate::units::{uca_air, ucb_release};
@@ -67,7 +68,12 @@ enum IdleTail {
 }
 
 impl IdleTail {
-    fn prepare(&mut self, step: &mut UnitStep<'_>, class: u64, mut note: impl FnMut(ActionNote)) -> bool {
+    fn prepare(
+        &mut self,
+        step: &mut UnitStep<'_>,
+        class: Option<UnitClassHandle>,
+        mut note: impl FnMut(ActionNote),
+    ) -> bool {
         if let Self::Path(hold) = *self {
             step.finish_path(hold);
             *self = Self::Water;
@@ -528,7 +534,7 @@ fn local_actions_record_even_when_the_unit_is_gone() {
     goal_obj::goal_set_start_time_in(&mut world, goal, 55);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    unit.complex.mGoalState = crate::ids::GoalId::from_raw(goal);
+    unit.complex.mGoalState = Some(goal);
     unit.complex.mAnimation = 3;
     unit.complex.mCollisionResolutionCount = 3.;
     let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
@@ -605,14 +611,14 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     world.announce_result(false, vec![]);
     let mut phase = IdleTail::Path(Some(41));
     let mut notes = Vec::new();
-    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 0, |tag| notes.push(tag)));
+    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag| notes.push(tag)));
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
     stage(&mut world, EeUnitRecord { domains: 4, ..record });
     for _ in 0..2 {
-        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 0, |tag| notes.push(tag)));
+        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), None, |tag| notes.push(tag)));
     }
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
     assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);

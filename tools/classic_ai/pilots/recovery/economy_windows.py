@@ -1,4 +1,4 @@
-"""Attribute changes in collection to work time, jobs and deliveries in full games."""
+"""Attribute changes in collection to work time, jobs and deliveries in full games or continuations."""
 import argparse
 from collections import Counter
 import csv
@@ -48,6 +48,8 @@ def summarize(samples, plots, receipts, start, end):
     if start < 0 or end <= start or start % 30 or end % 30:
         raise ValueError("select two increasing 30-second sample times")
     a, b = start // 30, end // 30
+    if a not in samples:
+        raise ValueError(f"no starting sample at {start}s")
     if b not in samples:
         raise ValueError(f"game ended before {end}s")
     first, last = samples[a], samples[b]
@@ -77,8 +79,8 @@ def summarize(samples, plots, receipts, start, end):
     return row
 
 
-def windows(log, seat, intervals):
-    _, _, sides, _ = local_duel.read(log)
+def windows(log, seat, intervals, *, resumed=False):
+    _, _, sides, _ = local_duel.read(log, resumed=resumed)
     plots = {ms: data for ms, key, data in supply.records(game_log.path_lines(log), seat) if key == "fields"}
     loads = list(events(game_log.path_lines(log), seat, local_bank.fishing_classes()))
     for start, end in intervals:
@@ -89,10 +91,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--game", required=True, action="append", nargs=2, metavar=("LABEL", "LOG"))
     parser.add_argument("--seat", required=True, type=int, choices=(1, 2))
+    parser.add_argument("--resumed", action="store_true", help="use the original game clock after a reload")
     parser.add_argument("--window", required=True, action="append", type=int, nargs=2, metavar=("FROM_S", "TO_S"))
     args = parser.parse_args()
     rows = [dict(policy=label, seat=args.seat, **row) for label, path in args.game
-            for row in windows(Path(path), args.seat, args.window)]
+            for row in windows(Path(path), args.seat, args.window, resumed=args.resumed)]
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

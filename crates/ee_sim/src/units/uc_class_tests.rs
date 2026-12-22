@@ -126,7 +126,7 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
         ];
         assert_eq!(actual, std::array::from_fn(|i| i == active));
     }
-    world.unit_classes_mut().set_slot(id, 0);
+    world.unit_classes_mut().set_slot(id, None);
     assert_eq!(apply_unit_sets(world.unit_classes_mut(), handle), None);
 }
 
@@ -149,7 +149,7 @@ fn class_construction_keeps_research_and_names_through_registration() {
     set(&mut row, offset_of!(D, mNumAttributes), 1);
     set(&mut row, offset_of!(D, mAttributes), 1337);
     row.initialize(table.by_handle_mut(handle).unwrap());
-    table.set_slot(ClassId::new(0), handle);
+    table.set_slot(ClassId::new(0), Some(handle));
     let class = table.by_handle(handle).unwrap();
     assert_eq!(class.ai_script_name_len(), 3);
     assert_eq!(class.name_str(), "Gold");
@@ -186,12 +186,11 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     };
     let waiting = pending(&first).publish(&mut world, None).expect("file load required");
     assert!(world.class(ClassId::new(1)).is_none());
-    let script = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap();
-    let handle = std::ptr::from_ref(script) as usize;
+    let handle = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap().0;
     assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
     assert!(pending(&second).publish(&mut world, None).is_none());
     for id in [1, 3] {
-        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript.raw(), handle);
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, handle);
     }
     assert!(world.class(ClassId::new(2)).is_none());
 }

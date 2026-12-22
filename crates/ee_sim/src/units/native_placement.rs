@@ -25,9 +25,9 @@ impl NativeSetup {
                     continue;
                 }
                 let class = world.class(base.class).ok_or("unknown native placement class")?.as_handle();
-                uck_dispatch::add_to_tiles(world, UnitQueries { unit, class });
+                uck_dispatch::add_to_tiles(world, UnitQueries { unit, class: Some(class) });
                 if linked {
-                    uck_dispatch::game::stage_region(world, class, unit);
+                    uck_dispatch::game::stage_region(world, Some(class), unit);
                 }
             }
         }

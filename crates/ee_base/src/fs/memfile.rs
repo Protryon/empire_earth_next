@@ -6,7 +6,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::codec::compression::{self, CompressionError};
-use crate::ustring::UString;
+use crate::ustring::ByteText;
 
 use crate::fs::file::{read_claimed, FsFile, FsWrite, TextDecoding};
 use std::ffi::CStr;
@@ -363,14 +363,14 @@ impl FsWrite for MemoryBuffer {
 impl MemoryBuffer {
     /// `FSMemoryFile::Close`: the memory file closed; an `FOpen` stream (in `spec`) closed and its temporary file
     /// deleted.
-    pub(super) fn close_disk(&mut self, spec: &mut FileSpec, temporary: &UString) -> Result<()> {
+    pub(super) fn close_disk(&mut self, spec: &mut FileSpec, temporary: &[u8]) -> Result<()> {
         let result = self.close();
         if !spec.has_stream() {
             return result;
         }
         let _ = spec.close();
-        if temporary.length() > 0 {
-            let _ = game_file::delete_file(temporary.as_cstr().to_bytes());
+        if !temporary.is_empty() {
+            let _ = game_file::delete_file(temporary);
         }
         result
     }
@@ -401,7 +401,7 @@ impl MemoryBuffer {
     /// `FSMemoryFile::FOpen(inMode)`: the contents copied to a new temporary file (`EE_` in the temporary
     /// directory), reopened with `mode` into `spec` (its name in `temporary`); `Native` (the platform's error
     /// recorded) when that fails. The memory file is open while the stream is.
-    pub(super) fn fopen_disk(&mut self, mode: &CStr, spec: &mut FileSpec, temporary: &mut UString) -> Result<()> {
+    pub(super) fn fopen_disk(&mut self, mode: &CStr, spec: &mut FileSpec, temporary: &mut ByteText) -> Result<()> {
         // Reopening replaces both the stream and its backing file. Release
         // the previous pair while the old file name is still available.
         if spec.has_stream() {
@@ -775,7 +775,7 @@ pub(crate) mod tests {
     #[test]
     fn reopening_removes_the_previous_temporary_file() {
         let mut file = MemoryBuffer::new(8, true, 1);
-        let mut temporary = crate::ustring::UString::with_capacity(16);
+        let mut temporary = ByteText::new();
         let mut spec = TempSpec::new();
         assert_eq!(file.write(b"first"), Ok(5));
         assert_eq!(file.fopen_disk(c"rb", &mut spec.0, &mut temporary), Ok(()));
@@ -802,13 +802,9 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(dir.join("copy.bin")).unwrap(), b"hello");
         assert_eq!(file.copy_to_disk(&path, true), Err(Error::AlreadyExists));
         assert_eq!(file.position(), 0);
-        let empty = UString::unallocated();
-        assert_eq!(
-            crate::fs::spec::read_text_file(&empty, &empty, path.as_bytes()).as_deref(),
-            Some(b"hello".as_slice())
-        );
+        assert_eq!(crate::fs::spec::read_text_file(b"", b"", path.as_bytes()).as_deref(), Some(b"hello".as_slice()));
         // a temporary copy reopened for reading, then closed and deleted
-        let mut temporary = crate::ustring::UString::with_capacity(16);
+        let mut temporary = ByteText::new();
         let mut spec = TempSpec::new();
         assert_eq!(file.fopen_disk(c"rb", &mut spec.0, &mut temporary), Ok(()));
         assert!(spec.0.is_open);

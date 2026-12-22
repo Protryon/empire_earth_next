@@ -212,7 +212,7 @@ fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
     let players = [1, 2, 3].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
         player.lists.get_or_insert_with(Default::default)[PlayerList::Allies].extend([4, 5, 5]);
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         world.set_player(crate::ids::PlayerId::new(id).unwrap(), player);
         handle
     });
@@ -379,7 +379,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
     pl.kind.mKind = EeUnitsPlayerKindTag::Human;
     pl.saved.mGameResult = 0;
-    let player = pl.as_handle();
+    let player = world.name_player(&mut pl);
     header.fields.mCurrentPlayer = 1;
     header.rts.mPlayers[1] = player as usize;
     header.rts.mNumPlayers = 2;
@@ -397,7 +397,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
     pl.kind.mKind = EeUnitsPlayerKindTag::Human;
     pl.saved.mGameResult = 0;
-    let remote = pl.as_handle();
+    let remote = other.name_player(&mut pl);
     other.set_player(PlayerId::new(1).unwrap(), pl);
     let change = ResultChange::Request { player: remote, state: 2 }.advance(&mut other).unwrap();
     let pl = other.player_by_handle_mut(remote).unwrap();
@@ -503,7 +503,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
         pl.objects.upgrades = vec![0, upgrade];
         pl.objects.mTechnologies = Some(tree);
         pl.fields.mPopulationLimitBonus = 7;
-        let player = pl.as_handle();
+        let player = world.name_player(&mut pl);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
         let session = TestOwner(std::sync::Mutex::new(world));
         let owner: &dyn GameWorld = &session;
@@ -650,7 +650,7 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
     p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
     p.objects.upgrades = vec![0, handle, 0];
     p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
-    let players = [0, p.as_handle()];
+    let players = [0, world.name_player(&mut p)];
     world.set_player(PlayerId::new(3).unwrap(), p);
     for id in 1..=3 {
         let mut u = Box::new(Unit::new(true));
@@ -723,7 +723,7 @@ fn a_computer_players_result_names_its_civilization() {
     pl.civilization.mName = crate::wide_text::WideText::from_bytes(b"Rome");
     pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     pl.saved.mGameResult = 0;
-    let player = pl.as_handle();
+    let player = world.name_player(&mut pl);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     let result = GameResult::prepare(&mut world, player, 1).unwrap();
     assert_eq!(result.announcement(), (true, b"Rome - (Ann)".as_slice()));
@@ -793,7 +793,8 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     let mut owner = Box::new(crate::world::Player::new());
     let mut slots = Vec::new();
     for (x, continent) in [(2, 5), (4, 7)] {
-        let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+        let owner_handle = world.name_player(&mut owner);
+        let town = world.towns_mut().alloc_town(owner_handle).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
@@ -812,7 +813,8 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
 fn patrol_adoption_rechecks_the_towns_live_link() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let owner_handle = world.name_player(&mut owner);
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     let player = world.register_unplaced_player(owner);
@@ -829,7 +831,8 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     let mut owner = Box::new(crate::world::Player::new());
     owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
-    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner.as_handle()).1);
+    let owner_handle = world.name_player(&mut owner);
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1);
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);

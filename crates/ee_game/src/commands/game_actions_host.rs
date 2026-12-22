@@ -25,6 +25,7 @@ fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
     let mut p = Player::default();
     p.rts.mSlot = 0xfe;
     p.fields.mBehindFirewall = true;
+    ee_sim::World::new().name_player(&mut p);
     let view = PlayerView::from_player(&p);
     assert_eq!(migration_fields(Some(view), Some(view.handle())), [0xfe, 1, 0, 1]);
 }

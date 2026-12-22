@@ -132,6 +132,13 @@ acceptable.
 
 ## Checks of the second round (2026-12-22)
 
+On the merge with origin/rust `2e1867c3c2`:
+
+- `cargo clippy --workspace --all-targets`, rustfmt, the tests of every crate, `sim_locks.py`, and the `sim_globals.py`
+  and `unsafe_census.py` ratchets pass. The standalone replay gives the same trace and checksum as before the merge.
+- `cargo test` does not run that replay. Only `rust_build.py gate` does, or
+  `cargo run -p ee_sim --example standalone_physics`.
+
 On the merge with `183c9ea6aa`:
 
 - the Rust gate (`rust_build.py gate`), `resurrect_check.py`, `sim_locks.py`, and the `sim_globals.py` and
@@ -146,7 +153,7 @@ On `4bebbaf3e0`, before the camera, the effect tables and the minimap:
 
 - the save and load matrix passes, 12 of 12.
 
-Not run on the merge: the oracle, the save and load matrix, the cost comparison, `tools/gates.sh`, a windowed tour and
+Not run on either merge: the oracle, the save and load matrix, the cost comparison, `tools/gates.sh`, a windowed tour and
 an editor session. The minimap's display needs the last two.
 
 Not measured: how often a real game publishes a snapshot.

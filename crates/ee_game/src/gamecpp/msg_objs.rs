@@ -2,7 +2,7 @@
 //! `EENewSelectUnits`, `EESelectUnitsIDs`): the received buffer's record by its type byte, the local player's picked
 //! units compressed into a new selection record (ee_sim netmsg units.rs), a selection's ids decoded, and the farm
 //! sorts' orders (EETileDistanceLess's and EEFarmDistanceGreater's over complex units). Each C++ call
-//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4` ([`super::EeGameCpp`]'s `C11Msg` ops).
+//! or member is a one-statement case of EEMessage.cpp's `EECore11OpC4`.
 
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
@@ -27,18 +27,13 @@ fn select_ids(data: &[u8]) -> Vec<i32> {
     ids[..n.min(SELECT_IDS)].to_vec()
 }
 
-/// `ESVERIFY_AT(expression, line)`'s failure, at the file it was EEMessage.cpp's.
-fn verify(line: u32, expression: &std::ffi::CStr) {
-    ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Communications\\EEMessage.cpp", line, expression.to_bytes());
-}
-
 /// Build a game message. Its caller owns any tracing of the received packet.
 pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
     let Some(&kind) = memory.get(1) else { return 0 };
     if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         super::mrecord::new_record_from(memory)
     } else {
-        verify(1275, c"\"Undefined message type\" == NULL");
+        // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
         0
     }
 }

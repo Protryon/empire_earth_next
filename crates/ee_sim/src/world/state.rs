@@ -21,9 +21,9 @@ use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
-use crate::world::addr_map::AddrMap;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
+use crate::world::handle_map::HandleMap;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
@@ -52,18 +52,22 @@ pub struct World {
     pub(super) last_alert_channel: u64,
     pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
-    /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
+    /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
-    upgrades: AddrMap<Box<UnitClassUpgrade>>,
+    upgrades: HandleMap<Box<UnitClassUpgrade>>,
+    upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
     /// Live players allocated by `player_alloc::new` before `set_player` moves them into `players[id]`.
-    #[allow(clippy::vec_box)] // each player's heap address is its stable transitional handle
+    #[allow(clippy::vec_box)] // a player keeps its allocation on its way into `players`
     unplaced_players: Vec<Box<Player>>,
-    /// Non-owning addresses of players staged in `EEGameState` during map generation or save loading,
+    /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
-    staging_players: [usize; PlayerId::MAX_SLOTS],
+    staging_players: [u64; PlayerId::MAX_SLOTS],
+    /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
+    player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
+    map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
     /// The capture's open scopes. They span games with the recording.
     pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
@@ -72,7 +76,7 @@ pub struct World {
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     /// Every live map, in install order (the game's `EEMap*`s: a world's and a game state's can live at once, e.g.
     /// the scenario editor's and its Test game's); the last is the active one.
-    #[allow(clippy::vec_box)] // a map's address is its handle: it must not move when the list grows
+    #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
     areas: AreaTable,
 
@@ -300,10 +304,13 @@ impl World {
             last_alert_channel: 0,
             voices: Default::default(),
             sound_turns: Default::default(),
-            upgrades: AddrMap::default(),
+            upgrades: HandleMap::default(),
+            upgrade_keys: Default::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [0; PlayerId::MAX_SLOTS],
+            player_keys: Default::default(),
+            map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
             areas: AreaTable::default(),
@@ -403,6 +410,24 @@ impl World {
         Self::default()
     }
 
+    /// Leave out the serials up to `serial` in the handles of units, players, maps, classes, upgrades, scripts, area
+    /// effects, casts and areas issued from here on. Two worlds number their records alike, so a caller that holds
+    /// handles of both cannot tell them apart unless one starts higher.
+    pub fn skip_handles(&mut self, serial: u32) {
+        self.player_keys.skip_to(serial);
+        self.map_keys.skip_to(serial);
+        self.upgrade_keys.skip_to(serial);
+        self.units.keys.skip_to(serial);
+        self.unit_classes.keys.skip_to(serial);
+        self.scripts.keys.skip_to(serial);
+        self.scripts.action_keys.skip_to(serial);
+        self.area_effects.effects.keys.skip_to(serial);
+        self.active_casts.keys.skip_to(serial);
+        self.areas.keys.skip_to(serial);
+        self.areas.herd_keys.skip_to(serial);
+        self.towns.keys.skip_to(serial);
+    }
+
     /// Resets all world state between games.
     pub fn clear(&mut self) {
         self.abandon_load();
@@ -465,9 +490,9 @@ impl World {
         // A wholesale reset discards all area holders together with the unit
         // arena. Normal retirement delivers callbacks before this point.
         self.active_area_effects.clear();
-        self.area_effects = Default::default();
+        self.area_effects.effects.clear();
         // Queues retain both live handles and saved IDs. Discard them before
-        // a replacement unit can acquire either the address or the ID.
+        // a replacement unit can acquire the ID.
         self.active_lists = Default::default();
         self.update_order.clear();
         self.unit_store.clear();
@@ -506,9 +531,11 @@ impl World {
         !self.teams.is_empty()
     }
 
-    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its stable handle address.
-    pub fn register_upgrade(&mut self, obj: Box<UnitClassUpgrade>) -> u64 {
-        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its handle.
+    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> u64 {
+        let key = self.upgrade_keys.issue();
+        obj.key = Some(key);
+        let handle = key.raw_u64();
         self.upgrades.insert(handle, obj);
         handle
     }
@@ -582,10 +609,21 @@ impl World {
         self.player_mut(id)?.computer_mut()
     }
 
+    /// Give `player` the handle it will have in this world, for a header that names it before it is registered.
+    pub fn name_player(&mut self, player: &mut Player) -> u64 {
+        let held = |key| {
+            let mut owned = self.players.iter().flatten().chain(&self.unplaced_players);
+            owned.any(|p| p.key == Some(key))
+        };
+        player.key = Some(self.player_keys.admit(player.key, held));
+        player.as_handle()
+    }
+
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
     pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
         player.ai_session = Some(self.ai_session.clone());
         player.published_rts = self.published_rts.clone();
+        self.name_player(&mut player);
         self.staging_players[id.index()] = 0;
         self.players[id.index()].replace(player)
     }
@@ -597,22 +635,22 @@ impl World {
     }
 
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
-    /// stable transitional handle address.
+    /// handle.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
         player.ai_session = Some(self.ai_session.clone());
         player.published_rts = self.published_rts.clone();
-        let handle = player.as_handle();
+        let handle = self.name_player(&mut player);
         self.unplaced_players.push(player);
         handle
     }
 
-    // A staged address is valid only while its unplaced allocation belongs to this world.
+    // A staged handle is valid only while its unplaced player belongs to this world.
     // Installation can select a different slot from the one reserved during setup.
     fn remove_unplaced(&mut self, index: usize) -> Box<Player> {
         let player = self.unplaced_players.swap_remove(index);
-        let addr = player.as_handle() as usize;
+        let handle = player.as_handle();
         for staged in &mut self.staging_players {
-            if *staged == addr {
+            if *staged == handle {
                 *staged = 0;
             }
         }
@@ -658,17 +696,17 @@ impl World {
         self.unplaced_players.iter_mut().map(|p| &mut **p).find(|p| p.as_handle() == handle)
     }
 
-    /// Records the transitional address of a player staged in `EEGameState` before ownership moves to [`World`].
+    /// Records the handle of a player staged in `EEGameState` before ownership moves to [`World`].
     pub fn stage_player(&mut self, id: PlayerId, addr: usize) {
         if self.players[id.index()].is_none() {
-            self.staging_players[id.index()] = addr;
+            self.staging_players[id.index()] = addr as u64;
         }
     }
 
     /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
     pub fn player_handle(&self, id: PlayerId) -> u64 {
         let idx = id.index();
-        self.players[idx].as_deref().map_or(self.staging_players[idx] as u64, Player::as_handle)
+        self.players[idx].as_deref().map_or(self.staging_players[idx], Player::as_handle)
     }
 
     /// Removes and returns the [`Player`] in slot `id`, if present.
@@ -677,30 +715,30 @@ impl World {
         self.players[id.index()].take()
     }
 
-    /// Removes and returns the [`Player`] whose heap address matches `addr`, if stored in this `World`.
+    /// Removes and returns the [`Player`] whose handle is `addr`, if stored in this `World`.
     pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
         for (i, slot) in self.players.iter_mut().enumerate() {
-            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
+            if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
                 self.staging_players[i] = 0;
                 return slot.take();
             }
         }
-        if let Some(pos) = self.unplaced_players.iter().position(|p| (std::ptr::from_ref(&**p) as usize) == addr) {
+        if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == addr as u64) {
             return Some(self.remove_unplaced(pos));
         }
         None
     }
 
-    /// Returns the [`PlayerId`] of the stored or staged player whose heap address matches `addr`, if any.
+    /// Returns the [`PlayerId`] of the stored or staged player whose handle is `addr`, if any.
     pub fn player_id_of_addr(&self, addr: usize) -> Option<PlayerId> {
         for (i, slot) in self.players.iter().enumerate() {
-            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
+            if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
                 return PlayerId::from_index(i);
             }
         }
         if addr != 0 {
             for (i, &staged) in self.staging_players.iter().enumerate() {
-                if staged == addr {
+                if staged == addr as u64 {
                     return PlayerId::from_index(i);
                 }
             }
@@ -823,7 +861,15 @@ impl World {
         self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)
     }
 
-    /// Installs an owned [`Map`] in this world, returning its stable transitional handle. The maps installed before
+    /// Give `map` and its tiles the handles they will have in this world, for a header that names the map before it is
+    /// installed.
+    pub fn name_map(&mut self, map: &mut Map) -> u64 {
+        let key = self.map_keys.admit(map.key(), |key| self.maps.iter().any(|m| m.key() == Some(key)));
+        map.set_key(key);
+        map.as_handle()
+    }
+
+    /// Installs an owned [`Map`] in this world, returning its handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
     pub fn install_map(&mut self, mut map: Box<Map>) -> u64 {
         // Only the active map receives unit movement deltas.
@@ -832,7 +878,7 @@ impl World {
         }
         map.standalone_influence = None;
         map.recording = Some(self.shared.recording.clone());
-        let handle = map.as_handle();
+        let handle = self.name_map(&mut map);
         self.maps.push(map);
         handle
     }

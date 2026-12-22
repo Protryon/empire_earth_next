@@ -27,6 +27,21 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_worker_history_includes_late_recall_labels_and_nonleading_members(self):
+        lines = [
+            command(10, "gather", 3, 42, result="failed"), command(12, "gather", 3, 43),
+            event(15, "next next.members move ids=78d1abc8 units=1,3,5"),
+            command(15, "move", 1, 8, n=3).replace("ids=dd", "ids=78d1abc8"),
+            event(15, "next next.print classic_lua flee n=3"), hit(16, 3), hit(17, 5),
+        ]
+        self.assertNotIn("histories", order_summary(lines, 1))
+        histories = order_summary(lines, 1, history_for=(3, 4))["histories"]
+        self.assertEqual(set(histories), {3, 4})
+        self.assertEqual(histories[4], dict(orders=[], hits=[]))
+        self.assertEqual(histories[3]["hits"], [16])
+        job, recall = histories[3]["orders"]
+        self.assertEqual((job["action"], job["a"], recall["withdrawal"]), ("gather", 43, "danger_zone"))
+
     def test_orders_after_a_militia_pursuit(self):
         note = "next next.print classic_lua militia.pursuit selected=3 stopped=3 code=ok first=1 target=90 at=8,7 elapsed=10"
         lines = [

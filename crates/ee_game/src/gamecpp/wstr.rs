@@ -1,5 +1,4 @@
-//! The `UWideString`s the messages' bodies build and read (ee_base ustring, one pointer wide, at game record
-//! addresses): what were EEMessage.cpp's string cases (StrNew1K, StrLength, the formats and appends, the chat
+//! The texts the messages' bodies build and read ([`WideText`]s behind game record keys): what were EEMessage.cpp's string cases (StrNew1K, StrLength, the formats and appends, the chat
 //! texts) and the chat log's lines (`gUserInterface->AddChatLogEntry`, ee/EEUserInterface.h: a 0x418 post of a Rust
 //! chat entry). Game core round 24.
 
@@ -7,13 +6,14 @@ use ee_base::fs::ResultCode as _;
 
 use std::ffi::CString;
 
-use ee_base::ustring::UWideString;
+use ee_base::plat_core::utf8;
+use ee_sim::wide_text::WideText;
 
 use super::P;
 
 /// Only the legacy string operations below resolve game record addresses.
 /// Their results are copies. Never lend a reference past a string operation.
-pub(crate) fn with_handle<R>(s: P, edit: impl FnOnce(&mut UWideString) -> R) -> R {
+pub(crate) fn with_handle<R>(s: P, edit: impl FnOnce(&mut WideText) -> R) -> R {
     super::global_objects::edit_wide(s, edit)
 }
 
@@ -30,16 +30,16 @@ pub(crate) fn bytes(s: P) -> Vec<u8> {
 /// File operations borrow only the string being serialized. A missing
 /// string cannot supply a writable record for a saved game.
 pub(super) fn load(s: P, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-    with_handle(s, |value| match value.is_allocated() {
-        true => value.load(file).code(),
-        false => ee_base::fs::Error::Failed.code(),
+    with_handle(s, |value| match value.is_null() {
+        true => ee_base::fs::Error::Failed.code(),
+        false => value.load(file).code(),
     })
 }
 
 pub(super) fn save(s: P, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-    with_handle(s, |value| match value.is_allocated() {
-        true => value.save(file).code(),
-        false => ee_base::fs::Error::Failed.code(),
+    with_handle(s, |value| match value.is_null() {
+        true => ee_base::fs::Error::Failed.code(),
+        false => value.save(file).code(),
     })
 }
 
@@ -48,24 +48,16 @@ pub(crate) fn c_string(s: P) -> Option<CString> {
     if s == 0 {
         return None;
     }
-    with_handle(s, |value| value.is_allocated().then(|| value.as_cstr().to_owned()))
+    with_handle(s, |value| (!value.is_null()).then(|| CString::new(value.bytes()).unwrap_or_default()))
 }
 
+/// The characters `first` through `last`, as far as the text has them.
 pub(crate) fn indexed_bytes(s: P, first: u32, last: u32) -> Vec<u8> {
     with_handle(s, |value| {
-        if !value.is_allocated() {
-            return Vec::new();
-        }
-        value.indexed_substring(first, last).bytes().to_vec()
+        let text = value.bytes();
+        let tail = &text[utf8::bytes_of_chars(text, first as usize)..];
+        tail[..utf8::bytes_of_chars(tail, last.wrapping_sub(first).wrapping_add(1) as usize)].to_vec()
     })
-}
-
-pub(crate) fn ensure(s: P) {
-    with_handle(s, |value| {
-        if !value.is_allocated() {
-            *value = UWideString::new();
-        }
-    });
 }
 
 /// `s = text` (the text cut at its first NUL).
@@ -86,18 +78,23 @@ pub(crate) fn append(s: P, text: &[u8]) {
     with_handle(s, |value| value.append_bytes(text))
 }
 
+/// `gResource->GetString(id, ..)`'s text, or none and a native error.
+pub(crate) fn resource_text(id: i64) -> Option<Vec<u8>> {
+    let text = ee_base::util::strings::resource_string_for_get(id as u16);
+    if text.is_none() {
+        ee_base::error::record_native_error(1814);
+    }
+    text.map(|text| ee_base::ustring::until_nul(&text).to_vec())
+}
+
 /// `gResource->GetString(id, s)` (lle/UResourceFile.h): the string, or `s` left as it was and a native error.
 pub(crate) fn resource(s: P, id: i64) -> i64 {
-    match ee_base::util::strings::resource_string_for_get(id as u16) {
+    match resource_text(id) {
         Some(text) => {
-            let bytes = text.strip_suffix(b"\0").unwrap_or(&text);
-            assign(s, bytes);
+            assign(s, &text);
             ee_base::lle_enums::ErrorCode::Ok as i64
         }
-        None => {
-            ee_base::error::record_native_error(1814);
-            ee_base::lle_enums::ErrorCode::NativeError as i64
-        }
+        None => ee_base::lle_enums::ErrorCode::NativeError as i64,
     }
 }
 
@@ -109,48 +106,28 @@ impl Drop for WStr {
     }
 }
 impl WStr {
-    fn of(obj: UWideString) -> WStr {
+    fn of(obj: WideText) -> WStr {
         WStr(super::global_objects::WIDE.insert(obj))
     }
-    /// `UWideString()`.
+    /// An empty text.
     pub(crate) fn new() -> WStr {
-        WStr::of(UWideString::new())
+        WStr::of(WideText::new())
     }
-    /// `UWideString(text)` (the text cut at its first NUL).
+    /// `text` up to its first NUL.
     pub(crate) fn from_text(text: &[u8]) -> WStr {
-        WStr::of(UWideString::from_bytes(text))
-    }
-    /// `UWideString(characters)` (capacity for that many characters).
-    pub(crate) fn with_characters(characters: u32) -> WStr {
-        WStr::of(UWideString::with_characters(characters))
+        WStr::of(WideText::from_bytes(text))
     }
 }
 
-/// The narrow `UString`s (ee_base ustring), as the wide ones
-/// above (game core 24, fork E: were EEGameLog.cpp's `EpNarrow*` cases).
+/// The settings' narrow texts, as the wide ones above.
 pub(crate) mod narrow {
-    use ee_base::ustring::UString;
+    use ee_base::plat_core::utf8;
+    use ee_base::ustring::ByteText;
 
     use super::P;
 
-    fn with_handle<R>(s: P, edit: impl FnOnce(&mut UString) -> R) -> R {
+    fn with_handle<R>(s: P, edit: impl FnOnce(&mut ByteText) -> R) -> R {
         super::super::global_objects::edit_narrow(s, edit)
-    }
-
-    pub(crate) fn assign_record(s: P, source: &UString) {
-        with_handle(s, |value| value.assign(source));
-    }
-
-    pub(crate) fn copy_to(s: P, destination: &mut UString) {
-        with_handle(s, |value| destination.assign(value));
-    }
-
-    pub(crate) fn ensure(s: P) {
-        with_handle(s, |value| {
-            if !value.is_allocated() {
-                *value = UString::new();
-            }
-        });
     }
 
     /// `(const char*)s`'s bytes up to the terminator.
@@ -163,11 +140,11 @@ pub(crate) mod narrow {
         with_handle(s, |value| value.assign_bytes(text))
     }
 
-    /// `s = other` (two live strings: the other's capacity too).
+    /// `s = other` (two live strings).
     pub(crate) fn assign_from(s: P, other: P) {
         if s != other {
             let source = with_handle(other, |value| value.clone());
-            with_handle(s, |value| value.assign(&source));
+            with_handle(s, |value| *value = source);
         }
     }
 
@@ -179,13 +156,13 @@ pub(crate) mod narrow {
     }
     impl NStr {
         pub(crate) fn new() -> NStr {
-            NStr(super::super::global_objects::NARROW.insert(UString::new()))
+            NStr(super::super::global_objects::NARROW.insert(ByteText::new()))
         }
     }
 
     /// `ToUpper`: the string in upper case.
     pub(crate) fn upper(s: P) {
-        with_handle(s, |value| value.change_case(true))
+        with_handle(s, |value| value.change_case(utf8::upper))
     }
 }
 
@@ -206,7 +183,7 @@ pub(crate) fn add_chat(text: P) {
     add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), ChatDuration::DisplayTimes(3), 2);
 }
 
-/// `gUserInterface->AddChatLogEntry(UWideString(text), kind)` (as [`add_chat`]).
+/// [`add_chat`] of a text without a key.
 pub(crate) fn add_chat_text(text: &[u8]) {
     add_chat_line([1.0, 1.0, 1.0], b" > ", text, ChatDuration::DisplayTimes(3), 2);
 }
@@ -227,25 +204,14 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8], sim_world: &ee_sim::World
     );
 }
 
-/// Frees a string in place (it is unallocated after).
-#[cfg(test)]
-pub(crate) fn free_wide(s: &mut UWideString) {
-    *s = UWideString::unallocated();
-}
-
-/// Frees a narrow string in place (it is unallocated after).
-pub(crate) fn free_narrow(s: &mut ee_base::ustring::UString) {
-    *s = ee_base::ustring::UString::unallocated();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn unallocated_records_fail_before_file_access() {
+    fn null_texts_fail_before_file_access() {
         assert_eq!(c_string(0), None);
-        let empty = WStr::of(UWideString::unallocated());
+        let empty = WStr::of(WideText::null());
         let address = empty.0;
         let mut spec = ee_base::fs::spec::MemoryFile::new(ee_base::fs::MemoryBuffer::new(16, true, 1)).into_spec();
         let file = ee_base::fs::GameFile::of_temp(&mut spec);
@@ -272,16 +238,20 @@ mod tests {
         assert_eq!(narrow::bytes(narrow.0), b"retained");
     }
 
+    /// The indices count characters and may run past either end (a name shorter than the asked tail).
     #[test]
-    fn copying_a_narrow_record_preserves_the_source_capacity() {
-        let destination = narrow::NStr::new();
-        let mut source = ee_base::ustring::UString::with_capacity(1024);
-        source.assign_bytes(b"test");
-        narrow::assign_record(destination.0, &source);
-        let mut copy = ee_base::ustring::UString::from_bytes(b"");
-        narrow::copy_to(destination.0, &mut copy);
-        assert_eq!(copy.bytes(), b"test");
-        assert!(copy.capacity() >= source.capacity());
+    fn indexed_bytes_count_characters_and_stop_at_the_text() {
+        let cases = [
+            ("m\u{e9}lee.scn", 5, 9, &b".scn"[..]),
+            ("m\u{e9}lee.scn", 1, 2, "\u{e9}l".as_bytes()),
+            ("abc", u32::MAX, 3, b""),
+            ("abc", 0, 4, b"abc"),
+            ("", 0, 0, b""),
+        ];
+        for (text, first, last, want) in cases {
+            let s = WStr::from_text(text.as_bytes());
+            assert_eq!(indexed_bytes(s.0, first, last), want, "{text} {first} {last}");
+        }
     }
 
     #[test]
@@ -291,7 +261,7 @@ mod tests {
         append(s.0, b" x");
         assert_eq!(bytes(s.0), b"Loading x");
         assert_eq!(len(s.0), 9);
-        let t = WStr::with_characters(0x400);
+        let t = WStr::new();
         assign_from(t.0, s.0);
         assert_eq!(bytes(t.0), b"Loading x");
     }

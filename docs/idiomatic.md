@@ -116,20 +116,11 @@ isolate it and document how the caller proves validity and exclusivity. Verify t
 cannot hold two mutable borrows of the same record or retain one after the owner is dropped.
 Include nested callbacks in the review.
 
-Open: the database objects. [db_tables](../crates/ee_data/src/db_tables.rs)' `EeDbPtrTable`
-(the terrains, cliff terrains, terrain colours and the media table) holds the addresses of
-objects that ee_game allocates and frees itself ([db_media](../crates/ee_game/src/gamecpp/db_media.rs),
-[preload_media](../crates/ee_game/src/preload_media.rs)). `at`, `set` and `snapshot` hand them
-out as `*mut c_void`, and ee_game reads them back through `records::terrain(addr)` and
-`at_head_mut`. No C++ caller is left, so nothing outside Rust needs the addresses. The fix is
-ownership: the tables own the objects as Rust values (a `Vec` of typed rows, or `Arc`s where a
-loaded medium outlives a table reload), and callers take indices or typed handles with shared
-reads and scoped mutation. Two constraints: the media rows' load counts
-([`EeDataMediaUse`](../crates/ee_data/src/media.rs)) are shared with the loading threads, and
-[`SimulationData`](../crates/ee_data/src/simulation_data.rs) snapshots the media addresses for
-the sim. Both need a stable identity, which is an index or a handle, not the address. This
-waits until the gamecpp FileHandle passes settle, because db_media, preload_media and records
-are being edited on other machines.
+Done: the database objects. `EeDbPtrTable` is gone. [db_media](../crates/ee_game/src/gamecpp/db_media.rs)
+owns the terrains, [db_tables](../crates/ee_data/src/db_tables.rs) owns the button rows, and
+callers take an index or a key. A graphic, sound, song or button keeps the key its table issued
+([`KeyIssuer`](../crates/ee_data/src/keys.rs)), which no later row of any catalog gets again, so a
+key held across a reload finds the same medium or nothing.
 
 #### P0 progress, 2026-12-16 (lane p0-gamecpp, slice 1: players, gWorld's records, units)
 
@@ -339,10 +330,9 @@ group type documents packed generational keys. Keep useful provenance and layout
 already names them. The `ee_data_*` table calls went the same way. A loader reads
 each record as its `Db*` type (`from_bytes`, `SIZE`) and copies it with the `*_fields`
 functions. The lists are `EeDataList` methods, and values come back as values (`player_color`,
-`ai_targeting_table`) instead of out parameters. Open: the sim's upgrade and behaviour handles
+`ai_targeting_table`) instead of out parameters. The sim's upgrade and behaviour handles
 ([`SimulationData`](../crates/ee_data/src/simulation_data.rs) `upgrade_handle`,
-`behavior_handle`) are still the list entries' heap addresses. ee_sim's unit class links store
-them (`UpgradeDataHandle`), so changing them to indices is a sim change. The client, server and communications calls are methods of their handles.
+`behavior_handle`) are the rows' slots plus one. The client, server and communications calls are methods of their handles.
 
 ## Reproducing the review
 

@@ -87,8 +87,8 @@ impl Trace {
                 let goal = u
                     .active_goal_in(world)
                     .filter(|g| g.0 == GOAL_LOCATION)
-                    .map(|_| u.active_goal_handle())
-                    .or_else(|| u.goal_in(world).filter(|g| g.0 == GOAL_LOCATION).map(|_| u.goal_handle()));
+                    .and_then(|_| u.active_goal_id())
+                    .or_else(|| u.goal_in(world).filter(|g| g.0 == GOAL_LOCATION).and_then(|_| u.goal_id()));
                 let [x, y, _] = u.location_in(world);
                 if let Some(handle) = goal.filter(|_| alive) {
                     let Some(class) = u.class_in(world) else { continue };
@@ -99,6 +99,7 @@ impl Trace {
                         _ => continue,
                     };
                     let order = get_in(world, handle);
+                    let handle = handle.to_raw();
                     if !order.auto_waypoint {
                         let [tx, ty, _] = order.location;
                         let cx = u.complex_fields();

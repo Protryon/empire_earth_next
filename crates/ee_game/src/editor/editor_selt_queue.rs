@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::{mpsc, Mutex};
 
+use super::LoadJob;
+
 #[derive(Debug)]
 pub(crate) enum Command {
-    Post { id: u32, first: usize, second: usize },
+    Job(LoadJob),
     Barrier(mpsc::Sender<()>),
 }
 
@@ -75,13 +77,13 @@ mod tests {
     fn closed_and_stale_handles_return_the_message_to_its_owner() {
         let old = Inbox::new();
         let id = old.id();
-        send(id, Command::Post { id: 7, first: 1, second: 3 }).unwrap();
+        send(id, Command::Job(LoadJob::PostEvent(7))).unwrap();
         old.close();
         let next = Inbox::new();
         assert_ne!(id, next.id());
-        let stale = send(id, Command::Post { id: 8, first: 2, second: 4 });
-        assert!(matches!(stale, Err(Command::Post { id: 8, first: 2, second: 4 })));
-        assert!(matches!(old.receive(), Some(Command::Post { id: 7, first: 1, second: 3 })));
+        let stale = send(id, Command::Job(LoadJob::ShowLoaded(8)));
+        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(8)))));
+        assert!(matches!(old.receive(), Some(Command::Job(LoadJob::PostEvent(7)))));
         assert!(old.receive().is_none() && next.receive().is_none());
         drain(id);
     }

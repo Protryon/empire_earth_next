@@ -1,5 +1,6 @@
 //! Simulation host and record access for attack and heal goals.
 use crate::combat::goals::CombatGoal;
+use crate::ids::GoalId;
 use crate::units::goal_obj::{GoalFile, GoalMutation};
 use crate::units::rec;
 use crate::units::rust_goal::{GoalHost as UnitGoalHost, OpHost};
@@ -114,23 +115,30 @@ pub trait GoalHost {
     fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
         panic!("unexpected combat capture {unit} {target} {sample:?}")
     }
-    fn step(&mut self, kind: CombatGoal, unit: u64, goal: u64, sim_world: &mut crate::World) {
+    fn step(&mut self, kind: CombatGoal, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{step_for_owner, GoalStepCall};
             step_for_owner(self.session(), GoalStepCall { kind, unit, goal }, sim_world);
         }
         #[cfg(test)]
-        panic!("unexpected step {kind:?} {unit} {goal}")
+        panic!("unexpected step {kind:?} {unit} {goal:?}")
     }
-    fn evaluate(&mut self, kind: CombatGoal, unit: u64, event: u32, goal: u64, sim_world: &mut crate::World) -> i32 {
+    fn evaluate(
+        &mut self,
+        kind: CombatGoal,
+        unit: u64,
+        event: u32,
+        goal: Option<GoalId>,
+        sim_world: &mut crate::World,
+    ) -> i32 {
         #[cfg(not(test))]
         {
             use crate::combat::cg_goal::game::{condition_for_owner, GoalConditionCall};
-            condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: 0 }, sim_world)
+            condition_for_owner(self.session(), GoalConditionCall { kind, unit, event, goal, class: None }, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected condition {kind:?} {unit} {event} {goal}")
+        panic!("unexpected condition {kind:?} {unit} {event} {goal:?}")
     }
     // These three text-only requests used to fall through the live host
     // unanswered. Keep the zeros in dumps and debug strings. Gameplay uses
@@ -295,7 +303,7 @@ fn bits(p: [f32; 3]) -> [u32; 3] {
 
 impl GroundGoal {
     #[cfg(test)]
-    pub(super) fn read(w: &crate::World, goal: u64) -> Self {
+    pub(super) fn read(w: &crate::World, goal: Option<GoalId>) -> Self {
         GoalRecord::in_world(w, goal).ground()
     }
 
@@ -435,12 +443,12 @@ impl GoalRecord<'_> {
 /// release finishes. Retargeting preserves the attacker's original state,
 /// whereas replacing a patient keeps any location changed by the callback.
 pub(super) enum GoalPatch {
-    Target { goal: u64, change: super::goal_attack::TargetChange },
-    EndAttack(u64),
-    ReplacePatient { goal: u64, old: u64, new: u64 },
+    Target { goal: Option<GoalId>, change: super::goal_attack::TargetChange },
+    EndAttack(Option<GoalId>),
+    ReplacePatient { goal: Option<GoalId>, old: u64, new: u64 },
     PublishAttack(super::goal_attack::TargetCommit),
-    Healee { goal: u64, target: u64 },
-    Body { goal: u64, state: Option<GoalKind> },
+    Healee { goal: Option<GoalId>, target: u64 },
+    Body { goal: Option<GoalId>, state: Option<GoalKind> },
 }
 
 impl GoalMutation for GoalPatch {
@@ -503,7 +511,7 @@ impl GoalPatch {
 
 pub(crate) fn set_goal_kind_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     kind: GoalKind,
     sim_world: &mut crate::World,
 ) {
@@ -512,7 +520,7 @@ pub(crate) fn set_goal_kind_for(
 
 pub(super) fn ground_of_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &crate::World,
 ) -> GroundGoal {
     read_goal(owner, goal, |r| r.ground(), sim_world)
@@ -524,7 +532,7 @@ pub(super) fn ground_of_for(
 /// else the target; the unit's group told. The caller copies the point before committing the observation.
 pub(super) fn reserve_ground<H: GoalHost>(
     h: &mut H,
-    goal: u64,
+    goal: Option<GoalId>,
     unit: u64,
     target: [u32; 3],
     sim_world: &mut crate::World,
@@ -548,7 +556,7 @@ pub(super) fn reserve_ground<H: GoalHost>(
 /// Reachability may replace the attacker or its active group. Reserve
 /// the point and sample the capture in the same post-query generation.
 struct GroundReservation {
-    goal: u64,
+    goal: Option<GoalId>,
     unit: u64,
     point: Option<[u32; 3]>,
 }
@@ -590,7 +598,12 @@ pub(super) fn save_ground<H: GoalHost>(h: &mut H, target: [u32; 3]) -> i32 {
 
 /// `Load`'s own part after the base goal's: the target point (`GE3DPoint::Load`: each coordinate read in place, the
 /// first error stops; the ones read are kept).
-pub(super) fn load_ground<H: GoalHost>(h: &mut H, goal: u64, mut t: [u32; 3], sim_world: &mut crate::World) -> i32 {
+pub(super) fn load_ground<H: GoalHost>(
+    h: &mut H,
+    goal: Option<GoalId>,
+    mut t: [u32; 3],
+    sim_world: &mut crate::World,
+) -> i32 {
     let result = load_point(&mut h.file(), &mut t);
     set_goal_kind_for(h.session(), goal, GoalKind::AttackGround(GroundGoal { target: t }), sim_world);
     result
@@ -598,7 +611,7 @@ pub(super) fn load_ground<H: GoalHost>(h: &mut H, goal: u64, mut t: [u32; 3], si
 
 pub fn ground_target_point_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     sim_world: &crate::World,
 ) -> ee_base::math::types::Ge3DPoint {
     ground_of_for(owner, goal, sim_world).point()
@@ -607,14 +620,14 @@ pub fn ground_target_point_for(
 /// A new attack-ground goal's record (its target point).
 pub fn ground_create(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    goal: u64,
+    goal: Option<GoalId>,
     point: [f32; 3],
     sim_world: &mut crate::World,
 ) {
     set_goal_kind_for(owner, goal, GoalKind::AttackGround(GroundGoal { target: bits(point) }), sim_world);
 }
 
-pub fn goal_drop(owner: &dyn crate::world::game_hooks::GameWorld, goal: u64, sim_world: &mut crate::World) {
+pub fn goal_drop(owner: &dyn crate::world::game_hooks::GameWorld, goal: Option<GoalId>, sim_world: &mut crate::World) {
     GoalPatch::Body { goal, state: None }.run(owner, sim_world);
 }
 

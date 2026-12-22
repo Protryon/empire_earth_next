@@ -119,15 +119,12 @@ fn logic_bomb_snapshot_matches_unsigned_mark_and_disable_times() {
 
 #[test]
 fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_functor() {
-    let mut second = 2u8;
-    let mut third = 3u8;
-    let e2 = std::ptr::from_mut(&mut second).addr();
-    let e3 = std::ptr::from_mut(&mut third).addr();
+    let (e2, e3) = (0x20, 0x30);
     for (class, flags, graphics) in [
-        (kind::FIRE, 4, [e2 as usize, 0, 0]),
+        (kind::FIRE, 4, [e2, 0, 0]),
         (kind::PLAGUE, 1, [0; 3]),
         (kind::LEPROSY, 2, [0; 3]),
-        (kind::AREA_EFFECT, 0, [0, e2 as usize, e3 as usize]),
+        (kind::AREA_EFFECT, 0, [0, e2, e3]),
         (kind::AE_EXTRA_DAMAGE, 0x40, [0; 3]),
         (kind::AE_MIND_CONTROL, 0x80, [e3 as usize, 0, 0]),
     ] {
@@ -156,8 +153,7 @@ fn contagion_snapshots_keep_constructor_inputs_and_graphic_links_without_a_game_
             assert_eq!(functor.effects, graphics);
             assert_eq!(functor.fields.mMode, if blocked { 2 } else { 3 });
             assert_eq!(functor.fields.mUnitSet, 7);
-            let mut live = functor;
-            fields.mFunctor = std::ptr::from_mut(&mut live).addr();
+            fields.mFunctor = 0x40;
             assert_eq!(ClassSnapshot::read(31, &fields).functor_handle, fields.mFunctor as u64);
         }
     }

@@ -5,6 +5,7 @@
 //! the World until it is done, so no other thread can be inside a load: a second
 //! request can only come from a callback of the first.
 
+use crate::ids::UnitClassHandle;
 use crate::world::environment::Environment;
 use crate::world::game_hooks::GameWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
@@ -242,7 +243,7 @@ enum Stage {
     Members { scan: Members, load: bool, destroying: bool },
     Templates { indices: std::array::IntoIter<i32, 4>, load: bool },
     Class { kind: LoadKind, load: bool },
-    AfterPriest { class: u64, load: bool },
+    AfterPriest { class: UnitClassHandle, load: bool },
     Research { buttons: super::uc_media::ResearchButtons, load: bool },
     Remove,
     Replace(MediaSlot, u64),
@@ -1069,7 +1070,7 @@ mod tests {
         let new = w.register_upgrade(UnitClassUpgrade::new(None));
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![old];
-        let owner = player.as_handle();
+        let owner = w.name_player(&mut player);
         let id = crate::ids::PlayerId::new(2).unwrap();
         w.set_player(id, player);
         let mut unit = Box::new(Unit::new(true));

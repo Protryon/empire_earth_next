@@ -12,6 +12,7 @@
 // written (they differ from the flipped comparison and `clamp` for a NaN).
 #![allow(clippy::unnecessary_cast, clippy::neg_cmp_op_on_partial_ord, clippy::manual_clamp)]
 
+use crate::ids::UnitClassHandle;
 use crate::tech::area_records::ModifierPass;
 use crate::units::step::{self, CamouflageEvent, EeUnitsPowerIn, UnitStep};
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
@@ -123,11 +124,11 @@ pub(super) trait StatusHost {
     fn note(&mut self, recording: &crate::app::capture::Recording, kind: u32, id: u32, words: &[u32]) {
         recording.unit_notes().step(kind, id, words);
     }
-    fn cloak_radius(&self, class: u64) -> i64;
+    fn cloak_radius(&self, class: Option<UnitClassHandle>) -> i64;
     fn area_radius(&self, pass: &mut ModifierPass) -> ControlFlow<Self::Output, Option<i64>>;
     fn camouflage_range(&self) -> Option<(f32, f32)>;
     fn detected(&mut self, source: CloakSource, radius: f32) -> bool;
-    fn begin_detection(&mut self, class: u64) -> Option<Detection> {
+    fn begin_detection(&mut self, class: Option<UnitClassHandle>) -> Option<Detection> {
         Detection::begin(self, class)
     }
 }
@@ -159,7 +160,11 @@ pub(super) enum Camouflage {
 }
 
 impl Camouflage {
-    pub(super) fn advance<H: StatusHost>(mut self, h: &mut H, class: u64) -> Option<(Self, H::Output)> {
+    pub(super) fn advance<H: StatusHost>(
+        mut self,
+        h: &mut H,
+        class: Option<UnitClassHandle>,
+    ) -> Option<(Self, H::Output)> {
         loop {
             self = match self {
                 Self::Begin => {
@@ -276,7 +281,7 @@ impl UnitStep<'_> {
     }
 
     /// Apply the result to the original arena generation, then capture the actual post-write values.
-    pub(super) fn power(self, class: u64, clock: Clock, interval: i64) {
+    pub(super) fn power(self, class: Option<UnitClassHandle>, clock: Clock, interval: i64) {
         let UnitStep { world, key, id, capture, .. } = self;
         let unit = key.and_then(|key| world.units().get(key));
         let s = unit
@@ -355,7 +360,7 @@ pub(super) struct Detection {
 }
 
 impl Detection {
-    fn begin<H: StatusHost + ?Sized>(h: &mut H, class: u64) -> Option<Self> {
+    fn begin<H: StatusHost + ?Sized>(h: &mut H, class: Option<UnitClassHandle>) -> Option<Self> {
         let source = h.cloak_source()?;
         h.set_cloaked_chain(true);
         Some(Self { source, radius: h.cloak_radius(class), pass: ModifierPass::cloak() })
@@ -567,7 +572,7 @@ mod tests {
                 hidden_from_viewer: self.enemy,
             })
         }
-        fn cloak_radius(&self, _class: u64) -> i64 {
+        fn cloak_radius(&self, _class: Option<UnitClassHandle>) -> i64 {
             self.class.mCloakRadius as i64
         }
         fn area_radius(&self, _pass: &mut ModifierPass) -> ControlFlow<bool, Option<i64>> {
@@ -617,7 +622,7 @@ mod tests {
                 self.enemy = false;
             }
         }
-        fn begin_detection(&mut self, _class: u64) -> Option<Detection> {
+        fn begin_detection(&mut self, _class: Option<UnitClassHandle>) -> Option<Detection> {
             self.log.push("detection".into());
             if let Some((cloaked, opacity)) = self.detection {
                 self.cx.mIsCloaked = cloaked;
@@ -632,14 +637,14 @@ mod tests {
 
     fn run_timer(m: &mut Mock) {
         let mut timer = Camouflage::Begin;
-        while let Some((next, show)) = timer.advance(m, 0) {
+        while let Some((next, show)) = timer.advance(m, None) {
             m.log.push(format!("mini map {show}"));
             timer = next;
         }
     }
 
     fn detect(m: &mut Mock) {
-        if let Some(show) = Detection::begin(m, 0).and_then(|d| d.finish(m, None)) {
+        if let Some(show) = Detection::begin(m, None).and_then(|d| d.finish(m, None)) {
             m.log.push(format!("mini map {show}"));
         }
     }
@@ -703,13 +708,13 @@ mod tests {
             CamouflageEvent::MapVisible(true),
             CamouflageEvent::SecondTimer(7),
         ];
-        let (resume, show) = Camouflage::Begin.advance(&mut m, 0).unwrap();
+        let (resume, show) = Camouflage::Begin.advance(&mut m, None).unwrap();
         assert!(!show);
         assert_eq!((m.cx.mCamouflageTimer, m.cx.mU32C), (3, 0));
         assert!(m.notes.is_empty());
         m.cx.mCamouflageTimer = 4;
         m.enemy = false;
-        assert!(resume.advance(&mut m, 0).is_none());
+        assert!(resume.advance(&mut m, None).is_none());
         assert_eq!((m.cx.mCamouflageTimer, m.cx.mU32C), (4, 7));
         assert_eq!(&m.notes[0].1[..6], &[9, 0, 0, 125, 9, 3]);
         assert_eq!(&m.notes[0].1[6..8], &[0x102, 1]);
@@ -721,15 +726,15 @@ mod tests {
         m.unit.mHitPoints = 5;
         m.class.mCloakRadius = 3;
         m.graphic_pending = true;
-        let detection = Detection::begin(&mut m, 0).unwrap();
+        let detection = Detection::begin(&mut m, None).unwrap();
         let fade = Fade { capitol: false, capture: Some(Default::default()), id: 5 };
-        let (next, _) = Camouflage::Detect(fade, detection).advance(&mut m, 0).unwrap();
+        let (next, _) = Camouflage::Detect(fade, detection).advance(&mut m, None).unwrap();
         assert_eq!(m.log, ["cloaked true"]);
         m.class.mCloakRadius = 20;
         m.graphic_pending = false;
         m.area = Some(7);
         m.cx.mOpacity = 0.25;
-        assert!(next.advance(&mut m, 0).is_none());
+        assert!(next.advance(&mut m, None).is_none());
         assert_eq!(m.log[1], "near 7.5");
         assert_eq!(m.notes[0].1[0], 0.25f32.to_bits());
     }
@@ -774,7 +779,7 @@ mod tests {
         unit.complex.mIsBuilt = true;
         let (id, handle) = world.units_mut().insert(unit, false);
         let mut expected = crate::units::notes::Notes::default();
-        UnitStep::new(&mut world, handle, true).power(class, Clock { tick_ms: 125, ..Default::default() }, 5000);
+        UnitStep::new(&mut world, handle, true).power(Some(class), Clock { tick_ms: 125, ..Default::default() }, 5000);
         let unit = world.units().get(id).unwrap();
         assert_eq!(unit.complex.mPower, 6);
         assert_eq!(unit.complex.mPowerRegenTimer, 5000);
@@ -788,7 +793,7 @@ mod tests {
         let pid = crate::ids::PlayerId::new(2).unwrap();
         let mut player = Box::new(crate::world::Player::new());
         player.rts.mPlayerID = 2;
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         world.set_player(pid, player);
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.unit.mHitPoints = 1;
