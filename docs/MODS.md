@@ -94,8 +94,8 @@ puts that folder's own `Data` on top.
   `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
 - A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
 - A picture of a mod is used at its own size: the 4x texture pack does not replace it.
-- A file that cannot be read stops the mod, and so does any other folder in `Data` (map scripts, for one): not read from
-  a mod yet.
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` (map scripts, for one): it is
+  not read from a mod yet.
 
 At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
 with the model it came from, and each picture as PNG. This is done again only when the mod's files change. The folder can

@@ -321,6 +321,11 @@ fn a_mods_media_are_imported_once_and_again_when_they_change() {
     put("data/Models/bear.cem", b"no model");
     assert!(run().left_out[0].1.ends_with("bear.cem: not a .cem model"), "{:?}", run().left_out);
     fs::remove_file(mods.join("one/data/Models/bear.cem")).unwrap();
+    put("data/Textures/lion.png", b"no picture");
+    assert!(run().left_out[0].1.ends_with("lion.png: not a PNG file"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Textures/lion.png")).unwrap();
+    put("data/Thumbs.db", b"");
+    assert!(run().left_out.is_empty());
     put("data/db/dbobjects.dat", b"");
     assert_eq!(run().left_out[0].1, "its Data/db: this game does not read that from a mod yet");
 }

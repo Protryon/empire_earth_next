@@ -1,5 +1,5 @@
-//! A mod's models, pictures and sounds: the files of its `Data` folders in the forms the game reads (glTF, PNG), kept in
-//! a folder of the game's own that its search path has in front of `Data`.
+//! A mod's models, pictures and sounds: the files of its `Data` folders in the forms the game reads (glTF, PNG), kept
+//! in a folder of the game's own that its search path has in front of `Data`.
 //!
 //! glTF and PNG are the forms for a mod; `.cem`, `.sst` and `.tga`, the original game's, are read for the mods that
 //! exist. A model of either form is checked here and becomes one `.glb`.
@@ -9,7 +9,7 @@
 
 use crate::manifest::find_file;
 use crate::texture::{sst_to_png, tga_to_png};
-use ee_base::png::Failure;
+use ee_base::png::{png_to_texture, Failure};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 /// Goes up when the conversion gives other files.
 const CONVERSION: u32 = 1;
 const LISTING: &str = "imported.txt";
-/// The folders of `Data` a mod may have files in, each with the forms it takes: the best first, for a file that is there
-/// in more than one.
+/// The folders of `Data` a mod may have files in, each with the forms it takes: the best first, for a file that is
+/// there in more than one.
 const KINDS: [(&str, &[&str]); 3] =
     [("models", &["glb", "gltf", "cem", BUFFER]), ("textures", &["png", "tga", "sst"]), ("sounds", &["wav", "mp3"])];
 
@@ -80,10 +80,8 @@ fn sources(folder: &Path, name: &str, forms: &[&'static str], out: &mut Vec<Sour
 
 /// A file in the forms the game reads: each one's name after the stem, and its bytes.
 fn convert(source: &Source, data: Vec<u8>) -> Result<Vec<(String, Vec<u8>)>, String> {
-    let model = |file: Result<Vec<u8>, Failure>| match file {
-        Ok(file) => Ok(vec![(".glb".to_string(), file)]),
-        Err(Failure(why)) => Err(String::from_utf8_lossy(&why).into_owned()),
-    };
+    let told = |Failure(why): Failure| String::from_utf8_lossy(&why).into_owned();
+    let model = |file: Result<Vec<u8>, Failure>| Ok::<_, String>(vec![(".glb".to_string(), file.map_err(told)?)]);
     Ok(match source.extension {
         BUFFER => Vec::new(),
         "glb" | "gltf" => {
@@ -99,6 +97,10 @@ fn convert(source: &Source, data: Vec<u8>) -> Result<Vec<(String, Vec<u8>)>, Str
             let name = |i: usize| if i == 0 { ".png".to_string() } else { format!("@{i}.png") };
             sst_to_png(&data)?.into_iter().enumerate().map(|(i, file)| (name(i), file)).collect()
         }
+        "png" => {
+            png_to_texture(&[&data]).map_err(told)?;
+            vec![(".png".to_string(), data)]
+        }
         extension => vec![(format!(".{extension}"), data)],
     })
 }
@@ -109,8 +111,8 @@ fn write(file: &Path, data: &[u8]) -> Result<(), String> {
     written.map_err(|e| format!("{}: {e}", file.display()))
 }
 
-/// Ends each picture's frames (`bear.png`, `bear@1.png`, ...) with an empty one: the game's picture of that name may have
-/// more, and they would follow.
+/// Ends each picture's frames (`bear.png`, `bear@1.png`, ...) with an empty one: the game's picture of that name may
+/// have more, and they would follow.
 fn end_frames(media: &Media) -> Result<(), String> {
     let stems = media.files.keys().filter(|name| name.starts_with("textures/")).filter_map(|n| n.rsplit_once('.'));
     for (stem, _) in stems.filter(|(stem, _)| !stem.contains('@')) {
@@ -136,6 +138,7 @@ pub(crate) fn import(
         for (name, path) in entries(&data) {
             match KINDS.iter().find(|(kind, _)| name.eq_ignore_ascii_case(kind) && path.is_dir()) {
                 Some((kind, forms)) => sources(&path, kind, forms, &mut found, log),
+                None if path.is_file() => log.push(format!("Data/{name}: not a file the game reads")),
                 None if skip_unsupported => log.push(format!("SKIPPED its Data/{name}")),
                 None => return Err(format!("its Data/{name}: this game does not read that from a mod yet")),
             }
