@@ -5,9 +5,9 @@ use crate::sim_world::ReleasedWorld;
 use ee_sim::world::game_hooks::SharedWorld;
 
 use crate::commands::game_actions::ActionKind;
-use crate::commands::queue::{Action, ActionHost, Actions, LobbyTransition, MinimapAction, Queue};
+use crate::commands::queue::{Action, ActionHost, Actions, LobbyTransition, MinimapAction};
 
-/// The UI thread's queues (one user interface).
+/// The UI thread's queue (one user interface).
 static ACTIONS: Actions = Actions::new();
 
 struct Host(Option<&'static crate::sim_world::WorldCell>);
@@ -35,14 +35,6 @@ impl ActionHost for Host {
     fn release(&mut self, action: Action, sim_world: &mut ee_sim::World) {
         game::release(action, sim_world);
     }
-
-    // Game actions are constructed non-undoable. Editor undo and redo
-    // commands are separate queued actions, never history entries.
-    fn undoable(&mut self, _: Action) -> bool {
-        false
-    }
-
-    fn undo(&mut self, _: Action, _: &mut ee_sim::World) {}
 
     fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
         crate::ui_host::ui_calls::with_action_batch(&mut crate::ui_host::game_cpp::Ffi, || run(self));
@@ -88,23 +80,7 @@ pub(crate) fn process(
     ACTIONS.process(&mut Host(Some(owner)), owner, session, world);
 }
 
-/// `EEUserInterface::Undo`: 0, or 7 when there is nothing to undo.
-pub fn undo(sim_world: &mut ee_sim::World) -> i32 {
-    ACTIONS.undo(&mut Host(None), sim_world)
-}
-
-/// `EEUserInterface::Redo`: 0, or 7 when there is nothing to redo.
-pub fn redo(owner: &'static crate::sim_world::WorldCell, session: &SharedWorld, sim_world: &mut ee_sim::World) -> i32 {
-    ACTIONS.redo(&mut Host(Some(owner)), session, sim_world)
-}
-
-/// `EEUserInterface::ClearQueue`: releases every action of a queue (0 the action queue, 1 the undo list, 2 the redo
-/// list).
-pub fn clear(queue: u32, sim_world: &mut ee_sim::World) {
-    let queue = match queue {
-        0 => Queue::Actions,
-        1 => Queue::Undo,
-        _ => Queue::Redo,
-    };
-    ACTIONS.clear(&mut Host(None), queue, sim_world);
+/// `EEUserInterface::ClearQueue`: releases every queued action.
+pub fn clear(sim_world: &mut ee_sim::World) {
+    ACTIONS.clear(&mut Host(None), sim_world);
 }

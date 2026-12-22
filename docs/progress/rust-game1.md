@@ -94,7 +94,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `MIN_X`, `MIN_Y`, `TILE_SIZE` | `rts/mouse.rs`, `rts/map.rs` | - | - | done: fields of the mouse and of the map |
 | `REPORTED` | `rts/units.rs` | P | - | stays: one log line |
 | `AFTER_TICK` | `rts/physics.rs` | P | - | stays: set once by EE-SIM |
-| `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue). Its undo and redo lists, two locks inside it, are always empty: no action is undoable, and nothing posts `EditorUndo` or `EditorRedo`. Whether the editor gets an undo is the owner's decision; without one they can go, with their recorded test |
+| `ACTIONS` | `commands/runtime.rs` | all | one push or pop | the posted queue stays (a message queue): one lock, not three. Its undo and redo lists are gone (the owner's decision of 2026-12-22): they were always empty |
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
 | `SHELL` | `lobby/shell.rs` | thread local, UI | - | done: no lock. It has `WIDTH` and `HEIGHT` now |

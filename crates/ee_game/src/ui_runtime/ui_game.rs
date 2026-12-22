@@ -112,7 +112,7 @@ pub(crate) trait StartHost {
     fn wait_for_preload(&mut self);
     /// The graphics thread's scene released, waited for.
     fn release_scene(&mut self, world: &mut World);
-    /// The queued actions, the undo and the redo lists emptied.
+    /// The queued actions released without running.
     fn clear_actions(&mut self, world: &mut World);
 
     // ---- the sounds and the media

@@ -477,19 +477,6 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
 }
 
 #[test]
-fn the_editor_undo_and_redo_run_the_lists_and_free_nothing() {
-    let sim_world = &mut ee_sim::World::new();
-    for (kind, undo) in [(ActionKind::EditorUndo, true), (ActionKind::EditorRedo, false)] {
-        let mut r = EeScreensGaFields::zeroed(kind);
-        let mut h = editor_script();
-        Ga::new(&mut r, &mut h).run(sim_world);
-        Ga::new(&mut r, &mut h).free(sim_world);
-        assert_eq!(h.calls, vec![if undo { EditorCall::Undo } else { EditorCall::Redo }]);
-        assert!(h.log.is_empty());
-    }
-}
-
-#[test]
 fn ambient_area_uses_the_registered_paint_record() {
     let sim_world = &mut ee_sim::World::new();
     use crate::editor::editor_actions::{PaintRef, SePaintKind};

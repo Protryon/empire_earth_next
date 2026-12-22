@@ -1,5 +1,5 @@
 //! Editor paint gestures. The terrain and elevation tabs own their strokes. The game view
-//! supplies map picks and the action queue retains each posted change for undo.
+//! supplies map picks and the action queue runs each posted change.
 use crate::editor::editor_elevation::ElevationTool;
 use crate::ui_host::game_cpp::{Cpp, EditorKey, EeScreensShimLongOut as OutL};
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};

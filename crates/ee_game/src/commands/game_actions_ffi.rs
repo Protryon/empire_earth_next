@@ -995,12 +995,6 @@ impl EditorHost for CommandContext<'_> {
     fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.free(world);
     }
-    fn undo(&mut self, world: &mut World) {
-        crate::commands::runtime::undo(world);
-    }
-    fn redo(&mut self, world: &mut World) {
-        crate::commands::runtime::redo(self.action_owner(), self.action_session(), world);
-    }
 }
 
 fn dispatch_queued(

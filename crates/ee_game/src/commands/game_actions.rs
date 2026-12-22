@@ -53,8 +53,6 @@ pub enum ActionKind {
     LoadText = 24,
     EditorPaint = 25,
     EditorWhole = 26,
-    EditorUndo = 27,
-    EditorRedo = 28,
 }
 
 /// An action's plain members (the C++ class's second base; the names are the original members').
@@ -445,8 +443,6 @@ impl<H: GaHost> Ga<'_, H> {
                     self.h.run_whole(&action, world);
                 }
             }
-            ActionKind::EditorUndo => self.h.undo(world),
-            ActionKind::EditorRedo => self.h.redo(world),
         }
     }
 

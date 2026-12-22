@@ -1,12 +1,11 @@
-//! The action queues against the real C++: a scratch driver (`build/sc13/act_driver.cpp`) ran the unmodified
-//! `EEUserInterface.cpp`'s `PostAction`, `ProcessActions`, `Undo`, `Redo` and `ClearQueue` over fake actions (each
-//! run, undo and delete printed; three in four undoable), the UI copy lock and the world's write lock, on 2,000 cases
-//! of one operation each (a new action posted and the poster's reference released, a live action posted again,
-//! process, undo, redo, a queue cleared), printing every live action's reference count after each. The driver
-//! relinked over the new unit (this module over `ee_screenscpp_action`) printed the same on seeds 1-4 (2,000 cases;
-//! 20,000 on seeds 2-4). Its host log is `golden_actions.txt`: per case the operation, then the host calls `op action
-//! answer` (actions by the driver's numbers). The replay runs the operations on one `Actions` over a host that checks
-//! every call against the log and gives its answer.
+//! The action queue against the real C++: a scratch driver (`build/sc13/act_driver.cpp`) ran the unmodified
+//! `EEUserInterface.cpp`'s `PostAction`, `ProcessActions`, `Undo`, `Redo` and `ClearQueue` over fake actions, the UI
+//! copy lock and the world's write lock, on 2,000 cases of one operation each. `golden_actions.txt` is the host log of
+//! the 599 that remain without the undo and redo lists: per case the operation, then the host calls `op action answer`
+//! (actions by the driver's numbers). Cut from it are the undo and redo cases, the clearing of those two lists, the
+//! question whether an action can be undone, and every action whose answer was yes, as the lists held those and their
+//! releases depended on them. The replay runs the operations on one `Actions` over a host that checks every call
+//! against the log and gives its answer.
 
 use super::*;
 
@@ -14,15 +13,13 @@ use super::*;
 const EE_SCREENS_ACTION_REFERENCE: u32 = 0;
 const EE_SCREENS_ACTION_DEREFERENCE: u32 = 1;
 const EE_SCREENS_ACTION_RUN: u32 = 2;
-const EE_SCREENS_ACTION_UNDO: u32 = 3;
-const EE_SCREENS_ACTION_UNDOABLE: u32 = 4;
 const EE_SCREENS_ACTION_LOCK: u32 = 5;
 const EE_SCREENS_ACTION_UNLOCK: u32 = 6;
 
 const GOLDEN: &str = include_str!("../golden_actions.txt");
 
-/// A case: its operation, the host calls, Undo's or Redo's answer.
-type Case = (&'static str, Vec<[u32; 3]>, Option<&'static str>);
+/// A case: its operation and the host calls.
+type Case = (&'static str, Vec<[u32; 3]>);
 
 struct Replay<'a> {
     calls: std::slice::Iter<'a, [u32; 3]>,
@@ -45,12 +42,6 @@ impl ActionHost for Replay<'_> {
     fn release(&mut self, action: Action, _: &mut ee_sim::World) {
         self.call(EE_SCREENS_ACTION_DEREFERENCE, action);
     }
-    fn undoable(&mut self, action: Action) -> bool {
-        self.call(EE_SCREENS_ACTION_UNDOABLE, action) != 0
-    }
-    fn undo(&mut self, action: Action, _: &mut ee_sim::World) {
-        self.call(EE_SCREENS_ACTION_UNDO, action);
-    }
     fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
         self.call(EE_SCREENS_ACTION_LOCK, 0);
         run(self);
@@ -69,65 +60,32 @@ impl Replay<'_> {
 #[test]
 fn replays_the_golden() {
     let sim_world = &mut ee_sim::World::new();
-    // (each case: its operation, the host calls, and for Undo and Redo a `result` line)
     let mut cases: Vec<Case> = Vec::new();
     for line in GOLDEN.lines() {
         if let Some(call) = line.strip_prefix(' ') {
             let v: Vec<u32> = call.split(' ').map(|x| x.parse().unwrap()).collect();
             cases.last_mut().unwrap().1.push([v[0], v[1], v[2]]);
-        } else if let Some(result) = line.strip_prefix("result ") {
-            cases.last_mut().unwrap().2 = Some(result);
         } else {
-            cases.push((line, Vec::new(), None));
+            cases.push((line, Vec::new()));
         }
     }
-    assert_eq!(cases.len(), 2000);
+    assert_eq!(cases.len(), 599);
     let actions = Actions::new();
-    let (mut repeats, mut limits, mut most) = (0, 0, 0);
-    for (header, calls, result) in &cases {
+    for (header, calls) in &cases {
         let words: Vec<&str> = header.split(' ').collect();
         let mut h = Replay { calls: calls.iter(), case: header };
         match words[2] {
             "post" => actions.post(&mut h, words[3].parse().unwrap()),
             "none" => {}
-            "process" => {
-                // an action posted again while last on the undo list: released, not pushed
-                let last = actions.undo.lock().unwrap().back().map(HeldAction::id);
-                repeats += actions
-                    .queue
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .filter(|a| matches!(a,Pending::Action(value) if Some(value.id())==last))
-                    .count();
-                actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
-            }
-            "undo" => assert_eq!(Some(actions.undo(&mut h, sim_world).to_string().as_str()), *result, "{header}"),
-            "redo" => {
-                assert_eq!(
-                    Some(actions.redo(&mut h, &Default::default(), sim_world).to_string().as_str()),
-                    *result,
-                    "{header}"
-                )
-            }
-            "clear" => {
-                let queue = match words[3] {
-                    "0" => Queue::Actions,
-                    "1" => Queue::Undo,
-                    _ => Queue::Redo,
-                };
-                actions.clear(&mut h, queue, sim_world);
-            }
+            "process" => actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released()),
+            "clear" => actions.clear(&mut h, sim_world),
             other => panic!("{other}"),
         }
         assert!(h.calls.next().is_none(), "{header}: calls left");
-        limits += (actions.len(Queue::Undo) == ACTIONS_UNDO_LIMIT) as u32;
-        most = most.max(actions.len(Queue::Undo));
     }
-    assert!(repeats > 5 && limits > 20 && most == ACTIONS_UNDO_LIMIT, "{repeats} {limits} {most}");
 }
 
-/// A host that records the calls; every action undoable.
+/// A host that records the calls.
 #[derive(Default)]
 struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>, Vec<bool>);
 
@@ -149,12 +107,6 @@ impl ActionHost for Record {
     fn release(&mut self, action: Action, _: &mut ee_sim::World) {
         self.call(EE_SCREENS_ACTION_DEREFERENCE, action);
     }
-    fn undoable(&mut self, action: Action) -> bool {
-        self.call(EE_SCREENS_ACTION_UNDOABLE, action) != 0
-    }
-    fn undo(&mut self, action: Action, _: &mut ee_sim::World) {
-        self.call(EE_SCREENS_ACTION_UNDO, action);
-    }
     fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
         self.call(EE_SCREENS_ACTION_LOCK, 0);
         run(self);
@@ -163,41 +115,24 @@ impl ActionHost for Record {
 }
 
 impl Record {
-    fn call(&mut self, op: u32, action: Action) -> u32 {
+    fn call(&mut self, op: u32, action: Action) {
         self.0.push((op, action));
-        (op == EE_SCREENS_ACTION_UNDOABLE) as u32
     }
 }
 
 #[test]
-fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
-    let sim_world = &mut ee_sim::World::new();
+fn minimap_and_game_actions_read_the_dispatch_session() {
     let actions = Actions::new();
     let mut host = Record::default();
     let first = SharedWorld::default();
     let second = SharedWorld::default();
     second.camera.set_free(true);
-    actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
-    actions.post(&mut host, 5);
-    actions.process(&mut host, crate::sim_world::cell(), &first, &mut released());
-    assert_eq!(actions.undo(&mut host, sim_world), 0);
-    assert_eq!(actions.redo(&mut host, &second, sim_world), 0);
-    assert_eq!(host.3, [false, false, true]);
-}
-
-#[test]
-fn undo_and_redo_move_an_action_between_the_lists() {
-    let sim_world = &mut ee_sim::World::new();
-    let actions = Actions::new();
-    let mut h = Record::default();
-    assert_eq!(actions.undo(&mut h, sim_world), EE_SCREENS_ACTION_NONE);
-    actions.post(&mut h, 5);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
-    assert_eq!(actions.undo(&mut h, sim_world), 0);
-    assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (0, 1));
-    assert_eq!(actions.redo(&mut h, &Default::default(), sim_world), 0);
-    assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (1, 0));
-    assert_eq!(h.0.last(), Some(&(EE_SCREENS_ACTION_RUN, 5)));
+    for session in [&first, &second] {
+        actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
+        actions.post(&mut host, 5);
+        actions.process(&mut host, crate::sim_world::cell(), session, &mut released());
+    }
+    assert_eq!(host.3, [false, false, true, true]);
 }
 
 #[test]
@@ -219,7 +154,7 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     actions.post_minimap(order);
     actions.post(&mut h, 9);
     actions.post_minimap(drag);
-    assert_eq!(actions.len(Queue::Actions), 3);
+    assert_eq!(actions.queue.lock().unwrap().len(), 3);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(
         h.0,
@@ -227,14 +162,13 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
             (EE_SCREENS_ACTION_REFERENCE, 9),
             (EE_SCREENS_ACTION_LOCK, 0),
             (EE_SCREENS_ACTION_RUN, 9),
-            (EE_SCREENS_ACTION_UNDOABLE, 9),
+            (EE_SCREENS_ACTION_DEREFERENCE, 9),
             (EE_SCREENS_ACTION_UNLOCK, 0)
         ]
     );
     assert_eq!(h.1, [(2, order), (4, drag)]);
-    assert_eq!(actions.len(Queue::Undo), 1);
     actions.post_minimap(order);
-    actions.clear(&mut h, Queue::Actions, sim_world);
+    actions.clear(&mut h, sim_world);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.1.len(), 2);
     assert_eq!(h.0.len(), 5);
@@ -250,16 +184,13 @@ fn transferred_save_action_is_released_once_even_if_never_run() {
     let canceled = save();
     let canceled_id = canceled.handle();
     actions.post_owned(canceled);
-    actions.clear(&mut host, Queue::Actions, sim_world);
+    actions.clear(&mut host, sim_world);
     assert!(host.0.is_empty());
     assert!(with_fields(canceled_id, |_| ()).is_none());
     let accepted = save();
     let accepted_id = accepted.handle();
     actions.post_owned(accepted);
     actions.process(&mut host, crate::sim_world::cell(), &Default::default(), &mut released());
-    assert_eq!(actions.undo(&mut host, sim_world), 0);
-    assert!(with_fields(accepted_id, |_| ()).is_some());
-    actions.clear(&mut host, Queue::Redo, sim_world);
     assert!(with_fields(accepted_id, |_| ()).is_none());
     assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, accepted_id)));
     assert!(!host.0.iter().any(|(op, _)| matches!(*op, EE_SCREENS_ACTION_REFERENCE | EE_SCREENS_ACTION_DEREFERENCE)));
@@ -275,9 +206,8 @@ fn lobby_transitions_run_in_order_and_are_cancellable_without_reference_counts()
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.0, [(EE_SCREENS_ACTION_LOCK, 0), (EE_SCREENS_ACTION_UNLOCK, 0)]);
     assert_eq!(h.2, [(1, LobbyTransition::Open), (1, LobbyTransition::StartHostedGame)]);
-    assert_eq!(actions.len(Queue::Undo), 0);
     actions.post_lobby(LobbyTransition::ReturnFromGame);
-    actions.clear(&mut h, Queue::Actions, sim_world);
+    actions.clear(&mut h, sim_world);
     actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.2.len(), 2);
     assert_eq!(h.0.len(), 2);
@@ -293,7 +223,7 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     let (reply, result) = mpsc::channel();
     actions.post_sim(Act::Step { words: vec!["form".into()], reply, waiting: Arc::downgrade(&waiting) });
     let mut h = Record::default();
-    actions.clear(&mut h, Queue::Actions, sim_world);
+    actions.clear(&mut h, sim_world);
     assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     assert!(h.0.is_empty());
 }
@@ -324,12 +254,6 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         fn release(&mut self, action: Action, sim_world: &mut ee_sim::World) {
             release(action, sim_world);
         }
-        fn undoable(&mut self, _: Action) -> bool {
-            false
-        }
-        fn undo(&mut self, _: Action, _: &mut ee_sim::World) {
-            unreachable!()
-        }
         fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
             run(self);
         }
@@ -344,7 +268,7 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         if run {
             actions.process(&mut host, crate::sim_world::cell(), &Default::default(), &mut released());
         } else {
-            actions.clear(&mut host, Queue::Actions, sim_world);
+            actions.clear(&mut host, sim_world);
         }
         assert_eq!(host.ran, run);
         assert!(with_fields(pause, |_| ()).is_none());
@@ -368,10 +292,6 @@ fn an_action_is_prepared_with_the_world_let_go_and_keeps_its_place() {
         fn release(&mut self, action: Action, _: &mut ee_sim::World) {
             self.0.push(("release", action));
         }
-        fn undoable(&mut self, _: Action) -> bool {
-            false
-        }
-        fn undo(&mut self, _: Action, _: &mut ee_sim::World) {}
         fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
             self.0.push(("lock", 0));
             run(self);
