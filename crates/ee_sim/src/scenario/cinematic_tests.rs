@@ -229,7 +229,7 @@ fn published_player(
     player: &mut crate::world::Player,
 ) -> crate::world::view_tests::FakeWorld {
     let mut scene = crate::world::view_tests::FakeWorld::default();
-    scene.rts.mPlayers[1] = world.name_player(player) as usize;
+    scene.rts.mPlayers[1] = world.name_player(player).raw();
     scene.rts.mNumPlayers = 2;
     scene
 }

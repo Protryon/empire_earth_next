@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+792,1,control,2700232,5460032,4797008,0,0,0,0,0,0,0,0,0,0,0,11,1,48,0,1,0,0,1,0,1,48,28,0
+792,1,crowdcrew,2700232,5460032,4622588,0,0,0,0,0,0,0,0,0,0,1,10,2,96,0,1,0,0,1,0,1,48,28,0

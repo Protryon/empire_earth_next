@@ -741,7 +741,7 @@ mod tests {
             player.buckets[7].first = handle as usize;
             player.buckets[7].count = 1;
             header.rts.mNumPlayers = 2;
-            header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+            header.rts.mPlayers[1] = world.name_player(&mut player).raw();
             world.set_player(slot, player);
             let store = world.scenario_mut();
             let manager = store.new_manager();
@@ -791,7 +791,10 @@ mod tests {
         assert_eq!(crate::units::gather::gather_units_in(&world, state.mGroupGoal), (unit, 0));
         world.groups_mut().get_mut(group).unwrap().units.push(unit);
         let (goal, _) = GroupTask::Attack(saved).install(&mut world, &mut state, true).unwrap();
-        assert_eq!(crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target, unit);
+        assert_eq!(
+            crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack().target,
+            crate::ids::UnitHandle::from_u64(unit)
+        );
     }
 
     #[test]
@@ -867,7 +870,10 @@ mod tests {
         let (goal, deferred) = GroupTask::Attack(saved).install(&mut world, &mut state, false).unwrap();
         assert!(deferred.is_none());
         let attack = crate::units::goal_obj::GoalRecord::in_world(&world, goal).attack();
-        assert_eq!((attack.attacker, attack.target, attack.convert), (unit, unit, 0));
+        assert_eq!(
+            (attack.attacker, attack.target, attack.convert),
+            (crate::ids::UnitHandle::from_u64(unit), crate::ids::UnitHandle::from_u64(unit), 0)
+        );
         assert_eq!(world.units().holders(id), Some(holders + 1));
         assert_ne!(Some(goal), existing);
         assert_eq!(world.groups().get(task).unwrap().goal, existing);

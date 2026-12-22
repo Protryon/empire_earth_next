@@ -1,0 +1,16 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -411,6 +411,11 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            if view.era >= ERA.copper and bd > 15^2 and R.danger_at(memory, b.x, b.y) then
++                print(string.format("classic_lua repair.defer worker=%d to=%d class=%s built=%d why=danger",
++                    best.id, b.id, b.type, b.built and 1 or 0))
++            else
++                table.remove(workers, bk)
++                ai.repair({best.id}, b.id)
++            end
+         end
+     end

@@ -148,8 +148,7 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
         }
     }
     fn refresh_town_groups(&mut self, player: u32, world: &mut World) {
-        if let Some(slot) = ee_sim::ids::PlayerId::new(player as u8) {
-            let player = world.player_handle(slot);
+        if let Some(player) = ee_sim::ids::PlayerId::new(player as u8).and_then(|slot| world.player_key(slot)) {
             ee_sim::units::player_kind::refresh_town_groups_in(self.ui.owner, player, world);
         }
     }
@@ -184,8 +183,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn physics_running(&mut self) -> bool {
         self.c.ug_timer_running(self.ui.owner)
     }
-    fn run_owed_ticks(&mut self) {
-        self.ui.owner.physics().run_owed_ticks();
+    fn run_owed_ticks(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) {
+        self.ui.owner.physics().run_owed_ticks(world);
     }
     fn post_physics_init(&mut self) {
         self.c.physics_post_init(self.ui.owner);

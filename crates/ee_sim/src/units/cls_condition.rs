@@ -22,7 +22,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64 (the casts are needed there)
 #![allow(clippy::float_cmp, clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::cls_air::Landing;
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -279,7 +279,7 @@ fn attack_goal(world: &crate::World, unit: u64, id: GoalId) -> Option<AttackGoal
     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
         return Some(AttackGoal::default());
     };
-    let target = attack.target;
+    let target = UnitHandle::opt_u64(attack.target);
     let on_map = rec::unit_in(world, target).is_some_and(|u| u.rts.mTileNode.is_some());
     Some(AttackGoal {
         valid: target != 0
@@ -600,7 +600,7 @@ impl TriggerRecords for Records<'_> {
         rule.read(self.world, self.unit(unit))
     }
     fn goal_target(&mut self, _unit: u64, goal: GoalId) -> u64 {
-        super::goal_obj::GoalRecord::in_world(self.world, goal).attack().target
+        UnitHandle::opt_u64(super::goal_obj::GoalRecord::in_world(self.world, goal).attack().target)
     }
     fn combatant(&mut self, unit: u64) -> Combatant {
         let world = self.world;

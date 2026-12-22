@@ -291,7 +291,7 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     player.rts.mPlayerID = 7;
     let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
-    assert_eq!(CreationPlayer::Handle(handle).resolve(&world, 0), Some(7));
+    assert_eq!(CreationPlayer::Handle(handle.raw_u64()).resolve(&world, 0), Some(7));
     assert_eq!(CreationPlayer::Handle(0).resolve(&world, 0), Some(0));
     assert_eq!(CreationPlayer::Producer.resolve(&world, 0), None);
     assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, 0), Some(-1));

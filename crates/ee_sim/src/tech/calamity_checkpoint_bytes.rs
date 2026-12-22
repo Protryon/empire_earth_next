@@ -254,7 +254,9 @@ impl CalamityCheckpoint {
             let Some(player) = id.player() else {
                 return false;
             };
-            crate::units::player_units::player_unit_in(world, world.player_handle(player), id.raw()).is_some()
+            world
+                .player_key(player)
+                .is_some_and(|player| crate::units::player_units::player_unit_in(world, player, id.raw()).is_some())
         };
         let mut slots = Vec::new();
         for _ in 0..stream.count(0)? {

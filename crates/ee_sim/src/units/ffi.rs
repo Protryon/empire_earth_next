@@ -291,7 +291,9 @@ mod tests {
     use crate::world::game_hooks::with_world_mut;
 
     fn clear_player(player: u64) -> u32 {
-        crate::world::game_hooks::with_world_mut(|w| crate::units::us_fill::clear_player(w, player))
+        crate::world::game_hooks::with_world_mut(|w| {
+            crate::units::us_fill::clear_player(w, crate::ids::PlayerHandle::from_u64(player).unwrap())
+        })
     }
 
     #[test]

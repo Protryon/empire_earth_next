@@ -21,6 +21,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts to and from the i64 slot are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 pub use crate::world::player_fields::EeUnitsPlayerSaved;
 
 use crate::units::player::EeUnitsQueued;
@@ -61,7 +62,7 @@ struct SavedPatrols;
 impl crate::units::player::PlayerQuery for SavedPatrols {
     type Output = Vec<PatrolSave>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use crate::units::player_lists::PlayerList;
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live player for mLists");
         lists[PlayerList::Patrols]
@@ -78,7 +79,7 @@ impl crate::units::player::PlayerQuery for SavedPatrols {
 struct SavedTree;
 impl crate::units::player::PlayerQuery for SavedTree {
     type Output = (u32, Option<crate::ids::TechTreeId>);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         (world.goal_counter(), world.player_by_handle(player).and_then(|p| p.objects.mTechnologies))
     }
 }
@@ -86,8 +87,8 @@ impl crate::units::player::PlayerQuery for SavedTree {
 /// Resolve the tree at each archive boundary. Delete and copy callbacks
 /// may re-enter the simulation, so no tree borrow survives either call.
 enum ArchiveTree {
-    BeforeDelete { player: u64, goal_counter: Option<u32> },
-    AfterCopy { player: u64 },
+    BeforeDelete { player: PlayerHandle, goal_counter: Option<u32> },
+    AfterCopy { player: PlayerHandle },
 }
 
 impl ArchiveTree {
@@ -105,7 +106,7 @@ impl ArchiveTree {
                 let tree = p.objects.mTechnologies.expect("live tech tree");
                 let fields = world.tech_mut().tree_fields_mut(tree);
                 fields.mPlayerIndex = index;
-                fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+                fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player.raw());
                 Some(tree)
             }
         }
@@ -122,7 +123,7 @@ pub enum QueueCommit {
 /// queue is detached for the entire archive. A short read commits its prefix.
 fn record_section<R>(
     world: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     queued: &mut Option<EeUnitsQueued>,
     commit: QueueCommit,
     phase: impl FnOnce(&mut crate::World, &mut EeUnitsPlayerSaved, &mut EeUnitsQueued) -> R,
@@ -947,7 +948,7 @@ pub struct SaveFile {
 pub struct PlayerFile<W = (), Q = Option<EeUnitsQueued>> {
     owner: W,
     queued: Q,
-    player: u64,
+    player: PlayerHandle,
     file: SaveFile,
     dummy: u64,
 }
@@ -987,7 +988,7 @@ impl<W, Q> PlayerSaveHost for PlayerFile<W, Q> {
 #[path = "player_archive.rs"]
 mod archive;
 #[cfg(not(test))]
-pub(super) fn write_unit_header(player: u64, file: SaveFile, unit: &SavedUnit) -> Result<bool, i32> {
+pub(super) fn write_unit_header(player: PlayerHandle, file: SaveFile, unit: &SavedUnit) -> Result<bool, i32> {
     save_unit_header(&mut PlayerFile::new(player, file), unit, file.major, file.minor)
 }
 

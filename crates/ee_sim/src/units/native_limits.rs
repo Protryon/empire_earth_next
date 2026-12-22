@@ -8,7 +8,7 @@ use crate::{
 
 pub(super) fn install(
     world: &mut World,
-    seats: &[usize],
+    seats: &[crate::ids::PlayerHandle],
     teams: &[Vec<u32>],
     population_limit: u32,
     wonders_to_win: u32,
@@ -34,9 +34,8 @@ pub(super) fn install(
     let mut options = world.standalone_options.ok_or("missing native match options")?;
     options.mUnitLimit = population_limit;
     options.mWondersForVictory = wonders_to_win;
-    let roster: Vec<_> = roster.iter().map(|&handle| handle as u64).collect();
     let mut player_limit = 0;
-    player_units::update_population_limit(world, &roster, population_limit as i32, &mut player_limit, false);
+    player_units::update_population_limit(world, roster, population_limit as i32, &mut player_limit, false);
     world.population_rules = Some(PopulationRules {
         player_limit,
         deathmatch: is_deathmatch(&options),
@@ -50,10 +49,10 @@ pub(super) fn install(
         // StartGame restores Gaia hostility only on the rebuild path.
         // The saved ally lists are installed after these writes.
         for slot in 1..seats.len() {
-            players::set_stance(world, gaia as u64, slot, 1);
+            players::set_stance(world, gaia.raw_u64(), slot, 1);
         }
         for player in roster {
-            players::set_stance(world, player, 0, 1);
+            players::set_stance(world, player.raw_u64(), 0, 1);
         }
     } else {
         teams_ffi::append_in(world, teams.to_vec());
@@ -70,7 +69,7 @@ mod tests {
     use super::*;
     use crate::{app::options_fields::EeAppOptionsFields, world::Player};
 
-    fn roster() -> (World, Vec<usize>) {
+    fn roster() -> (World, Vec<crate::ids::PlayerHandle>) {
         let mut world = World::new();
         world.standalone_options = Some(EeAppOptionsFields {
             mUnitLimit: 800,
@@ -87,7 +86,7 @@ mod tests {
             p.saved.mGameResult = u32::from(raw == 3);
             p.saved.mPopulationCount = 73;
             p.saved.mPopLimit = 42;
-            seats.push(world.name_player(&mut p) as usize);
+            seats.push(world.name_player(&mut p));
             world.set_player(PlayerId::new(raw as u8).unwrap(), p);
         }
         (world, seats)

@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::world::unit::Unit;
 pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
@@ -33,10 +33,12 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 /// Resolves `handle`'s `mComplexUnit` in `w` (`0` when `None` or absent).
 #[inline]
 pub(crate) fn complex_handle_in(w: &crate::World, handle: u64) -> u64 {
-    if handle == 0 {
-        return 0;
-    }
-    UnitKey::ComplexOf(handle).resolve(w).map_or(0, |(_, u)| u.as_handle())
+    UnitHandle::opt_u64(complex_of(w, UnitHandle::from_u64(handle)))
+}
+
+/// The complex unit of `unit`, when both are still in the arena.
+pub(crate) fn complex_of(w: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+    UnitKey::ComplexOf(unit?.raw_u64()).resolve(w)?.1.key()
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
@@ -412,8 +414,8 @@ mod terrain_tests {
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
-        assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), handle);
+        assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
         assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
         assert_eq!(super::order_map(&world).unwrap().handle(), map);
         assert!(MapSource::Published.select(&world).is_none());

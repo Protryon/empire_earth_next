@@ -1,6 +1,6 @@
 //! Aircraft and spaceship paths, landings, weapons and carrier loading.
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
-use crate::ids::{AtcId, GoalId, UnitClassHandle};
+use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
@@ -61,7 +61,7 @@ impl FlightOrder {
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
             _ => 0,
         };

@@ -331,7 +331,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new_computer());
         player.kind.mKind = EeUnitsPlayerKindTag::Human;
         player.objects.mTechnologies = Some(tree);
-        let handle = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let handle = world.register_unplaced_player(player);
         assert!(EpochMedia::for_player(&world, handle, 0).is_none());
         assert!(matches!(walk.advance(&mut world, Some(handle), true), ControlFlow::Continue(MediaStep::Unit(5))));
         world.player_by_handle_mut(handle).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;

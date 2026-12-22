@@ -1,0 +1,10 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -390,5 +390,6 @@
+         local trip = jobs[id]
+         local u = R.unit(id)
+-        if u and u.action == "move" and not u.inside and view.time - trip.time <= 180000 then
++        local building = u and u.action == "build" and u.target == trip.site
++        if u and not u.inside and (building or u.action == "move") and view.time - trip.time <= 180000 then
+             walking[trip.site] = id
+         else

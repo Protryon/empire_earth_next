@@ -1,0 +1,10 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -429,5 +429,6 @@
+             -- Nearby helpers can still join, even under attack.
+             local far = view.era >= ERA.copper and bd > 15^2
+-            if far and walking[b.id] then
++            if far and walking[b.id] and not (b.built and (b.type == C.granary or b.type == C.dock or b.type == C.settlement
++                    or b.type == C.town_center or b.type == C.capitol)) then
+                 print(string.format("classic_lua repair.defer worker=%d to=%d class=%s built=%d walking=%d",
+                     best.id, b.id, b.type, b.built and 1 or 0, walking[b.id]))
