@@ -719,7 +719,7 @@ impl FillHost for GameFill<'_> {
         object.with_parts(|parts| {
             let orbital = |id| {
                 let index = models?.orbitals.iter().position(|part| part.model == id)?;
-                parts.orbitals.get(index)?.mModel
+                parts.orbitals.get(index).copied()
             };
             let wheel = |id| {
                 let index = models?.wheels.iter().position(|part| part.model == id)?;

@@ -174,7 +174,10 @@ pub trait Effect2DHost {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: EeGfxModel::NULL, speed: 0.0, angle: 0.0 }
+        EeGfxOrbital { speed: 0.0, angle: 0.0 }
+    }
+    fn orbital_model(&mut self, _index: u32) -> EeGfxModel {
+        EeGfxModel::NULL
     }
     /// the marching icons' (the tests' other hosts answer no unit)
     fn icon_unit(&mut self) -> EeGfxIconUnit {
@@ -338,6 +341,9 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
         self.ask().orbital(index)
+    }
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
+        self.ask().orbital_model(index)
     }
     fn icon_unit(&mut self) -> EeGfxIconUnit {
         self.ask().icon_unit(self.world)

@@ -310,7 +310,10 @@ pub trait Effect3DHost {
         0
     }
     fn orbital(&mut self, _index: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: EeGfxModel::NULL, speed: 0.0, angle: 0.0 }
+        EeGfxOrbital { speed: 0.0, angle: 0.0 }
+    }
+    fn orbital_model(&mut self, _index: u32) -> EeGfxModel {
+        EeGfxModel::NULL
     }
     fn animation(&mut self) -> EeGfxAnimation {
         EeGfxAnimation::default()
@@ -584,6 +587,9 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     }
     fn orbital(&mut self, index: u32) -> EeGfxOrbital {
         self.ask().orbital(index)
+    }
+    fn orbital_model(&mut self, index: u32) -> EeGfxModel {
+        self.ask().orbital_model(index)
     }
     fn animation(&mut self) -> EeGfxAnimation {
         self.ask().animation13()

@@ -20,7 +20,7 @@ use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
 pub use ee_sim::geom::graphic::PartModels;
-use ee_sim::geom::graphic::{orbital_speed, part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
+use ee_sim::geom::graphic::{part_kind, row_models, scan_parts, wheel_radius, ModelKey, PartKind};
 use ee_sim::geom::graphic_store::{GraphicDefinition, GraphicRow, RowMedia};
 use ee_sim::geom::model_handle::ModelHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,7 +33,7 @@ const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 #[derive(Default)]
 pub struct GraphicParts {
     pub turrets: Vec<EeTurretPart>,
-    pub orbitals: Vec<EeOrbital>,
+    pub orbitals: Vec<ModelHandle>,
     pub wheels: Vec<ModelHandle>,
 }
 
@@ -44,14 +44,6 @@ pub struct EeTurretPart {
     pub mPosition: Ge3DPoint,
     pub mTransformation: GeTransformation,
     pub mModel: Option<ModelHandle>,
-}
-
-/// `EEOrbital` (ee/EEGraphicObject.h).
-#[allow(non_snake_case)]
-pub struct EeOrbital {
-    pub mModel: Option<ModelHandle>,
-    pub mSpeed: f32,
-    pub mAngle: f32,
 }
 
 /// A material that takes the player's colour.
@@ -215,7 +207,7 @@ pub fn mip_levels_to_drop(record: i32, settings: u32, maximum: u32) -> i32 {
 /// What the part scan found, in its order.
 pub trait PartSink {
     fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle);
-    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo);
+    fn orbital(&mut self, model: ModelHandle);
     /// A wheel when the model is one (`EEIsWheelModel`).
     fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo);
 }
@@ -226,9 +218,8 @@ impl PartSink for GraphicParts {
         self.turrets.push(part);
     }
 
-    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo) {
-        let speed = orbital_speed(&info.name);
-        self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
+    fn orbital(&mut self, model: ModelHandle) {
+        self.orbitals.push(model);
     }
 
     fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo) {
@@ -249,7 +240,7 @@ pub fn collect_parts(
 ) {
     scan_parts(models, model, parent, &mut |model, name, at| match part_kind(name) {
         PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), at, model),
-        PartKind::Orbital => sink.orbital(model, &info(model)),
+        PartKind::Orbital => sink.orbital(model),
         PartKind::Other => sink.maybe_wheel(model, &info(model)),
     });
 }

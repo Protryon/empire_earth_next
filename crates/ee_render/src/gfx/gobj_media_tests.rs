@@ -83,7 +83,7 @@ impl PartSink for Found {
         assert_eq!((at.x(), at.y(), at.z()), (position.x, position.y, position.z));
         self.0.push(format!("turret {} at {} {} {}", model.index(), position.x, position.y, position.z));
     }
-    fn orbital(&mut self, model: ModelHandle, _: &crate::openformats::model_info::ModelInfo) {
+    fn orbital(&mut self, model: ModelHandle) {
         self.0.push(format!("orbital {}", model.index()));
     }
     fn maybe_wheel(&mut self, model: ModelHandle, _: &crate::openformats::model_info::ModelInfo) {

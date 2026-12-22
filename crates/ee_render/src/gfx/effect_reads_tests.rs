@@ -26,7 +26,7 @@ use crate::gfx::golden_fill_replay::{FClass, FStats};
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
-use crate::gfx::gobj_media::{EeOrbital, EeTurretPart};
+use crate::gfx::gobj_media::EeTurretPart;
 use ee_sim::geom::graphic_store::GraphicDefinition;
 use ee_sim::geom::tags::EeGfxTagList;
 
@@ -124,7 +124,7 @@ const DEFAULT_POINT: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
 fn turret_body() -> ee_sim::geom::model_store::CemModel {
     use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
     let frame = |tag_points| CemFrame { tag_points, transform: GeTransformation::IDENTITY, ..Default::default() };
-    let turret = |name: &str| CemModel {
+    let part = |name: &str| CemModel {
         name: name.into(),
         counts: Some(Counts { frame: 1, ..Default::default() }),
         frames: vec![frame(Vec::new())],
@@ -132,10 +132,10 @@ fn turret_body() -> ee_sim::geom::model_store::CemModel {
     };
     CemModel {
         name: b"body".to_vec(),
-        counts: Some(Counts { frame: 1, tag_point: 1, sub_model: 2, ..Default::default() }),
+        counts: Some(Counts { frame: 1, tag_point: 1, sub_model: 3, ..Default::default() }),
         tag_point_names: vec![b"attack".to_vec()],
         frames: vec![frame(vec![DEFAULT_POINT])],
-        sub_models: vec![turret("turret_a"), turret("turret_b")],
+        sub_models: vec![part("turret_a"), part("turret_b"), part("orbital_ccw_90_a")],
         ..Default::default()
     }
 }
@@ -177,7 +177,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
                 mTransformation: Default::default(),
             })
             .into(),
-        orbitals: vec![EeOrbital { mModel: h(0x9100), mSpeed: 2.0, mAngle: 0.25 }],
+        orbitals: vec![h(0x9100).unwrap()],
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
@@ -295,8 +295,14 @@ fn the_kept_objects_members_and_records() {
     assert_eq!(a.frames(2).last, 9);
     assert!(a.loops(3) && !a.loops(2));
     assert_eq!(a.orbital_count(), 1);
-    assert_eq!(a.orbital(0), EeGfxOrbital { model: ge(0x9100), speed: 2.0, angle: 0.25 });
+    assert_eq!(a.orbital(0), EeGfxOrbital { speed: std::f32::consts::FRAC_PI_2, angle: 0.0 });
+    assert_eq!(a.orbital_model(0), ge(0x9100));
+    // An effect copies the orbiting parts when it is made, which can be before the graphic is loaded.
     let graphics = w.session.graphics.active();
+    let media = GraphicMedia::of(graphics.lookup(w.graphic).unwrap()).unwrap();
+    let parts = std::mem::take(&mut media.loaded().parts);
+    assert_eq!((a.orbital_count(), a.orbital_model(0)), (1, EeGfxModel::NULL));
+    media.loaded().parts = parts;
     let graphic = Gobj::of(graphics, w.graphic).unwrap();
     let (catalog, models) = (graphic.row().catalog(), graphic.row().models().unwrap());
     let on = |model| {

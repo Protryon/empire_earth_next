@@ -618,13 +618,16 @@ impl Ask<'_> {
         EeGfxAnimation { start: f.start, frame_time: f.time, frame_count: f.count }
     }
     pub fn orbital_count(&self) -> u32 {
-        self.object().map_or(0, |g| g.with_parts(|p| p.orbitals.len() as u32))
+        self.object().and_then(|g| Some(g.row.models()?.orbitals.len() as u32)).unwrap_or(0)
     }
     pub fn orbital(&self, i: u32) -> EeGfxOrbital {
-        self.object().expect("the orbital model").with_parts(|p| {
-            let o = &p.orbitals[i as usize];
-            EeGfxOrbital { model: EeGfxModel::loaded(o.mModel), speed: o.mSpeed, angle: o.mAngle }
-        })
+        let object = self.object().expect("the orbital model");
+        let part = object.row.models().expect("the orbital model's row").orbitals[i as usize];
+        EeGfxOrbital { speed: part.speed, angle: part.angle }
+    }
+    /// The model of orbiting part `i`, none until the graphic is loaded.
+    pub fn orbital_model(&self, i: u32) -> EeGfxModel {
+        EeGfxModel::loaded(self.object().and_then(|g| g.with_parts(|p| p.orbitals.get(i as usize).copied())))
     }
     /// `mUnitModel->mModels[0]->GetBoundingRadius(0)`
     pub fn unit_model_radius(&self) -> f32 {

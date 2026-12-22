@@ -1239,7 +1239,7 @@ pub(crate) fn effect_media(environment: &Environment, effect: P, loading: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_render::gfx::gobj_media::EeOrbital;
+    use ee_sim::geom::model_handle::ModelHandle;
 
     fn push_media(table: &mut GraphicTable, index: i32, loader: Arc<dyn GraphicMediaLoader>) -> usize {
         let mut row = GraphicDefinition::default();
@@ -1565,14 +1565,14 @@ mod tests {
         let media = graphic_media(&reader);
         media.usage.set_count(2);
         for i in 0..128 {
-            media.loaded().parts.orbitals.push(EeOrbital { mModel: None, mSpeed: i as f32, mAngle: 0.0 });
+            media.loaded().parts.orbitals.push(ModelHandle::new(i, std::num::NonZeroU32::MIN));
         }
         world.install_graphics(GraphicTable::default());
         assert!(world.graphics().lookup(handle).is_none());
         // Every other row can be released, not the one still read.
         assert_eq!(library.unreachable_rows().count(), 32);
         release_retired(&library);
-        assert_eq!(media.loaded().parts.orbitals[127].mSpeed, 127.0);
+        assert_eq!(media.loaded().parts.orbitals[127].index(), 127);
         assert_eq!(use_graphic(&reader, false), 0);
         assert_eq!(media.usage.count(), 1);
         assert_eq!(use_graphic(&reader, true), 0);
