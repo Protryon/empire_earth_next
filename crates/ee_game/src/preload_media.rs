@@ -822,7 +822,11 @@ impl Voices {
         self.0.clear();
     }
 
+    /// The simulation keeps its voices itself and learns nothing from the device, so unheard ones stay undelivered.
     pub(crate) fn deliver(&self, catalog: &Sounds, request: Audio) {
+        if ee_audio::sound::managerobj::unheard() {
+            return;
+        }
         let row = |handle| {
             let record = catalog.record(handle)?;
             sound_obj(SoundObjectHandle::from_raw(handle)).filter(|sound| Arc::ptr_eq(&sound.record, &record))
