@@ -1,77 +1,229 @@
-//! The cursor's host's cases of more than one call (`ee_screenscpp_cursor`, `EEUIFMainGame.cpp`) in Rust over
-//! one-statement shims (UI lane round 10): the mouse over the game, the pick, the target's disabled state, the aim
-//! (EEGetAttackRangeKind's: the model's default point scaled and placed, else the tile's centre), the gather and
-//! convert questions. `ctx` is the host's read state (`EEUIFMGCursorRead*`); `cursor_ffi.rs` asks here first.
+//! The cursor's live host: one selection snapshot, the plain reads of the world, and the screen host calls ([`Cpp`]).
+//! Test builds compile it too, over the recording fake.
 
-use crate::hud::hud_direct::EeScreensCursorRead as CursorRead;
-use crate::input::cursor::{
-    EE_SCREENS_CURSOR_OP_AIM, EE_SCREENS_CURSOR_OP_CAN_GATHER, EE_SCREENS_CURSOR_OP_CAN_HEAL,
-    EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, EE_SCREENS_CURSOR_OP_FLAGS, EE_SCREENS_CURSOR_OP_IN_VIEW,
-    EE_SCREENS_CURSOR_OP_MOUSE_OK, EE_SCREENS_CURSOR_OP_PICK, EE_SCREENS_CURSOR_OP_RELEASE, EE_SCREENS_CURSOR_OP_SEEN,
-    EE_SCREENS_CURSOR_OP_SEL_AIR_BASE, EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK, EE_SCREENS_CURSOR_OP_SEL_CONVERT,
-    EE_SCREENS_CURSOR_OP_SEL_CRUSADER, EE_SCREENS_CURSOR_OP_SEL_PRIEST, EE_SCREENS_CURSOR_OP_T_DISABLED,
-    EE_SCREENS_CURSOR_OP_T_TARGETABLE,
-};
+use ee_base::math::types::Ge3DPoint;
+use ee_sim::world::{ClassView, PlayerView, UnitView};
+use ee_sim::World;
+
+use crate::hud::hud_direct::EeScreensCursorRead;
+use crate::input::cursor::{Conversion, CursorHost, FirstUnit, TargetOwner};
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimF32Out as F32Out};
 
-/// The host's moved op; `None` for the C++ host's.
-pub(crate) fn call<C: Cpp + ?Sized>(
-    c: &mut C,
-    ctx: &mut CursorRead,
-    op: u32,
-    a: u32,
-    b: u32,
-    f: &mut [f32; 3],
-    sim_world: &mut ee_sim::World,
-) -> Option<i32> {
-    Some(match op {
-        EE_SCREENS_CURSOR_OP_MOUSE_OK => c.cursor_on_map() as i32,
-        EE_SCREENS_CURSOR_OP_PICK => {
-            c.cur_pick(ctx, a, sim_world);
-            c.cur_has_target(ctx) as i32
+/// The cursor's host over a selection snapshot: plain reads of the world here, the questions with more behind them
+/// through the screen host calls.
+pub(super) struct LiveCursor<'c, 'r, C: ?Sized> {
+    pub(super) calls: &'c mut C,
+    pub(super) read: &'c mut EeScreensCursorRead<'r>,
+}
+
+impl<C: ?Sized> LiveCursor<'_, '_, C> {
+    fn first_view<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
+        UnitView::from_world_handle(world, self.read.first_handle(world))
+    }
+
+    fn target<'w>(&self, world: &'w World) -> Option<UnitView<'w>> {
+        UnitView::from_world_handle(world, self.read.target_handle(world) as u64)
+    }
+
+    fn unit<'w>(&self, unit: u32, world: &'w World) -> Option<UnitView<'w>> {
+        UnitView::from_world_handle(world, *self.read.members(world).get(unit as usize)?)
+    }
+
+    fn cargo<'w>(&self, unit: u32, cargo: u32, world: &'w World) -> Option<UnitView<'w>> {
+        self.unit(unit, world)?.complex_unit()?.cargo(cargo as usize)
+    }
+}
+
+fn class_flag(unit: Option<UnitView<'_>>, flag: fn(&ClassView<'_>) -> bool) -> bool {
+    unit.and_then(|u| u.class()).is_some_and(|c| flag(&c))
+}
+
+fn attacks(unit: Option<UnitView<'_>>) -> bool {
+    unit.and_then(|u| u.stats()).is_some_and(|s| s.upgrade().fields.mAttack > 0.0)
+}
+
+fn kind_flags(unit: Option<UnitView<'_>>) -> u32 {
+    unit.and_then(|u| u.class()).map_or(0, |c| c.unit_class().fields.mKindFlags) as u32
+}
+
+fn unit_type(unit: Option<UnitView<'_>>) -> i32 {
+    unit.and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32)
+}
+
+fn position(unit: Option<UnitView<'_>>) -> Ge3DPoint {
+    point(unit.map_or([0.0; 3], |u| u.location()))
+}
+
+fn min_range(unit: Option<UnitView<'_>>) -> f32 {
+    unit.and_then(|u| u.class()).map_or(0.0, |c| c.unit_class().fields.mMinRange)
+}
+
+fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
+    Ge3DPoint { x, y, z }
+}
+
+impl<C: Cpp + ?Sized> CursorHost for LiveCursor<'_, '_, C> {
+    fn mouse_ok(&mut self) -> bool {
+        self.calls.cursor_on_map()
+    }
+    fn first(&mut self, world: &World) -> FirstUnit {
+        match self.first_view(world) {
+            None => FirstUnit::None,
+            Some(u) if u.hit_points() > 0 => FirstUnit::Alive,
+            Some(_) => FirstUnit::Dead,
         }
-        EE_SCREENS_CURSOR_OP_T_DISABLED => {
-            (c.cur_t_on_tile(ctx, sim_world) && c.cur_t_disabled(ctx, sim_world) && !c.cur_t_protected(ctx, sim_world))
-                as i32
+    }
+    fn flags(&mut self, world: &World) -> u32 {
+        self.calls.cur_flags(self.read, world) as u32
+    }
+    fn in_view(&mut self) -> bool {
+        self.calls.cur_in_view()
+    }
+    fn pick(&mut self, citizen: u32, world: &mut World) -> bool {
+        self.calls.cur_pick(self.read, citizen, world);
+        self.calls.cur_has_target(self.read)
+    }
+    fn release(&mut self, world: &mut World) {
+        self.calls.cur_release(self.read, world);
+    }
+    fn seen(&mut self, world: &World) -> bool {
+        self.calls.cur_seen(self.read, world)
+    }
+    fn can_gather(&mut self, kind: u32, world: &World) -> bool {
+        self.calls.cur_can_gather(self.read, kind, world)
+    }
+    fn can_heal(&mut self, world: &World) -> bool {
+        self.calls.cur_can_heal(self.read, world)
+    }
+    fn first_is_medic(&mut self, world: &World) -> bool {
+        class_flag(self.first_view(world), |c| c.unit_class().fields.mIsMedic)
+    }
+
+    fn target_kind(&mut self, world: &World) -> u32 {
+        kind_flags(self.target(world))
+    }
+    fn target_disabled(&mut self, world: &World) -> bool {
+        self.calls.cur_t_on_tile(self.read, world)
+            && self.calls.cur_t_disabled(self.read, world)
+            && !self.calls.cur_t_protected(self.read, world)
+    }
+    fn target_targetable(&mut self, world: &World) -> bool {
+        self.calls.cur_t_targetable(self.read, world)
+    }
+    fn target_owner(&mut self, world: &World) -> TargetOwner {
+        let player = self.read.player_handle(world);
+        let owner = self.target(world).and_then(|u| u.player());
+        if owner.as_ref().map_or(0, |p| p.handle()) == player {
+            return TargetOwner::LocalPlayer;
         }
-        EE_SCREENS_CURSOR_OP_AIM => {
+        let id = owner.map_or(0, |p| p.id()) as usize;
+        if PlayerView::from_world_handle(world, player).is_some_and(|p| p.enemy(id) != 0) {
+            TargetOwner::Enemy
+        } else {
+            TargetOwner::Other
+        }
+    }
+    fn target_hit_points(&mut self, world: &World) -> i32 {
+        self.target(world).map_or(0, |u| u.hit_points() as i32)
+    }
+    fn target_max_hit_points(&mut self, world: &World) -> i32 {
+        self.target(world).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as i32)
+    }
+    fn target_attacks(&mut self, world: &World) -> bool {
+        attacks(self.target(world))
+    }
+    fn target_type(&mut self, world: &World) -> i32 {
+        unit_type(self.target(world))
+    }
+    fn target_is_tower(&mut self, world: &World) -> bool {
+        class_flag(self.target(world), |c| c.unit_class().fields.mIsTower)
+    }
+    fn target_category(&mut self, world: &World) -> i32 {
+        self.target(world).and_then(|u| u.class()).map_or(0, |c| c.category() as i32)
+    }
+    fn target_enterable(&mut self, world: &World) -> bool {
+        self.target(world).is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built()))
+    }
+    fn target_is_complex(&mut self, world: &World) -> bool {
+        self.target(world).is_some_and(|u| u.complex_unit_handle() != 0)
+    }
+    /// The model's default point scaled and placed, else the tile's centre.
+    fn target_aim(&mut self, world: &World) -> Ge3DPoint {
+        let (c, read) = (&mut *self.calls, &*self.read);
+        if c.cur_t_has_complex(read, world) && c.cur_t_has_model(read, world) {
+            let scale = c.cur_t_scale(read, world);
+            let mut default = [0.0f32; 3];
+            c.cur_t_default_point(read, F32Out(&mut default), world);
             let mut aim = [0.0f32; 3];
-            if c.cur_t_has_complex(ctx, sim_world) && c.cur_t_has_model(ctx, sim_world) {
-                let scale = c.cur_t_scale(ctx, sim_world);
-                let mut point = [0.0f32; 3];
-                c.cur_t_default_point(ctx, F32Out(&mut point), sim_world);
-                c.cur_t_place(ctx, point[0] * scale, point[1] * scale, point[2] * scale, F32Out(&mut aim), sim_world);
-            } else {
-                aim[0] = c.cur_t_tile_x(ctx, sim_world) as f32 + 0.5;
-                aim[1] = c.cur_t_tile_y(ctx, sim_world) as f32 + 0.5;
-                aim[2] = c.cur_t_tile_height(ctx, sim_world);
-            }
-            *f = aim;
-            0
+            c.cur_t_place(read, default[0] * scale, default[1] * scale, default[2] * scale, F32Out(&mut aim), world);
+            point(aim)
+        } else {
+            let x = c.cur_t_tile_x(read, world) as f32 + 0.5;
+            let y = c.cur_t_tile_y(read, world) as f32 + 0.5;
+            Ge3DPoint { x, y, z: c.cur_t_tile_height(read, world) }
         }
-        EE_SCREENS_CURSOR_OP_CAN_GATHER => c.cur_can_gather(ctx, a, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CONVERT => {
-            c.cur_set_shielded(b != 0);
-            let converts = c.cur_convert(ctx, a, sim_world);
-            converts as i32 | if c.cur_shielded() { 2 } else { 0 }
-        }
-        // the one-call ops (the C++ host's switch until UI lane round 16)
-        EE_SCREENS_CURSOR_OP_FLAGS => c.cur_flags(ctx, sim_world),
-        EE_SCREENS_CURSOR_OP_IN_VIEW => c.cur_in_view() as i32,
-        EE_SCREENS_CURSOR_OP_RELEASE => {
-            c.cur_release(ctx, sim_world);
-            0
-        }
-        EE_SCREENS_CURSOR_OP_SEEN => c.cur_seen(ctx, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_T_TARGETABLE => c.cur_t_targetable(ctx, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_CAN_HEAL => c.cur_can_heal(ctx, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_AIR_BASE => c.cur_sel_air_base(ctx, a, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CRUSADER => c.cur_sel_crusader(ctx, a, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_PRIEST => c.cur_sel_priest(ctx, a, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK => c.cur_sel_can_attack(ctx, a, sim_world) as i32,
-        EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK => c.cur_cargo_can_attack(ctx, a, b, sim_world) as i32,
-        _ => return None,
-    })
+    }
+
+    fn unit_count(&mut self, world: &World) -> u32 {
+        self.read.members(world).len() as u32
+    }
+    fn unit_kind(&mut self, unit: u32, world: &World) -> u32 {
+        kind_flags(self.unit(unit, world))
+    }
+    fn unit_attacks(&mut self, unit: u32, world: &World) -> bool {
+        attacks(self.unit(unit, world))
+    }
+    fn unit_built(&mut self, unit: u32, world: &World) -> bool {
+        self.unit(unit, world).and_then(|u| u.complex_unit()).is_some_and(|c| c.is_built())
+    }
+    fn unit_on_map(&mut self, unit: u32, world: &World) -> bool {
+        self.unit(unit, world).is_some_and(|u| u.has_tile_node())
+    }
+    fn unit_cargo_count(&mut self, unit: u32, world: &World) -> u32 {
+        self.unit(unit, world).and_then(|u| u.complex_unit()).map_or(0, |c| c.cargo_len() as u32)
+    }
+    fn unit_type(&mut self, unit: u32, world: &World) -> i32 {
+        unit_type(self.unit(unit, world))
+    }
+    fn unit_is_air_base(&mut self, unit: u32, world: &World) -> bool {
+        self.calls.cur_sel_air_base(self.read, unit, world)
+    }
+    fn unit_is_crusader(&mut self, unit: u32, world: &World) -> bool {
+        self.calls.cur_sel_crusader(self.read, unit, world)
+    }
+    fn unit_is_priest(&mut self, unit: u32, world: &World) -> bool {
+        self.calls.cur_sel_priest(self.read, unit, world)
+    }
+    fn unit_is_complex(&mut self, unit: u32, world: &World) -> bool {
+        self.unit(unit, world).is_some_and(|u| u.complex_unit_handle() != 0)
+    }
+    fn unit_position(&mut self, unit: u32, world: &World) -> Ge3DPoint {
+        position(self.unit(unit, world).and_then(|u| u.complex_unit()))
+    }
+    fn unit_min_range(&mut self, unit: u32, world: &World) -> f32 {
+        min_range(self.unit(unit, world))
+    }
+    fn unit_can_attack(&mut self, unit: u32, world: &World) -> bool {
+        self.calls.cur_sel_can_attack(self.read, unit, world)
+    }
+    fn unit_convert(&mut self, unit: u32, shielded: bool, world: &mut World) -> Conversion {
+        self.calls.cur_set_shielded(shielded);
+        let converts = self.calls.cur_convert(self.read, unit, world);
+        Conversion { converts, shielded: self.calls.cur_shielded() }
+    }
+
+    fn cargo_can_attack(&mut self, unit: u32, cargo: u32, world: &World) -> bool {
+        self.calls.cur_cargo_can_attack(self.read, unit, cargo, world)
+    }
+    fn cargo_attacks(&mut self, unit: u32, cargo: u32, world: &World) -> bool {
+        attacks(self.cargo(unit, cargo, world))
+    }
+    fn cargo_position(&mut self, unit: u32, cargo: u32, world: &World) -> Ge3DPoint {
+        position(self.cargo(unit, cargo, world))
+    }
+    fn cargo_min_range(&mut self, unit: u32, cargo: u32, world: &World) -> f32 {
+        min_range(self.cargo(unit, cargo, world))
+    }
 }
 
 #[cfg(test)]
@@ -79,20 +231,25 @@ mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
 
+    /// Runs `test` over a recording fake and a snapshot of nothing.
+    fn with_fake(fake: &mut Fake, test: impl FnOnce(&mut LiveCursor<'_, '_, Fake>, &mut World)) {
+        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
+        let mut read = EeScreensCursorRead::empty(&token);
+        test(&mut LiveCursor { calls: fake, read: &mut read }, &mut World::new());
+    }
+
     #[test]
     fn mouse_pick_and_disabled() {
-        let sim_world = &mut ee_sim::World::new();
-        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-        let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cursor_on_map", &[1, 1, 0]).answer("cur_has_target", &[1]);
         fake.answer("cur_t_on_tile", &[1]).answer("cur_t_disabled", &[1]);
-        let mut f = [0.0; 3];
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_MOUSE_OK, 0, 0, &mut f, sim_world), Some(0));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_PICK, 3, 0, &mut f, sim_world), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_T_DISABLED, 0, 0, &mut f, sim_world), Some(1));
+        with_fake(&mut fake, |h, world| {
+            assert!(h.mouse_ok());
+            assert!(h.mouse_ok());
+            assert!(!h.mouse_ok());
+            assert!(h.pick(3, world));
+            assert!(h.target_disabled(world));
+        });
         assert_eq!(
             fake.calls(),
             "cursor_on_map()\ncursor_on_map()\ncursor_on_map()\n\
@@ -102,19 +259,14 @@ mod tests {
 
     #[test]
     fn aim_is_the_tile_centre_without_a_model() {
-        let sim_world = &mut ee_sim::World::new();
-        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-        let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_t_tile_x", &[4]).answer("cur_t_tile_y", &[6]).answer("cur_t_tile_height", &[2]);
-        let mut f = [9.0; 3];
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f, sim_world);
-        assert_eq!(f, [4.5, 6.5, 2.0]);
-        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-        let mut ctx = CursorRead::empty(&token);
+        with_fake(&mut fake, |h, world| assert_eq!(h.target_aim(world), point([4.5, 6.5, 2.0])));
         let mut fake = Fake::default();
         fake.answer("cur_t_has_complex", &[1]).answer("cur_t_has_model", &[1]).answer("cur_t_scale", &[2]);
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_AIM, 0, 0, &mut f, sim_world);
+        with_fake(&mut fake, |h, world| {
+            h.target_aim(world);
+        });
         assert_eq!(
             fake.calls(),
             "cur_t_has_complex(cursor)\ncur_t_has_model(cursor)\ncur_t_scale(cursor)\ncur_t_default_point(cursor, out)\n\
@@ -124,39 +276,49 @@ mod tests {
 
     #[test]
     fn gather_and_convert() {
-        let sim_world = &mut ee_sim::World::new();
-        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-        let mut ctx = CursorRead::empty(&token);
         let mut fake = Fake::default();
         fake.answer("cur_convert", &[1]).answer("cur_shielded", &[1]);
-        let mut f = [0.0; 3];
-        call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CAN_GATHER, 8, 0, &mut f, sim_world);
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_CONVERT, 2, 1, &mut f, sim_world), Some(3));
+        with_fake(&mut fake, |h, world| {
+            h.can_gather(8, world);
+            assert_eq!(h.unit_convert(2, true, world), Conversion { converts: true, shielded: true });
+        });
         assert_eq!(
             fake.calls(),
             "cur_can_gather(cursor, 8)\ncur_set_shielded(true)\ncur_convert(cursor, 2)\ncur_shielded()"
         );
-        assert_eq!(call(&mut fake, &mut ctx, 999, 0, 0, &mut f, sim_world), None);
     }
 
     #[test]
-    fn the_one_call_ops() {
-        let sim_world = &mut ee_sim::World::new();
-        let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-        let mut ctx = CursorRead::empty(&token);
+    fn the_one_call_questions_pass_their_indices_on() {
         let mut fake = Fake::default();
         fake.answer("cur_flags", &[6]).answer("cur_sel_priest", &[1]);
-        let mut f = [0.0; 3];
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_FLAGS, 0, 0, &mut f, sim_world), Some(6));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_RELEASE, 0, 0, &mut f, sim_world), Some(0));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_SEL_PRIEST, 4, 0, &mut f, sim_world), Some(1));
-        assert_eq!(call(&mut fake, &mut ctx, EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK, 4, 2, &mut f, sim_world), Some(0));
+        with_fake(&mut fake, |h, world| {
+            assert_eq!(h.flags(world), 6);
+            h.release(world);
+            assert!(h.unit_is_priest(4, world));
+            assert!(!h.cargo_can_attack(4, 2, world));
+        });
         assert_eq!(
             fake.calls(),
-            "cur_flags(cursor)
-cur_release(cursor)
-cur_sel_priest(cursor, 4)
-cur_cargo_can_attack(cursor, 4, 2)"
+            "cur_flags(cursor)\ncur_release(cursor)\ncur_sel_priest(cursor, 4)\ncur_cargo_can_attack(cursor, 4, 2)"
         );
+    }
+
+    #[test]
+    fn the_reads_answer_nothing_without_units() {
+        let mut fake = Fake::default();
+        with_fake(&mut fake, |h, world| {
+            assert_eq!(h.first(world), FirstUnit::None);
+            assert_eq!(h.target_kind(world), 0);
+            assert_eq!(h.target_hit_points(world), 0);
+            assert!(!h.target_attacks(world));
+            assert_eq!(h.unit_count(world), 0);
+            assert_eq!(h.unit_cargo_count(0, world), 0);
+            // the owner of no target is no player: "not ours", and no war with nobody
+            assert_eq!(h.target_owner(world), TargetOwner::LocalPlayer);
+            assert_eq!(h.unit_position(0, world), point([0.0; 3]));
+        });
+        // the plain reads ask the host nothing
+        assert_eq!(fake.calls(), "");
     }
 }

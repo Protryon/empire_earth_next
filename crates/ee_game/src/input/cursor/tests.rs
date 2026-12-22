@@ -54,105 +54,170 @@ struct Host<'a> {
     trace: String,
 }
 
+fn point([x, y, z]: [f32; 3]) -> Ge3DPoint {
+    Ge3DPoint { x, y, z }
+}
+
+impl<'a> Host<'a> {
+    fn unit(&self, unit: u32) -> &'a Unit {
+        &self.w.units[unit as usize].0
+    }
+    fn cargo(&self, unit: u32, cargo: u32) -> &'a Unit {
+        &self.w.units[unit as usize].1[cargo as usize]
+    }
+    fn tr(&mut self, s: String) {
+        self.trace.push_str(&s);
+        self.trace.push(';');
+    }
+}
+
 impl CursorHost for Host<'_> {
-    fn op(&mut self, op: u32, a: u32, b: u32, f: &mut [f32; 3], _sim_world: &mut ee_sim::World) -> i32 {
-        let w = self.w;
-        let sel = |i: u32| &w.units[i as usize].0;
-        let cargo = |i: u32, j: u32| &w.units[i as usize].1[j as usize];
-        let mut tr = |s: String| {
-            self.trace.push_str(&s);
-            self.trace.push(';');
-        };
-        match op {
-            EE_SCREENS_CURSOR_OP_MOUSE_OK => w.mouse_ok as i32,
-            EE_SCREENS_CURSOR_OP_FIRST => w.first,
-            EE_SCREENS_CURSOR_OP_FLAGS => w.flags as i32,
-            EE_SCREENS_CURSOR_OP_IN_VIEW => w.in_view as i32,
-            EE_SCREENS_CURSOR_OP_PICK => {
-                tr(format!("pick {a}"));
-                w.pick as i32
-            }
-            EE_SCREENS_CURSOR_OP_RELEASE => {
-                tr("release".into());
-                0
-            }
-            EE_SCREENS_CURSOR_OP_SEEN => {
-                tr("seen".into());
-                w.seen as i32
-            }
-            EE_SCREENS_CURSOR_OP_T_KIND => w.t_kind as i32,
-            EE_SCREENS_CURSOR_OP_T_DISABLED => w.t_disabled as i32,
-            EE_SCREENS_CURSOR_OP_FIRST_MEDIC => w.medic as i32,
-            EE_SCREENS_CURSOR_OP_T_TARGETABLE => {
-                tr("targetable".into());
-                w.targetable as i32
-            }
-            EE_SCREENS_CURSOR_OP_T_OWNER => w.t_owner,
-            EE_SCREENS_CURSOR_OP_T_HP => w.t_hp,
-            EE_SCREENS_CURSOR_OP_T_MAX_HP => w.t_max_hp,
-            EE_SCREENS_CURSOR_OP_T_ATTACK => w.t_attack as i32,
-            EE_SCREENS_CURSOR_OP_T_TYPE => w.t_type,
-            EE_SCREENS_CURSOR_OP_T_TOWER => w.t_tower as i32,
-            EE_SCREENS_CURSOR_OP_T_CATEGORY => w.t_category,
-            EE_SCREENS_CURSOR_OP_T_ENTERABLE => w.t_enterable as i32,
-            EE_SCREENS_CURSOR_OP_T_COMPLEX => w.t_complex as i32,
-            EE_SCREENS_CURSOR_OP_AIM => {
-                *f = w.aim;
-                0
-            }
-            EE_SCREENS_CURSOR_OP_CAN_GATHER => {
-                // the group's FindUnitWithFlags: the first selected unit with one of the flags
-                let k = w.units.iter().position(|u| u.0.kind & a != 0).expect("a unit with the flags");
-                tr(format!("gather {a} {k}"));
-                (if a == 1 { w.gather[0] } else { w.gather[1] }) as i32
-            }
-            EE_SCREENS_CURSOR_OP_CAN_HEAL => {
-                tr("heal".into());
-                w.heal as i32
-            }
-            EE_SCREENS_CURSOR_OP_SEL_COUNT => w.units.len() as i32,
-            EE_SCREENS_CURSOR_OP_SEL_KIND => sel(a).kind as i32,
-            EE_SCREENS_CURSOR_OP_SEL_ATTACK => sel(a).attack as i32,
-            EE_SCREENS_CURSOR_OP_SEL_BUILT => sel(a).built as i32,
-            EE_SCREENS_CURSOR_OP_SEL_ON_MAP => sel(a).on_map as i32,
-            EE_SCREENS_CURSOR_OP_SEL_CARGO => sel(a).cargo as i32,
-            EE_SCREENS_CURSOR_OP_SEL_TYPE => sel(a).unit_type,
-            EE_SCREENS_CURSOR_OP_SEL_AIR_BASE => sel(a).air_base as i32,
-            EE_SCREENS_CURSOR_OP_SEL_CRUSADER => sel(a).crusader as i32,
-            EE_SCREENS_CURSOR_OP_SEL_PRIEST => sel(a).priest as i32,
-            EE_SCREENS_CURSOR_OP_SEL_COMPLEX => sel(a).complex as i32,
-            EE_SCREENS_CURSOR_OP_SEL_POSITION => {
-                *f = sel(a).pos;
-                0
-            }
-            EE_SCREENS_CURSOR_OP_SEL_MIN_RANGE => {
-                f[0] = sel(a).min_range;
-                0
-            }
-            EE_SCREENS_CURSOR_OP_SEL_CAN_ATTACK => {
-                tr(format!("attack {a}"));
-                sel(a).can_attack as i32
-            }
-            EE_SCREENS_CURSOR_OP_SEL_CONVERT => {
-                tr(format!("convert {a} {b}"));
-                let u = sel(a);
-                u.convert as i32 | (((b != 0 || u.shields) as i32) << 1)
-            }
-            EE_SCREENS_CURSOR_OP_CARGO_CAN_ATTACK => {
-                tr(format!("cattack {a} {b}"));
-                cargo(a, b).can_attack as i32
-            }
-            EE_SCREENS_CURSOR_OP_CARGO_ATTACK => cargo(a, b).attack as i32,
-            EE_SCREENS_CURSOR_OP_CARGO_POSITION => {
-                *f = cargo(a, b).pos;
-                0
-            }
-            EE_SCREENS_CURSOR_OP_CARGO_MIN_RANGE => {
-                f[0] = cargo(a, b).min_range;
-                0
-            }
-            _ => panic!("op {op}"),
+    fn mouse_ok(&mut self) -> bool {
+        self.w.mouse_ok
+    }
+    fn first(&mut self, _: &ee_sim::World) -> FirstUnit {
+        match self.w.first {
+            0 => FirstUnit::None,
+            1 => FirstUnit::Alive,
+            2 => FirstUnit::Dead,
+            other => panic!("first {other}"),
         }
+    }
+    fn flags(&mut self, _: &ee_sim::World) -> u32 {
+        self.w.flags
+    }
+    fn in_view(&mut self) -> bool {
+        self.w.in_view
+    }
+    fn pick(&mut self, citizen: u32, _: &mut ee_sim::World) -> bool {
+        self.tr(format!("pick {citizen}"));
+        self.w.pick
+    }
+    fn release(&mut self, _: &mut ee_sim::World) {
+        self.tr("release".into());
+    }
+    fn seen(&mut self, _: &ee_sim::World) -> bool {
+        self.tr("seen".into());
+        self.w.seen
+    }
+    fn can_gather(&mut self, kind: u32, _: &ee_sim::World) -> bool {
+        // the group's FindUnitWithFlags: the first selected unit with one of the flags
+        let k = self.w.units.iter().position(|u| u.0.kind & kind != 0).expect("a unit with the flags");
+        self.tr(format!("gather {kind} {k}"));
+        (if kind == 1 { self.w.gather[0] } else { self.w.gather[1] }) != 0
+    }
+    fn can_heal(&mut self, _: &ee_sim::World) -> bool {
+        self.tr("heal".into());
+        self.w.heal
+    }
+    fn first_is_medic(&mut self, _: &ee_sim::World) -> bool {
+        self.w.medic
+    }
+    fn target_targetable(&mut self, _: &ee_sim::World) -> bool {
+        self.tr("targetable".into());
+        self.w.targetable
+    }
+    fn target_owner(&mut self, _: &ee_sim::World) -> TargetOwner {
+        match self.w.t_owner {
+            0 => TargetOwner::LocalPlayer,
+            1 => TargetOwner::Enemy,
+            2 => TargetOwner::Other,
+            other => panic!("owner {other}"),
+        }
+    }
+    fn target_kind(&mut self, _: &ee_sim::World) -> u32 {
+        self.w.t_kind
+    }
+    fn target_disabled(&mut self, _: &ee_sim::World) -> bool {
+        self.w.t_disabled
+    }
+    fn target_hit_points(&mut self, _: &ee_sim::World) -> i32 {
+        self.w.t_hp
+    }
+    fn target_max_hit_points(&mut self, _: &ee_sim::World) -> i32 {
+        self.w.t_max_hp
+    }
+    fn target_attacks(&mut self, _: &ee_sim::World) -> bool {
+        self.w.t_attack
+    }
+    fn target_type(&mut self, _: &ee_sim::World) -> i32 {
+        self.w.t_type
+    }
+    fn target_is_tower(&mut self, _: &ee_sim::World) -> bool {
+        self.w.t_tower
+    }
+    fn target_category(&mut self, _: &ee_sim::World) -> i32 {
+        self.w.t_category
+    }
+    fn target_enterable(&mut self, _: &ee_sim::World) -> bool {
+        self.w.t_enterable
+    }
+    fn target_is_complex(&mut self, _: &ee_sim::World) -> bool {
+        self.w.t_complex
+    }
+    fn target_aim(&mut self, _: &ee_sim::World) -> Ge3DPoint {
+        point(self.w.aim)
+    }
+    fn unit_count(&mut self, _: &ee_sim::World) -> u32 {
+        self.w.units.len() as u32
+    }
+    fn unit_kind(&mut self, unit: u32, _: &ee_sim::World) -> u32 {
+        self.unit(unit).kind
+    }
+    fn unit_attacks(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).attack
+    }
+    fn unit_built(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).built
+    }
+    fn unit_on_map(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).on_map
+    }
+    fn unit_cargo_count(&mut self, unit: u32, _: &ee_sim::World) -> u32 {
+        self.unit(unit).cargo
+    }
+    fn unit_type(&mut self, unit: u32, _: &ee_sim::World) -> i32 {
+        self.unit(unit).unit_type
+    }
+    fn unit_is_air_base(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).air_base
+    }
+    fn unit_is_crusader(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).crusader
+    }
+    fn unit_is_priest(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).priest
+    }
+    fn unit_is_complex(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.unit(unit).complex
+    }
+    fn unit_min_range(&mut self, unit: u32, _: &ee_sim::World) -> f32 {
+        self.unit(unit).min_range
+    }
+    fn unit_position(&mut self, unit: u32, _: &ee_sim::World) -> Ge3DPoint {
+        point(self.unit(unit).pos)
+    }
+    fn unit_can_attack(&mut self, unit: u32, _: &ee_sim::World) -> bool {
+        self.tr(format!("attack {unit}"));
+        self.unit(unit).can_attack
+    }
+    fn unit_convert(&mut self, unit: u32, shielded: bool, _: &mut ee_sim::World) -> Conversion {
+        self.tr(format!("convert {unit} {}", shielded as u32));
+        let u = self.unit(unit);
+        Conversion { converts: u.convert, shielded: shielded || u.shields }
+    }
+    fn cargo_can_attack(&mut self, unit: u32, cargo: u32, _: &ee_sim::World) -> bool {
+        self.tr(format!("cattack {unit} {cargo}"));
+        self.cargo(unit, cargo).can_attack
+    }
+    fn cargo_attacks(&mut self, unit: u32, cargo: u32, _: &ee_sim::World) -> bool {
+        self.cargo(unit, cargo).attack
+    }
+    fn cargo_position(&mut self, unit: u32, cargo: u32, _: &ee_sim::World) -> Ge3DPoint {
+        point(self.cargo(unit, cargo).pos)
+    }
+    fn cargo_min_range(&mut self, unit: u32, cargo: u32, _: &ee_sim::World) -> f32 {
+        self.cargo(unit, cargo).min_range
     }
 }
 

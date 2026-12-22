@@ -143,30 +143,6 @@ fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
 }
 
 #[test]
-fn the_cursor_reads_answer_zero_without_units() {
-    use crate::input::cursor::*;
-    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
-    let read = EeScreensCursorRead::empty(&token);
-    let mut f = [1.0f32; 3];
-    for op in [
-        EE_SCREENS_CURSOR_OP_FIRST,
-        EE_SCREENS_CURSOR_OP_T_KIND,
-        EE_SCREENS_CURSOR_OP_T_HP,
-        EE_SCREENS_CURSOR_OP_T_ATTACK,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT,
-        EE_SCREENS_CURSOR_OP_SEL_CARGO,
-    ] {
-        assert_eq!(cursor(&read, op, 0, 0, &mut f, &ee_sim::World::new()), Some(0), "op {op}");
-    }
-    // the owner of no target is no player: "not ours", and no war with nobody
-    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, &mut f, &ee_sim::World::new()), Some(0));
-    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_SEL_POSITION, 0, 0, &mut f, &ee_sim::World::new()), Some(0));
-    assert_eq!(f, [0.0; 3]);
-    // the method tests stay the C++'s
-    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_CAN_HEAL, 0, 0, &mut f, &ee_sim::World::new()), None);
-}
-
-#[test]
 fn the_status_box_starts_with_no_assigned_attribute_slots() {
     let fields = crate::hud::main_form_fields::EeScreensStatusBoxFields::default();
     assert_eq!(fields.icons, [None; 14]);
