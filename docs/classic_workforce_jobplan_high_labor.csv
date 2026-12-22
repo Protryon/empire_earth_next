@@ -1,0 +1,2 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+1323416794,2,jobplan,0,,0,,169,100,0,3,5,46,0,0,0,115,44,82,92,128,72,0,63,42,42,0

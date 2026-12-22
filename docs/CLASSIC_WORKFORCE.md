@@ -1,5 +1,11 @@
 # How many citizens can Classic put to work?
 
+The [ordinary land rule](#hiring-against-current-jobs) hires for
+available jobs plus 12 citizens for building, repairs and
+replacements. The [16 Low starts](#sixteen-low-starts) include
+the four development maps. The [High rematch](#starting-from-pre)
+starts with the player's map, civilizations and resource setting.
+
 ## Why the old rule kept buying
 
 The [third playtest rematch](CLASSIC_SINCE_GAME3.md) with the
@@ -220,3 +226,249 @@ win rate.
 
 See [the reproduction steps](CLASSIC_SUPPLY_TESTS.md#measuring-job-based-hiring)
 for the controls, script changes, checkpoints and score files.
+
+## Planning food for replacements
+
+The limit on hiring caused a second problem. When every job
+was filled, Classic dropped the food allowance for replacements
+and could decide it already had enough farms. Keep the first
+tier of food demand at the cost of 15 citizens, 750 food in the
+test fixture. [The gatherer planner](../data/ai/classic_lua/econ.lua)
+uses that number when choosing crops and fields. The allowance
+neither places an order nor locks food in storage.
+
+We [replayed the High game](classic_workforce_budget.csv)
+from minute 81. `jobmeal` keeps the recent peak in `freshsteady`
+and adds this food allowance. It [cut purchases](classic_workforce_budget_labor.csv)
+from 75 to 14 and purchases leaving under 30 food from 62 to
+12. Food deliveries fell from 7,225 to 6,150. The final army
+grew from five to 13.
+
+Two alternatives limited wood jobs during a shortage.
+`jobfixed` counted up to two crews of 15. `jobrate` divided
+recent net wood use per minute by six, rounded up, added
+a crew below 150 wood and clamped the result to 15–60.
+It needed at least two one-minute intervals and kept at
+most three. Both policies returned to 15 at 1,000 wood.
+In this replay both produced identical ticks and bought 13
+citizens. Adding replacement food to each, `fixedmeal` and
+`ratecrew`, again produced identical ticks and bought just
+one. The group finished with three military units in all
+four cases. This one crowded starting position says little
+about how quickly a new town will grow.
+
+## Hiring against current jobs
+
+The new rule in [`27006e662e`](../data/ai/classic_lua/units.lua)
+is `jobplan`. It applies to ordinary land games with the demand
+planner. The original planner, islands, planets and Deathmatch
+keep their own hiring rules.
+
+* [Count jobs](../data/ai/classic_lua/resource.lua) from the
+  current position, with the private assignment count described
+  above. Require a route from town for a vacant field. Stop
+  counting food jobs after epoch 13. An active warning can
+  prevent hiring a replacement at a mine without removing the
+  miners who are still there.
+* Allow a wood crew in Pre before the first trees are scouted.
+  Later require a known accessible forest or an existing crew.
+  Below 1,000 wood, count the current woodcutters between one
+  and four crews. At 1,000 or above, count one crew. On these
+  maps this gives 15–60 possible wood jobs when a crew is needed.
+  A worker temporarily cutting wood can still take another job.
+* Add 12 land citizens for construction, repair and casualties.
+  Include the boats in both the target and the count of workers.
+  The old 45% share is an upper bound on their combined number.
+  Doubling a large population cap leaves the hiring target
+  unchanged in [the fixture](../tools/classic_ai/workforce_tests.lua).
+* Count finished citizens and **both** kinds of paid training.
+  [Production](../crates/ee_sim/src/units/cu_body.rs) can change
+  the tech from 1074 to 1451. Earlier pilots counted only 1074
+  when trimming the queue. On 517 at 29:54.063 the new rule saw
+  six requests and two paid citizens and withdrew two requests.
+  The queue and cost ledger shed only unpaid requests. A falling
+  job count does not delete citizens.
+* Plan food for the next batch even when there are no openings.
+  Keep the population guard in `94f63669da` for the army.
+
+The log shows `labor.jobs` alongside `cit` in the regular
+Classic report. The numerator in `cit` and `land_target`
+exclude boats. The denominator in `cit` includes them.
+`labor.trim` reports outstanding requests,
+paid units and requests withdrawn. Use `labor.py --check-jobs`
+to check each target against the jobs and boat count and to
+count how often the population ceiling actually reduces it.
+
+## Starting from Pre
+
+These are new games with one changed seat, the same incumbent
+as before and the same simulator as the supply tests. High is
+the AI rematch on the player's map. Each Low pilot covers 506,
+508, 511 and 517. `freshmeal` adds replacement food to `jobfresh`.
+`jobspend` uses the same rules as `jobplan` except that it sets
+the wood crew from recent spending as in `jobrate`.
+
+| High policy | Bronze | Citizens ordered | Land lost | Boats lost | Military lost | Food delivered | Other than wood, including food | Army left |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Control](classic_since3_high.csv) | 81:16 | [233](classic_workforce_original_high_labor.csv) | 88 | 15 | 142 | 21,131 | 35,141 | 5 |
+| [`jobrate`](classic_workforce_jobrate_high.csv) | 81:13 | [162](classic_workforce_jobrate_high_labor.csv) | 99 | 11 | 130 | 20,699 | 34,243 | 9 |
+| [`jobmeal`](classic_workforce_jobmeal_high.csv) | 81:13 | [197](classic_workforce_jobmeal_high_labor.csv) | 140 | 37 | 111 | 18,683 | 31,005 | 5 |
+| [`freshmeal`](classic_workforce_freshmeal_high.csv) | 80:28 | [179](classic_workforce_freshmeal_high_labor.csv) | 107 | 18 | 150 | 19,914 | 32,655 | 6 |
+| [`jobspend`](classic_workforce_jobspend_high.csv) | 88:12 | [176](classic_workforce_jobspend_high_labor.csv) | 133 | 39 | 180 | 17,904 | 30,670 | 7 |
+| [`jobplan`](classic_workforce_jobplan_high.csv) | 81:01 | [169](classic_workforce_jobplan_high_labor.csv) | 71 | 25 | 157 | 23,884 | 41,038 | 21 |
+
+On High, `jobplan` reached Dark at 110:46. The control was
+still in Bronze at 120 minutes. Citizen orders leaving less
+than 30 food fell from 152 to 100, same-step military or
+other training refusals from 20 to five. The median land
+target was 92 and the peak was 128. The old ceiling did
+not limit any of the 115 reports. Delivered wood fell by
+4,618 but the wood remaining fell by 5,639. Total deliveries
+rose by 1,279. Military exchange improved by 100, while the
+final economy excluding wood in stock fell by 1,469.
+
+| Change on four Low maps | Bronze | Land lost | Boats lost | Military lost | Food delivered | Wood delivered | All deliveries except wood | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [`jobrate`](classic_workforce_jobrate_low.csv) | [3/4](classic_workforce_jobrate_low_labor.csv) | −170 | −76 | −14 | +1,538 | −52,980 | +4,029 | −8,830 |
+| [`jobmeal`](classic_workforce_jobmeal_low.csv) | [4/4](classic_workforce_jobmeal_low_labor.csv) | −278 | −74 | +22 | −32,247 | −32,497 | −30,695 | −6,440 |
+| [`freshmeal`](classic_workforce_freshmeal_low.csv) | [4/4](classic_workforce_freshmeal_low_labor.csv) | −391 | −58 | +73 | −8,222 | −52,551 | −852 | −6,500 |
+| [`jobspend`](classic_workforce_jobspend_low.csv) | [3/4](classic_workforce_jobspend_low_labor.csv) | −366 | +31 | −109 | −10,224 | −55,306 | −8,645 | +6,185 |
+| [`jobplan`](classic_workforce_jobplan_low.csv) | [4/4](classic_workforce_jobplan_low_labor.csv) | −312 | −11 | −133 | +2,904 | −54,093 | +9,452 | +2,605 |
+
+All four control games ran to the time limit, as did the
+changed seats here. The control reached Bronze in three.
+The spending rule helped a strong 508 but `jobspend`
+reached Copper at 114:40 on 511 and missed Bronze. With
+the current crew rule all four reached Bronze. On
+511 it arrived 294 seconds later than the control. On 517
+it reached Dark while the control stayed in Copper. The
+22,328 gain in food on 517 outweighed losses on the other
+three maps. The four totals depend heavily on this one game.
+
+## Sixteen Low starts
+
+We replayed 504–519 from Pre through 150 game minutes or a
+decision, alternating the changed Classic seat. One side used
+the new hiring and army rules, the other retained the fixed
+opponent scripts. The [paired results](classic_workforce_jobplan_low.csv)
+and [orders](classic_workforce_paired_orders.csv) use the
+same final sample in each pair. Ages are completions through
+that sample. Results use the actual game ending.
+
+| On the test side | Control | `jobplan` |
+| --- | ---: | ---: |
+| Bronze / Dark / Middle or later | 14 / 12 / 8 | 15 / 13 / 9 |
+| Wins / losses / time limits | 1 / 1 / 14 | 1 / 2 / 13 |
+| Citizen orders | 4,938 | 3,438 |
+| Orders leaving under 30 food | 1,551 | 1,149 |
+| Later training refusals in the same step | 311 | 170 |
+| Workers deliberately deleted by the army | 46 | 0 |
+| Land citizens lost | 1,770 | 1,694 |
+| Boats lost | 297 | 297 |
+| Military lost | 2,857 | 2,557 |
+| Buildings lost | 932 | 923 |
+| Army at cutoff | 660 | 709 |
+| Enemy army at cutoff | 740 | 1,012 |
+| Military exchange at resource cost | −4,055 | +28,530 |
+| Food delivered | 629,535 | 597,353 |
+| Gold delivered | 151,900 | 148,859 |
+| Iron delivered | 176,187 | 171,633 |
+| Stone delivered | 87,416 | 88,649 |
+| Wood delivered | 652,030 | 403,734 |
+| Wood in stock | 353,845 | 122,551 |
+| All deliveries | 1,697,068 | 1,410,228 |
+| Deliveries excluding wood | 1,045,038 | 1,006,494 |
+
+Of 286,840 fewer deliveries, 248,296 were wood. Wood in
+inventory fell by 231,294. Net wood use estimated from
+collection less the stock change still fell by 25,918.
+The [workload](classic_workforce_jobplan_load.csv) shows
+the median wood crew from minutes 80–120 falling from 82
+to 45. The new towns gathered 294 wood a minute and used
+about 183. They still had scope to reassign workers.
+After removing wood stock from the recorded economy, the
+total fell 12.4%. That measure includes the capital value
+of the workers themselves.
+
+The [complete hiring logs](classic_workforce_jobplan_low_labor.csv)
+have 2,178 reports. None needed the 45% ceiling. The
+median of the 16 median land targets was 102. The largest
+single target was 199. On 1,264 reports the town had enough
+land citizens to cover the counted jobs and on 784 enough
+for the entire reserve too. These counts compare headcounts
+to openings. They say nothing about arrival at a particular
+job. In 729 reports the current population exceeded the
+target. A raid can close many jobs at once. Already paid
+workers can also finish training after demand has fallen.
+
+The new seat reached Bronze sooner on eight of the 14
+shared Bronze maps. The median change was 13 seconds
+earlier. On 509 it won in 98:54 versus 142:38. On 513 it
+still lost in Stone. On 514 it lost at 132:54 where the
+control survived. That map alone cost 50,972 in nonwood
+deliveries. With 514 removed, those deliveries rose from
+963,843 to 976,271 and food changed by only −265. The
+full comparison keeps 514.
+
+**The twelve other maps deserve a separate look.** Removing
+the four development maps leaves 11 Bronze finishes on both
+sides, ten Dark on both, and eight Middle against six.
+Orders fell from 3,347 to 2,468. Land deaths rose by 236,
+including increases of 231 on 514 and 182 on 518. The army
+lost 167 fewer units, gained 44 at the cutoff and improved
+its exchange by 29,980. The opposing army grew by 234 and
+food deliveries fell 35,086. Across all 16 maps the AI
+launched 163 raids against 175 and the opposing side lost
+434 fewer citizens. A better exchange does not by itself
+establish a stronger position.
+
+### Separating the army rule from hiring
+
+The [five maps with deletions](classic_workforce_armyspace_five.csv)
+were 507, 508, 510, 516 and 519. [Changing only the army](classic_workforce_armyspace_five_labor.csv)
+stopped all 44 deliberate deletion commands. Compared with
+the control, these seats lost 45 fewer land citizens, 11 fewer
+boats and 50 fewer soldiers. Bronze times were identical.
+The surviving armies had 18 fewer units, including a fall
+of 60 on 519.
+
+[Adding the hiring rule](classic_workforce_jobplan_five.csv)
+on top of that same army guard cut another 36 land deaths
+and 105 military deaths but added 36 boat losses. Military
+exchange improved by 17,995. Food deliveries rose by 511
+and total nonwood deliveries fell by 1,603. A reduction of
+111,946 in wood deliveries accounted for almost all the
+113,549 decline in total deliveries.
+
+### What happened to the missing workers?
+
+[From minute 110](classic_workforce_exposed.csv), many of
+the workers who died near home had already received an
+order to retreat. These counts use all observed time to
+each game's end. A home death is within twelve tiles. An
+order before contact does not tell us what would have
+happened if the worker had stayed.
+
+| Map under `jobplan` | [Citizen orders](classic_workforce_exposed_labor.csv) | Home combat deaths | Moving at contact | Withdrawal last before contact | Killed by field weapons at any distance |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 506 | 162 | 44 | 27 | 27 | 29 |
+| 514 | 91 | 141 | 107 | 114 | 0 |
+| 518 | 188 | 213 | 202 | 202 | 0 |
+
+On 506, [the last 30 minutes](classic_workforce_506_windows.csv)
+started with 113 land citizens and two military units.
+By minute 130 it had lost 37 buildings, including 20
+completed farms. Between 145 and 150 the town logged about
+88 cutter-minutes and received only 54 wood. It issued 201
+accepted orders to 70 different citizens to cut tree 317.
+Worker 16780239 got that order at 148:10, 148:21 and 148:31.
+It received a move order toward town at 148:57 and died to
+a longbow at 149:03, 13 tiles from home. Check the destination
+before assuming that a low stock means too few workers.
+
+The High save at minute 81 matched all 2,737 remaining
+communication ticks on reload. On 511 the minute 110 save
+matched all 2,807. All 15 Lua modules in each of the 17 test
+seats matched the committed scripts after applying the seat's
+module prefix. See [the commands](CLASSIC_SUPPLY_TESTS.md#hiring-against-current-jobs)
+to rebuild the runs.

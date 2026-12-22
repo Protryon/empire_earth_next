@@ -328,3 +328,44 @@ The change cut reversals, with deaths moving farther from town.
 All three versions lost more citizens overall. This result is
 specific to a late collapse in a spending experiment. It gives
 no reason to change the default retreat policy.
+
+## Which workers can a response to field weapons save?
+
+The [pilot](../tools/classic_ai/pilots/recovery/fieldgun.patch)
+adds enemy soldiers with AI kind 10, including the Stone
+Thrower and Ballista, to the existing siege response. It
+keeps the search radius of 22 tiles around home and the
+same pool of defenders. These checks follow the
+[earlier losses](#limiting-the-extra-purchases). The
+three High rows use different strategies on **one map**.
+
+| High strategy | Worker deaths to field weapons | Total land deaths | Boat deaths | Military deaths | Change in deliveries | Change in military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Rolling, from minute 66](classic_income_field_saved.csv) | 21 → 15 | 105 → 94 | 19 → 24 | 143 → 128 | +833 | +2,255 |
+| [Standing force](classic_income_fieldstand.csv) | 46 → 20 | 140 → 126 | 7 → 6 | 158 → 149 | +236 | −665 |
+| [First date](classic_income_fielddate.csv) | 47 → 7 | 147 → 130 | 13 → 4 | 141 → 179 | +282 | −2,235 |
+
+In [the replay](classic_income_field_saved_deaths.csv), the
+AI sent two defenders after Stone Thrower 16780680 at
+96:55.313. The first hit landed 8.949 seconds later. At
+97:34.130 the enemy death report credited a Maceman at
+(55,34). By minute 120 the town had 25 more gatherers
+working, but had missed Bronze. The original reached it at
+115:39.695. In the other two High games Bronze was unchanged.
+
+In the [three Low controls](classic_income_regularfield.csv)
+with the standard budget, [only 508 responded](classic_income_field_contacts.csv).
+Two cavalry went after a Stone Thrower. Neither side of
+that comparison recorded a citizen killed by a field weapon.
+Total land losses rose by two. In [three more Low games](classic_income_fieldsync.csv)
+with rolling spending, the change [never fired](classic_income_field_contacts_low.csv).
+The replay on 517 still had 78 identifiable worker deaths
+to these weapons, 52 to Stone Throwers and 26 to Ballistas.
+All six Low comparisons used new Prehistoric starts. The
+response left five of the six simulations unchanged.
+
+Keep this as a pilot. A task force near the capital can
+intercept a weapon that comes into range. It did nothing
+for the worst Low losses. An outpost needs a check of the
+force already nearby before pulling defenders from home.
+See [the test commands](CLASSIC_SUPPLY_TESTS.md#answering-field-weapons).
