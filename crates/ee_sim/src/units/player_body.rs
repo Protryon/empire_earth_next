@@ -3260,11 +3260,9 @@ fn retirement_keeps_the_tree_during_delete_then_clears_current_slots() {
     // Simulate slots installed by the deletion callback.
     super::atc::initialize_player(&mut world, player);
     let control = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
-    let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().add_holder(id);
-    let mut slot = super::atc::Slot::new(std::ptr::null_mut());
-    slot.airport = super::player_objects::UnitPtrHandle::from_raw(handle as usize);
-    world.atcs_mut().get_mut(control).unwrap().slots.push(slot);
+    world.atcs_mut().get_mut(control).unwrap().slots.push(super::atc::Slot::new(id));
     let Some(ReleaseAsset::Airport(airport)) = phase.advance(&mut world, player) else { panic!("airport release") };
     assert!(world.player_by_handle(player).unwrap().objects.mTechnologies.is_none());
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));

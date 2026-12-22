@@ -25,10 +25,10 @@ pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManage
     crate::gamecpp::globals::sound_manager()
 }
 pub(crate) fn uim_has_manager() -> bool {
-    have!(gUIManager)
+    crate::ui_runtime::ui_objects::ready_manager().is_some()
 }
 pub(crate) fn sh_has_user_interface() -> bool {
-    have!(gUserInterface)
+    crate::ui_runtime::ui_objects::ui().is_some()
 }
 pub(crate) fn ug_sight_on(sim_world: &mut ee_sim::World) {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();

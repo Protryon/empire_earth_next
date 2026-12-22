@@ -5,11 +5,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_base::math::types::GeTransformation;
-use std::ffi::c_void;
-
-pub(crate) fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(

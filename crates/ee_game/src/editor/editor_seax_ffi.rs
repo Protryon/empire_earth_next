@@ -128,8 +128,8 @@ fn record(
                 },
                 sim_world,
             );
-            if let Some(atc) = atc {
-                ee_sim::units::atc::ee_units_atc_remove_airport(owner?, atc, p as *mut c_void, sim_world);
+            if let Some((atc, airport)) = atc.zip(sim_world.units().id_of_handle(p as u64)) {
+                ee_sim::units::atc::ee_units_atc_remove_airport(owner?, atc, airport, sim_world);
             }
             0
         }

@@ -1959,8 +1959,10 @@ impl Completion {
                         let computer = {
                             let traffic = Query::Class(ClassField::AirTrafficType).get(step.world, self.part);
                             if traffic != 0 {
-                                if let Some(control) = super::uc_view::player_atc(step.world, player, traffic) {
-                                    super::atc::add_airport_in(step.world, control, super::host_fwd::p(self.part));
+                                let airport = step.world.units().id_of_handle(self.part);
+                                let control = super::uc_view::player_atc(step.world, player, traffic);
+                                if let Some((control, airport)) = control.zip(airport) {
+                                    super::atc::add_airport_in(step.world, control, airport);
                                 }
                             }
                             crate::cp::player_game::computer_context(step.world, player)

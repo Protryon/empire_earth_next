@@ -136,24 +136,27 @@ fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
 
 #[test]
 fn bound_views_use_their_own_world_even_when_unit_ids_match() {
-    fn session(state: i32) -> (crate::World, crate::ids::UnitId, Unit) {
+    fn session(state: i32) -> (crate::World, Option<crate::ids::UnitId>) {
         let mut world = crate::World::new();
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.complex.mWaterState = state;
-        let (id, handle) = world.units_mut().insert(unit, false);
-        (world, id, handle as Unit)
+        let (id, _) = world.units_mut().insert(unit, false);
+        (world, Some(id))
     }
-    let (a, first_id, first) = session(2);
-    let (b, second_id, second) = session(3);
-    assert_eq!(first_id, second_id);
+    let (a, first) = session(2);
+    let (mut b, second) = session(3);
+    assert_eq!(first, second);
+    let only_in_b = Some(b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0);
+    b.units_mut().get_mut(only_in_b.unwrap()).unwrap().complex.mWaterState = 4;
     let mut view = EeAStarWorldView::default();
     let mut left = view.bind(&a);
     let mut other = EeAStarWorldView::default();
     let mut right = other.bind(&b);
     assert_eq!(left.water_state(first), 2);
     assert_eq!(right.water_state(second), 3);
-    assert_eq!(right.water_state(first), 0);
-    assert_eq!(left.water_state(second), 0);
+    assert_eq!(right.water_state(only_in_b), 4);
+    assert_eq!(left.water_state(only_in_b), 0);
+    assert_eq!(left.water_state(None), 0);
     assert_eq!(left.water_state(first), 2);
 }
 

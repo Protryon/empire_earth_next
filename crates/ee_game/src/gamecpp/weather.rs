@@ -3,7 +3,6 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use ee_sim::app::storm::archive::{load_storms, save_storms, StormRecord};
@@ -279,10 +278,9 @@ pub(super) fn load(world: &dyn GameWorld, m: P, f: Pf, sim_world: &mut ee_sim::W
 /// archive invalidates the storm, never the local graphics setting.
 pub fn ee_gamecpp_env_repair(
     world: &dyn ee_sim::world::game_hooks::GameWorld,
-    manager: *mut c_void,
+    m: P,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    let m = manager as P;
     let storms = sim_world.storms.storm_states(m);
     for (i, (s, state)) in storms.into_iter().enumerate().rev() {
         let archive_handle = with_link(s, |link| link.archive_handle);
@@ -409,7 +407,7 @@ mod tests {
         assert_eq!(world.inspect(|w| w.storms.storm_state(staged, key)).unwrap().route.goal, [2, 1]);
         assert_eq!(with_link(key, |link| link.archive_handle), 17);
         world.update(|sim_world| restore_geometry(world, staged, 0, sim_world));
-        assert_eq!(world.update(|sim_world| ee_gamecpp_env_repair(world, staged as *mut c_void, sim_world)), 0);
+        assert_eq!(world.update(|sim_world| ee_gamecpp_env_repair(world, staged, sim_world)), 0);
         assert!(world.inspect(|w| w.storms.storm_handles(staged)).is_empty());
         assert!(world.inspect(|w| w.storms.in_snow([6, 9])));
         world.update(|sim_world| delete_manager(world, staged, sim_world));
