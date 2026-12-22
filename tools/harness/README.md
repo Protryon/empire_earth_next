@@ -115,8 +115,7 @@ python -I tools/harness/game_session.py --exercise ai-game --ai-players 2 --map-
 The tour and random-game exercises check the rendering of the gameplay frame and (from `--play-seconds 10`) of
 the play frame: the game view must be lit and varied, the mini map must show terrain
 (`session_exercise.check_rendering`, thresholds in PORT_LEARNINGS.md "x87 range"; evidence `rendering.json`).
-`EE_GX_STATS=<n>` in the environment makes GX log its scene and clear counts every n scenes (debug strings in the
-session log; the 3D draws are the renderer's own since GX lost its fixed-function path).
+`EE_RENDER_STATS=<n>` in the environment makes the renderer log its draws every n frames (in the session log).
 
 **The human command log** (TEST ONLY; the game log, on in every normal game, config.yaml debug "Game Log"): one
 `EE-GAME <ms> p<n> order verb=<verb> units=<n> classes=<class>:<n>,... ids=<id>,... [target=<id>:<class>:p<owner>

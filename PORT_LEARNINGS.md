@@ -48668,3 +48668,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
   read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
   graphics system.
+
+## GX lost its statistics and its presentation check (2026-12-22)
+
+- `EE_GX_STATS` and `EE_GX_CHECK_PRESENT`, named in older sections here, are gone: GX counted only clears and scenes since
+  the 3D draws moved to the renderer, and the CPU copy of the window's picture that the check compared with is gone too.
+  `EE_RENDER_STATS=<n>` logs the renderer's draws.

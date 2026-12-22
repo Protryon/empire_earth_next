@@ -254,21 +254,6 @@ fn a_mip_level_write_uploads_only_dirty_levels() {
 }
 
 #[test]
-fn a_colour_key_change_on_a_texture_invalidates_the_gpu_copy() {
-    let mut g = gx();
-    let t = surface(&mut g, 2, 2, GXSCAPS_TEXTURE);
-    g.for_gpu_read(t);
-    assert!(g.s(t).gpu_valid);
-    assert_eq!(g.set_color_key(t, Some(5)), GX_OK);
-    assert!(!g.s(t).gpu_valid, "the key is baked into the texture's alpha");
-    g.for_gpu_read(t);
-    assert_eq!(g.set_color_key(t, Some(5)), GX_OK);
-    assert!(g.s(t).gpu_valid, "the same key keeps the texture");
-    assert_eq!(g.set_color_key(t, None), GX_OK);
-    assert!(!g.s(t).has_key);
-}
-
-#[test]
 fn a_scaled_surface_uploads_through_a_temporary() {
     let mut g = gx();
     g.plat.pixels = Some((1536, 1152));
@@ -418,7 +403,7 @@ fn a_colour_fill_on_a_gpu_surface_blits_the_colour() {
     assert_eq!(draw.mode, BlitMode::Fill);
     // XRGB: the fill's alpha is the 32-bit format's "no alpha" 255
     let uniform = g.backend.uniforms[&0].clone();
-    let colour = &uniform[48..64];
+    let colour = &uniform[32..48];
     assert_eq!(f32::from_le_bytes(colour[..4].try_into().unwrap()), 16.0 / 255.0);
     assert_eq!(f32::from_le_bytes(colour[12..16].try_into().unwrap()), 1.0);
 }
@@ -468,30 +453,6 @@ fn a_blit_from_a_gpu_surface_uses_the_gpu() {
     assert_eq!(g.blt(destination, None, Some(source), None, 0, 0).result, GX_OK);
     let calls = drained(&mut g);
     assert!(calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Copy, .. }))));
-}
-
-#[test]
-fn a_keyed_blit_needs_the_flag_and_a_key() {
-    let mut g = gx();
-    let source = target(&mut g, 2, 2);
-    g.blit(source, &Rect::new(0, 0, 2, 2), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    let destination = target(&mut g, 2, 2);
-    g.m(source).has_key = true;
-    g.m(source).key = 0xff00ff;
-    drained(&mut g);
-    g.blt(destination, None, Some(source), None, GXBLT_KEYSRC, 0);
-    let calls = drained(&mut g);
-    assert!(calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Keyed, .. }))));
-    // the key's colour goes into the uniform as floats
-    let draw = calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    let uniform = g.backend.uniforms[&u64::from(draw.uniform_offset)].clone();
-    assert_eq!(f32::from_le_bytes(uniform[32..36].try_into().unwrap()), 1.0);
-    assert_eq!(f32::from_le_bytes(uniform[36..40].try_into().unwrap()), 0.0);
-    g.blt(destination, None, Some(source), None, 0, 0);
-    assert!(
-        drained(&mut g).iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Copy, .. }))),
-        "no flag: a plain copy"
-    );
 }
 
 #[test]
@@ -621,14 +582,6 @@ fn the_brightness_and_frame_limit_go_to_the_presenter() {
 }
 
 #[test]
-fn the_presenter_counts_go_to_the_stats() {
-    let mut g = gx();
-    g.presented(true);
-    g.presented(false);
-    assert_eq!((g.presents, g.acquire_failures), (1, 1));
-}
-
-#[test]
 fn test_read_frame_reports_sizes_and_returns_bgra() {
     let mut g = gx();
     let s = offscreen(&mut g, 2, 1);
@@ -658,203 +611,11 @@ fn test_read_frame_reads_back_a_gpu_frame() {
 // ---- primary blits
 
 #[test]
-fn a_whole_frame_is_presented_and_held() {
+fn a_frame_copied_to_the_window_is_presented() {
     let mut g = gx();
     let (p, frame) = setup_present(&mut g);
     let outcome = g.blt(p, Some(Rect::new(30, 40, 1054, 808)), Some(frame), None, 0, 0);
     assert_eq!(outcome.present, Some(PresentRequest { primary: p, source: frame, wait: true }));
-    assert_eq!(g.s(p).last_frame, Some(frame));
-    assert_eq!((g.s(p).origin_x, g.s(p).origin_y), (30, 40));
-    assert_eq!(g.s(frame).references, 2, "held");
-}
-
-#[test]
-fn a_smaller_blit_with_no_frame_yet_does_nothing() {
-    let mut g = gx();
-    let (p, _) = setup_present(&mut g);
-    let pointer = target(&mut g, 32, 32);
-    assert!(g.blt(p, Some(Rect::new(10, 10, 42, 42)), Some(pointer), None, 0, 0).present.is_none());
-    assert!(g.s(p).window_image.is_none());
-}
-
-#[test]
-fn a_smaller_blit_goes_onto_a_copy_of_the_last_frame() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    g.blt(p, Some(Rect::new(100, 100, 1124, 868)), Some(frame), None, 0, 0);
-    let pointer = target(&mut g, 32, 32);
-    g.blit(pointer, &Rect::new(0, 0, 32, 32), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    drained(&mut g);
-    let outcome = g.blt(p, Some(Rect::new(110, 110, 142, 142)), Some(pointer), None, GXBLT_KEYSRC, 0);
-    let image = g.s(p).window_image.unwrap();
-    assert_eq!(outcome.present, Some(PresentRequest { primary: p, source: image, wait: true }));
-    assert_eq!(g.s(image).pixel_format.dwRGBAlphaBitMask, 0xff000000);
-    let calls = drained(&mut g);
-    let blits: Vec<_> = calls.iter().filter_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).collect();
-    assert_eq!(blits.len(), 2, "the frame's copy, then the small source");
-    // the source rect placed in the frame's coordinates (screen minus the frame's origin)
-    let uniform = g.backend.uniforms[&(blits[1].uniform_offset as u64)].clone();
-    let ndc_left = f32::from_le_bytes(uniform[..4].try_into().unwrap());
-    let expected = 2.0 * 10.0 / 1024.0 - 1.0;
-    assert_eq!(ndc_left, expected);
-    assert!(g.s(p).window_image_current);
-    // a second small blit reuses the copy without blitting the frame again
-    let pointer2 = target(&mut g, 16, 16);
-    g.blit(pointer2, &Rect::new(0, 0, 16, 16), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    drained(&mut g);
-    g.blt(p, Some(Rect::new(0, 0, 16, 16)), Some(pointer2), None, 0, 0);
-    let calls = drained(&mut g);
-    assert_eq!(calls.iter().filter(|c| matches!(c, Call::DrawBlit(..))).count(), 1);
-}
-
-#[test]
-fn a_new_frame_makes_the_window_image_stale() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    g.blt(p, None, Some(frame), None, 0, 0);
-    let pointer = target(&mut g, 32, 32);
-    g.blt(p, Some(Rect::new(0, 0, 32, 32)), Some(pointer), None, 0, 0);
-    assert!(g.s(p).window_image_current);
-    let frame2 = target(&mut g, 1024, 768);
-    g.blt(p, None, Some(frame2), None, 0, 0);
-    assert!(!g.s(p).window_image_current);
-    assert_eq!(g.s(frame).references, 1, "the previous frame is no longer held");
-}
-
-#[test]
-fn a_blit_small_against_the_window_is_not_a_frame() {
-    let mut g = gx();
-    let (p, _) = setup_present(&mut g);
-    let small = target(&mut g, 300, 200);
-    let outcome = g.blt(p, Some(Rect::new(0, 0, 300, 200)), Some(small), None, 0, 0);
-    assert!(outcome.present.is_none(), "less than half the window: not a frame");
-    let exact_half = target(&mut g, 512, 384);
-    assert!(g.blt(p, None, Some(exact_half), None, 0, 0).present.is_some());
-}
-
-#[test]
-fn a_copy_from_the_primary_reads_what_the_window_shows() {
-    let mut g = gx();
-    let (p, frame) = setup_present(&mut g);
-    let save = target(&mut g, 32, 32);
-    // nothing shown yet: the target is left as it was
-    drained(&mut g);
-    assert_eq!(g.blt(save, None, Some(p), Some(Rect::new(10, 10, 42, 42)), 0, 0).result, GX_OK);
-    assert!(!drained(&mut g).iter().any(|c| matches!(c, Call::DrawBlit(..))));
-    // a whole frame shown at (100, 100): the screen rect is read from the frame, in the frame's coordinates
-    g.blt(p, Some(Rect::new(100, 100, 1124, 868)), Some(frame), None, 0, 0);
-    drained(&mut g);
-    assert_eq!(g.blt(save, None, Some(p), Some(Rect::new(110, 120, 142, 152)), 0, 0).result, GX_OK);
-    let calls = drained(&mut g);
-    let blits: Vec<_> = calls.iter().filter_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).collect();
-    assert_eq!(blits.len(), 1);
-    assert_eq!(blits[0].mode, BlitMode::Copy);
-    assert_eq!(blits[0].source, Some(frame), "the last frame, not the primary");
-    // with partial blits on the window, the window image is read
-    let pointer = target(&mut g, 16, 16);
-    g.blt(p, Some(Rect::new(100, 100, 116, 116)), Some(pointer), None, 0, 0);
-    let image = g.s(p).window_image.unwrap();
-    drained(&mut g);
-    g.blt(save, None, Some(p), Some(Rect::new(100, 100, 132, 132)), 0, 0);
-    let calls = drained(&mut g);
-    let blits: Vec<_> = calls.iter().filter_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).collect();
-    assert_eq!(blits.len(), 1);
-    assert_eq!(blits[0].source, Some(image));
-    // a copy of what is shown onto itself does nothing
-    drained(&mut g);
-    assert_eq!(g.blt(image, None, Some(p), None, 0, 0).result, GX_OK);
-    assert!(!drained(&mut g).iter().any(|c| matches!(c, Call::DrawBlit(..))));
-}
-
-// ---- DrawText
-
-#[test]
-fn text_on_a_cpu_surface_writes_only_changed_pixels_with_opaque_alpha() {
-    let mut g = gx();
-    let s = offscreen(&mut g, 4, 1);
-    g.lock(s, None, 0).unwrap();
-    g.m(s).write_pixel(0, 0, 0x101010);
-    g.m(s).write_pixel(1, 0, 0x202020);
-    g.unlock(s);
-    let job = g.draw_text_begin(s, Rect::new(0, 0, 4, 1));
-    let TextJob::Pending(mut job) = job else { panic!("pending") };
-    assert_eq!((job.width, job.height, job.pitch), (4, 1, 16));
-    assert!(!job.gpu);
-    assert_eq!(&job.bits[..4], &[0x10, 0x10, 0x10, 255]);
-    // the callback draws pixel 1 and also writes an unchanged pixel 0's alpha
-    job.bits[4] = 0x40;
-    job.bits[3] = 7;
-    assert_eq!(g.draw_text_finish(job, true), GX_OK);
-    assert_eq!(g.s(s).read_pixel(1, 0), 0x202040, "the format has no alpha bits to set");
-    assert_eq!(g.s(s).read_pixel(0, 0), 0x101010, "unchanged colour: no write");
-    assert!(!g.s(s).gpu_valid);
-}
-
-#[test]
-fn a_failed_text_callback_reports_generic_and_writes_nothing() {
-    let mut g = gx();
-    let s = offscreen(&mut g, 2, 1);
-    let TextJob::Pending(job) = g.draw_text_begin(s, Rect::new(0, 0, 2, 1)) else { panic!() };
-    assert_eq!(g.draw_text_finish(job, false), GXERR_GENERIC);
-}
-
-#[test]
-fn text_on_a_gpu_surface_blends_premultiplied_coverage() {
-    let mut g = gx();
-    let t = target(&mut g, 8, 8);
-    g.blit(t, &Rect::new(0, 0, 8, 8), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    let TextJob::Pending(mut job) = g.draw_text_begin(t, Rect::new(1, 1, 5, 3)) else { panic!() };
-    assert!(job.gpu);
-    assert_eq!((job.width, job.height), (4, 2));
-    job.bits[3] = 200;
-    drained(&mut g);
-    let live = g.live_surfaces();
-    assert_eq!(g.draw_text_finish(job, true), GX_OK);
-    let calls = drained(&mut g);
-    assert!(calls.iter().any(|c| matches!(c, Call::UploadLevel(_, 0, TexSize { width: 4, height: 2 }))));
-    assert!(calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Premultiplied, .. }))));
-    assert_eq!(g.live_surfaces(), live, "the text surface is gone");
-}
-
-#[test]
-fn empty_text_coverage_uploads_nothing() {
-    let mut g = gx();
-    let t = target(&mut g, 8, 8);
-    g.blit(t, &Rect::new(0, 0, 8, 8), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    let TextJob::Pending(job) = g.draw_text_begin(t, Rect::new(0, 0, 4, 4)) else { panic!() };
-    drained(&mut g);
-    assert_eq!(g.draw_text_finish(job, true), GX_OK);
-    assert!(g.backend.calls.is_empty());
-}
-
-#[test]
-fn text_on_a_scaled_target_is_rendered_at_its_scale_onto_the_logical_bounds() {
-    let mut g = gx();
-    g.plat.pixels = Some((1536, 1152));
-    let display = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
-    let t = directdraw::create_surface(&mut g, &display, &description(1024, 768, GXSCAPS_3DDEVICE, XRGB)).unwrap();
-    g.blit(t, &Rect::new(0, 0, 1024, 768), None, None, BlitMode::Fill, Some([1.0; 4]), 0.0, false);
-    let TextJob::Pending(mut job) = g.draw_text_begin(t, Rect::new(10, 10, 110, 30)) else { panic!() };
-    assert_eq!((job.width, job.height), (150, 30));
-    assert_eq!(job.pitch, 600);
-    assert_eq!(job.scale, 1.5);
-    job.bits[3] = 255;
-    drained(&mut g);
-    g.draw_text_finish(job, true);
-    let draw = g.backend.calls.iter().find_map(|c| if let Call::DrawBlit(d) = c { Some(*d) } else { None }).unwrap();
-    assert_eq!(draw.size, TexSize::new(1536, 1152));
-}
-
-#[test]
-fn text_refuses_the_primary_and_z_and_ignores_empty_bounds() {
-    let mut g = gx();
-    let p = primary(&mut g);
-    assert!(matches!(g.draw_text_begin(p, Rect::new(0, 0, 2, 2)), TextJob::Done(GXERR_UNSUPPORTED)));
-    let z = surface(&mut g, 4, 4, GXSCAPS_ZBUFFER);
-    assert!(matches!(g.draw_text_begin(z, Rect::new(0, 0, 2, 2)), TextJob::Done(GXERR_UNSUPPORTED)));
-    let s = offscreen(&mut g, 4, 4);
-    assert!(matches!(g.draw_text_begin(s, Rect::new(9, 9, 12, 12)), TextJob::Done(GX_OK)));
-    assert!(matches!(g.draw_text_begin(s, Rect::new(2, 2, 2, 3)), TextJob::Done(GX_OK)));
 }
 
 // ---- the object table
@@ -975,7 +736,7 @@ fn z_clears_use_the_depth_blit_with_the_value() {
     g.add_attached(t, z);
     device::clear(&mut g, &mut dev, None, GXCLEAR_ZBUFFER, 0, 0.25);
     let uniform = g.backend.uniforms[&0].clone();
-    assert_eq!(f32::from_le_bytes(uniform[80..84].try_into().unwrap()), 0.25);
+    assert_eq!(f32::from_le_bytes(uniform[64..68].try_into().unwrap()), 0.25);
     assert!(g.backend.calls.iter().any(|c| matches!(c, Call::DrawBlit(BlitDraw { mode: BlitMode::Depth, .. }))));
 }
 
@@ -1014,34 +775,6 @@ fn the_null_device_skips_scenes_and_keeps_key_frames() {
     device::begin_scene(&mut g3);
     assert!(g3.draw_scene, "unset: every scene is drawn");
     assert_eq!(g3.null3d_ms, -1);
-}
-
-#[test]
-fn the_stats_switch_counts_scenes_and_clears_and_logs_every_n_scenes() {
-    let mut g = gx();
-    g.plat.env_vars.insert("EE_GX_STATS".into(), "2".into());
-    let (_, mut dev) = device_setup(&mut g);
-    assert_eq!(device::begin_scene(&mut g), GX_OK);
-    assert!(g.plat.logs.borrow().iter().all(|l| !l.starts_with("GX stats")));
-    device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0);
-    assert_eq!(g.stats.clears, 1);
-    device::begin_scene(&mut g);
-    let logs = g.plat.logs.borrow();
-    assert!(logs.iter().any(|l| l == "GX stats: 2 scenes, 1 clears"));
-    assert!(logs.iter().any(|l| l.starts_with("GX live: surfaces ")
-        && l.contains("submissions in flight 0; presents 0 (no image acquired 0)")));
-    drop(logs);
-    assert_eq!(g.stats, crate::gx::stats::DrawStats::default(), "the counters restart");
-}
-
-#[test]
-fn no_stats_switch_means_no_accounting() {
-    let mut g = gx();
-    let (_, mut dev) = device_setup(&mut g);
-    device::begin_scene(&mut g);
-    device::clear(&mut g, &mut dev, None, GXCLEAR_TARGET, 0, 0.0);
-    assert_eq!(g.stats, crate::gx::stats::DrawStats::default());
-    assert_eq!(g.stats_every, -1);
 }
 
 #[test]

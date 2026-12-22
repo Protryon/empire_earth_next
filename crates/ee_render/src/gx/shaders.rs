@@ -1,7 +1,7 @@
-//! The WGSL of the blits (the C++'s `kBlitShader` verbatim).
+//! The WGSL of the blits (the C++'s `kBlitShader` without its colour key).
 
 pub const BLIT_SHADER: &str = r#"
-struct B { dst: vec4f, src: vec4f, key: vec4f, color: vec4f, mode: vec4u, misc: vec4f };
+struct B { dst: vec4f, src: vec4f, color: vec4f, mode: vec4u, misc: vec4f };
 @group(0) @binding(0) var<uniform> b: B;
 @group(0) @binding(1) var t: texture_2d<f32>;
 @group(0) @binding(2) var s: sampler;
@@ -18,7 +18,6 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 @fragment fn fragment_main(v: V) -> @location(0) vec4f {
     let c = textureSampleLevel(t, s, v.uv, 0.0);
     if (b.mode.x == 2u) { return b.color; }
-    if (b.mode.x == 1u && all(abs(c.rgb - b.key.rgb) < vec3f(0.002))) { discard; }
     if (b.mode.y == 1u) {   // presentation: opaque, with the brightness gamma (misc.y; 0 or 1: none)
         if (b.misc.y > 0.0 && b.misc.y != 1.0) { return vec4f(pow(c.rgb, vec3f(1.0 / b.misc.y)), 1.0); }
         return vec4f(c.rgb, 1.0);
