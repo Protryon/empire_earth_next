@@ -139,11 +139,11 @@ pub fn counts_towards_throttle(m: usize) -> bool {
 }
 
 /// `GetSendToAllAndWaitMessageID(out)`.
-pub fn s2aw_id(m: usize, out: &mut u32) -> bool {
+pub fn s2aw_id(m: usize) -> Option<u32> {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m, out),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m, out),
-        _ => false,
+        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m),
+        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m),
+        _ => None,
     }
 }
 
@@ -238,8 +238,8 @@ pub(crate) fn value(m: usize, i: u32) -> usize {
     super::netrecord::value(m, i)
 }
 
-/// `AddPlayerInput(input)`.
-pub(crate) fn add_input(m: usize, input: usize) -> i32 {
+/// `AddPlayerInput(input)`: whether it had room.
+pub(crate) fn add_input(m: usize, input: usize) -> bool {
     super::netrecord::add_player_input(m, input)
 }
 
@@ -436,9 +436,7 @@ mod tests {
         assert_eq!((q.io.file_write)(file.handle(), &data[..n]), Ok(3));
         assert_eq!(file.handle().length(), Ok(7));
         crate::gamecpp::mem_file_rewind(file.handle());
-        let mut number = 0;
-        assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
-        assert_eq!(number, 0x12345678);
+        assert_eq!(q.file_read_u32(file.handle()), Ok(0x12345678));
         let mut out = [0; 3];
         assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
         assert_eq!(&out, b"abc");

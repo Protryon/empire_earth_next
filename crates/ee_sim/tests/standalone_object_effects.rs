@@ -13,6 +13,7 @@ use ee_sim::{
     world::{game_hooks::WorldStore, Player, Unit, WorldView},
     World,
 };
+use std::rc::Rc;
 
 struct Session {
     owner: WorldStore,
@@ -1493,11 +1494,11 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
     let unsupported = Err(EffectError::Unsupported { kind: 1, action: 0 });
     assert_eq!(apply(&mut s, None), unsupported);
     assert_eq!(apply(&mut s, Some(&grid)), unsupported);
-    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(handle)];
     assert_eq!(apply(&mut s, Some(&grid)), unsupported);
     // Restore the continent through the same sparse area codec used by saves.
     let restore = |world: &mut World, points: &[TilePoint]| {
-        let (_, source) = world.towns_mut().alloc_town(0);
+        let (_, source) = world.towns_mut().alloc_town(None::<ee_sim::ids::PlayerHandle>);
         world.towns_mut().get_mut(source).unwrap().area.tiles.set.create(points);
         let bytes = cm_io::area_bytes(world, source);
         world.towns_mut().remove_town(source);
@@ -1541,7 +1542,7 @@ fn blocking_creation_preserves_an_installed_path_graph_and_the_next_unit_id() {
         let mut grid = EeAStarCmRecord::new();
         grid.width = 8;
         grid.height = 8;
-        grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![0, path];
+        grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![None, Some(path)];
         pm::install_standalone(world, grid);
     });
     assert_eq!(
@@ -2526,17 +2527,17 @@ impl<'a> Graphics<'a> {
 
 impl ee_sim::world::game_hooks::GameWorld for Graphics<'_> {
     fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
-        ee_sim::world::game_hooks::Access::Connected { store: self.store, sink: self }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
 }
 
-impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
-    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
-        self.store.update(|world| self.deliver_in(batch, world))
+impl ee_sim::world::game_hooks::LocalHost for Graphics<'_> {
+    fn store(&self) -> &ee_sim::world::game_hooks::WorldStore {
+        self.store
     }
-    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
+    fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut ee_sim::World) {
         use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
-        for output in batch.into_records() {
+        for output in batch {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
             use ee_sim::world::graphic_effects::GraphicEffectId;
             let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());
@@ -2881,7 +2882,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.mTownID = id;
         town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
-        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle]);
+        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle.raw_u64()]);
         (world, handle)
     };
     let (mut source, original) = make(3);
@@ -3212,9 +3213,8 @@ fn walk_patrol(
         script,
         tick_driver::offline::{advance, Inputs, Server, UnitArchive},
     };
-    use std::sync::Arc;
-    let source = Arc::new(source);
-    let mut resumed = Arc::new(resumed);
+    let source = Rc::new(source);
+    let mut resumed = Rc::new(resumed);
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
@@ -3229,7 +3229,7 @@ fn walk_patrol(
         points: Vec<[f32; 3]>,
         target: u32,
     }
-    let tick = |store: &Arc<WorldStore>| {
+    let tick = |store: &Rc<WorldStore>| {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
         });
@@ -3292,7 +3292,7 @@ fn walk_patrol(
             let server = Server::restore_turn(&fresh, &turn, None).unwrap();
             assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
             assert_eq!(fresh.inspect(capture), image);
-            resumed = Arc::new(fresh);
+            resumed = Rc::new(fresh);
             reloaded = true;
         }
     }

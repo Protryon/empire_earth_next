@@ -473,7 +473,7 @@ impl UnitHost for Host<'_> {
         &mut self,
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> (Option<ee_base::math::types::Ge3DPoint>, f32) {
         (
             crate::input::cu_direct::ground(&self.owner.camera.frame, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,

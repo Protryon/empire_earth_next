@@ -9,10 +9,10 @@ use crate::{
     world::game_hooks::WorldStore,
     World,
 };
-use std::sync::Arc;
+use std::rc::Rc;
 
 pub struct NativeSession {
-    pub(super) store: Arc<WorldStore>,
+    pub(super) store: Rc<WorldStore>,
     pub(super) round: OfflineRound,
     pub(super) server: Server,
     counters: [u32; 8],
@@ -44,7 +44,7 @@ impl NativeSession {
             return Err("missing native AI checkpoint");
         }
         saved.install_catalog_world(&mut world)?;
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         let weather = (1, StormSchedule::default().max_storms);
         let (server, round) = saved
             .resume(&store, Some(weather), None)
@@ -194,7 +194,7 @@ impl NativeSetup {
         let round = self.round.take().ok_or("missing native scenario")?;
         let weather = self.weather.take().ok_or("missing native weather")?;
         let mut session = NativeSession {
-            store: Arc::new(WorldStore::new(std::mem::take(&mut self.world))),
+            store: Rc::new(WorldStore::new(std::mem::take(&mut self.world))),
             round,
             server: Server { weather: Some(weather), ..Server::default() },
             counters: self.counters,

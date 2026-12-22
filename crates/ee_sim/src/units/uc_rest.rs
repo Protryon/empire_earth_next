@@ -768,8 +768,10 @@ pub mod game {
         fn target_continent(&mut self, target: u64) -> u64 {
             let world = self.0;
             let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(target));
-            crate::units::rec::order_terrain(world)
-                .map_or(0, |manager| manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y }))
+            let tile = crate::astar::continent_grid::TilePoint { x, y };
+            crate::ids::AreaHandle::opt_u64(
+                crate::units::rec::order_terrain(world).and_then(|manager| manager.continent_at_in(world, tile)),
+            )
         }
         fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64 {
             let world = self.0;
@@ -782,13 +784,13 @@ pub mod game {
             let candidates = tiles.into_iter().rev().map(|[x, y]| {
                 let continent = manager.continent_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
                 let tile = map.and_then(|m| m.tile(x.into(), y.into()));
-                let usable = continent != 0
+                let usable = continent.is_some()
                     && tile.is_some_and(|tile| {
                         crate::astar::objects::inspect_continent_in(world, continent, |c| c.category).unwrap_or(0)
                             == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
                             && tile.terrain_type() != TERRAIN_CLIFF
                     });
-                (continent, usable)
+                (crate::ids::AreaHandle::opt_u64(continent), usable)
             });
             choose_approach(target, candidates)
         }

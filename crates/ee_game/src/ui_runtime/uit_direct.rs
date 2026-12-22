@@ -738,13 +738,6 @@ pub(crate) fn cur_t_targetable(ctx: &CursorRead, sim_world: &ee_sim::World) -> b
         .unwrap_or(false)
 }
 
-// ---- the actions' and the chat log's Rust functions, called directly (LLE/UI round 4, fork D)
-
-#[cfg(not(test))]
-pub(crate) fn chat_log_clear() {
-    crate::menu::chat_log_ffi::ee_screens_chat_log_clear()
-}
-
 #[cfg(test)]
 mod button_tests {
     #[test]

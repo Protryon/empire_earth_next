@@ -1,5 +1,70 @@
 # Classic AI campaign
 
+## Copper defense and missing miners
+
+On 745 the town spent 1,235 of its 1,241 gold when the
+miners left. [Holding both metals](CLASSIC_COPPER_GAPS.md)
+advanced Bronze by 22 minutes. On a second map a longer
+blockade made that policy costly. We also tested replacing
+soldiers from the reserve. It saved 37 land citizens across
+four early windows, then lost a town in the longer follow-up.
+Both spending rules remain experimental.
+
+## Warships and army composition
+
+The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
+position in a plan, an accepted order and an active warship.
+Evidence from the human games led to tests of financing,
+assembly and calls for help. Sending waiting ships saved fishing
+boats on one coast. The later land battle there cost 52 more
+citizens.
+
+The [army vacancy checks](CLASSIC_ARMY_VACANCIES.md) found
+ships waiting for companions that had become obsolete. Ending
+the wait early put two ships to work five minutes sooner in
+one replay. In a second set of 16 games it also turned two
+wins into time limits. Keep production cleanup separate from
+the army's deadline.
+
+## Raid targets and losses
+
+Classic logs the soldiers in each party from Copper onward.
+The [raid report](CLASSIC_RAID_TARGETS.md) links those members
+to combat hits and individual deaths. Seven groups
+in the first 14 replays targeted unreachable water. Requiring a
+walkable destination increased citizen kills by raiders from 53
+to 59 in the first four tests and from 202 to 214 in another six.
+Favoring metal sites found more workers in the second set, but
+the raids killed fewer known miners than with reachability alone.
+
+Regular land parties now use that reachability check from
+Copper. In [32 full pairs](CLASSIC_RAID_TARGETS.md#full-games-and-the-default)
+they finished with 137 fewer land citizens lost and 133 more
+enemy land deaths overall. The outcome remained six wins,
+four losses and 22 time limits. On 750 the raiders themselves
+killed 83 fewer citizens. We count the party's kills separately
+from losses across the whole battlefield.
+
+## Obsolete orders and blocked sites
+
+Classic now [releases unpaid costs](CLASSIC_QUEUE_ACCOUNTING.md)
+when an advance removes an order. A replacement for a blocked
+building counts once, after a successful cancellation. In four
+saved games the AI removed 135 units from its queues without
+previously removing them from the waiting count. Clearing those
+entries preserved the simulation ticks.
+
+## Hospitals between raids
+
+Classic sends a [wounded home guard](CLASSIC_GUARD_CARE.md)
+to a nearby hospital when the town is quiet. A guard on a visit
+can still answer a defense call. In five matched encounters the
+first patients had a combined 607 HP two minutes later against
+250 without the visit. Across two sets of 16 games Classic lost
+132 fewer soldiers and 22 fewer boats, with two more land
+citizens lost. One map got substantially worse. The tests cover
+using a hospital the AI already built.
+
 ## Settlement construction
 
 Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)

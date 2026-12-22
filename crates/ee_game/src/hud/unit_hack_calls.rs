@@ -94,10 +94,7 @@ impl<C: Cpp + ?Sized> UnitHackHost for FormHost<'_, C> {
         self.c.mouse_left_just_unpressed()
     }
     fn point_under(&mut self, point: [f32; 2], sim_world: &ee_sim::World) -> Option<[f32; 2]> {
-        self.c.uh_point_reset();
-        let found = self.c.uh_point(point[0], point[1], sim_world);
-        let at = [self.c.uh_point_x(), self.c.uh_point_y()];
-        found.then_some(at)
+        self.c.uh_point(point[0], point[1], sim_world).map(|at| [at.x, at.y])
     }
 }
 
@@ -183,8 +180,7 @@ mod tests {
     fn selections_keys_place_and_point() {
         let sim_world = &ee_sim::World::new();
         let mut fake = Fake::default();
-        fake.answer("uh_point", &[1]);
-        fake.answer("uh_point_x", &[7]).answer("uh_point_y", &[8]);
+        fake.answer("uh_point", &[7]);
         let mut lists = UnitLists { object_count: 5, object: Some(4), player: Some(2) };
         let mut h = FormHost { player: 0, c: &mut fake, lists: &mut lists };
         assert_eq!(h.combo_selection(), Some(4));
@@ -196,11 +192,11 @@ mod tests {
         h.key(HackKey::Shift);
         h.key(HackKey::Control);
         h.send_place(12, 3, [1.5, 2.5]);
-        assert_eq!(h.point_under([1.5, 2.5], sim_world), Some([7.0, 8.0]));
+        assert_eq!(h.point_under([1.5, 2.5], sim_world), Some([7.0, 7.0]));
         assert_eq!(
             fake.calls(),
             "key_shift_value()\nuh_control_value()\nuh_send_place(12, 1.5, 2.5, 3)\n\
-             uh_point_reset()\nuh_point(1.5, 2.5)\nuh_point_x()\nuh_point_y()"
+             uh_point(1.5, 2.5)"
         );
     }
 

@@ -99,11 +99,15 @@ pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::S
         let scene = super::render_object::scene_of(g);
         (scene.grid_phase(), scene.environment(|e| e.env.camera_yaw))
     };
+    let (cinematic, collision_spheres) = {
+        let frame = super::ro_views::snapshot();
+        (frame.in_cinematic, frame.collision_spheres)
+    };
     let scene = EeGfxUnitsScene {
         viewport: &camera.frame,
         orthographic: super::orthographic(),
-        cinematic: super::ro_views::snapshot().in_cinematic,
-        collision_spheres: crate::gamecpp::records::world_fields(session).mShowCollisionSpheres,
+        cinematic,
+        collision_spheres,
         interpolate_frames: super::global_objects::with_settings(|p| p.mAnimationSmoothing),
         model_detail: super::global_objects::with_settings(|p| p.mModelDetail),
         free_camera: camera.free(),

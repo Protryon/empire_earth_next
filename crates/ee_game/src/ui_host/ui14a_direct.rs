@@ -1222,9 +1222,10 @@ pub(crate) fn update_command(
         if !input_direct::mouse_right_down() {
             drag.cancel();
         } else if drag.can_face {
-            let Some(target) = drag.projected_target(at) else {
+            if !drag.has_arrow() {
                 return;
-            };
+            }
+            let target = drag.projected_target(at);
             drag.update(at, target, obj_direct::window_size(false) as f32);
         }
         hud_model::publish_drag(drag);
@@ -1265,14 +1266,7 @@ pub(crate) fn update_command(
         }
         let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
-        let angle = drag.facing.or_else(|| {
-            drag.can_face.then(|| {
-                cu::cu_bounds_reset();
-                cu::cu_group_bounds(sim_world);
-                cu::cu_bounds_center();
-                drag.group_facing(Ge2DPoint { x: cu::cu_center_x(), y: cu::cu_center_y() })
-            })
-        });
+        let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
         hud_model::publish_drag(drag.clone());
         execute(point, angle, dragged, change.shift, sim_world);

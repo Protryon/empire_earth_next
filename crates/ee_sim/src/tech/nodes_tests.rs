@@ -1463,7 +1463,7 @@ fn a_walk_updates_its_epoch_title_before_publishing_it() {
 #[test]
 fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the_edit() {
     use crate::world::{
-        game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, GameWorld, LocalHost, WorldStore},
         outputs::Output,
     };
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1475,15 +1475,15 @@ fn research_delay_follows_the_reentrant_recipient_and_a_quiet_refresh_shares_the
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
             self.edits.fetch_add(1, Ordering::SeqCst);
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            assert_eq!(batch.into_records(), [Output::Researched(1000)]);
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            assert_eq!(batch, [Output::Researched(1000)]);
             {
                 let w = &mut *sim_world;
                 {

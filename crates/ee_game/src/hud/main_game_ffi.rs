@@ -3,12 +3,8 @@
 use crate::hud::main_game::*;
 use crate::hud::{hud_direct, hud_sends};
 use crate::iced_ui::{hud, hud_model};
-use crate::lobby::lobby_form::EE_SCREENS_GAME_LE_IS_CLIENT;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::menus_ffi::Form;
-use crate::menu::save_load::{EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_MULTIPLAYER_SESSION};
-use crate::menu::settings_form::EE_SCREENS_GAME_IS_SERVER;
-use crate::ui_host::{game_calls, game_cpp::Ffi, sgvw};
+use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, sgvw};
 use crate::ui_runtime::ui_objects;
 use ee_sim::world::WorldView;
 
@@ -17,64 +13,59 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
     crate::hud::main_game::dispatch(host, event, sim_world)
 }
 
-/// A read of the screens' shared view, which the world trace records.
-fn read(form: &mut Form, op: u32, a: u32, world: &ee_sim::World) -> u32 {
-    form.view(op, a, 0, world).unwrap_or(0)
-}
-
 /// Resolve the active session only for actions that need its services.
 fn event_owner() -> &'static crate::sim_world::WorldCell {
     crate::ui_runtime::ui_objects::ui().expect("active HUD interface").owner
 }
 
 impl MainGameHost for Form {
-    fn is_server(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_IS_SERVER, 0, world) != 0
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        game_view::is_server(&mut Ffi)
     }
-    fn is_client(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_LE_IS_CLIENT, 0, world) != 0
+    fn is_client(&mut self, _: &ee_sim::World) -> bool {
+        game_view::is_client(&mut Ffi)
     }
-    fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, world) != 0
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        game_view::is_multiplayer(&mut Ffi)
     }
-    fn ticks_processed(&mut self, world: &ee_sim::World) -> u32 {
-        read(self, EE_SCREENS_GAME_CTS_PROCESSED, 0, world)
+    fn ticks_processed(&mut self, _: &ee_sim::World) -> u32 {
+        game_view::ticks_processed(&mut Ffi)
     }
     fn in_editor(&mut self) -> bool {
         ui_objects::in_scenario_editor()
     }
     fn has_player(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_MG_HAS_PLAYER, 0, world) != 0
+        game_view::has_player(world)
     }
     fn airport_selected(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_MG_AIRPORT_SELECTED, 0, world) != 0
+        game_view::current_airport_selected(world)
     }
-    fn hot_key_mode(&mut self, world: &ee_sim::World) -> u32 {
-        read(self, EE_SCREENS_GAME_MG_HOT_KEY_MODE, 0, world)
+    fn hot_key_mode(&mut self, _: &ee_sim::World) -> u32 {
+        game_view::hot_key_mode(&mut Ffi)
     }
-    fn hidden_mode(&mut self, world: &ee_sim::World) -> u32 {
-        read(self, EE_SCREENS_GAME_MG_HIDDEN_MODE, 0, world)
+    fn hidden_mode(&mut self, _: &ee_sim::World) -> u32 {
+        game_view::hidden_mode(&mut Ffi)
     }
-    fn camera_mode(&mut self, world: &ee_sim::World) -> u32 {
-        read(self, EE_SCREENS_GAME_MG_CAMERA_MODE, 0, world)
+    fn camera_mode(&mut self, _: &ee_sim::World) -> u32 {
+        game_view::camera_mode()
     }
     fn speed_locked(&mut self, world: &ee_sim::World) -> bool {
-        read(self, EE_SCREENS_GAME_MG_LOCK_SPEED, 0, world) != 0
+        game_view::speed_locked(&mut Ffi, world)
     }
     fn game_speed(&mut self, world: &ee_sim::World) -> f32 {
-        f32::from_bits(read(self, EE_SCREENS_GAME_MG_GAME_SPEED, 0, world))
+        game_view::game_speed(world)
     }
-    fn speed_entry(&mut self, entry: SpeedEntry, world: &ee_sim::World) -> f32 {
-        f32::from_bits(read(self, EE_SCREENS_GAME_MG_SPEED_TABLE, entry as u32, world))
+    fn speed_entry(&mut self, entry: SpeedEntry, _: &ee_sim::World) -> f32 {
+        game_view::speed_entry(&mut Ffi, entry)
     }
-    fn string(&mut self, id: u32, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, world)
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
     fn ui_state(&mut self) -> i32 {
         hud_direct::ui_state(self.word())
     }
     fn ghosts(&mut self, world: &ee_sim::World) -> u32 {
-        read(self, EE_SCREENS_GAME_MG_GHOSTS, 0, world)
+        game_view::ghost_count(world)
     }
     fn unlock_cursor(&mut self) {
         hud_direct::lock_cursor(self.word(), false);

@@ -146,7 +146,7 @@ impl TextHost for TextFiles<'_> {
     fn ask(&mut self, job: Localization, question: &[u8]) {
         use crate::menu::dialog::request::{Answer, Request};
         let request = Request::new(question.to_vec(), [Some(Answer::Localization(job)), None]);
-        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION, request, false);
+        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::Display::Question, request);
     }
 }
 

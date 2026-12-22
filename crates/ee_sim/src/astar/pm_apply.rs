@@ -134,7 +134,12 @@ fn sub_location_in(world: &crate::World, r: &EeAStarCmRecord, id: i32) -> Option
 /// same World edit as the finished graph search. If the graph was replaced
 /// or is incomplete, complete the wait with no route instead of inventing
 /// a waypoint at the origin.
-pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[i32], from: u64) -> bool {
+pub(super) fn finish_request_in(
+    world: &mut crate::World,
+    request: u64,
+    path: &[i32],
+    from: Option<crate::ids::AreaHandle>,
+) -> bool {
     let manager = crate::astar::world_view::search_terrain(world);
     let mut locations = Vec::with_capacity(path.len());
     for &id in path {
@@ -231,10 +236,10 @@ mod tests {
         let mut world = crate::World::new();
         let mut manager = EeAStarCmRecord::new();
         assert_eq!(sub_location_in(&world, &manager, 0), None);
-        manager.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize].push(0);
+        manager.tables_mut().tables[EeAStarCmTable::PathSubSectors as usize].push(None);
         assert_eq!(sub_location_in(&world, &manager, 0), None);
         let handle = request::from_record_in(&mut world, RequestRecord::default());
-        assert!(!finish_request_in(&mut world, handle, &[0], 0));
+        assert!(!finish_request_in(&mut world, handle, &[0], None));
         assert_eq!(request::take_completed(&mut world, handle), Some(vec![]));
     }
 

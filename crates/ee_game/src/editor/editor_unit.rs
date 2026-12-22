@@ -345,11 +345,12 @@ pub trait UnitHost {
         at: ee_base::math::types::Ge2DPoint,
         sim_world: &mut ee_sim::World,
     ) -> Option<ee_base::math::types::Ge3DPoint>;
+    /// The map point under the mouse on the plane at `height`, and the window's width.
     fn command_target(
         &mut self,
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
-    ) -> (ee_base::math::types::Ge3DPoint, f32);
+    ) -> (Option<ee_base::math::types::Ge3DPoint>, f32);
     fn rotate_units(&mut self, action: usize, angle: f32);
     fn delete_at_mouse(&mut self, sim_world: &mut ee_sim::World);
     fn unit_view(&mut self) -> ee_base::math::types::GeRectangle;
@@ -1002,9 +1003,9 @@ mod tests {
         fn command_press(&mut self, _: usize, at: Ge2DPoint, _: &mut ee_sim::World) -> Option<Ge3DPoint> {
             (at.x > 250.0).then_some(Ge3DPoint { x: at.x, y: at.y, z: 4.0 })
         }
-        fn command_target(&mut self, at: Ge2DPoint, height: f32) -> (Ge3DPoint, f32) {
+        fn command_target(&mut self, at: Ge2DPoint, height: f32) -> (Option<Ge3DPoint>, f32) {
             assert_eq!(height, 4.0);
-            (Ge3DPoint { x: at.x, y: at.y, z: height }, 1000.)
+            (Some(Ge3DPoint { x: at.x, y: at.y, z: height }), 1000.)
         }
         fn rotate_units(&mut self, action: usize, angle: f32) {
             self.rotations.push((action, angle));

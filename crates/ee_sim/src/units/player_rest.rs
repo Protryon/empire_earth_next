@@ -150,7 +150,8 @@ impl crate::units::player::PlayerQuery for NearestTown {
         let (x, y) = self.point;
         let point = ee_base::sparse::TilePoint { x, y };
         closest_in_order(self.point, &lists[PlayerList::Towns], |town| {
-            crate::astar::cm_io::closest_town_tile(world, town, point, self.continent).map(|p| (p.x, p.y))
+            crate::astar::cm_io::closest_town_tile(world, crate::ids::TownHandle::from_u64(town), point, self.continent)
+                .map(|p| (p.x, p.y))
         })
     }
 }

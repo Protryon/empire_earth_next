@@ -15,9 +15,8 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text;
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::scenario_screens::{
-    ScenarioHost, EE_SCREENS_GAME_SI_FLAGS, EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_FLAG_IN_GAME,
-    EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY, EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START,
-    EE_SCREENS_TEXT_SI_BRIEFING, EE_SCREENS_TEXT_SI_HINTS, EE_SCREENS_TEXT_SI_HISTORY, SC_FORM_INTRO,
+    IntroPage, IntroView, EE_SCREENS_SI_BACK, EE_SCREENS_SI_BRIEFING, EE_SCREENS_SI_HINTS, EE_SCREENS_SI_HISTORY,
+    EE_SCREENS_SI_MAP, EE_SCREENS_SI_MOVIE, EE_SCREENS_SI_START, SC_FORM_INTRO,
 };
 
 /// Form ID (`dbuiforms.csv`).
@@ -155,25 +154,20 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn read(host: &mut impl ScenarioHost, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub(crate) fn read(host: &mut impl IntroView, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let button_labels = BUTTONS.iter().map(|b| string(b.string_id, sim_world)).collect();
         let no_description = string(IDS_NO_DESCRIPTION, sim_world);
 
-        let briefing =
-            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_BRIEFING, 0, sim_world))
-                .into_owned();
-        let history =
-            String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world))
-                .into_owned();
-        let hints = String::from_utf8_lossy(&host.text(FORM_SCENARIO_INTRO, EE_SCREENS_TEXT_SI_HINTS, 0, sim_world))
-            .into_owned();
+        let mut text = |page| String::from_utf8_lossy(&host.text(page, sim_world)).into_owned();
+        let briefing = text(IntroPage::Briefing);
+        let history = text(IntroPage::History);
+        let hints = text(IntroPage::Hints);
 
-        let has_map = host.open_intro_map(sim_world);
-        let has_sound = host.open_intro_sound(sim_world);
-        let flags = host.call(FORM_SCENARIO_INTRO, EE_SCREENS_GAME_SI_FLAGS, 0, 0, 0, 0, sim_world);
-        let in_game = (flags & EE_SCREENS_SI_FLAG_IN_GAME) != 0;
+        let has_map = host.open_map();
+        let has_sound = host.open_sound();
+        let in_game = host.flags(sim_world).in_game;
 
         Snapshot {
             button_labels,

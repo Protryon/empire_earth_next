@@ -8,6 +8,7 @@ use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::ops::ControlFlow;
 use std::panic::Location;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// A queued media release must still observe shutdown if it began after
@@ -343,7 +344,7 @@ impl crate::World {
 
 /// Production owners select a concrete store. They cannot run, skip or
 /// repeat the caller's simulation edit.
-pub trait GameWorld: Sync {
+pub trait GameWorld {
     /// Fixtures can model host callbacks without opening a second world borrow.
     #[cfg(test)]
     fn observe_phase(&self, _world: &mut crate::World) {}
@@ -367,7 +368,7 @@ pub trait GameWorld: Sync {
 
 /// Owns the original store for one Lua-free command. Its access descriptor
 /// never exposes the driver or admits another physics tick.
-pub struct ScriptCommand(pub(super) Arc<WorldStore>);
+pub struct ScriptCommand(pub(super) Rc<WorldStore>);
 
 impl ScriptCommand {
     pub(crate) fn store(&self) -> &WorldStore {
@@ -384,12 +385,9 @@ impl GameWorld for ScriptCommand {
 pub enum Access<'a> {
     Standalone(&'a WorldStore),
     /// Lua callbacks may outlive a tick, but cannot keep their arena alive.
-    StandaloneVm(&'a std::sync::Weak<WorldStore>),
+    StandaloneVm(&'a std::rc::Weak<WorldStore>),
     ScriptCommand(&'a ScriptCommand),
-    Connected {
-        store: &'a WorldStore,
-        sink: &'a dyn OutputSink,
-    },
+    Connected(&'a dyn Host),
     #[cfg(any(test, feature = "test-world"))]
     Fixture,
 }
@@ -403,18 +401,98 @@ pub enum ScenarioHeader {
     Daylight(f32),
 }
 
-/// Output delivery can reenter gameplay. Bind any network destination
-/// before releasing the store, then consume the records without its lock.
-pub trait OutputSink {
-    fn deliver(&self, batch: OutputBatch<'_>);
-    fn deliver_in(&self, batch: OutputBatch<'_>, _world: &mut crate::World) {
-        self.deliver(batch);
+/// The host of a tick's stages that let callbacks run between their edits. It has the World to itself for one edit at a
+/// time, and delivers what the edit queued after the World is free again.
+pub trait TickHost {
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World));
+}
+
+impl dyn TickHost + '_ {
+    /// Lock, edit, unlock, deliver. The only operation of a host.
+    #[track_caller]
+    pub fn edit<R>(&self, edit: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.edit_at(Location::caller(), edit)
+    }
+
+    pub(crate) fn edit_at<R>(
+        &self,
+        caller: &'static Location<'static>,
+        edit: impl FnOnce(&mut crate::World) -> R,
+    ) -> R {
+        let (mut edit, mut result) = (Some(edit), None);
+        self.commit(caller, &mut |world| result = Some(edit.take().expect("a host runs each edit once")(world)));
+        result.expect("a host runs each edit")
     }
 }
 
-pub struct OutputBatch<'a> {
-    _guard: parking_lot::ReentrantMutexGuard<'a, WorldAccess>,
-    records: Vec<super::outputs::Output>,
+/// Standalone callers take the queued records themselves.
+impl TickHost for WorldStore {
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        self.write_at(caller, edit);
+    }
+}
+
+/// The host of a World that other threads also use: every access goes through the host, which keeps them apart. It never
+/// lends the store.
+pub trait Host: TickHost {
+    fn session(&self) -> &Arc<SharedWorld>;
+    fn read(&self, caller: &'static Location<'static>, read: &mut dyn FnMut(&crate::World));
+    /// Take outputs that cannot wait for the end of the edit that made them. Whatever waits already goes first.
+    fn present(&self, outputs: Vec<Output>, world: &mut crate::World);
+    /// Deliver what waits, before an operation that depends on it.
+    fn present_waiting(&self, world: &mut crate::World);
+}
+
+impl dyn Host + '_ {
+    pub(crate) fn inspect<R>(&self, caller: &'static Location<'static>, read: impl FnOnce(&crate::World) -> R) -> R {
+        let (mut read, mut result) = (Some(read), None);
+        self.read(caller, &mut |world| result = Some(read.take().expect("a host runs each read once")(world)));
+        result.expect("a host runs each read")
+    }
+}
+
+/// A host whose World no other thread uses, so its store stands open. Implement `deliver` for outputs that come with
+/// the World free, or `deliver_in` for those that need it.
+pub trait LocalHost {
+    fn store(&self) -> &WorldStore;
+    fn deliver(&self, outputs: Vec<Output>) {
+        self.store().update(|world| self.deliver_in(outputs, world));
+    }
+    fn deliver_in(&self, outputs: Vec<Output>, _world: &mut crate::World) {
+        self.deliver(outputs);
+    }
+}
+
+impl<T: LocalHost> TickHost for T {
+    fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut crate::World)) {
+        let store = self.store();
+        let outputs = store.write_at(caller, |world| {
+            edit(world);
+            world.take_outputs()
+        });
+        if let Some(ready) = outputs.and_then(|outputs| store.ready_outputs(outputs)) {
+            self.deliver(ready);
+        }
+    }
+}
+
+impl<T: LocalHost> Host for T {
+    fn session(&self) -> &Arc<SharedWorld> {
+        &self.store().session
+    }
+    fn read(&self, caller: &'static Location<'static>, read: &mut dyn FnMut(&crate::World)) {
+        self.store().read_at(caller, read);
+    }
+    fn present(&self, outputs: Vec<Output>, world: &mut crate::World) {
+        if let Some(ready) = self.store().ready_outputs(outputs) {
+            self.deliver_in(ready, world);
+        }
+    }
+    fn present_waiting(&self, world: &mut crate::World) {
+        if let Some(ready) = self.store().waiting_outputs() {
+            self.deliver_in(ready, world);
+        }
+    }
 }
 
 impl crate::tech::calamity_record::OrderMedia {
@@ -426,16 +504,6 @@ impl crate::tech::calamity_record::OrderMedia {
 impl crate::tech::calamity_record::OrderObservation {
     pub(crate) fn emit(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
         owner.deliver_immediate(Output::ObserveOrder(self), sim_world);
-    }
-}
-
-impl OutputBatch<'_> {
-    pub fn records(&self) -> &[super::outputs::Output] {
-        &self.records
-    }
-
-    pub fn into_records(self) -> Vec<super::outputs::Output> {
-        self.records
     }
 }
 
@@ -469,7 +537,8 @@ impl dyn GameWorld + '_ {
     pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
         let caller = Location::caller();
         match self.access(caller) {
-            Access::Standalone(store) | Access::Connected { store, .. } => store.read_at(caller, f),
+            Access::Standalone(store) => store.read_at(caller, f),
+            Access::Connected(host) => host.inspect(caller, f),
             Access::ScriptCommand(command) => command.0.read_at(caller, f),
             Access::StandaloneVm(store) => store.upgrade().expect("closed Lua session").read_at(caller, f),
             #[cfg(any(test, feature = "test-world"))]
@@ -484,21 +553,19 @@ impl dyn GameWorld + '_ {
 
     #[track_caller]
     pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.edit_phase(|world| (f(world), true))
-    }
-
-    /// Prepare from live records and apply the resulting edit without releasing
-    /// the world between them. A read-only exit cannot drain pending outputs.
-    #[track_caller]
-    #[cfg(test)]
-    pub(crate) fn prepare_update<R, F: FnOnce(&mut crate::World) -> R>(
-        &self,
-        prepare: impl FnOnce(&crate::World) -> ControlFlow<R, F>,
-    ) -> R {
-        self.edit_phase(|world| match prepare(world) {
-            ControlFlow::Break(result) => (result, false),
-            ControlFlow::Continue(edit) => (edit(world), true),
-        })
+        let caller = Location::caller();
+        match self.access(caller) {
+            Access::Standalone(store) => store.write_at(caller, f),
+            Access::ScriptCommand(command) => command.0.write_at(caller, f),
+            Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
+            Access::Connected(host) => (host as &dyn TickHost).edit_at(caller, f),
+            Access::Fixture => {
+                let mut f = Some(f);
+                let mut out = None;
+                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w)));
+                out.expect("missing fixture write")
+            }
+        }
     }
 }
 
@@ -508,21 +575,17 @@ impl dyn GameWorld + '_ {
     /// session must never retain one beyond this delivery point.
     pub(crate) fn deliver_immediate(&self, output: Output, sim_world: &mut crate::World) {
         self.flush_outputs_in(sim_world);
-        if let Access::Connected { store, sink } = self.access(Location::caller()) {
-            let guard = store.arena.lock();
-            let records = guard.ready_outputs(vec![output]).expect("synchronous output delivery");
-            sink.deliver_in(OutputBatch { _guard: guard, records }, sim_world);
+        if let Access::Connected(host) = self.access(Location::caller()) {
+            debug_assert!(!output.can_defer(), "a synchronous output cannot wait");
+            host.present(vec![output], sim_world);
         }
     }
 
     /// Cast and upgrade transactions consume live records. Publish earlier
     /// deferred events before resolving their first player or asset.
     pub(crate) fn flush_before_transaction(&self, sim_world: &mut crate::World) {
-        if let Access::Connected { store, sink } = self.access(Location::caller()) {
-            let guard = store.arena.lock();
-            if let Some(records) = guard.pending_for(std::thread::current().id()) {
-                sink.deliver_in(OutputBatch { _guard: guard, records }, sim_world);
-            }
+        if let Access::Connected(host) = self.access(Location::caller()) {
+            host.present_waiting(sim_world);
         }
     }
 
@@ -531,7 +594,8 @@ impl dyn GameWorld + '_ {
     #[track_caller]
     pub(crate) fn tick_session(&self) -> Option<&SharedWorld> {
         match self.access(Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => Some(&store.session),
+            Access::Standalone(store) => Some(&store.session),
+            Access::Connected(host) => Some(host.session()),
             Access::StandaloneVm(_) | Access::ScriptCommand(_) => None,
             #[cfg(any(test, feature = "test-world"))]
             Access::Fixture => None,
@@ -570,10 +634,9 @@ impl dyn GameWorld + '_ {
     }
 
     pub(crate) fn publish_in(access: Access<'_>, sim_world: &mut crate::World) {
-        if let Access::Connected { store, sink } = access {
-            let guard = store.arena.lock();
-            if let Some(records) = sim_world.take_outputs().and_then(|batch| guard.ready_outputs(batch)) {
-                sink.deliver_in(OutputBatch { _guard: guard, records }, sim_world);
+        if let Access::Connected(host) = access {
+            if let Some(outputs) = sim_world.take_outputs() {
+                host.present(outputs, sim_world);
             }
         }
     }
@@ -635,31 +698,6 @@ impl dyn GameWorld + '_ {
             resumed = Some((state, delivered));
         }
     }
-
-    #[track_caller]
-    #[cfg(any(test, feature = "test-world"))]
-    fn edit_phase<R>(&self, f: impl FnOnce(&mut crate::World) -> (R, bool)) -> R {
-        let caller = Location::caller();
-        match self.access(caller) {
-            Access::Standalone(store) => store.write_at(caller, f).0,
-            Access::ScriptCommand(command) => command.0.write_at(caller, f).0,
-            Access::StandaloneVm(_) => panic!("Lua writes require an active script command"),
-            Access::Connected { store, sink } => {
-                let (result, batch) = store.commit_phase(caller, f);
-                if let Some(batch) = batch {
-                    sink.deliver(batch);
-                }
-                result
-            }
-            #[cfg(any(test, feature = "test-world"))]
-            Access::Fixture => {
-                let mut f = Some(f);
-                let mut out = None;
-                self.write(caller, &mut |w| out = Some(f.take().expect("one fixture write")(w).0));
-                out.expect("missing fixture write")
-            }
-        }
-    }
 }
 
 pub(crate) use load_queue::WorldFixup;
@@ -687,63 +725,49 @@ thread_local! {
     static TEST_WORLD: WorldAccess = WorldAccess::new(crate::World::new());
 }
 
-/// A complete arena owner for callers without a game installation. The game
-/// uses the same store inside its frame gate. Reentry takes the recursive
-/// mutex and reaches the nested-borrow check instead of deadlocking.
+/// Owns one World. It is for one thread at a time: a host with several, such as the game, keeps them apart itself.
+/// A nested access reaches the borrow check and stops with both callers.
 ///
 /// Standalone drivers should consume [`crate::World::take_outputs`] between
 /// operations. No renderer answers are supplied by this store.
 pub struct WorldStore {
     // Session identity is fixed at installation, just as it is for WorldAccess.
-    // Reading it must not wait for an arena edit or output delivery.
     session: Arc<SharedWorld>,
-    arena: parking_lot::ReentrantMutex<WorldAccess>,
-    has_teams: std::sync::atomic::AtomicBool,
+    arena: WorldAccess,
 }
 
 impl WorldStore {
-    /// A platform callback can be invoked synchronously while a command is running.
-    /// Leave its queued events for the next pump in that case.
-    pub fn borrowed_on_current_thread(&self) -> bool {
-        self.arena.is_owned_by_current_thread()
-    }
-
     /// Recover the private candidate once native replay has left all callbacks.
     #[cfg(not(test))]
     pub(crate) fn into_world(self) -> crate::World {
-        self.arena.into_inner().world.into_inner()
+        self.arena.world.into_inner()
     }
 
     pub fn new(world: crate::World) -> Self {
-        Self {
-            session: world.shared.clone(),
-            has_teams: std::sync::atomic::AtomicBool::new(world.has_teams()),
-            arena: parking_lot::ReentrantMutex::new(WorldAccess::new(world)),
-        }
-    }
-
-    /// The server can test the last committed team state while it holds its
-    /// send lock, without blocking behind an edit that needs the same lock.
-    pub fn has_teams(&self) -> bool {
-        self.has_teams.load(std::sync::atomic::Ordering::Acquire)
+        Self { session: world.shared.clone(), arena: WorldAccess::new(world) }
     }
 
     pub fn shared(&self) -> Arc<SharedWorld> {
         Arc::clone(&self.session)
     }
 
-    /// Collect owned notifications from connected edits until the host
-    /// drains this phase. Nested operations join the current phase. The
-    /// guard holds neither the store lock nor a World borrow while running.
-    pub fn defer_outputs(&self) -> Option<OutputPhase<'_>> {
-        let guard = self.arena.lock();
-        let mut phases = guard.phases.borrow_mut();
+    /// Keep owned notifications of this thread's edits until the host ends the phase, or a record comes that cannot
+    /// wait. False in a phase that has already begun. The host must end it on every way out, and what waits is lost
+    /// then.
+    #[must_use]
+    pub fn begin_phase(&self) -> bool {
+        let mut phases = self.arena.phases.borrow_mut();
         let thread = std::thread::current().id();
         if phases.iter().any(|phase| phase.thread == thread) {
-            return None;
+            return false;
         }
         phases.push(Deferred { thread, records: Vec::new() });
-        Some(OutputPhase { store: self, thread, local: std::marker::PhantomData })
+        true
+    }
+
+    pub fn end_phase(&self) {
+        let thread = std::thread::current().id();
+        self.arena.phases.borrow_mut().retain(|phase| phase.thread != thread);
     }
 
     #[track_caller]
@@ -757,60 +781,21 @@ impl WorldStore {
     }
 
     pub fn read_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-        self.arena.lock().read(caller, f)
-    }
-
-    /// Queue a synchronous host callback that needs to borrow this store
-    /// again. The edit retains the store lock until callbacks finish.
-    pub fn after_edit(&self, callback: impl FnOnce() + Send + 'static) {
-        let access = self.arena.lock();
-        if access.world.try_borrow().is_ok() {
-            callback();
-        } else {
-            access.after_edit.borrow_mut().push(Box::new(callback));
-        }
+        self.arena.read(caller, f)
     }
 
     pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-        self.edit(&self.arena.lock(), caller, f)
+        self.arena.write(caller, f)
     }
 
-    fn edit<R>(
-        &self,
-        access: &WorldAccess,
-        caller: &'static Location<'static>,
-        f: impl FnOnce(&mut crate::World) -> R,
-    ) -> R {
-        access.write(caller, |world| {
-            let result = f(world);
-            self.has_teams.store(world.has_teams(), std::sync::atomic::Ordering::Release);
-            result
-        })
+    /// The outputs of one edit, unless they can wait for the end of this thread's phase. Those that waited go first.
+    pub fn ready_outputs(&self, outputs: Vec<Output>) -> Option<Vec<Output>> {
+        self.arena.ready_outputs(outputs)
     }
 
-    /// Commit a host edit and return any events ready for delivery. The World
-    /// borrow ends here. A returned batch keeps only the store lock until
-    /// the host binds any live network destination and consumes the batch.
-    pub fn commit_at<R>(
-        &self,
-        caller: &'static Location<'static>,
-        f: impl FnOnce(&mut crate::World) -> R,
-    ) -> (R, Option<OutputBatch<'_>>) {
-        self.commit_phase(caller, |world| (f(world), true))
-    }
-
-    fn commit_phase<R>(
-        &self,
-        caller: &'static Location<'static>,
-        f: impl FnOnce(&mut crate::World) -> (R, bool),
-    ) -> (R, Option<OutputBatch<'_>>) {
-        let guard = self.arena.lock();
-        let (result, outputs) = self.edit(&guard, caller, |world| {
-            let (result, edited) = f(world);
-            (result, if edited { world.take_outputs() } else { None })
-        });
-        let ready = outputs.and_then(|records| guard.ready_outputs(records));
-        (result, ready.map(|records| OutputBatch { _guard: guard, records }))
+    /// What waits for the end of this thread's phase. Outputs made by its delivery wait for the next call.
+    pub fn waiting_outputs(&self) -> Option<Vec<Output>> {
+        self.arena.pending_for(std::thread::current().id())
     }
 }
 
@@ -820,7 +805,7 @@ impl Default for WorldStore {
     }
 }
 
-impl GameWorld for std::sync::Weak<WorldStore> {
+impl GameWorld for std::rc::Weak<WorldStore> {
     fn access(&self, _: &'static Location<'static>) -> Access<'_> {
         Access::StandaloneVm(self)
     }
@@ -837,33 +822,6 @@ struct Deferred {
     records: Vec<Output>,
 }
 
-/// Only the thread that began a phase can consume its records. An aborted
-/// phase drops undelivered notifications instead of leaking them to a later tick.
-#[must_use]
-pub struct OutputPhase<'a> {
-    store: &'a WorldStore,
-    thread: std::thread::ThreadId,
-    local: std::marker::PhantomData<std::rc::Rc<()>>,
-}
-
-impl OutputPhase<'_> {
-    /// Drain in waves. Notifications generated by delivery join the next
-    /// wave after every record that was already pending.
-    pub fn take_pending(&self) -> Option<Vec<Output>> {
-        self.store.arena.lock().pending_for(self.thread)
-    }
-}
-
-impl Drop for OutputPhase<'_> {
-    fn drop(&mut self) {
-        let guard = self.store.arena.lock();
-        let mut phases = guard.phases.borrow_mut();
-        if let Some(i) = phases.iter().position(|phase| phase.thread == self.thread) {
-            phases.swap_remove(i);
-        }
-    }
-}
-
 /// Owns the simulation world and checks each leaf borrow, independently of any
 /// other world on the thread. The game synchronizes access between threads.
 /// Even a read requires an exclusive borrow because callbacks may mutate the
@@ -873,7 +831,6 @@ pub struct WorldAccess {
     shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     phases: RefCell<Vec<Deferred>>,
-    after_edit: RefCell<Vec<Box<dyn FnOnce() + Send>>>,
     caller: Cell<&'static Location<'static>>,
 }
 
@@ -884,7 +841,6 @@ impl WorldAccess {
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             phases: RefCell::default(),
-            after_edit: RefCell::default(),
             caller: Cell::new(Location::caller()),
         }
     }
@@ -964,26 +920,20 @@ impl WorldAccess {
         struct Edit<'a> {
             world: RefMut<'a, crate::World>,
             before: Option<usize>,
-            access: &'a WorldAccess,
         }
         impl Drop for Edit<'_> {
             fn drop(&mut self) {
                 if let Some(before) = self.before {
                     self.world.outputs.truncate(before);
-                    self.access.after_edit.borrow_mut().clear();
                 }
             }
         }
         let world = self.borrow(caller);
         let before = Some(world.outputs.len());
-        let mut edit = Edit { world, before, access: self };
+        let mut edit = Edit { world, before };
         let result = f(&mut edit.world);
         edit.before = None;
         drop(edit);
-        let callbacks = self.after_edit.take();
-        for callback in callbacks {
-            callback();
-        }
         result
     }
 }
@@ -1040,29 +990,21 @@ impl GameSession {
 
 #[test]
 fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
-    use std::{sync::mpsc, time::Duration};
     let store = WorldStore::default();
     let other = WorldStore::default();
     let data = Arc::new(ee_data::tables::SimulationData::default());
     store.update(|world| world.install_data(data.clone()));
     assert_eq!(Arc::strong_count(&data), 2);
     let owner: &dyn GameWorld = &store;
-    std::thread::scope(|scope| {
-        let (send, receive) = mpsc::channel();
-        let guard = store.arena.lock();
-        scope.spawn(move || send.send(owner.tick_session().unwrap()).unwrap());
-        let session = receive.recv_timeout(Duration::from_secs(5));
-        drop(guard);
-        let session = session.expect("session lookup blocked on the world");
-        store.update(|world| world.install_data(Default::default()));
-        assert_eq!(Arc::strong_count(&data), 1);
-        assert!(!std::ptr::eq(session, other.session.as_ref()));
-    });
+    let session = store.update(|_| owner.tick_session().unwrap());
+    store.update(|world| world.install_data(Default::default()));
+    assert_eq!(Arc::strong_count(&data), 1);
+    assert!(!std::ptr::eq(session, other.session.as_ref()));
 }
 
 #[test]
 fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
-    let store = Arc::new(WorldStore::default());
+    let store = Rc::new(WorldStore::default());
     let order = store.inspect(crate::World::gameplay_shuffle);
     store.update(|world| {
         world.observe_draws(|seed, world| {
@@ -1093,7 +1035,7 @@ fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
 
 #[test]
 fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
-    let store = Arc::new(WorldStore::default());
+    let store = Rc::new(WorldStore::default());
     let other = WorldStore::default();
     let seed = || store.inspect(|world| world.gameplay_seed());
     let expected = ee_base::random::RandomStream::default();
@@ -1166,47 +1108,12 @@ fn a_pending_draw_neither_retains_the_session_nor_redirects_to_another_owner() {
 }
 
 #[test]
-fn commit_publishes_team_presence_before_delivery_and_retains_the_store_lock() {
-    let mut world = crate::World::new();
-    world.teams = Arc::new(vec![vec![1, 2]]);
-    let first = WorldStore::new(world);
-    let other = WorldStore::default();
-    assert!(first.has_teams());
-    assert!(!other.has_teams());
-    let (tick, batch) = first.commit_at(Location::caller(), |w| {
-        w.teams = Arc::default();
-        assert!(first.has_teams());
-        w.request_replant(17);
-        w.note_tick();
-        w.tick_count()
-    });
-    let batch = batch.unwrap();
-    assert_eq!(tick, 1);
-    assert_eq!(first.inspect(crate::World::tick_count), tick);
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            assert!(first.arena.try_lock().is_none());
-            assert!(!first.has_teams());
-        });
-    });
-    assert_eq!(batch.into_records(), [Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(17) }]);
-    first.update(|w| w.teams = Arc::new(vec![vec![3]]));
-    assert!(first.has_teams());
-    assert!(!other.has_teams());
-}
-
-#[test]
-fn world_borrows_are_local_to_the_owner_and_exclusive_between_threads() {
+fn world_borrows_are_local_to_the_owner() {
     let first = WorldStore::default();
     let second = WorldStore::default();
-    let caller = Location::caller();
-    first.write_at(caller, |_| {
-        second.read_at(caller, |_| ());
-        std::thread::scope(|scope| {
-            scope.spawn(|| assert!(first.arena.try_lock().is_none()));
-        });
-    });
-    assert!(first.arena.try_lock().is_some());
+    first.update(|_| second.inspect(|_| ()));
+    let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| first.update(|_| first.inspect(|_| ()))));
+    assert!(nested.is_err());
 }
 
 #[cfg(test)]
@@ -1222,13 +1129,16 @@ mod phase_tests {
 
     impl GameWorld for Session {
         fn access(&self, _: &'static Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.delivered.lock().unwrap().push(batch.into_records());
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            self.delivered.lock().unwrap().push(batch);
         }
     }
 
@@ -1241,24 +1151,13 @@ mod phase_tests {
     }
 
     #[test]
-    fn read_only_preparation_leaves_pending_output_for_the_next_committed_edit() {
+    fn a_read_leaves_pending_output_for_the_next_committed_edit() {
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
         session.store.update(|world| world.improvement_rejected(vec![1]));
-        let apply = |ready: bool| {
-            owner.prepare_update(|_| {
-                if !ready {
-                    return ControlFlow::Break(false);
-                }
-                ControlFlow::Continue(|world: &mut crate::World| {
-                    world.improvement_rejected(vec![2]);
-                    true
-                })
-            })
-        };
-        assert!(!apply(false));
+        assert!(owner.inspect(crate::World::has_outputs));
         assert!(session.delivered.lock().unwrap().is_empty());
-        assert!(apply(true));
+        notify(owner, 2);
         assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1), notice(2)]]);
     }
 
@@ -1267,13 +1166,13 @@ mod phase_tests {
         use crate::world::outputs::PlayerAlert;
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
-        let phase = session.store.defer_outputs().unwrap();
+        assert!(session.store.begin_phase());
         let ping = PlayerAlert::Ping { x: 3, y: 7 };
         owner.update(|world| world.player_alert(PlayerAlert::StopPing));
         owner.update(|world| world.player_alert(ping));
         assert!(session.delivered.lock().unwrap().is_empty());
         assert_eq!(
-            phase.take_pending(),
+            session.store.waiting_outputs(),
             Some(vec![Output::PlayerAlert(PlayerAlert::StopPing), Output::PlayerAlert(ping)])
         );
     }
@@ -1283,7 +1182,7 @@ mod phase_tests {
         use crate::tech::calamity_record::OrderObservation;
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
-        let phase = session.store.defer_outputs().unwrap();
+        assert!(session.store.begin_phase());
         notify(owner, 1);
         owner.update(|world| owner.flush_before_transaction(world));
         owner.update(|world| owner.flush_before_transaction(world));
@@ -1293,14 +1192,14 @@ mod phase_tests {
             *session.delivered.lock().unwrap(),
             [vec![notice(1)], vec![notice(2), Output::ObserveOrder(OrderObservation::SpecialLocation)]]
         );
-        assert!(phase.take_pending().is_none());
+        assert!(session.store.waiting_outputs().is_none());
     }
 
     #[test]
     fn replant_flushes_the_prefix_before_a_route_can_change() {
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
-        let phase = session.store.defer_outputs().unwrap();
+        assert!(session.store.begin_phase());
         notify(owner, 1);
         notify(owner, 2);
         assert!(session.delivered.lock().unwrap().is_empty());
@@ -1310,26 +1209,23 @@ mod phase_tests {
             [vec![notice(1), notice(2), Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(3) }]]
         );
         notify(owner, 4);
-        assert_eq!(phase.take_pending(), Some(vec![notice(4)]));
-        assert_eq!(phase.take_pending(), None);
+        assert_eq!(session.store.waiting_outputs(), Some(vec![notice(4)]));
+        assert_eq!(session.store.waiting_outputs(), None);
     }
 
     #[test]
-    fn reentry_appends_after_the_detached_wave_and_phases_are_local() {
+    fn reentry_appends_after_the_detached_wave_and_phases_are_local_to_the_session() {
         let session = Session::default();
         let other = Session::default();
-        let phase = session.store.defer_outputs().unwrap();
+        assert!(session.store.begin_phase());
         notify(&session, 1);
         notify(&other, 9);
         notify(&session, 2);
-        std::thread::scope(|scope| {
-            scope.spawn(|| notify(&session, 8));
-        });
         let mut seen = Vec::new();
-        while let Some(wave) = phase.take_pending() {
+        while let Some(wave) = session.store.waiting_outputs() {
             for item in wave {
                 if item == notice(1) {
-                    assert!(session.store.defer_outputs().is_none());
+                    assert!(!session.store.begin_phase());
                     notify(&session, 3);
                 }
                 seen.push(item);
@@ -1337,36 +1233,14 @@ mod phase_tests {
         }
         assert_eq!(seen, [notice(1), notice(2), notice(3)]);
         assert_eq!(*other.delivered.lock().unwrap(), [vec![notice(9)]]);
-        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(8)]]);
+        assert!(session.delivered.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn callbacks_reenter_after_the_edit_in_order_and_unwinding_discards_them() {
-        let store = std::sync::Arc::new(WorldStore::default());
-        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            store.update(|_| {
-                store.after_edit(|| panic!("abandoned callback"));
-                panic!("abandon edit");
-            });
-        }));
-        assert!(failed.is_err());
-        store.update(|world| {
-            for unit in [1, 2] {
-                let target = store.clone();
-                store.after_edit(move || target.update(|world| world.request_replant(unit)));
-            }
-            assert!(!world.has_outputs());
-        });
-        let expected = [1, 2].map(|id| Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(id) });
-        assert_eq!(store.update(|world| world.take_outputs()).unwrap(), expected);
-    }
-
-    #[test]
-    fn unwind_drops_pending_and_uncommitted_records_and_restores_immediate_delivery() {
+    fn unwind_drops_uncommitted_records() {
         let session = Session::default();
         let owner: &dyn GameWorld = &session;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _phase = session.store.defer_outputs().unwrap();
             notify(owner, 1);
             owner.update(|world| {
                 world.request_replant(2);
@@ -1375,6 +1249,6 @@ mod phase_tests {
         }));
         assert!(result.is_err());
         notify(owner, 3);
-        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(3)]]);
+        assert_eq!(*session.delivered.lock().unwrap(), [vec![notice(1)], vec![notice(3)]]);
     }
 }

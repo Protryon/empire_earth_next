@@ -23,7 +23,7 @@ use ee_sim::{
     },
     World,
 };
-use std::sync::Arc;
+use std::rc::Rc;
 
 fn queue_two_ticks(world: &mut World) {
     world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.shared.clock.saved() });
@@ -133,7 +133,7 @@ fn area_icons_without_a_manager_preserve_the_same_checkpoint_at_low_and_high_det
         drop(world.take_outputs());
         let bytes = world.checkpoint_projectiles().unwrap();
         queue_two_ticks(&mut world);
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
         store.inspect(|w| {
             assert_eq!(w.units().holders(key), Some(2));
@@ -160,7 +160,7 @@ fn icons_follow_the_swapped_unit_and_consume_counts_only_in_effect_order() {
         assert!(world.queue_unit_swap(UnitSwap { old, new }));
         world.units_mut().get_mut(old).unwrap().complex.mNumAreaEffects = 1;
         world.units_mut().get_mut(new).unwrap().complex.mNumAreaEffects = 1;
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         store.update(|sim_world| flush_world(store.as_ref(), sim_world));
         let mut server = Server::default();
         let state = || {
@@ -211,7 +211,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
         place: EffectPlace::BetweenUnits { from, to },
     };
     let shot = world.create_effect(request).handle;
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     for _ in 0..2 {
         assert!(advance(&store, Inputs::default()).unwrap().is_none());
         store.inspect(|world| {
@@ -233,7 +233,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     let request =
         |i| EffectRequest { graphic_effect: graphics.get(i) as u64, place: EffectPlace::BetweenUnits { from, to } };
     let shot = world.create_effect(request(1)).handle;
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     let step = server.step(&store, None, Turn::default());
     assert!(step.tick.unwrap().is_none());
@@ -301,7 +301,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     let canceled = launch(&mut world, 2);
     assert!(world.checkpoint_projectiles().is_err()); // outputs still queued
     queue_two_ticks(&mut world);
-    let live = Arc::new(WorldStore::new(world));
+    let live = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
     live.update(|w| {
@@ -328,8 +328,8 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     assert_eq!([c, d].map(|key| other.units().holders(key).unwrap()), [3, 4]);
     assert_eq!(other.checkpoint_projectiles().unwrap(), bytes);
 
-    let restored = Arc::new(WorldStore::new(other));
-    let finish = |store: &Arc<WorldStore>, server: &mut Server, keys: [UnitId; 2]| {
+    let restored = Rc::new(WorldStore::new(other));
+    let finish = |store: &Rc<WorldStore>, server: &mut Server, keys: [UnitId; 2]| {
         let tick = server.step(store, None, Turn::default());
         assert!(tick.tick.unwrap().is_some());
         let points: Vec<_> = tick
@@ -405,7 +405,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
         place: EffectPlace::UnitToPoint { unit, at: Ge3DPoint::new(4., 5., 6.), goal_index: 0 },
     });
     queue_two_ticks(&mut src);
-    let store = Arc::new(WorldStore::new(src));
+    let store = Rc::new(WorldStore::new(src));
     let first = Server::default().step(&store, None, Turn::default());
     assert!(first.tick.unwrap().is_some());
     assert!(first.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
@@ -419,7 +419,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     other.restore_gameplay_seed(store.inspect(|world| world.gameplay_seed()));
     other.restore_projectiles(&bytes).unwrap();
     assert_eq!(other.units().holders(id), Some(2));
-    let restored = Arc::new(WorldStore::new(other));
+    let restored = Rc::new(WorldStore::new(other));
     let last = Server::default().step(&restored, None, Turn::default());
     assert!(last.tick.unwrap().is_some());
     assert!(!last.outputs.iter().any(|event| matches!(event, Output::Effect { .. })));
@@ -443,7 +443,7 @@ fn startup_replays_completed_swaps_in_launch_order() {
         world.create_effect(launch(2));
         let swap = UnitSwap { old: victim, new: source };
         assert!(world.queue_unit_swap(swap));
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         store.update(|sim_world| flush_world(store.as_ref(), sim_world));
         // This beam is newer than the swap. It keeps its original target.
         store.update(|w| w.create_effect(launch(2)));
@@ -490,7 +490,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
         world.units_mut().get_mut(other).unwrap().unit.mComplexUnit = Some(other);
         assert!(!world.queue_unit_swap(UnitSwap { old: source, new: victim }));
         queue_two_ticks(&mut world);
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         let mut server = Server::default();
         let mut draws = RandomStream::default();
         draws.set_seed(123);
@@ -565,7 +565,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
         });
     }
     queue_two_ticks(&mut world);
-    let live = Arc::new(WorldStore::new(world));
+    let live = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&live, None, Turn::default()).tick.unwrap().is_some());
     live.update(|w| {
@@ -594,13 +594,13 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
     assert_ne!(keys, [a, b]);
     let holds = |w: &World| keys.map(|key| w.units().holders(key).unwrap());
     assert_eq!(holds(&world), [1, 1]);
-    let resumed = Arc::new(WorldStore::new(world));
+    let resumed = Rc::new(WorldStore::new(world));
     let mut restored = archive.restore_turn(&resumed, None).unwrap();
     assert_eq!(resumed.inspect(holds), [3, 3]);
     assert_eq!(resumed.inspect(|w| w.units().get(keys[0]).unwrap().complex.mNumAreaEffects), 1);
     assert_eq!(save(&resumed, &restored, MatchUnits::Roster).unwrap(), bytes);
 
-    let finish = |store: &Arc<WorldStore>, server: &mut Server| {
+    let finish = |store: &Rc<WorldStore>, server: &mut Server| {
         let step = server.step(store, None, Turn::default());
         assert!(step.tick.unwrap().is_some());
         let impacts: Vec<_> = step
@@ -647,7 +647,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
 #[test]
 fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
     let (world, [(id, source), _]) = fixture(true);
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
     store.update(|world| {
@@ -675,7 +675,7 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
 #[test]
 fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
     let (world, [(id, source), (old, target)]) = fixture(false);
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     let mut server = Server::default();
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_none());
     let replacement = store.update(|world| {
@@ -761,7 +761,7 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
     assert!(world.restore_native_effects(&bytes, (0, 288)).is_err());
     let graphic = world.shared.graphic_effects.get(3) as u64;
     queue_two_ticks(&mut world);
-    let store = Arc::new(WorldStore::new(world));
+    let store = Rc::new(WorldStore::new(world));
     let turn = Server::default().step(&store, None, Turn::default());
     assert!(turn.tick.unwrap().is_some());
     let impacts: Vec<_> = turn
@@ -894,7 +894,7 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     resumed.restore_projectiles(&checkpoint).unwrap();
     assert_eq!(resumed.checkpoint_projectiles().unwrap(), checkpoint);
     assert!(resumed.queue_unit_swap(UnitSwap { old, new }));
-    let store = Arc::new(WorldStore::new(resumed));
+    let store = Rc::new(WorldStore::new(resumed));
     store.update(|sim_world| flush_world(store.as_ref(), sim_world));
     let holders = || store.inspect(|w| [old, new].map(|key| w.units().holders(key).unwrap()));
     // The farm and the pinned glow stayed with the original.
@@ -942,7 +942,7 @@ fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick(
     restored.units_mut().get_mut(id).unwrap().unit.mHitPoints = 100;
     queue_two_ticks(&mut restored);
     let mut server = Server::default();
-    let store = Arc::new(WorldStore::new(restored));
+    let store = Rc::new(WorldStore::new(restored));
     let holders = || store.inspect(|w| w.units().holders(id).unwrap());
     assert_eq!(holders(), 4);
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
@@ -973,7 +973,7 @@ fn unit_effects_keep_their_generations_before_and_after_server_startup() {
             resumed.destroy_effect(handle);
         }
         queue_two_ticks(&mut resumed);
-        let store = Arc::new(WorldStore::new(resumed));
+        let store = Rc::new(WorldStore::new(resumed));
         assert!(Server::default().step(&store, None, Turn::default()).tick.unwrap().is_some());
         store.inspect(|w| assert_eq!(w.units().holders(id), Some(1)));
     }
@@ -1014,7 +1014,7 @@ fn native_beam_past_threshold_keeps_its_pending_impact_across_portable_restore()
     for (mut world, source) in [(source, a), (target, b)] {
         assert_eq!(world.units().holders(source), Some(2));
         queue_two_ticks(&mut world);
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         let mut server = Server::default();
         let mut impacts = Vec::new();
         for _ in 0..2 {

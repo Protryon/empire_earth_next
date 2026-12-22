@@ -590,7 +590,7 @@ fn the_passenger_search_uses_its_original_tile_and_the_carriers_class() {
     cm.height = 8;
     let land = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
     world.areas_mut().continent_mut(land).unwrap().rec.category = 1;
-    cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, land];
+    cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(land)];
     let mut grid = vec![0u16; 64];
     grid[4 * 8 + 5] = 1;
     grid[5 * 8 + 4] = 1;

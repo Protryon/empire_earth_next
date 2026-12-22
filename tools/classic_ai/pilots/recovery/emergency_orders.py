@@ -39,10 +39,14 @@ def count(lines, seat, end, names, *, start_empty=False):
             held.add(ms)
             if fields["army"] == "0":
                 empty.add(ms)
-        elif verb == "next.print" and body.startswith("classic_lua reserve.guard "):
+        elif verb == "next.print" and body.startswith(("classic_lua reserve.guard ", "classic_lua reserve.line ")):
             fields = game_log.kv(body)
-            if (receipt != (ms, fields["class"]) or ms in paid or not 1 <= int(fields["n"]) <= 4
-                    or int(fields["army"]) >= 4 or int(fields["threat"]) <= 0):
+            # The Copper line keeps up to eight troops in the field or
+            # training. Only the older pilot caps total orders per age.
+            line = body.startswith("classic_lua reserve.line ")
+            n = int(fields["n"])
+            if (receipt != (ms, fields["class"]) or ms in paid or n < 1 or (not line and n > 4)
+                    or int(fields["army"]) >= (8 if line else 4) or int(fields["threat"]) <= 0):
                 raise ValueError(f"invalid emergency training at {ms}")
             if start_empty and fields["n"] == "1" and fields["army"] != "0":
                 raise ValueError(f"first defender before losing the last soldier at {ms}")

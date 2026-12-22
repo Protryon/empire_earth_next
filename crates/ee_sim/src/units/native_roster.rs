@@ -14,6 +14,7 @@ use crate::{
     units::{
         group_obj::{self, SavedGroup, SavedPaths},
         save_prim::{NativeFields, SaveIo},
+        shared_formations::SharedFormations,
         town_save::{self, PendingTowns},
     },
 };
@@ -57,6 +58,7 @@ pub(super) struct NativeWorldTail {
     pub(super) graphs: Vec<SavedGraph>,
     pub(super) disabled_techs: Vec<Vec<i32>>,
     pub(super) rules: Vec<super::PlayerRules>,
+    pub(super) formations: SharedFormations,
 }
 
 impl NativeWorldTail {
@@ -101,11 +103,18 @@ impl NativeWorldTail {
                 return Err("native player rules count mismatch");
             }
         }
-        Ok(Self { searches, groups, graphs, disabled_techs, rules })
+        let mut formations = SharedFormations::default();
+        if save_versions::EESaveHasSharedFormations(version.0, version.1) {
+            formations = SharedFormations::load(input).map_err(|_| "invalid native formations")?;
+            if !formations.is_valid(seats.count) {
+                return Err("invalid native formations");
+            }
+        }
+        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations })
     }
 }
 
-/// Staged native world sections from AreaEffects through the player rules.
+/// Staged native world sections from AreaEffects through the shared formations.
 /// The placement orders and effects refer to saved unit IDs. They can only
 /// be applied after the matching player and unit bodies have been loaded.
 pub struct NativeRoster {
@@ -264,12 +273,19 @@ mod tests {
                 words(&mut data, if bonus == 0 { &[0] } else { &[1, 101, 2 | 0x1e << 2] });
             }
         }
+        if version >= 299 {
+            // One wedge, which both groups of the second seat hold.
+            words(&mut data, &[1, 4]);
+            words(&mut data, &[0; 21]);
+            data.push(1);
+            words(&mut data, &[2, 0, 2, 0, 0]);
+        }
         data
     }
 
     #[test]
     fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
-        for version in [283, 285, 297, 298] {
+        for version in [283, 285, 297, 298, 299] {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
@@ -294,6 +310,7 @@ mod tests {
             };
             let expected = if version >= 298 { vec![rules(0, 6, false), rules(12, 9, true)] } else { Vec::new() };
             assert_eq!(roster.tail.rules, expected);
+            assert_eq!(roster.tail.formations.is_valid(2), version >= 299);
             let lists = &roster.tail.groups;
             assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
             assert_eq!(lists[2][0].units, [(0x1000004, true)]);

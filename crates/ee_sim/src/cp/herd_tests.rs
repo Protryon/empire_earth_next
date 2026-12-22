@@ -500,7 +500,7 @@ fn save_and_load_keep_the_record() {
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(11, member)], false);
     let (_, herd) = world.areas_mut().alloc_herd(9);
     *world.areas_mut().herd_fields_mut(herd).unwrap() = f.clone();
-    let record_to_write = SavedHerd::read(&world, herd);
+    let record_to_write = SavedHerd::read(&world, herd.raw_u64());
     world.units_mut().remove(key);
     assert_eq!(record_to_write.write(0, 300, &mut test_file::file(&mut bytes)), 0);
     let mut g = record();

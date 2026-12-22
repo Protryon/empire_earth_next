@@ -1,0 +1,30 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -695,5 +695,5 @@
+ -- A stronger force inside the claim can keep an empty garrison
+ -- waiting on an age for the whole fight. After ordinary purchases,
+--- allow at most one immediate defender this step and four per age.
++-- allow at most one immediate defender this step until 8 have orders.
+ local function guard_price(view, cost, goal)
+     if view.stock.food - (cost.food or 0) < (M.cost(C.citizen).food or 0) then return false end
+@@ -717,10 +717,10 @@
+
+ local function defend_reserve(view, memory, um)
+-    if view.era ~= ERA.copper or view.army_count >= 4 or view.threat_strength <= view.army_strength
++    if view.era ~= ERA.copper or view.army_count >= 8 or view.threat_strength <= view.army_strength
+         or not M.hire_for_jobs(memory) or not memory.civ or not memory.civ.advancing then return end
+     local paid = um.guard_epoch == view.epoch and um.guard_paid or 0
+-    if paid >= 4 or M.workers(view, memory) < RECOVERY then return end
++    if M.workers(view, memory) < RECOVERY then return end
+     local share, goal = M.reserve_share(view, memory)
+-    if share ~= 1000 or not goal or view.army_count + M.military_in_production_now(view) >= 4 then return end
++    if share ~= 1000 or not goal or view.army_count + M.military_in_production_now(view) >= 8 then return end
+     local function ready(q)
+         if q.n <= 0 or R.class_of(q.class).category ~= "soldier" or not M.is_military_class(q.class) then return end
+@@ -742,5 +742,5 @@
+                     if q.n == 0 then table.remove(um.req[e], k) end
+                     um.guard_epoch, um.guard_paid = view.epoch, paid + 1
+-                    print(string.format("classic_lua reserve.guard class=%s n=%d army=%d threat=%d",
++                    print(string.format("classic_lua reserve.line class=%s n=%d army=%d threat=%d",
+                         q.class, paid + 1, view.army_count, view.threat_strength))
+                 end

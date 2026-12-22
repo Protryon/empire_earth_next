@@ -693,7 +693,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(terrain_runs(&world, saved), (0, Vec::new()));
 }
 
-fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
+fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, crate::ids::AreaHandle) {
     use crate::astar::{
         cm::{EeAStarCmRecord, EeAStarCmTable as Table},
         continent::EeAStarContinentList,
@@ -709,8 +709,8 @@ fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
     manager.width = 4;
     manager.height = 4;
     manager.continent_ids = Some(Box::new([1; 16]));
-    manager.tables_mut().tables[Table::Continents as usize] = vec![0, continent];
-    manager.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+    manager.tables_mut().tables[Table::Continents as usize] = vec![None, Some(continent)];
+    manager.tables_mut().tables[Table::Forests as usize] = vec![None, Some(forest)];
     (world, manager, forest)
 }
 
@@ -742,7 +742,7 @@ fn saved_forest_requires_one_exact_tile_set() {
     let continent = manager.table_at(Table::Continents, 1);
     let other = world.areas_mut().alloc(Table::Forests).1;
     world.areas_mut().continent_mut(continent).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 2);
-    manager.tables_mut().tables[Table::Forests as usize].push(other);
+    manager.tables_mut().tables[Table::Forests as usize].push(Some(other));
     let points = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0)].map(|(x, y)| TilePoint { x, y });
     crate::astar::cm_host::area_create_in(&mut world, other, &points);
     assert!(!restore_forests(
@@ -774,7 +774,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     tree.rts.mTileY = 2;
     let (id, tree) = world.units_mut().insert(tree, false);
     world.restore_gameplay_seed(1);
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), forest);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), Some(forest));
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
@@ -784,7 +784,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
         assert_eq!(world.gameplay_seed() == 1, time == 87);
     }
     cm_passes::remove_player_forest_tile(&mut world, crate::ids::UnitHandle::from_u64(tree));
-    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), None);
     assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
     assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);
     assert_eq!(world.units().holders(id), Some(1));
@@ -850,5 +850,59 @@ fn a_players_changed_rules_return_after_the_loads_own_passes() {
             let f = &mut w.player_mut(PlayerId::from_index(slot).unwrap()).unwrap().fields;
             (f.mShareBonus, f.mMiningLimit, f.mInstantBuild) = value;
         }
+    }
+}
+
+/// The groups of a player's orders share the selection's formation, so an order turns it for the paths of the others.
+/// A load gave each group a copy.
+#[test]
+fn groups_that_shared_a_formation_share_it_after_a_load() {
+    use crate::formations::units::{formation_fields_in, formation_fields_mut_in, replace_group_in, FormationSource};
+    use crate::units::group_obj::EeUnitsPlayerGroups;
+    use crate::{ids::PlayerId, world::group::GroupKind, world::Group, world::Player};
+    let seat = PlayerId::from_index(2).unwrap();
+    // The selection, a hot-key group, two running groups and a pending one. The load gives each its own formation.
+    let build = || {
+        let mut w = crate::World::new();
+        let mut player = Box::new(Player::new());
+        let ids: [_; 5] = std::array::from_fn(|i| {
+            let kind = [GroupKind::Selected, GroupKind::Saved, GroupKind::Active][i.min(2)];
+            let id = w.groups_mut().alloc(Group { kind, ..Default::default() });
+            replace_group_in(&mut w, id, FormationSource::New(3));
+            id
+        });
+        player.objects.mActiveGroup = Some(ids[0]);
+        player.objects.mGroups[4] = Some(ids[1]);
+        player.group_lists =
+            Some(EeUnitsPlayerGroups { running: vec![ids[2], ids[3]], pending: vec![ids[4]], ..Default::default() });
+        w.set_player(seat, player);
+        (w, ids)
+    };
+    let formation = |w: &crate::World, id| w.groups().get(id).unwrap().formation;
+    for (feature, kept) in [(SaveFeature::PlayerRules, false), (SaveFeature::SharedFormations, true)] {
+        let (mut played, ids) = build();
+        let shared = formation(&played, ids[0]);
+        for id in [ids[2], ids[4]] {
+            replace_group_in(&mut played, id, FormationSource::Shared(shared));
+        }
+        let fields = formation_fields_mut_in(&mut played, shared);
+        (fields.mCenter, fields.mHeading, fields.mMinRadius) = ([77.5, 37.5, 0.25], 1.5, 2.);
+        fields.mOrientation[0][1] = -0.5;
+        let fields = *fields;
+        let mut file = sample();
+        file.has_upto = Some(feature);
+        save_live(&mut file, &mut played);
+        let (mut loaded, ids) = build();
+        load_live(&mut file, &mut loaded);
+        assert!(file.file.is_empty());
+        for pending in file.after.drain(..).filter(|p| matches!(p, Pending::SharedFormations(_))) {
+            assert!(pending.apply(&mut loaded).is_none());
+        }
+        let shared = formation(&loaded, ids[0]);
+        assert_eq!([ids[2], ids[4]].map(|id| formation(&loaded, id) == shared), [kept; 2]);
+        assert!([ids[1], ids[3]].iter().all(|&id| formation(&loaded, id) != shared));
+        assert_eq!(*formation_fields_in(&loaded, shared) == fields, kept);
+        // The groups hold the only references.
+        assert_eq!(loaded.formations.snapshot(shared).unwrap().1, if kept { 3 } else { 1 });
     }
 }

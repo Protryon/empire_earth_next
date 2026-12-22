@@ -204,7 +204,7 @@ fn recording_a_filename_does_not_run_the_host_save_or_load() {
 #[test]
 fn restored_batch_runs_the_same_commands_on_an_independent_server() {
     use ee_sim::units::tick_driver::offline::{Batch, RestoredBatch, Server, Turn};
-    use std::sync::Arc;
+    use std::rc::Rc;
 
     let mut grant = frame(EEMessageID::kMessageCivUpgradesPurchased);
     grant.fields[record_member(grant.kind, 1).offset as usize] = 2;
@@ -237,7 +237,7 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
     assert_eq!(replayed.messages[1].fields, grant.fields);
     assert!(matches!(context.message_fields[2], Supplement::CollisionMode(-10)));
     let run = |batch: Batch<'_, '_>, turn: Turn<'_>| {
-        let store = Arc::new(session());
+        let store = Rc::new(session());
         store.update(|world| world.player_mut(player(2)).unwrap().civilization.mAvailablePoints = 8);
         let mut server = Server::default();
         assert!(server.step(&store, Some(batch), turn).tick.unwrap().is_none());

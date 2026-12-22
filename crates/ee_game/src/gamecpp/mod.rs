@@ -115,6 +115,7 @@ pub mod weather;
 pub mod saved_games;
 /// cbindgen:ignore
 pub mod start_screen;
+pub(crate) mod status;
 /// cbindgen:ignore
 pub mod world_stats;
 //
@@ -499,10 +500,9 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
     session_objs::client_new(world_cell);
 }
 
-/// Creates a new server and makes its session the current one.
+/// Creates a single player game's server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
-    let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    session_objs::server_new(b"EEName", adapter, 0, 0, true, true, world_cell);
+    session_objs::server_new(b"EEName", None, 0, 0, world_cell);
 }
 
 /// Deletes the current network session (which stays current unless `detach` is true).
