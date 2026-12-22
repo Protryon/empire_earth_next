@@ -142,7 +142,6 @@ struct Host {
     no_file: bool,
     syntax: bool,
     job_found: bool,
-    sort_scratch: Vec<i64>,
     #[cfg(not(test))]
     player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
     #[cfg(not(test))]
@@ -602,12 +601,6 @@ fn lua_setmetatable_fn(ctx: LuaCtx<'_>) -> i32 {
     1
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum SortKey {
-    Int(i64),
-    Str(Vec<u8>),
-}
-
 /// Pushes an array of t's keys in the total order: integers ascending, then strings by bytes.
 fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     let table = l.abs_index(table);
@@ -633,30 +626,19 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's
     // allocator byte count and GC pacing stay identical to the C++ oracle.
     l.reserve_userdata(count * 40);
-    // Collect and sort in a scope that finishes before any raising Lua API call (`create_table`/`raw_seti`),
-    // storing only the sorted indices in `Host::sort_scratch` so `longjmp` cannot leak a Rust Vec.
-    {
-        let mut entries: Vec<(SortKey, i64)> = Vec::with_capacity(count);
-        for i in 0..count {
-            let idx = i as i64 + 1;
-            l.raw_geti(keys, idx);
-            let key = if l.type_of(-1) == LUA_TSTRING {
-                SortKey::Str(l.to_bytes(-1).unwrap_or(&[]).to_vec())
-            } else {
-                SortKey::Int(l.to_integer(-1))
-            };
-            l.pop(1);
-            entries.push((key, idx));
-        }
-        entries.sort_by(|a, b| a.0.cmp(&b.0));
-        with_host(l, |h| {
-            h.sort_scratch.clear();
-            h.sort_scratch.extend(entries.iter().map(|&(_, idx)| idx));
-        });
-    }
+    let entries = l.alloc_slice((0..count).map(|i| {
+        let i = i as i64 + 1;
+        l.raw_geti(keys, i);
+        let key = match l.type_of(-1) {
+            LUA_TSTRING => Key::Str(l.to_bytes(-1).unwrap_or(&[])),
+            _ => Key::Int(l.to_integer(-1)),
+        };
+        l.pop(1);
+        (key, i)
+    }));
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
     l.create_table(n as i32, 0);
-    for i in 0..count {
-        let idx = with_host(l, |h| h.sort_scratch[i]);
+    for (i, &(_, idx)) in entries.iter().enumerate() {
         l.raw_geti(keys, idx);
         l.raw_seti(-2, i as i64 + 1);
     }
@@ -1131,7 +1113,6 @@ impl LuaHost {
             no_file: false,
             syntax: false,
             job_found: false,
-            sort_scratch: Vec::new(),
             #[cfg(not(test))]
             player_teams: None,
             #[cfg(not(test))]
