@@ -147,22 +147,17 @@ fn an_epoch_goes_anywhere_in_the_order_and_everything_follows() {
     };
     let before = units(&String::from_utf8(game_data()("dbobjects").unwrap()).unwrap());
     let after = units(&text(&loaded, "dbobjects"));
-    // (a unit's epoch counts from 1, so its text names the epoch after its own)
-    let base: Vec<String> = {
-        let doc = String::from_utf8(game_data()("epochs").unwrap()).unwrap();
-        doc.lines().filter_map(|l| l.strip_prefix("  - id: ")).map(str::to_string).collect()
-    };
-    let own = |list: &[String], named: &str| -> Option<String> {
-        let raw = if named == "never" { list.len() } else { list.iter().position(|e| e == named)? };
-        raw.checked_sub(1).map(|n| list[n].clone())
-    };
     let mut compared = 0;
     for line in &before {
         let (id, epoch) = line.split_once(' ').unwrap();
-        let Some(was) = own(&base, epoch).filter(|_| !id.is_empty()) else { continue };
+        if id.is_empty() {
+            continue;
+        }
         let now = after.iter().find_map(|l| l.strip_prefix(&format!("{id} "))).unwrap();
-        let wanted = if id == "s08_imperial_battleship" { "tin".to_string() } else { was };
-        assert_eq!(own(&order, now).as_ref(), Some(&wanted), "{id}");
+        let wanted = if id == "s08_imperial_battleship" { "tin" } else { epoch };
+        // (an empty cell is 0, as `none` is)
+        let now = if now.is_empty() { "none" } else { now };
+        assert_eq!(now, wanted, "{id}");
         compared += 1;
     }
     assert!(compared > 100, "{compared}");

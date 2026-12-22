@@ -10,6 +10,7 @@
 -- 1 defence), mission (0 none, 1 defend, 2 attack, 3 aid), the Personnel slots, the phase (wait, gather, task).
 -- lib.groups moves and fights it: attack (a territory target, then what it meets), defend (a place and a radius).
 -- require("classic_lua.army").
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -745,7 +746,7 @@ end
 -- original: mNavalUnitWeight); thousandths. DEVIATION: the town values' rule (a target town 1.5 x the player's
 -- worth: 0.2-0.4) is not ported (the target's town values are not known)
 local function air_share(view, memory, f, target)
-    if view.epoch < 9 then
+    if view.era < ERA.atomic_ww1 then
         return 0
     end
     local t = memory.t
@@ -1485,7 +1486,7 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     -- in the first two epochs (AI_RESEARCH 8.82)
     local p = memory.t.personality
     if why ~= "defend" and target ~= nil and target ~= 0 and target ~= view.player
-            and ((view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)) then
+            and ((view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)) then
         return nil
     end
     local sel = preset or select_units(view, memory, kind, target, naval, domain)
@@ -1580,7 +1581,7 @@ local function fill_requests(view, memory)
         if g.slots ~= nil and #g.slots > 0 then
             -- A formed land attack need not wait ten minutes for every requested class.
             local expired = view.time >= (g.deadline or 0)
-            local release = not expired and view.epoch >= 2 and g.role == "army" and g.mission == 2
+            local release = not expired and view.era >= ERA.copper and g.role == "army" and g.mission == 2
                 and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
@@ -1764,7 +1765,7 @@ end
 -- Redirect only ordinary patrols headed far from home. Give priority to
 -- an exposed work site, then to the largest local cluster of citizens.
 local function worker_post(view, memory, g)
-    if g.mission ~= 1 or view.epoch < 2 or memory.t.deathmatch then return end
+    if g.mission ~= 1 or view.era < ERA.copper or memory.t.deathmatch then return end
     local x, y = R.town(view)
     local radius = 2 * GUARD_RADIUS
     if not x or R.d2(x, y, g.x, g.y) <= radius * radius then return end
@@ -2634,7 +2635,7 @@ local function check_naval(view, memory)
         if have < limit then
             local target = random_enemy()
             local p = t.personality
-            local peace = (view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)
+            local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
             if target ~= nil and not peace then
                 -- (ChooseUnitsToKill: the room the group needs beyond the unit allowance)
                 kill_citizens(limit - have - units_available(view, memory), "naval")
@@ -2652,7 +2653,7 @@ local function check_naval(view, memory)
                 carriers = carriers + 1
             end
         end
-        if view.epoch >= 10 and carriers > 0 then
+        if view.era >= ERA.atomic_ww2 and carriers > 0 then
             local wanted
             if t.deathmatch then
                 wanted = T.by_difficulty(memory, b.carrier_fighters_dm_easy, b.carrier_fighters_dm_medium,
@@ -2666,8 +2667,8 @@ local function check_naval(view, memory)
                 wanted = wanted - (U.state(memory).waiting[name] or 0)
             end
             if wanted > 0 then
-                local class = view.epoch == 10 and "a_carrierfighter11_corsair1"
-                    or view.epoch == 11 and "a_carrierfighter12_f_14" or "a_carrierfighter13_avenger"
+                local class = view.era == ERA.atomic_ww2 and "a_carrierfighter11_corsair1"
+                    or view.era == ERA.atomic_modern and "a_carrierfighter12_f_14" or "a_carrierfighter13_avenger"
                 U.request(view, memory, class, wanted)
             end
         end
@@ -3611,7 +3612,7 @@ end
 -- available, a group of 1-4 cruisers
 function M.epoch_reached(view, memory)
     local t = memory.t
-    if view.epoch ~= 9 or (t.epoch_start or 0) >= 9 then
+    if view.era ~= ERA.atomic_ww1 or (t.era_start or 0) >= ERA.atomic_ww1 then
         return
     end
     local enemy = random_enemy()
@@ -3882,7 +3883,7 @@ local function attack(view, memory)
             choice = list[ai.random(1, #list)]
         end
         local p = memory.t.personality
-        local peace = (view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)
+        local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
         if not peace then
             create_group(view, memory, 0, 2, choice, "attack")
             icbm_at_player(memory, choice)
@@ -4150,7 +4151,7 @@ local function raid_step(view, memory)
         end
         return
     end
-    if view.epoch < 1 or view.time < o.start or view.time < (a.next_raid or 0) or a.push_hold then
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_raid or 0) or a.push_hold then
         return   -- (a push out, or one about to go: AI_RESEARCH 8.94)
     end
     local pool = G.role(a, "pool")
@@ -4164,7 +4165,7 @@ local function raid_step(view, memory)
     -- away from known towers and leave at least three at home. Skip
     -- the town fallback when dispatching this smaller party.
     local e, warning, x, y
-    if memory.spears and view.epoch == 1 and view.threat_strength == 0
+    if memory.spears and view.era == ERA.stone and view.threat_strength == 0
         and #pool.units >= 10 and pool.state == "arrived" then
         for _, enemy in ipairs(view.enemies or {}) do
             local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
@@ -4399,7 +4400,7 @@ local function push_step(view, memory)
         end
         return
     end
-    if view.epoch < 1 or view.time < o.start or view.time < (a.next_push or 0) then
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0) then
         a.push_hold = nil
         return
     end
@@ -4579,7 +4580,7 @@ function M.step(view, memory)
         a.groups[g.id] = g
     end
     if view.time % 60000 < 1000 and not G.over_share(800) then
-        if memory.t.space and view.epoch == 14 then
+        if memory.t.space and view.era == ERA.space then
             print(string.format("classic_lua fleet docks=%d carriers=%d corvettes=%d fighters=%d capitals=%d",
                 #ai.units{type = C.space_dock, built = true}, #ai.units{type = SPACE_CARRIER},
                 #ai.units{type = "sp15_space_corvette"}, #ai.units{type = "sp15_space_fighter"},

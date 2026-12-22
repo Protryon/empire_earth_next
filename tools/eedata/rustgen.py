@@ -220,7 +220,9 @@ def generate(spec):
         if t.get('refs'):
             o.append(f'static REFS_{name}: &[Ref] = &[')
             for fn, r in t['refs'].items():
-                o.append(f'    Ref {{ field: {c_str(fn)}, table: {c_str(r["table"])}, none: &[{", ".join(map(str, r["none"]))}], never: {"true" if r.get("never") else "false"} }},')
+                never, from_one = ('true' if r.get(k) else 'false' for k in ('never', 'from_one'))
+                o.append(f'    Ref {{ field: {c_str(fn)}, table: {c_str(r["table"])}, none: &[{", ".join(map(str, r["none"]))}], '
+                         f'never: {never}, from_one: {from_one} }},')
             o.append('];')
         if t.get('derived'):
             o.append(f'static DERIVED_{name}: &[Derived] = &[' +

@@ -102,6 +102,7 @@
 -- from most often, or nil. The spots are updated by M.step from the step's attacked events before any epoch check.
 -- Its own state: memory.air (the held list: {id, tgt, t, t0} per bomber plus the doctrine's books and, with the
 -- doctrine on, the picture of the anti-air: memory.air.pic; the counters).
+local ERA = require("lib.era")
 local S = require("ageofai.settings")
 local V = require("lib.view")
 local G = require("lib.groups")
@@ -131,7 +132,7 @@ local AF_SHOOT_JOIN = 5
 local AF_SHOOT_MS = 180000
 local AF_SHOOTS = 16
 local AF_RUN_MS = 180000
-local BOMBER_EPOCH = 9   -- World War I, 0-based (upstream: current_epoch + 1 >= 10)
+local BOMBER_ERA = ERA.atomic_ww1   -- World War I, 0-based (upstream: current_epoch + 1 >= 10)
 
 -- THE DOCTRINE's numbers (airstrike.c AD_*/AH_*)
 local AD_THREATS = 64        -- (upstream 384: the threats kept from the picture)
@@ -178,11 +179,11 @@ local AH_CELL = 8
 
 local FAM_AIRCRAFT, FAM_CARRIER = 5, 50   -- dbfamily: aircraft 5, aircraft_carrier 50
 
--- the bombers to train, the newest first (upstream k_af_types; the epochs 0-based here: upstream's less one)
+-- the bombers to train, the newest first (upstream k_af_types; upstream counts the epochs from 1)
 local AF_TYPES = {
-    {type = "a_bomber_13_b_122_wyvern", epoch = 12}, {type = "a_bomber_12_stealth_b_2", epoch = 11},
-    {type = "a_bomber_11_b_17", epoch = 10}, {type = "a_bomber_11_heinkel_111", epoch = 10},
-    {type = "a_bomber_10_gotha", epoch = 9},
+    {type = "a_bomber_13_b_122_wyvern", era = ERA.digital}, {type = "a_bomber_12_stealth_b_2", era = ERA.atomic_modern},
+    {type = "a_bomber_11_b_17", era = ERA.atomic_ww2}, {type = "a_bomber_11_heinkel_111", era = ERA.atomic_ww2},
+    {type = "a_bomber_10_gotha", era = ERA.atomic_ww1},
 }
 
 local function d2(x1, y1, x2, y2)
@@ -428,9 +429,9 @@ local function train(view, memory, s, order, budget, have, now)
         s.ap_tries = 0   -- one more came of it
     end
     s.ap_seen = ap + building
-    local e = view.epoch
+    local e = view.era
     local queued = V.total(V.buildings(view, "b_airport")) - ap - building
-    if ap + building < ap_want and V.cost(view, "b_airport") ~= nil and queued <= 0 and e >= 0 and e < 14
+    if ap + building < ap_want and V.cost(view, "b_airport") ~= nil and queued <= 0 and e >= ERA.prehistoric and e < ERA.space
             and (s.ap_tries or 0) < AF_AIRPORT_TRIES and ((s.airport_t or 0) == 0 or now - s.airport_t >= 60000) then
         s.airport_t = now > 0 and now or 1
         s.ap_tries = (s.ap_tries or 0) + 1
@@ -455,7 +456,7 @@ local function train(view, memory, s, order, budget, have, now)
     end
     for _, k in ipairs(AF_TYPES) do
         local c = V.cost(view, k.type)
-        if k.epoch <= e and c ~= nil then
+        if k.era <= e and c ~= nil then
             local n = math.min(want - have - s.asked, 4)
             -- the siege controller's priority order (g_priority_mil): the stock above the epoch reserve
             for _, r in ipairs(V.resources) do
@@ -848,7 +849,7 @@ local function picture(view, memory, s, bombers, ids, now)
     end
     if ref == nil then
         for _, k in ipairs(AF_TYPES) do
-            if k.epoch <= view.epoch and V.cost(view, k.type) ~= nil then
+            if k.era <= view.era and V.cost(view, k.type) ~= nil then
                 ref = k.type
                 break
             end
@@ -2142,7 +2143,7 @@ function M.step(view, memory, orders, budget, events, opts)
         return
     end
     s.t = now > 0 and now or 1
-    if not S.air_strike or (view.epoch < BOMBER_EPOCH and not (opts and opts.any_epoch)) then
+    if not S.air_strike or (view.era < BOMBER_ERA and not (opts and opts.any_epoch)) then
         return
     end
     local function order(o)

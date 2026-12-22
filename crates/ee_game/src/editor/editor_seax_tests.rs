@@ -664,7 +664,7 @@ fn cpp_enumerator(path: &str, name: &str) -> i64 {
                 let v = v.trim_end_matches(',');
                 return match v.strip_prefix("0x") {
                     Some(h) => i64::from_str_radix(h, 16).unwrap(),
-                    None => v.parse().unwrap(),
+                    None => v.parse().ok().or_else(|| ee_data::known::number_of_path(v)).unwrap(),
                 };
             }
         }

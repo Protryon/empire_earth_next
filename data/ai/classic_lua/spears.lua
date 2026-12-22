@@ -1,6 +1,7 @@
 -- Classic's Prehistoric land opening with either kind of drop site.
 -- Start on two nearby patches, pay for Stone and leave wood for fishing.
 -- Placement uses the seat's resource map. See docs/CLASSIC_SPEAR_OPENING.md.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -12,7 +13,7 @@ local BOATS = 9
 
 function M.start(view, memory)
     local t = memory.t
-    if view.epoch ~= 0 or t.epoch_end < 1 or t.island or t.planets or t.deathmatch or not t.personality.demand_split
+    if view.era ~= ERA.prehistoric or t.era_end < ERA.stone or t.island or t.planets or t.deathmatch or not t.personality.demand_split
         or #R.of_type(C.capitol) == 0 then
         return
     end
@@ -50,7 +51,7 @@ end
 function M.defer(view, memory, class)
     if class == C.temple then return true end
     if class == C.barracks then return U.workers(view, memory) < 12 end
-    if class == T.tower_class(view.epoch) then
+    if class == T.tower_class(view.era) then
         return U.workers(view, memory) < 10 or #ai.units{type = class} > 0
     end
     return false
@@ -222,7 +223,7 @@ function M.boats(view, memory, coast)
     plan.next_boats = view.time + 10000
     local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
-    local boat = T.fishing_boat_class(view.epoch)
+    local boat = T.fishing_boat_class(view.era)
     local n = wanted - view.boats
     if n > 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
         U.request(view, memory, boat, math.min(3, n))
@@ -230,7 +231,7 @@ function M.boats(view, memory, coast)
 end
 
 function M.first_boats(view, class)
-    return class == T.fishing_boat_class(view.epoch) and view.boats < BOATS
+    return class == T.fishing_boat_class(view.era) and view.boats < BOATS
 end
 
 return M

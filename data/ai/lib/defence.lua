@@ -32,6 +32,7 @@
 --   own unit.
 -- - [ageofai safety.lua, PORT_LEARNINGS "the micro step's instruction budget"] per-raid queries, not per citizen:
 --   one ai.seen a second and a few ai.units round each raid, so the cost does not grow with the town.
+local ERA = require("lib.era")
 local M = {}
 
 M.opts = {
@@ -54,7 +55,7 @@ M.opts = {
     guard_refuge = false, -- (off; AI_RESEARCH §8.50, the waves after Copper: 60% of their dead were caught running, 1.6
                           -- tiles from their killer, 15 tiles out) the guard's post is a refuge as a tower is, while the
                           -- script sets mem.guard_post = {x, y} (a guard of 4 or more) ...
-    guard_refuge_epoch = 0, -- ... from this epoch (2: the Copper Age)
+    guard_refuge_era = ERA.prehistoric, -- ... from this era
     bait = false,         -- [ageofai tactics.lua tower_bait, upstream early.c] a citizen with an enemy soldier within
                           -- 5 tiles, out of its towers' reach, runs to the spot 1.5 tiles behind the nearest
                           -- shooting building within 25 (to the Copper Age): the raider follows under its fire
@@ -515,7 +516,7 @@ local function handle(mem, cl, now)
     -- the militia: the nearest citizens join while the odds are short of militia_odds, within its caps
     local fighters = {}
     local in_reach = false
-    if o.tower_militia and (mem.epoch or 0) == 0 then
+    if o.tower_militia and (mem.era or 0) == ERA.prehistoric then
         for _, r in ipairs(REFUGES) do
             if r.tower and d2(r.x, r.y, cl.x, cl.y) <= (r.range + 1) * (r.range + 1) then
                 in_reach = true
@@ -650,8 +651,8 @@ end
 -- [ageofai tactics.lua M.bait, a port of upstream early.c tower_bait; GPL-3.0, used with Grille's permission] every
 -- 2 s up to the Copper Age: a working citizen with an enemy soldier within 5 tiles (or one that hit it) and out of its
 -- own towers' reach walks to the spot 1.5 tiles behind the nearest shooting building within 25 tiles from that soldier
-local function bait(mem, events, now, bx, by, epoch)
-    if (epoch or 0) > 2 or now - (mem.bait_t or -1000000) < 2000 then
+local function bait(mem, events, now, bx, by, era)
+    if (era or 0) > ERA.copper or now - (mem.bait_t or -1000000) < 2000 then
         return
     end
     mem.bait_t = now
@@ -1003,9 +1004,9 @@ function M.site_blocked(x, y)
     return M.opts.hurt_safety and LAST ~= nil and M.dangerous(LAST, x, y, ai.time())
 end
 
-function M.micro(mem, events, now, tx, ty, epoch)
+function M.micro(mem, events, now, tx, ty, era)
     LAST = mem
-    mem.epoch = epoch
+    mem.era = era
     state(mem)
     note(mem, events, now)
     if M.opts.hurt_safety and tx ~= nil and tx >= 0 then
@@ -1016,7 +1017,7 @@ function M.micro(mem, events, now, tx, ty, epoch)
         boats_step(mem, events, now)
     end
     if M.opts.bait and tx ~= nil and tx >= 0 then
-        bait(mem, events, now, tx, ty, epoch)
+        bait(mem, events, now, tx, ty, era)
     end
     if tx == nil or tx < 0 then
         return
@@ -1025,7 +1026,7 @@ function M.micro(mem, events, now, tx, ty, epoch)
         return
     end
     mem.scan_t = now
-    GUARD_POST = M.opts.guard_refuge and (mem.epoch or 0) >= M.opts.guard_refuge_epoch and mem.guard_post or nil
+    GUARD_POST = M.opts.guard_refuge and (mem.era or 0) >= M.opts.guard_refuge_era and mem.guard_post or nil
     for _, id in ipairs(ai.keys(mem.attackers)) do
         if now - mem.attackers[id] > M.opts.hostile_ms then
             mem.attackers[id] = nil

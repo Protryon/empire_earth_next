@@ -7,6 +7,7 @@
 -- Memory (memory.rm): needs / wanted (by resource name), lists (the gatherers by resource and "idle", ids in order),
 -- centres (the resource centres: {u = resource ids, active, x, y}), grouped (resource id -> centre index), mines (the
 -- huntable animals), mine_orders (worker id -> accepted mineral target), fish, the timers.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local C = T.C
 
@@ -641,7 +642,7 @@ end
 -- Only allow a short local approach, with the tower's entire reach
 -- at least six tiles outside the twelve-tile home area.
 local function local_mine_trip(memory, unit, target, tower)
-    if not memory.cp or (memory.cp.epoch or 0) < 2 or memory.t.deathmatch
+    if not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch
             or (target.kind ~= "iron" and target.kind ~= "gold") then return false end
     local x, y = memory.town_x, memory.town_y
     return x and x >= 0 and d2(x, y, unit.x, unit.y) <= 12 ^ 2
@@ -847,14 +848,14 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
     end
     -- During the spear opening keep the first miners near a working drop
     -- site. Prefer the shortest delivery trip among safe, claimed mines.
-    local prefer_drop = memory.spears and view.epoch <= 1 and r == "iron" and unit and claim_pass
+    local prefer_drop = memory.spears and view.era <= ERA.stone and r == "iron" and unit and claim_pass
     local closest, distance
     local n = #rm.centres
     for k = 1, n do
         local c = rm.centres[backwards and n - k + 1 or k]
         -- A mine found by the home scout may still be inactive. Only
         -- relax that requirement inside the claim, before Stone.
-        if c.active or (prefer_drop and view.epoch == 0) then
+        if c.active or (prefer_drop and view.era == ERA.prehistoric) then
             local u
             -- a unit with room (the first with room, else the first)
             for _, id in ipairs(c.u) do
@@ -1118,7 +1119,7 @@ function M.land_jobs(view, memory)
         if c.active then
             for _, id in ipairs(c.u) do
                 local u = M.unit(id)
-                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.epoch <= 13) then
+                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.era <= ERA.nano) then
                     local n = assigned[id] or 0
                     local open = patch_status(memory, origin, c, u, n, limit) == "open"
                     patches = patches + (open and limit or math.min(n, limit))
@@ -1126,7 +1127,7 @@ function M.land_jobs(view, memory)
             end
         end
     end
-    if view.epoch <= 13 then
+    if view.era <= ERA.nano then
         local farm = memory.civ and memory.civ.farm_type or C.farm
         for _, id in ipairs(M.of_type(farm)) do
             local u = M.unit(id)
@@ -1152,7 +1153,7 @@ function M.land_jobs(view, memory)
     -- the stock recovers count active cutters up to four crews. Idle
     -- workers sent to trees must not create unbounded hiring demand.
     local p = memory.t.personality
-    if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+    if view.era == ERA.prehistoric or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
         wood = p.wood_slots
         if view.stock.wood < p.surplus then
             wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
@@ -1165,7 +1166,7 @@ end
 -- warnings the job search uses, without queuing work or consuming its
 -- rate-limited tower log. A route from town is a reference point only.
 function M.supply(view, memory)
-    if view.epoch < 2 or view.epoch > 13 or memory.t.deathmatch or view.town_x < 0 then return end
+    if view.era < ERA.copper or view.era > ERA.nano or memory.t.deathmatch or view.town_x < 0 then return end
     local over = require("lib.groups").over_share
     if over(750) then return end
     local rm = memory.rm

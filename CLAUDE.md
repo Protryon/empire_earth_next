@@ -190,7 +190,7 @@ The table tool is `tools/eedata/eedata.py`. Run `-h` for the full list.
   edited rules documents it accepts (`tools/eedata/cppgate/golden.json`).
 - `specs` / `cppgen` / `rustgen` / `rulesgen`: regenerate `specs.json` and the generated Rust in `crates/ee_data/src`:
   `world_constants.rs`, `generated/specs_gen.rs` and `generated/rules_gen.rs` (`--check` only compares).
-- `extra TEXTDIR OUT [--units N --effects --epoch --options --civ --rules-demo]`: test content past the old caps.
+- `extra TEXTDIR OUT [--units N --effects --epoch --front-epoch --options --civ --rules-demo]`: test content past the old caps.
 - `doc epochs TEXTDIR`: a readable epochs table.
 
 The game's defaults for a key a rules document leaves out come from `tools/eedata/rules_schema.json`

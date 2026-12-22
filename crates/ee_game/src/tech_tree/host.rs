@@ -53,7 +53,8 @@ pub(crate) fn load_database(
     }
     ({
         let w = &mut *sim_world;
-        w.tech_mut().finish_database(tree, count as i32)
+        w.tech_mut().finish_database(tree, count as i32);
+        w.tech_mut().set_eras(crate::gamecpp::db_text::eras())
     });
     let _ = crate::gamecpp::db_text::file_close(file);
     result as i32

@@ -296,9 +296,9 @@ pub fn find_build_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, class: i32, out
     let size = building.size.unwrap_or_default();
     let mut found = false;
     let mut center: Tile = [0, 0];
-    let epoch = layout.epoch;
+    let era = layout.era;
     let main = main_unit(h, c);
-    if (class == tower_class(epoch) || class == CP_TYPE_PRIEST_TOWER) && main != 0 {
+    if (class == tower_class(era) || class == CP_TYPE_PRIEST_TOWER) && main != 0 {
         let radius = layout.tower_spacing * building.range;
         let squared = radius * radius;
         let main_info = h.unit(main);

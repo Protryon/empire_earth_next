@@ -12,6 +12,7 @@
 --
 -- The plan of the epoch (boom's PLAN) is overlaid with PHASE[phase]; the soldier fields of a phase belong to the
 -- army (boom-defence), the rest to the economy.
+local ERA = require("lib.era")
 local M = {}
 
 local RESOURCES = {"food", "wood", "stone", "gold", "iron"}
@@ -180,9 +181,9 @@ M.count = count
 function M.phase(view, memory)
     local old = memory.phase
     local p
-    if view.epoch == 0 then
+    if view.era == ERA.prehistoric then
         p = "pre"
-    elseif view.epoch >= 2 then
+    elseif view.era >= ERA.copper then
         p = "copper"
     else
         local in_epoch = (view.time - view.epoch_start) // 60000
@@ -346,23 +347,38 @@ function M.trace(view, memory, phase, army)
 end
 
 -- the town centre's gathering techs (dbtechtree: kind 0, researched at b_town_center or b_capitol; the owner takes them at
--- once, epoch by epoch): {tech, its epoch}. Their events name what they raise (hafts: stone, hand axe and saw: wood,
+-- once, epoch by epoch): {tech, its era}. Their events name what they raise (hafts: stone, hand axe and saw: wood,
 -- metal working and amalgamation: gold, shaft mining: iron, windlass: stone, land conservation: farms ...)
 M.TECHS = {
-    {"hafts_tech", 1}, {"hand_axe_tech_from_town_center", 2}, {"fine_flaked_tools", 2}, {"metal_working_tech", 3},
-    {"hardened_chisel_tech", 3}, {"falconry_tech", 4}, {"saw_tech", 4}, {"amalgamation_tech", 5},
-    {"shaft_mining_tech", 5}, {"windlass_tech", 6}, {"land_conservation_tech", 7}, {"forestry_tech", 7},
-    {"steam_engine_tech", 8}, {"mining_explosives_tech", 8}, {"hammer_drilling_rigs_tech", 10},
-    {"enviromental_law_tech", 10}, {"mechanized_logging_tech", 10}, {"oxygen_furnace_tech", 11},
-    {"hydraulic_mining_tech", 11}, {"self_sufficiency_tech", 12}, {"atom_manipulation_tech", 13},
-    {"core_mining_tech", 13},
+    {"hafts_tech", ERA.stone},
+    {"hand_axe_tech_from_town_center", ERA.copper},
+    {"fine_flaked_tools", ERA.copper},
+    {"metal_working_tech", ERA.bronze},
+    {"hardened_chisel_tech", ERA.bronze},
+    {"falconry_tech", ERA.dark},
+    {"saw_tech", ERA.dark},
+    {"amalgamation_tech", ERA.middle},
+    {"shaft_mining_tech", ERA.middle},
+    {"windlass_tech", ERA.renaissance},
+    {"land_conservation_tech", ERA.imperial},
+    {"forestry_tech", ERA.imperial},
+    {"steam_engine_tech", ERA.industrial},
+    {"mining_explosives_tech", ERA.industrial},
+    {"hammer_drilling_rigs_tech", ERA.atomic_ww2},
+    {"enviromental_law_tech", ERA.atomic_ww2},
+    {"mechanized_logging_tech", ERA.atomic_ww2},
+    {"oxygen_furnace_tech", ERA.atomic_modern},
+    {"hydraulic_mining_tech", ERA.atomic_modern},
+    {"self_sufficiency_tech", ERA.digital},
+    {"atom_manipulation_tech", ERA.nano},
+    {"core_mining_tech", ERA.nano},
 }
 
 -- the next gathering tech to research now (nil: none due); memory.techs: the ones ordered
 function M.next_tech(view, memory)
     memory.techs = memory.techs or {}
     for _, t in ipairs(M.TECHS) do
-        if t[2] <= view.epoch and not memory.techs[t[1]] then
+        if t[2] <= view.era and not memory.techs[t[1]] then
             return t[1]
         end
     end
@@ -376,7 +392,7 @@ M.SCOUT_RING = 16
 function M.shore_scout(view, memory, saving)
     local S = memory.shore_scout
     if S == nil then
-        if not saving or view.epoch ~= 0 then
+        if not saving or view.era ~= ERA.prehistoric then
             return
         end
         local pick = nil

@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use ee_data::era::Era;
 use ee_data::known::unit;
 use std::collections::BTreeSet;
 
@@ -109,80 +110,70 @@ pub struct EeCpPlacement {
 // ---- the epoch's classes (the original civilization manager's)
 
 /// `EECPAntiAirClass`
-pub fn anti_air_class(epoch: i32) -> i32 {
-    if epoch >= 9 {
-        if epoch > 11 {
-            if epoch > 13 {
-                if epoch == 14 {
-                    return CP_TYPE_AA_SPACE;
-                }
-                return 0;
-            }
-            return CP_TYPE_AA_MISSILE_TOWER;
-        }
-        return CP_TYPE_AA_GUN_88MM;
+pub fn anti_air_class(era: Option<Era>) -> i32 {
+    use Era::*;
+    match era {
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => CP_TYPE_AA_GUN_88MM,
+        Some(Digital | Nano) => CP_TYPE_AA_MISSILE_TOWER,
+        Some(Space) => CP_TYPE_AA_SPACE,
+        _ => 0,
     }
-    0
 }
 
 /// `EECPFishingBoatClass`
-pub fn fishing_boat_class(epoch: i32) -> i32 {
-    if epoch >= 0 {
-        if epoch > 2 {
-            if epoch > 8 {
-                if epoch <= 14 {
-                    return CP_TYPE_FISHING_BOAT_MODERN;
-                }
-                return 0;
-            }
-            return CP_TYPE_FISHING_BOAT_BRONZE;
-        }
-        return CP_TYPE_FISHING_BOAT_STONE;
+pub fn fishing_boat_class(era: Option<Era>) -> i32 {
+    match era {
+        Some(era) if era <= Era::Copper => CP_TYPE_FISHING_BOAT_STONE,
+        Some(era) if era <= Era::Industrial => CP_TYPE_FISHING_BOAT_BRONZE,
+        Some(_) => CP_TYPE_FISHING_BOAT_MODERN,
+        None => 0,
     }
-    0
 }
 
 /// `EECPGateClass`
-pub fn gate_class(epoch: i32) -> i32 {
-    match epoch {
-        0 | 1 => 0x2e, // no row of the data: nothing is built
-        2 => unit::B_GATE_COPPER,
-        3 | 4 => unit::B_GATE_BRONZE,
-        5 | 6 => unit::B_GATE_MIDDLE,
-        7 | 8 => unit::B_GATE_IMPERIAL,
-        9..=11 => unit::B_GATE_WW1,
-        12 | 13 => unit::B_GATE_DIGITAL,
-        14 => unit::B_GATE_SPACE,
-        _ => 0,
+pub fn gate_class(era: Option<Era>) -> i32 {
+    use Era::*;
+    match era {
+        Some(Prehistoric | Stone) => 0x2e, // no row of the data: nothing is built
+        Some(Copper) => unit::B_GATE_COPPER,
+        Some(Bronze | Dark) => unit::B_GATE_BRONZE,
+        Some(Middle | Renaissance) => unit::B_GATE_MIDDLE,
+        Some(Imperial | Industrial) => unit::B_GATE_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GATE_WW1,
+        Some(Digital | Nano) => unit::B_GATE_DIGITAL,
+        Some(Space) => unit::B_GATE_SPACE,
+        None => 0,
     }
 }
 
 /// `EECPTowerClass`
-pub fn tower_class(epoch: i32) -> i32 {
-    match epoch {
-        0 | 1 => unit::B_GUARD_TOWER_PALEO,
-        2 => unit::B_GUARD_TOWER_COPPER,
-        3 | 4 => unit::B_GUARD_TOWER_BRONZE,
-        5 | 6 => unit::B_GUARD_TOWER_MIDDLE,
-        7 | 8 => unit::B_GUARD_TOWER_IMPERIAL,
-        9..=11 => unit::B_GUARD_TOWER_WW1,
-        12 | 13 => unit::B_GUARD_TOWER_DIGITAL,
-        14 => unit::B_GUARD_TOWER_SPACE,
-        _ => 0,
+pub fn tower_class(era: Option<Era>) -> i32 {
+    use Era::*;
+    match era {
+        Some(Prehistoric | Stone) => unit::B_GUARD_TOWER_PALEO,
+        Some(Copper) => unit::B_GUARD_TOWER_COPPER,
+        Some(Bronze | Dark) => unit::B_GUARD_TOWER_BRONZE,
+        Some(Middle | Renaissance) => unit::B_GUARD_TOWER_MIDDLE,
+        Some(Imperial | Industrial) => unit::B_GUARD_TOWER_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_GUARD_TOWER_WW1,
+        Some(Digital | Nano) => unit::B_GUARD_TOWER_DIGITAL,
+        Some(Space) => unit::B_GUARD_TOWER_SPACE,
+        None => 0,
     }
 }
 
 /// `EECPWallClass`
-pub fn wall_class(epoch: i32) -> i32 {
-    match epoch {
-        2 => unit::B_WALL_COPPER,
-        3 | 4 => unit::B_WALL_BRONZE,
-        5 | 6 => unit::B_WALL_MIDDLE,
-        7 | 8 => unit::B_WALL_IMPERIAL,
-        9..=11 => unit::B_WALL_WW1,
-        12 | 13 => unit::B_WALL_DIGITAL,
-        14 => unit::B_WALL_SPACE,
-        _ => 0,
+pub fn wall_class(era: Option<Era>) -> i32 {
+    use Era::*;
+    match era {
+        Some(Prehistoric | Stone) | None => 0,
+        Some(Copper) => unit::B_WALL_COPPER,
+        Some(Bronze | Dark) => unit::B_WALL_BRONZE,
+        Some(Middle | Renaissance) => unit::B_WALL_MIDDLE,
+        Some(Imperial | Industrial) => unit::B_WALL_IMPERIAL,
+        Some(AtomicWw1 | AtomicWw2 | AtomicModern) => unit::B_WALL_WW1,
+        Some(Digital | Nano) => unit::B_WALL_DIGITAL,
+        Some(Space) => unit::B_WALL_SPACE,
     }
 }
 
@@ -240,8 +231,8 @@ pub fn has_unit_near<H: PlaceHost + ?Sized>(h: &mut H, unit_type: i32, t: Tile, 
 
 /// `HasAntiAirNear`: an anti-air building covers the tile (within its range).
 pub fn has_anti_air_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile) -> bool {
-    let epoch = h.layout().epoch;
-    let class = anti_air_class(epoch);
+    let era = h.layout().era;
+    let class = anti_air_class(era);
     let range = h.building(class).range;
     let units = of_type(h, class);
     any_within(h, &units, t, range * range)
@@ -258,22 +249,22 @@ pub fn has_town_center_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, distance:
 /// `HasGateNear`: a gate within the radius.
 pub fn has_gate_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, radius: f32) -> bool {
     let squared = radius * radius;
-    let epoch = h.layout().epoch;
-    let units = of_type(h, gate_class(epoch));
+    let era = h.layout().era;
+    let units = of_type(h, gate_class(era));
     any_within(h, &units, t, squared)
 }
 
 /// `HasTowerNear`: a tower within the squared distance (the argument is already squared).
 pub fn has_tower_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) -> bool {
-    let epoch = h.layout().epoch;
-    let units = of_type(h, tower_class(epoch));
+    let era = h.layout().era;
+    let units = of_type(h, tower_class(era));
     any_within(h, &units, t, squared)
 }
 
 /// `HasWallNear`: a wall within the squared distance.
 pub fn has_wall_near<H: PlaceHost + ?Sized>(h: &mut H, t: Tile, squared: f32) -> bool {
-    let epoch = h.layout().epoch;
-    let units = of_type(h, wall_class(epoch));
+    let era = h.layout().era;
+    let units = of_type(h, wall_class(era));
     any_within(h, &units, t, squared)
 }
 
@@ -520,7 +511,7 @@ pub(super) struct BuilderSite {
 
 impl BuilderSite {
     pub(super) fn new(tile: Tile, class: i32, layout: &super::place_host::Layout, size: impl FnOnce() -> i32) -> Self {
-        Self { tile, shore_size: (is_site_class(class) || class == tower_class(layout.epoch)).then(size) }
+        Self { tile, shore_size: (is_site_class(class) || class == tower_class(layout.era)).then(size) }
     }
 
     pub(super) fn accepts(
@@ -584,8 +575,8 @@ pub fn find_anti_air_site_near<H: PlaceHost + ?Sized>(h: &mut H, unit: u64, out:
 /// `FindAntiAirSiteAround`: square rings growing out from a tile up to the anti-air range, on the tile's continent.
 pub fn find_anti_air_site_around<H: PlaceHost + ?Sized>(h: &mut H, tile: Tile, size: i32, out: &mut Tile) -> bool {
     let continent = h.tile_continent(tile);
-    let epoch = h.layout().epoch;
-    let class = anti_air_class(epoch);
+    let era = h.layout().era;
+    let class = anti_air_class(era);
     let mut result = false;
     let building = h.building(class);
     let range = float_to_long(building.range);
@@ -615,8 +606,8 @@ pub fn find_anti_air_site_around<H: PlaceHost + ?Sized>(h: &mut H, tile: Tile, s
 
 /// `FindAntiAirSite`: by a capitol not yet covered, then by a wonder, then in the biggest clusters of buildings.
 pub fn find_anti_air_site<H: PlaceHost + ?Sized>(h: &mut H, out: &mut Tile) -> bool {
-    let epoch = h.layout().epoch;
-    let class = anti_air_class(epoch);
+    let era = h.layout().era;
+    let class = anti_air_class(era);
     let mut result = false;
     let units = of_type(h, CP_TYPE_CAPITOL);
     for &u in &units {
@@ -1002,7 +993,7 @@ pub fn find_tower_site<H: PlaceHost + ?Sized>(h: &mut H, class: i32, size: i32, 
     let flags = layout.map_flags;
     let building = h.building(class);
     let class_exists = building.size.is_some();
-    let gate_type = gate_class(layout.epoch);
+    let gate_type = gate_class(layout.era);
     let player = h.player_id();
     let mut result = false;
     let town = layout.town();

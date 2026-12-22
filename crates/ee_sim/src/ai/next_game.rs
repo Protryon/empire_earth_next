@@ -1071,9 +1071,11 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             s.seen_army[p as usize] = seen;
             s.seen_strength[p as usize] = seen_strength;
         }
+        let epoch = o.tech_tree_in(world).map_or(0, |tree| tree.current_epoch() as i32);
         v.enemies.push(Enemy {
             player: p as i32,
-            epoch: o.tech_tree_in(world).map_or(0, |tree| tree.current_epoch() as i32),
+            epoch,
+            era: world.tech().era_number(epoch),
             seen_army: s.seen_army[p as usize],
             seen_strength: s.seen_strength[p as usize],
             last_seen: s.last_seen[p as usize] as i32,
@@ -1494,6 +1496,8 @@ impl<'t> Strategy<'t> {
             v.income = std::array::from_fn(|i| s.income_last(i));
             v.income_total = s.income_total;
             v.epoch = current;
+            v.era = store.era_number(current);
+            v.epoch_count = store.epoch_count();
             let epochs = store.epoch_count();
             if g.t.view().is_none() {
                 self.epoch_end = world.standalone_options.as_ref().map_or_else(

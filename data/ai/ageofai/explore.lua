@@ -52,6 +52,7 @@
 -- Not ported: the log line ("# explore:", the land tiles unexplored of all, the per-kind counts), the [autotest]
 -- variants, the scenario's Explore toggle (player_ai_toggle SM_AIT_EXPLORE: no per-scenario AI toggles in this
 -- engine), the explorers' claim timeout (a claim here lasts until the release: XP_CLAIM_T has no counterpart).
+local ERA = require("lib.era")
 local S = require("ageofai.settings")
 local V = require("lib.view")
 
@@ -320,7 +321,7 @@ local function food_and_dog(view, memory, s, now)
     end
     if short > 0 and cits > 0 then
         -- in the first age with no food gatherer at all: as many as there are (the player's own start)
-        local all = view.epoch == 0 and (view.gatherers.food or 0) == 0
+        local all = view.era == ERA.prehistoric and (view.gatherers.food or 0) == 0
         local cap = all and (XP_UNITS - 2) or XP_CIT_MAX
         if nfood < cap then
             local want = math.min(short, cap - nfood)

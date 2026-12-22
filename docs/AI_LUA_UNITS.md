@@ -948,7 +948,7 @@ citizens that fled a raid back to their spot this way (AI_RESEARCH §8.41).
 **The classic port's queries (2026-11-10, `data/ai/classic_lua/`, its ORIGIN map):** what the classic computer player reads
 from data, so that a script can make its decisions with the same numbers:
 - `ai.tuning()` -> `difficulty` (0 easy .. 2 hard), `deathmatch`, `all_managers` (the resource setting 5),
-  `epoch_start` / `epoch_end`, the map's `island` / `planets` / `waterless` / `space`, `population_limit` (the game's;
+  `epoch_start` / `epoch_end`, their eras `era_start` / `era_end`, `epoch_count`, the map's `island` / `planets` / `waterless` / `space`, `population_limit` (the game's;
   the computer player's cap with popband is the view's `population_cap`); `cheats` (cost, reveal, epochs, extra,
   popband, catchup, retire: whether each is on for the seat); `personality` (aipersonalities.yaml as EECPPersonality
   picks it, with EE_AI_PERSONALITY and the TEST ONLY EE_AI_EXP switches folded in); `behavior` (every dbcpbehavior

@@ -229,6 +229,14 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &
     DX_OK
 }
 
+/// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.
+pub(crate) fn eras() -> ee_data::era::Eras {
+    with_content(br"db\", |content| {
+        let index = content.ids("epochs").unwrap_or_default();
+        ee_data::era::Eras::of_ids(index.ids.values().map(|id| &id[..]))
+    })
+}
+
 /// Both tables have now been compiled on this thread. Use the same Content
 /// indexes that resolved their cross-references, without a world borrow.
 pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {

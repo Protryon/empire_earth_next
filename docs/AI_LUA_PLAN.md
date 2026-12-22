@@ -166,7 +166,7 @@ task)` with a mix, `raid`, `retreat`, walls.
 
 **The view** (`EECPNextView`, snake_case fields as the Lua table will have them; resources 0..4 = food, wood,
 stone, gold, iron):
-- `player`, `time`, `epoch`, `epoch_start`, `last_epoch`, `advancing`;
+- `player`, `time`, `epoch`, `epoch_start`, `last_epoch`, `epoch_count`, `era`, `advancing`;
 - `stock[5]`, `income[5]` (gathered in the last 60 steps), `reserve[5]`;
 - `gatherers[5]` (land), `wanted[5]`, `idle`, `citizens`, `boats`, `population`, `population_cap`;
 - `town_x`, `town_y`, `claim_range`;
@@ -177,7 +177,7 @@ stone, gold, iron):
 - `soldiers[]` (`type`, `count`, `strength`), `army_count`, `army_strength` (hit points x attack);
 - `threats[]` (by player: `count`, `strength`, nearest `x`, `y`, `distance`) within the claim range, and
   `threat_strength`;
-- `enemies[]`: `player`, `epoch`, `seen_army`, `seen_strength`, `last_seen`, `town_x`, `town_y`;
+- `enemies[]`: `player`, `epoch`, `era`, `seen_army`, `seen_strength`, `last_seen`, `town_x`, `town_y`;
 - `next_epoch_cost[5]`, `sol_missing`;
 - `costs[]`: every class the player can make now: `type`, `cost[5]`, `building`, `military`, `producer`,
   `producers`, `requested`, `in_production`, `counts_toward_epoch`;
@@ -418,6 +418,7 @@ keyed `food`, `wood`, `stone`, `gold`, `iron`):
 | Field | What |
 |---|---|
 | `player`, `time` (game ms), `epoch` (0 Prehistoric), `epoch_start` (ms), `last_epoch` | |
+| `era`, `epoch_count` | the known epoch the current one plays as (`lib/era.lua`: compare this with a name, never `epoch` with a number: a mod may add epochs), and how many epochs the data has |
 | `advancing` | boolean: the epoch advance is queued or under way |
 | `stock`, `income` (last 60 s), `reserve`, `gatherers` (land), `wanted`, `next_epoch_cost` | per-resource maps |
 | `idle`, `citizens`, `boats`, `population`, `population_cap` | |

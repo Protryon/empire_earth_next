@@ -6,6 +6,7 @@
 -- space class, once the space dock is researched, with space on the map); the air explorers (num_air_explorers of the
 -- fastest air class once the first attack has started and the airport is researched).
 -- require("classic_lua.explore").
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -125,7 +126,7 @@ function M.step(view, memory)
         ex = {ids = {}, next = 0}
         memory.ex = ex
     end
-    local opening = memory.spears and view.epoch == 0
+    local opening = memory.spears and view.era == ERA.prehistoric
     if view.time < ex.next or not (cp.explore_enabled or opening) then
         return
     end

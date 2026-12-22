@@ -301,7 +301,9 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     let cp = player.computer().expect("computer player");
     Layout {
         has_gaia: world.player(crate::ids::PlayerId::new(0).unwrap()).is_some(),
-        epoch: player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i32),
+        era: world
+            .tech()
+            .era(player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch)),
         drop_off_distance: cp.fields.mDropOffDistance as i32,
         tower_spacing: cp.fields.mTowerSpacing,
         center: cp.objects.placement.as_ref().map(|p| p.town),

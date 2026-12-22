@@ -73,7 +73,7 @@ pub const EE_SCREENS_MGR_OP_TIMER_TEXT: u32 = 33;
 pub const EE_SCREENS_MGR_OP_COMPLEX_LOCAL: u32 = 34;
 /// The complex unit a's class's `mCommands[b]`.
 pub const EE_SCREENS_MGR_OP_COMMAND: u32 = 35;
-/// The complex unit a's player's tech tree's epoch is before `kTechEpochAtomicWW2`.
+/// The complex unit a's player's tech tree's era is before the second atomic age.
 pub const EE_SCREENS_MGR_OP_BEFORE_WW2: u32 = 36;
 /// The status button a's `mCount = 0` and `SetDirty(true)`.
 pub const EE_SCREENS_MGR_OP_RESET_COUNT: u32 = 37;

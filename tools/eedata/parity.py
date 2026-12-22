@@ -152,6 +152,11 @@ def cases(texts):
     add('m_ok', 'dbmusic', mu)
     add('m_flag_column', 'dbmusic', _sub(mu, 'mReverbTime\n', 'mReverbTime,mInEpoch[0]\n'))
     add('t_never_bad', 'epochs', _sub(ep, 'mObsoleteEpoch: never', 'mObsoleteEpoch: nevermore'))
+    # a unit's epoch: the place counted from 1, `none` for 0; the old `never` and a raw place are refused
+    ob = texts['dbobjects']
+    first = _cell_value(ob, 0, 'mEpoch')
+    for name, cell in (('none', 'none'), ('last', 'space_age'), ('never', 'never'), ('raw', '3'), ('past', '16')):
+        add(f'o_epoch_{name}', 'dbobjects', _cell(ob, 0, 'mEpoch', cell if cell != first else 'stone_age'))
     lines = _csv_lines(tt)
     hdr = next(i for i, l in enumerate(lines) if not l.startswith('#'))
     add('t_badepoch', 'dbtechtree', _join(lines[:hdr + 1] + [_row_with(lines, 0, {'epoch': 'no_such_age'})]

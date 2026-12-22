@@ -17,7 +17,8 @@ commits behind it, and file references below are to `rust`. Related: [MODDING_PL
 - **The public example mods use no game events.** They change tables, epochs, texts, civilizations and traits. A first
   version that runs them needs no hooks in the simulation, except what traits need.
 - **Out of reach or not wanted:** native modules and function overrides, joining retail games, `ee.ui` as it stands.
-- **Epochs are still positions** in our code and the AIs' scripts, which a mod that adds one breaks (section 5.1).
+- **Epochs were positions** in our code and the AIs' scripts, which a mod that adds one broke. They go by id now
+  (section 5.1); saves and scenarios do not yet.
 
 ## 2. What the framework is
 
@@ -119,20 +120,18 @@ Each stage is useful alone. Stop after any of them.
 
 ### 5.1 Epochs by id
 
-Epochs have ids in the data, and `ee_mods` renumbers every reference when their order changes. What still goes by
-position, and is wrong by one after an added epoch:
+Epochs have ids in the data, and `ee_mods` renumbers every reference when their order changes. A number is only a
+place in the loaded list, so no rule may compare it with a fixed one:
 
-- **Constants in the code**, among them `CP_EPOCH_*` (`ee_sim/src/cp/events.rs`), `EPOCH_ATOMIC_WW1`
-  (`astar/modifiers.rs`), `TECH_EPOCH_COPPER` (`units/ucp_people.rs`) and `FX_EPOCH_ATOMIC_WW2`
-  (`ee_game/src/gamecpp/effect_host.rs`). Each should be the place of a named epoch, looked up once when the tables load.
-- **The AIs' Lua**: `view.epoch >= FARM_EPOCH` with `FARM_EPOCH = 2`, and plain numbers. The scripts need the places by
-  name (`epochs.copper_age`).
-- **`mEpoch` in `dbobjects.csv` counts from 1**, so its text names the epoch after the unit's own: the Imperial
-  Battleship says `industrial_age`. The column should name the unit's own epoch, and `none`.
-- **`dbmusic`'s 14 flags** cannot say a later epoch. `epochs.yaml`'s `music` lists can; the code should read those.
-- **Saves and scenarios** hold an epoch's number. With mods they need the id, or the mod list of 2b.
+- **The code** asks for the era: `world.tech().era(epoch)` gives an `ee_data::era::Era`, the last epoch up to that place
+  that the code knows by its id. An epoch a mod adds plays as the one before it.
+- **The AIs' Lua** compares `view.era` with a name of `lib/era.lua` (`view.era >= ERA.copper`). `view.epoch` stays the
+  place, for the next epoch, the last one and lists with an entry an epoch (`view.epoch_count`).
+- **`mEpoch` in `dbobjects.csv`** names the unit's own epoch, or `none`. It named the epoch after until 2026-12-22.
+- **`dbmusic`'s 14 flags** are not read; the songs come from `epochs.yaml`'s `music` lists.
+- **Saves and scenarios** still hold an epoch's number. They need an id table before mods load (the next step).
 
-The list comes from a search, not a full audit: 2a starts with one.
+Units and technologies the code names are in one list, `ee_data::known`, checked against the tables at load.
 
 ### 5.2 The Art of Conquest as a mod
 

@@ -15,6 +15,7 @@
 -- The trace: `raid sent`, then `raid done` with the time out, the soldiers lost and the enemy units it hit that were
 -- gone afterwards (an estimate: a unit it attacked that is no longer seen while the raid stands within 6 tiles of
 -- where it was).
+local ERA = require("lib.era")
 local G = require("lib.groups")
 
 local M = {}
@@ -22,7 +23,7 @@ local M = {}
 M.opts = {
     size = 20,          -- the raid force
     reserve = 20,       -- the home guard trained on the dispatch
-    epoch = 1,          -- the raid's epoch (the Stone Age)
+    era = ERA.stone,    -- the raid's era
     build_ms = 900000,  -- the force goes after this long building even if short, with three quarters of size at least
                         -- (the owner: ~20 in one raid; at 10 minutes and half the size it went with ~10)
     out_ms = 420000,    -- a raid out this long comes home
@@ -96,7 +97,7 @@ function M.step(view, mem, opts)
     local r = mem.raid
     local guard = opts.guard
     if r.state == "none" then
-        if view.epoch == o.epoch and opts.ready then
+        if view.era == o.era and opts.ready then
             r.state, r.t = "build", now
             r.priority = true   -- (boom-econ's citizen training yields to the force while it builds)
             print(string.format("raid build at=%d", now // 1000))
@@ -104,7 +105,7 @@ function M.step(view, mem, opts)
         return
     end
     if r.state == "build" then
-        if view.epoch ~= o.epoch then
+        if view.era ~= o.era then
             r.state, r.priority = "done", nil   -- (the epoch went by: no Stone raid)
             print("raid skipped epoch=" .. view.epoch)
             return

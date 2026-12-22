@@ -37,6 +37,9 @@ pub struct EeAiUnitsTuning {
     pub all_managers: bool,
     pub epoch_start: i32,
     pub epoch_end: i32,
+    pub era_start: i32,
+    pub era_end: i32,
+    pub epoch_count: i32,
     pub space: bool,
     pub water_tiles: i32,
     pub land_tiles: i32,
@@ -89,6 +92,9 @@ impl Default for EeAiUnitsTuning {
             all_managers: false,
             epoch_start: 0,
             epoch_end: 0,
+            era_start: 0,
+            era_end: 0,
+            epoch_count: 0,
             space: false,
             water_tiles: 0,
             land_tiles: 0,
@@ -680,6 +686,9 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     set_bool(l, c"all_managers", tu.all_managers);
     set_int(l, c"epoch_start", tu.epoch_start);
     set_int(l, c"epoch_end", tu.epoch_end);
+    set_int(l, c"era_start", tu.era_start);
+    set_int(l, c"era_end", tu.era_end);
+    set_int(l, c"epoch_count", tu.epoch_count);
     set_bool(l, c"island", (kind & 0x1) != 0);
     set_bool(l, c"planets", (kind & 0x4) != 0);
     set_bool(l, c"waterless", (kind & 0x2) != 0);

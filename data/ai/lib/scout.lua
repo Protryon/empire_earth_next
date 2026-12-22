@@ -13,13 +13,14 @@
 -- [research §2.4, §4.4] the enemy's army, epoch and towers feed the guard's mix and the attack timing; [ageofai
 -- army.lua scouts, lib.groups' scout] the land itself is explored by the script's own scouts (boom's), this one only
 -- watches.
+local ERA = require("lib.era")
 local G = require("lib.groups")
 local GD = require("lib.guard")
 
 local M = {}
 
 M.opts = {
-    from_epoch = 1,       -- the watcher from this epoch (the Stone Age: the guard is there to spare one)
+    from_era = ERA.stone, -- the watcher from this era (the Stone Age: the guard is there to spare one)
     min_guard = 6,        -- and only while the guard keeps this many
     ring = 11,            -- tiles round the enemy's town the watcher circles
     tower_margin = 2,     -- tiles out of a known tower's reach
@@ -105,7 +106,7 @@ function M.step(view, mem, opts)
     end
     local e = target(view)
     if g == nil then
-        if e == nil or view.epoch < o.from_epoch or (mem.watch_lost or 0) >= o.max_lost
+        if e == nil or view.era < o.from_era or (mem.watch_lost or 0) >= o.max_lost
                 or now < (mem.watch_next or 0) then
             return
         end

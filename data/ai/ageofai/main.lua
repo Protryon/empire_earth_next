@@ -224,7 +224,7 @@ function M.step(view, memory)
         events[#events + 1] = e
     end
     memory.hits = {}
-    memory.epoch_now = view.epoch
+    memory.era_now = view.era
     memory.town_x, memory.town_y = view.town_x, view.town_y   -- the micro modules' town (no view there)
     -- [persona.c] pick the persona (traits for diplo, leanings for the plans when persona_style is on)
     PS.step(memory, view)
@@ -324,8 +324,8 @@ function M.micro(info, memory)
     SF.note(memory.safety, events, info.time)
     SF.step(memory.safety, memory, info.time)
     T.counterfire(memory.army, events, info.time)
-    T.militia(memory.army, events, info.time, memory.epoch_now)   -- [defence.c citizen_militia]
-    T.bait(memory.army, events, info.time, memory.epoch_now, memory.town_x, memory.town_y)
+    T.militia(memory.army, events, info.time, memory.era_now)   -- [defence.c citizen_militia]
+    T.bait(memory.army, events, info.time, memory.era_now, memory.town_x, memory.town_y)
     T.shelter(memory.army, events, info.time)
     return nil
 end

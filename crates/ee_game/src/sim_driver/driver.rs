@@ -633,7 +633,9 @@ impl Driver {
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
         let save_ready = !options.save_copper
-            || epochs.iter().enumerate().skip(1).any(|(i, &epoch)| i as i64 != current && epoch >= 2);
+            || epochs.iter().enumerate().skip(1).any(|(i, &epoch)| {
+                i as i64 != current && sim_world.tech().era(epoch) >= Some(ee_data::era::Era::Copper)
+            });
         // --save-at: the save requests, as EEPhysics::AutoSave sends one (quiet, no autosave trimmed)
         loop {
             let k = {

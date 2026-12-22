@@ -33,6 +33,7 @@
 -- has no family field) and the siege, ships and aircraft by class-name patterns (lib fleet.lua F.kind); the army's
 -- refusals are counted once per 10-s training look (upstream's game asked many times a minute: the threshold is 5
 -- in two minutes for upstream's 10).
+local ERA = require("lib.era")
 local V = require("lib.view")
 local S = require("ageofai.settings")
 local M = {}
@@ -238,7 +239,7 @@ end
 -- many of it vis pays. asked: the cost entry army.lua picked (nil: nothing payable); want: how many it wants
 function M.choose(view, memory, asked, vis, stock, reserve, want)
     local bits = M.plan(view)
-    if not has(bits, 1) or view.epoch < 1 then
+    if not has(bits, 1) or view.era < ERA.stone then
         return nil
     end
     M.values(view, memory)
@@ -305,7 +306,7 @@ end
 -- MIX (army.c ap_targets): workers from piled-up food to the wood, gold or iron the army lacks. target is econ.lua's
 -- worker plan (changed in place); feed its food floor; places the mines' places near drop sites; reserve the epoch's
 function M.workers(view, memory, target, feed, places, reserve)
-    if not S.workers_to_metals or view.epoch < 2 or target == nil then
+    if not S.workers_to_metals or view.era < ERA.copper or target == nil then
         return
     end
     memory.metal = memory.metal or {}

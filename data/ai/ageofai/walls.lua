@@ -31,6 +31,7 @@
 -- unexplored tile is neither, so a continent is an island only once all its land is explored; upstream read the
 -- map's areas). The wall and gate types are the classic wall manager's pick by the epoch (the engine's "wall" /
 -- "gate" aliases), upstream's line (Copper onward), a piece 10 stone.
+local ERA = require("lib.era")
 local S = require("ageofai.settings")
 local V = require("lib.view")
 local TT = require("ageofai.territories")   -- [territories.c] the border walls and their runs
@@ -43,15 +44,37 @@ local M = {}
 -- Age, as upstream. A wall is never "available" the production way (view.costs has none), and ai.class carries no
 -- cost: a piece costs WALL_STONE (dbtechtree: every wall 10 stone)
 local WALL_STONE = 10
-local WALL_EPOCH = 2   -- the Copper Age
-local WALL_LINE = {[2] = "b_wall_copper", [3] = "b_wall_bronze", [4] = "b_wall_bronze", [5] = "b_wall_middle",
-                   [6] = "b_wall_middle", [7] = "b_wall_imperial", [8] = "b_wall_imperial", [9] = "b_wall_ww1",
-                   [10] = "b_wall_ww1", [11] = "b_wall_ww1", [12] = "b_wall_digital", [13] = "b_wall_digital",
-                   [14] = "b_wall_space"}
-local GATE_LINE = {[2] = "b_gate_copper", [3] = "b_gate_bronze", [4] = "b_gate_bronze", [5] = "b_gate_middle",
-                   [6] = "b_gate_middle", [7] = "b_gate_imperial", [8] = "b_gate_imperial", [9] = "b_gate_ww1",
-                   [10] = "b_gate_ww1", [11] = "b_gate_ww1", [12] = "b_gate_digital", [13] = "b_gate_digital",
-                   [14] = "b_gate_space"}
+local WALL_ERA = ERA.copper   -- the Copper Age
+local WALL_LINE = {
+    [ERA.copper] = "b_wall_copper",
+    [ERA.bronze] = "b_wall_bronze",
+    [ERA.dark] = "b_wall_bronze",
+    [ERA.middle] = "b_wall_middle",
+    [ERA.renaissance] = "b_wall_middle",
+    [ERA.imperial] = "b_wall_imperial",
+    [ERA.industrial] = "b_wall_imperial",
+    [ERA.atomic_ww1] = "b_wall_ww1",
+    [ERA.atomic_ww2] = "b_wall_ww1",
+    [ERA.atomic_modern] = "b_wall_ww1",
+    [ERA.digital] = "b_wall_digital",
+    [ERA.nano] = "b_wall_digital",
+    [ERA.space] = "b_wall_space",
+}
+local GATE_LINE = {
+    [ERA.copper] = "b_gate_copper",
+    [ERA.bronze] = "b_gate_bronze",
+    [ERA.dark] = "b_gate_bronze",
+    [ERA.middle] = "b_gate_middle",
+    [ERA.renaissance] = "b_gate_middle",
+    [ERA.imperial] = "b_gate_imperial",
+    [ERA.industrial] = "b_gate_imperial",
+    [ERA.atomic_ww1] = "b_gate_ww1",
+    [ERA.atomic_ww2] = "b_gate_ww1",
+    [ERA.atomic_modern] = "b_gate_ww1",
+    [ERA.digital] = "b_gate_digital",
+    [ERA.nano] = "b_gate_digital",
+    [ERA.space] = "b_gate_space",
+}
 local ENCL_RING, ENCL_ISLAND, ENCL_SAFE, ENCL_POCKET = 2048, 8000, 9, 5
 local FILL_STEP = 600    -- DEVIATION (the step's budget): tiles of the flood fill looked at a step (a continent of
                          -- ENCL_ISLAND tiles takes 14 steps; upstream filled in one call)
@@ -86,10 +109,10 @@ local function key_of(x, y)
 end
 
 local function newest(view, line)   -- the newest of the line the player can build now (nil before the Copper Age)
-    if view.epoch < WALL_EPOCH then
+    if view.era < WALL_ERA then
         return nil
     end
-    return line[math.min(view.epoch, 14)]
+    return line[view.era]
 end
 
 

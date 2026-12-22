@@ -1,6 +1,7 @@
 -- Age of AI port: the settings ([ai_base] of upstream's config/ageofai.ini at the commit in UPSTREAM). See UPSTREAM
 -- for the licence (GPL-3.0, Grille and the Age of AI contributors) and the per-file map.
 -- Integers only (percent where upstream has a share). Where the port deviates, the line says so.
+local ERA = require("lib.era")
 return {
     -- budget (econ.c)
     military_start_share = 30,      -- percent of the start stock into the military account
@@ -48,7 +49,7 @@ return {
     bunkers = true,                 -- a Fortress by the drop site nearest the base from the Copper Age once citizens
                                     -- were hurt three times in two minutes; the citizens hit shelter in it (bunker.c)
     tower_bait = true,              -- a citizen hit by a raider walks behind the nearest tower ...
-    tower_bait_epoch = 3,           -- ... up to this epoch (upstream: up to the Bronze Age)
+    tower_bait_era = ERA.bronze,    -- ... up to this era (upstream: up to the Bronze Age)
     early_core = 2, early_dist = 4,
     early_army = false,             -- off as shipped (upstream's variant B, measured "not clearly better than
                                     -- A", off): no army in the first epoch - towers, bait and militia hold the town

@@ -93,7 +93,7 @@ impl ModView for World {
     fn unit_region_state(&mut self, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    fn epoch(&mut self, _: Option<UnitId>) -> i32 {
+    fn era(&mut self, _: Option<UnitId>) -> Option<ee_data::era::Era> {
         unreachable!()
     }
     fn is_alone(&mut self, _: Option<UnitId>) -> bool {

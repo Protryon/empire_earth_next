@@ -497,7 +497,8 @@ _GFXFIELDS = ['mDeathEffect', 'mDamageEffect', 'mMuzzleFlashEffect', 'mTrailEffe
 _ANIMS = [0, 13, 7, 8, 12, 11, 9, 10, 6, 3, 1, 2]   # the dbgraphics animation slots that carry sounds
 
 # table -> {field: target table}; '@list' is the table's trailing list. {'table': t, 'none': [v]}: values that mean
-# "none" although they are a key of the target; they stay integers.
+# "none" although they are a key of the target; they stay integers. `never`: the text `never` is the target's count.
+# `from_one`: the record holds the row's place counted from 1, and 0, the text `none`, for no row.
 REFS = {
     'dbobjects': {
         'mFamily': 'dbfamily', 'mWeapon': 'dbweapontohit', 'mButton': 'dbbuttons', 'mGraphic': _MEDIA,
@@ -510,7 +511,7 @@ REFS = {
         **{f'mAreaEffectTemplate{k}': 'dbareaeffect' for k in range(4)},
         'mTechnology': _TECH, 'mGarrisonTechnology': _TECH, 'mAttributes': _TECH,
         'mOverlapUnitSet': _SET, 'mWonderUnitSet': _SET, 'mMiniMapColor': 'dbcolortable',
-        'mEpoch': {'table': 'epochs', 'never': True},   # 15 (the original's epoch count) on a few: no epoch
+        'mEpoch': {'table': 'epochs', 'from_one': True},   # the record counts from 1: 0 (`none`) is no epoch
     },
     'dbtechtree': {
         'mResearchedEvent': 'dbevents', 'mObsoleteEvent': 'dbevents',

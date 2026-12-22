@@ -688,7 +688,7 @@ impl ModView for SearchView<'_> {
         }
     }
 
-    fn epoch(&mut self, walker: Option<UnitId>) -> i32 {
+    fn era(&mut self, walker: Option<UnitId>) -> Option<ee_data::era::Era> {
         let world = self.world;
         let Some(tech) = self
             .unit(walker)
@@ -696,9 +696,9 @@ impl ModView for SearchView<'_> {
             .and_then(|id| world.player(id))
             .and_then(|p| p.objects.mTechnologies)
         else {
-            return 0;
+            return world.tech().era(0);
         };
-        world.tech().tree_fields(tech).mCurrentEpoch as i32
+        world.tech().era(world.tech().tree_fields(tech).mCurrentEpoch)
     }
 
     fn is_alone(&mut self, walker: Option<UnitId>) -> bool {

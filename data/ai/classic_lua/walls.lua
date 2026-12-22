@@ -10,6 +10,7 @@
 -- classic's, ai.wall_path); the enemy's
 -- centre is the town the view knows (its capitol in the original); a wall piece lost is not queued again
 -- (UnitLost's QueueBuildingAt); a stretch with units on it is not left out (EEGetUnitsOn).
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -26,9 +27,20 @@ end
 
 local d2 = R.d2
 
-local WALLS = {[2] = "b_wall_copper", [3] = "b_wall_bronze", [4] = "b_wall_bronze", [5] = "b_wall_middle",
-               [6] = "b_wall_middle", [7] = "b_wall_imperial", [8] = "b_wall_imperial", [9] = "b_wall_ww1",
-               [10] = "b_wall_ww1", [11] = "b_wall_ww1", [12] = "b_wall_digital", [13] = "b_wall_digital"}
+local WALLS = {
+    [ERA.copper] = "b_wall_copper",
+    [ERA.bronze] = "b_wall_bronze",
+    [ERA.dark] = "b_wall_bronze",
+    [ERA.middle] = "b_wall_middle",
+    [ERA.renaissance] = "b_wall_middle",
+    [ERA.imperial] = "b_wall_imperial",
+    [ERA.industrial] = "b_wall_imperial",
+    [ERA.atomic_ww1] = "b_wall_ww1",
+    [ERA.atomic_ww2] = "b_wall_ww1",
+    [ERA.atomic_modern] = "b_wall_ww1",
+    [ERA.digital] = "b_wall_digital",
+    [ERA.nano] = "b_wall_digital",
+}
 
 -- the size table (EECPWallManager::Update's first call): two players or fewer on a map with water, the middle of
 -- the way first; else the end nearest the enemy first
@@ -168,7 +180,7 @@ local function route_way(uid, path, fx, fy, tx, ty)
 end
 
 local function line_cost_ok(view, memory, ax, ay, bx, by)
-    local class = WALLS[view.epoch]
+    local class = WALLS[view.era]
     if class == nil then
         return false
     end
@@ -470,7 +482,7 @@ end
 
 -- Update: every step (the wall's own timers inside)
 function M.update(view, memory)
-    if view.epoch < 2 or WALLS[view.epoch] == nil or ai.wall_stretches == nil then
+    if view.era < ERA.copper or WALLS[view.era] == nil or ai.wall_stretches == nil then
         return
     end
     local w = state(memory)

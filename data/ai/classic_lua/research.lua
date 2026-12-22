@@ -23,7 +23,7 @@ function M.state(memory)
     local rs = memory.rs
     if rs == nil then
         rs = {ids = {}, candidates = {}, next_time = 0, epoch = -1, started = false, enabled = false}
-        for e = 1, 15 do
+        for e = 1, memory.t.epoch_count do
             rs.ids[e] = {}
         end
         memory.rs = rs
@@ -31,16 +31,16 @@ function M.state(memory)
     return rs
 end
 
-local function is_epoch(id)
-    return id >= 0 and id < 15
+local function is_epoch(memory, id)   -- (an epoch's id is its number)
+    return id >= 0 and id < memory.t.epoch_count
 end
 
 -- the pending epoch: the first epoch id in the lists (EECPPendingEpoch)
-local function update_pending(rs)
+local function update_pending(memory, rs)
     rs.pending = nil
-    for e = 1, 15 do
+    for e = 1, #rs.ids do
         for _, id in ipairs(rs.ids[e]) do
-            if is_epoch(id) then
+            if is_epoch(memory, id) then
                 rs.pending = id
                 return
             end
@@ -48,9 +48,9 @@ local function update_pending(rs)
     end
 end
 
--- IsWanted: no epoch or unit tech, not 0x7eb, researched at a producer that is no citizen and not made by an epoch
+-- IsWanted: no epoch or unit tech, researched at a producer that is no citizen and not made by an epoch
 local function is_wanted(t)
-    if t == nil or t.id <= 0 or t.makes ~= nil or t.id == 0x7eb then
+    if t == nil or t.id <= 0 or t.makes ~= nil then
         return false
     end
     return t.plain_producer == true
@@ -66,7 +66,7 @@ end
 function M.research(view, memory, id)
     local rs = M.state(memory)
     local t = tech(view, id)
-    if is_epoch(id) then
+    if is_epoch(memory, id) then
         local e = ai.epoch(id)
         if e == nil then
             return
@@ -99,15 +99,15 @@ function M.research(view, memory, id)
         end
     end
     local e = t.epoch + 1
-    if is_epoch(id) then
+    if is_epoch(memory, id) then
         table.insert(rs.ids[e], 1, id)
     else
         rs.ids[e][#rs.ids[e] + 1] = id
     end
-    if not is_epoch(id) or not T.cheat(memory, "epochs") then
+    if not is_epoch(memory, id) or not T.cheat(memory, "epochs") then
         R.add_costs(memory, t.data_cost or t.cost or {}, 1)
     end
-    update_pending(rs)
+    update_pending(memory, rs)
 end
 
 -- TryResearch(id): at an idle built producer (with several, the first idle one) when the player can afford it; with
@@ -141,7 +141,7 @@ end
 
 local function try_research(view, memory, id)
     local t
-    local epoch = is_epoch(id)
+    local epoch = is_epoch(memory, id)
     if epoch then
         local e = ai.epoch(id)
         if e == nil or not e.available then
@@ -328,7 +328,7 @@ end
 
 function M.has_later_ids(view, memory)
     local rs = M.state(memory)
-    for e = rs.epoch + 2, 15 do
+    for e = rs.epoch + 2, #rs.ids do
         if #rs.ids[e] > 0 then
             return true
         end
@@ -362,7 +362,7 @@ function M.update(view, memory)
             end
         end
     end
-    update_pending(rs)
+    update_pending(memory, rs)
     if view.time > rs.next_time then
         choose_research(view, memory)
         local f = T.b(memory, "research_frequency") * T.research_frequency_modifier_k(memory) // 1000

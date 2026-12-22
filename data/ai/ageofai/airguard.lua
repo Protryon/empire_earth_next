@@ -64,6 +64,7 @@
 --   the killed-for-lost worth is from the step's died events with a 10-minute halving (returns.c is not ported); the
 --   anti-air buildings go through the build verb's placement instead of hook_place; the log lines are a summary a
 --   minute; the sent/sweep lists hold 64 a kind (upstream 256).
+local ERA = require("lib.era")
 local S = require("ageofai.settings")
 local V = require("lib.view")
 local G = require("lib.groups")    -- the force's role (where it meets the enemy, combat_at)
@@ -97,7 +98,7 @@ local AG_LEASH = 6
 local AG_FIGHTERS = 64           -- the sent and sweep records kept (upstream 256)
 local AG_FOES = 64
 local AG_AIRPORT_EVERY = 60000
-local FIGHTER_EPOCH = 9          -- World War I, 0-based (upstream: current_epoch + 1 >= 10)
+local FIGHTER_ERA = ERA.atomic_ww1          -- World War I, 0-based (upstream: current_epoch + 1 >= 10)
 
 -- the fighter roles (ag_types): each epoch's air fighter (aircraft only), fighter/bomber (aircraft and land units),
 -- and, World War II to the Modern Age, an anti-tank plane (the armour). Carrier planes are the carriers'.
@@ -932,7 +933,7 @@ function M.step(view, memory, orders, budget, events)
         return
     end
     s.t = now > 0 and now or 1
-    if view.epoch < FIGHTER_EPOCH then
+    if view.era < FIGHTER_ERA then
         return
     end
     local fighters, ids, bombers, have = roster(s)

@@ -13,6 +13,8 @@ macro_rules! known {
             $(pub const $name: i32 = $number;)*
             /// Every row above: its number and its id.
             pub const ALL: &[(i32, &str)] = &[$(($name, $id)),*];
+            /// Their names here, in the same order.
+            pub(super) const NAMES: &[&str] = &[$(stringify!($name)),*];
         }
     };
 }
@@ -263,6 +265,17 @@ pub fn check(table: &str, index: &Index) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The number of a row by its path in source text, such as `ee_data::known::unit::B_DOCK`, for the tests that compare
+/// the constants of the sources.
+pub fn number_of_path(path: &str) -> Option<i64> {
+    let (rows, names, name) = match path.strip_prefix("ee_data::known::")?.split_once("::")? {
+        ("unit", name) => (unit::ALL, unit::NAMES, name),
+        ("tech", name) => (tech::ALL, tech::NAMES, name),
+        _ => return None,
+    };
+    names.iter().position(|known| *known == name).map(|at| i64::from(rows[at].0))
 }
 
 #[cfg(test)]

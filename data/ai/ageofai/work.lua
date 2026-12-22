@@ -24,6 +24,7 @@
 --   army_room is army.c's (army.lua, metal.lua) and replace_refused is metal.lua's MIX; what_is_used and wood_spent are
 --   here. army_plan's top_up, room_soldiers and more_buildings are the army's account (econ.lua's M.accounts, army.lua's
 --   training): not this file.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local S = require("ageofai.settings")
 -- [claims.c] the units' order claims, when the tree has the module (work.c's hand-outs ask first: CLP_ROUTINE / CLW_WORK)
@@ -33,7 +34,7 @@ if not okC then
 end
 local M = {}
 
-local FARM_EPOCH = 2                 -- the Copper Age: farms, the mines' slots, the citizen plan
+local FARM_ERA = ERA.copper                 -- the Copper Age: farms, the mines' slots, the citizen plan
 local MINERALS = {"stone", "gold", "iron"}
 local WIN = 10                       -- WK_WIN: the last ten minutes of buckets (wk_needs)
 local ARMY_MS = 30000                -- WK_ARMY_MS: a soldier's training, about (the army's appetite)
@@ -327,7 +328,7 @@ end
 -- FEED (citizen_plan food_pays; cz_feed): the food gatherers that pay the producers the citizens still missing need -
 -- one producer per ten missing, at most the producers there are - at the measured food per gatherer
 function M.feed(view, memory, missing)
-    if not M.has("citizen_plan", "food_pays") or view.epoch < FARM_EPOCH or missing <= 0 then
+    if not M.has("citizen_plan", "food_pays") or view.era < FARM_ERA or missing <= 0 then
         return 0
     end
     local w = facts(view, memory)
@@ -341,7 +342,7 @@ end
 -- FIRST (citizen_plan before_reserve; cz_visible_food): the citizens come before the epoch's reserve while the food
 -- income pays both it and the producers (twice the food that keeps them training)
 function M.citizen_food(view, memory, stock, visible, goal, citizens)
-    if not M.has("citizen_plan", "before_reserve") or view.epoch < 1 then
+    if not M.has("citizen_plan", "before_reserve") or view.era < ERA.stone then
         return visible
     end
     if (goal or 0) ~= 0 and (citizens or 0) >= goal then
@@ -369,7 +370,7 @@ function M.cap(view, memory, want, ctx)
     local nd = w.nd
     local before = want
     -- WORKFORCE CAP
-    if M.has("workforce_plan", "what_is_used") and view.epoch >= FARM_EPOCH and nd ~= nil and nd.n >= 5 then
+    if M.has("workforce_plan", "what_is_used") and view.era >= FARM_ERA and nd ~= nil and nd.n >= 5 then
         local spent = wood_spent(nd)
         local need_wood = math.ceil(spent * 1.25 / wood_rate(view) + 0.99) + 3
         local metal = 0
@@ -390,7 +391,7 @@ function M.cap(view, memory, want, ctx)
     -- MINE CAP. The port knows only the sites within the claim range (45 tiles; upstream's zones hold the whole map's
     -- mines), so the ports' cap comes out far under upstream's on a small map (6 known mines x 9 = 54 citizens): off
     -- unless settings.lua says otherwise (see the report)
-    if S.citizen_mine_cap == true and view.epoch >= FARM_EPOCH then
+    if S.citizen_mine_cap == true and view.era >= FARM_ERA then
         if w.mine_t == nil or view.time - w.mine_t >= 30000 then
             w.mine_t = view.time
             -- the mineral mines with something left that it knows: the sites' resource units (view.sites is the claim
@@ -570,7 +571,7 @@ end
 -- wants at most what that spending needs (the last five minutes' spending at the measured rate, + 25% and 3): the rest
 -- goes to the metals up to their places, then to food up to its fields + 2; what has nowhere to go stays on wood
 function M.wood_target(view, memory, target, ctx)
-    if not M.has("workforce_plan", "wood_spent") or view.epoch < FARM_EPOCH then
+    if not M.has("workforce_plan", "wood_spent") or view.era < FARM_ERA then
         return
     end
     ctx = ctx or {}
@@ -670,7 +671,7 @@ function M.mine_settlement(view)
     if not (M.has("mine_fill", "mine_settlement") or M.has("citizen_plan", "mine_settlement")) then
         return nil
     end
-    if view.epoch < FARM_EPOCH or view.town_x < 0 then
+    if view.era < FARM_ERA or view.town_x < 0 then
         return nil
     end
     local best, bd = nil, nil

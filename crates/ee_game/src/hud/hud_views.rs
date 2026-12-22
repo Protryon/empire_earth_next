@@ -40,8 +40,6 @@ pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
-/// `kTechEpochAtomicWW2` (ee/EETechTreeTechID.h).
-const EPOCH_ATOMIC_WW2: i64 = 10;
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 const RESOURCE_FOOD: usize = 2;
 
@@ -284,7 +282,7 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64, sim_world: &ee_sim::Wo
         EE_SCREENS_MGR_OP_BEFORE_WW2 => {
             complex().and_then(|u| u.player()).and_then(|p| p.player().objects.mTechnologies).is_some_and(|tree| {
                 let w = &*sim_world;
-                i64::from(w.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2
+                w.tech().era(w.tech().tree_fields(tree).mCurrentEpoch) < Some(ee_data::era::Era::AtomicWw2)
             }) as i64
         }
         EE_SCREENS_MGR_OP_ON_MAP_LOCAL => unit(t, a).is_some_and(|u| u.has_tile_node() && is_local(t, &u)) as i64,

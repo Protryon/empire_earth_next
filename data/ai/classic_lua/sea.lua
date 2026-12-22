@@ -26,6 +26,7 @@
 -- THE FLEET and THE SEA TASK: below. Unit-level commands only (ai.load, ai.unload, ai.move, ai.attack, through lib.navy
 -- and lib.groups for the raid).
 -- Memory: memory.sea = {raid = {...} or nil, next_raid = ms, fleet = {...}}.
+local ERA = require("lib.era")
 local N = require("lib.navy")
 local G = require("lib.groups")
 
@@ -187,7 +188,7 @@ end
 local function start(view, memory, s)
     local o = M.RAID
     local a = army(memory)
-    if a == nil or view.epoch < 1 or view.time < o.start or view.time < (s.next_raid or 0) or view.town_x < 0 then
+    if a == nil or view.era < ERA.stone or view.time < o.start or view.time < (s.next_raid or 0) or view.town_x < 0 then
         return
     end
     if not FERRY().water_map(memory) then
@@ -669,7 +670,7 @@ end
 
 fleet_step = function(view, memory, s)
     local o = M.FLEET
-    if o.size <= 0 or not FERRY().water_map(memory) or view.epoch < 1 or view.time < o.start then
+    if o.size <= 0 or not FERRY().water_map(memory) or view.era < ERA.stone or view.time < o.start then
         return
     end
     if #ai.units{type = "b_dock", built = true} == 0 then
