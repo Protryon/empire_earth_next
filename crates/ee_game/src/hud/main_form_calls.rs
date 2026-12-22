@@ -158,11 +158,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn refresh_main_form(&mut self) {
         crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
     }
-    fn ui_state(&mut self) -> i64 {
-        self.read(|r| r.mUIState).into()
+    fn ui_state(&mut self) -> MouseMode {
+        self.read(|r| r.mUIState)
     }
-    fn set_ui_state_field(&mut self, state: i64) {
-        self.write(|r| r.mUIState = state as i32);
+    fn set_ui_state_field(&mut self, mode: MouseMode) {
+        self.write(|r| r.mUIState = mode);
     }
     fn clock_mode(&mut self) -> i32 {
         hud_model::clock_mode(None) as i32
@@ -220,12 +220,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn set_hot_key_mode_field(&mut self, mode: u32) {
         self.write(|r| r.mHotKeyMode = mode);
-    }
-    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode) {
-        self.write(|r| r.mMouseModes[state] = mode);
-    }
-    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode) {
-        self.write(|r| r.mKeyboardModes[state] = mode);
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.c.mf_set_build_tech(self.rec, technology);
@@ -711,10 +705,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     fn mouse_and_mode(&mut self) -> ([f32; 2], MouseMode) {
         let at = [self.c.mf_mouse_x(self.rec), self.c.mf_mouse_y(self.rec)];
-        let mode = self.read(|r| {
-            usize::try_from(r.mUIState).ok().and_then(|state| r.mMouseModes.get(state)).copied().unwrap_or_default()
-        });
-        (at, mode)
+        (at, self.read(|r| r.mUIState))
     }
     fn buttons(&mut self) -> MouseButtons {
         MouseButtons {
@@ -946,8 +937,8 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
 
     // ---- the form
 
-    fn switch_ui_state(&mut self, state: i64, world: &mut World) {
-        self.c.mf_set_ui_state(self.rec, state as i32, world);
+    fn switch_ui_state(&mut self, mode: MouseMode, world: &mut World) {
+        self.c.mf_set_ui_state(self.rec, mode, world);
     }
     fn cancel_placement(&mut self, world: &mut World) {
         if self.c.mf_has_wall(self.rec) {

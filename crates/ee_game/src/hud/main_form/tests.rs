@@ -1,4 +1,4 @@
-use super::golden::{Field, Io, Op, Trace};
+use super::golden::{mode_state, state_mode, Field, Io, Op, Trace};
 use super::*;
 
 /// One recorded call: `(op, a, b)`, the result, the io before and after (io calls), the payload (texts, tiles).
@@ -84,7 +84,7 @@ impl Trace for Replay {
 /// `EEUIFMainGame::DrawPolygons` (0x26550c), which the game no longer has: the bottom panels (and with a selected
 /// unit the unit panels) unless the main game form is in the no-scroll mode, then the base's drawing.
 fn draw_polygons(h: &mut Replay) -> i64 {
-    if h.a(Op::MainUiState, 0) != EE_SCREENS_MF_STATE_NO_SCROLL {
+    if h.a(Op::MainUiState, 0) != mode_state(MouseMode::Cinematic) {
         for id in [0x74, 0x73, 0x72] {
             h.a(Op::DrawBackground, id);
         }
@@ -206,7 +206,7 @@ fn wall_drag_previews_the_line() {
     let world = &mut World::new();
     let mut h = Log {
         answers: vec![
-            (Op::Field, Field::UiState as i64, EE_SCREENS_MF_STATE_WALL),
+            (Op::Field, Field::UiState as i64, mode_state(MouseMode::Wall)),
             (Op::Field, Field::WallState as i64, 1),
         ],
         io: Io { f: [2.5, 2.5, 0.0, 0.0], n: [5, 2] },
@@ -235,14 +235,14 @@ fn golden_main_form_modes() {
         match kind {
             "K" => construct(&mut h, world),
             "E" => set_entity_group(&mut h, a, world),
-            "U" => set_ui_state(&mut h, a, world),
+            "U" => set_ui_state(&mut h, state_mode(a), world),
             "H" => set_hot_key_mode(&mut h, a as u32),
             "B" => build_unit(&mut h, a, b, world),
             "G" => start_gate(&mut h, a, world),
             "W" => start_wall(&mut h, a, world),
             "A" => start_calamity(&mut h, a, world),
-            "F" => start_targeting(&mut h, EE_SCREENS_MF_STATE_FLARE, world),
-            _ => start_targeting(&mut h, EE_SCREENS_MF_STATE_PATROL, world),
+            "F" => start_targeting(&mut h, MouseMode::Convert, world),
+            _ => start_targeting(&mut h, MouseMode::Heal, world),
         }
         assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
         *kinds.entry(kind.to_string()).or_insert(0) += 1;

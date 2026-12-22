@@ -105,7 +105,7 @@ fn the_mouse_modes_reads() {
 
 #[test]
 fn the_mouse_modes_actions() {
-    assert_eq!(calls(|h, world| h.switch_ui_state(3, world)), "mf_set_ui_state(form, 3)");
+    assert_eq!(calls(|h, world| h.switch_ui_state(MouseMode::Unload, world)), "mf_set_ui_state(form, Unload)");
     assert_eq!(calls(|h, world| h.cancel_placement(world)), "mf_has_wall(form)\nmf_gate_cancel(form)");
     assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event(7, 8, 5)");
     assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, 7, 8)");

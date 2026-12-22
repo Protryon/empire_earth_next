@@ -13,7 +13,7 @@
 use crate::hud::main_game::*;
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
-use crate::input::mouse_modes::{KeyboardMode, MouseMode};
+use crate::input::mouse_modes::MouseMode;
 use crate::ui_runtime::ui_ids::EEMainGameControl;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -40,10 +40,6 @@ pub(crate) const EE_SCREENS_MF_CTL_PREVIOUS_MESSAGES: u32 = EEMainGameControl::k
 /// The error log's lines (`mStrings`).
 #[cfg(test)]
 pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
-/// `mUIState`: the wall mode, the gate mode, no scrolling.
-pub const EE_SCREENS_MF_STATE_WALL: i64 = 6;
-pub const EE_SCREENS_MF_STATE_GATE: i64 = 0xb;
-pub const EE_SCREENS_MF_STATE_NO_SCROLL: i64 = 0x11;
 pub const EE_SCREENS_MF_IDS_FPS: i64 = 30324;
 pub const EE_SCREENS_MF_IDS_GAME_PAUSED: i64 = 30614;
 
@@ -162,8 +158,8 @@ pub trait FormHost {
     /// `gUIManager->mMainGameForm->mRefreshGroup = true` when there is a main game form.
     fn refresh_main_form(&mut self);
     /// `mUIState`.
-    fn ui_state(&mut self) -> i64;
-    fn set_ui_state_field(&mut self, state: i64);
+    fn ui_state(&mut self) -> MouseMode;
+    fn set_ui_state_field(&mut self, mode: MouseMode);
     /// `mClockMode`: 1 the game's clock, 2 the frame rate.
     fn clock_mode(&mut self) -> i32;
     fn set_clock_mode(&mut self, mode: u32);
@@ -193,11 +189,6 @@ pub trait FormHost {
     /// `mHotKeyMode`.
     fn hot_key_mode(&mut self) -> u32;
     fn set_hot_key_mode_field(&mut self, mode: u32);
-    /// `mMouseModes[state]`.
-    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode);
-    /// `mKeyboardModes[state]`.
-    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode);
-    /// `mBuild->mTechnology`.
     fn set_build_technology(&mut self, technology: i64);
 
     // ---- the frame
@@ -471,6 +462,8 @@ pub enum Retired {
     DamageWindow,
     /// The control's `SetDirty(true)`.
     SetDirty(u32),
+    /// `mMouseModes` and `mKeyboardModes` filled: what each state's mouse and keyboard did.
+    ModeTables,
     WheelZoom(u32),
     GrabScroll,
     /// The cancel button's event on both releases.
@@ -505,13 +498,13 @@ pub fn copy_data(h: &mut impl StatusHost, world: &mut World) -> i64 {
     } else if h.group_wants_refresh(world) || elapsed > 0 {
         h.refresh_group(world);
     }
-    if !h.mouse_captured() && h.ui_state() != EE_SCREENS_MF_STATE_NO_SCROLL {
+    if !h.mouse_captured() && h.ui_state() != MouseMode::Cinematic {
         h.scroll_at_edges(world);
     }
     match h.ui_state() {
-        EE_SCREENS_MF_STATE_GATE => preview_gate(h, world),
-        EE_SCREENS_MF_STATE_WALL => preview_wall(h, world),
-        // every other state (5, the calamity's, included)
+        MouseMode::Gate => preview_gate(h, world),
+        MouseMode::Wall => preview_wall(h, world),
+        // every other mode, the calamity's included
         _ => h.preview_placement(world),
     }
     h.base_copy_data()
@@ -734,64 +727,8 @@ pub(crate) const EE_SCREENS_MF_CTL_CANCEL_UI_MODE: u32 = EEMainGameControl::kMai
 /// `kSoundButton1`, `kSoundButton2`.
 pub const EE_SCREENS_MF_SOUND_BUTTON1: i64 = 0x207;
 pub const EE_SCREENS_MF_SOUND_BUTTON2: i64 = 0x208;
-/// `mUIState`: the build, calamity, patrol and flare modes.
-pub const EE_SCREENS_MF_STATE_BUILD: i64 = 1;
-pub const EE_SCREENS_MF_STATE_CALAMITY: i64 = 5;
-pub const EE_SCREENS_MF_STATE_PATROL: i64 = 0x10;
-pub const EE_SCREENS_MF_STATE_FLARE: i64 = 0x15;
 /// The volcano's tech (its calamity mode shows a volcano ghost).
 pub const EE_SCREENS_MF_TECH_VOLCANO: i64 = 0x3f9;
-
-/// Each interface state's mouse mode, in the constructor's order.
-const MOUSE_MODES: [(usize, MouseMode); 22] = [
-    (0, MouseMode::Normal),
-    (9, MouseMode::BomberRally),
-    (8, MouseMode::FighterRally),
-    (10, MouseMode::AtomicBomberRally),
-    (1, MouseMode::Build),
-    (2, MouseMode::Rally),
-    (3, MouseMode::Unload),
-    (7, MouseMode::Garrison),
-    (5, MouseMode::Calamity),
-    (6, MouseMode::Wall),
-    (11, MouseMode::Gate),
-    (12, MouseMode::TimedAtomicBomberRally),
-    (13, MouseMode::TimedBomberRally),
-    (14, MouseMode::TimedFighterRally),
-    (15, MouseMode::TimedRally),
-    (4, MouseMode::Camera),
-    (16, MouseMode::Heal),
-    (17, MouseMode::None),
-    (18, MouseMode::Flare),
-    (19, MouseMode::AttackGround),
-    (20, MouseMode::ParatrooperRally),
-    (21, MouseMode::Convert),
-];
-/// Its keyboard mode.
-const KEYBOARD_MODES: [(usize, KeyboardMode); 22] = [
-    (0, KeyboardMode::Form),
-    (9, KeyboardMode::Form),
-    (8, KeyboardMode::Form),
-    (10, KeyboardMode::Form),
-    (1, KeyboardMode::Form),
-    (2, KeyboardMode::Form),
-    (3, KeyboardMode::Form),
-    (7, KeyboardMode::Form),
-    (5, KeyboardMode::Form),
-    (6, KeyboardMode::Form),
-    (11, KeyboardMode::Form),
-    (12, KeyboardMode::Form),
-    (13, KeyboardMode::Form),
-    (14, KeyboardMode::Form),
-    (15, KeyboardMode::Form),
-    (4, KeyboardMode::Nothing),
-    (16, KeyboardMode::Form),
-    (17, KeyboardMode::Cinematic),
-    (18, KeyboardMode::Form),
-    (19, KeyboardMode::Form),
-    (20, KeyboardMode::Form),
-    (21, KeyboardMode::Form),
-];
 
 // the keys (rust/base/lle_enums.h: DirectInput's codes and the three modifiers)
 const K_ESCAPE: u16 = 0x01;
@@ -993,7 +930,7 @@ pub fn construct(h: &mut impl FormHost, world: &mut World) {
     h.set_button_blinking(false);
     h.set_tooltip_shadow(false);
     h.set_cursor_locked(false);
-    h.set_ui_state_field(0);
+    h.set_ui_state_field(MouseMode::Normal);
     h.clear_entity_group();
     h.set_current_group(0);
     for index in 0..6 {
@@ -1016,15 +953,10 @@ pub fn construct(h: &mut impl FormHost, world: &mut World) {
     set_entity_group(h, 1, world);
     h.enable_entity_group(9, false);
     h.enable_entity_group(8, false);
-    for (state, mode) in MOUSE_MODES {
-        h.set_mouse_mode(state, mode);
-    }
-    for (state, mode) in KEYBOARD_MODES {
-        h.set_keyboard_mode(state, mode);
-    }
-    // Only the recorded constructor trace registers toolkit mouse events.
+    // Only the recorded constructor trace fills the mode tables and registers toolkit mouse events.
     #[cfg(test)]
     {
+        h.retired(Retired::ModeTables);
         h.retired(Retired::WheelZoom(EE_SCREENS_CAM_WHEEL_ZOOM));
         h.retired(Retired::GrabScroll);
     }
@@ -1053,16 +985,16 @@ pub fn set_hot_key_mode(h: &mut impl FormHost, mode: u32) {
 
 /// `EEUIFMainGame::SetUIState` (0x2668ee): the ghosts cleared, the manager's update forced, the JIT manufacturing
 /// updated, a wall or gate placement ended, the new mode.
-pub fn set_ui_state(h: &mut impl FormHost, state: i64, world: &mut World) {
+pub fn set_ui_state(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
     clear_ghosts(h, world);
     h.force_ui_update();
     h.update_jit();
     match h.ui_state() {
-        EE_SCREENS_MF_STATE_WALL => h.end_wall(world),
-        EE_SCREENS_MF_STATE_GATE => h.end_gate(world),
+        MouseMode::Wall => h.end_wall(world),
+        MouseMode::Gate => h.end_gate(world),
         _ => {}
     }
-    h.set_ui_state_field(state);
+    h.set_ui_state_field(mode);
 }
 
 /// `EEUIFMainGame::SetEntityGroup` (0x2655da): the old entity group off (once one was set), the new one on, the
@@ -1074,7 +1006,7 @@ pub fn set_entity_group(h: &mut impl FormHost, group: i64, world: &mut World) {
     h.enable_entity_group(group, true);
     h.set_entity_group_field(group);
     h.select_group(world);
-    set_ui_state(h, 0, world);
+    set_ui_state(h, MouseMode::Normal, world);
     #[cfg(test)]
     h.retired(Retired::DamageBottomPanel);
     h.redraw_controls();
@@ -1091,7 +1023,7 @@ pub fn build_unit(h: &mut impl FormHost, unit: i64, tech: i64, world: &mut World
     if h.can_produce(tech, world) {
         h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
         h.set_build_technology(tech);
-        set_ui_state(h, EE_SCREENS_MF_STATE_BUILD, world);
+        set_ui_state(h, MouseMode::Build, world);
         h.ghost_of_node(world);
     } else {
         h.play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
@@ -1112,7 +1044,7 @@ pub fn start_gate(h: &mut impl FormHost, tech: i64, world: &mut World) {
     }
     h.set_build_technology(tech);
     h.begin_gate(tech, world);
-    set_ui_state(h, EE_SCREENS_MF_STATE_GATE, world);
+    set_ui_state(h, MouseMode::Gate, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
 }
 
@@ -1123,7 +1055,7 @@ pub fn start_wall(h: &mut impl FormHost, tech: i64, world: &mut World) {
     }
     h.set_build_technology(tech);
     h.begin_wall(tech, world);
-    set_ui_state(h, EE_SCREENS_MF_STATE_WALL, world);
+    set_ui_state(h, MouseMode::Wall, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
 }
 
@@ -1143,7 +1075,7 @@ pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
         h.cast_calamity(world);
         return;
     }
-    set_ui_state(h, EE_SCREENS_MF_STATE_CALAMITY, world);
+    set_ui_state(h, MouseMode::Calamity, world);
     h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
     if tech == EE_SCREENS_MF_TECH_VOLCANO {
         h.ghost_of_calamity(world);
@@ -1151,13 +1083,13 @@ pub fn start_calamity(h: &mut impl FormHost, tech: i64, world: &mut World) {
     h.refresh_main_form();
 }
 
-/// `EEUIFMainGame::StartFlare` (0x26679a) and `StartPatrol` (0x26681d): the targeting mode when units are
-/// selected.
-pub fn start_targeting(h: &mut impl FormHost, state: i64, world: &mut World) {
+/// `EEUIFMainGame::StartFlare` (0x26679a) and `StartPatrol` (0x26681d): the convert or the heal mode (whatever the
+/// original's names say) when units are selected.
+pub fn start_targeting(h: &mut impl FormHost, mode: MouseMode, world: &mut World) {
     if h.selected_count(world) == 0 {
         return;
     }
-    set_ui_state(h, state, world);
+    set_ui_state(h, mode, world);
     h.play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
     h.set_shown(EE_SCREENS_MF_CTL_CANCEL_UI_MODE, true);
     h.refresh_main_form();
@@ -1234,7 +1166,7 @@ pub fn deactivate(h: &mut impl FormHost, world: &mut World) {
     let (width, height) = window_size(h);
     h.reset_mouse([0.0, 0.0, width, height]);
     h.set_cursor_locked(true);
-    set_ui_state(h, 0, world);
+    set_ui_state(h, MouseMode::Normal, world);
     h.base_deactivate();
 }
 

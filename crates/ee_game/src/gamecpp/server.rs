@@ -554,7 +554,7 @@ impl SessHost for session_objs::Frame {
         while !physics.worker().rts.timer_running() {
             ee_base::plat_core::time::sleep(1);
         }
-        super::msg_direct::main_form_set_ui_state(0, sim_world);
+        super::msg_direct::main_form_set_ui_state(crate::input::mouse_modes::MouseMode::Normal, sim_world);
     }
 
     fn lobby_player(&mut self, slot: i64) {

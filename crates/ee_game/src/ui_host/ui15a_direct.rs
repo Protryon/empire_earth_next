@@ -427,8 +427,12 @@ pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
 }
 
 /// `MGF(form)->SetUIState(state)`.
-pub(crate) fn sc_mg_set_ui_state(form: usize, state: i32, sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(form as usize, state as i32 as i64, sim_world);
+pub(crate) fn sc_mg_set_ui_state(
+    form: usize,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    main_form_ffi::set_ui_state_of(form, mode, sim_world);
 }
 
 /// `MGF(form)->SetEntityGroup(group)`.

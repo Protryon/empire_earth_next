@@ -186,7 +186,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_MG_SET_UI_STATE => {
-            mg_set_ui_state(c, form, a as i32, sim_world);
+            mg_set_ui_state(c, form, crate::hud::main_form::golden::state_mode(a.into()), sim_world);
             0
         }
         EE_SCREENS_GAME_MG_POINTER => {

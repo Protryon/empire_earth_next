@@ -139,8 +139,12 @@ pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32, sim_world: &ee_sim::W
 // ---- the main game form's calls (main_form_calls.rs)
 
 /// `mForm->SetUIState(state)`.
-pub(crate) fn mf_set_ui_state(rec: &FormCallHead, state: i32, sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(form(rec), state as i32 as i64, sim_world)
+pub(crate) fn mf_set_ui_state(
+    rec: &FormCallHead,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    main_form_ffi::set_ui_state_of(form(rec), mode, sim_world)
 }
 /// `gWorld.GetCurrentPlayer() == mPicked->mPlayer`.
 pub(crate) fn picked_owned_by_current(rec: &FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -663,7 +667,7 @@ pub(crate) fn pl_unlock_cursor() {
 }
 /// `gUIManager->GetMainGameForm()->SetUIState(0)`.
 pub(crate) fn pl_main_cancel(sim_world: &mut ee_sim::World) {
-    main_form_ffi::set_ui_state_of(main_game_form(), 0, sim_world)
+    main_form_ffi::set_ui_state_of(main_game_form(), Default::default(), sim_world)
 }
 pub(crate) fn pl_gate_highlight(
     owner: &crate::sim_world::WorldCell,

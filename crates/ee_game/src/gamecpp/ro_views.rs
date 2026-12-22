@@ -34,8 +34,6 @@ use ee_render::renderer::system::System;
 const GU_UNIT_PANEL_RIGHT: f32 = 0.17;
 const GU_PANEL_TOP: f32 = 0.716_666_64;
 const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
-/// The UI state of the free camera's full-window view (no panel clears).
-const GU_STATE_NO_PANELS: i64 = 0x11;
 /// `kUnitCategorySubmergedNaval`: no ground shadow.
 const GS_SUBMERGED_NAVAL: i32 = 0xa;
 
@@ -62,10 +60,12 @@ pub fn ui_frame_starting(_owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_
 }
 
 /// EEROUserInterface::SceneStarting: the z buffer cleared under the bottom-right panel, and under the unit panel when
-/// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
+/// it is shown, so the world draws behind them (not with the free camera or in a cinematic).
 pub fn ui_scene_starting(g: &mut System, camera: &ee_render::camera::GameCamera) {
     let zero = frame_viewport(g).view_rectangle;
-    if camera.free() || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS {
+    if camera.free()
+        || super::records::with_main_form(|m| m.mUIState) == Some(crate::input::mouse_modes::MouseMode::Cinematic)
+    {
         return;
     }
     let width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32 as f32;

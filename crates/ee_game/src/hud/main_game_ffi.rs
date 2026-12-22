@@ -3,6 +3,7 @@
 use crate::hud::main_game::*;
 use crate::hud::{hud_direct, hud_sends};
 use crate::iced_ui::{hud, hud_model};
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::menus_ffi::Form;
 use crate::ui_host::{game_calls, game_cpp::Ffi, game_view, sgvw};
 use crate::ui_runtime::ui_objects;
@@ -61,7 +62,7 @@ impl MainGameHost for Form {
     fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         game_calls::string(id)
     }
-    fn ui_state(&mut self) -> i32 {
+    fn ui_state(&mut self) -> MouseMode {
         hud_direct::ui_state(self.word())
     }
     fn ghosts(&mut self, world: &ee_sim::World) -> u32 {
@@ -121,8 +122,8 @@ impl MainGameHost for Form {
     fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World) {
         game_calls::mg_clear_gate_ghosts(&mut Ffi, self.word(), world);
     }
-    fn set_ui_state(&mut self, state: i32, world: &mut ee_sim::World) {
-        game_calls::mg_set_ui_state(&mut Ffi, self.word(), state, world);
+    fn set_ui_state(&mut self, mode: MouseMode, world: &mut ee_sim::World) {
+        game_calls::mg_set_ui_state(&mut Ffi, self.word(), mode, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_pointer(&mut Ffi, 0);

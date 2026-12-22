@@ -7,6 +7,8 @@
 //! The C++ keeps the buttons, the selected group, the tech nodes, the strings and every call into the simulation;
 //! it hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
+use crate::input::mouse_modes::MouseMode;
+
 /// What decides whether a button is available.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonTest {
@@ -179,11 +181,11 @@ pub fn tech_help(
     }
 }
 
-/// A targeting mode a command starts (`Command`): the main game form's UI state, and for the attack ground and
+/// A targeting mode a command starts (`Command`): the main game form's mode, and for the attack ground and
 /// rally commands the cursor locked to a pointer first. The form then shows its cancel button and refreshes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensCommandMode {
-    pub ui_state: i32,
+    pub ui_state: MouseMode,
     pub lock_cursor: bool,
     pub pointer: u32,
 }
@@ -193,17 +195,17 @@ pub fn command_mode(button: u32) -> Option<EeScreensCommandMode> {
     let mode = |ui_state| EeScreensCommandMode { ui_state, lock_cursor: false, pointer: 0 };
     let locked = |ui_state, pointer| EeScreensCommandMode { ui_state, lock_cursor: true, pointer };
     Some(match button {
-        5 => mode(0xc),
-        6 => locked(0x13, 0x17),
-        7 => mode(2),
-        9 => mode(8),
-        10 => mode(9),
-        0x26 => mode(0x14),
-        0xc => mode(10),
-        0xd => mode(0xf),
-        0xe => mode(0xe),
-        0xf => mode(0xd),
-        0x18 => locked(7, 0x15),
+        5 => mode(MouseMode::TimedAtomicBomberRally),
+        6 => locked(MouseMode::AttackGround, 0x17),
+        7 => mode(MouseMode::Rally),
+        9 => mode(MouseMode::FighterRally),
+        10 => mode(MouseMode::BomberRally),
+        0x26 => mode(MouseMode::ParatrooperRally),
+        0xc => mode(MouseMode::AtomicBomberRally),
+        0xd => mode(MouseMode::TimedRally),
+        0xe => mode(MouseMode::TimedFighterRally),
+        0xf => mode(MouseMode::TimedBomberRally),
+        0x18 => locked(MouseMode::Garrison, 0x15),
         _ => return None,
     })
 }
@@ -394,7 +396,10 @@ mod tests {
         assert_eq!((help.name, help.power, help.population, help.unit_name), (0, true, true, true));
         assert_eq!(tech_help(false, true, 9, 3, 0, false, 0).name, 2);
         assert!(!tech_help(false, true, 9, 3, 0, false, 0).population);
-        assert_eq!(command_mode(6), Some(EeScreensCommandMode { ui_state: 0x13, lock_cursor: true, pointer: 0x17 }));
+        assert_eq!(
+            command_mode(6),
+            Some(EeScreensCommandMode { ui_state: MouseMode::AttackGround, lock_cursor: true, pointer: 0x17 })
+        );
         assert_eq!(command_mode(3), None);
     }
 }

@@ -6,6 +6,7 @@ use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
 
 use crate::input::hotkeyobj::HotKey;
+use crate::input::mouse_modes::MouseMode;
 use crate::menu::file_archive::ArchiveKey;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::ManagerKey;
@@ -237,6 +238,7 @@ macro_rules! plain_args {
 }
 plain_args!(
     IntroFlag,
+    MouseMode,
     EditorKey,
     PlayerInformation,
     &HudMessage,
@@ -944,7 +946,7 @@ shims! {
     fn ui_full_screen() -> bool = obj_direct::ui_full_screen;
     fn ui_minimize() = tk_direct::ui_minimize;
     // EEUIFMainGame.cpp's (main_form_calls.rs)
-    @sim_world: &mut ee_sim::World; fn mf_set_ui_state(rec: &FormCallHead, state: i32) = ui14a_direct::mf_set_ui_state;
+    @sim_world: &mut ee_sim::World; fn mf_set_ui_state(rec: &FormCallHead, mode: MouseMode) = ui14a_direct::mf_set_ui_state;
     fn mf_has_wall(rec: &FormCallHead) -> bool = uit_direct::mf_has_wall;
     @sim_world: &mut ee_sim::World; fn mf_wall_cancel(rec: &FormCallHead) = uit_direct::mf_wall_cancel;
     @sim_world: &mut ee_sim::World; fn mf_gate_cancel(rec: &FormCallHead) = uit_direct::mf_gate_cancel;
@@ -1413,7 +1415,7 @@ shims! {
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
-    @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, state: i32) = ui15a_direct::sc_mg_set_ui_state;
+    @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;

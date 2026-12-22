@@ -3,6 +3,7 @@
 //! originating form and borrow the world held for the event.
 
 use crate::hud::main_group::Behavior;
+use crate::input::mouse_modes::MouseMode;
 
 // ---- the events (EEScreenEvent::mEvent): the main game form's control events, hot keys and posted events
 
@@ -92,8 +93,6 @@ const MG_FORM_CHAT: u32 = 18;
 const MG_FORM_DIPLOMACY: u32 = 27;
 const MG_FORM_OPTIONS: u32 = 28;
 const MG_FORM_CHAT_LOG: u32 = 29;
-const MG_UI_STATE_GATE: i32 = 0xb;
-const MG_UI_STATE_FLARE: i32 = 0x12;
 const IDS_FILE_NAME_NOT_FOUND: u32 = 10019;
 const IDS_QUICK_LOAD_IS_FOR_SINGLE_PLAYER: u32 = 30664;
 const IDS_QUICK_SAVE_AND_LOAD_ARE_ONLY: u32 = 30665;
@@ -160,8 +159,8 @@ pub trait MainGameHost {
     fn speed_entry(&mut self, entry: SpeedEntry, world: &ee_sim::World) -> f32;
     fn string(&mut self, id: u32, world: &mut ee_sim::World) -> Vec<u8>;
 
-    fn ui_state(&mut self) -> i32;
-    fn set_ui_state(&mut self, state: i32, world: &mut ee_sim::World);
+    fn ui_state(&mut self) -> MouseMode;
+    fn set_ui_state(&mut self, mode: MouseMode, world: &mut ee_sim::World);
     fn ghosts(&mut self, world: &ee_sim::World) -> u32;
     fn clear_ghosts(&mut self, world: &mut ee_sim::World);
     fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World);
@@ -213,7 +212,7 @@ fn chat_log<H: MainGameHost + ?Sized>(h: &mut H, id: u32, sim_world: &mut ee_sim
 
 /// The mode, the pointer and the cursor lock reset (the cancel's and Escape's common part).
 fn reset_mode<H: MainGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.set_ui_state(0, sim_world);
+    h.set_ui_state(MouseMode::Normal, sim_world);
     h.reset_pointer(sim_world);
     h.unlock_cursor();
 }
@@ -317,7 +316,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
     let mut result: i32 = 0;
     match event {
         EE_SCREENS_MG_CANCEL_UI_MODE => {
-            if h.ui_state() != MG_UI_STATE_GATE {
+            if h.ui_state() != MouseMode::Gate {
                 if h.ghosts(sim_world) > 0 {
                     h.clear_ghosts(sim_world);
                 }
@@ -349,7 +348,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
             h.set_shift(event == EE_SCREENS_MG_ENTER_SHIFT, sim_world);
         }
         EE_SCREENS_MG_FLARE => {
-            h.set_ui_state(MG_UI_STATE_FLARE, sim_world);
+            h.set_ui_state(MouseMode::Flare, sim_world);
             h.show_cancel(true);
             h.refresh_group();
         }
@@ -373,7 +372,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut
             }
         }
         EE_SCREENS_MG_CANCEL_UPDATE_STATE => {
-            if h.ui_state() != 0 {
+            if h.ui_state() != MouseMode::Normal {
                 h.clear_ghosts(sim_world);
                 reset_mode(h, sim_world);
             } else if h.dialog_shown(sim_world) {

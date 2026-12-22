@@ -4,6 +4,7 @@
 
 use std::num::NonZeroUsize;
 
+use crate::input::mouse_modes::MouseMode;
 use ee_sim::World;
 
 /// A unit in the arena for the length of one panel call.
@@ -120,7 +121,7 @@ pub trait GroupHost {
     fn clear_reset(&mut self);
 
     /// The form's interface state (`mUIState`).
-    fn ui_state(&mut self) -> i32;
+    fn ui_state(&mut self) -> MouseMode;
     fn in_cinematic(&mut self, world: &World) -> bool;
     fn show_control(&mut self, control: u32, shown: bool);
     /// The behaviors' and the formations' panels closed, with their backgrounds.
@@ -230,7 +231,7 @@ pub fn wants_refresh(h: &mut impl GroupHost, world: &World) -> bool {
 /// shown.
 pub fn refresh(h: &mut impl GroupHost, world: &mut World) {
     let selected = selected_unit(h, world);
-    let shown = h.ui_state() != 0 && !h.in_cinematic(world);
+    let shown = h.ui_state() != MouseMode::Normal && !h.in_cinematic(world);
     h.show_control(CANCEL_UI_MODE, shown);
     let Some(unit) = selected else {
         if h.has_unit() {

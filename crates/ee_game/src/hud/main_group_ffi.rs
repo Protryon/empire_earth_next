@@ -8,6 +8,7 @@ use crate::hud::main_group_calls;
 use crate::hud::status_button::CommandTarget;
 use crate::iced_ui::hud_model;
 use crate::input::hud_shortcuts::live::Shortcuts;
+use crate::input::mouse_modes::MouseMode;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use ee_sim::World;
 
@@ -81,8 +82,8 @@ impl GroupHost for Panel {
         self.fields(|r| r.mReset.set(false));
     }
 
-    fn ui_state(&mut self) -> i32 {
-        with_fields(self.form, |fields| fields.mUIState).unwrap_or(0)
+    fn ui_state(&mut self) -> MouseMode {
+        with_fields(self.form, |fields| fields.mUIState).unwrap_or_default()
     }
     fn in_cinematic(&mut self, world: &World) -> bool {
         hud_views::in_cinematic(world)

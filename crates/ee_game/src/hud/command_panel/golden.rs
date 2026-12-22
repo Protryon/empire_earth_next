@@ -213,7 +213,7 @@ fn replays_the_cpp_golden() {
                         locked = true;
                         pointer = mode.pointer;
                     }
-                    out.push(format!("  uistate {}", mode.ui_state));
+                    out.push(format!("  uistate {}", crate::hud::main_form::golden::mode_state(mode.ui_state)));
                     out.push("  mode 244 1".into());
                     refresh = true;
                 } else if button == 0x1b || button == 0x22 {

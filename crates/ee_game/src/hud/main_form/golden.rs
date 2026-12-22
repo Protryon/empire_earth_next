@@ -313,6 +313,19 @@ impl<T: Trace> StatusHost for T {
 impl<T: Trace> FormHost for T {
     fn retired(&mut self, call: Retired) {
         match call {
+            Retired::ModeTables => {
+                for (state, mode) in STATES {
+                    self.ab(Op::MouseTest, state, mode as i64);
+                }
+                for (state, mode) in STATES {
+                    let keys = match mode {
+                        MouseMode::Camera => 1,
+                        MouseMode::Cinematic => 2,
+                        _ => 0,
+                    };
+                    self.ab(Op::KeyboardTest, state, keys);
+                }
+            }
             Retired::CopyDataStart => {
                 let view = self.io(Op::ViewRect, 0, 0, Io::default()).f;
                 self.a(Op::ErrorLock, 1);
@@ -437,11 +450,11 @@ impl<T: Trace> FormHost for T {
     fn refresh_main_form(&mut self) {
         self.a(Op::RefreshMainForm, 0);
     }
-    fn ui_state(&mut self) -> i64 {
-        self.field(Field::UiState)
+    fn ui_state(&mut self) -> MouseMode {
+        state_mode(self.field(Field::UiState))
     }
-    fn set_ui_state_field(&mut self, state: i64) {
-        self.set_field(Field::UiState, state)
+    fn set_ui_state_field(&mut self, mode: MouseMode) {
+        self.set_field(Field::UiState, mode_state(mode))
     }
     fn clock_mode(&mut self) -> i32 {
         self.field(Field::ClockMode) as i32
@@ -497,12 +510,6 @@ impl<T: Trace> FormHost for T {
     }
     fn set_hot_key_mode_field(&mut self, mode: u32) {
         self.set_field(Field::HotKeyMode, mode.into())
-    }
-    fn set_mouse_mode(&mut self, state: usize, mode: MouseMode) {
-        self.ab(Op::MouseTest, state as i64, mode as i64);
-    }
-    fn set_keyboard_mode(&mut self, state: usize, mode: KeyboardMode) {
-        self.ab(Op::KeyboardTest, state as i64, mode as i64);
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.set_field(Field::BuildTech, technology)
@@ -1054,8 +1061,8 @@ impl<T: Trace> MouseHost for T {
         let [x, y, z] = point;
         self.io(Op::MdCalamityEffect, 0, 0, Io::f([x, y, z, 0.0]));
     }
-    fn switch_ui_state(&mut self, state: i64, _: &mut World) {
-        self.ab(Op::MdUiState, state, 0);
+    fn switch_ui_state(&mut self, mode: MouseMode, _: &mut World) {
+        self.ab(Op::MdUiState, mode_state(mode), 0);
     }
     fn cancel_placement(&mut self, _: &mut World) {
         self.ab(Op::MdUiState, 0, 1);
@@ -1122,7 +1129,7 @@ impl<T: Trace> MouseHost for T {
 }
 
 /// The recorded number of a mouse mode ([`MouseMode`]'s order is the original table's). The recording also asks for 22,
-/// one past the table, which did nothing: `None` stands for it, and the replay checks that it makes no call.
+/// one past the table, which did nothing: `Cinematic` stands for it, and the replay checks that it makes no call.
 pub(crate) fn mouse_mode(number: i64) -> MouseMode {
     use MouseMode::*;
     [
@@ -1143,11 +1150,47 @@ pub(crate) fn mouse_mode(number: i64) -> MouseMode {
         TimedRally,
         Camera,
         Heal,
-        None,
+        Cinematic,
         Flare,
         AttackGround,
         ParatrooperRally,
         Convert,
-        None,
+        Cinematic,
     ][number as usize]
+}
+
+/// The original's number of each mode (`mUIState`), in the order its constructor filled the tables.
+const STATES: [(i64, MouseMode); 22] = [
+    (0, MouseMode::Normal),
+    (9, MouseMode::BomberRally),
+    (8, MouseMode::FighterRally),
+    (10, MouseMode::AtomicBomberRally),
+    (1, MouseMode::Build),
+    (2, MouseMode::Rally),
+    (3, MouseMode::Unload),
+    (7, MouseMode::Garrison),
+    (5, MouseMode::Calamity),
+    (6, MouseMode::Wall),
+    (11, MouseMode::Gate),
+    (12, MouseMode::TimedAtomicBomberRally),
+    (13, MouseMode::TimedBomberRally),
+    (14, MouseMode::TimedFighterRally),
+    (15, MouseMode::TimedRally),
+    (4, MouseMode::Camera),
+    (16, MouseMode::Heal),
+    (17, MouseMode::Cinematic),
+    (18, MouseMode::Flare),
+    (19, MouseMode::AttackGround),
+    (20, MouseMode::ParatrooperRally),
+    (21, MouseMode::Convert),
+];
+
+/// The mode the recorded `state` stands for.
+pub(crate) fn state_mode(state: i64) -> MouseMode {
+    STATES.iter().find(|(number, _)| *number == state).unwrap_or_else(|| panic!("no state {state}")).1
+}
+
+/// The recorded number of `mode`.
+pub(crate) fn mode_state(mode: MouseMode) -> i64 {
+    STATES.iter().find(|(_, m)| *m == mode).unwrap().0
 }

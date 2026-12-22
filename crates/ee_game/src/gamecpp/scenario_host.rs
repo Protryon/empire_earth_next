@@ -172,7 +172,11 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
             let entering = matches!(cue, CinematicCue::EnterControls);
             crate::hud::main_form_ffi::set_ui_state_of(
                 crate::ui_runtime::ui_objects::main_game_word(),
-                if entering { 0x11 } else { 0 },
+                if entering {
+                    crate::input::mouse_modes::MouseMode::Cinematic
+                } else {
+                    crate::input::mouse_modes::MouseMode::Normal
+                },
                 sim_world,
             );
             crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);

@@ -5,9 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use crate::input::mouse_modes::{
-    EeScreensBuildGateFields, EeScreensBuildWallFields, KeyboardMode, MouseMode, Placement,
-};
+use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, MouseMode, Placement};
 
 pub(crate) struct RustMainGameForm {
     pub(crate) owner: &'static crate::sim_world::WorldCell,
@@ -171,10 +169,8 @@ pub(crate) fn with_group<R>(key: usize, f: impl FnOnce(&mut EEUIFMGMainGroup) ->
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensMainFormFields {
     /// the keyboard and mouse modes of each interface state (2: the cinematic's keys)
-    pub mKeyboardModes: [KeyboardMode; 22],
-    pub mMouseModes: [MouseMode; 22],
     /// the interface state (5: gate, 6: wall, 0x11: no scrolling)
-    pub mUIState: i32,
+    pub mUIState: MouseMode,
     /// the background media (-1: none)
     pub mMediaID: i32,
     /// the enabled entity group and the index into the panel groups

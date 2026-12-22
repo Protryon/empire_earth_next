@@ -8,6 +8,7 @@ use ee_sim::World;
 use crate::hud::command_panel::{
     self, command_mode, ButtonIcon, ButtonTest, EeScreensButtonFacts, EeScreensButtonUnit,
 };
+use crate::input::mouse_modes::MouseMode;
 
 /// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -165,10 +166,10 @@ pub trait ButtonHost {
     fn refresh_group(&mut self, world: &mut World);
     fn lock_cursor(&mut self, world: &mut World);
     fn set_pointer(&mut self, pointer: i64, world: &mut World);
-    fn set_ui_state(&mut self, state: i64, world: &mut World);
+    fn set_ui_state(&mut self, mode: MouseMode, world: &mut World);
     fn show_cancel(&mut self);
-    fn start_patrol(&mut self, world: &mut World);
-    fn start_flare(&mut self, world: &mut World);
+    /// The heal or the convert mode, for a selection that has units.
+    fn start_targeting(&mut self, mode: MouseMode, world: &mut World);
     fn start_wall(&mut self, world: &mut World);
     fn start_gate(&mut self, world: &mut World);
     fn start_calamity(&mut self, world: &mut World);
@@ -219,9 +220,9 @@ pub fn decode_trade(button: u32) -> Option<Trade> {
     Some(Trade { resource: [2, 3, 4, 6][(k & 3) as usize], sell: k > 3 })
 }
 
-/// The targeting mode's tail: the UI state, the cancel button, the group panel refreshed.
-fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, ui_state: i64, world: &mut World) {
-    h.set_ui_state(ui_state, world);
+/// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
+fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
+    h.set_ui_state(mode, world);
     h.show_cancel();
     h.refresh_group(world);
 }
@@ -263,15 +264,15 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
                 _ => ButtonMessage::SelfDestruct,
             };
             h.send(message, world);
-            h.set_ui_state(0, world);
+            h.set_ui_state(MouseMode::Normal, world);
         }
         0x1b | 0x22 => {
             h.lock_cursor(world);
-            h.start_patrol(world);
+            h.start_targeting(MouseMode::Heal, world);
         }
         0x14 | 0x23 => {
             h.lock_cursor(world);
-            h.start_flare(world);
+            h.start_targeting(MouseMode::Convert, world);
         }
         0x12 => h.send(ButtonMessage::Patrol, world),
         0x13 => h.send(ButtonMessage::ReplantFarms, world),
@@ -301,7 +302,7 @@ pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers
                     h.lock_cursor(world);
                     h.set_pointer(mode.pointer as i64, world);
                 }
-                enter_mode(h, mode.ui_state as i64, world);
+                enter_mode(h, mode.ui_state, world);
             }
         }
     }
@@ -327,7 +328,7 @@ fn unload(h: &mut impl ButtonHost, world: &mut World) {
     }
     h.lock_cursor(world);
     h.set_pointer(0xc, world);
-    enter_mode(h, 3, world);
+    enter_mode(h, MouseMode::Unload, world);
 }
 
 /// Just-in-time manufacturing: refused early in a deathmatch.
@@ -470,7 +471,7 @@ fn place_building(h: &mut impl ButtonHost, kind: i32, class: i64, world: &mut Wo
     } else if makes_gate(h, class, world) {
         h.start_gate(world);
     } else if kind == 10 {
-        h.start_patrol(world);
+        h.start_targeting(MouseMode::Heal, world);
     }
 }
 

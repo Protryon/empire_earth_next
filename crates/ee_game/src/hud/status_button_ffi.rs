@@ -6,13 +6,13 @@ use ee_sim::World;
 use super::command_panel::ButtonIcon;
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
-use super::main_form::{self, FormHost, EE_SCREENS_MF_STATE_FLARE, EE_SCREENS_MF_STATE_PATROL};
+use super::main_form::{self, FormHost};
 use super::main_form_calls::Host;
 use super::status_button::*;
 use super::status_button_calls as calls;
 use crate::iced_ui::hud::CommandFace;
 use crate::iced_ui::hud_model;
-use crate::input::mouse_modes::MouseHost;
+use crate::input::mouse_modes::{MouseHost, MouseMode};
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_host::{tk_direct, ui14a_direct as game, ui15a_direct};
@@ -248,17 +248,14 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn set_pointer(&mut self, pointer: i64, _: &mut World) {
         self.form(|form| form.set_pointer(pointer as i32));
     }
-    fn set_ui_state(&mut self, state: i64, world: &mut World) {
-        self.form(|form| form.switch_ui_state(state, world));
+    fn set_ui_state(&mut self, mode: MouseMode, world: &mut World) {
+        self.form(|form| form.switch_ui_state(mode, world));
     }
     fn show_cancel(&mut self) {
         hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
     }
-    fn start_patrol(&mut self, world: &mut World) {
-        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_PATROL, world));
-    }
-    fn start_flare(&mut self, world: &mut World) {
-        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_FLARE, world));
+    fn start_targeting(&mut self, mode: MouseMode, world: &mut World) {
+        self.form(|form| main_form::start_targeting(form, mode, world));
     }
     fn start_wall(&mut self, world: &mut World) {
         if let Some(r) = self.research() {

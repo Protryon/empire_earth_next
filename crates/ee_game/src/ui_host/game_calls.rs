@@ -570,8 +570,13 @@ pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_
     c.sc_mg_clear_gate_ghosts(form, sim_world);
 }
 
-pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(c: &mut C, form: usize, state: i32, sim_world: &mut ee_sim::World) {
-    c.sc_mg_set_ui_state(form, state, sim_world);
+pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: usize,
+    mode: crate::input::mouse_modes::MouseMode,
+    sim_world: &mut ee_sim::World,
+) {
+    c.sc_mg_set_ui_state(form, mode, sim_world);
 }
 
 pub(crate) fn mg_pointer<C: Cpp + ?Sized>(c: &mut C, pointer: i32) {

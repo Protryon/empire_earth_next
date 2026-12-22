@@ -211,8 +211,8 @@ impl<T: Numbered> GroupHost for T {
         self.set(7, 0);
     }
 
-    fn ui_state(&mut self) -> i32 {
-        self.record(op::UI_STATE, 0, 0, 0) as i32
+    fn ui_state(&mut self) -> MouseMode {
+        crate::hud::main_form::golden::state_mode(self.record(op::UI_STATE, 0, 0, 0))
     }
     fn in_cinematic(&mut self, _: &World) -> bool {
         self.record(op::IN_CINEMATIC, 0, 0, 0) != 0

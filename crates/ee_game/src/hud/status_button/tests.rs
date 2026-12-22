@@ -238,17 +238,18 @@ impl<T: Numbered> ButtonHost for T {
     fn set_pointer(&mut self, pointer: i64, _: &mut World) {
         self.a(15, pointer);
     }
-    fn set_ui_state(&mut self, state: i64, _: &mut World) {
-        self.a(16, state);
+    fn set_ui_state(&mut self, mode: MouseMode, _: &mut World) {
+        self.a(16, crate::hud::main_form::golden::mode_state(mode));
     }
     fn show_cancel(&mut self) {
         self.o(17);
     }
-    fn start_patrol(&mut self, _: &mut World) {
-        self.o(19);
-    }
-    fn start_flare(&mut self, _: &mut World) {
-        self.o(20);
+    fn start_targeting(&mut self, mode: MouseMode, _: &mut World) {
+        match mode {
+            MouseMode::Heal => self.o(19),
+            MouseMode::Convert => self.o(20),
+            _ => panic!("{mode:?}"),
+        };
     }
     fn start_wall(&mut self, _: &mut World) {
         self.o(36);
