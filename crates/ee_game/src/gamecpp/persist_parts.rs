@@ -1088,7 +1088,8 @@ mod tests {
         };
         let live_handle = activate(&mut first);
         let pending_handle = activate(&mut second);
-        assert_ne!(live_handle, pending_handle);
+        // Each World numbers its own casts, so only the owner tells the two chunks apart.
+        assert_eq!(live_handle, pending_handle);
         with_pch(live, |c| c.owner = Some(first.shared.environment.clone()));
         assert!(calamity_owner(pending).is_none());
         let in_flight = calamity_owner(live).unwrap();
