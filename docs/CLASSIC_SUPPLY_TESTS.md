@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 147 reconstructions matched the original script
+All 156 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -1791,3 +1791,177 @@ Match the IDs from the orders to `U` rows, and read `type`, `tile`
 and the hexadecimal `hp`. The instrumented replay matched every
 tick. The [unit table](../data/db/dbobjects.csv) supplies the
 class names.
+
+## Distant repairs and reserve spending
+
+Continue [the whole-match retry test](#testing-the-retry-over-a-whole-match)
+in the same Bash shell. The [repair experiments](CLASSIC_REMOTE_HELPERS.md)
+use the same executable and data. First measure the 16 Low games
+at their natural ends. The `--game` reader takes the candidate
+seat from each game's configuration.
+
+```bash
+python3 -I tools/classic_ai/worker_orders_tests.py
+python3 -I "$recipes/crew_losses_tests.py"
+python3 -I "$recipes/granary_pairs_tests.py"
+helpdir="$plots/distant"
+mkdir -p "$helpdir"
+games=()
+for seed in {504..519}
+do
+    games+=(--game current "$plots/final/$seed")
+done
+python3 -I "$recipes/crew_losses.py" "${games[@]}" > "$helpdir/losses.csv"
+cmp docs/classic_crew_losses.csv "$helpdir/losses.csv" || exit 1
+```
+
+The [High rematch](CLASSIC_REMOTE_HELPERS.md#starting-from-prehistoric)
+changes only `civ.lua`. Verify the short form of `firsthelp`
+from the late save separately.
+
+```bash
+late="$plots/turngranary/1323416794"
+localrun="$helpdir/late-local"
+python3 -I "$runner/local_trial.py" "$localrun" --exe "$simLiving" \
+    --source "$late" --candidate-seat 2 --incumbent "$danger/old" \
+    --control "$danger/whole-turngranary" --candidate "$moves/localhelp/classic_lua" \
+    --at-ms 4988000 --until-seconds 7200 || exit 1
+cmp "$localrun/ticks" "$plots/long/firsthelp/1323416794.2.4988/ticks" || exit 1
+cp -R "$danger/whole-turngranary" "$helpdir/local-seat"
+cp "$moves/localhelp/classic_lua/civ.lua" "$helpdir/local-seat/"
+early="$helpdir/localhelp/1323416794"
+python3 -I "$runner/local_duel.py" "$early" --exe "$simLiving" \
+    --incumbent "$danger/old" --candidate "$helpdir/local-seat" \
+    --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+    --local-player-limits --seed 1323416794 --seconds 7200 --verify-save-at-ms 4320000 || exit 1
+python3 -I "$recipes/granary_pairs.py" --label localhelp --module civ.lua \
+    --pair "$late" "$early" --positions "$helpdir/high.csv" --sites "$helpdir/sites.csv"
+cmp docs/classic_crew_high.csv "$helpdir/high.csv" || exit 1
+cmp docs/classic_crew_high_sites.csv "$helpdir/sites.csv" || exit 1
+python3 -I "$recipes/crew_losses.py" --game control "$late" --game localhelp "$early"
+rg '^EE-AI 4740065 p2 .*reserve[.]|^EE-AI 4740065 p2 next next.cmd train .*result=ok' "$early/game.log"
+```
+
+Run the three changes to the training queues from that
+72-minute save. Both durations use the same checkpoint.
+`territory_rows.py` puts the tested seat first in the results,
+even when the AI being evaluated is player two.
+
+```bash
+score_jobs() {
+    local table=$1
+    shift
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply \
+        --metal --fishing --deposits "$@" > "$helpdir/$table.csv" || return 1
+    cmp "docs/classic_crew_$table.csv" "$helpdir/$table.csv"
+}
+for seconds in 5430 7200
+do
+    positions=()
+    table=reserve
+    if [[ $seconds == 7200 ]]; then table=reserve_full; fi
+    for tag in freehead nexthead closehead
+    do
+        run="$helpdir/queue-$seconds/$tag"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --source "$early" --candidate-seat 2 --incumbent "$danger/old" \
+            --control "$helpdir/local-seat" --candidate "$moves/$tag/classic_lua" \
+            --at-ms 4320000 --until-seconds "$seconds" || exit 1
+        if [[ $seconds == 7200 ]]; then
+            short="$helpdir/queue-5430/$tag/ticks"
+            head -n "$(wc -l < "$short")" "$run/ticks" | cmp - "$short" || exit 1
+        fi
+        positions+=(--trial "$tag" "$run")
+    done
+    score_jobs "$table" "${positions[@]}" || exit 1
+done
+```
+
+### Four positions with distant worker deaths
+
+Recreate the 110-minute saves. The comparison also checks
+the entire original uninterrupted run for each seed. All trials
+inherit the changed seat's existing modules before applying
+the overlay. Only the two worst wall cases need the extra
+logging run and the test for untouched distant foundations.
+
+```bash
+for seed in 505 506 511 518
+do
+    seat=$((1 + seed % 2))
+    source_game="$helpdir/saves/$seed"
+    python3 -I "$runner/local_duel.py" "$source_game" --exe "$simLiving" \
+        --incumbent "$danger/whole-livecash" --candidate "$plots/turn-seat" \
+        --candidate-seat "$seat" --seed "$seed" --seconds 9000 --random-civ \
+        --verify-save-at-ms 6600000 || exit 1
+    cmp "$source_game/ticks" "$plots/final/$seed/ticks" || exit 1
+done
+positions=()
+for tag in wallwatch localhelp riskwall riskarea riskguard hithelp
+do
+    seeds=(505 506 511 518)
+    if [[ $tag == wallwatch || $tag == localhelp ]]; then seeds=(506 518); fi
+    for seed in "${seeds[@]}"
+    do
+        seat=$((1 + seed % 2))
+        source_game="$helpdir/saves/$seed"
+        run="$helpdir/replays/$tag/$seed"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --incumbent "$danger/whole-livecash" --source "$source_game" \
+            --control "$plots/turn-seat" --candidate "$moves/$tag/classic_lua" \
+            --candidate-seat "$seat" --at-ms 6600000 --until-seconds 9000 || exit 1
+        if [[ $tag == wallwatch ]]; then
+            cmp "$run/ticks" "$source_game/resume-6600000/ticks" || exit 1
+        fi
+        positions+=(--trial "$tag" "$run")
+    done
+done
+score_jobs replays "${positions[@]}" || exit 1
+python3 -I "$recipes/crew_losses.py" "${positions[@]}" > "$helpdir/replays-jobs.csv"
+cmp docs/classic_crew_replays-jobs.csv "$helpdir/replays-jobs.csv" || exit 1
+```
+
+The first row for each control in the job file is the resumed
+interval only. Orders before the save are unavailable to both
+arms. The check for a recently hit building matches the victim ID
+in the opponent's `combat hit` records to the repair target.
+The job file stops at the last shared sample. Building counts
+come from `cp building.lost` and include unfinished sites.
+
+### Two gold withdrawals on 517
+
+These are independent reloads within the same game on 517.
+Use the 150-minute run to check each shorter prefix.
+The three variants inherit the active seat's full set of
+simulator fixes. Only the training rule changes.
+
+```bash
+for args in '3450 4320 metal_early' '5040 6300 metal'
+do
+    read -r at until_s table <<< "$args"
+    source_game="$helpdir/$table/517"
+    python3 -I "$runner/local_duel.py" "$source_game" --exe "$simLiving" \
+        --incumbent "$danger/whole-livecash" --candidate "$plots/turn-seat" \
+        --candidate-seat 2 --seed 517 --seconds "$until_s" --random-civ \
+        --verify-save-at-ms "${at}000" || exit 1
+    head -n "$(wc -l < "$source_game/ticks")" "$plots/final/517/ticks" | \
+        cmp - "$source_game/ticks" || exit 1
+    positions=()
+    for tag in freehead nexthead closehead
+    do
+        run="$helpdir/$table/$tag/517.2.$at"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --source "$source_game" --candidate-seat 2 --incumbent "$danger/whole-livecash" \
+            --control "$plots/turn-seat" --candidate "$moves/$tag/classic_lua" \
+            --at-ms "${at}000" --until-seconds "$until_s" || exit 1
+        positions+=(--trial "$tag" "$run")
+    done
+    score_jobs "$table" "${positions[@]}" || exit 1
+done
+```
+
+Use the accepted `next.cmd train` receipts for player two at
+`3609935` and `5178167` ms to count the two batches. Check
+the balance after the last accepted command of each batch.
+The reserve log gives the class of the first check. More
+than one class can be trained in that step.

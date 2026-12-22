@@ -94,6 +94,14 @@ deaths were concentrated on [distant building jobs](CLASSIC_GRANARY_RETRY.md#whe
 Keep those repair experiments separate from the decision to
 finish a safe Granary search.
 
+The [worker histories](CLASSIC_REMOTE_HELPERS.md) link the
+building ID through repeated recalls. Of 440 distant combat
+deaths in the same 16 starts, 174 followed repair orders.
+On two heavily raided walls, testing a limit on long trips
+after a nearby death cut that count from 88 to 32. Several
+sections fell earlier. Check the time of a breach as well as
+the number of wall sections still standing.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete
