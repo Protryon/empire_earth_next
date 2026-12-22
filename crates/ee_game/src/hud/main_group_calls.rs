@@ -175,15 +175,21 @@ pub(crate) fn show_commands(
     }
     let capacity = 8 + 2 + 9 + research.len() + 1;
     for entry in panel_buttons(&view, &research).into_iter().take(capacity) {
-        if entry.kind == EE_SCREENS_PANEL_COMMAND {
-            show_command_button(host, shown, entry.button, entry.control, sim_world);
-        } else if entry.kind == EE_SCREENS_PANEL_STOP {
-            bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
-            c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
-        } else {
-            let m = entry.research as usize;
+        let m = match entry.action {
+            PanelAction::Command(button) => {
+                show_command_button(host, shown, button, entry.control, sim_world);
+                continue;
+            }
+            PanelAction::Stop => {
+                bind_command(EE_SCREENS_MGC_ACTION_BUTTON1, CommandTarget::Button(3));
+                c.mg_show(group, EE_SCREENS_MGC_ACTION_BUTTON1);
+                continue;
+            }
+            PanelAction::Research(m) => m,
+        };
+        {
             let node = nodes[m];
-            let control = entry.control as u32;
+            let control = entry.control;
             let button = control as usize;
             let technology = c.mg_research_tech(unit, m as i64, sim_world);
             let (kind, id) = (c.mg_unit_class_type(unit, sim_world), c.mg_unit_id(unit, sim_world));

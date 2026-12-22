@@ -2,13 +2,7 @@
 
 use super::*;
 use crate::iced_ui::{nav, ScreenId};
-use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
-use crate::menu::post_game::{
-    dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
-    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN,
-    EE_SCREENS_TEXT_PGS_SEND, EE_SCREENS_TEXT_PGS_SERVER,
-};
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::menu::post_game::{dispatch_model, event_for_control, StatsServer, EE_SCREENS_PGS_OPEN};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -20,12 +14,12 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
     Page(u32),
-    Protocol,
-    Send(u32, Vec<u8>),
+    Send(Vec<u8>),
     Cleanup,
     Save,
     Rejoin,
     Load,
+    Name,
     Setup,
     Open(ScreenId),
     Clear,
@@ -39,50 +33,64 @@ struct FakePostGameHost {
     records: Vec<EeScreensPgsRecord>,
     names: Vec<String>,
     saved_page: u32,
-    server: Option<Vec<u8>>,
+    server: Option<StatsServer>,
     series_reads: Vec<(u32, u32)>,
     campaign_loads: bool,
     actions: Vec<CampaignAction>,
 }
 
 impl PostGameHost for FakePostGameHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        self.actions.push(match op {
-            EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
-            EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
-            crate::menu::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
-            crate::menu::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
-            crate::menu::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
-            crate::menu::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
-            EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => CampaignAction::Setup,
-            EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => CampaignAction::Clear,
-            EE_SCREENS_OP_CLOSE_FORM => CampaignAction::Close,
-            EE_SCREENS_OP_OPEN_FORM => CampaignAction::Open(nav::model_backed(a).expect("a screen on the nav stack")),
-            _ => panic!("unexpected form operation {op:#x}"),
-        });
-        0
+    fn page(&mut self) -> u32 {
+        self.saved_page
     }
-
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        match which {
-            EE_SCREENS_TEXT_PGS_SERVER => self.server.clone(),
-            EE_SCREENS_TEXT_PGS_CAMPAIGN => Some(b"Greek".to_vec()),
-            EE_SCREENS_TEXT_STRING => Some(format!("S{arg}").into_bytes()),
-            EE_SCREENS_TEXT_PGS_NAME => self.names.get(arg as usize).map(|s| s.as_bytes().to_vec()),
-            _ => None,
-        }
+    fn set_page(&mut self, page: u32) {
+        self.actions.push(CampaignAction::Page(page));
     }
-
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        assert_eq!(which, EE_SCREENS_TEXT_PGS_SEND);
-        self.actions.push(CampaignAction::Send(arg, text.to_vec()));
-        0
+    fn save_preferences(&mut self) {
+        self.actions.push(CampaignAction::Save);
     }
-
-    fn reload_campaign(&mut self, campaign: &[u8], _sim_world: &mut ee_sim::World) -> bool {
-        assert_eq!(campaign, b"Greek");
+    fn rejoin(&mut self) {
+        self.actions.push(CampaignAction::Rejoin);
+    }
+    fn stats_server(&mut self) -> Option<StatsServer> {
+        self.server.clone()
+    }
+    fn send_report(&mut self, server: &StatsServer, message: &[u8]) {
+        assert_eq!(Some(server), self.server.as_ref());
+        self.actions.push(CampaignAction::Send(message.to_vec()));
+    }
+    fn clear_scenario(&mut self) {
+        self.actions.push(CampaignAction::Cleanup);
+    }
+    fn campaign_name(&mut self) -> Vec<u8> {
+        b"Greek".to_vec()
+    }
+    fn load_campaign(&mut self, name: &[u8], _: &mut ee_sim::World) -> bool {
+        assert_eq!(name, b"Greek");
         self.actions.push(CampaignAction::Load);
         self.campaign_loads
+    }
+    fn set_campaign_name(&mut self, name: &[u8]) {
+        assert_eq!(name, b"Greek");
+        self.actions.push(CampaignAction::Name);
+    }
+    fn prepare_campaign(&mut self) {
+        self.actions.push(CampaignAction::Setup);
+    }
+    fn clear_campaign(&mut self) {
+        self.actions.push(CampaignAction::Clear);
+    }
+    fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
+        self.actions.push(CampaignAction::Open(nav::model_backed(id).expect("a screen on the nav stack")));
+    }
+    fn close_screen(&mut self) {
+        self.actions.push(CampaignAction::Close);
+    }
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        format!("S{id}").into_bytes()
+    }
+    fn player_name(&mut self, index: u32) -> Vec<u8> {
+        self.names.get(index as usize).map_or(Vec::new(), |s| s.as_bytes().to_vec())
     }
 
     fn history(&mut self, _sim_world: &ee_sim::World) -> EeScreensPgsHistory {
@@ -336,7 +344,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
     };
     let event = screen(true).update(Message::Exit).unwrap();
     assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
-    assert_eq!(host.actions, [Load, Setup, Open(ScreenId::CampaignScenario)]);
+    assert_eq!(host.actions, [Load, Name, Setup, Open(ScreenId::CampaignScenario)]);
 
     // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
     let mut stack = nav::Nav::default();
@@ -391,7 +399,7 @@ fn reporting_host() -> FakePostGameHost {
         },
         records: vec![EeScreensPgsRecord::default(), human, computer, human],
         names: ["Gaia", "Ann", "CPU", "Bob"].map(String::from).into(),
-        server: Some(b"stats\x001234".to_vec()),
+        server: Some(StatsServer { host: b"stats".to_vec(), port: 1234 }),
         ..Default::default()
     }
 }
@@ -414,16 +422,14 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
         host.points.insert((record, 4), vec![EeUnitsStatPoint { time: 2, value: losses }]);
     }
     let packet = |fields: [i32; 5], tail: &[u8]| {
-        let mut bytes = b"stats\0".to_vec();
-        bytes.extend(fields.into_iter().flat_map(i32::to_le_bytes));
+        let mut bytes: Vec<u8> = fields.into_iter().flat_map(i32::to_le_bytes).collect();
         bytes.extend_from_slice(tail);
-        Send(1234, bytes)
+        Send(bytes)
     };
     assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
     assert_eq!(
         host.actions,
         [
-            Protocol,
             packet([1000, 100, 600, 3, 2], b""),
             packet([1001, 100, 3, 7, 1], b"\x01Ann\0"),
             packet([1001, 100, 6, 5, 2], b"\x00CPU01\0"),

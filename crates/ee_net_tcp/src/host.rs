@@ -1,17 +1,21 @@
 //! What the plug-in needs from outside: the platform layer's sockets (`platform/PlatSocket.h`) and a little of the
 //! engine (the error system, the clock). A trait so the plug-in's logic is tested with a fake network, no sockets.
 
-/// `PlatSocket` (an `intptr_t`).
+/// An open socket, by its host's own number.
 pub type Sock = isize;
-pub const SOCK_INVALID: Sock = -1;
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 /// The event a socket signals (the engine's `TSEvent`, shared with the thread that waits on it).
 pub type Event = std::sync::Arc<ee_base::ts::Event>;
 
-pub const SOCK_STREAM: i32 = 1;
-pub const SOCK_DGRAM: i32 = 2;
+/// What a socket carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SocketKind {
+    Stream,
+    Datagram,
+}
+
 pub const EVENT_READ: u32 = 0x01;
 pub const EVENT_ACCEPT: u32 = 0x08;
 
@@ -37,31 +41,6 @@ pub enum SocketError {
     ConnectionRefused,
     HostUnreachable,
     HostNotFound,
-}
-
-impl SocketError {
-    /// The Winsock error number, which the engine's error system records and logs.
-    pub const fn code(self) -> u32 {
-        match self {
-            Self::WouldBlock => 10035,
-            Self::Interrupted => 10004,
-            Self::AccessDenied => 10013,
-            Self::InvalidArgument => 10022,
-            Self::NotASocket => 10038,
-            Self::MessageTooLong => 10040,
-            Self::Unsupported => 10045,
-            Self::AddressInUse => 10048,
-            Self::AddressNotAvailable => 10049,
-            Self::NetworkDown => 10050,
-            Self::ConnectionAborted => 10053,
-            Self::ConnectionReset => 10054,
-            Self::NotConnected => 10057,
-            Self::TimedOut => 10060,
-            Self::ConnectionRefused => 10061,
-            Self::HostUnreachable => 10065,
-            Self::HostNotFound => 11001,
-        }
-    }
 }
 
 impl std::fmt::Display for SocketError {
@@ -111,34 +90,35 @@ pub fn parse_ipv4(text: &[u8]) -> Option<Ipv4Addr> {
     std::str::from_utf8(&text[..end]).ok()?.trim_matches(|c: char| c.is_ascii_whitespace()).parse().ok()
 }
 
-/// The platform and engine calls of the plug-in. Argument order and results are those of `PlatSocket.h`.
+/// A socket call's result.
+pub type SocketResult<T = ()> = Result<T, SocketError>;
+
+/// The platform and engine calls of the plug-in.
 pub trait Host: Send + Sync + 'static {
-    fn startup(&self) -> bool;
-    fn cleanup(&self) -> bool;
-    /// The last failed call's error on this thread; None before the first.
-    fn last_error(&self) -> Option<SocketError>;
-    fn open(&self, kind: i32) -> Sock;
-    fn close(&self, socket: Sock) -> bool;
-    fn bind(&self, socket: Sock, address: SocketAddrV4) -> bool;
-    fn listen(&self, socket: Sock, backlog: i32) -> bool;
+    fn startup(&self) -> SocketResult;
+    fn cleanup(&self) -> SocketResult;
+    fn open(&self, kind: SocketKind) -> SocketResult<Sock>;
+    fn close(&self, socket: Sock) -> SocketResult;
+    fn bind(&self, socket: Sock, address: SocketAddrV4) -> SocketResult;
+    fn listen(&self, socket: Sock, backlog: i32) -> SocketResult;
     /// A pending connection and its peer; else the error ([`SocketError::WouldBlock`] when none is pending).
-    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), SocketError>;
-    fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool;
+    fn accept(&self, socket: Sock) -> SocketResult<(Sock, SocketAddrV4)>;
+    fn connect(&self, socket: Sock, address: SocketAddrV4) -> SocketResult;
     /// The address a socket is bound to (`getsockname`).
-    fn local_address(&self, socket: Sock) -> Option<SocketAddrV4>;
-    fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> bool;
-    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> bool;
+    fn local_address(&self, socket: Sock) -> SocketResult<SocketAddrV4>;
+    fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult;
+    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> SocketResult;
     /// The bytes sent; else the error.
-    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, SocketError>;
+    fn send(&self, socket: Sock, data: &[u8]) -> SocketResult<usize>;
     /// The bytes read, 0 when the peer closed; else the error ([`SocketError::WouldBlock`] when there are none yet).
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError>;
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize>;
     /// [`Host::recv`] leaving the bytes to read.
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError>;
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize>;
     /// The bytes sent; else the error.
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, SocketError>;
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize>;
     /// A datagram's size and sender; else the error ([`SocketError::WouldBlock`] when there is none yet).
-    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError>;
-    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool;
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)>;
+    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> SocketResult;
     /// This machine's name.
     fn host_name(&self) -> Option<Vec<u8>>;
     /// A host name's IPv4 addresses (the text up to a NUL); empty when it has none.
@@ -150,9 +130,6 @@ pub trait Host: Send + Sync + 'static {
     fn adapters(&self, max: u32) -> Vec<Adapter>;
     fn sleep_ms(&self, milliseconds: u32);
     fn time_ms(&self) -> u32;
-    /// Leaves a native error number with the engine's error system.
-    fn record_native_error(&self, error: u32);
-    fn native_error(&self) -> u32;
     fn port_offset(&self) -> i32;
 
     /// Collects incoming datagrams on `socket` for `window_ms` real milliseconds, invoking `on_datagram` for each
@@ -173,58 +150,55 @@ pub trait Host: Send + Sync + 'static {
 /// A boxed host is a host: the Network Engine picks its host at run time (`TokioHost` on a LAN, the lobby's relay
 /// for an Internet game) behind one `Tcp<Box<dyn Host>>`.
 impl<H: Host + ?Sized> Host for Box<H> {
-    fn startup(&self) -> bool {
+    fn startup(&self) -> SocketResult {
         (**self).startup()
     }
-    fn cleanup(&self) -> bool {
+    fn cleanup(&self) -> SocketResult {
         (**self).cleanup()
     }
-    fn last_error(&self) -> Option<SocketError> {
-        (**self).last_error()
-    }
-    fn open(&self, kind: i32) -> Sock {
+    fn open(&self, kind: SocketKind) -> SocketResult<Sock> {
         (**self).open(kind)
     }
-    fn close(&self, socket: Sock) -> bool {
+    fn close(&self, socket: Sock) -> SocketResult {
         (**self).close(socket)
     }
-    fn bind(&self, socket: Sock, address: SocketAddrV4) -> bool {
+    fn bind(&self, socket: Sock, address: SocketAddrV4) -> SocketResult {
         (**self).bind(socket, address)
     }
-    fn listen(&self, socket: Sock, backlog: i32) -> bool {
+    fn listen(&self, socket: Sock, backlog: i32) -> SocketResult {
         (**self).listen(socket, backlog)
     }
-    fn accept(&self, socket: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
+    fn accept(&self, socket: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
         (**self).accept(socket)
     }
-    fn connect(&self, socket: Sock, address: SocketAddrV4) -> bool {
+    fn connect(&self, socket: Sock, address: SocketAddrV4) -> SocketResult {
         (**self).connect(socket, address)
     }
-    fn local_address(&self, socket: Sock) -> Option<SocketAddrV4> {
+    fn local_address(&self, socket: Sock) -> SocketResult<SocketAddrV4> {
         (**self).local_address(socket)
     }
-    fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> bool {
+    fn set_non_blocking(&self, socket: Sock, non_blocking: bool) -> SocketResult {
         (**self).set_non_blocking(socket, non_blocking)
     }
-    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> bool {
+    fn set_broadcast(&self, socket: Sock, broadcast: bool) -> SocketResult {
         (**self).set_broadcast(socket, broadcast)
     }
-    fn send(&self, socket: Sock, data: &[u8]) -> Result<usize, SocketError> {
+    fn send(&self, socket: Sock, data: &[u8]) -> SocketResult<usize> {
         (**self).send(socket, data)
     }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize> {
         (**self).recv(socket, data)
     }
-    fn peek(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
+    fn peek(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize> {
         (**self).peek(socket, data)
     }
-    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> Result<usize, SocketError> {
+    fn send_to(&self, socket: Sock, data: &[u8], to: SocketAddrV4) -> SocketResult<usize> {
         (**self).send_to(socket, data, to)
     }
-    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
+    fn recv_from(&self, socket: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
         (**self).recv_from(socket, data)
     }
-    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> bool {
+    fn select_event(&self, socket: Sock, event: &Event, mask: u32) -> SocketResult {
         (**self).select_event(socket, event, mask)
     }
     fn host_name(&self) -> Option<Vec<u8>> {
@@ -247,12 +221,6 @@ impl<H: Host + ?Sized> Host for Box<H> {
     }
     fn time_ms(&self) -> u32 {
         (**self).time_ms()
-    }
-    fn record_native_error(&self, error: u32) {
-        (**self).record_native_error(error)
-    }
-    fn native_error(&self) -> u32 {
-        (**self).native_error()
     }
     fn port_offset(&self) -> i32 {
         (**self).port_offset()

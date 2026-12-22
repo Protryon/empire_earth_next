@@ -436,13 +436,10 @@ pub(crate) fn action_record(kind: u32, values: &[ActionValue]) -> P {
     new_record(kind as u8, &fields)
 }
 
-/// GetSendToAllAndWaitMessageID: the type's wait member (false when it has none).
-pub fn wait_id(m: P, out: &mut u32) -> bool {
+/// GetSendToAllAndWaitMessageID: the type's wait member, if it has one.
+pub fn wait_id(m: P) -> Option<u32> {
     let rules = ee_netmsg_record_rules(message_type(m));
-    if rules.wait_field != 0 {
-        *out = word(m, rules.wait_field as u32);
-    }
-    rules.wait_field != 0
+    (rules.wait_field != 0).then(|| word(m, rules.wait_field as u32))
 }
 
 /// SetSendToAllAndWaitMessageID: the type's wait member, if it has one.
@@ -540,7 +537,7 @@ mod tests {
         let child = new_record(EEMessageID::kMessageSelectUnits as u8, &[]);
         assert_eq!(tick & 1, 1);
         assert_eq!(child & 1, 0);
-        assert_eq!(netrecord::add_player_input(tick, child), 0);
+        assert!(netrecord::add_player_input(tick, child));
         let wire = nemsg::export_msg_bytes(tick);
         std::thread::scope(|scope| {
             for _ in 0..4 {

@@ -1,28 +1,29 @@
 //! Live menu host and compatibility adapter for queued screen events.
-//! Front-end commands apply typed effects directly. Other controllers still
-//! share the numeric form operations and model adapters here.
+//! Front-end commands apply typed effects directly. Other controllers share
+//! the model adapters here.
 
 use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::menu::menus::*;
 use crate::menu::single_player::EeScreensSinglePlayerSlot;
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
+use crate::ui_host::{game_calls, game_texts, game_view};
 
-/// The menus' state (the UI thread's; locked only around its own reads and writes).
-pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
+thread_local! {
+    /// The menus' state (the UI thread's; borrowed only around its own reads and writes).
+    pub(crate) static MENUS: RefCell<Menus> = const { RefCell::new(Menus {
     descriptions: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
     first_scenarios: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
-});
+}) };
+}
 
 /// Model-backed menus have no world form.
 pub(crate) struct Form(pub(crate) Option<FormKey>);
 
-/// The toolkit's list trigger that fires when the selection changes (`kListSelectionChanged`).
-const TRIGGER_SELECTION_CHANGED: u32 = 0x3eb;
-
 /// A model-backed screen's form (`iced_ui::nav`): never created; its controls are its screen's model's.
-fn model_backed(form: u32) -> bool {
+pub(crate) fn model_backed(form: u32) -> bool {
     crate::iced_ui::nav::model_backed(form).is_some()
 }
 
@@ -58,8 +59,6 @@ pub(crate) enum ControlCall<'a> {
     /// a radio button's `Check` (the event hung on its check fires when it was not checked) and `GetIsChecked`
     CheckRadio,
     RadioChecked,
-    /// an edit box's text (`GetText`)
-    EditText,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
     /// a background's `SetVisibility` (the control is the background's id)
@@ -157,7 +156,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
         }
         ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
         ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
-        ControlCall::EditText => (Text(m.edit_text(control)), None),
         ControlCall::RemoveBackdrop => {
             m.remove_backdrop();
             (Value(0), None)
@@ -193,16 +191,6 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.set_edit_text(control, text);
             (Value(0), None)
         }
-    }
-}
-
-/// The form of a model-backed screen that a call on "the event's form" names when the host has no form: the screen
-/// pushed last (its open's, its controls' events'), if there is one.
-fn event_form(host: &Form) -> Option<u32> {
-    if host.0.is_none() {
-        crate::iced_ui::nav_event_form()
-    } else {
-        None
     }
 }
 
@@ -243,202 +231,21 @@ impl Form {
         FormKey::word(self.0)
     }
 
-    pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
-        if op == EE_SCREENS_OP_OPEN_EVENT && a == crate::lobby::lobby_form::LE_FORM_LOBBY {
-            crate::lobby::lobby_form_ffi::set_open_event(b);
-            return 0;
+    /// A call on control `control` of the top screen's model, for a host without a form.
+    pub(crate) fn on_top(&self, control: u32, call: ControlCall<'_>) {
+        if let (None, Some(form)) = (self.0, crate::iced_ui::nav_top_form()) {
+            control_call(form, control, call);
         }
-        if self.0.is_none() {
-            use crate::menu::main_game_options::{
-                EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
-            };
-            use crate::menu::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
-            use crate::menu::settings_form::{EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_RADIO};
-            let top = || crate::iced_ui::nav_top_form();
-            let call = match op {
-                EE_SCREENS_OP_SHOW => top().map(|f| (f, a, ControlCall::DisplayMode(b))),
-                // (control, the trigger, event)
-                EE_SCREENS_OP_TRIGGER_HERE => {
-                    let trigger = crate::iced_ui::nav::Trigger::of(b);
-                    top().zip(trigger).map(|(f, t)| (f, a, ControlCall::Trigger(t, c)))
-                }
-                EE_SCREENS_OP_GO_STRING_ID => top().map(|f| (f, a, ControlCall::StringId(b))),
-                EE_SCREENS_OP_GO_HOT_KEY => {
-                    let hot_key = crate::iced_ui::nav::HotKey {
-                        key: a,
-                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
-                        event: b,
-                    };
-                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
-                }
-                EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => top().map(|f| (f, 0, ControlCall::ClearHotKeys)),
-                EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
-                EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
-                _ => None,
-            };
-            if let Some((form, control, call)) = call {
-                return control_call(form, control, call).value();
-            }
-        }
-        // a model-backed screen's form (`a`): its controls are its model's
-        if model_backed(a) {
-            use crate::menu::custom_campaign::*;
-            let call = match op {
-                EE_SCREENS_OP_FORM_LIST_CLEAR => Some(ControlCall::ListClear),
-                EE_SCREENS_OP_FORM_LIST_COUNT => Some(ControlCall::ListCount),
-                EE_SCREENS_OP_FORM_LIST_SELECT => Some(ControlCall::ListSelect(c)),
-                EE_SCREENS_OP_FORM_LIST_SELECTION => Some(ControlCall::ListSelection),
-                EE_SCREENS_OP_TRIGGER if c == TRIGGER_SELECTION_CHANGED => Some(ControlCall::SetSelectionEvent(d)),
-                // a button's trigger: nothing to hang (its press is the iced screen's)
-                EE_SCREENS_OP_TRIGGER => return 0,
-                _ => None,
-            };
-            if let Some(call) = call {
-                return control_call(a, b, call).value();
-            }
-        }
-        {
-            use crate::menu::save_load::EE_SCREENS_OP_FORM_LIST_SELECTED;
-            // the load and save screens' lists (the form + 1, or 0: the event's form), on a model-backed screen's model
-            let call = match op {
-                EE_SCREENS_OP_FORM_LIST_SELECTED if a != 0 => Some((a - 1, b, ControlCall::ListSelected)),
-                EE_SCREENS_OP_FORM_LIST_SELECTED => event_form(self).map(|f| (f, b, ControlCall::ListSelected)),
-                _ => None,
-            };
-            if let Some((form, control, call)) = call.filter(|(form, _, _)| model_backed(*form)) {
-                return control_call(form, control, call).value();
-            }
-        }
-        if let Some(r) = crate::ui_runtime::ui_objects_ffi::screens(op, a, b) {
-            return r;
-        }
-        if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_OPTIONS_BLINK_OFF {
-            crate::ui_host::ui_direct::options_button_seen();
-            return 0;
-        }
-        if let Some(r) = crate::menu::toolkit::op(op, a, b, sim_world) {
-            return r;
-        }
-        if let Some(r) = self.view(op, a, b, sim_world) {
-            return r;
-        }
-        if let Some(m) = crate::hud::hud_sends::screens(op, a, b, c, d) {
-            crate::hud::hud_sends::send(&m);
-        }
-        // Unknown toolkit and view requests retain their original zero response.
-        0
     }
-    /// A read of the shared view, on the world trace's record; `None` for an operation the view does not answer.
-    pub(crate) fn view(&mut self, op: u32, a: u32, b: u32, sim_world: &ee_sim::World) -> Option<u32> {
-        let begun = crate::ui_host::sgvw::begin();
-        let r = crate::ui_host::game_view::op(self, op, a, b, sim_world)?;
-        if let Some(g) = begun {
-            crate::ui_host::sgvw::record(g, &format!("V {op} {a} {b} -> {r}"));
+
+    /// The text of a label of the top screen, or of the screen pushed last under a world form.
+    pub(crate) fn set_label(&self, control: u32, text: &[u8]) {
+        if self.0.is_some() {
+            return;
         }
-        Some(r)
-    }
-    /// A text, `None` when the host says it is missing (`usize::MAX`).
-    pub(crate) fn get_checked(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        // no form: a model-backed screen's edit box (the chat input's line)
-        if self.0.is_none() && which == EE_SCREENS_TEXT_EDIT {
-            if let Some(form) = crate::iced_ui::nav_top_form() {
-                return Some(control_call(form, arg, ControlCall::EditText).text());
-            }
+        if let Some(form) = crate::iced_ui::nav_top_form().or_else(crate::iced_ui::nav_event_form) {
+            control_call(form, control, ControlCall::SetLabel(text));
         }
-        {
-            use crate::menu::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_DATA;
-            let call = match which {
-                EE_SCREENS_TEXT_FORM_LIST_DATA if model_backed(arg >> 24) => {
-                    Some((arg >> 24, arg >> 16 & 0xff, ControlCall::ListLine(arg & 0xffff)))
-                }
-                // the event's form's list line and edit box (the load and save screens')
-                crate::menu::settings_form::EE_SCREENS_TEXT_LIST_DATA => {
-                    event_form(self).map(|f| (f, arg >> 16, ControlCall::ListLine(arg & 0xffff)))
-                }
-                _ => None,
-            };
-            if let Some((form, control, call)) = call {
-                return Some(control_call(form, control, call).text());
-            }
-        }
-        let begun = crate::ui_host::sgvw::begin();
-        if let Some(t) = crate::ui_host::game_view::text(self, which, arg, sim_world) {
-            if let Some(g) = begun {
-                crate::ui_host::sgvw::record(g, &format!("T {which} {arg} -> {}", crate::ui_host::sgvw::quote(&t)));
-            }
-            return Some(t);
-        }
-        if let Some(t) =
-            crate::ui_host::game_texts::text(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, sim_world)
-        {
-            return t;
-        }
-        // (the original C++ host's cases are texts_calls.rs'; a text that is none of them is empty)
-        crate::ui_host::texts_calls::text(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, sim_world)
-            .unwrap_or(Some(Vec::new()))
-    }
-    pub(crate) fn get(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get_checked(which, arg, sim_world).unwrap_or_default()
-    }
-    pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        use crate::menu::save_load::{
-            EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_FORM_EDIT, EE_SCREENS_TEXT_QUESTION_DELETE,
-        };
-        // The pause menu owns its button captions even if the opener still has a toolkit form.
-        if which == crate::menu::main_game_options::EE_SCREENS_TEXT_GO_BUTTON {
-            return control_call(crate::iced_ui::FORM_PAUSE_MENU, arg, ControlCall::SetLabel(text)).value();
-        }
-        if self.0.is_none() && which == EE_SCREENS_TEXT_LABEL {
-            if let Some(form) = crate::iced_ui::nav_top_form() {
-                return control_call(form, arg, ControlCall::SetLabel(text)).value();
-            }
-        }
-        if model_backed(arg >> 16) {
-            let call = match which {
-                crate::menu::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND => Some(ControlCall::ListAppend(text)),
-                EE_SCREENS_TEXT_LABEL_LINES => Some(ControlCall::SetLabel(text)),
-                EE_SCREENS_TEXT_FORM_EDIT => Some(ControlCall::SetEdit(text)),
-                // (extension\0directory\0name: the files listed, the name chosen)
-                EE_SCREENS_TEXT_FILE_LIST => {
-                    let mut parts = text.split(|&b| b == 0);
-                    let (extension, directory) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
-                    let source = crate::iced_ui::nav::FileSource {
-                        directory: directory.to_vec(),
-                        extension: extension.to_vec(),
-                    };
-                    let lines = crate::menu::save_load_ffi::file_lines(&source);
-                    Some(ControlCall::FillFiles { lines, source, select: parts.next().unwrap_or_default() })
-                }
-                _ => None,
-            };
-            if let Some(call) = call {
-                return control_call(arg >> 16, arg & 0xffff, call).value();
-            }
-        }
-        if let Some(form) = event_form(self).filter(|&f| model_backed(f)) {
-            // the event's form's label (the lobby's load screen titles form 4) and its file list's delete question
-            match which {
-                EE_SCREENS_TEXT_LABEL => return control_call(form, arg, ControlCall::SetLabel(text)).value(),
-                EE_SCREENS_TEXT_QUESTION_DELETE => {
-                    crate::menu::save_load_ffi::ask_delete(form, arg, text);
-                    return 0;
-                }
-                _ => {}
-            }
-        }
-        if let Some(r) = crate::ui_host::game_texts::put(
-            &mut crate::ui_host::game_cpp::Ffi,
-            self.word(),
-            which,
-            arg,
-            text,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        ) {
-            return r;
-        }
-        crate::ui_host::texts_calls::put(&mut crate::ui_host::game_cpp::Ffi, self.word(), which, arg, text, sim_world)
-            .unwrap_or(0)
     }
 }
 
@@ -449,14 +256,14 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.list_clear(CTL_CAMPAIGN_LIST);
         });
     }
-    fn files(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_FILES, 0, world)
+    fn files(&mut self, _: &mut ee_sim::World) -> Vec<Vec<u8>> {
+        crate::ui_host::texts_calls::campaign_files(&mut Ffi)
     }
-    fn extension(&mut self, world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_EXTENSION, 0, world)
+    fn extension(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+        game_view::campaign_extension(&mut Ffi)
     }
     fn built_in(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN, 0, name, world) != 0
+        Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world) != 0
     }
     fn append(&mut self, name: &[u8]) {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| model.list_append(CTL_CAMPAIGN_LIST, name));
@@ -484,7 +291,7 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             Some((description, first)) => {
                 Ok(crate::menu::custom_campaign::Campaign { name: name.to_vec(), first, description })
             }
-            None => Err(self.get(crate::menu::custom_campaign::EE_SCREENS_TEXT_CAMPAIGN_ERROR, 0, world)),
+            None => Err(game_view::campaign_error(&mut Ffi)),
         }
     }
     fn publish(&mut self, campaign: crate::menu::custom_campaign::Campaign, world: &mut ee_sim::World) {
@@ -497,8 +304,8 @@ impl crate::menu::custom_campaign::CustomCampaignHost for Form {
             model.set_label(crate::menu::custom_campaign::CC_DESCRIPTION, text)
         });
     }
-    fn no_campaigns(&mut self, text: &[u8], world: &mut ee_sim::World) {
-        self.put(crate::menu::custom_campaign::EE_SCREENS_TEXT_MESSAGE_NONE_FOUND, 0, text, world);
+    fn no_campaigns(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        Ffi.tp_message_none_found(EeScreensShimText::of(text));
     }
     fn prepare_scenarios(&mut self, world: &mut ee_sim::World) {
         self.apply(MenuEffect::UnlockScenarios(false), world);
@@ -530,8 +337,8 @@ impl MenuHost for Form {
     fn switch_to(&mut self, form: u32, _world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::switch_to(form);
     }
-    fn set_open_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_OPEN_EVENT, form, event, 0, 0, sim_world);
+    fn set_open_event(&mut self, form: u32, event: u32, _: &mut ee_sim::World) {
+        crate::iced_ui::set_open_event(form, event);
     }
     fn edit_text(&mut self, control: u32) -> Vec<u8> {
         crate::iced_ui::nav_edit_text(control)
@@ -539,27 +346,28 @@ impl MenuHost for Form {
     fn set_edit_text(&mut self, control: u32, text: &[u8]) {
         crate::iced_ui::nav_set_edit_text(control, text);
     }
-    fn set_close_event(&mut self, form: u32, event: u32, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_OP_CLOSE_EVENT, form, event, 0, 0, sim_world);
-    }
+    // (a screen's close event is fixed in the navigation)
+    fn set_close_event(&mut self, _: u32, _: u32, _: &mut ee_sim::World) {}
     fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World) {
         crate::ui_runtime::ui_objects_ffi::open_form(form, sim_world);
     }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
-    fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        self.get_checked(EE_SCREENS_TEXT_STRING_CHECKED, id, sim_world)
+    fn string_checked(&mut self, id: u32, _: &mut ee_sim::World) -> Option<Vec<u8>> {
+        crate::hud::hud_direct::resource_string(id.into()).map(|text| text.to_vec())
     }
-    fn message(&mut self, text: &[u8], last: bool, sim_world: &mut ee_sim::World) {
-        self.put(EE_SCREENS_TEXT_MESSAGE, last as u32, text, sim_world);
+    fn message(&mut self, text: &[u8], last: bool, _: &mut ee_sim::World) {
+        Ffi.tp_message(EeScreensShimText::of(text), last);
     }
-    fn text(&mut self, field: MenuText, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        let (which, arg) = field.view_request();
-        self.get(which, arg, sim_world)
+    fn text(&mut self, field: MenuText, _: &mut ee_sim::World) -> Vec<u8> {
+        match field {
+            MenuText::Version => game_view::game_version(&mut Ffi),
+            MenuText::Player => game_view::own_name(&mut Ffi),
+            MenuText::Campaign(campaign) => game_view::built_in_campaign(&mut Ffi, campaign),
+        }
     }
     fn set_campaign(&mut self, field: CampaignField, text: &[u8], _sim_world: &mut ee_sim::World) {
-        use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
         let text = EeScreensShimText::of(text);
         match field {
             CampaignField::Name => Ffi.tp_campaign_name(text),
@@ -568,20 +376,15 @@ impl MenuHost for Form {
         }
     }
     fn campaign_info(&mut self, name: &[u8], sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
-        if self.put(EE_SCREENS_TEXT_CAMPAIGN_LOAD, 0, name, sim_world) == 0 {
+        if !game_texts::load_campaign(&mut Ffi, name, sim_world) {
             return None;
         }
-        Some((
-            self.get(EE_SCREENS_TEXT_CAMPAIGN_LOADED, 0, sim_world),
-            self.get(EE_SCREENS_TEXT_CAMPAIGN_CIV, 0, sim_world),
-        ))
+        Some((game_view::loaded_campaign_description(&mut Ffi), game_view::loaded_campaign_first(&mut Ffi)))
     }
-    fn set_player_name(&mut self, name: &[u8], sim_world: &mut ee_sim::World) {
-        self.put(EE_SCREENS_TEXT_PLAYER, 0, name, sim_world);
+    fn set_player_name(&mut self, name: &[u8], _: &mut ee_sim::World) {
+        Ffi.tp_player(EeScreensShimText::of(name));
     }
     fn apply(&mut self, effect: MenuEffect, sim_world: &mut ee_sim::World) {
-        use crate::ui_host::game_calls;
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
         use crate::ui_runtime::ui_objects;
         let mut game = Ffi;
         match effect {
@@ -629,8 +432,9 @@ impl MenuHost for Form {
     ) {
         crate::lobby::lobby_calls::fill(&mut crate::ui_host::game_cpp::Ffi, slots, human, computer, sim_world)
     }
-    fn start_local_server(&mut self, human: &[u8], sim_world: &mut ee_sim::World) {
-        self.put(EE_SCREENS_TEXT_SERVER, 0, human, sim_world);
+    fn start_local_server(&mut self, human: &[u8], _: &mut ee_sim::World) {
+        let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
+        game_texts::start_local_server(&mut Ffi, human, owner);
     }
 }
 
@@ -692,7 +496,7 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if let Some(result) = crate::menu::debug_sound_ffi::dispatch(event, sim_world) {
         return result;
     }
-    dispatch(&mut host, &MENUS, event, sim_world);
+    MENUS.with(|state| dispatch(&mut host, state, event, sim_world));
     0
 }
 

@@ -1,6 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced in-game chat log dialog (form 29, `chat_log_form`).
 
 use super::*;
+use crate::menu::chat::{ChatEntry, ChatLogHost};
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -8,8 +9,8 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE: Size = Size::new(1024.0, 768.0);
 
-/// The game's chat log and the screen's model: the open event's log ops land on the model's label, as the formless
-/// host's (`menu::chat_ffi::log_op` / `log_put`) do.
+/// The game's chat log and the screen's model: the open event's lines land on the model's label, as the live
+/// host's (`menu::chat_ffi`) do.
 struct FakeChatHost {
     player: String,
     entries: Vec<(String, String)>,
@@ -27,46 +28,43 @@ impl FakeChatHost {
 
     /// The dialog's open event run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> Texts {
-        assert_eq!(crate::menu::chat::dispatch(&mut self, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
+        assert_eq!(crate::menu::chat::log_event(&mut self, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
         let (log, centered) = (self.model.label(CTL_LOG), self.model.label_centered(CTL_LOG));
-        Texts::read(&mut self, &log, centered, sim_world)
+        Texts::localized(|id| format!("S{id}"), &log, centered)
     }
 }
 
-impl ChatHost for FakeChatHost {
-    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
-        use crate::menu::chat::*;
-        match op {
-            ChatOp::LogCount => return self.entries.len() as u32,
-            ChatOp::StartLog => {
-                self.model.set_label(CTL_LOG, b"");
-                self.model.set_label_centered(CTL_LOG, false);
-            }
-            ChatOp::CenterLog => self.model.set_label_centered(CTL_LOG, true),
-            _ => {}
-        }
-        0
-    }
-
-    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        use crate::menu::chat::*;
-        match which {
-            ChatText::Player => self.player.as_bytes().to_vec(),
-            ChatText::Sender(arg) => self.entries.get(arg as usize).map_or(Vec::new(), |(n, _)| n.as_bytes().to_vec()),
-            ChatText::Message(arg) => self.entries.get(arg as usize).map_or(Vec::new(), |(_, t)| t.as_bytes().to_vec()),
-            _ => Vec::new(),
-        }
-    }
-
-    fn put_text(&mut self, which: crate::menu::chat::ChatOutput, text: &[u8], _sim_world: &mut ee_sim::World) {
-        if which == crate::menu::chat::ChatOutput::Log {
-            self.model.label_append(CTL_LOG, text);
-        }
-    }
-
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl ChatLogHost for FakeChatHost {
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
+    fn entries(&mut self, _: &ee_sim::World) -> Vec<ChatEntry> {
+        self.entries
+            .iter()
+            .map(|(sender, text)| ChatEntry { sender: sender.clone().into(), text: text.clone().into() })
+            .collect()
+    }
+    fn player_name(&mut self, _: &mut ee_sim::World) -> Vec<u8> {
+        self.player.as_bytes().to_vec()
+    }
+    fn start(&mut self) {
+        self.model.set_label(CTL_LOG, b"");
+        self.model.set_label_centered(CTL_LOG, false);
+    }
+    fn center(&mut self) {
+        self.model.set_label_centered(CTL_LOG, true);
+    }
+    fn append(&mut self, line: &[u8]) {
+        self.model.label_append(CTL_LOG, line);
+    }
+    fn scroll_to_end(&mut self) {}
+    fn mouse_inside(&mut self) -> bool {
+        false
+    }
+    fn pop(&mut self, _: &mut ee_sim::World) {}
+    fn post_event(&mut self, _: u32) {}
+    fn pause(&mut self) {}
+    fn unpause(&mut self) {}
 }
 
 fn texts_with_messages() -> Texts {
@@ -115,7 +113,7 @@ fn the_open_event_fills_the_model_with_system_self_and_other_messages() {
 fn the_open_event_of_an_empty_log_centres_its_message() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    assert_eq!(crate::menu::chat::dispatch(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
+    assert_eq!(crate::menu::chat::log_event(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world), Some(0));
     assert!(host.model.label_centered(CTL_LOG));
     assert_eq!(host.model.label(CTL_LOG), b"S31707\n");
     let t = host.opened(sim_world);
@@ -127,7 +125,7 @@ fn the_open_event_of_an_empty_log_centres_its_message() {
 fn a_reopened_log_starts_over_left_aligned() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeChatHost::new("Caesar", &[]);
-    crate::menu::chat::dispatch(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world);
+    crate::menu::chat::log_event(&mut host, crate::menu::chat::EE_SCREENS_CL_OPEN, sim_world);
     host.entries.push(("Caesar".into(), "Hi".into()));
     let t = host.opened(sim_world);
     assert_eq!(t.lines, vec!["  <Caesar> Hi"]);

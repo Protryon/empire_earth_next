@@ -14,11 +14,7 @@ use super::ui_db::{ScreenFonts, UiDb};
 use crate::computer_menu::{self, ComputerAi, ComputerChoice};
 use crate::menu::diplomacy::{
     DiplomacyHost, EE_SCREENS_DS_CANCEL, EE_SCREENS_DS_CLEAR, EE_SCREENS_DS_TRIBUTE_LOWER, EE_SCREENS_DS_TRIBUTE_RAISE,
-    EE_SCREENS_GAME_DS_CURRENT, EE_SCREENS_GAME_DS_PLAYERS, EE_SCREENS_GAME_DS_TEAMS_LOCKED,
-    EE_SCREENS_TEXT_DS_CIVILIZATION, EE_SCREENS_TEXT_DS_NAME,
 };
-use crate::menu::save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION;
-use crate::menu::settings_form::{EE_SCREENS_GAME_IS_SERVER, EE_SCREENS_OP_CHECKBOX};
 
 /// Form ID (`dbuiforms.csv`).
 pub const FORM_DIPLOMACY: u32 = 27;
@@ -233,14 +229,13 @@ impl Snapshot {
             crate::gamecpp::database::data().rules.game_options.difficulties.iter().map(|d| d.name_id).collect();
         let difficulties: Vec<String> = name_ids.into_iter().map(|id| string(id as u32, sim_world)).collect();
 
-        let current_index = host.call(EE_SCREENS_GAME_DS_CURRENT, 0, 0, 0, 0, sim_world);
-        let teams_locked = host.call(EE_SCREENS_GAME_DS_TEAMS_LOCKED, 0, 0, 0, 0, sim_world) != 0;
-        let multiplayer = host.call(EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0, 0, 0, 0, sim_world) != 0;
+        let current_index = host.current_player(sim_world);
+        let teams_locked = host.teams_locked(sim_world);
+        let multiplayer = host.is_multiplayer(sim_world);
         // the host's (or a single player's), and none under Lock Difficulty
-        let computer_changes = (!multiplayer || host.call(EE_SCREENS_GAME_IS_SERVER, 0, 0, 0, 0, sim_world) != 0)
-            && !host.difficulty_locked(sim_world);
+        let computer_changes = (!multiplayer || host.is_server(sim_world)) && !host.difficulty_locked(sim_world);
         let computer_ais = host.computer_ais();
-        let num_players = host.call(EE_SCREENS_GAME_DS_PLAYERS, 0, 0, 0, 0, sim_world);
+        let num_players = host.player_count(sim_world);
 
         let Some(local) = host.player(current_index, sim_world) else {
             return Snapshot {
@@ -263,10 +258,8 @@ impl Snapshot {
             };
         };
 
-        let local_name =
-            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, current_index, sim_world)).into_owned();
-        let local_civ =
-            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, current_index, sim_world)).into_owned();
+        let local_name = String::from_utf8_lossy(&host.player_name(current_index, sim_world)).into_owned();
+        let local_civ = String::from_utf8_lossy(&host.civilization_name(current_index, sim_world)).into_owned();
         let mut local_resources = local.resources;
         for (k, slot) in local_resources.iter_mut().enumerate() {
             let live = host.label_number(14 + k as u32);
@@ -286,14 +279,12 @@ impl Snapshot {
                 if let Some(p) = host.player(opponent, sim_world) {
                     let hidden = p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2;
                     if !hidden {
-                        let name = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_NAME, opponent, sim_world))
-                            .into_owned();
+                        let name = String::from_utf8_lossy(&host.player_name(opponent, sim_world)).into_owned();
                         let civilization =
-                            String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_DS_CIVILIZATION, opponent, sim_world))
-                                .into_owned();
+                            String::from_utf8_lossy(&host.civilization_name(opponent, sim_world)).into_owned();
                         let their_stance_friendly = p.enemies.get(local.player_id as usize).copied().unwrap_or(1) == 0;
-                        let custom_chat = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 1, 0, 0, 0, sim_world) != 0;
-                        let allied = host.call(EE_SCREENS_OP_CHECKBOX, row_control + 5, 0, 0, 0, sim_world) != 0;
+                        let custom_chat = host.checked(row_control + 1);
+                        let allied = host.checked(row_control + 5);
                         let mut tributes = [0u32; 5];
                         for (k, amount) in tributes.iter_mut().enumerate() {
                             *amount = host.tribute(row_control + 6 + k as u32) as u32;
@@ -377,7 +368,7 @@ pub enum Action {
     TributeClick { control: u32, event: u32 },
     /// Dispatch a form-level diplomacy event (`EE_SCREENS_DS_CLEAR`, `CANCEL`).
     Event(u32),
-    /// OK: port: each changed computer sent (player, AI and difficulty: `EE_SCREENS_GAME_DS_COMPUTER`), then the
+    /// OK: port: each changed computer sent (player, AI and difficulty), then the
     /// `EE_SCREENS_DS_OK` event.
     Ok { computers: Vec<(u32, ComputerChoice)> },
 }
