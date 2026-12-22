@@ -66,6 +66,8 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
+    let player = crate::ids::PlayerHandle::fixture(50);
+    h.placed_for = Some(player);
     let made = base_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, 0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
@@ -74,14 +76,14 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert!(h.notices.windows(3).any(|events| events
         == [
             CreationEvent::ComplexCreated(80),
-            CreationEvent::ClassMedia { player: 0, buttons: false },
+            CreationEvent::ClassMedia { player: player.raw_u64(), buttons: false },
             CreationEvent::UnitMedia { unit: 80, foundation: false },
         ]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
         unit: 80,
         complex: 80,
         creator: 0,
-        player: 0,
+        player: player.raw_u64(),
         foundation: false,
         keep: false
     })));

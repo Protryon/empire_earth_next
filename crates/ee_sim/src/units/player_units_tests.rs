@@ -1083,9 +1083,8 @@ fn population_reads_the_supplied_player_and_skips_noncomplex_units() {
     observer.rts.mObserverMode = true;
     let observer = w.register_unplaced_player(observer);
     let mut limit = -1;
-    let nobody = PlayerHandle::fixture(999);
-    let roster = [nobody, player, observer];
-    update_population_limit(&mut w, &[nobody, observer], 800, &mut limit, true);
+    let roster = [player, observer];
+    update_population_limit(&mut w, &[observer], 800, &mut limit, true);
     assert_eq!(limit, 0);
     update_population_limit(&mut w, &roster, 800, &mut limit, false);
     assert_eq!(limit, 800);

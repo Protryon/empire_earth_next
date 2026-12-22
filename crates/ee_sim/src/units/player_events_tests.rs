@@ -315,20 +315,12 @@ fn an_event_added_during_the_lists_own_operation_is_kept() {
         w.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
         result
     });
-    // Unpublished worlds have no current viewer. Use a null owner to deliver
-    // the outer alert locally. Its nested add still targets the actual player.
+    // Unpublished worlds have no current viewer, so the outer alert is marked
+    // as the viewer's own. Its nested add still looks the viewer up.
     let local = |tile| {
         addition(
             p.raw_u64(),
-            DeferredAdd {
-                local: None,
-                tile,
-                from: NONE,
-                kind: 3,
-                player: PlayerHandle::fixture(999),
-                text: -1,
-                force: false,
-            },
+            DeferredAdd { local: Some(true), tile, from: NONE, kind: 3, player: p, text: -1, force: false },
         )
     };
     owner.update(|sim_world| drive(owner, local((1, 1)), sim_world)).unwrap();
@@ -387,15 +379,8 @@ fn alert_outputs_release_individually_and_cannot_replace_a_new_channel() {
     let channel = player.events.channel.unwrap();
     let owner = world.register_unplaced_player(player);
     assert!(world.take_outputs().is_some());
-    let add = DeferredAdd {
-        local: None,
-        tile: (1, 2),
-        from: NONE,
-        kind: 3,
-        player: PlayerHandle::fixture(999),
-        text: -1,
-        force: true,
-    };
+    let add =
+        DeferredAdd { local: Some(true), tile: (1, 2), from: NONE, kind: 3, player: owner, text: -1, force: true };
     let mut batch = EventBatch { next: Some(Delivery::Player(owner, Edit::Add(add))), ..EventBatch::default() };
     for alert in [
         PlayerAlert::StopPing,
