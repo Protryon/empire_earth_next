@@ -471,12 +471,22 @@ def saveload(a):
     dirs = {n: a.name if names == ["oracle"] else f"{a.name}-{n}" for n in names}
     seed_list = seeds(a.seeds)
     started = time.monotonic()
+    ticks = [int(ms) for ms in a.dump_tick.split(",") if ms]
     if not a.compare_only:
+        def dumps(d, seed, suffix, after=0):
+            """The dumps of one game: dump-SEED[-load-T]-MS.txt, or .world with every field (xtask world-diff)."""
+            kind = "world" if a.world else "txt"
+            name = f"dump-{seed}{suffix}"
+            loaded = ["--dump-load", str(d / f"{name}.{kind}")] if ticks and suffix else []
+            return loaded + [x for ms in ticks if ms >= after for x in ("--dump-tick", f"{ms}={d / f'{name}-{ms}.{kind}'}")]
+
         def cont(job):
             n, seed = job
             d = OUT / dirs[n]
             return n, *one(dirs[n], a.exe, seed, a.data, True, settings=SETTINGS[n], unstage=True,
-                           input_tape=a.input_tape, extra=[x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")])
+                           input_tape=a.input_tape, extra=[
+                               *(x for t in at for x in ("--save-at", f"{t * 1000}={d / f'save-{seed}-{t}.ees'}")),
+                               *dumps(d, seed, "")])
 
         def load(job):
             n, seed, t = job
@@ -485,7 +495,8 @@ def saveload(a):
                 return n, seed, t, -1, -1
             # the same options as the continued game: those the load does not replace (the cheats' environment,
             # --calamities' casts, the engines' scripts) must be the same
-            _, code, size = one(dirs[n], a.exe, seed, a.data, True, extra=["--load-save", str(save)],
+            _, code, size = one(dirs[n], a.exe, seed, a.data, True,
+                                extra=["--load-save", str(save), *dumps(OUT / dirs[n], seed, f"-load-{t}", t * 1000)],
                                 suffix=f"-load-{t}", settings=SETTINGS[n], unstage=True,
                                 game_seconds=play_end(t, a.play))
             return n, seed, t, code, size
@@ -689,6 +700,12 @@ def main():
     s.add_argument("--play", type=int, default=0, metavar="N",
                    help="play each loaded game N game seconds, not to the end: for many saves of one game (END then "
                         "means equal for that long)")
+    s.add_argument("--dump-tick", default="", metavar="MS,MS",
+                   help="dump the world of the continued and the loaded games at these game milliseconds, such as those "
+                        "of a FIRST DIVERGENT TICK (dump-SEED[-load-T]-MS.txt), and each loaded game before its first "
+                        "tick (dump-SEED-load-T.txt)")
+    s.add_argument("--world", action="store_true", help="every field of the world in the dumps (.world; compare two "
+                                                        "with cargo run -p xtask -- world-diff A B)")
     s.add_argument("--jobs", type=int, default=3)
     s.add_argument("--data", default="open")
     s.add_argument("--input-tape", action="store_true", help="record continued batches in inputs-SEED.eeib")
