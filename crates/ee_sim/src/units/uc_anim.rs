@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
@@ -442,13 +442,14 @@ impl TurretAim {
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
                     return Self::Point([0.; 2]);
                 };
-                let complex = crate::units::rec::complex_handle_in(world, attack.target);
+                let target = UnitHandle::opt_u64(attack.target);
+                let complex = crate::units::rec::complex_handle_in(world, target);
                 if let Some(target) = crate::units::rec::unit_in(world, complex) {
                     let matrix = &target.physical_model.location.m;
                     Self::Point([matrix[0][3], matrix[1][3]])
                 } else {
                     Self::Point(
-                        crate::units::rec::unit_in(world, attack.target)
+                        crate::units::rec::unit_in(world, target)
                             .map_or([0.; 2], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]),
                     )
                 }
@@ -934,9 +935,9 @@ pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {
-        table.add(x, y, complex)
+        table.add(x, y, UnitHandle::from_u64(complex))
     } else {
-        table.remove(x, y, complex)
+        table.remove(x, y, UnitHandle::from_u64(complex))
     }
 }
 

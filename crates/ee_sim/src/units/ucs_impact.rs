@@ -2,7 +2,7 @@
 //! Placement, goals and decals happen after the decision has been recorded.
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -20,7 +20,7 @@ impl<'a> ImpactTarget<'a> {
     fn read(world: &'a crate::World, unit: u64) -> Self {
         let goal = super::rec::unit_in(world, unit).and_then(|u| u.complex.mGoalState);
         let target = match world.goals().kind_state(goal) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             _ => 0,
         };
         Self { world, unit, target }

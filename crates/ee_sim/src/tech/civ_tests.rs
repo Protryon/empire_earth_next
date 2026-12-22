@@ -812,7 +812,7 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
     tables.add_category(&category);
     let mut player = Box::new(crate::world::Player::new());
     player.civilization.mAvailablePoints = 25;
-    let handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player));
+    let handle = Some(world.register_unplaced_player(player));
     let mut rules = RequestRules { game: Some(RequestOptions::default()), editor: false, lobby_custom: true };
     let grant = |world: &crate::World, rules, upgrades: &[u32]| {
         UpgradeRequest { name: b"Ab\0", upgrades }.validate(world, handle, handle, rules).ok()

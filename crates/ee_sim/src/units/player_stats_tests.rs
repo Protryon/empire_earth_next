@@ -192,14 +192,14 @@ fn saved_group_resets_share_recording_rules_and_support_staged_players() {
     let player = world.register_unplaced_player(Box::default());
     let mut state = RecordContext { shutdown: true, loading: true, editor: true, game_screen_active: false };
     assert_eq!(state.flags(), EE_UNITS_STATS_SHUTDOWN);
-    state.saved_group_reset(&mut world, player, 1);
+    state.saved_group_reset(&mut world, Some(player), 1);
     state.shutdown = false;
     assert_eq!(state.flags(), EE_UNITS_STATS_LOADING);
-    state.saved_group_reset(&mut world, player, 2);
+    state.saved_group_reset(&mut world, Some(player), 2);
     state.loading = false;
     assert_eq!(state.flags(), EE_UNITS_STATS_EDITOR);
-    state.saved_group_reset(&mut world, player, 3);
+    state.saved_group_reset(&mut world, Some(player), 3);
     state.game_screen_active = true;
-    state.saved_group_reset(&mut world, player, 4);
+    state.saved_group_reset(&mut world, Some(player), 4);
     assert_eq!(world.player_by_handle(player).unwrap().stats_store.series[0x15].points, [p(1, 4)]);
 }

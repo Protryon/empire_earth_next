@@ -1,7 +1,7 @@
 //! Load class assets in dependency order. Snapshot object identifiers before
 //! I/O and resolve technology nodes and related classes only as needed.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::world::unit_class_fields::{
     ButtonHandle, EeUnitsUnitClassLinks, GraphicObjectHandle, SoundObjectHandle, EE_UNIT_CLASS_EFFECTS,
 };
@@ -183,10 +183,10 @@ pub(super) enum ClassAssets {
 
 impl super::player::PlayerQuery for ClassAssets {
     type Output = Option<ClassMedia>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         match self {
             Self::Upgrade { handle, buttons } => {
-                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, player, buttons)
+                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, PlayerHandle::opt_u64(player), buttons)
             }
             Self::AfterPriest { class } => {
                 Some(ClassMedia::Base(BaseMedia::of(world.unit_classes().by_handle(class)?)))

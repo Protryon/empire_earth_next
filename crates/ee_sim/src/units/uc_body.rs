@@ -2,7 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
@@ -608,7 +608,7 @@ pub struct UnitSound {
 #[derive(Default)]
 pub struct PlacementWorld {
     pub(super) map: u64,
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     pub land_building: bool,
     pub(super) profile: super::uc_create::ClassProfile,
 }
@@ -617,7 +617,7 @@ struct PlacementForClass(Option<UnitClassHandle>);
 
 impl super::player::PlayerQuery for PlacementForClass {
     type Output = PlacementWorld;
-    fn read(self, world: &crate::World, player: u64) -> PlacementWorld {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> PlacementWorld {
         // A pending class can suppress button checks. Construction itself
         // still needs a registered profile, as does the class media lookup.
         let land_building = world
@@ -636,17 +636,17 @@ fn placement_keeps_the_resolved_player_and_pending_class() {
     let mut world = crate::World::new();
     let pending = world.unit_classes_mut().alloc_pending();
     world.unit_classes_mut().by_handle_mut(pending).unwrap().fields.mCategory = 2;
-    let placement = PlacementForClass(Some(pending)).read(&world, 71);
-    assert_eq!(placement.player, 71);
+    let placement = PlacementForClass(Some(pending)).read(&world, Some(PlayerHandle::fixture(71)));
+    assert_eq!(placement.player, Some(PlayerHandle::fixture(71)));
     assert!(placement.land_building);
     assert_eq!(placement.map, 0);
     assert_eq!(placement.profile.handle, None);
     let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), crate::world::UnitClass::new());
     world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 2;
-    let snapshot = PlacementForClass(Some(handle)).read(&world, 71);
+    let snapshot = PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71)));
     world.unit_classes_mut().by_handle_mut(handle).unwrap().fields.mCategory = 1;
     assert_eq!(snapshot.profile.category, 2);
-    assert_eq!(PlacementForClass(Some(handle)).read(&world, 71).profile.category, 1);
+    assert_eq!(PlacementForClass(Some(handle)).read(&world, Some(PlayerHandle::fixture(71))).profile.category, 1);
 }
 
 /// The passenger count is fixed after the timer capture. The occupants are
@@ -1674,7 +1674,11 @@ pub trait UnitActionHost: UcHost {
     fn seen_by_current(&mut self, unit: u64, sim_world: &crate::World) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::cg_query::seen_by_current(self.action_owner(), unit, sim_world)
+            crate::combat::cg_query::seen_by_current(
+                self.action_owner(),
+                crate::ids::UnitHandle::from_u64(unit),
+                sim_world,
+            )
         }
         #[cfg(test)]
         panic!("unexpected visibility query on unit {unit}");
@@ -1806,7 +1810,7 @@ impl super::step::UnitStep<'_> {
         let fields = self.world.shared.graphic_effects.active_fields(graphic).unwrap_or_default();
         let request =
             heal_request(self.handle, (graphic, fields.mKind as u32), || match self.world.goals().kind_state(goal) {
-                Some(crate::world::GoalKind::Heal(h)) => h.target,
+                Some(crate::world::GoalKind::Heal(h)) => crate::ids::UnitHandle::opt_u64(h.target),
                 _ => 0,
             });
         let created = request.map_or_else(EffectCreated::default, |req| self.world.create_effect(req));
@@ -1825,7 +1829,8 @@ impl super::step::UnitStep<'_> {
         self.drop_path();
         let handle = handle?;
         let patient = super::goal_obj::GoalRecord::in_world(self.world, handle).heal().target;
-        crate::combat::reads::heal_in_range(self.world, self.handle, patient).then_some(handle)
+        crate::combat::reads::heal_in_range(self.world, crate::ids::UnitHandle::from_u64(self.handle), patient)
+            .then_some(handle)
     }
 
     /// Heal delay and health precede the loadout. A selected unit may
@@ -2209,15 +2214,13 @@ pub(crate) mod game {
             use crate::units::player::PlayerQuery;
             self.records.records(
                 |world| {
-                    let player = crate::units::rec::order_player(world, slot).map_or(0, |p| p.handle());
+                    let player = crate::units::rec::order_player(world, slot).map(|p| p.key());
                     let placement = PlacementForClass(class).read(world, player);
                     if !placement.land_building && placement.profile.handle.is_some() && !world.shared.camera.free() {
-                        crate::units::player_rest::media_check(
-                            world,
-                            placement.player,
-                            placement.profile.unit_type as i32,
-                            true,
-                        );
+                        if let Some(player) = player {
+                            let unit_type = placement.profile.unit_type as i32;
+                            crate::units::player_rest::media_check(world, player, unit_type, true);
+                        }
                     }
                     match site {
                         PlacementSite::TileCenter(center) if placement.profile.needs_transform() => {

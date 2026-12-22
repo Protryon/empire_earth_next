@@ -59,7 +59,13 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
         super::uai_cond::SearchComplete { unit, attacked }.commit_for(self.owner, sim_world);
     }
     fn find_drop(&mut self, unit: u64, point: &mut [f32; 3], sim_world: &mut crate::World) -> u64 {
-        crate::combat::cg_query::find_drop_location_for(self.owner, unit, 0, point, sim_world)
+        crate::ids::UnitHandle::opt_u64(crate::combat::cg_query::find_drop_location_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            None,
+            point,
+            sim_world,
+        ))
     }
     fn pop_build_target(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
         crate::units::cu_world::pop_build_target(

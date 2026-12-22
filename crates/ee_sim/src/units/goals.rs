@@ -1532,7 +1532,7 @@ mod tests {
         goals.set_kind_state(
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                target: 99,
+                target: crate::ids::UnitHandle::from_raw(99),
                 sidestep: 11,
                 ..Default::default()
             }),
@@ -1543,7 +1543,10 @@ mod tests {
         assert!(call.is_none());
         let check = |world: &crate::World, owner| {
             let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!() };
-            assert_eq!((a.attacker, a.target, a.sidestep), (owner, 99, 11));
+            assert_eq!(
+                (a.attacker, a.target, a.sidestep),
+                (crate::ids::UnitHandle::from_u64(owner), crate::ids::UnitHandle::from_raw(99), 11)
+            );
         };
         check(&world, 77);
         assert!(insert(1, Insertion::At(0)).apply(&mut world, unit).is_none());
@@ -1568,7 +1571,10 @@ mod tests {
         assert!(order.callback.is_none());
         assert_eq!(w.units().holders(victim), Some(2));
         let Some(GoalKind::AttackUnit(state)) = w.goals().kind_state(order.goal) else { panic!("expected attack") };
-        assert_eq!((state.attacker, state.target), (shot, target));
+        assert_eq!(
+            (state.attacker, state.target),
+            (crate::ids::UnitHandle::from_u64(shot), crate::ids::UnitHandle::from_u64(target))
+        );
         let row = w.units().get(id).unwrap();
         assert_eq!(row.owned_goal_queue(0).unwrap().goals, [Some(order.goal)]);
         assert_eq!(row.complex.mGoalState, Some(order.goal));
@@ -1619,7 +1625,10 @@ mod tests {
             assert_eq!(w.units().get(id).unwrap().owned_goal_queue(0).unwrap().goals, [Some(goal)]);
             if attack {
                 let Some(GoalKind::AttackUnit(state)) = w.goals().kind_state(goal) else { panic!("expected attack") };
-                assert_eq!((state.attacker, state.target, state.convert), (actor, target, 0));
+                assert_eq!(
+                    (state.attacker, state.target, state.convert),
+                    (crate::ids::UnitHandle::from_u64(actor), crate::ids::UnitHandle::from_u64(target), 0)
+                );
                 assert_eq!(w.units().holders(victim), Some(2));
             } else {
                 let Some(GoalKind::Location(state)) = w.goals().kind_state(goal) else { panic!("expected location") };
@@ -1672,7 +1681,7 @@ mod tests {
                 } else {
                     assert_eq!(queue, &[Some(goal)]);
                     assert!(w.goals().get(old).is_none());
-                    assert!(matches!(w.goals().kind_state(goal), Some(GoalKind::AttackUnit(a)) if a.target == target));
+                    assert!(matches!(w.goals().kind_state(goal), Some(GoalKind::AttackUnit(a)) if a.target == crate::ids::UnitHandle::from_u64(target)));
                 }
             });
         }

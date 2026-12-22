@@ -91,6 +91,18 @@ impl From<u64> for UnitKey {
     }
 }
 
+impl From<UnitHandle> for UnitKey {
+    fn from(handle: UnitHandle) -> Self {
+        Self::Handle(handle.raw_u64())
+    }
+}
+
+impl From<Option<UnitHandle>> for UnitKey {
+    fn from(handle: Option<UnitHandle>) -> Self {
+        Self::Handle(UnitHandle::opt_u64(handle))
+    }
+}
+
 impl From<UnitId> for UnitKey {
     fn from(id: UnitId) -> Self {
         Self::Id(id)
@@ -109,6 +121,12 @@ pub struct UnitRef {
 impl From<u64> for UnitRef {
     fn from(handle: u64) -> Self {
         Self { handle, id: None }
+    }
+}
+
+impl From<Option<UnitHandle>> for UnitRef {
+    fn from(handle: Option<UnitHandle>) -> Self {
+        Self::from(UnitHandle::opt_u64(handle))
     }
 }
 
@@ -309,7 +327,7 @@ pub struct Unit {
 impl Unit {
     /// The unit's handle, once an arena has taken it in.
     #[inline]
-    pub(super) fn key(&self) -> Option<UnitHandle> {
+    pub(crate) fn key(&self) -> Option<UnitHandle> {
         self.key
     }
 

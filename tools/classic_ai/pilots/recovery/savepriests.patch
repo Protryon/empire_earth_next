@@ -1,0 +1,19 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -453,4 +453,16 @@
+             for _, r in ipairs(RES) do
+                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
++                    -- An exposed mine can leave the reserve unreachable.
++                    -- Let the armorers use it but keep the temple queue short.
++                    if view.era == ERA.copper and share == 1000 and memory.civ and memory.civ.advancing
++                        and M.hire_for_jobs(memory) and (class == "priest" or class == "prophet")
++                        and (r == "gold" or r == "iron") and draws_on(view.stock, cost, n, reserved, share) then
++                        R.memo("support_ore", function()
++                            print(string.format("classic_lua reserve.temple kind=%s class=%s n=%d army=%d threat=%d",
++                                r, class, n, view.army_count, view.threat_strength))
++                            return true
++                        end)
++                        return false
++                    end
+                     -- Report the first check per step that can dip into Bronze
+                     -- savings. Only the command receipt proves a purchase.

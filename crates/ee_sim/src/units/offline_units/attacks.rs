@@ -3,7 +3,7 @@
 use super::UnitArchive;
 use crate::{
     combat::{goal_attack::EeCombatAttackGoal, goal_objects::AttackActivity},
-    ids::SavedUnitId,
+    ids::{SavedUnitId, UnitHandle},
     world::{unit::UnitsById, UnitClass},
     World,
 };
@@ -30,10 +30,11 @@ impl Attack {
         owner: SavedUnitId,
         goal: EeCombatAttackGoal,
     ) -> Result<Self, &'static str> {
-        if ids.saved(world, goal.attacker) != Ok(owner) {
+        let attacker = UnitHandle::opt_u64(goal.attacker);
+        if ids.saved(world, attacker) != Ok(owner) {
             return Err("unsupported attack owner");
         }
-        Self::for_actor(world, ids, goal.attacker, goal)
+        Self::for_actor(world, ids, attacker, goal)
     }
 
     // The group retained its own target and booked an attack at construction.
@@ -46,7 +47,8 @@ impl Attack {
         goal: EeCombatAttackGoal,
     ) -> Result<Self, &'static str> {
         let owner = ids.saved(world, actor).map_err(|_| "missing attack actor")?;
-        let unit = |handle| world.units().get_by_handle(handle).ok_or("missing attack unit");
+        let target = UnitHandle::opt_u64(goal.target);
+        let unit = |handle: u64| world.units().get_by_handle(handle).ok_or("missing attack unit");
         let class = |handle| {
             world.class(unit(handle)?.unit.mUnitClass.ok_or("classless attack unit")?).ok_or("missing attack class")
         };
@@ -55,12 +57,12 @@ impl Attack {
         }
         let player = world.player(owner.player().ok_or("invalid attack owner")?).ok_or("missing attack player")?;
         Ok(Self {
-            target: ids.saved(world, goal.target).map_err(|_| "missing attack target")?,
+            target: ids.saved(world, target).map_err(|_| "missing attack target")?,
             tile: goal.tile,
             location: goal.location,
             sidestep: goal.sidestep,
             convert: goal.convert != 0,
-            player_counted: RESTORE.counts(class(goal.target)?.fields.mFamily),
+            player_counted: RESTORE.counts(class(target)?.fields.mFamily),
             nonhuman: !player.is_human(),
             projectile: class(actor)?.fields.mIsProjectile,
         })
@@ -132,7 +134,8 @@ impl Attack {
 
     pub fn bind(self, world: &mut World, ids: &UnitsById, attacker: u64, fresh: bool) -> EeCombatAttackGoal {
         let key = ids.resolve(self.target).expect("validated attack target");
-        let target = world.units().handle_of(key).expect("installed attack target");
+        let target = world.units().key_of(key);
+        let attacker = UnitHandle::from_u64(attacker);
         if fresh {
             world.units_mut().add_holder(key).expect("retained attack target");
             RESTORE.apply(world, attacker, target);
@@ -142,6 +145,7 @@ impl Attack {
         EeCombatAttackGoal {
             attacker,
             target,
+            saved: None,
             tile: self.tile,
             location: self.location,
             sidestep: self.sidestep,

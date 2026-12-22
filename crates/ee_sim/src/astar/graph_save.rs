@@ -113,9 +113,7 @@ impl GraphStorage {
             };
             match tag {
                 OBJ_NONE | OBJ_FREE => {}
-                OBJ_LIVE => {
-                    n.object = Some(object_of(n.index)?);
-                }
+                OBJ_LIVE => n.object = Some(object_of(n.index)?),
                 _ => return None,
             }
             nodes.push(n);

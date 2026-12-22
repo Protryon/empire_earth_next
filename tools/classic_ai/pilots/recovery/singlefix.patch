@@ -1,0 +1,41 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -381,4 +381,10 @@
+
+ local function repair_buildings(view, memory)
++    local jobs = memory.repairs or {}
++    memory.repairs = jobs
++    for _, worker in ipairs(ai.keys(jobs)) do
++        local job = jobs[worker]
++        if view.time - job.t > 180000 or not R.unit(worker) then jobs[worker] = nil end
++    end
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -411,6 +417,25 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local long = view.era >= ERA.copper and bd > 15^2
++            local reason
++            if long then
++                for _, id in ipairs(ai.keys(jobs)) do
++                    local job = jobs[id]
++                    if job.id == b.id then
++                        local u = R.unit(id)
++                        if u and not u.inside and u.action == "move" then reason = "walking" break end
++                    end
++                end
++            end
++            if reason then
++                print(string.format("classic_lua repair.defer worker=%d from=%d,%d to=%d class=%s at=%d,%d built=%d why=%s",
++                    best.id, best.x, best.y, b.id, b.type, b.x, b.y, b.built and 1 or 0, reason))
++            else
++                table.remove(workers, bk)
++                local code = ai.repair({best.id}, b.id)
++                if code == "ok" then
++                    jobs[best.id] = long and {t = view.time, id = b.id} or nil
++                end
++            end
+         end
+     end

@@ -359,7 +359,9 @@ impl UnitKey {
             Self::Id(id) => world.units().get(id),
             Self::Handle(handle) => world.units().get_by_handle(handle as u64),
             Self::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
-            Self::PlayerBucket { player, id } => ee_sim::units::player_units::player_unit_in(world, player as u64, id),
+            Self::PlayerBucket { player, id } => {
+                ee_sim::units::player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id)
+            }
         }
     }
 }
@@ -652,7 +654,7 @@ mod tests {
     fn players_are_borrowed_from_the_world_one_writer_at_a_time() {
         let cell = crate::sim_world::WorldCell::isolated();
         let caller = std::panic::Location::caller();
-        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new()))) as P;
+        let pl = cell.update(caller, |w| w.register_unplaced_player(Box::new(Player::new()))).raw();
         cell.update(caller, |sim_world| {
             with_player_mut(
                 pl,

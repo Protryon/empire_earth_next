@@ -171,11 +171,14 @@ fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_e
         assert!(goal.b1c);
         match (&goal.state, index) {
             (GoalKind::AttackUnit(attack), 0) => {
-                assert_eq!((attack.attacker, attack.target, attack.convert), (0, target, 1));
+                assert_eq!(
+                    (attack.attacker, attack.target, attack.convert),
+                    (None, crate::ids::UnitHandle::from_u64(target), 1)
+                );
                 assert_eq!(attack.tile, [4, -2]);
                 assert_eq!(attack.location.map(f32::from_bits), [4.5, -1.5, 0.]);
             }
-            (GoalKind::Heal(heal), 1) => assert_eq!(heal.target, target),
+            (GoalKind::Heal(heal), 1) => assert_eq!(heal.target, crate::ids::UnitHandle::from_u64(target)),
             (GoalKind::Gather(gather), 2) => assert_eq!(gather.handles(), (target, 0)),
             _ => panic!("uninitialized goal"),
         }
@@ -283,7 +286,7 @@ fn explicit_patient_resolves_live_ids_without_requiring_a_present_spec_target() 
     let (empty, pending) = Construction::Heal { patient, arg: false }.prepare_in(&mut world).unwrap();
     assert!(pending.is_none());
     let GoalKind::Heal(state) = &world.goals().get(empty).unwrap().state else { panic!("empty healing order") };
-    assert_eq!(state.target, 0);
+    assert_eq!(state.target, None);
     world.unit_ids.register(8, target as usize);
     let (bound, pending) = Construction::Heal { patient, arg: true }.prepare_in(&mut world).unwrap();
     assert!(pending.is_none());
@@ -292,5 +295,5 @@ fn explicit_patient_resolves_live_ids_without_requiring_a_present_spec_target() 
     let record = world.goals().get(bound).unwrap();
     assert!(record.b1c);
     let GoalKind::Heal(state) = &record.state else { panic!("bound healing order") };
-    assert_eq!(state.target, target);
+    assert_eq!(state.target, crate::ids::UnitHandle::from_u64(target));
 }

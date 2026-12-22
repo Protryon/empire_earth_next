@@ -223,7 +223,7 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     player.rts.mPlayerID = 4;
     let p = w.register_unplaced_player(player);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: 12, ..Default::default() }));
-    assert!(prepare(&mut w, 0, true).is_none());
+    assert!(prepare(&mut w, crate::ids::PlayerHandle::fixture(999), true).is_none());
     let staged = prepare(&mut w, p, false).unwrap();
     assert_eq!(staged.player, 4);
     assert_eq!(w.area_ids.town, 90);
@@ -269,7 +269,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     record.town.mNumWonders = 3;
     world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = player as usize;
+    header.rts.mPlayers[1] = player.raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.area_ids.town = 95;
 

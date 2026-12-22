@@ -10,6 +10,7 @@
 //! are copies; no player or map call runs while it is borrowed.
 
 use super::roster::Roster;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
 
@@ -58,10 +59,8 @@ mod rust {
         checksum: &mut ee_base::error::checksum::ErrorChecksum,
         sim_world: &ee_sim::World,
     ) {
-        let pending = {
-            let world = sim_world;
-            ee_sim::units::player_rest::checksum(world, player as u64, checksum)
-        };
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
+        let pending = ee_sim::units::player_rest::checksum(sim_world, player, checksum);
         for (label, value) in pending.verified() {
             checksum.add(label, value);
         }
@@ -114,7 +113,11 @@ fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
         let slot = ee_sim::ids::PlayerId::from_index(i).expect("RTS player slot");
         c.install_player(
             world,
-            ee_sim::units::player_body::InstallPlayer { slot: Some(slot), handle: p as u64, binding },
+            ee_sim::units::player_body::InstallPlayer {
+                slot: Some(slot),
+                handle: PlayerHandle::from_u64(p as u64),
+                binding,
+            },
             sim_world,
         )
     }
@@ -143,10 +146,10 @@ pub fn construct<C: WorldRoster>(c: &mut C, world: usize, sim_world: &mut ee_sim
 }
 
 /// Preserve slot order, including holes, and exclude player zero.
-fn population_roster(fields: &EeRtsWorldFields) -> [u64; PLAYERS - 1] {
-    let mut roster = [0; PLAYERS - 1];
+fn population_roster(fields: &EeRtsWorldFields) -> [Option<PlayerHandle>; PLAYERS - 1] {
+    let mut roster = [None; PLAYERS - 1];
     for (slot, handle) in roster.iter_mut().zip(fields.mPlayers.iter().take(fields.mNumPlayers as usize).skip(1)) {
-        *slot = *handle as u64;
+        *slot = PlayerHandle::from_raw(*handle);
     }
     roster
 }
@@ -157,8 +160,8 @@ fn update_population_limit(world: usize, recount: bool, sim_world: &mut ee_sim::
     use crate::gamecpp::records::{with_world_rts_mut, world_rts};
     let _ = world;
     let fields = world_rts(&sim_world.shared);
-    let roster = population_roster(&fields);
-    if roster.iter().all(|&p| p == 0) {
+    let roster: Vec<_> = population_roster(&fields).into_iter().flatten().collect();
+    if roster.is_empty() {
         with_world_rts_mut(&sim_world.shared, |r| r.mPlayerPopulationLimit = 0);
         return;
     }
@@ -242,11 +245,9 @@ pub(crate) fn unit(roster: &EeRtsWorldFields, id: u32, sim_world: &ee_sim::World
     if index >= roster.mNumPlayers as usize {
         return 0;
     }
-    let player = roster.mPlayers[index] as u64;
-    {
-        let world = sim_world;
-        ee_sim::units::player_units::player_unit_in(world, player, id).map_or(0, |record| record.as_handle() as usize)
-    }
+    ee_sim::ids::PlayerHandle::from_raw(roster.mPlayers[index])
+        .and_then(|player| ee_sim::units::player_units::player_unit_in(sim_world, player, id))
+        .map_or(0, |record| record.as_handle() as usize)
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
@@ -264,7 +265,11 @@ pub fn set_player<C: WorldRoster + PlayerLifecycle>(
         if matches!(binding, TreeBinding::Bind) {
             return c.install_player(
                 world,
-                ee_sim::units::player_body::InstallPlayer { slot: None, handle: p as u64, binding },
+                ee_sim::units::player_body::InstallPlayer {
+                    slot: None,
+                    handle: PlayerHandle::from_u64(p as u64),
+                    binding,
+                },
                 sim_world,
             );
         }
@@ -318,7 +323,7 @@ pub(crate) mod ffi {
             let (old, tree) = {
                 let arena = &mut *sim_world;
                 if let Some(slot) = change.slot {
-                    let player = change.handle as usize;
+                    let player = PlayerHandle::opt_raw(change.handle);
                     self.0.edit_roster(|r| r.set_player(slot.index(), player), arena);
                 }
                 change.install(arena)
@@ -330,7 +335,9 @@ pub(crate) mod ffi {
             crate::gamecpp::player_alloc::delete(self.0, player, sim_world);
         }
         fn player_clear(&mut self, player: usize, sim_world: &mut ee_sim::World) {
-            ee_sim::units::player_kind::clear(self.0, player as u64, sim_world);
+            if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) {
+                ee_sim::units::player_kind::clear(self.0, player, sim_world);
+            }
         }
     }
 
@@ -476,11 +483,11 @@ mod tests {
     #[test]
     fn population_uses_only_published_non_gaia_slots() {
         let mut w = world();
-        assert_eq!(&population_roster(&w)[..4], &[11, 0, 13, 0]);
+        assert_eq!(population_roster(&w)[..4], [PlayerHandle::from_raw(11), None, PlayerHandle::from_raw(13), None]);
         w.mNumPlayers = 2;
-        assert_eq!(&population_roster(&w)[..4], &[11, 0, 0, 0]);
+        assert_eq!(population_roster(&w)[..4], [PlayerHandle::from_raw(11), None, None, None]);
         w.mNumPlayers = 0;
-        assert_eq!(population_roster(&w), [0; PLAYERS - 1]);
+        assert_eq!(population_roster(&w), [None; PLAYERS - 1]);
     }
 
     #[test]
@@ -495,7 +502,7 @@ mod tests {
             let (_, handle) = world.units_mut().insert(record, false);
             player.buckets[5].first = handle as usize;
             player.buckets[5].count = 1;
-            roster.mPlayers[3] = world.name_player(&mut player) as usize;
+            roster.mPlayers[3] = world.name_player(&mut player).raw();
             world.register_unplaced_player(player);
             handle
         });

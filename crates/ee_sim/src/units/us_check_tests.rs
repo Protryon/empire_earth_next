@@ -136,11 +136,11 @@ fn inspection_uses_only_the_supplied_world_and_checks_its_diplomacy() {
     let handle = w.name_player(&mut p);
     w.set_player(id, p);
     assert_eq!(inspect(&mut w).check.mismatches, 1);
-    crate::units::us_fill::publish_player(&mut w, handle);
+    crate::units::us_fill::publish_player(&mut w, handle.raw_u64());
     assert_eq!(inspect(&mut w).check.mismatches, 0);
     w.player_mut(id).unwrap().saved.mEnemies[2] = 0;
     assert_eq!(inspect(&mut w).check.mismatches, 1);
-    crate::units::us_fill::publish_player(&mut w, handle);
+    crate::units::us_fill::publish_player(&mut w, handle.raw_u64());
     assert_eq!(inspect(&mut w).check.mismatches, 0);
     assert_eq!(inspect(&mut other).check.mismatches, 0);
 }

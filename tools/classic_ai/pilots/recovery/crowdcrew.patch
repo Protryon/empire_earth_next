@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4447,5 +4447,5 @@
+         local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+         local n = math.min(o.max, #ids - keep)
+-        if n >= o.min then
++        if n == o.max then
+             local cols = ai.get(ids, {"hp", "attack"})
+             local ready = 0

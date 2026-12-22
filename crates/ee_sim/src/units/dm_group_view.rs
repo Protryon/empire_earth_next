@@ -30,7 +30,12 @@ impl Records for crate::World {
     fn seen_by(&self, unit: u64, player: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::leaves::seen_by_in(self, unit, Some(player), true)
+            crate::combat::leaves::seen_by_in(
+                self,
+                crate::ids::UnitHandle::from_u64(unit),
+                Some(crate::ids::PlayerHandle::from_u64(player)),
+                true,
+            )
         }
         #[cfg(test)]
         {

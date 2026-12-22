@@ -17,7 +17,7 @@ fn complex(world: &World, id: u32) -> Option<UnitId> {
     } else {
         world.player(SavedUnitId::new(id).player()?)?.handle()
     };
-    let part = crate::units::player_units::player_unit_in(world, player.raw_u64(), id)?;
+    let part = crate::units::player_units::player_unit_in(world, player, id)?;
     let key = part.unit.mComplexUnit?;
     world.units().get(key).map(|_| key)
 }

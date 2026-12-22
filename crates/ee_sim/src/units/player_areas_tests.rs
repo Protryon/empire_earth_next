@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle};
 use crate::units::player_units::EeUnitsPlayerUnit;
 /// The player's areas: towns and herds by address (towns 100.., herds 200..) with the units they hold or can take
 /// and their tile counts; the units (1..) as the bookkeeping's records; the random draw's answer; the log of the
@@ -435,7 +435,9 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     let mut world = crate::World::new();
     let other = crate::World::new();
     world.area_ids = AreaIds { town: i32::MAX, herd: u16::MAX };
-    let Some(Reservation::Town(handle)) = reserve(&mut world, Town, 77, 0) else { panic!("missing town") };
+    let Some(Reservation::Town(handle)) = reserve(&mut world, Town, PlayerHandle::fixture(77), 0) else {
+        panic!("missing town")
+    };
     let town = world.towns().get(handle).unwrap();
     assert_eq!(town.town.mTownID, i32::MIN);
     assert_eq!(town.town.mPlayer.raw(), 77);
@@ -443,7 +445,7 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     assert!(town.town.mPatrolGroup.is_none());
     assert_eq!(town.area.area.area_type, 5);
     assert!(!other.towns().contains(handle));
-    assert_eq!(reserve(&mut world, Herd, 77, 0), None);
+    assert_eq!(reserve(&mut world, Herd, PlayerHandle::fixture(77), 0), None);
     assert_eq!(world.area_ids.herd, u16::MAX);
     let class_id = crate::ids::ClassId::new(7);
     let mut class = crate::world::UnitClass::new();
@@ -452,7 +454,10 @@ fn area_sequences_are_world_owned_and_only_consume_valid_requests() {
     let mut unit = Box::new(crate::world::unit::Unit::new(false));
     unit.unit.mUnitClass = Some(class_id);
     let (_, handle) = world.units_mut().insert(unit, false);
-    assert_eq!(reserve(&mut world, Herd, 77, handle), Some(Reservation::Herd { animal: 32, id: 0 }));
+    assert_eq!(
+        reserve(&mut world, Herd, PlayerHandle::fixture(77), handle),
+        Some(Reservation::Herd { animal: 32, id: 0 })
+    );
     assert_eq!(other.area_ids, AreaIds::default());
     assert_eq!(world.area_ids.town, i32::MIN);
 }

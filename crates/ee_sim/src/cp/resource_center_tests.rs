@@ -143,7 +143,7 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     let mut record = crate::world::view_tests::FakeWorld::default();
     let mut world = crate::World::new();
     let mut owner = Box::new(Player::new_computer());
-    let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut owner)).unwrap();
+    let player = world.name_player(&mut owner);
     let mut insert = |id| {
         let mut u = Box::new(Unit::new(true));
         u.rts.mUnitID = id;
