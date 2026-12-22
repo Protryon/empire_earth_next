@@ -23,6 +23,8 @@ pub struct SimulationData {
     pub upgrades: Vec<Option<(usize, EeDataUpgradeFields)>>,
     pub media: Vec<usize>,
     pub buttons: Vec<Option<ButtonRef>>,
+    /// What the running mods say of civilizations.
+    pub civilizations: std::sync::Arc<crate::traits::CivilizationMods>,
 }
 
 impl Default for SimulationData {
@@ -40,6 +42,7 @@ impl Default for SimulationData {
             upgrades: Vec::new(),
             media: Vec::new(),
             buttons: Vec::new(),
+            civilizations: Default::default(),
         }
     }
 }
@@ -210,6 +213,7 @@ impl SimulationData {
             upgrades,
             media,
             buttons,
+            civilizations: Default::default(),
         }
     }
 

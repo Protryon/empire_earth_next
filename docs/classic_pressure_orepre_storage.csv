@@ -1,0 +1,5 @@
+seed,seat,policy,through_ms,starts,enemy,other,one_hp,deleted,matched,under_second,gold_delivered,searches,failed_tile_chosen,no_site,repeats,worst_tile,worst_count,new_stores,new_gold
+634,1,control,9000017,60,2,39,39,24,39,15,15852,0,0,0,34,"59,82",30,6,9223
+634,1,goldretry,9000017,32,2,13,13,11,13,1,16298,0,0,0,7,"58,73",4,7,11529
+645,2,control,9000017,48,0,34,34,26,34,8,9772,0,0,0,32,"81,37",32,4,4652
+645,2,goldretry,9000017,21,1,7,7,7,7,0,13213,0,0,0,3,"72,29",2,4,7141
