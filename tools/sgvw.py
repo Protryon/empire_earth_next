@@ -6,7 +6,7 @@ screens and the scenario editor make of the game's objects, recorded where the R
   python -I tools/sgvw.py compare GOLDEN OUT --set    # the distinct lines, repeat counts dropped (a live game: the
                                                       # frame count varies between runs, the values must not)
   python -I tools/sgvw.py distinct OUT                # the distinct lines in first-seen order (a --set golden)
-  python -I tools/sgvw.py summary OUT                 # reads by kind and op, with the world lock's state
+  python -I tools/sgvw.py summary OUT                 # reads by kind and name, with the world lock's state
 
 The goldens, recorded on the C++ before the move: tools/sgvw/editor.txt (the editor gate, exact),
 tools/sgvw/tour.txt (the fixture tour: --exercise tour --play-seconds 60 --input-check) and tools/sgvw/tour_view.txt
@@ -24,9 +24,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 # reads whose answer is the game's clock or the build, not a stored value: their answers are masked ("*") in a
-# comparison (EE_SCREENS_GAME_CTS_PROCESSED: gCommunications->GetNumberOfCTsProcessedInPhysics(); the version
-# text, EE_SCREENS_TEXT_VERSION, which carries the build's commit count)
-TIMED = {"V 377 ", "T 1 "}
+# comparison (the communications ticks the physics thread processed; the version text, which carries the build's
+# commit count)
+TIMED = {"V ticks_processed ", "T version "}
 
 
 def mask(l):

@@ -48,39 +48,18 @@ pub fn event_for_control(id: u32) -> u32 {
     }
 }
 
-// ---- the host's ops (ee_screenscpp_call on the summary's form; graphs are numbered PGS_GRAPH_*)
+// ---- the numbers of the shared view's reads (`ui_host::game_view`) and the world trace
 
-/// (page) `gGamePreferences.mSettings.mLastOpenPostGameStatsPage = page`; -> the page with `EE_SCREENS_GAME_PGS_PAGE`.
 #[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_SET_PAGE: u32 = 0x2d0;
 pub const EE_SCREENS_GAME_PGS_PAGE: u32 = 0x2d1;
-/// Retained for the recorded C++ settings view and summary replay.
+/// Record `i`'s name; the history's campaign name.
 #[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_SCREENSHOTS: u32 = 0x2f7;
-/// `EEUISCIFormManager::Get()->DeleteObjects()`.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_SCI_DELETE: u32 = 0x2f9;
-/// `gGamePreferences.Save()`; WON's `RejoinRoom(false)` when there is WON.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_SAVE: u32 = 0x2fb;
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_REJOIN: u32 = 0x2fc;
-/// The campaign manager's first scenario and description from its loaded campaign, and all its scenarios open for
-/// the demo and learning campaigns; (none) its name, first scenario and description cleared.
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP: u32 = 0x2fd;
-#[cfg(test)]
-pub const EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR: u32 = 0x2fe;
-/// Texts in: record `i`'s name; the history's campaign name; the stats server's file ("host\0port"), missing when it
-/// does not open or there are no communications.
 pub const EE_SCREENS_TEXT_PGS_NAME: u32 = 0x88;
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_PGS_CAMPAIGN: u32 = 0x89;
-pub const EE_SCREENS_TEXT_PGS_SERVER: u32 = 0x8a;
-/// Put (port): "host\0payload" sent with the protocol's `SendSingle`.
-pub const EE_SCREENS_TEXT_PGS_SEND: u32 = 0x8f;
-/// Put: the campaign `Campaigns\NAME.ext` loaded -> 1 when it loads; its name set on the campaign manager.
-pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD: u32 = 0x90;
-pub const EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME: u32 = 0x91;
+
+#[cfg(test)]
+pub(crate) use legacy::numbers::*;
 
 const PGS_FORM_CAMPAIGN_SELECT: u32 = crate::iced_ui::FORM_CAMPAIGN_SCENARIO;
 /// Archived match metadata and starting resource levels.
@@ -157,88 +136,53 @@ struct GameReport {
     humans: u32,
 }
 
-/// The calls of the post-game summary.
+/// The stats server of the report file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatsServer {
+    pub host: Vec<u8>,
+    pub port: u32,
+}
+
+impl StatsServer {
+    /// `port` as the file has it, a decimal number.
+    pub(crate) fn new(host: &[u8], port: &[u8]) -> Self {
+        StatsServer { host: host.to_vec(), port: atoi(port) as u32 }
+    }
+}
+
+/// What the post-game summary reads and does.
 pub trait PostGameHost {
-    #[cfg(not(test))]
-    fn page(&mut self, world: &mut ee_sim::World) -> u32;
-    #[cfg(test)]
-    fn page(&mut self, world: &mut ee_sim::World) -> u32 {
-        self.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0, world)
-    }
-    #[cfg(not(test))]
-    fn set_page(&mut self, page: u32, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn set_page(&mut self, page: u32, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn clear_scenario(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn clear_scenario(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_SCI_DELETE, 0, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn save_preferences(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn save_preferences(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_SAVE, 0, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn rejoin(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn rejoin(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_REJOIN, 0, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn prepare_campaign(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn prepare_campaign(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP, 0, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn clear_campaign(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn clear_campaign(&mut self, world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, 0, 0, 0, 0, world);
-    }
+    /// The tab open last, from the preferences.
+    fn page(&mut self) -> u32;
+    fn set_page(&mut self, page: u32);
+    fn save_preferences(&mut self);
+    /// The lobby's room entered again, if the game came from one.
+    fn rejoin(&mut self);
 
-    #[cfg(not(test))]
+    /// `None` without the report file or a session.
+    fn stats_server(&mut self) -> Option<StatsServer>;
+    fn send_report(&mut self, server: &StatsServer, message: &[u8]);
+
+    fn clear_scenario(&mut self);
+    /// The history's campaign.
+    fn campaign_name(&mut self) -> Vec<u8>;
+    /// False when `Campaigns\\NAME.ext` does not load.
+    fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool;
+    fn set_campaign_name(&mut self, name: &[u8]);
+    /// The loaded campaign's first scenario and description; the demo's and the learning campaign's scenarios open.
+    fn prepare_campaign(&mut self);
+    fn clear_campaign(&mut self);
+
     fn open_screen(&mut self, id: u32, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) {
-        self.call(crate::menu::menus::EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0, world);
-    }
-    #[cfg(not(test))]
-    fn close_screen(&mut self, world: &mut ee_sim::World);
-    #[cfg(test)]
-    fn close_screen(&mut self, world: &mut ee_sim::World) {
-        self.call(crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM, 0, 0, 0, 0, world);
-    }
+    fn close_screen(&mut self);
 
-    /// Replay the archived toolkit events for the historical post-game host.
-    #[cfg(test)]
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
-    /// A text of the game; `None` when it is missing.
-    fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
-    /// A text into the game, and the host's answer.
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32;
+    /// A resource string.
+    fn string(&mut self, id: u32) -> Vec<u8>;
     /// The statistics' history.
     fn history(&mut self, sim_world: &ee_sim::World) -> EeScreensPgsHistory;
     /// Record `index`.
     fn record(&mut self, index: u32) -> EeScreensPgsRecord;
-    /// Reload the campaign and preserve its name for the scenario selector only on success.
-    fn reload_campaign(&mut self, campaign: &[u8], sim_world: &mut ee_sim::World) -> bool {
-        if self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD, 0, campaign, sim_world) == 0 {
-            return false;
-        }
-        self.put_text(EE_SCREENS_TEXT_PGS_CAMPAIGN_NAME, 0, campaign, sim_world);
-        true
-    }
-    /// Only a toolkit destination needs the summary to install its open and close handlers.
-    #[cfg(test)]
-    fn has_campaign_scenario_form(&self) -> bool {
-        crate::iced_ui::creates_toolkit_form(PGS_FORM_CAMPAIGN_SELECT)
-    }
+    fn player_name(&mut self, index: u32) -> Vec<u8>;
     /// Raw statistics in recording order, before the summary prunes and combines the graphs.
     fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint];
 }
@@ -291,14 +235,6 @@ impl HistoryGraphs {
     }
 }
 
-#[cfg(test)]
-fn op<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, sim_world: &mut ee_sim::World) -> u32 {
-    h.call(op, a, 0, 0, 0, sim_world)
-}
-#[cfg(test)]
-fn op2<H: PostGameHost + ?Sized>(h: &mut H, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
-    h.call(op, a, b, 0, 0, sim_world)
-}
 /// `sprintf("%.2ld")`: at least two digits.
 fn two_digits(value: i32) -> String {
     if value < 0 {
@@ -372,7 +308,7 @@ impl GameReport {
 
 /// Only the server slot of a finished game with at least two humans reports the match.
 /// Record zero is Gaia. The screen reads its own rows separately.
-fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory, sim_world: &mut ee_sim::World) {
+fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory) {
     if !history.victory_enabled || history.current_slot != 0xfe || history.records <= 2 {
         return;
     }
@@ -383,77 +319,50 @@ fn report_match(h: &mut impl PostGameHost, history: &EeScreensPgsHistory, sim_wo
         if record.result == 0 {
             return;
         }
-        let name = h.text(EE_SCREENS_TEXT_PGS_NAME, i, sim_world).unwrap_or_default();
+        let name = h.player_name(i);
         reports.push(game.add_player(&record, name));
     }
     if game.humans < 2 {
         return;
     }
-    let Some(server) = h.text(EE_SCREENS_TEXT_PGS_SERVER, 0, sim_world) else {
+    let Some(server) = h.stats_server() else {
         return;
     };
     for (record, report) in (1..history.records).zip(&mut reports) {
         report.units_killed = history_series(h, record, 3).range().max_y;
         report.units_lost = history_series(h, record, 4).range().max_y;
     }
-    send_reports(h, &server, &game, &reports, sim_world);
+    send_reports(h, &server, &game, &reports);
 }
 
 /// Send a complete match in record order, beginning with the game totals.
 fn send_reports<H: PostGameHost + ?Sized>(
     h: &mut H,
-    server: &[u8],
+    server: &StatsServer,
     game: &GameReport,
     reports: &[PlayerReport],
-    sim_world: &mut ee_sim::World,
 ) {
-    let mut parts = server.splitn(2, |&c| c == 0);
-    let mut host = parts.next().unwrap_or_default().to_vec();
-    host.push(0);
-    let port = atoi(parts.next().unwrap_or_default()) as u32;
-    let mut send = |message: Vec<u8>, sim_world: &mut ee_sim::World| {
-        let mut payload = host.clone();
-        payload.extend_from_slice(&message);
-        h.put_text(EE_SCREENS_TEXT_PGS_SEND, port, &payload, sim_world);
-    };
-    send(game_message(game), sim_world);
+    h.send_report(server, &game_message(game));
     for report in reports {
-        send(player_message(report), sim_world);
+        h.send_report(server, &player_message(report));
     }
 }
 
 /// `EEUIEPGSEExit`: after a campaign scenario its campaign reloaded and its scenario select screen opened; otherwise
 /// (or when it does not load) the form closed.
 fn exit<H: PostGameHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let campaign = h.text(EE_SCREENS_TEXT_PGS_CAMPAIGN, 0, sim_world).unwrap_or_default();
+    let campaign = h.campaign_name();
     if h.history(sim_world).is_campaign {
-        if h.reload_campaign(&campaign, sim_world) {
-            h.prepare_campaign(sim_world);
-            // OpenForm queues a nav swap for the model-backed scenario selector. nav_opened runs CS_OPEN,
-            // and CS_CLOSE has no side effects. Only the original form needs to have the events attached.
-            #[cfg(test)]
-            if h.has_campaign_scenario_form() {
-                op2(
-                    h,
-                    crate::menu::menus::EE_SCREENS_OP_OPEN_EVENT,
-                    PGS_FORM_CAMPAIGN_SELECT,
-                    crate::menu::scenario_screens::EE_SCREENS_CS_OPEN,
-                    sim_world,
-                );
-                op2(
-                    h,
-                    crate::menu::menus::EE_SCREENS_OP_CLOSE_EVENT,
-                    PGS_FORM_CAMPAIGN_SELECT,
-                    crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE,
-                    sim_world,
-                );
-            }
+        if h.load_campaign(&campaign, sim_world) {
+            // the scenario selector shows it
+            h.set_campaign_name(&campaign);
+            h.prepare_campaign();
             h.open_screen(PGS_FORM_CAMPAIGN_SELECT, sim_world);
             return;
         }
-        h.clear_campaign(sim_world);
+        h.clear_campaign();
     }
-    h.close_screen(sim_world);
+    h.close_screen();
 }
 
 /// The screen stack owns the lifetime. Tab selection, player checkboxes and the graph index live in
@@ -465,21 +374,21 @@ pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32, sim_world: &
     match event {
         EE_SCREENS_PGS_OPEN => {
             let history = h.history(sim_world);
-            report_match(h, &history, sim_world);
-            let page = history.summary_page(h.page(sim_world));
-            h.set_page(page, sim_world);
-            h.clear_scenario(sim_world);
+            report_match(h, &history);
+            let page = history.summary_page(h.page());
+            h.set_page(page);
+            h.clear_scenario();
         }
         EE_SCREENS_PGS_CLOSE => {
-            h.save_preferences(sim_world);
-            h.rejoin(sim_world);
+            h.save_preferences();
+            h.rejoin();
         }
         EE_SCREENS_PGS_EXIT => exit(h, sim_world),
         e if e < EE_SCREENS_PGS_CHECKED => {
             let page = e - EE_SCREENS_PGS_TAB + 1;
             // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
             if page != 4 || !h.history(sim_world).is_scenario {
-                h.set_page(page, sim_world);
+                h.set_page(page);
             }
         }
         _ => {}

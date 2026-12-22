@@ -136,10 +136,10 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     {
         use crate::menu::dialog::{
             request::{Answer, Request},
-            EE_SCREENS_DIALOG_MESSAGE,
+            Display,
         };
         let req = Request::new(text.to_vec(), [handler.map(|f| Answer::Handler(f, Vec::new())), None]);
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, req);
     }
     #[cfg(test)]
     let _ = (text, handler, flag);

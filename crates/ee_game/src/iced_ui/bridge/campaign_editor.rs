@@ -6,7 +6,7 @@
 use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
 use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
-use crate::menu::campaign_editor::{apply, ControlOp, EE_SCREENS_CE_SELECTED};
+use crate::menu::campaign_editor::{EditorControls, EE_SCREENS_CE_SELECTED};
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
 #[cfg(not(test))]
@@ -79,11 +79,11 @@ pub(super) fn opened(sim_world: &mut ee_sim::World) {
 fn model_action(model: &mut Model, action: Action) -> Option<u32> {
     match action {
         Action::SetEditText { control, text } => {
-            apply(model, control, ControlOp::SetEditText(text.as_bytes()));
+            EditorControls::set_edit_text(model, control, text.as_bytes());
         }
         Action::SelectListLine { control, line } => return model.list_select(control, line, true),
         Action::SelectComboLine { control, line } => {
-            apply(model, control, ControlOp::ComboSelect(line));
+            model.combo_select(control, line);
         }
         Action::Event(event) => return Some(event),
         Action::DescriptionTop(top) => model.set_edit_top(campaign_editor::CTL_DESCRIPTION_EDIT, top),

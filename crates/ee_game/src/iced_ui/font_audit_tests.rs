@@ -246,7 +246,7 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
         Vec::new()
     }
     fn release_mouse(&mut self, _control: u32) {}
-    fn show(&mut self, _control: u32, _mode: u32) {}
+    fn show(&mut self, _control: u32, _shown: bool) {}
     fn label_number(&mut self, _control: u32, _value: i32) {}
     fn entity_id(&mut self) -> Option<u32> {
         None
@@ -272,10 +272,17 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
         crate::menu::settings_form::EeScreensSettingsRecord::default()
     }
     fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
-    fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        b"Default Audio\0".to_vec()
+    fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
+        vec![b"Default Audio".to_vec()]
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn audio_device(&mut self, _: bool) -> Vec<u8> {
+        Vec::new()
+    }
+    fn set_audio_device(&mut self, _: &[u8]) {}
+    fn rasterizer_setting(&mut self, _: bool) -> Vec<u8> {
+        Vec::new()
+    }
+    fn set_rasterizer_setting(&mut self, _: &[u8]) {}
     fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
         Vec::new()
     }
@@ -297,49 +304,96 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn exit_game(&mut self, _: &mut ee_sim::World) {}
     fn post_event(&mut self, _: u32) {}
 
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn resign(&mut self) {}
+    fn restart(&mut self) {}
+    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) -> i32 {
         0
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
+        0
+    }
+    fn set_settings_open_event(&mut self, _: u32) {}
+    fn is_server(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn is_multiplayer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn ticks_processed(&mut self, _: &ee_sim::World) -> u32 {
+        0
+    }
+    fn in_editor(&mut self) -> bool {
+        false
+    }
+    fn user_paused(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn resign_hidden(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn cannot_exit(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn has_briefing_screen(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn stop_options_blinking(&mut self) {}
+    fn clear_hot_keys(&mut self) {}
+    fn add_hot_key(&mut self, _: u32, _: u32) {}
+    fn set_button_event(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+    fn show_button(&mut self, _: crate::menu::main_game_options::Button, _: bool) {}
+    fn set_button_text(&mut self, _: crate::menu::main_game_options::Button, _: &[u8]) {}
+    fn set_button_help(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+    fn ask(&mut self, _: &[u8], _: u32) {}
+    fn message(&mut self, _: &[u8]) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
 }
 
-impl crate::menu::chat::ChatHost for RealAuditHost {
-    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
-        if op == crate::menu::chat::ChatOp::LogCount {
-            2
-        } else {
-            0
-        }
-    }
-    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            crate::menu::chat::ChatText::Sender(row) => format!("Player {}", row + 1).into_bytes(),
-            crate::menu::chat::ChatText::Message(row) => format!("Attack at dawn ({})!", row + 1).into_bytes(),
-            _ => b"Attack at dawn (1)!".to_vec(),
-        }
-    }
-    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+impl crate::menu::chat::ChatInputView for RealAuditHost {
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
+    }
+    fn typed(&mut self) -> Vec<u8> {
+        b"Attack at dawn (1)!".to_vec()
+    }
+    fn observer(&mut self, _: &ee_sim::World) -> bool {
+        false
+    }
+    fn checked(&mut self, _: chat_input::Recipient) -> bool {
+        false
     }
 }
 
 impl crate::menu::post_game::PostGameHost for RealAuditHost {
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
+    fn page(&mut self) -> u32 {
         0
     }
-    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
-            Some(self.real_str(arg).into_bytes())
-        } else {
-            Some(format!("Player {}", arg + 1).into_bytes())
-        }
+    fn set_page(&mut self, _: u32) {}
+    fn save_preferences(&mut self) {}
+    fn rejoin(&mut self) {}
+    fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {
+        None
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        0
+    fn send_report(&mut self, _: &crate::menu::post_game::StatsServer, _: &[u8]) {}
+    fn clear_scenario(&mut self) {}
+    fn campaign_name(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn load_campaign(&mut self, _: &[u8], _: &mut ee_sim::World) -> bool {
+        false
+    }
+    fn set_campaign_name(&mut self, _: &[u8]) {}
+    fn prepare_campaign(&mut self) {}
+    fn clear_campaign(&mut self) {}
+    fn open_screen(&mut self, _: u32, _: &mut ee_sim::World) {}
+    fn close_screen(&mut self) {}
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.real_str(id).into_bytes()
+    }
+    fn player_name(&mut self, _: u32) -> Vec<u8> {
+        Vec::new()
     }
     fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
         crate::menu::post_game::EeScreensPgsHistory {
@@ -572,11 +626,10 @@ fn audit_every_screen(
     // 9. chat_log (real English string-table texts + 2 chat lines)
     let s = chat_log::ChatLogDialog::new(
         chat_log::Assets::synthetic(),
-        chat_log::Texts::read(
-            &mut *host,
+        chat_log::Texts::localized(
+            |id| host.real_str(id),
             b"  [Player 1] Attack at dawn (1)!\n  [Player 2] Attack at dawn (2)!\n",
             false,
-            sim_world,
         ),
     );
     a.screen("chat_log", s.view::<AuditR>(SIZE), 4);

@@ -16,20 +16,18 @@
 //! a movie, or whose open-file count still held one found before, were re-recorded from this port: what is left of
 //! the original's recording is what it does for a scenario without a movie.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::rc::Rc;
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
-use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_scenario_screens.txt");
 
-/// The replay's sound (the game's is the FFI's static).
-static STATE: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
-
 #[derive(Default)]
 struct Driver {
+    /// The screens' own state; an event the driver sends itself reads it too.
+    state: Rc<RefCell<ScenarioScreens>>,
     out: Vec<Vec<u8>>,
     salt: u32,
     loads: bool,
@@ -39,7 +37,7 @@ struct Driver {
     all_open: bool,
     checksum: u32,
     difficulty: u32,
-    flags: u32,
+    flags: IntroFlags,
     media: [Vec<u8>; 6], // briefing, hints, history, map, movie, sound
     scenarios: Vec<Vec<u8>>,
     completed: Vec<Vec<u8>>,
@@ -53,7 +51,6 @@ struct Driver {
     file: Option<Vec<u8>>,
     files: [Option<Vec<u8>>; 3], // the intro manager's map, movie, sound
     spec: Vec<u8>,
-    error: Vec<u8>,
     scenario_name: Vec<u8>,
     manager_difficulty: u32,
     difficulty2: u32,
@@ -145,275 +142,388 @@ impl Driver {
         self.bytes(&[b"backgroundopen '", file, b"'"]);
         self.line("unlockbackground");
     }
-    fn background_name(form: u32, id: i32) -> String {
-        format!("{form}:{id}")
-    }
-}
-
-impl ScenarioHost for Driver {
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_GAME_SHOW_SINGLE_PLAYER => self.line("showsingle"),
-            EE_SCREENS_OP_FORM_LIST_CLEAR => {
-                self.line(&format!("listclear {b}"));
-                self.lists.get_mut(&b).unwrap().1.clear();
-            }
-            EE_SCREENS_OP_FORM_LIST_COUNT => return self.lists[&b].1.len() as u32,
-            EE_SCREENS_OP_FORM_LIST_SELECTION => return self.lists[&b].0,
-            EE_SCREENS_OP_FORM_LIST_SELECT => {
-                self.line(&format!("listselect {b} {c} 1 0"));
-                self.lists.get_mut(&b).unwrap().0 = c;
-            }
-            EE_SCREENS_OP_COMBO_CLEAR => self.line(&format!("comboclear {a}")),
-            EE_SCREENS_OP_COMBO_SELECT => self.line(&format!("combosel {a} {b}")),
-            EE_SCREENS_OP_REMOVE_BACKGROUND => {
-                if self.backgrounds.remove(&(form, a as i32)).is_some() {
-                    self.line(&format!("removebackground {}", Self::background_name(form, a as i32)));
-                }
-            }
-            EE_SCREENS_OP_BACKGROUND => {
-                assert!(self.backgrounds.contains_key(&(form, a as i32)));
-                self.line(&format!("visibility {} {}", Self::background_name(form, a as i32), b));
-            }
-            EE_SCREENS_OP_SHOW => self.line(&format!("mode {a} {b}")),
-            EE_SCREENS_OP_TRIGGER => {
-                assert_eq!(a, form);
-                self.line(&format!("trigger {b} {c} {}", event_name(d)));
-            }
-            EE_SCREENS_OP_GROUP => {
-                assert_eq!(a, 0);
-                self.line(if b != 0 { "groupenable" } else { "groupdisable" });
-            }
-            EE_SCREENS_OP_TAB_STOP => self.line(&format!("tabstop {form} {a}")),
-            EE_SCREENS_OP_LABEL_CLEAR => {
-                self.line(&format!("deletearray {a}"));
-                self.labels.insert(a, 0);
-            }
-            EE_SCREENS_OP_LABEL_LINE_COUNT => return self.labels[&a] as u32,
-            EE_SCREENS_OP_LABEL_START_LINE => self.line(&format!("startline {b}")),
-            EE_SCREENS_OP_ADD_TRIGGER => self.triggers.push(a),
-            EE_SCREENS_OP_SLEEP => self.line(&format!("sleep {a}")),
-            EE_SCREENS_OP_OPEN_FORM => self.line(&format!("openform {a}")),
-            EE_SCREENS_OP_CLOSE_FORM => self.line("closeform 999"),
-            EE_SCREENS_OP_OPEN_MAIN_GAME_FORM => self.line("openform 11"),
-            EE_SCREENS_OP_POST_EVENT => {
-                self.line(&format!("postevent {} 999", event_name(a)));
-                assert!(dispatch(self, &STATE, a, sim_world));
-            }
-            EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM => {
-                self.checksum = hash(self.salt, &self.campaign) % 3 + 2;
-                self.line(&format!("updatechecksum {}", self.checksum));
-            }
-            EE_SCREENS_GAME_CAMPAIGN_CHECKSUM => return self.checksum,
-            EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN_GET => return self.all_open as u32,
-            EE_SCREENS_GAME_DIFFICULTY => return self.difficulty,
-            EE_SCREENS_GAME_CS_SET_DIFFICULTY => {
-                self.manager_difficulty = a;
-                self.difficulty = a;
-                self.difficulty2 = a;
-                self.line("writelock");
-                self.options.1 = a;
-                self.line("writeunlock");
-            }
-            EE_SCREENS_GAME_CS_MAP_BACKDROP => {
-                let file = b"Scenarios\\een1ve1s_campaign.png".to_vec();
-                if self.find_file(&file) {
-                    self.map_backdrop(form, &file);
-                    self.live -= 1;
-                }
-            }
-            EE_SCREENS_GAME_SI_FLAGS => return self.flags,
-            EE_SCREENS_GAME_SI_SET_FLAG => {
-                if b != 0 {
-                    self.flags |= a;
-                } else {
-                    self.flags &= !a;
-                }
-            }
-            EE_SCREENS_GAME_SI_BLINK_OFF => {
-                self.line("blinking 109 0");
-                self.line("mode 235 0");
-                self.line("blinking 235 0");
-            }
-            EE_SCREENS_GAME_SOUND_STOP => self.line(&format!("soundstop {a} 0")),
-            EE_SCREENS_GAME_SOUND_LATENCY => self.line(&format!("latency {a}")),
-            EE_SCREENS_GAME_SI_OPEN_MAP => return self.open_media(0) as u32,
-            EE_SCREENS_GAME_SI_OPEN_SOUND => return self.open_media(2) as u32,
-            EE_SCREENS_GAME_SI_PLAY_SOUND => {
-                let sound = if self.open_media(2) { self.files[2].clone().unwrap() } else { Vec::new() };
-                let file = cat(&[b"Sounds\\", &sound]);
-                self.line("latency 500");
-                let id = self.next_sound;
-                self.next_sound += 1;
-                self.bytes(&[b"loadsound '", &file, format!("' 49 -> {id}").as_bytes()]);
-                self.line(&format!("register 7 {id}"));
-                let _ = a;
-                return id;
-            }
-            EE_SCREENS_GAME_SI_MAP_BACKDROP => {
-                let had = self.backgrounds.get(&(form, -2)).cloned();
-                let map = if self.open_media(0) { self.files[0].clone().unwrap() } else { Vec::new() };
-                let file = cat(&[b"Scenarios\\", &map]);
-                if had.as_deref() != Some(file.as_slice()) {
-                    if had.is_some() {
-                        self.backgrounds.remove(&(form, -2));
-                        self.line(&format!("removebackground {form}:-2"));
-                    }
-                    if self.open_media(0) {
-                        self.map_backdrop(form, &file);
-                    }
-                }
-            }
-            EE_SCREENS_GAME_SI_GET_SCENARIO => {
-                let Some(name) = self.file.take() else { return 0 };
-                self.live -= 1;
-                if self.open_save(&name, b"Scenarios\\") || self.find_file(&name) {
-                    self.file = Some(name.clone());
-                    self.spec = name;
-                    return 1;
-                }
-                return 0;
-            }
-            EE_SCREENS_GAME_MASTER_VOLUME => self.line("mastervolume 0"),
-            EE_SCREENS_GAME_SI_POST_LOAD => {
-                let spec = self.spec.clone();
-                self.bytes(&[b"postload '", &spec, b"'"]);
-            }
-            EE_SCREENS_GAME_SI_START_GAME => {
-                self.line("writelock");
-                self.line("setdefaults");
-                if a != 0 {
-                    self.options.0 = 4;
-                    self.options.1 = self.manager_difficulty;
-                    self.options.2 = self.campaign.clone();
-                    self.options.3 = self.scenario_name.clone();
-                    self.options.4 = Vec::new();
-                } else {
-                    self.options.0 = 1;
-                    self.last = self.spec[..self.spec.len() - 4].to_vec();
-                }
-                self.options.5 = self.spec.clone();
-                self.line("writeunlock");
-                self.line("server EEName 0");
-                self.line("startthreads");
-                self.line("localinput 255 startloading 1 0");
-            }
-            _ => panic!("op {op:#x}"),
-        }
-        0
-    }
-    fn text(&mut self, _form: u32, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
-        match which {
-            EE_SCREENS_TEXT_CS_CAMPAIGN_NAME => self.campaign.clone(),
-            EE_SCREENS_TEXT_CAMPAIGN_EXTENSION => b".ssa".to_vec(),
-            EE_SCREENS_TEXT_CAMPAIGN_ERROR => self.error.clone(),
-            EE_SCREENS_TEXT_CS_SCENARIOS => self.scenarios.iter().flat_map(|s| cat(&[s, b"\0"])).collect(),
-            EE_SCREENS_TEXT_CS_COMPLETED => {
-                let campaign = self.campaign.clone();
-                self.bytes(&[
-                    b"progress 'default' '",
-                    &campaign,
-                    format!("' {} 0 -> {}", self.checksum, self.progress as u8).as_bytes(),
-                ]);
-                if self.progress {
-                    self.completed.iter().flat_map(|s| cat(&[s, b"\0"])).collect()
-                } else {
-                    Vec::new()
-                }
-            }
-            EE_SCREENS_TEXT_CS_PROGRESS => {
-                self.line("string 31805");
-                format!("P{} of {}", arg >> 16, arg & 0xffff).into_bytes()
-            }
-            EE_SCREENS_TEXT_CS_DESCRIPTION => self.description.clone(),
-            EE_SCREENS_TEXT_FORM_LIST_DATA => {
-                let list = &self.lists[&((arg >> 16) & 0xff)];
-                list.1.get((arg & 0xffff) as usize).cloned().unwrap_or_default()
-            }
-            EE_SCREENS_TEXT_SI_BRIEFING => self.media[0].clone(),
-            EE_SCREENS_TEXT_SI_HINTS => self.media[1].clone(),
-            EE_SCREENS_TEXT_SI_HISTORY => self.media[2].clone(),
-            _ => panic!("text {which:#x}"),
+    fn remove_map_of(&mut self, form: u32) {
+        if self.backgrounds.remove(&(form, -2)).is_some() {
+            self.line(&format!("removebackground {form}:-2"));
         }
     }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        match which {
-            EE_SCREENS_TEXT_CAMPAIGN_BUILT_IN => {
-                return match text {
-                    b"AOCRoman" => 1,
-                    b"Scenario 1" => 2,
-                    _ if text == "Zo\u{eb}".as_bytes() => 3,
-                    b"Last" => 4,
-                    _ => 0,
-                };
-            }
-            EE_SCREENS_TEXT_COMBO_APPEND => self.bytes(&[format!("comboappend {arg} '").as_bytes(), text, b"'"]),
-            EE_SCREENS_TEXT_CAMPAIGN_LOAD => {
-                let file = cat(&[b"Campaigns\\", text, b".ssa"]);
-                self.bytes(&[b"load '", &file, format!("' 0 -> {}", self.loads as u8).as_bytes()]);
-                self.error = if self.loads { Vec::new() } else { cat(&[b"error ", &file]) };
-                return self.loads as u32;
-            }
-            EE_SCREENS_TEXT_CS_ARCHIVE => {
-                let found = self.find_file(text);
-                let added = found && arg != 0;
-                if added {
-                    self.bytes(&[b"setarchive '", text, b"'"]);
-                    self.line("addarchive 1");
-                    self.line("setdatapaths");
-                }
-                if found {
-                    self.live -= 1;
-                }
-                return added as u32;
-            }
-            EE_SCREENS_TEXT_MESSAGE_CLOSE_CAMPAIGN => self.bytes(&[b"display '", text, b"' 1 999 1 1"]),
-            EE_SCREENS_TEXT_FORM_LIST_APPEND => {
-                let control = arg & 0xffff;
-                self.bytes(&[format!("listappend {control} '").as_bytes(), text, b"'"]);
-                self.lists.get_mut(&control).unwrap().1.push(text.to_vec());
-            }
-            crate::menu::menus::EE_SCREENS_TEXT_LABEL_LINES => {
-                let control = arg & 0xffff;
-                self.line(&format!("deletearray {control}"));
-                self.bytes(&[format!("appendtext {control} '").as_bytes(), text, b"'"]);
-                self.labels.insert(control, 1);
-            }
-            crate::menu::menus::EE_SCREENS_TEXT_LABEL => {
-                self.bytes(&[format!("settext {arg} '").as_bytes(), text, b"' 1"])
-            }
-            EE_SCREENS_TEXT_CAMPAIGN_NAME => self.campaign = text.to_vec(),
-            EE_SCREENS_TEXT_CS_SCENARIO_NAME => self.scenario_name = text.to_vec(),
-            EE_SCREENS_TEXT_CS_SCENARIO_HEADER | EE_SCREENS_TEXT_CS_START => {
-                let file = cat(&[b"Scenarios\\een1ve1s_", text, b".scn"]);
-                if !self.find_file(&file) {
-                    return 0;
-                }
-                let loads = !(hash(self.salt, &file) >> 6).is_multiple_of(3);
-                self.bytes(&[b"header '", &file, format!("' -> {}", if loads { 0 } else { 1 }).as_bytes()]);
-                if !loads || which == EE_SCREENS_TEXT_CS_SCENARIO_HEADER {
-                    self.live -= 1;
-                    return (loads || which == EE_SCREENS_TEXT_CS_START) as u32;
-                }
-                self.call(form, EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM, 0, 0, 0, 0, sim_world);
-                if self.file.take().is_some() {
-                    self.live -= 1;
-                }
-                self.file = Some(file);
-                self.flags |= EE_SCREENS_SI_FLAG_CAMPAIGN;
-                return 2;
-            }
-            _ => panic!("put {which:#x}"),
-        }
-        0
+    fn show(&mut self, control: u32, visible: bool) {
+        self.line(&format!("mode {control} {}", visible as u8));
     }
-    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    /// a text label's DeleteArray and AppendText
+    fn set_label(&mut self, control: u32, text: &[u8]) {
+        self.line(&format!("deletearray {control}"));
+        self.bytes(&[format!("appendtext {control} '").as_bytes(), text, b"'"]);
+        self.labels.insert(control, 1);
+    }
+    fn resource(&mut self, id: u32) -> Vec<u8> {
         self.line(&format!("string {id}"));
         format!("S{id}").into_bytes()
     }
-    fn combo_selection(&mut self, _form: u32, control: u32) -> u32 {
-        assert_eq!(control, 6);
+    /// the campaign scenario's file (`None`: not found) and whether its header loads
+    fn scenario_header(&mut self, name: &[u8]) -> Option<(Vec<u8>, bool)> {
+        let file = cat(&[b"Scenarios\\een1ve1s_", name, b".scn"]);
+        if !self.find_file(&file) {
+            return None;
+        }
+        let loads = !(hash(self.salt, &file) >> 6).is_multiple_of(3);
+        self.bytes(&[b"header '", &file, format!("' -> {}", if loads { 0 } else { 1 }).as_bytes()]);
+        Some((file, loads))
+    }
+}
+
+impl CampaignView for Driver {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        self.resource(id)
+    }
+    fn difficulty(&mut self, _: &World) -> u32 {
+        self.difficulty
+    }
+    fn all_open(&mut self, _: &World) -> bool {
+        self.all_open
+    }
+    fn scenarios(&mut self, _: &mut World) -> Vec<Vec<u8>> {
+        self.scenarios.clone()
+    }
+    fn completed(&mut self, _: &mut World) -> Vec<Vec<u8>> {
+        let campaign = self.campaign.clone();
+        self.bytes(&[
+            b"progress 'default' '",
+            &campaign,
+            format!("' {} 0 -> {}", self.checksum, self.progress as u8).as_bytes(),
+        ]);
+        if self.progress {
+            self.completed.clone()
+        } else {
+            Vec::new()
+        }
+    }
+    fn progress(&mut self, completed: usize, scenarios: usize) -> Vec<u8> {
+        self.line("string 31805");
+        format!("P{completed} of {scenarios}").into_bytes()
+    }
+    fn description(&mut self, _: &mut World) -> Vec<u8> {
+        self.description.clone()
+    }
+}
+
+impl CampaignHost for Driver {
+    fn show_difficulty(&mut self) {
+        self.show(6, true);
+        self.show(5, true);
+    }
+    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32) {
+        let trigger = match trigger {
+            CampaignTrigger::SelectionChanged => 0x3eb,
+            CampaignTrigger::ButtonUp => 0x3f0,
+        };
+        self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
+    }
+    fn clear_scenarios(&mut self) {
+        self.line("listclear 2");
+        self.lists.get_mut(&2).unwrap().1.clear();
+    }
+    fn append_scenario(&mut self, text: &[u8]) {
+        self.bytes(&[b"listappend 2 '", text, b"'"]);
+        self.lists.get_mut(&2).unwrap().1.push(text.to_vec());
+    }
+    fn scenario_count(&mut self) -> u32 {
+        self.lists[&2].1.len() as u32
+    }
+    fn scenario_line(&mut self, line: u32) -> Vec<u8> {
+        self.lists[&2].1.get(line as usize).cloned().unwrap_or_default()
+    }
+    fn selected_line(&mut self) -> u32 {
+        self.lists[&2].0
+    }
+    fn select_line(&mut self, line: u32) {
+        self.line(&format!("listselect 2 {line} 1 0"));
+        self.lists.get_mut(&2).unwrap().0 = line;
+    }
+    fn selected_campaign(&mut self) -> Vec<u8> {
+        let (selection, lines) = &self.lists[&9];
+        lines.get(*selection as usize).cloned().unwrap_or_default()
+    }
+    fn clear_difficulties(&mut self) {
+        self.line("comboclear 6");
+    }
+    fn append_difficulty(&mut self, text: &[u8]) {
+        self.bytes(&[b"comboappend 6 '", text, b"'"]);
+    }
+    fn selected_difficulty(&mut self) -> u32 {
         self.combo
+    }
+    fn select_difficulty(&mut self, level: u32) {
+        self.line(&format!("combosel 6 {level}"));
+    }
+    fn set_description(&mut self, text: &[u8]) {
+        self.set_label(4, text);
+    }
+    fn show_progress(&mut self, text: Option<&[u8]>) {
+        self.show(10, text.is_some());
+        if let Some(text) = text {
+            self.set_label(10, text);
+        }
+    }
+    fn remove_map(&mut self) {
+        self.remove_map_of(33);
+    }
+    fn show_map(&mut self) {
+        let file = b"Scenarios\\een1ve1s_campaign.png".to_vec();
+        if self.find_file(&file) {
+            self.map_backdrop(33, &file);
+            self.live -= 1;
+        }
+    }
+    fn open_intro(&mut self, _: &mut World) {
+        self.line("openform 19");
+    }
+    fn close_screen(&mut self) {
+        self.line("closeform 999");
+    }
+    fn report_and_close(&mut self, text: &[u8]) {
+        self.bytes(&[b"display '", text, b"' 1 999 1 1"]);
+    }
+
+    fn show_single_player(&mut self, _: &mut World) {
+        self.line("showsingle");
+    }
+    fn campaign_name(&mut self, _: &mut World) -> Vec<u8> {
+        self.campaign.clone()
+    }
+    fn set_campaign_name(&mut self, name: &[u8]) {
+        self.campaign = name.to_vec();
+    }
+    fn set_scenario_name(&mut self, name: &[u8]) {
+        self.scenario_name = name.to_vec();
+    }
+    fn campaign_extension(&mut self, _: &mut World) -> Vec<u8> {
+        b".ssa".to_vec()
+    }
+    fn built_in(&mut self, name: &[u8], _: &mut World) -> Option<u32> {
+        match name {
+            b"AOCRoman" => Some(1),
+            b"Scenario 1" => Some(2),
+            _ if name == "Zo\u{eb}".as_bytes() => Some(3),
+            b"Last" => Some(4),
+            _ => None,
+        }
+    }
+    fn load_campaign(&mut self, name: &[u8], _: &mut World) -> Result<(), Vec<u8>> {
+        let file = cat(&[b"Campaigns\\", name, b".ssa"]);
+        self.bytes(&[b"load '", &file, format!("' 0 -> {}", self.loads as u8).as_bytes()]);
+        if self.loads {
+            Ok(())
+        } else {
+            Err(cat(&[b"error ", &file]))
+        }
+    }
+    fn update_checksum(&mut self, _: &mut World) {
+        self.checksum = hash(self.salt, &self.campaign) % 3 + 2;
+        self.line(&format!("updatechecksum {}", self.checksum));
+    }
+    fn checksum(&mut self, _: &World) -> u32 {
+        self.checksum
+    }
+    fn add_archive(&mut self, valid: bool, file: &[u8], _: &mut World) -> bool {
+        let found = self.find_file(file);
+        let added = found && valid;
+        if added {
+            self.bytes(&[b"setarchive '", file, b"'"]);
+            self.line("addarchive 1");
+            self.line("setdatapaths");
+        }
+        if found {
+            self.live -= 1;
+        }
+        added
+    }
+    fn set_difficulty(&mut self, level: i32, _: &mut World) {
+        let level = level as u32;
+        self.manager_difficulty = level;
+        self.difficulty = level;
+        self.difficulty2 = level;
+        self.line("writelock");
+        self.options.1 = level;
+        self.line("writeunlock");
+    }
+    fn scenario_loads(&mut self, name: &[u8], _: &mut World) -> bool {
+        let Some((_, loads)) = self.scenario_header(name) else { return false };
+        self.live -= 1;
+        loads
+    }
+    fn prepare_intro(&mut self, name: &[u8], world: &mut World) -> bool {
+        let Some((file, loads)) = self.scenario_header(name) else { return false };
+        if !loads {
+            self.live -= 1;
+            return false;
+        }
+        self.update_checksum(world);
+        if self.file.take().is_some() {
+            self.live -= 1;
+        }
+        self.file = Some(file);
+        self.flags.campaign = true;
+        true
+    }
+}
+
+impl IntroView for Driver {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        self.resource(id)
+    }
+    fn text(&mut self, page: IntroPage, _: &mut World) -> Vec<u8> {
+        self.media[match page {
+            IntroPage::Briefing => 0,
+            IntroPage::Hints => 1,
+            IntroPage::History => 2,
+        }]
+        .clone()
+    }
+    fn flags(&mut self, _: &World) -> IntroFlags {
+        self.flags
+    }
+    fn open_map(&mut self) -> bool {
+        self.open_media(0)
+    }
+    fn open_sound(&mut self) -> bool {
+        self.open_media(2)
+    }
+}
+
+impl IntroHost for Driver {
+    fn show_title(&mut self, text: Option<&[u8]>) {
+        if let Some(text) = text {
+            self.bytes(&[b"settext 8 '", text, b"' 1"]);
+        }
+        self.show(8, text.is_some());
+    }
+    fn show_button(&mut self, control: u32, visible: bool) {
+        self.show(control, visible);
+    }
+    fn enable_buttons(&mut self) {
+        self.line("groupenable");
+    }
+    fn show_background(&mut self, id: u32, visible: bool) {
+        assert!(self.backgrounds.contains_key(&(19, id as i32)));
+        self.line(&format!("visibility 19:{id} {}", visible as u8));
+    }
+    fn set_tab_stop(&mut self, stop: u32) {
+        self.line(&format!("tabstop 19 {stop}"));
+    }
+    fn set_text(&mut self, text: &[u8]) {
+        self.set_label(7, text);
+    }
+    fn clear_text(&mut self) {
+        self.line("deletearray 7");
+        self.labels.insert(7, 0);
+    }
+    fn text_lines(&mut self) -> u32 {
+        self.labels[&7] as u32
+    }
+    fn scroll_to(&mut self, line: u32) {
+        self.line(&format!("startline {line}"));
+    }
+    fn remove_map(&mut self) {
+        self.remove_map_of(19);
+    }
+    fn show_map(&mut self) {
+        let map = if self.open_media(0) { self.files[0].clone().unwrap() } else { Vec::new() };
+        let file = cat(&[b"Scenarios\\", &map]);
+        if self.backgrounds.get(&(19, -2)) != Some(&file) {
+            self.remove_map_of(19);
+            if self.open_media(0) {
+                self.map_backdrop(19, &file);
+            }
+        }
+    }
+    fn post_event(&mut self, event: u32, world: &mut World) {
+        self.line(&format!("postevent {} 999", event_name(event)));
+        let state = self.state.clone();
+        assert!(dispatch(self, &state, event, world));
+    }
+    fn queue_event(&mut self, event: u32) {
+        self.triggers.push(event);
+    }
+    fn open_scenario_load(&mut self, _: &mut World) {
+        self.line("openform 20");
+    }
+    fn open_main_game(&mut self) {
+        self.line("openform 11");
+    }
+    fn close_screen(&mut self) {
+        self.line("closeform 999");
+    }
+    fn stop_blinking(&mut self) {
+        self.line("blinking 109 0");
+        self.line("mode 235 0");
+        self.line("blinking 235 0");
+    }
+    fn sleep(&mut self, milliseconds: u32) {
+        self.line(&format!("sleep {milliseconds}"));
+    }
+
+    fn stop_sound(&mut self, sound: u32, _: &World) {
+        self.line(&format!("soundstop {sound} 0"));
+    }
+    fn play_sound(&mut self, _: Option<u32>) -> Option<u32> {
+        let sound = if self.open_media(2) { self.files[2].clone().unwrap() } else { Vec::new() };
+        let file = cat(&[b"Sounds\\", &sound]);
+        self.line("latency 500");
+        let id = self.next_sound;
+        self.next_sound += 1;
+        self.bytes(&[b"loadsound '", &file, format!("' 49 -> {id}").as_bytes()]);
+        self.line(&format!("register 7 {id}"));
+        Some(id)
+    }
+    fn set_sound_latency(&mut self, milliseconds: u32, _: &World) {
+        self.line(&format!("latency {milliseconds}"));
+    }
+    fn mute(&mut self, _: &World) {
+        self.line("mastervolume 0");
+    }
+
+    fn set_scroll_to_end(&mut self, enabled: bool) {
+        self.flags.scroll_to_end = enabled;
+    }
+    fn clear_in_game(&mut self) {
+        self.flags.in_game = false;
+    }
+    fn clear_loading(&mut self) {
+        self.flags.loading = false;
+    }
+    fn take_scenario(&mut self) -> bool {
+        let Some(name) = self.file.take() else { return false };
+        self.live -= 1;
+        if self.open_save(&name, b"Scenarios\\") || self.find_file(&name) {
+            self.file = Some(name.clone());
+            self.spec = name;
+            return true;
+        }
+        false
+    }
+    fn post_load(&mut self) {
+        let spec = self.spec.clone();
+        self.bytes(&[b"postload '", &spec, b"'"]);
+    }
+    fn start_game(&mut self, campaign: bool, _: &mut World) {
+        self.line("writelock");
+        self.line("setdefaults");
+        if campaign {
+            self.options.0 = 4;
+            self.options.1 = self.manager_difficulty;
+            self.options.2 = self.campaign.clone();
+            self.options.3 = self.scenario_name.clone();
+            self.options.4 = Vec::new();
+        } else {
+            self.options.0 = 1;
+            self.last = self.spec[..self.spec.len() - 4].to_vec();
+        }
+        self.options.5 = self.spec.clone();
+        self.line("writeunlock");
+        self.line("server EEName 0");
+        self.line("startthreads");
+        self.line("localinput 255 startloading 1 0");
     }
 }
 
@@ -478,7 +588,6 @@ fn replays_the_cpp_golden() {
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
     let mut d = Driver { next_sound: 40, ..Default::default() };
-    *STATE.lock().unwrap() = ScenarioScreens::new();
     let mut seen = [0usize; 20];
     for (n, &a) in starts.iter().enumerate() {
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());
@@ -501,7 +610,12 @@ fn replays_the_cpp_golden() {
         d.all_open = num(15) == 1;
         d.checksum = num(17);
         d.difficulty = num(19);
-        d.flags = (0..4).map(|k| num(21 + k) << k).sum();
+        d.flags = IntroFlags {
+            in_game: num(21) == 1,
+            loading: num(22) == 1,
+            campaign: num(23) == 1,
+            scroll_to_end: num(24) == 1,
+        };
         let file = quoted(26);
         d.file = (!file.is_empty()).then_some(file);
         for k in 0..6 {
@@ -563,7 +677,8 @@ fn replays_the_cpp_golden() {
             if kind != 7 {
                 d.line(&format!("event {}", event_name(KINDS[kind])));
             }
-            assert!(dispatch(&mut d, &STATE, KINDS[kind], sim_world));
+            let state = d.state.clone();
+            assert!(dispatch(&mut d, &state, KINDS[kind], sim_world));
         }
         for code in std::mem::take(&mut d.triggers) {
             d.line(&format!("totrigger {} 19", event_name(code)));
@@ -588,10 +703,7 @@ fn replays_the_cpp_golden() {
             &d.options.5,
             format!(
                 "' intro {} {} {} {} file '",
-                d.flags & 1,
-                (d.flags >> 1) & 1,
-                (d.flags >> 2) & 1,
-                (d.flags >> 3) & 1
+                d.flags.in_game as u8, d.flags.loading as u8, d.flags.campaign as u8, d.flags.scroll_to_end as u8
             )
             .as_bytes(),
             &intro_file,

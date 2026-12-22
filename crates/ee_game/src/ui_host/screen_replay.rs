@@ -85,7 +85,7 @@ pub(crate) fn call(
             );
             0
         }
-        EE_SCREENS_GAME_SI_PLAY_SOUND => si_play_sound(c, a),
+        EE_SCREENS_GAME_SI_PLAY_SOUND => si_play_sound(c, Some(a)).unwrap_or(u32::MAX),
         EE_SCREENS_GAME_SI_START_GAME => {
             si_start_game(c, a != 0, sim_world, world_cell);
             0
@@ -177,7 +177,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_HK_SHIFT => hk_shift(c),
-        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form),
+        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form).into(),
         EE_SCREENS_GAME_CL_UNPAUSE => {
             cl_unpause(c);
             0

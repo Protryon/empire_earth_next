@@ -160,7 +160,7 @@ fn the_menus_open_and_return_push_and_pop_the_screen_not_a_form() {
     // menus.rs: EDITORS_OPEN pushes form 9, EDITORS_MAIN_MENU pops; with game tools model-backed those are the screen
     // stack's (iced_ui::nav), and form 9 is never created
     let mut rec = Rec::default();
-    let menus = std::sync::Mutex::new(crate::menu::menus::Menus::default());
+    let menus = std::cell::RefCell::new(crate::menu::menus::Menus::default());
     crate::menu::menus::execute(&mut rec, &menus, MenuCommand::GameTools, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("push 9"), "{:?}", rec.calls);
     crate::menu::menus::execute(&mut rec, &menus, MenuCommand::LeaveTools, sim_world);

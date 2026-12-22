@@ -67,7 +67,7 @@ impl CommandContext<'_> {
 }
 
 fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
-    let m = owner.minimap.pixel_to_map().m;
+    let m = owner.minimap.layout().pixel_to_map.m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
@@ -655,10 +655,10 @@ impl SessionHost for CommandContext<'_> {
     }
     fn show_string(&mut self, id: u32, restart_client: bool) {
         use crate::menu::dialog::request::{Answer, Request};
-        use crate::menu::dialog::EE_SCREENS_DIALOG_MESSAGE;
+        use crate::menu::dialog::Display;
         let text = resource_string(id.into()).unwrap_or_default().to_vec();
         let close = restart_client.then(|| Answer::RestartClient(self.owner.expect("restart session")));
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::new(text, [close, None]), true);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: true }, Request::new(text, [close, None]));
     }
     fn is_server(&mut self) -> bool {
         net::global().is_server()
