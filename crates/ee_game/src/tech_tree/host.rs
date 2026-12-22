@@ -66,12 +66,12 @@ pub fn ee_gamecpp_tech_node_ids(tree: P, all: bool, epoch: i32, sim_world: &ee_s
 }
 
 /// EETechTreeNode::GetCostString: the "Food: n Gold: n ..." text of the node's (virtual) GetCost for a unit class
-/// into `out` (a UWideString; wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
+/// into `out` (wood shown as carbon on the carbon maps; ee_sim tech node_media.rs; 511 bytes at most).
 pub(crate) fn write_tech_cost(
     node: TechNodeId,
     unit_class: i32,
     scale: f32,
-    out: &mut ee_base::ustring::UWideString,
+    out: &mut ee_base::ustring::ByteText,
     sim_world: &ee_sim::World,
 ) {
     let (carbon, price) = {

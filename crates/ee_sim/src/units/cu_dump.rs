@@ -330,14 +330,14 @@ impl Description {
     pub fn append_to(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        text: &mut ee_base::ustring::UWideString,
+        text: &mut String,
         sim_world: &mut crate::World,
     ) {
         for line in self.lines() {
-            text.append_str(&line);
+            text.push_str(&line);
         }
         if let Some(goal) = self.goal {
-            text.append_str(&crate::units::goal_obj::debug_line(owner, goal, sim_world));
+            text.push_str(&crate::units::goal_obj::debug_line(owner, goal, sim_world));
         }
     }
 }

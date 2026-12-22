@@ -9,7 +9,7 @@
 
 use crate::wide_text::WideText;
 use ee_base::math::types::GeColor;
-use ee_base::ustring::UString;
+use ee_base::ustring::{load_text, save_wide_text};
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -68,16 +68,12 @@ impl CivilizationFile {
 
     pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> ee_base::fs::Result<()> {
         let Some(text) = self.0.as_mut() else { return Ok(()) };
-        let mut record = UString::new();
-        let status = record.load(file);
-        text.clear();
-        text.extend_from_slice(record.bytes());
-        status
+        load_text(file, text)
     }
 
     pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> ee_base::fs::Result<()> {
         let Some(text) = self.0.as_ref() else { return Ok(()) };
-        UString::from_bytes(text).save(file)
+        save_wide_text(file, text)
     }
 }
 

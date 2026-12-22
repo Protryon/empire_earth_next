@@ -8,13 +8,14 @@
 use core::num::NonZeroUsize;
 
 use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
+use ee_base::ustring::ByteText;
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
 
 use crate::editor::es_direct;
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
-use crate::hud::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
+use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
@@ -569,7 +570,7 @@ pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, ow
         .assign_towns(sim_world)
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
-fn load_string(id: i64, text: &mut CppWide) {
+fn load_string(id: i64, text: &mut ByteText) {
     if let Some(s) = crate::hud::hud_direct::resource_string(id) {
         text.assign_bytes(s);
     }
@@ -781,7 +782,7 @@ fn upgrade_owner(unit: i64, sim_world: &ee_sim::World) -> (usize, u32) {
 pub(crate) fn can_buy_improvement(
     unit: i64,
     attribute: i64,
-    reason: &mut ee_base::ustring::UWideString,
+    reason: &mut ByteText,
     sim_world: &ee_sim::World,
 ) -> i64 {
     let (player, ty) = upgrade_owner(unit, sim_world);
@@ -802,7 +803,7 @@ fn can_produce(
     technology: i32,
     class: i32,
     count: i32,
-    reason: Option<&mut CppWide>,
+    reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
     ee_sim::units::player_kind::can_produce(
@@ -954,7 +955,7 @@ pub(crate) fn hud_node_cost(rec: &mut FormCallHead, r: crate::hud::status_button
     let node = tt::live(research_node(rec, r.technology, sim_world));
     rec.text.with_wide(|text| crate::tech_tree::host::write_tech_cost(node, r.unit_type as i32, 1.0, text, sim_world))
 }
-pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut CppWide, sim_world: &ee_sim::World) {
+pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut ByteText, sim_world: &ee_sim::World) {
     let class =
         crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mUnitType, sim_world) as i32;
     crate::tech_tree::host::write_tech_cost(tt::live(node), class, factor, out, sim_world)

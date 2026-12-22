@@ -122,7 +122,7 @@ impl EeGameCivFields {
         self.mNoPointsAdded = f.read_bool()?;
         self.mUnchanged = f.read_bool()?;
         if major == 0 && minor < 0xd8 {
-            let mut old = ee_base::ustring::UString::new();
+            let mut old = ee_base::ustring::ByteText::new();
             let r = old.load(f);
             self.mName.assign_bytes(old.bytes());
             r

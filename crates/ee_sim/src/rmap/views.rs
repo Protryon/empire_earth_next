@@ -58,7 +58,7 @@ pub(super) fn classes(
         .map(|i| {
             let c = table.at(i)?;
             if c.fields.mIsEnabled {
-                if let Some(name) = super::rmv::script_name(c.name_ustring().text_bytes()) {
+                if let Some(name) = super::rmv::script_name(c.name_bytes()) {
                     names.push((name, i as i32, c.fields.mTileSize.max(1) as u32));
                 }
             }

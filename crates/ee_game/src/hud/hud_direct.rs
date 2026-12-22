@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use ee_base::ustring::ByteText;
 use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
 use crate::ui_runtime::world_form;
@@ -12,10 +13,6 @@ use crate::ui_runtime::world_form;
 use crate::hud::main_form::*;
 
 // ------------------------------------------------------------------------------------------------ the strings
-
-/// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; User Interface.cpp asserts
-/// `sizeof(UWideString) == sizeof(void*)`).
-pub(crate) type CppWide = ee_base::ustring::UWideString;
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
@@ -285,7 +282,7 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
 
 /// The action owns the string buffer. Native operations borrow it for the length of one call.
 #[derive(Default)]
-pub(crate) struct CallText(ee_base::ustring::UWideString);
+pub(crate) struct CallText(ByteText);
 
 impl CallText {
     pub(crate) fn bytes(&self) -> &[u8] {
@@ -295,7 +292,7 @@ impl CallText {
         self.0.assign_bytes(source);
     }
 
-    pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut CppWide) -> T) -> T {
+    pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut ByteText) -> T) -> T {
         f(&mut self.0)
     }
 }

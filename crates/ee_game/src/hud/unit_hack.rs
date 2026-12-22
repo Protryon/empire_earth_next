@@ -100,7 +100,7 @@ impl UnitHack {
             ) {
                 continue;
             }
-            let name = class.name_ustring().bytes().to_vec();
+            let name = class.name_bytes().to_vec();
             let at = hack.names.iter().position(|n| name < *n).unwrap_or(hack.names.len());
             hack.names.insert(at, name);
             hack.class_ids.insert(at, id.index() as i32);

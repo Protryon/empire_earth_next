@@ -6,10 +6,10 @@
 //! `Vec<Option<Box<UnitClass>>>` indexed by [`ClassId`], and live until shutdown
 //! (`ReleaseUnitClasses`).
 
-use std::mem::{offset_of, size_of};
+use std::mem::offset_of;
 
 use super::graphic_effects::GraphicEffects;
-use ee_base::ustring::UString;
+use ee_base::ustring::{until_nul, ByteText};
 use std::sync::Arc;
 
 use crate::ids::{ClassId, KeyIssuer, UnitClassHandle};
@@ -20,8 +20,7 @@ use crate::world::unit_class_fields::{
 
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
 ///
-/// The leading fields preserve the prefix offsets expected by transitional screen/UI code
-/// (`UnitClassHead`, `ai_script_name` and `name`).
+/// The leading fields preserve the prefix offsets expected by transitional screen/UI code (`UnitClassHead`).
 #[repr(C)]
 pub struct UnitClass {
     /// Transitional padding matching the two pointer words of `UReferenceCounterHead`.
@@ -31,9 +30,6 @@ pub struct UnitClass {
     pub fields: EeUnitsUnitClassFields,
     /// Media, graphic effect, AI script, physics model, and related-class pointers.
     pub links: EeUnitsUnitClassLinks,
-    /// Owned strings keep the pointer-sized slots of the legacy class prefix.
-    ai_script_name_rec: UString,
-    name_rec: UString,
     // ---- Pure-Rust owned fields ----
     /// Typed table id (`ClassId(mUnitType)`).
     pub id: ClassId,
@@ -41,7 +37,9 @@ pub struct UnitClass {
     research_technologies: Vec<i32>,
     /// Owned AI script name text.
     ai_script_name_text: String,
-    /// Owned class name text.
+    /// The class name as the table holds it: lists sort by these bytes and the map scripts find classes by them.
+    name: ByteText,
+    /// The class name for display (invalid bytes replaced).
     name_text: String,
     /// Typed related class ids (projectile, scaffolding, death, death spawn, packed, remains).
     pub related_ids: [Option<ClassId>; 6],
@@ -53,11 +51,6 @@ pub struct UnitClass {
 const _: () = {
     assert!(offset_of!(UnitClass, fields) == offset_of!(UnitClassHead, fields));
     assert!(offset_of!(UnitClass, links) == offset_of!(UnitClassHead, links));
-    assert!(
-        offset_of!(UnitClass, ai_script_name_rec)
-            == offset_of!(UnitClassHead, links) + size_of::<EeUnitsUnitClassLinks>()
-    );
-    assert!(offset_of!(UnitClass, name_rec) == offset_of!(UnitClass, ai_script_name_rec) + size_of::<UString>());
 };
 
 impl std::fmt::Debug for UnitClass {
@@ -73,11 +66,10 @@ impl UnitClass {
             _head_pad: [0; 2],
             fields: EeUnitsUnitClassFields::default(),
             links: EeUnitsUnitClassLinks::default(),
-            ai_script_name_rec: UString::default(),
-            name_rec: UString::default(),
             id: ClassId::new(0),
             research_technologies: Vec::new(),
             ai_script_name_text: String::new(),
+            name: ByteText::new(),
             name_text: String::new(),
             related_ids: [None; 6],
             key: None,
@@ -112,24 +104,20 @@ impl UnitClass {
         &self.ai_script_name_text
     }
 
-    pub fn name_ustring(&self) -> &UString {
-        &self.name_rec
-    }
-
-    fn assign_owned_ustring(record: &mut UString, raw: &[u8]) -> String {
-        let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        record.assign_bytes(&raw[..len]);
-        String::from_utf8_lossy(&raw[..len]).into_owned()
+    /// Class name as the table holds it.
+    pub fn name_bytes(&self) -> &[u8] {
+        &self.name
     }
 
     /// Sets `mName` and `name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_name_bytes(&mut self, raw: &[u8]) {
-        self.name_text = Self::assign_owned_ustring(&mut self.name_rec, raw);
+        self.name.assign_bytes(raw);
+        self.name_text = String::from_utf8_lossy(&self.name).into_owned();
     }
 
     /// Sets `mAIScriptName` and `ai_script_name_text` from a NUL-terminated or fixed-length byte buffer.
     pub fn set_ai_script_name_bytes(&mut self, raw: &[u8]) {
-        self.ai_script_name_text = Self::assign_owned_ustring(&mut self.ai_script_name_rec, raw);
+        self.ai_script_name_text = String::from_utf8_lossy(until_nul(raw)).into_owned();
     }
 
     /// Length of `mAIScriptName`.
@@ -452,12 +440,12 @@ mod tests {
         let mut class = UnitClass::new();
         class.set_name_bytes(b"A\xff\0unused");
         class.set_ai_script_name_bytes(b"worker\0unused");
-        assert_eq!(class.name_ustring().bytes(), b"A\xff");
+        assert_eq!(class.name_bytes(), b"A\xff");
         assert_eq!(class.name_str(), "A�");
         assert_eq!(class.ai_script_name_str(), "worker");
         class.set_name_bytes(b"");
-        assert!(class.name_ustring().bytes().is_empty());
-        assert_eq!(class.ai_script_name_rec.bytes(), b"worker");
+        assert!(class.name_bytes().is_empty());
+        assert_eq!(class.ai_script_name_str(), "worker");
     }
 
     #[test]
