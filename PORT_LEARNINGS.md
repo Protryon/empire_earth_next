@@ -48724,3 +48724,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
   as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
 - A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
   the goal is made, it belongs in `base_save`, or needs a reason why not.
+
+## What a save leaves out, found by reading (2026-12-22, rust-saves1)
+
+- A pending event of the kinds `attack_player`, `defend_player` and `flare` was saved, but the reader's limit was still
+  the last kind that existed when it was written. The whole save then failed to load. A limit that names the last
+  constant of a list belongs beside the list, and a test must go through every kind.
+- The scripts' records from `ai.class` were called static data. They hold the player's improvements, so a record kept
+  since the first look differs from one read after a load. `lib/classes.lua` keeps the values of the first look in the
+  memory.
+- A step's cache outlives its step: the micro turns between two steps read it. A micro turn starts with an empty one
+  now, in the played game and in the loaded one.
+- `EE_AI_RELOAD=1` makes one game do a load's worth of forgetting at every turn, which finds such state without having
+  to save at the right moment.
