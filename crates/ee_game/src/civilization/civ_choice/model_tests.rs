@@ -3,34 +3,36 @@
 
 use super::*;
 use crate::civilization::civ_whole::{LangString, LevelValues};
-use crate::menu::save_load::EE_SCREENS_OP_POST_EVENT;
+
+/// A call the form handed on to the game.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Call {
+    Civilizations,
+    Load(String),
+    Request,
+    Pause,
+    Post(u32),
+    Close,
+    Pop,
+    Message(String),
+}
 
 /// The game's calls, as the form hands them on.
 #[derive(Default)]
 struct Game {
-    calls: Vec<String>,
-    /// `EE_SCREENS_TEXT_PDCS_LOAD`'s answer
-    load: u32,
-    /// the civilizations' names and files (`EE_SCREENS_TEXT_PDCS_CIV_*`)
+    calls: Vec<Call>,
+    /// the loader's error
+    load: Option<u32>,
+    /// the civilizations' names and files
     civs: Vec<(&'static str, &'static str)>,
 }
 
-impl Game {
-    fn call(&mut self, op: u32, a: u32) {
-        self.calls.push(format!("call {op:#x} {a}"));
-    }
-    fn put(&mut self, which: u32, text: &[u8]) {
-        self.calls.push(format!("put {which:#x} {}", String::from_utf8_lossy(text)));
-    }
-}
-
-/// Each call logged as the op it was on the screens' host.
 impl ChoiceCalls<Tables> for Game {
     fn string(&mut self, id: u32) -> Option<Vec<u8>> {
         Some(format!("S{id}").into_bytes())
     }
     fn civilizations(&mut self, _: &Tables) -> u32 {
-        self.call(EE_SCREENS_GAME_PDCS_CIVS, 0);
+        self.calls.push(Call::Civilizations);
         self.civs.len() as u32
     }
     fn civilization_name(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
@@ -39,27 +41,27 @@ impl ChoiceCalls<Tables> for Game {
     fn civilization_file(&mut self, _: &Tables, i: u32) -> Option<Vec<u8>> {
         self.civs.get(i as usize).map(|c| c.1.as_bytes().to_vec())
     }
-    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        self.put(EE_SCREENS_TEXT_PDCS_LOAD, file);
-        self.load
+    fn load(&mut self, file: &[u8], _sim_world: &mut ee_sim::World) -> Result<(), u32> {
+        self.calls.push(Call::Load(String::from_utf8_lossy(file).into()));
+        self.load.map_or(Ok(()), Err)
     }
     fn request(&mut self, _sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PDCS_REQUEST, 0);
+        self.calls.push(Call::Request);
     }
     fn pause(&mut self, _sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PDCS_PAUSE, 0);
+        self.calls.push(Call::Pause);
     }
     fn post(&mut self, event: u32, _sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_OP_POST_EVENT, event);
+        self.calls.push(Call::Post(event));
     }
     fn close(&mut self) {
-        self.call(EE_SCREENS_OP_CLOSE_FORM, 0);
+        self.calls.push(Call::Close);
     }
     fn pop(&mut self, _sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_OP_POP, 0);
+        self.calls.push(Call::Pop);
     }
-    fn message(&mut self, _: u32, text: &[u8], _sim_world: &mut ee_sim::World) {
-        self.put(EE_SCREENS_TEXT_MESSAGE, text);
+    fn message(&mut self, text: &[u8], _sim_world: &mut ee_sim::World) {
+        self.calls.push(Call::Message(String::from_utf8_lossy(text).into()));
     }
 }
 
@@ -155,14 +157,7 @@ fn open_styles_fills_and_selects_the_first_civilization() {
     assert!(form.stats.sort && !form.stats.show_points && !form.stats.upgrades_only);
     // the selection's load posted, "Please wait" shown; the triggers, hot keys and tab stop are the screen's
     assert_eq!((form.label.as_slice(), form.label_shown), (&b"S31842"[..], true));
-    assert_eq!(
-        game.calls,
-        [
-            format!("call {EE_SCREENS_GAME_PDCS_CIVS:#x} 0"),
-            format!("call {EE_SCREENS_OP_POST_EVENT:#x} {}", EE_SCREENS_PDCS_LOAD | 1 << 16),
-            format!("call {EE_SCREENS_GAME_PDCS_PAUSE:#x} 0"),
-        ]
-    );
+    assert_eq!(game.calls, [Call::Civilizations, Call::Post(EE_SCREENS_PDCS_LOAD | 1 << 16), Call::Pause]);
 }
 
 #[test]
@@ -171,12 +166,12 @@ fn a_posted_load_shows_the_upgrades_or_the_error() {
     let (mut game, mut tables, mut state) = world();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OPEN, sim_world);
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_LOAD | 1 << 16, sim_world);
-    assert_eq!(game.calls[3], format!("put {EE_SCREENS_TEXT_PDCS_LOAD:#x} greeks.civ"));
+    assert_eq!(game.calls[3], Call::Load("greeks.civ".into()));
     // the civilization's upgrade at its refund, with its category's header; the label hidden
     assert_eq!(lines(&state.form.stats), ["Cat 2/5/Category", "Cat 2/Lvl 3/10/131075/5/0/25%"]);
     assert!(!state.form.label_shown);
     // a file that does not load: the selection back to the first civilization, the error in the label
-    game.load = 4;
+    game.load = Some(4);
     let civs = &mut state.form.civs;
     civs.select(2, false);
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_SELECT, sim_world);
@@ -208,19 +203,11 @@ fn ok_requests_the_selected_civilization_or_says_why_not() {
     let sim_world = &mut ee_sim::World::new();
     let (mut game, mut tables, mut state) = world();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OK, sim_world);
-    assert_eq!(game.calls, [format!("put {EE_SCREENS_TEXT_MESSAGE:#x} S31846")]);
+    assert_eq!(game.calls, [Call::Message("S31846".into())]);
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OPEN, sim_world);
     game.calls.clear();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OK, sim_world);
-    assert_eq!(
-        game.calls,
-        [
-            format!("call {EE_SCREENS_GAME_PDCS_CIVS:#x} 0"),
-            format!("put {EE_SCREENS_TEXT_PDCS_LOAD:#x} greeks.civ"),
-            format!("call {EE_SCREENS_GAME_PDCS_REQUEST:#x} 0"),
-            format!("call {EE_SCREENS_OP_CLOSE_FORM:#x} 0"),
-        ]
-    );
+    assert_eq!(game.calls, [Call::Civilizations, Call::Load("greeks.civ".into()), Call::Request, Call::Close]);
 }
 
 #[test]
@@ -230,5 +217,5 @@ fn cancel_pops_immediately_without_a_load_or_request() {
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_OPEN, sim_world);
     game.calls.clear();
     run(&mut game, &mut tables, &mut state, EE_SCREENS_PDCS_CANCEL, sim_world);
-    assert_eq!(game.calls, [format!("call {EE_SCREENS_OP_POP:#x} 0")]);
+    assert_eq!(game.calls, [Call::Pop]);
 }

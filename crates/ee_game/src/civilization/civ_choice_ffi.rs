@@ -67,8 +67,8 @@ impl ChoiceCalls<Host> for Ffi {
         let entry = catalog.catalog_tables().civilizations.get(i as usize)?;
         Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
-    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        game_texts::put(
+    fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32> {
+        let result = game_texts::put(
             self,
             0,
             EE_SCREENS_TEXT_PDCS_LOAD,
@@ -77,7 +77,12 @@ impl ChoiceCalls<Host> for Ffi {
             sim_world,
             crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
         )
-        .expect("civilization load")
+        .expect("civilization load");
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(result)
+        }
     }
     fn request(&mut self, sim_world: &mut ee_sim::World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
@@ -99,7 +104,7 @@ impl ChoiceCalls<Host> for Ffi {
             crate::iced_ui::nav_pop(sim_world);
         }
     }
-    fn message(&mut self, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-        texts_calls::put(self, 0, EE_SCREENS_TEXT_MESSAGE, arg, text, sim_world);
+    fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
+        texts_calls::put(self, 0, EE_SCREENS_TEXT_MESSAGE, 1, text, sim_world);
     }
 }

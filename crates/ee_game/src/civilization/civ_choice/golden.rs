@@ -12,7 +12,6 @@
 use std::collections::VecDeque;
 
 use super::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_civ_choice.txt");
 
@@ -104,111 +103,127 @@ impl World {
     }
 }
 
+/// The driver's trigger and control numbers (`UITriggers`, the form's table) and keys (`DIK_*`).
+fn binding(input: ChoiceInput) -> String {
+    match input {
+        ChoiceInput::CancelReleased => "trigger 0 1008",
+        ChoiceInput::OkReleased => "trigger 1 1008",
+        ChoiceInput::Enter => "hotkey 28 32767 32767 32767",
+        ChoiceInput::KeypadEnter => "hotkey 156 32767 32767 32767",
+        ChoiceInput::CivilizationDoubleClicked => "trigger 3 1004",
+        ChoiceInput::CivilizationSelected => "trigger 3 1003",
+        ChoiceInput::CivilizationPressed => "trigger 3 1007",
+    }
+    .into()
+}
+
 impl CivChoiceHost for World {
-    fn request(&mut self, sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PDCS_REQUEST, 0, 0, 0, 0, sim_world);
+    fn bind(&mut self, input: ChoiceInput, event: u32) {
+        // (a hot key's line ends with its other events and its flags)
+        let rest = match input {
+            ChoiceInput::Enter | ChoiceInput::KeypadEnter => " null null null 0 0",
+            _ => "",
+        };
+        self.out.push(format!("  {} {}{rest}", binding(input), screen(event)));
     }
-    fn post(&mut self, event: u32, sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_OP_POST_EVENT, event, 0, 0, 0, sim_world);
+    fn set_style(&mut self, list: ChoiceList, style: ListStyle) {
+        let kept = match list {
+            ChoiceList::Civilizations => &mut self.civs_style,
+            ChoiceList::Statistics => &mut self.stats_style,
+        };
+        *kept = Style { sort: style.sorted, auto: false, colour: style.selection.map(f32::to_bits) };
+        if style.statistics {
+            self.stats_points = false;
+            self.stats_only = false;
+        }
     }
-    fn pause(&mut self, sim_world: &mut ee_sim::World) {
-        self.call(EE_SCREENS_GAME_PDCS_PAUSE, 0, 0, 0, 0, sim_world);
+    fn fill_civilizations(&mut self) {
+        self.out.push("  fill 3".into());
+    }
+    fn focus_civilizations(&mut self) {
+        self.out.push("  tabstop 3".into());
+    }
+    fn has_selection(&mut self) -> bool {
+        self.has
+    }
+    fn selected_index(&mut self) -> Option<u32> {
+        self.current_selection().then_some(self.sel)
+    }
+    fn selected_line(&mut self) -> Option<Vec<u8>> {
+        self.current_selection().then(|| self.lines[self.sel as usize].clone().into_bytes())
+    }
+    fn reset_selection(&mut self) {
+        self.out.push("  resetselection 3".into());
+    }
+
+    fn clear_statistics(&mut self) {
+        self.out.push("  deleteall 4".into());
+    }
+    fn show_loaded_upgrades(&mut self, _: &ee_sim::World) {
+        let (_, upgrades) = self.kept.clone().unwrap();
+        self.out.push(format!("  setupgrades 4{}", World::upgrades_text(&upgrades)));
+    }
+    fn set_label(&mut self, text: &[u8]) {
+        self.out.push(format!("  text 5 '{}' 1", s(text)));
+    }
+    fn show_label(&mut self, shown: bool) {
+        self.out.push(format!("  mode 5 {}", shown as u32));
+    }
+
+    fn civilization_count(&mut self) -> u32 {
+        self.out.push(format!("  getcivilizations {}", self.civs.len()));
+        self.civs.len() as u32
+    }
+    fn civilization_name(&mut self, index: u32) -> Option<Vec<u8>> {
+        self.out.push(format!("  string {}", 50000 + index));
+        Some(self.civs[index as usize].0.clone().into_bytes())
+    }
+    fn civilization_file(&mut self, index: u32) -> Option<Vec<u8>> {
+        Some(self.civs[index as usize].1.clone().into_bytes())
+    }
+    fn load(&mut self, file: &[u8], _: &mut ee_sim::World) -> Result<(), u32> {
+        self.out.push("  civdir 0".into());
+        self.out.push(format!("  loadciv '{}' 'Civilizations\\' -> {}", s(file), self.load));
+        self.kept = Some((format!("Civ of {}", s(file)), self.upgrades.clone()));
+        if self.load == 0 {
+            Ok(())
+        } else {
+            Err(self.load as u32)
+        }
+    }
+    fn request(&mut self, _: &mut ee_sim::World) {
+        let (name, upgrades) = self.kept.clone().unwrap();
+        let body = format!(
+            "type 126 player {} name '{name}' string 0 upgrades{}",
+            self.player,
+            World::upgrades_text(&upgrades)
+        );
+        if self.multi {
+            self.out.push(format!("  localinput 254 {body}"));
+        } else {
+            self.out.push(format!("  execute {body}"));
+        }
+    }
+
+    fn string(&mut self, id: u32) -> Vec<u8> {
+        self.out.push(format!("  string {id}"));
+        format!("S{id}").into_bytes()
+    }
+    fn message(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        self.out.push(format!("  message '{}' 1 0 0 1", s(text)));
+    }
+    fn post(&mut self, event: u32, _: &mut ee_sim::World) {
+        self.out.push(format!("  post {} 0", screen(event)));
+        self.posted.push_back(event);
+    }
+    fn pause(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  pause".into());
     }
     fn close_screen(&mut self) {
         self.out.push("  closeform 0".into());
     }
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32, _sim_world: &mut ee_sim::World) -> u32 {
-        match op {
-            EE_SCREENS_OP_TRIGGER_HERE => self.out.push(format!("  trigger {a} {b} {}", screen(c))),
-            EE_SCREENS_OP_GO_HOT_KEY => {
-                self.out.push(format!("  hotkey {a} 32767 32767 32767 {} null null null 0 0", screen(b)))
-            }
-            EE_SCREENS_OP_PDCS_STYLE => {
-                let style = if a == PDCS_CIVS { &mut self.civs_style } else { &mut self.stats_style };
-                style.sort = b & PDCS_STYLE_SORTED != 0;
-                style.auto = false;
-                style.colour = [c, c, d];
-                if b & PDCS_STYLE_STATISTICS != 0 {
-                    self.stats_points = false;
-                    self.stats_only = false;
-                }
-            }
-            EE_SCREENS_GAME_PDCS_FILL => self.out.push(format!("  fill {a}")),
-            EE_SCREENS_OP_TAB_STOP => self.out.push(format!("  tabstop {a}")),
-            EE_SCREENS_OP_PDCS_HAS_SELECTION => return self.has as u32,
-            EE_SCREENS_GAME_PDCS_PAUSE => self.out.push("  pause".into()),
-            EE_SCREENS_OP_LIST_CLEAR | EE_SCREENS_OP_PDCS_CLEAR_STATS => self.out.push("  deleteall 4".into()),
-            EE_SCREENS_GAME_PDCS_CIVS => {
-                self.out.push(format!("  getcivilizations {}", self.civs.len()));
-                return self.civs.len() as u32;
-            }
-            EE_SCREENS_OP_SHOW => self.out.push(format!("  mode {a} {b}")),
-            EE_SCREENS_OP_POST_EVENT => {
-                self.out.push(format!("  post {} 0", screen(a)));
-                self.posted.push_back(a);
-            }
-            EE_SCREENS_OP_PDCS_SELECTION => {
-                return if self.current_selection() { self.sel.wrapping_add(1) } else { 0 };
-            }
-            EE_SCREENS_OP_PDCS_CONTROLS => return 1,
-            EE_SCREENS_OP_PDCS_SET_UPGRADES => {
-                let (_, upgrades) = self.kept.clone().unwrap();
-                self.out.push(format!("  setupgrades 4{}", World::upgrades_text(&upgrades)));
-            }
-            EE_SCREENS_OP_PDCS_HIDE_LABEL => self.out.push("  mode 5 0".into()),
-            EE_SCREENS_OP_PDCS_RESET => self.out.push("  resetselection 3".into()),
-            EE_SCREENS_GAME_PDCS_REQUEST => {
-                let (name, upgrades) = self.kept.clone().unwrap();
-                let body = format!(
-                    "type 126 player {} name '{name}' string 0 upgrades{}",
-                    self.player,
-                    World::upgrades_text(&upgrades)
-                );
-                if self.multi {
-                    self.out.push(format!("  localinput 254 {body}"));
-                } else {
-                    self.out.push(format!("  execute {body}"));
-                }
-            }
-            EE_SCREENS_OP_POP => self.out.push("  pop".into()),
-            other => panic!("unexpected op {other:#x}"),
-        }
-        0
-    }
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
-        match which {
-            EE_SCREENS_TEXT_STRING => {
-                self.out.push(format!("  string {arg}"));
-                Some(format!("S{arg}").into_bytes())
-            }
-            EE_SCREENS_TEXT_PDCS_LINE => {
-                if !self.current_selection() {
-                    return None;
-                }
-                Some(self.lines[self.sel as usize].clone().into_bytes())
-            }
-            EE_SCREENS_TEXT_PDCS_CIV_NAME => {
-                self.out.push(format!("  string {}", 50000 + arg));
-                Some(self.civs[arg as usize].0.clone().into_bytes())
-            }
-            EE_SCREENS_TEXT_PDCS_CIV_FILE => Some(self.civs[arg as usize].1.clone().into_bytes()),
-            other => panic!("unexpected text {other:#x}"),
-        }
-    }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
-        match which {
-            EE_SCREENS_TEXT_LABEL => self.out.push(format!("  text {arg} '{}' 1", s(text))),
-            EE_SCREENS_TEXT_PDCS_LABEL => self.out.push(format!("  text 5 '{}' 1", s(text))),
-            EE_SCREENS_TEXT_MESSAGE => self.out.push(format!("  message '{}' 1 0 0 {arg}", s(text))),
-            EE_SCREENS_TEXT_PDCS_LOAD => {
-                self.out.push("  civdir 0".into());
-                self.out.push(format!("  loadciv '{}' 'Civilizations\\' -> {}", s(text), self.load));
-                self.kept = Some((format!("Civ of {}", s(text)), self.upgrades.clone()));
-                return self.load as u32;
-            }
-            other => panic!("unexpected put {other:#x}"),
-        }
-        0
+    fn pop(&mut self, _: &mut ee_sim::World) {
+        self.out.push("  pop".into());
     }
 }
 
