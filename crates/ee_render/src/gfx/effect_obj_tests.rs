@@ -63,15 +63,22 @@ impl MockEffectOwner for MockUnits {
         }
     }
 }
-fn media_load(o: u64) -> i32 {
-    log(format!("media load {o:x}"));
+fn media_load(o: GraphicObjectHandle) -> i32 {
+    log(format!("media load {:x}", o.raw()));
     0
 }
-fn media_unload(o: u64) {
-    log(format!("media unload {o:x}"));
+fn media_unload(o: GraphicObjectHandle) {
+    log(format!("media unload {:x}", o.raw()));
 }
-fn sound_release(n: u64) {
-    log(format!("sound- {n:x}"));
+fn sound_release(n: SoundNode) {
+    log(format!("sound- {:x}", n.0));
+}
+fn sound(n: usize) -> Option<SoundNode> {
+    std::num::NonZeroUsize::new(n).map(SoundNode)
+}
+/// The unit a test's own number stands for.
+fn unit(n: u64) -> Option<UnitHandle> {
+    UnitHandle::from_u64(n)
 }
 fn sound_object_unload(id: u32) {
     log(format!("sound object unload {id}"));
@@ -275,7 +282,7 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
         (fx(e, |o| o.head.references), fx(e, |o| o.record.kind), fx(e, |o| o.record.tile_x)),
         (1, EffectKind(0), -1)
     );
-    e.attach(token, 0x77, g.id(), EffectKind(0x24), true, sim_world);
+    e.attach(token, unit(0x77), g.id(), EffectKind(0x24), true, sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
     drop(session);
@@ -303,9 +310,9 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
     let cache = graphics.media().models.clone();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(kind::RAIN);
-    fx(e, |o| o.head.sound = 0x51);
-    fx(e, |o| o.head.rumble = 0x52);
-    fx(e, |o| o.head.graphic_object = 0x60);
+    fx(e, |o| o.head.sound = sound(0x51));
+    fx(e, |o| o.head.rumble = sound(0x52));
+    fx(e, |o| o.head.graphic_object = GraphicObjectHandle::from_raw(0x60));
     fx(e, |o| o.record.storm.sounds = [1, 2, 3]);
     // the storm's model: a loaded one the effect holds a reference to (the cache holds the other)
     let owner = ee_sim::World::new();
@@ -424,7 +431,7 @@ fn health_is_resolved_only_for_phases_that_consume_it() {
         unit.rts.mObjectKind.mValue = 2;
         w.units_mut().insert(unit, true)
     });
-    fx(e, |o| o.head.unit = EffectUnitSlot::held(handle, Some(id)));
+    fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle), Some(id)));
     owner.update(|sim_world| {
         for (k, setup_hp, queue_hp) in [
             (EE_GFX_EFFECT_KIND_SHIELD, 37, 0),
@@ -458,21 +465,22 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     };
     loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    let row = crate::gfx::effect_reads::tests::graphic_allocation(*loaded);
+    let handle = GraphicObjectHandle::from_raw(rows.push(row, &session.collision));
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     let mut queue = RenderQueue::default();
     fx(e, |o| {
-        o.head.graphic_object = handle as u64;
-        o.head.unit_model = handle as u64;
-        o.parts.push(Part { object: handle as u64, ..Default::default() });
+        o.head.graphic_object = handle;
+        o.head.unit_model = handle;
+        o.parts.push(Part { object: handle, ..Default::default() });
         queue.push(
             AnimatedTextureId::from_raw(0x7100),
             Arc::new(QueuedEffect::snapshot(token, e, o, Default::default(), sim_world)),
         );
-        o.head.graphic_object = 0;
-        o.head.unit_model = 0;
+        o.head.graphic_object = GraphicObjectHandle::NONE;
+        o.head.unit_model = GraphicObjectHandle::NONE;
         o.parts.clear();
     });
     let command = crate::gfx::draw_list::DrawItem::GroupColor {
@@ -484,10 +492,10 @@ fn queued_effect_and_group_color_hold_retired_rows_until_last_replay() {
     assert!(Gobj::of(&session.graphics, handle).is_none());
     assert!(session.graphics.take_retired().is_empty());
     fx(e, |o| {
-        o.head.graphic_object = handle as u64;
+        o.head.graphic_object = handle;
         queue_snapshot(token, e, o, Default::default(), vec![(4, AnimatedTextureId::from_raw(0x7100))], sim_world);
         assert_eq!(o.queued_draws, 0, "a stale lookup cannot enqueue another draw");
-        o.head.graphic_object = 0;
+        o.head.graphic_object = GraphicObjectHandle::NONE;
     });
     let snapshot = &queue.groups[0].1[0];
     for pin in [&snapshot.graphic_object, &snapshot.unit_model, &snapshot.parts[0].1] {
@@ -518,24 +526,25 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     };
     loaded.mTextures[0] = AnimatedTextureId::from_raw(0x7100);
     let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(*loaded), &session.collision);
+    let row = crate::gfx::effect_reads::tests::graphic_allocation(*loaded);
+    let handle = GraphicObjectHandle::from_raw(rows.push(row, &session.collision));
     session.graphics.retire(session.graphics.replace(rows, |_| {}));
     let table = &session.graphic_effects;
     let fallback = table.fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);
-    table.file_media(&[(handle, Some(4))]);
+    table.file_media(&[(handle.raw(), Some(4))]);
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
         assert_eq!(a_reload_media(token, ask, sim_world), 0);
-        assert_eq!(ask.head().graphic_object, handle as u64);
+        assert_eq!(ask.head().graphic_object, handle);
     });
     let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
             assert_eq!(a_reload_media(token, ask, sim_world), 10);
-            assert_eq!(ask.head().graphic_object, handle as u64);
+            assert_eq!(ask.head().graphic_object, handle);
         });
     }
     table.file_media(&[]);
@@ -604,15 +613,15 @@ fn unit_swaps_move_the_unit_and_the_beams_target_unless_kept() {
     let (_l, _g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
     e.begin(kind::TRACER_BEAM);
-    fx(e, |o| o.head.unit = EffectUnitSlot::held(0x10, None));
-    fx(e, |o| o.head.target = EffectUnitSlot::held(0x10, None));
-    e.replace_unit(0x10, 0x20, sim_world);
+    fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(0x10), None));
+    fx(e, |o| o.head.target = EffectUnitSlot::held(unit(0x10), None));
+    e.replace_unit(unit(0x10).unwrap(), unit(0x20).unwrap(), sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x20, 3)));
     assert_eq!(fx(e, |o| o.head.target.id()), fx(e, |o| o.head.unit.id()));
     assert_eq!(take(), vec!["unit- 10", "unit+ 20", "unit- 10", "unit+ 20"]);
-    assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (0x20, 0x20));
+    assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x20), unit(0x20)));
     fx(e, |o| o.record.keeps_unit = true);
-    e.replace_unit(0x20, 0x30, sim_world);
+    e.replace_unit(unit(0x20).unwrap(), unit(0x30).unwrap(), sim_world);
     assert!(take().is_empty());
     fx(e, |o| o.head.unit = EffectUnitSlot::Empty);
     fx(e, |o| o.head.target = EffectUnitSlot::Empty);
@@ -651,7 +660,7 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     assert_eq!(effect.repair(token, sim_world), 0);
     assert_eq!(fx(effect, |o| o.head.unit.id()), Some(UnitId::from_parts(103, 9)));
     assert_eq!(fx(effect, |o| o.head.target.id()), Some(UnitId::from_parts(105, 9)));
-    effect.replace_unit(105, 108, sim_world);
+    effect.replace_unit(unit(105).unwrap(), unit(108).unwrap(), sim_world);
     assert_eq!(fx(effect, |o| o.head.target.id()), Some(UnitId::from_parts(108, 9)));
     // SAFETY: the effect owns its initial and only reference.
     effect.release(sim_world);
@@ -661,17 +670,17 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
 
 #[test]
 fn marching_line_repair_preserves_empty_ends_and_uses_the_saved_id_width() {
-    let held = |handle| EffectUnitSlot::held(handle, None);
+    let held = |handle| EffectUnitSlot::held(unit(handle), None);
     let empty = 1_u64 << 32;
     assert_eq!(
         repair_line([held(empty), held(empty + 3)], |id| {
             assert_eq!(id, 3);
-            47
+            unit(47)
         }),
         [held(empty), held(47)]
     );
     assert_eq!(
-        repair_line([EffectUnitSlot::Saved(7), EffectUnitSlot::Saved(8)], |id| if id == 7 { 0 } else { 91 }),
+        repair_line([EffectUnitSlot::Saved(7), EffectUnitSlot::Saved(8)], |id| unit(if id == 7 { 0 } else { 91 })),
         [EffectUnitSlot::Empty, held(91)]
     );
 }
@@ -696,10 +705,10 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x1003, 3)));
     assert_eq!(fx(e, |o| o.head.target.id()), Some(UnitId::from_parts(0x1005, 3)));
-    assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (0x1003, 0x1005));
+    assert_eq!((fx(e, |o| o.head.unit.handle()), fx(e, |o| o.head.target.handle())), (unit(0x1003), unit(0x1005)));
     let f = EffectRef::new(regions(), &MockUnits, graphics);
     f.begin(kind::TRACER_BEAM);
-    fx(f, |o| o.head.unit = EffectUnitSlot::held(7, None));
+    fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
     assert_eq!(f.repair(token, sim_world), REMOVE, "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), EffectUnitSlot::Empty);
@@ -808,7 +817,7 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
             0,
         );
         let e = EffectRef::new(regions(), &MockUnits, graphics);
-        e.attach(token, 0, GraphicEffectId::from_handle(graphic), k, false, sim_world);
+        e.attach(token, None, GraphicEffectId::from_handle(graphic), k, false, sim_world);
         let origin = Ge3DPoint { x: 2.0, y: 5.0, z: 1.0 };
         if k == kind::PARTICLE_2D {
             e.set_position(origin);
@@ -875,10 +884,10 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
         linked: [0; 3],
     });
     table.replace(rows);
-    let handle = addr(&*object);
-    table.file_media(&[(handle as usize, Some(4))]);
+    let handle = GraphicObjectHandle::from_raw(addr(&*object) as usize);
+    table.file_media(&[(handle.raw(), Some(4))]);
     let original = EffectRef::new(regions(), &MockUnits, graphics);
-    original.attach(token, 0, GraphicEffectId::from_handle(table.get(42)), kind::EXPLOSION, false, sim_world);
+    original.attach(token, None, GraphicEffectId::from_handle(table.get(42)), kind::EXPLOSION, false, sim_world);
     fx(original, |fx| {
         fx.parts.push(Part { tag: 71, object: handle, ..Default::default() });
         fx.parts.push(Part { tag: 82, object: handle, ..Default::default() });
@@ -919,12 +928,12 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     };
     let (_l, g, o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.attach(token, 0, g.id(), kind::EXPLOSION, false, sim_world);
+    e.attach(token, None, g.id(), kind::EXPLOSION, false, sim_world);
     assert!(fx(e, |o| o.head.is_2d));
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: addr(&*o),
+            object: GraphicObjectHandle::from_raw(addr(&*o) as usize),
             tag: 10000,
             frame: 4,
             draw_frame: 9,
@@ -959,7 +968,15 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let p = fx(copy, |o| o.parts[0]);
     assert_eq!(
         (p.position, p.object, p.tag, p.frame, p.draw_frame, p.time, p.done),
-        (Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, addr(&*o), 10000, 4, 0, 0.5, true)
+        (
+            Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
+            GraphicObjectHandle::from_raw(addr(&*o) as usize),
+            10000,
+            4,
+            0,
+            0.5,
+            true
+        )
     );
     let log = take();
     assert!(log.contains(&format!("media load {:x}", addr(&*o))), "{log:?}");
@@ -1076,7 +1093,7 @@ fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still
         if queued {
             queue_push(token, 1, AnimatedTextureId::from_raw(0x100), e, sim_world);
         }
-        fx(e, |o| o.head.unit = EffectUnitSlot::held(handle, None));
+        fx(e, |o| o.head.unit = EffectUnitSlot::held(unit(handle), None));
         fx(e, |o| o.farm = Some(Box::new(farm)));
         let picked = sim_world.units().get(id).unwrap().physical_model.built.as_ref().unwrap().mesh.clone();
         e.release(sim_world);
@@ -1100,12 +1117,12 @@ fn queued_effects_snapshot_record_and_parts_so_post_queue_mutations_do_not_race_
     };
     let (_l, g, _o) = setup();
     let e = EffectRef::new(regions(), &MockUnits, graphics);
-    e.attach(token, 0, g.id(), kind::EXPLOSION, false, sim_world);
+    e.attach(token, None, g.id(), kind::EXPLOSION, false, sim_world);
     fx(e, |o| o.record.position = Ge3DPoint { x: 10.0, y: 20.0, z: 30.0 });
     fx(e, |x| {
         x.parts.push(Part {
             position: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 },
-            object: 0,
+            object: GraphicObjectHandle::NONE,
             tag: 10000,
             frame: 2,
             draw_frame: 2,
@@ -1149,9 +1166,9 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
             fx.record.position.x = 12.0;
             fx.record.tile_x = 1;
             fx.record.tile_y = 1;
-            fx.head.sound = 0x55;
-            fx.head.unit = EffectUnitSlot::held(0x10, Some(UnitId::from_parts(0x10, 3)));
-            fx.head.target = EffectUnitSlot::held(0x20, Some(UnitId::from_parts(0x20, 3)));
+            fx.head.sound = sound(0x55);
+            fx.head.unit = EffectUnitSlot::held(unit(0x10), Some(UnitId::from_parts(0x10, 3)));
+            fx.head.target = EffectUnitSlot::held(unit(0x20), Some(UnitId::from_parts(0x20, 3)));
         });
         e.join_list(regions(), 1, 1);
         assert_eq!(region(graphics, 1, 1), [e.id()]);
@@ -1199,7 +1216,7 @@ fn low_detail_hides_surviving_icons_but_cannot_suppress_retirement() {
         0,
     );
     let projection = |icon| {
-        let unit = EffectUnit { token, handle: 0, id: None };
+        let unit = EffectUnit { token, handle: None, id: None };
         let tick = EeGfxEffectTick { icon, ..Default::default() };
         facts_at(
             token,

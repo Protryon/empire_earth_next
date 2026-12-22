@@ -27,10 +27,14 @@ use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicAllocation, Gr
 use crate::gfx::geffect_table::TestEffect;
 
 thread_local! {
-    static GRAPHIC: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static GRAPHIC: std::cell::Cell<GraphicObjectHandle> = const { std::cell::Cell::new(GraphicObjectHandle::NONE) };
 }
 
-pub(crate) fn unit_graphic(_: &dyn ee_sim::world::game_hooks::GameWorld, _unit: u64, _: &ee_sim::World) -> u64 {
+pub(crate) fn unit_graphic(
+    _: &dyn ee_sim::world::game_hooks::GameWorld,
+    _unit: Option<UnitHandle>,
+    _: &ee_sim::World,
+) -> GraphicObjectHandle {
     GRAPHIC.with(|g| g.get())
 }
 
@@ -61,15 +65,15 @@ struct World<'a> {
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     token: ee_sim::world::WorldRead<'a>,
     unit_ids: Vec<ee_sim::ids::UnitId>,
-    unit_handles: Vec<u64>,
+    unit_handles: Vec<Option<UnitHandle>>,
     stats: Option<ee_sim::ids::StatsHandle>,
-    graphic: usize,
+    graphic: GraphicObjectHandle,
     saved_table: GraphicTable,
     effect: TestEffect,
-    kept: u64,
-    unit_model: u64,
-    target: u64,
-    none: u64,
+    kept: GraphicObjectHandle,
+    unit_model: GraphicObjectHandle,
+    target: Option<UnitHandle>,
+    none: Option<UnitHandle>,
     volcano: EeGfxModel,
     plane: u64,
 }
@@ -137,13 +141,13 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         GraphicAllocation { record: graphic, parts, names: Box::new(std::array::from_fn(|_| Box::<[u8]>::default())) },
         &ee_sim::world::game_hooks::test_shared().collision,
     );
-    let graphic = table.handles().next().unwrap();
+    let graphic = GraphicObjectHandle::from_raw(table.handles().next().unwrap());
     let effect_object = table.push(
         graphic_allocation(FGobj { mModel: h(0x7400), ..Default::default() }),
         &ee_sim::world::game_hooks::test_shared().collision,
     );
     let saved_table = ee_sim::world::game_hooks::test_shared().graphics.replace(table, |_| {});
-    stats.links.mModel = ee_sim::world::unit_class_fields::GraphicObjectHandle::from_raw(graphic);
+    stats.links.mModel = graphic;
     let effect = TestEffect::new(
         &ee_sim::world::game_hooks::test_shared().graphic_effects,
         EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
@@ -183,9 +187,9 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         (id0, h0, id1, h1, stats)
     });
     let unit_ids = vec![id0, id1];
-    let unit_handles = vec![h0, h1];
-    GRAPHIC.with(|g| g.set(graphic as u64));
-    let kept = graphic as u64;
+    let unit_handles = vec![UnitHandle::from_u64(h0), UnitHandle::from_u64(h1)];
+    GRAPHIC.with(|g| g.set(graphic));
+    let kept = graphic;
     World {
         graphics: crate::gfx::effect_obj::tests::stage(),
         session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
@@ -199,8 +203,8 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         saved_table,
         kept,
         unit_model: kept,
-        target: 0,
-        none: 0,
+        target: None,
+        none: None,
         volcano: EeGfxModel::NULL,
         plane: 0x7500,
     }
@@ -250,7 +254,7 @@ fn the_kept_objects_members_and_records() {
     let graphics = &w.session.graphics;
     assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8200).unwrap()), Some(Some(1)));
     assert_eq!(Gobj::of(graphics, w.graphic).unwrap().turret_part(|| h(0x8300).unwrap()), Some(None));
-    assert!(Gobj::of(graphics, 0).is_none());
+    assert!(Gobj::of(graphics, GraphicObjectHandle::NONE).is_none());
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.default_point(sim_world), Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 });
 }
@@ -271,7 +275,7 @@ fn retained_ids_and_address_only_effects_resolve_the_same_live_unit() {
     }
     let missing = EffectUnit {
         token: EffectScope { graphics: &w.graphics, world: &w.token, session: &w.session },
-        handle: 0,
+        handle: None,
         id: Some(w.unit_ids[0]),
     };
     assert!(w.owner.inspect(|world| missing.with_views(world, |v| v.source().is_none())));
@@ -499,7 +503,7 @@ fn tracer_constructor_picks_the_live_targets_point_before_editing_the_beam() {
         entry: EffectEntry::BetweenUnits,
         graphic_effect: w.effect.id(),
         unit: w.unit_handles[0],
-        to_unit: target,
+        to_unit: UnitHandle::from_u64(target),
         ..Default::default()
     };
     let fields = EeDataGraphicEffectFields { mKind: EE_GFX_EFFECT_KIND_TRACER_BEAM.0 as _, ..Default::default() };

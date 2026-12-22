@@ -187,10 +187,9 @@ impl OrderHost for CommandContext<'_> {
         world: &mut World,
     ) {
         use crate::gamecpp::fx_world;
-        let unit = UnitHandle::opt_u64(on);
         let made = WorldScope::outputs(world).apply(|scope| {
             let effects = fx_world::published(scope.token())?;
-            effects.target_marker(scope.token(), unit, Ge3DPoint { x, y, z }, effect as u32, world)
+            effects.target_marker(scope.token(), on, Ge3DPoint { x, y, z }, effect as u32, world)
         });
         // no effect was made: 0 is none's handle
         if let Some(effects) = fx_world::published(&ee_sim::world::WorldRead::borrowed(world)) {

@@ -26,7 +26,6 @@ use super::render_object::apply_lighting;
 use super::ro_lists::Layer;
 use super::ro_raster::raster_table as raster;
 use super::ro_units::RU_UNIT_PANEL_ACTIVE;
-use super::P;
 use ee_render::renderer::system::System;
 
 /// The panel corners of the UI's z-buffer clears (.rdata 0x441c00..: the unit panel's right, the panels' top, the
@@ -191,7 +190,7 @@ fn gs_lists(frame: &rfil::EeGfxRfilFrame<'_>, shadows: &mut Vec<EeGfxShadow>, un
         if u.category == GS_SUBMERGED_NAVAL || !(u.shadow_scale > 0.0) {
             continue;
         }
-        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source as P)) else {
+        let Some(object) = frame.graphics.and_then(|g| ee_render::gfx::effect_reads::Gobj::of(g, u.source)) else {
             continue;
         };
         units.push(EeGfxUnitShadow {
@@ -744,19 +743,17 @@ pub(super) fn rc_fill(
     let handles = super::ro_lists::with_pools(|p| {
         p.units[..p.unit_count as usize]
             .iter()
-            .map(|u| u.head.info)
-            .chain(p.ghosts.iter().map(|g| g.unit.head.info))
+            .filter_map(|u| u.head.info)
+            .chain(p.ghosts.iter().filter_map(|g| g.unit.head.info))
             .collect::<Vec<_>>()
     });
     use ee_sim::units::group_obj::GroupRecords;
     let (picked, world_key, classes) = {
         let world = sim_world;
         let (player, group) = world.current_selection().expect("RFIL player");
-        let picked = if info.picked_unit == 0 {
-            -1
-        } else {
-            world.units().get_by_handle(info.picked_unit as u64).expect("live picked unit").rts.mUnitID as i32
-        };
+        let picked = info.picked_unit.map_or(-1, |unit| {
+            world.units().get_by_handle(unit.raw_u64()).expect("live picked unit").rts.mUnitID as i32
+        });
         let world_key = super::render_object::world_key(owner, world, player, group);
         (picked, world_key, rfil::ClassNames::capture(world, handles))
     };

@@ -386,14 +386,18 @@ pub(crate) fn present_graphic(
     action: ee_sim::world::outputs::ScenarioGraphic,
     sim_world: &mut ee_sim::World,
 ) {
+    use ee_sim::ids::UnitHandle;
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Load(id) => return crate::preload_media::effect_media(environment, id.handle(), true),
         Unload(id) => return crate::preload_media::effect_media(environment, id.handle(), false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
-        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from, to }),
-        Unit(id, unit) => (id, EffectSite::Unit { unit, keeps_unit: false, goal_index: 0 }),
+        Between(id, units) => {
+            let [from, to] = units.map(UnitHandle::from_u64);
+            (id, EffectSite::BetweenUnits { from, to })
+        }
+        Unit(id, unit) => (id, EffectSite::Unit { unit: UnitHandle::from_u64(unit), keeps_unit: false, goal_index: 0 }),
     };
     super::fx_world::create(Some(graphic), site, sim_world);
 }

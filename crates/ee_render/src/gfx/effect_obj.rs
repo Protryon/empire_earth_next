@@ -25,8 +25,9 @@ use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::graphic_effects::EffectMediaSetup;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::{self, EeGfxEffect2DHost};
@@ -76,30 +77,30 @@ const OWN_POSITION: u32 = 10000;
 /// The saved id of no unit (`USavedPointer`'s -1).
 const NO_UNIT_SAVED: u32 = u32::MAX;
 
-/// A unit an effect holds: none, its saved id from `Load` to `RepairPointers`, or a live unit. A live unit keeps the
-/// transitional handle that ee_sim's effect-unit calls still take beside the arena generation retained for it (none
-/// for the marching line's ends, which hold no generation).
+/// A unit an effect holds: none, its saved id from `Load` to `RepairPointers`, or a live unit. A live unit keeps its
+/// handle, which ee_sim's effect-unit calls take, beside the arena generation retained for it (none for the marching
+/// line's ends, which hold no generation).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EffectUnitSlot {
     #[default]
     Empty,
     Saved(u32),
     Held {
-        handle: std::num::NonZeroU64,
+        handle: UnitHandle,
         id: Option<UnitId>,
     },
 }
 
 impl EffectUnitSlot {
-    /// A live unit by its handle and retained generation (handle 0: none).
-    pub fn held(handle: u64, id: Option<UnitId>) -> Self {
-        std::num::NonZeroU64::new(handle).map_or(Self::Empty, |handle| Self::Held { handle, id })
+    /// A live unit by its handle and retained generation.
+    pub fn held(handle: Option<UnitHandle>, id: Option<UnitId>) -> Self {
+        handle.map_or(Self::Empty, |handle| Self::Held { handle, id })
     }
-    /// The live unit's handle (0: none or saved).
-    pub fn handle(self) -> u64 {
+    /// The live unit's handle (none without one, or while saved).
+    pub fn handle(self) -> Option<UnitHandle> {
         match self {
-            Self::Held { handle, .. } => handle.get(),
-            _ => 0,
+            Self::Held { handle, .. } => Some(handle),
+            _ => None,
         }
     }
     /// The live unit's retained generation.
@@ -114,7 +115,7 @@ impl EffectUnitSlot {
         match self {
             Self::Empty => 0,
             Self::Saved(id) => id,
-            Self::Held { handle, .. } => handle.get() as u32,
+            Self::Held { handle, .. } => handle.raw() as u32,
         }
     }
     /// The C++'s member is non-null.
@@ -127,6 +128,10 @@ impl EffectUnitSlot {
     }
 }
 
+/// A playing sound an effect holds a reference to, by the sound manager's number for its node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundNode(pub std::num::NonZeroUsize);
+
 /// What the effects and their host read of an effect (`EEEffect`'s members).
 #[derive(Debug, Default)]
 pub struct EeGfxEffectHead {
@@ -137,11 +142,11 @@ pub struct EeGfxEffectHead {
     /// the 2D kinds' shared plane model (built in Rust, referenced)
     pub model: EeGfxModel,
     /// the kept graphic object (an `EEGraphicObject*`, its media loaded) and the additive pass's unit model
-    pub graphic_object: u64,
-    pub unit_model: u64,
-    /// the animation sound (the rain's loop) and the rain's thunder (`SESMInstanceNode*`, referenced)
-    pub sound: u64,
-    pub rumble: u64,
+    pub graphic_object: GraphicObjectHandle,
+    pub unit_model: GraphicObjectHandle,
+    /// the animation sound (the rain's loop) and the rain's thunder, both referenced
+    pub sound: Option<SoundNode>,
+    pub rumble: Option<SoundNode>,
     /// the tracer beam's target unit (referenced; its saved id from `Load` to `RepairPointers`, `NO_UNIT_SAVED`
     /// for none)
     pub target: EffectUnitSlot,
@@ -161,7 +166,7 @@ pub struct EeGfxEffectHead {
 pub(crate) struct Part {
     pub position: Ge3DPoint,
     /// its graphic object (`LoadMedia` when made, `UnloadMedia` by the effect)
-    pub object: u64,
+    pub object: GraphicObjectHandle,
     /// the tag point's index ([`OWN_POSITION`] for the effect's own position)
     pub tag: u32,
     pub frame: u32,
@@ -175,7 +180,7 @@ pub(crate) struct Part {
 struct EffectMedia {
     table: std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
     graphics: std::sync::Arc<ee_sim::geom::graphic_store::GraphicLibrary>,
-    handle: usize,
+    effect: GraphicEffectId,
     /// loads or releases a row's media ([`EeGfxEffectWorld::effect_graphic`])
     effect_graphic: EffectGraphic,
 }
@@ -185,11 +190,11 @@ pub type EffectGraphic =
     fn(&ee_sim::geom::graphic_store::GraphicLibrary, std::sync::Arc<ee_sim::geom::graphic_store::GraphicRow>, bool);
 
 impl EffectMedia {
-    fn attach(token: EffectScope<'_>, handle: usize) -> Self {
+    fn attach(token: EffectScope<'_>, effect: GraphicEffectId) -> Self {
         Self {
             table: token.session.graphic_effects.clone(),
             graphics: token.session.graphics.clone(),
-            handle,
+            effect,
             effect_graphic: token.effects().world().effect_graphic,
         }
     }
@@ -197,7 +202,7 @@ impl EffectMedia {
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        for row in self.table.media_rows(&self.graphics, self.handle, false) {
+        for row in self.table.media_rows(&self.graphics, self.effect.handle(), false) {
             (self.effect_graphic)(&self.graphics, row, false);
         }
     }
@@ -227,7 +232,7 @@ pub use ee_sim::world::effect_store::EffectTick as EeGfxEffectTick;
 pub enum EffectArg {
     #[default]
     None,
-    Unit(u64),
+    Unit(Option<UnitHandle>),
     Point(Ge3DPoint),
     Line(Ge3DLine),
 }
@@ -266,7 +271,7 @@ impl EeGfxEffectAsk<'_> {
     }
 
     /// The graphic object of the 2D part `index` (the impact's sound reads the first one's).
-    pub fn part_object(&self, index: u32) -> u64 {
+    pub fn part_object(&self, index: u32) -> GraphicObjectHandle {
         self.parts.borrow()[index as usize].object
     }
 }
@@ -279,29 +284,29 @@ pub type EffectOwner = dyn ee_sim::world::game_hooks::GameWorld;
 #[cfg(test)]
 pub type EffectOwner = dyn tests::MockEffectOwner;
 
-fn release_endpoint(owner: &EffectOwner, unit: u64, sim_world: &mut ee_sim::World) {
+fn release_endpoint(owner: &EffectOwner, unit: UnitHandle, sim_world: &mut ee_sim::World) {
     // The legacy marching-line endpoints are stored without generation IDs.
     #[cfg(not(test))]
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, unit.raw_u64(), sim_world);
     #[cfg(test)]
-    owner.release_effect_unit(unit, None, sim_world);
+    owner.release_effect_unit(unit.raw_u64(), None, sim_world);
 }
 
 /// Which retained unit supplies the remembered silhouette on a hidden tile.
 #[derive(Clone, Copy, Debug)]
 pub enum Silhouette {
-    Unit(u64),
-    ComplexUnit(u64),
+    Unit(UnitHandle),
+    ComplexUnit(UnitHandle),
 }
 
 /// The game services registered for new effects.
 pub struct EeGfxEffectWorld {
     pub effect_graphic: EffectGraphic,
     /// an `EEGraphicObject`'s `LoadMedia` (its result) / `UnloadMedia`
-    pub media_load: fn(object: u64) -> i32,
-    pub media_unload: fn(object: u64),
+    pub media_load: fn(object: GraphicObjectHandle) -> i32,
+    pub media_unload: fn(object: GraphicObjectHandle),
     /// a sound node stopped (`gSoundManager->Stop(node, false)`) and dereferenced
-    pub sound_release: fn(node: u64),
+    pub sound_release: fn(node: SoundNode),
     /// `EESoundObject::Get(id)`'s `UnloadMedia` / `LoadMedia` (none: nothing)
     pub sound_object_unload: fn(id: u32),
     pub sound_object_load: fn(id: u32),
@@ -320,8 +325,7 @@ pub struct EeGfxEffectWorld {
     pub screen: fn(preferences: bool) -> u32,
     /// the raster table (`gEERustRaster`)
     pub raster: &'static EeGfxRaster,
-    /// a unit's graphic (`EEUnit::GetModel`, a virtual: a foundation shows its player's class graphic)
-    pub unit_graphic: fn(owner: &dyn ee_sim::world::game_hooks::GameWorld, unit: u64, sim_world: &ee_sim::World) -> u64,
+    pub unit_graphic: effect_reads::UnitGraphic,
     /// the weather storms' map
     pub storm: crate::gfx::effect_common::EeGfxStormHost,
     /// the 3D and the 2D kinds' C++ answers (their context: the call's [`EeGfxEffectAsk`])
@@ -495,7 +499,7 @@ impl EffectRef<'_> {
     pub fn attach(
         self,
         token: EffectScope<'_>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         graphic_effect: Option<GraphicEffectId>,
         kind: EffectKind,
         keeps_unit: bool,
@@ -503,9 +507,9 @@ impl EffectRef<'_> {
     ) {
         let w = token.effects().world();
         let units = effect_units(self);
-        let unit_id = if unit == 0 { None } else { units.retain_effect_unit(unit, sim_world) };
+        let unit_id = unit.and_then(|unit| units.retain_effect_unit(unit.raw_u64(), sim_world));
         let slot = EffectUnitSlot::held(unit, unit_id);
-        let media = graphic_effect.map(|g| EffectMedia::attach(token, g.handle()));
+        let media = graphic_effect.map(|g| EffectMedia::attach(token, g));
         let replaced = self.with(|fx| {
             fx.record.init();
             fx.head.unit = slot;
@@ -578,7 +582,7 @@ impl EffectRef<'_> {
             Retirement::Queued(units, links, farm) => {
                 // The simulation is done with the field now, not when the renderer has drawn it.
                 if let Some(farm) = farm {
-                    farm.end(links.unit.handle(), sim_world);
+                    farm.end(UnitHandle::opt_u64(links.unit.handle()), sim_world);
                 }
                 release_targets(units, &links, sim_world);
                 release_attachment(units, &links, sim_world);
@@ -606,9 +610,8 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
         remove_regions(e, fx);
     }
     for s in [&mut fx.head.sound, &mut fx.head.rumble] {
-        if *s != 0 {
-            (w.sound_release)(*s);
-            *s = 0;
+        if let Some(node) = s.take() {
+            (w.sound_release)(node);
         }
     }
     if k == kind::RAIN {
@@ -622,7 +625,7 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
     }
     if k == kind::FARM {
         if let Some(farm) = fx.farm.take() {
-            farm.end(fx.head.unit.handle(), sim_world);
+            farm.end(UnitHandle::opt_u64(fx.head.unit.handle()), sim_world);
         }
         models[1] = fx.record.farm.ground;
         models[2] = fx.record.farm.ground_copy;
@@ -636,9 +639,9 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
             release_model(&fx.graphics, models[0], system.as_deref_mut());
         }
         let object = if i == 0 { &mut fx.head.graphic_object } else { &mut fx.head.unit_model };
-        if *object != 0 {
+        if !object.is_null() {
             (w.media_unload)(*object);
-            *object = 0;
+            *object = GraphicObjectHandle::NONE;
         }
     }
     let h = &mut fx.head;
@@ -657,20 +660,20 @@ fn destroy(e: EffectRef<'_>, fx: &mut Effect, mut system: Option<&mut System>, s
 fn release_targets(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     // a saved target holds no generation: nothing to release
     if let EffectUnitSlot::Held { handle, id } = h.target {
-        units.release_effect_unit(handle.get(), id, sim_world);
+        units.release_effect_unit(handle.raw_u64(), id, sim_world);
     }
     // the marching line's units (not referenced by a repair: as the original); still saved ids after a load that
     // failed before the repair: no units
     for end in [h.from_unit, h.to_unit] {
         if let EffectUnitSlot::Held { handle, .. } = end {
-            release_endpoint(units, handle.get(), sim_world);
+            release_endpoint(units, handle, sim_world);
         }
     }
 }
 
 fn release_attachment(units: &EffectOwner, h: &EeGfxEffectHead, sim_world: &mut ee_sim::World) {
     if let EffectUnitSlot::Held { handle, id } = h.unit {
-        units.release_effect_unit(handle.get(), id, sim_world);
+        units.release_effect_unit(handle.raw_u64(), id, sim_world);
     }
 }
 
@@ -703,9 +706,9 @@ impl EffectRef<'_> {
         let w = self.world();
         self.with(|fx| {
             let k = fx.record.kind;
-            if (k == kind::PARTICLE_3D || k == kind::PARTICLE_2D) && fx.head.graphic_object != 0 {
+            if (k == kind::PARTICLE_3D || k == kind::PARTICLE_2D) && !fx.head.graphic_object.is_null() {
                 (w.media_unload)(fx.head.graphic_object);
-                fx.head.graphic_object = 0;
+                fx.head.graphic_object = GraphicObjectHandle::NONE;
             }
             if k == kind::MARCHING_LINE {
                 remove_regions(self, fx);
@@ -754,7 +757,7 @@ fn tile_visible(
             }
         }
         if !seen {
-            seen = (w.doppelganger)([x, y], Silhouette::ComplexUnit(unit.handle), sim_world);
+            seen = (w.doppelganger)([x, y], Silhouette::ComplexUnit(unit.handle.expect("a farm's unit")), sim_world);
         }
         return seen;
     }
@@ -763,7 +766,7 @@ fn tile_visible(
         return seen;
     }
     let unit = ask.head().unit.handle();
-    let held = (w.doppelganger)([x, y], Silhouette::Unit(unit), sim_world);
+    let held = unit.is_some_and(|unit| (w.doppelganger)([x, y], Silhouette::Unit(unit), sim_world));
     if held {
         r.wall.seen = true;
     }
@@ -1041,12 +1044,12 @@ impl EffectRef<'_> {
 impl EffectRef<'_> {
     /// `ReplaceUnit`: the effect on `old` moves to `new` unless it keeps its unit; the marching line's ends and the
     /// tracer beam's target (unless it keeps its unit) too; the farm's is empty.
-    pub fn replace_unit(self, old: u64, new: u64, sim_world: &mut ee_sim::World) {
+    pub fn replace_unit(self, old: UnitHandle, new: UnitHandle, sim_world: &mut ee_sim::World) {
         self.with(|fx| replace_unit(fx, old, new, sim_world));
     }
 }
 
-fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::World) {
+fn replace_unit(fx: &mut Effect, old: UnitHandle, new: UnitHandle, sim_world: &mut ee_sim::World) {
     let units = fx.units;
     let k = fx.record.kind;
     if k == kind::FARM {
@@ -1054,9 +1057,10 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::Wor
     }
     let keeps = fx.record.keeps_unit;
     let h = &mut fx.head;
-    if h.unit.handle() == old && !keeps {
-        units.release_effect_unit(h.unit.handle(), h.unit.id(), sim_world);
-        h.unit = EffectUnitSlot::held(new, units.retain_effect_unit(new, sim_world));
+    let retain = |world: &mut ee_sim::World| units.retain_effect_unit(new.raw_u64(), world);
+    if h.unit.handle() == Some(old) && !keeps {
+        units.release_effect_unit(old.raw_u64(), h.unit.id(), sim_world);
+        h.unit = EffectUnitSlot::held(Some(new), retain(sim_world));
     }
     for i in 0..3 {
         let moves = if i < 2 { k == kind::MARCHING_LINE } else { k == kind::TRACER_BEAM && !keeps };
@@ -1065,15 +1069,15 @@ fn replace_unit(fx: &mut Effect, old: u64, new: u64, sim_world: &mut ee_sim::Wor
             1 => &mut h.to_unit,
             _ => &mut h.target,
         };
-        if moves && old == end.handle() {
+        if moves && end.handle() == Some(old) {
             if i == 2 {
-                units.release_effect_unit(end.handle(), end.id(), sim_world);
+                units.release_effect_unit(old.raw_u64(), end.id(), sim_world);
             } else {
-                release_endpoint(units, end.handle(), sim_world);
+                release_endpoint(units, old, sim_world);
             }
-            let held = units.retain_effect_unit(new, sim_world);
+            let held = retain(sim_world);
             // the ends keep no generation (their releases are by handle)
-            *end = EffectUnitSlot::held(new, if i == 2 { held } else { None });
+            *end = EffectUnitSlot::held(Some(new), if i == 2 { held } else { None });
         }
     }
 }
@@ -1107,14 +1111,14 @@ impl EffectRef<'_> {
 /// kept when its media loads.
 struct LoadParts<'a> {
     /// the media's choice, the world it draws from and the load ([`EeGfxEffectWorld::media_load`])
-    media: Option<(EffectMediaSetup<'a>, &'a mut ee_sim::World, fn(u64) -> i32)>,
+    media: Option<(EffectMediaSetup<'a>, &'a mut ee_sim::World, fn(GraphicObjectHandle) -> i32)>,
     parts: &'a mut Vec<Part>,
 }
 
 impl EffectParts for LoadParts<'_> {
     fn push(&mut self, p: &EeGfxEffectPart) -> i32 {
         let Some((media, sim_world, load)) = &mut self.media else { return 10 };
-        let object = media.select(sim_world) as u64;
+        let object = GraphicObjectHandle::from_raw(media.select(sim_world));
         let res = load(object);
         if res == 0 {
             self.parts.push(Part {
@@ -1158,7 +1162,7 @@ impl EffectRef<'_> {
         self.with(|fx| effect_state::load_base(&mut fx.record, &mut File(f), &mut loaded));
         if loaded.has_graphic_effect {
             let g = token.session.graphic_effects.id(loaded.graphic_effect_id);
-            let media = g.map(|g| EffectMedia::attach(token, g.handle()));
+            let media = g.map(|g| EffectMedia::attach(token, g));
             let replaced = self.with(|fx| {
                 fx.head.graphic_effect = g;
                 media.and_then(|m| fx.media.replace(m))
@@ -1246,7 +1250,13 @@ impl EffectRef<'_> {
     }
 }
 
-fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> u64) -> [EffectUnitSlot; 2] {
+/// The unit with the saved id, retained for the effect.
+fn restore_unit(units: &EffectOwner, id: u32, sim_world: &mut ee_sim::World) -> (Option<UnitHandle>, Option<UnitId>) {
+    let (unit, generation) = units.restore_effect_unit(id, sim_world);
+    (UnitHandle::from_u64(unit), generation)
+}
+
+fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHandle>) -> [EffectUnitSlot; 2] {
     ends.map(|end| match end.saved_value() {
         0 => end,
         id => EffectUnitSlot::held(lookup(id), None),
@@ -1264,8 +1274,8 @@ impl EffectRef<'_> {
         }
         let mut res = 0;
         let id = self.with(|fx| fx.head.unit.saved_value());
-        let (unit, unit_id) = if id == 0xffff_ffff { (0, None) } else { units.restore_effect_unit(id, sim_world) };
-        if id != 0xffff_ffff && unit == 0 {
+        let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { restore_unit(units, id, sim_world) };
+        if id != NO_UNIT_SAVED && unit.is_none() {
             res = REMOVE;
         }
         let (regions, tile, is_2d, target, ends) = self.with(|fx| {
@@ -1283,13 +1293,13 @@ impl EffectRef<'_> {
         }
         if k == kind::TRACER_BEAM {
             let (target, target_id) = if res == 0 && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
-                let restored = units.restore_effect_unit(target.saved_value(), sim_world);
-                if restored.0 == 0 {
+                let restored = restore_unit(units, target.saved_value(), sim_world);
+                if restored.0.is_none() {
                     res = REMOVE;
                 }
                 restored
             } else {
-                (0, None)
+                (None, None)
             };
             self.with(|fx| fx.head.target = EffectUnitSlot::held(target, target_id));
             return res;
@@ -1299,9 +1309,11 @@ impl EffectRef<'_> {
                 if ends.iter().any(|end| end.saved_value() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
-                    let repaired = repair_line(ends, |id| ee_sim::units::uu_cases::world_unit_in(sim_world, id));
+                    let repaired = repair_line(ends, |id| {
+                        UnitHandle::from_u64(ee_sim::units::uu_cases::world_unit_in(sim_world, id))
+                    });
                     #[cfg(test)]
-                    let repaired = repair_line(ends, |id| units.effect_unit_by_id(id));
+                    let repaired = repair_line(ends, |id| UnitHandle::from_u64(units.effect_unit_by_id(id)));
                     repaired
                 } else {
                     ends
@@ -1335,7 +1347,7 @@ fn create_parts(
     let mut height = 1.0f32;
     let unit = attached_unit(token, &ask.head());
     let graphic_effect = ask.head().graphic_effect;
-    if unit.handle != 0 {
+    if unit.handle.is_some() {
         let (point, animation, stats_scale, physical) = unit.read(sim_world, |w, u| {
             let c = u.complex_unit_in(w);
             let physical = c.as_ref().map(effect_reads::physical);
@@ -1351,7 +1363,7 @@ fn create_parts(
         position = point;
         let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
-        let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world) as usize);
+        let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world));
         let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
         let terrain = effect_reads::terrain(sim_world);
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
@@ -1377,10 +1389,10 @@ fn create_parts(
                 crate::gfx::tags::scale(&mut t, scale);
                 let mut maximum = 0.0f32;
                 for i in 0..list.len() {
-                    let object = media.select(sim_world) as u64;
+                    let object = GraphicObjectHandle::from_raw(media.select(sim_world));
                     (w.media_load)(object);
                     let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
-                    let start = Gobj::of(&token.session.graphics, object as usize)
+                    let start = Gobj::of(&token.session.graphics, object)
                         .as_ref()
                         .map(|g| g.frames(0))
                         .unwrap_or_default()
@@ -1400,13 +1412,10 @@ fn create_parts(
                 height = (f64::from(maximum)).sqrt() as f32 + size;
             }
             None => {
-                let object = media.select(sim_world) as u64;
+                let object = GraphicObjectHandle::from_raw(media.select(sim_world));
                 (w.media_load)(object);
-                let start = Gobj::of(&token.session.graphics, object as usize)
-                    .as_ref()
-                    .map(|g| g.frames(0))
-                    .unwrap_or_default()
-                    .start;
+                let start =
+                    Gobj::of(&token.session.graphics, object).as_ref().map(|g| g.frames(0)).unwrap_or_default().start;
                 ask.parts.borrow_mut().push(Part {
                     position,
                     object,
@@ -1425,17 +1434,16 @@ fn create_parts(
 /// location (`EEE2DFire::UpdatePart`; nothing without a complex unit).
 fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &ee_sim::World) -> EeGfx2DPoint {
     let unit = attached_unit(token, &ask.head());
-    let physical = unit.read(sim_world, |w, u| u.complex_unit_in(w).map(|c| (c.handle(), effect_reads::physical(&c))));
+    let physical = unit.read(sim_world, |w, u| {
+        u.complex_unit_in(w).map(|c| (UnitHandle::from_u64(c.handle()), effect_reads::physical(&c)))
+    });
     let Some((complex, p)) = physical else { return EeGfx2DPoint::default() };
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model = Gobj::of(
-            &token.session.graphics,
-            (ask.effect.world().unit_graphic)(ask.owner, complex, sim_world) as usize,
-        )
-        .as_ref()
-        .and_then(|g| g.shared_model());
+        let model = Gobj::of(&token.session.graphics, (ask.effect.world().unit_graphic)(ask.owner, complex, sim_world))
+            .as_ref()
+            .and_then(|g| g.shared_model());
         offset = crate::gfx::effect_reads::model_tag_point(
             &token.graphics.media().models,
             model,
@@ -1472,7 +1480,7 @@ fn facts_at(
         free_camera: token.session.camera.free(),
         speed: tick.speed,
         world_speed: tick.world_speed,
-        has_unit: unit.handle != 0,
+        has_unit: unit.handle.is_some(),
         ..EeGfxGraphicFacts::default()
     };
     // Steps can consume health. The only other consumers are shield
@@ -1484,7 +1492,7 @@ fn facts_at(
         EeGfxEffect3DOp::Queue => matches!(kind, kind::FARM | crate::gfx::effect_parts::EE_GFX_EFFECT_KIND_FIRE),
         _ => false,
     };
-    if unit.handle != 0 && needs_health {
+    if unit.handle.is_some() && needs_health {
         f.unit_hit_points = unit.read(sim_world, |_, u| u.hit_points() as i32);
     }
     if g.is_some() {
@@ -1559,21 +1567,21 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
 pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let object = Gobj::of(&token.session.graphics, ask.head().graphic_object as usize);
+    let object = Gobj::of(&token.session.graphics, ask.head().graphic_object);
     let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(true) as usize));
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`; its `LoadMedia`
 pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
-    let object = media.select(sim_world) as u64;
+    let object = GraphicObjectHandle::from_raw(media.select(sim_world));
     ask.head().graphic_object = object;
     (ask.effect.world().media_load)(object)
 }
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`); its `LoadMedia`
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
     let g = ask.head().graphic_effect;
-    let object = token.graphic(g).object().map_or(0, |o| o.handle() as u64);
+    let object = token.graphic(g).object().map_or(GraphicObjectHandle::NONE, |o| o.handle());
     ask.head().graphic_object = object;
     (ask.effect.world().media_load)(object)
 }
@@ -1581,10 +1589,10 @@ pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> i32 {
 pub(super) fn a_reload_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
     let Some(media) = ask.media_setup(token) else { return 10 };
     let previous = ask.head().graphic_object;
-    let object = media.select(sim_world) as u64;
+    let object = GraphicObjectHandle::from_raw(media.select(sim_world));
     ask.head().graphic_object = object;
     let res = (ask.effect.world().media_load)(object);
-    if previous != 0 {
+    if !previous.is_null() {
         (ask.effect.world().media_unload)(previous);
     }
     res
@@ -1640,12 +1648,10 @@ pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
     q.done = p.done;
 }
 pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
-    Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().map(|g| g.frames(0)).unwrap_or_default()
+    Gobj::of(&token.session.graphics, ask.part_object(index)).as_ref().map(|g| g.frames(0)).unwrap_or_default()
 }
 pub(super) fn a_part_texture(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
-    EeGfxTexture::loaded(
-        Gobj::of(&token.session.graphics, ask.part_object(index) as usize).as_ref().and_then(|g| g.texture(0)),
-    )
+    EeGfxTexture::loaded(Gobj::of(&token.session.graphics, ask.part_object(index)).as_ref().and_then(|g| g.texture(0)))
 }
 pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
     for p in ask.parts.borrow_mut().iter_mut() {
@@ -1767,7 +1773,7 @@ pub(super) fn a_create_linked(
         (EeGfxEffect3DOp::CreateLine | EeGfxEffect3DOp::CreateAt, _) => unreachable!("a constructor's argument"),
         (_, arg) => {
             args.entry = EffectEntry::Unit;
-            args.unit = if let EffectArg::Unit(unit) = arg { unit } else { 0 };
+            args.unit = if let EffectArg::Unit(unit) = arg { unit } else { None };
         }
     }
     create_current(token, &args, sim_world)
@@ -2133,13 +2139,13 @@ impl QueuedEffect {
         Self {
             effect: e.id(),
             is_2d: h.is_2d,
-            graphic_object: Gobj::of(&token.session.graphics, h.graphic_object as usize),
-            unit_model: Gobj::of(&token.session.graphics, h.unit_model as usize),
+            graphic_object: Gobj::of(&token.session.graphics, h.graphic_object),
+            unit_model: Gobj::of(&token.session.graphics, h.unit_model),
             volcano_model: h.volcano_model,
             plane_model: h.model,
             record,
             facts,
-            parts: fx.parts.iter().map(|p| (*p, Gobj::of(&token.session.graphics, p.object as usize))).collect(),
+            parts: fx.parts.iter().map(|p| (*p, Gobj::of(&token.session.graphics, p.object))).collect(),
             marching_grounds,
         }
     }
@@ -2204,9 +2210,9 @@ fn queue_snapshot(
     // A zero handle is intentional for effects without a model. A nonzero
     // handle that failed to resolve belongs to a retired catalog. Discard
     // that draw before acquiring any queue references.
-    if (fx.head.graphic_object != 0 && snapshot.graphic_object.is_none())
-        || (fx.head.unit_model != 0 && snapshot.unit_model.is_none())
-        || snapshot.parts.iter().any(|(part, object)| part.object != 0 && object.is_none())
+    if (!fx.head.graphic_object.is_null() && snapshot.graphic_object.is_none())
+        || (!fx.head.unit_model.is_null() && snapshot.unit_model.is_none())
+        || snapshot.parts.iter().any(|(part, object)| !part.object.is_null() && object.is_none())
     {
         return;
     }

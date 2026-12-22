@@ -109,6 +109,8 @@ Checked:
 - Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
   replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
 - `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.
+- Pictures against the base: all 27 frames of the 6 sessions identical, largest channel difference 0. The editor session
+  passed on its second try, with the longer wait for a scene's frame.
 
 ### Slice 3: the frame target
 
@@ -130,3 +132,35 @@ What differs, on purpose:
 - A screenshot in a 16-bit mode keeps 8 bits a channel; the 565 surface it came from is gone.
 - Frames that are not shown (a minimized window) wait for the GPU like the shown ones, two in flight; GX allowed eight
   submissions.
+
+### Slice 4: the survivors move
+
+`ge/` and `geval/` are gone, so none of the three folders is left.
+
+- The GE math's golden test sits beside the math it checks (`ee_base/src/math/`), the pixel formats are
+  `ee_data::pixel` (with tests of their own), the viewport is `ee_sim::geom::viewport`, which the simulation already had.
+- `gfx/light.rs`, `renderer/model_geom.rs` and `renderer/vertex_color.rs` hold the light, the frames of a model and the
+  packed colours.
+
+### Slices 5 and 6: owners instead of statics
+
+`ee_render` had 23 statics outside its tests. Three are left, all of the `EE_TEXTURE_PACK_LOG` diagnostic
+(`renderer/texture_pack_log.rs`): the texture lookup and the UI theme that write to it have no owner at hand.
+
+- `GameMedia` (reached through `Graphics` without the graphics lock) owns the fill capture and the live effects:
+  the effect arena, the map's effect regions and the render queues, with the game's answers they were made with.
+  `LiveEffects::new` takes those answers, so an effect can no longer run before they are registered.
+- The effect batches belong to the `Renderer`, the planes' models to the `GameScene`, the window's size to the window.
+- An effect is named by an `EffectRef` (its id and the live effects it is in); a holder outside the frame, such as a
+  storm, keeps an owned `EffectLink`.
+
+### Slice 7: handles and names
+
+- Textures of the terrain plan and the render queues are `Option<AnimatedTextureId>`. The plan still orders them by the
+  id's number, as before.
+- The fill, the capture, the picker and the effects name units, players, classes and graphic objects by `UnitHandle`,
+  `PlayerHandle`, `UnitClassHandle` and `GraphicObjectHandle`; an effect's sounds are `SoundNode`. The capture's digests
+  still write the numbers, so its records keep their meaning.
+- `EeAppCameraFields` and `EeAppCameraKey` were the last records of the crate with `mFoo` names.
+- ee_sim's own calls (`retain_effect_unit`, `farm::install`, `UnitView::from_world_handle`) still take a `u64`; the
+  effects convert where they call them.

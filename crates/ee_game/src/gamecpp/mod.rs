@@ -272,9 +272,9 @@ pub(crate) fn campaign_load_file(
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
-pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(p, load)
+/// Loads or unloads a graphic object's media.
+pub(crate) fn media_load(object: ee_sim::world::unit_class_fields::GraphicObjectHandle, load: bool) -> i32 {
+    crate::preload_media::media_load_inner(object.raw(), load)
 }
 
 /// Loads or unloads a sound object by sound-table index.

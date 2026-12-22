@@ -12,7 +12,6 @@ pub(crate) use stubs::*;
 
 #[cfg(test)]
 mod stubs {
-    use super::super::P;
     use ee_base::math::types::GeRectangle;
 
     pub(crate) fn window_size(_: bool) -> u32 {
@@ -29,7 +28,11 @@ mod stubs {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
     pub(crate) fn set_viewport_ortho_rect(_: &ee_render::camera::GameCamera, _: &GeRectangle) {}
-    pub(crate) fn gobj_frame_count(_: &ee_sim::world::game_hooks::SharedWorld, _: P, _: usize) -> u32 {
+    pub(crate) fn gobj_frame_count(
+        _: &ee_sim::world::game_hooks::SharedWorld,
+        _: ee_sim::world::unit_class_fields::GraphicObjectHandle,
+        _: usize,
+    ) -> u32 {
         0
     }
     pub(crate) fn draw_unit_lists(
@@ -45,7 +48,7 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use super::super::{rast, P};
+    use super::super::rast;
     use ee_base::math::types::GeRectangle;
     use ee_render::gfx::effect_reads::Gobj;
 
@@ -73,7 +76,11 @@ mod imp {
     pub(crate) fn window_size(height: bool) -> u32 {
         crate::gamecpp::published_window_size().map_or(0, |(w, h)| if height { h } else { w })
     }
-    pub(crate) fn gobj_frame_count(session: &ee_sim::world::game_hooks::SharedWorld, gobj: P, idx: usize) -> u32 {
+    pub(crate) fn gobj_frame_count(
+        session: &ee_sim::world::game_hooks::SharedWorld,
+        gobj: ee_sim::world::unit_class_fields::GraphicObjectHandle,
+        idx: usize,
+    ) -> u32 {
         Gobj::of(&session.graphics, gobj)
             .and_then(|g| g.model(idx))
             .and_then(|id| session.models.info(id))

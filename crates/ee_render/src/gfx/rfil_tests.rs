@@ -28,15 +28,15 @@ fn pointers_are_named_by_first_use_in_the_record() {
 fn frame_class_names_keep_live_types_and_zero_retired_handles() {
     let mut world = ee_sim::World::new();
     let slot = ee_sim::ids::ClassId::new(6);
-    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new()).raw_u64();
+    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new());
     let mut class = ee_sim::world::UnitClass::new();
     class.fields.mUnitType = 77;
-    let live = world.unit_classes_mut().insert(slot, class).raw_u64();
-    let names = ClassNames::capture(&world, [retired, live, 0, live]);
+    let live = world.unit_classes_mut().insert(slot, class);
+    let names = ClassNames::capture(&world, [retired, live, live]);
     drop(world);
-    assert_eq!(names.name(retired), 0);
-    assert_eq!(names.name(0), 0);
-    assert_eq!(names.name(live), 77);
+    assert_eq!(names.name(Some(retired)), 0);
+    assert_eq!(names.name(None), 0);
+    assert_eq!(names.name(Some(live)), 77);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn texture_maps_name_keys_by_their_lowest_entry() {
 fn a_frame_of_objects_writes_its_keys_pools_and_lists() {
     let shadow = EeGfxFillObject {
         location: [1.0, 2.0, 3.0],
-        object: 0,
+        object: ee_sim::world::unit_class_fields::GraphicObjectHandle::NONE,
         model_scale: 1.0,
         selection_size: 0.0,
         scale: 0.5,

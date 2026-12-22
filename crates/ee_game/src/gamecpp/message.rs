@@ -943,6 +943,7 @@ pub(crate) fn group_marker(
         MarkerPlacement::TargetPoint(point) => (EFFECT_TARGET, 0, Some(point)),
     };
     let Some(effect) = owner.shared().graphic_effects.id(effect as u32) else { return };
+    let unit = ee_sim::ids::UnitHandle::from_u64(unit);
     let queue = marker.queue;
     let made = if let Some([x, y, z]) = point {
         fx_world::create(

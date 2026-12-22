@@ -15,6 +15,8 @@ use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
 use ee_base::math::types::GeTransformation;
+use ee_sim::ids::UnitClassHandle;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
@@ -329,18 +331,18 @@ pub fn texture_map<S: PoolSlot>(w: &mut Writer, entries: &[EeGfxRfilPair<S>], co
 /// or on a record as constructed when there is no such row.
 pub(crate) fn with_object<R>(
     graphics: Option<&GraphicLibrary>,
-    object: usize,
+    object: GraphicObjectHandle,
     f: impl FnOnce(&EeGameGraphicObject) -> R,
 ) -> R {
-    match graphics.and_then(|g| g.lookup(object)) {
+    match graphics.and_then(|g| g.lookup(object.raw())) {
         Some(row) => f(&row.storage.lock().unwrap_or_else(|e| e.into_inner()).record),
         None => f(&EeGameGraphicObject::default()),
     }
 }
 
 /// A graphic object's name: its file's (0 without one).
-fn object_name(graphics: Option<&GraphicLibrary>, object: usize) -> u32 {
-    if object == 0 {
+fn object_name(graphics: Option<&GraphicLibrary>, object: GraphicObjectHandle) -> u32 {
+    if object.is_null() {
         return 0;
     }
     with_object(graphics, object, |o| o.file_name_hash)
@@ -354,22 +356,22 @@ fn model_name(models: &crate::model_cache::ModelCache, model: Option<ModelHandle
 /// Class type names from the same arena that supplied this frame's world
 /// key. Missing or retired handles keep their pointer order but have name zero.
 #[derive(Default)]
-pub struct ClassNames(BTreeMap<u64, u32>);
+pub struct ClassNames(BTreeMap<UnitClassHandle, u32>);
 
 impl ClassNames {
-    pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = u64>) -> Self {
+    pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = UnitClassHandle>) -> Self {
         let mut names = Self::default();
         for handle in handles {
-            names.0.entry(handle).or_insert_with(|| {
-                let class = ee_sim::ids::UnitClassHandle::from_u64(handle);
-                ClassView::from_world_handle(world, class).map_or(0, |c| c.unit_type() as u32)
-            });
+            names
+                .0
+                .entry(handle)
+                .or_insert_with(|| ClassView::from_world_handle(world, handle).map_or(0, |c| c.unit_type() as u32));
         }
         names
     }
 
-    fn name(&self, handle: u64) -> u32 {
-        self.0.get(&handle).copied().unwrap_or_default()
+    fn name(&self, handle: Option<UnitClassHandle>) -> u32 {
+        handle.and_then(|handle| self.0.get(&handle)).copied().unwrap_or_default()
     }
 }
 
@@ -415,9 +417,9 @@ impl Ctx<'_> {
         let name = unit.name_bytes();
         d.u32(name.len() as u32);
         d.bytes(name);
-        d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
-        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
+        d.pointer(UnitClassHandle::opt_raw(u.info), self.classes.name(u.info));
+        d.pointer(u.source.raw(), object_name(self.graphics, u.source));
+        d.pointer(u.source2.raw(), object_name(self.graphics, u.source2));
         for f in [
             u.scale,
             u.selection_size,
@@ -465,9 +467,9 @@ impl Ctx<'_> {
         let mut d = Digest::new(w);
         d.bytes(&transformation_bytes(&u.transformation));
         d.floats(&u.player_color);
-        d.pointer(u.info as usize, self.classes.name(u.info));
-        d.pointer(u.source as usize, object_name(self.graphics, u.source as usize));
-        d.pointer(u.source2 as usize, object_name(self.graphics, u.source2 as usize));
+        d.pointer(UnitClassHandle::opt_raw(u.info), self.classes.name(u.info));
+        d.pointer(u.source.raw(), object_name(self.graphics, u.source));
+        d.pointer(u.source2.raw(), object_name(self.graphics, u.source2));
         d.f32(u.scale);
         d.f32(u.fraction);
         for v in
@@ -503,7 +505,7 @@ impl Ctx<'_> {
 fn shadow_digest(graphics: Option<&GraphicLibrary>, w: &mut Writer, s: &EeGfxFillObject) -> u64 {
     let mut d = Digest::new(w);
     d.floats(&s.location);
-    d.pointer(s.object as usize, object_name(graphics, s.object as usize));
+    d.pointer(s.object.raw(), object_name(graphics, s.object));
     for f in [s.model_scale, s.selection_size, s.scale, s.f1c, s.health, s.opacity] {
         d.f32(f);
     }

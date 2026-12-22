@@ -14,7 +14,9 @@ use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
 use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::effect_store::EffectEntry;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
 use super::effect_host;
 use super::persistent::Pf;
@@ -22,11 +24,11 @@ use super::P;
 
 use ee_sim::world::game_hooks::GameWorld;
 
-fn media_load(o: u64) -> i32 {
-    super::media_load(o as P, true)
+fn media_load(o: GraphicObjectHandle) -> i32 {
+    super::media_load(o, true)
 }
-fn media_unload(o: u64) {
-    super::media_load(o as P, false);
+fn media_unload(o: GraphicObjectHandle) {
+    super::media_load(o, false);
 }
 fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::world_fields(&sim_world.shared).mLoadingSavedGame
@@ -67,8 +69,8 @@ fn screen(preferences: bool) -> u32 {
 pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
     &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
-fn unit_graphic(_owner: &dyn GameWorld, u: u64, sim_world: &ee_sim::World) -> u64 {
-    crate::gamecpp::gameops_direct::unit_model_in(u as P, sim_world) as u64
+fn unit_graphic(_owner: &dyn GameWorld, u: Option<UnitHandle>, sim_world: &ee_sim::World) -> GraphicObjectHandle {
+    crate::gamecpp::gameops_direct::unit_model_in(UnitHandle::opt_raw(u), sim_world)
 }
 
 fn world() -> EeGfxEffectWorld {
@@ -262,11 +264,11 @@ pub struct Made {
 #[derive(Clone, Copy, Debug)]
 pub enum EffectSite<'a> {
     /// CreateUnitEffect: on a unit (`keeps_unit`: the light glow's; `goal_index`: the confirmation's goal queue).
-    Unit { unit: u64, keeps_unit: bool, goal_index: u32 },
+    Unit { unit: Option<UnitHandle>, keeps_unit: bool, goal_index: u32 },
     /// CreateEffectBetweenUnits: from a unit to a unit.
-    BetweenUnits { from: u64, to: u64 },
+    BetweenUnits { from: Option<UnitHandle>, to: Option<UnitHandle> },
     /// CreateEffect: from a unit to a point.
-    UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
+    UnitToPoint { unit: Option<UnitHandle>, at: Ge3DPoint, goal_index: u32 },
     /// CreatePlacedEffect: at a point.
     Placed(Ge3DPoint),
     /// Weather over tile pairs (copied synchronously).
@@ -381,7 +383,7 @@ mod tests {
         assert!(weather_args(&[], None).tiles.is_empty());
         assert_eq!(a.graphic_effect, ee_render::gfx::effect_reads::GraphicEffectId::from_handle(0x10));
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
-        assert!(a.unit == 0 && !a.keeps_unit);
+        assert!(a.unit.is_none() && !a.keeps_unit);
     }
 
     #[test]

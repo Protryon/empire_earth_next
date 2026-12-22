@@ -9,6 +9,7 @@ use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPic
 use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use super::P;
@@ -114,7 +115,7 @@ pub fn add_unit(
             }
             let simple_graphic = if admitted && model.is_none() {
                 let graphic = ee_sim::units::uc_anim::UnitGraphic::read(world, u);
-                Some((graphic.model(), graphic.scale()))
+                Some((GraphicObjectHandle::from_raw(graphic.model() as usize), graphic.scale()))
             } else {
                 None
             };
@@ -139,9 +140,8 @@ pub fn add_unit(
     } else {
         entry.frame = 0;
         let (object, scale) = simple_graphic.expect("admitted pick without a physical model");
-        let model = ee_render::gfx::effect_reads::Gobj::of(&owner.shared().graphics, object as usize)
-            .as_ref()
-            .and_then(|g| g.model(0));
+        let model =
+            ee_render::gfx::effect_reads::Gobj::of(&owner.shared().graphics, object).as_ref().and_then(|g| g.model(0));
         entry.collision_model = set_entry_model(owner, &mut entry.model, model);
         entry.volumes = None;
         entry.field = None;
@@ -272,7 +272,7 @@ impl PickHost for Walk {
                 let (_, oid) = super::records::outer_part_with_id_in(units, uid, u.as_handle() as P);
                 let outer = units.get(oid).expect("live outer unit");
                 let class = &w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.as_handle());
+                let player = u.rts.mPlayer.and_then(|pid| w.player(pid)).map(|p| p.handle());
                 Some(EeGfxPickBoxUnit {
                     complex: u.unit.mComplexUnit.is_some(),
                     pickable: ee_sim::units::cls_dispatch::pickable(
@@ -371,8 +371,8 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
 pub enum PickScope {
     /// Every pickable unit (`PickUnitsInRectangle`).
     Pickable,
-    /// The units of a player, a player handle (none: any player's) (`PickUnits`).
-    Owned(Option<u64>),
+    /// The units of a player (none: any player's) (`PickUnits`).
+    Owned(Option<ee_sim::ids::PlayerHandle>),
 }
 
 /// EEUnitPicker::PickBox (PickUnits and PickUnitsInRectangle): under the lock, the ids of the units of `scope` and of

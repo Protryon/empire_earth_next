@@ -1187,7 +1187,7 @@ impl DrawItem {
             DrawItem::FogRange(start, end) => format!("fog range {start} {end}"),
             DrawItem::AmbientIntensity(v) => format!("ambient intensity {v}"),
             DrawItem::GroupColor { object, color: c, part } => {
-                format!("group {} {} {} {} {part}", object.handle(), c.red, c.green, c.blue)
+                format!("group {} {} {} {} {part}", object.handle().raw(), c.red, c.green, c.blue)
             }
             DrawItem::SubModelOffset { model, scale } => format!("offset {} {scale}", log_id(*model)),
             DrawItem::BarSet { slot, rect, colors } => {

@@ -234,7 +234,7 @@ pub fn make_click_effect(
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
         sim_world,
     );
     let local = crate::gamecpp::map::local_player(sim_world);

@@ -12,6 +12,7 @@ use ee_sim::geom::collision::{CollisionModelId, CollisionStore, WalkModel, WalkM
 use ee_sim::geom::farm::FieldMesh;
 use ee_sim::geom::physical_walk::{line_walk, Models, TriangleKey};
 use ee_sim::geom::viewport::GeViewport;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::pick::{self, EeGfxPickHit, EeGfxPickQuestion, EeGfxPickUnit};
@@ -76,8 +77,8 @@ pub struct EeGfxPickBoxUnit {
     pub alive: bool,
     pub category: u32,
     pub unit_type: u32,
-    /// `mPlayer`'s handle (compared only; None without a player)
-    pub player: Option<u64>,
+    /// its player, if it has one
+    pub player: Option<PlayerHandle>,
     /// the outermost carrier's (a complex unit's `mPreviousPart` walked; else the unit's own) id and whether its
     /// class is a land building
     pub outer_id: u32,
@@ -300,7 +301,7 @@ pub fn pick_units_of_type<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    player: Option<u64>,
+    player: Option<PlayerHandle>,
     unit_type: Option<u32>,
     sim_world: &ee_sim::World,
 ) {
@@ -350,7 +351,7 @@ pub fn pick_units<H: PickHost, M: PickModels>(
     a: &M,
     entries: &[EeGfxPickEntry],
     planes: Option<&[Ge3DPlane; 4]>,
-    player: Option<u64>,
+    player: Option<PlayerHandle>,
     unit_type: Option<u32>,
     sim_world: &ee_sim::World,
 ) {

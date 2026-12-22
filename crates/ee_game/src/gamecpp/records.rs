@@ -930,7 +930,7 @@ pub mod dop {
 
     #[derive(Clone, Copy)]
     pub struct ImageClass {
-        pub handle: P,
+        pub handle: ee_sim::ids::UnitClassHandle,
         pub tree: bool,
         pub obstacle: bool,
         pub faces_camera: bool,
@@ -953,7 +953,7 @@ pub mod dop {
         pub owner: P,
         pub class: Option<ImageClass>,
         pub live_foundation: bool,
-        pub model: P,
+        pub model: ee_sim::world::unit_class_fields::GraphicObjectHandle,
         pub maximum: Option<i32>,
     }
 
@@ -982,14 +982,14 @@ pub mod dop {
         });
         let model = object
             .complex_fields()
-            .map_or_else(|| upgrade.map_or(0, |up| up.model_handle() as P), |cx| cx.mModel.raw());
+            .map_or_else(|| upgrade.map_or(Default::default(), |up| up.links.mModel), |cx| cx.mModel);
         Image {
             object,
             owner: owner as P,
             class: class.map(|c| {
                 let f = &c.fields;
                 ImageClass {
-                    handle: c.as_handle().raw(),
+                    handle: c.as_handle(),
                     tree: f.mIsTree,
                     obstacle: f.mIsObstacle,
                     faces_camera: f.mFacesCamera,

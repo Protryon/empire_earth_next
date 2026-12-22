@@ -17,6 +17,7 @@
 
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
 use ee_sim::world::UnitView;
 
@@ -156,7 +157,7 @@ fn placed(world: &ee_sim::World, u: &UnitView<'_>) -> bool {
 /// callbacks run after collecting the candidates, outside the world borrow.
 #[derive(Clone, Copy)]
 struct Endpoint {
-    handle: u64,
+    handle: Option<UnitHandle>,
     position: Option<Ge3DPoint>,
     location: GeTransformation,
 }
@@ -176,7 +177,7 @@ impl PlayerUnitScan for SweepUnits {
             }
             let c = u.complex_unit_in(sim_world).expect("a placed unit's complex unit");
             let source = Endpoint {
-                handle: u.handle(),
+                handle: UnitHandle::from_u64(u.handle()),
                 position: effect_reads::try_unit_position_in(sim_world, &u),
                 location: effect_reads::physical(&c).location,
             };
@@ -207,10 +208,10 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
     let mut armed = None;
     for (source, anim, weapon) in candidates {
         let model = graphic(m.units(), source.handle, sim_world);
-        if model == 0 {
+        if model.is_null() {
             continue;
         }
-        if let Some(list) = Gobj::of(&session.graphics, model as usize).as_ref().and_then(|g| g.weapon_tags(anim)) {
+        if let Some(list) = Gobj::of(&session.graphics, model).as_ref().and_then(|g| g.weapon_tags(anim)) {
             if (weapon as usize) < list.len() {
                 armed = Some(source);
             }

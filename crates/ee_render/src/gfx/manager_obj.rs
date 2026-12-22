@@ -14,7 +14,7 @@
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -72,9 +72,9 @@ pub struct EeGfxEffectArgs<'a> {
     pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
     pub graphic_effect: Option<GraphicEffectId>,
-    /// the unit (`EEUnit*`) and, between units, the other one
-    pub unit: u64,
-    pub to_unit: u64,
+    /// the unit and, between units, the other one
+    pub unit: Option<UnitHandle>,
+    pub to_unit: Option<UnitHandle>,
     /// the point, and between points or from a unit, the end
     pub at: Ge3DPoint,
     pub to: Ge3DPoint,
@@ -93,8 +93,8 @@ impl Default for EeGfxEffectArgs<'_> {
         EeGfxEffectArgs {
             entry: EffectEntry::Unit,
             graphic_effect: None,
-            unit: 0,
-            to_unit: 0,
+            unit: None,
+            to_unit: None,
             at: Ge3DPoint::default(),
             to: Ge3DPoint::default(),
             transformation: GeTransformation::IDENTITY,
@@ -259,7 +259,7 @@ struct DamageChildren<'a> {
     world: &'a mut ee_sim::World,
     token: EffectScope<'a>,
     /// the controller's unit and graphic effect
-    unit: u64,
+    unit: Option<UnitHandle>,
     graphic_effect: Option<GraphicEffectId>,
 }
 
@@ -428,7 +428,7 @@ impl EeGfxEffectManager {
     pub fn target_marker(
         &self,
         world: &WorldRead,
-        unit: u64,
+        unit: Option<UnitHandle>,
         at: Ge3DPoint,
         index: u32,
         sim_world: &mut ee_sim::World,
@@ -514,7 +514,7 @@ impl EeGfxEffectManager {
             EffectUnit { token, handle: args.unit, id: None }.with_views(sim_world, |views| {
                 let world = views.world;
                 let from = views.source();
-                let to = UnitView::from_world_handle(world, args.to_unit);
+                let to = UnitView::from_world_handle(world, UnitHandle::opt_u64(args.to_unit));
                 let plan = effect_store::unit_plan(args.entry, kind, detail_ok, from.as_ref(), to.as_ref());
                 let geometry = if plan.create {
                     effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
@@ -538,11 +538,12 @@ impl EeGfxEffectManager {
         icon: ee_sim::world::effects::AreaIcon,
         sim_world: &mut ee_sim::World,
     ) {
-        let unit = EffectUnit { token, handle: icon.unit, id: Some(icon.source) };
+        let unit = EffectUnit { token, handle: UnitHandle::from_u64(icon.unit), id: Some(icon.source) };
         if !unit.with_views(sim_world, |views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
             return;
         }
-        let args = EeGfxEffectArgs { unit: icon.unit, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
+        let args =
+            EeGfxEffectArgs { unit: unit.handle, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
         let fields = token.graphic(args.graphic_effect).fields();
         if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
             return;
@@ -706,7 +707,7 @@ impl EeGfxEffectManager {
     }
 
     /// `ReplaceUnit`: every effect on `old` moves to `new`.
-    pub fn replace_unit(&self, old: u64, new: u64, sim_world: &mut ee_sim::World) {
+    pub fn replace_unit(&self, old: UnitHandle, new: UnitHandle, sim_world: &mut ee_sim::World) {
         let mut e = self.first();
         while let Some(id) = e {
             let effect = self.effect(id);
