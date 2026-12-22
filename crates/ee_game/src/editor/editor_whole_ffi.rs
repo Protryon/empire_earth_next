@@ -81,7 +81,7 @@ impl SepHost for Host<'_> {
 
 impl SewHost for Host<'_> {
     fn localize(&mut self, job: &crate::editor::editor_selt::Localization, sim_world: &mut ee_sim::World) {
-        crate::editor::editor_selt_ffi::run_localization(job, sim_world);
+        crate::editor::editor_selt_ffi::run_localization(job, self.world(), sim_world);
     }
     fn random_map(
         &mut self,

@@ -423,8 +423,12 @@ pub(crate) fn discard_post(thread: usize, item: queue::Command, sim_world: &mut 
     discard(&mut |op, p, a, t| statement(None, op, p, a, t, sim_world), thread, item);
 }
 
-pub(crate) fn run_localization(job: &Localization, sim_world: &mut ee_sim::World) {
-    job.run(&mut |op, p, a, t| statement(None, op, p, a, t, sim_world));
+pub(crate) fn run_localization(
+    job: &Localization,
+    owner: Option<&crate::sim_world::WorldCell>,
+    sim_world: &mut ee_sim::World,
+) {
+    job.run(&mut |op, p, a, t| statement(owner, op, p, a, t, sim_world));
 }
 
 pub(crate) fn import_localization(form: usize, sim_world: &mut ee_sim::World) {
