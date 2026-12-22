@@ -446,7 +446,7 @@ pub(super) fn apply_selection(
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
-                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+                let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
                 shared.camera.set_following(false);
@@ -697,8 +697,7 @@ pub fn msg_world_act(
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
-                .set_zoom(zoom, sim_world);
+            super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_zoom(zoom, sim_world);
         }
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback

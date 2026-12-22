@@ -271,17 +271,15 @@ pub(crate) fn show_dialog(
     panic!("no world in the tests");
 }
 /// The timer may call back before returning its actual frequency. Sample
-/// the receiving worker's multiplier afterwards, without entering World.
+/// the receiving worker's multiplier afterwards.
 #[cfg(not(test))]
-fn program_rate(p: &EePhysicsObject, interval: f32) -> (u32, f32) {
+fn program_rate(p: &EePhysicsObject, interval: f32, sim_world: &ee_sim::World) -> (u32, f32) {
     let frequency = sys::physics_set_speed(p, interval);
-    let header = p.owner.publication();
-    let records = ee_sim::world::WorldRead::records_only(&header);
-    (frequency, records.view().expect("published RTS header").game_speed())
+    (frequency, crate::gamecpp::records::world_rts(&sim_world.shared).mGameSpeed)
 }
 
 #[cfg(test)]
-fn program_rate(_: &EePhysicsObject, _: f32) -> (u32, f32) {
+fn program_rate(_: &EePhysicsObject, _: f32, _: &ee_sim::World) -> (u32, f32) {
     panic!("no engine in the tests")
 }
 
@@ -294,7 +292,7 @@ pub(crate) fn set_frame_rate(
     interval: f32,
     sim_world: &mut ee_sim::World,
 ) {
-    let (frequency, speed) = program_rate(p, interval);
+    let (frequency, speed) = program_rate(p, interval, sim_world);
     sim_world.admit_timer_rate(receiver, frequency, speed);
 }
 
@@ -938,9 +936,7 @@ fn apply_daylight(p: &EePhysicsObject, command: DaylightCommand) {
     // Commit before waiting for the writer. A concurrent scenario may
     // restart the cycle before we project the snapped hour.
     if let Some(hour) = p.shared.clock.deliver_daylight(command) {
-        gc::world_write_lock(true);
-        crate::gamecpp::world::set_time_of_day(hour, &p.shared);
-        gc::world_write_lock(false);
+        p.owner.command(|sim_world| crate::gamecpp::world::set_time_of_day(hour, sim_world));
     }
 }
 
@@ -1542,7 +1538,9 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
-    let manager = crate::gamecpp::records::world_fields(&owner.shared()).mEnvironmentManager as usize;
+    let fields = owner
+        .inspect(std::panic::Location::caller(), |sim_world| crate::gamecpp::records::world_fields(&sim_world.shared));
+    let manager = fields.mEnvironmentManager as usize;
     let input = if manager == 0 {
         None
     } else {
@@ -1550,17 +1548,18 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
             crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
         Some(WeatherManager::Installed { manager, schedule })
     };
-    let time_of_day = crate::gamecpp::records::world_fields(&owner.shared()).mTimeOfDay;
-    let yaw = crate::gamecpp::records::world_fields(&owner.shared()).mWindYaw;
-    let (storms, weather) = step.weather_connected(time_of_day, yaw, input, owner.tick_store(), owner);
-    if let Some(next) = weather.daylight {
-        crate::gamecpp::world::set_time_of_day(next, &owner.shared());
-    }
-    crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| {
-        r.mWindYaw = weather.yaw;
-        r.mWindDirection = weather.wind;
+    let (storms, weather) =
+        step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner.tick_store(), owner);
+    let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {
+        if let Some(next) = weather.daylight {
+            crate::gamecpp::world::set_time_of_day(next, sim_world);
+        }
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
+            r.mWindYaw = weather.yaw;
+            r.mWindDirection = weather.wind;
+        });
+        storms.advance_storms(sim_world)
     });
-    let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| storms.advance_storms(sim_world));
     if let Some(update) = update {
         owner.update(std::panic::Location::caller(), |sim_world| {
             crate::gamecpp::weather::publish_storms(update, sim_world)

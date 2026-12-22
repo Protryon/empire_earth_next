@@ -180,7 +180,9 @@ fn load_game(
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = true);
+        owner.command(|sim_world| {
+            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true)
+        });
     }
     let state = crate::gamecpp::state::StagedGame::current();
     let created = owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world));
@@ -209,7 +211,9 @@ fn load_game(
     let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::reset(state);
     if saved {
-        crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| r.mLoadingSavedGame = false);
+        owner.command(|sim_world| {
+            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false)
+        });
     }
     drop(scope);
     if launched {

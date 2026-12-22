@@ -777,8 +777,7 @@ pub fn change_screen(
         let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
         crate::rts::graphics::set_surface_direct(graphics, surf);
     }
-    let shared = sim_world.shared.clone();
-    let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &owner.camera);
+    let mut host = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);

@@ -251,7 +251,7 @@ pub fn init(sim_world: &mut ee_sim::World) {
         r.mEnvironmentManager = 0;
         r.mCalamityHelper = 0;
     });
-    set_time_of_day(0.35, &sim_world.shared);
+    set_time_of_day(0.35, sim_world);
     for i in 0..10 {
         crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mUB30[i] = 1);
     }
@@ -903,7 +903,7 @@ pub(crate) fn start_game(
         r.mNumberOfWondersToWin = victory.mWondersForVictory;
         r.mVictoryEnabled = victory.mVictory;
     });
-    set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay, &sim_world.shared);
+    set_time_of_day(crate::gamecpp::records::state_record(st).mTimeOfDay, sim_world);
     super::app_direct::set_game_speed(
         owner,
         &session,
@@ -932,7 +932,7 @@ pub(crate) fn start_game(
         r.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
         r.mCheatsEnabled = options.mCheatCodes;
     });
-    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+    let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
         let width = map_size(map(sim_world), sim_world);
@@ -1438,9 +1438,9 @@ pub(super) fn mark_options_out(id: u32, sim_world: &ee_sim::World) {
 }
 
 /// EEWorld::SetTimeOfDay: the time of day, the sun's and moon's light directions.
-pub fn set_time_of_day(time_of_day: f32, shared: &ee_sim::world::game_hooks::SharedWorld) {
+pub fn set_time_of_day(time_of_day: f32, sim_world: &mut ee_sim::World) {
     let (sun, moon) = ee_sim::scenario::player_effects::daylight(time_of_day);
-    crate::gamecpp::records::with_world_fields_mut(shared, |r| {
+    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mTimeOfDay = time_of_day;
         r.mSunDirection = sun;
         r.mMoonDirection = moon;

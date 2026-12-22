@@ -52,7 +52,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
         if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
-            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &owner.camera);
+            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world, owner, &owner.camera);
             act(&mut camera, world);
         }
     }

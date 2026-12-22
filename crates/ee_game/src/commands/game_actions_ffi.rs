@@ -62,7 +62,7 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
+        CameraIoHost::new(sim_world, self.action_owner(), &self.action_owner().camera)
     }
 }
 
