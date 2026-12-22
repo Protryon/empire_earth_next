@@ -83,6 +83,22 @@ To delete at the end:
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
+## Areas, towns and herds
+
+An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector, path area, forest, hill, choke point, rectangle), a computer player's herd or a town. They live in three tables and have three handles in `ids.rs`: `AreaHandle`, `HerdHandle` and `TownHandle`. The path search uses them throughout:
+
+- `AreaRef` is the enum of the three. It is for the places that take any of them: the map's list of areas by serial number, and the functions over the record they share (`contains_in`, `area_bytes`, `AreaSample::at`). A list that holds only pathing areas is a `Vec<Option<AreaHandle>>`. Its entry 0 is always `None`, and a freed id leaves a `None` behind.
+- The neighbour lists of continents, sectors and sub sectors also hold `Option<AreaHandle>`. A damaged save can file a neighbour that does not exist, and the bytes written back must be the same.
+- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle, an `Option` of it, or still a `u64`. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s, `AreaRef`, or still a `u64`. A `u64` is looked up in the towns, then the pathing areas, then the herds, as before.
+- An `AreaRef` can be stale like any handle. Its kind says where to look, not that the object is there: `area_ref_in` answers that.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl HandleKey<_> for u64` | `ids.rs` | this count is 0 (125 now): `git grep -hP '\b(\w+_)?(area\|town\|herd\|forest\|continent\|sector\|sub)s?\d?: *&?(mut )?(\[\|Vec<\|Option<\|&\[)*(u64\|usize)\b' -- crates/ee_sim/src/{units,cp,scenario}` |
+| `impl AreaKey for u64` | `astar/objects.rs` | the same |
+
 ## Players, slice by slice
 
 `player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, `cp/`, `scenario/` with `tech/` and `combat/`, and `units/` last.

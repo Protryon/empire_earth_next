@@ -1493,11 +1493,11 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
     let unsupported = Err(EffectError::Unsupported { kind: 1, action: 0 });
     assert_eq!(apply(&mut s, None), unsupported);
     assert_eq!(apply(&mut s, Some(&grid)), unsupported);
-    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, handle];
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(handle)];
     assert_eq!(apply(&mut s, Some(&grid)), unsupported);
     // Restore the continent through the same sparse area codec used by saves.
     let restore = |world: &mut World, points: &[TilePoint]| {
-        let (_, source) = world.towns_mut().alloc_town(0);
+        let (_, source) = world.towns_mut().alloc_town(None::<ee_sim::ids::PlayerHandle>);
         world.towns_mut().get_mut(source).unwrap().area.tiles.set.create(points);
         let bytes = cm_io::area_bytes(world, source);
         world.towns_mut().remove_town(source);
@@ -1541,7 +1541,7 @@ fn blocking_creation_preserves_an_installed_path_graph_and_the_next_unit_id() {
         let mut grid = EeAStarCmRecord::new();
         grid.width = 8;
         grid.height = 8;
-        grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![0, path];
+        grid.tables_mut().tables[EeAStarCmTable::PathAreas as usize] = vec![None, Some(path)];
         pm::install_standalone(world, grid);
     });
     assert_eq!(
@@ -2890,7 +2890,7 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
         let town = world.towns_mut().get_mut(handle).unwrap();
         town.town.mTownID = id;
         town.area.area.set_hull(&[EeHullPoint::new(3, 4), EeHullPoint::new(3, 2), EeHullPoint::new(5, 3)]);
-        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle]);
+        world.player_mut(slot).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, handle.raw_u64()]);
         (world, handle)
     };
     let (mut source, original) = make(3);

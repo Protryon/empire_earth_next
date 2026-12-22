@@ -22,8 +22,9 @@ use super::player_areas::{
     AreaRoster, Areas, Membership, Reservation,
 };
 use super::player_lists::PlayerList;
+use crate::astar::objects::AreaKey;
 use crate::cp::{herd_game, town_game};
-use crate::ids::GoalId;
+use crate::ids::{AreaRef, GoalId, HerdHandle, TownHandle};
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -67,7 +68,13 @@ impl AreaRoster for PlayerEdit<'_> {
     }
     fn erase(&mut self, kind: AreaKind, area: u64, index: Option<usize>) -> bool {
         let w = &mut *self.world;
-        crate::astar::cm_passes::unregister_player_area(w, area);
+        let listed = match kind {
+            Town => TownHandle::from_u64(area).map(AreaRef::Town),
+            Herd => HerdHandle::from_u64(area).map(AreaRef::Herd),
+        };
+        if let Some(listed) = listed {
+            crate::astar::cm_passes::unregister_player_area(w, listed);
+        }
         let player = w.player_by_handle_mut(self.player).expect("area owner");
         let list = &mut player.lists.as_deref_mut().expect("live player for mLists")[kind.list()];
         let Some(slot) = index.or_else(|| list.iter().position(|&a| a == area)) else { return false };
@@ -84,6 +91,7 @@ impl AreaRoster for PlayerEdit<'_> {
         }
     }
     fn publish(&mut self, area: u64) {
+        let area = area.find(self.world.areas(), self.world.towns()).expect("live town or herd");
         crate::astar::cm_passes::register_player_area(self.world, area);
     }
     fn take_last_or_retain(&mut self, group: u64) -> Option<u64> {

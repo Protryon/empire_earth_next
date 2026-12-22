@@ -30,8 +30,9 @@ pub(crate) const NIL: i32 = -1;
 /// The graph storage's hash bucket count (`mBucketCount`, 0x1b).
 pub(crate) const BUCKETS: i32 = 0x1b;
 
-/// A graph object as the storage keeps it: the C++ pointer's bits (`AStarGraphableObjectBase*`), opaque here.
-pub type Obj = usize;
+/// A graph object as the storage keeps it (`AStarGraphableObjectBase*`): a sub sector or a continent, never looked up
+/// here.
+pub type Obj = Option<crate::ids::AreaHandle>;
 
 /// `EEAIAStarGraphNode`: the links are arena indices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -16,6 +16,7 @@ use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::AreaHandle;
 use crate::units::player::PlayerMutation;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -165,7 +166,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
         let flags = world.map().map_or(0, |m| m.fields.mMapCharacteristics);
         let regions = Regions.select_in(world).expect("live continent manager");
         let [x, y] = self.tile;
-        let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }) != 0);
+        let safety = pl::strict_site(flags, |area| regions.area_at_in(world, area, TilePoint { x, y }).is_some());
         pl::farm_clearance(safety, class, || {
             crate::units::uu_ffi::tile_unit_of_type_in(world, self.tile, pl::names::CP_TYPE_FORAGE_BUSH as u32) != 0
         })
@@ -243,7 +244,7 @@ impl PlaceHost for Game<'_> {
             })
             .unwrap_or_default()
     }
-    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)> {
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(Option<AreaHandle>, Tile)>) -> Option<(Tile, Vec<Tile>)> {
         if towns.exhausted() {
             return None;
         }
@@ -378,7 +379,7 @@ impl PlaceHost for Game<'_> {
         Regions
             .read_in(self.world, |w, r| {
                 let coast = r.continent_at_in(w, TilePoint { x, y });
-                if coast == 0 {
+                if coast.is_none() {
                     Vec::new()
                 } else {
                     pw::Terrain::from_world(w).shore_tiles(coast)
@@ -421,7 +422,7 @@ impl PlaceHost for Game<'_> {
                         },
                         |[x, y]| {
                             let coast = cm.continent_at_in(world, TilePoint { x, y });
-                            if coast == 0 {
+                            if coast.is_none() {
                                 Vec::new()
                             } else {
                                 pw::Terrain::from_world(world).shore_tiles(coast)
@@ -434,7 +435,7 @@ impl PlaceHost for Game<'_> {
     }
     fn next_open_choke(
         &mut self,
-        chokes: &mut CandidateAreas<u64>,
+        chokes: &mut CandidateAreas<Option<AreaHandle>>,
         class: i32,
         units: &mut Vec<u64>,
     ) -> Option<Vec<Tile>> {

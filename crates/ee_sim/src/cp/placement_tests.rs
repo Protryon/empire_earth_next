@@ -9,6 +9,7 @@ use super::place_host::{
     SiteAccess, SiteSafety, SiteShore, Tile, CP_NO_TILE,
 };
 use super::placement::*;
+use crate::ids::AreaHandle;
 
 /// The era of an epoch of the game's own.
 pub(crate) fn era(epoch: i32) -> Option<ee_data::era::Era> {
@@ -173,7 +174,10 @@ impl PlaceHost for Fake {
         let docks = existing_docks(class, self.owned_placements());
         Some(DockInputs { nature, docks, size })
     }
-    fn next_town_shore(&mut self, _towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)> {
+    fn next_town_shore(
+        &mut self,
+        _towns: &mut CandidateAreas<(Option<AreaHandle>, Tile)>,
+    ) -> Option<(Tile, Vec<Tile>)> {
         None
     }
     fn centers(&mut self) -> Vec<u64> {
@@ -271,7 +275,7 @@ impl PlaceHost for Fake {
     }
     fn next_open_choke(
         &mut self,
-        _chokes: &mut CandidateAreas<u64>,
+        _chokes: &mut CandidateAreas<Option<AreaHandle>>,
         _class: i32,
         _units: &mut Vec<u64>,
     ) -> Option<Vec<Tile>> {

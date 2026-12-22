@@ -6,6 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
+use crate::ids::AreaHandle;
 use crate::units::uu_tiles;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
@@ -398,7 +399,7 @@ pub trait PlaceHost {
         runway(airport, |handle| self.unit(handle))
     }
     /// Town continents ordered by distance from the starting tile.
-    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)>;
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(Option<AreaHandle>, Tile)>) -> Option<(Tile, Vec<Tile>)>;
     /// `mResourceCenters` (0 for a null entry)
     fn centers(&mut self) -> Vec<u64>;
 
@@ -438,7 +439,7 @@ pub trait PlaceHost {
     /// gameplay, so resolve the matching tiles again on each iteration.
     fn next_open_choke(
         &mut self,
-        chokes: &mut CandidateAreas<u64>,
+        chokes: &mut CandidateAreas<Option<AreaHandle>>,
         class: i32,
         units: &mut Vec<u64>,
     ) -> Option<Vec<Tile>>;

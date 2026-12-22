@@ -7,6 +7,7 @@ use super::file::SaveFile;
 use super::herd::{EeHerdFields, EeHerdPoint, Herd};
 use super::herd_world::{Game, AREA_KIND_HERD};
 use crate::astar::objects::{AreaEdit, HerdSnapshot};
+use crate::ids::HerdHandle;
 use crate::units::player_save::SaveCtx;
 use crate::world::game_hooks::GameWorld;
 
@@ -15,7 +16,7 @@ fn edit_herd_in<'a, R>(
     edit: impl FnOnce(&crate::World) -> AreaEdit<EeHerdFields>,
     body: impl FnOnce(&mut Herd<'_, Game<'a>>, &mut crate::World) -> R,
     sim_world: &mut crate::World,
-) -> (u64, R) {
+) -> (Option<HerdHandle>, R) {
     AreaEdit::run_phase(
         owner,
         edit,
@@ -23,7 +24,7 @@ fn edit_herd_in<'a, R>(
             std::ops::ControlFlow::Continue((herd, runtime, crate::astar::objects::HerdInputs::read(world)))
         },
         |fields, (herd, runtime, inputs), sim_world| {
-            let mut game = Game::for_herd(owner, herd, runtime, inputs);
+            let mut game = Game::for_herd(owner, HerdHandle::opt_u64(herd), runtime, inputs);
             (herd, body(&mut Herd::new(&mut game, fields), sim_world))
         },
         sim_world,
@@ -36,12 +37,12 @@ fn with_herd_in<'a, R>(
     body: impl FnOnce(&mut Herd<'_, Game<'a>>, &mut crate::World) -> R,
     sim_world: &mut crate::World,
 ) -> R {
-    edit_herd_in(owner, |_| AreaEdit::Update(h), body, sim_world).1
+    edit_herd_in(owner, |_| AreaEdit::Update(HerdHandle::from_u64(h)), body, sim_world).1
 }
 
 /// `new EEHerd()`: no units, leader, target or path request, then `Clear`. Its handle (the `EEAIArea*`).
 pub fn new_default(owner: &dyn GameWorld, sim_world: &mut crate::World) -> u64 {
-    edit_herd_in(
+    let (herd, ()) = edit_herd_in(
         owner,
         |_| AreaEdit::Create(AREA_KIND_HERD),
         |h, sim_world| {
@@ -49,19 +50,19 @@ pub fn new_default(owner: &dyn GameWorld, sim_world: &mut crate::World) -> u64 {
             h.clear(sim_world);
         },
         sim_world,
-    )
-    .0
+    );
+    HerdHandle::opt_u64(herd)
 }
 
 /// `new EEHerd(player, animal, id)` in `owner`: its handle.
 pub fn new_herd_in(owner: &dyn GameWorld, player: u64, (animal, id): (i32, u16), sim_world: &mut crate::World) -> u64 {
-    edit_herd_in(
+    let (herd, _) = edit_herd_in(
         owner,
         |_| AreaEdit::Create(AREA_KIND_HERD),
         |x, sim_world| x.construct(player, animal, id, sim_world),
         sim_world,
-    )
-    .0
+    );
+    HerdHandle::opt_u64(herd)
 }
 
 /// `delete` of a herd in `owner` (0: nothing).
@@ -69,7 +70,7 @@ pub fn delete_herd_in(owner: &dyn GameWorld, h: u64, sim_world: &mut crate::Worl
     if h == 0 {
         return;
     }
-    edit_herd_in(owner, |_| AreaEdit::Delete(h), |x, sim_world| x.clear(sim_world), sim_world);
+    edit_herd_in(owner, |_| AreaEdit::Delete(HerdHandle::from_u64(h)), |x, sim_world| x.clear(sim_world), sim_world);
 }
 
 /// The unit's herd's `AttackBack(unit, true)` or `HandleUnitHit(unit)` in `owner`.
@@ -89,7 +90,12 @@ pub fn unit_herd_act_in(owner: &dyn GameWorld, unit: u64, attack_back: bool, sim
                 None
             };
             Continue((
-                Game::for_herd(owner, herd, runtime, crate::astar::objects::HerdInputs::read(world)),
+                Game::for_herd(
+                    owner,
+                    HerdHandle::opt_u64(herd),
+                    runtime,
+                    crate::astar::objects::HerdInputs::read(world),
+                ),
                 member,
                 counter,
             ))
@@ -111,10 +117,20 @@ pub fn add_unit_in(owner: &dyn GameWorld, herd: u64, unit: u64, sim_world: &mut 
     use std::ops::ControlFlow::{Break, Continue};
     AreaEdit::run_phase(
         owner,
-        |_| AreaEdit::TimedUpdate(herd),
+        |_| AreaEdit::TimedUpdate(HerdHandle::from_u64(herd)),
         |world, handle, fields, runtime| {
-            let Some(joined) = super::herd_world::admit(world, handle, fields, unit) else { return Break(false) };
-            Continue((Game::for_herd(owner, handle, runtime, crate::astar::objects::HerdInputs::read(world)), joined))
+            let Some(joined) = super::herd_world::admit(world, HerdHandle::opt_u64(handle), fields, unit) else {
+                return Break(false);
+            };
+            Continue((
+                Game::for_herd(
+                    owner,
+                    HerdHandle::opt_u64(handle),
+                    runtime,
+                    crate::astar::objects::HerdInputs::read(world),
+                ),
+                joined,
+            ))
         },
         |fields, (mut game, joined), sim_world| {
             Herd::new(&mut game, fields).join(unit, joined, sim_world);
@@ -137,7 +153,7 @@ pub(crate) fn update(
     sim_world: &mut crate::World,
 ) -> Option<Box<crate::astar::objects::HerdWrite>> {
     step.tick(|herd, fields, runtime, inputs| {
-        let mut game = Game::for_herd(owner, herd, runtime, inputs);
+        let mut game = Game::for_herd(owner, HerdHandle::opt_u64(herd), runtime, inputs);
         Herd::new(&mut game, fields).update(time, sim_world);
     })
 }
@@ -167,7 +183,7 @@ pub fn transfer(
         HerdArchive::Load(snapshot) => snapshot.run(
             owner,
             |herd, fields, runtime, inputs, _world| {
-                let mut game = Game::for_herd(owner, herd, runtime, inputs);
+                let mut game = Game::for_herd(owner, HerdHandle::opt_u64(herd), runtime, inputs);
                 Herd::new(&mut game, fields).load(major, minor, &mut file)
             },
             sim_world,
@@ -184,9 +200,9 @@ pub fn repair_pointers_in(
 ) -> i32 {
     AreaEdit::<EeHerdFields>::run_phase(
         owner,
-        |_| AreaEdit::Update(herd),
+        |_| AreaEdit::Update(HerdHandle::from_u64(herd)),
         |world, handle, fields, runtime| {
-            super::herd_world::restore_roster(world, handle, fields);
+            super::herd_world::restore_roster(world, HerdHandle::opt_u64(handle), fields);
             std::ops::ControlFlow::Continue((runtime, crate::astar::objects::HerdInputs::read(world)))
         },
         |fields, (runtime, inputs), sim_world| {

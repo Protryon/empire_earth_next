@@ -369,7 +369,7 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     player.lists = Some(Box::default());
-    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+    player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::AreaHandle::raw_u64));
     world.set_player(id, player);
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mPlayer = Some(id);
@@ -378,10 +378,10 @@ fn the_nearest_town_is_the_containing_one_or_the_closest() {
     let mut h = Mock { world: Some(world), ..Default::default() };
     for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
         h.world.as_mut().unwrap().units_mut().get_mut(key).unwrap().rts.mTileX = x;
-        assert_eq!(find_nearest_town(&mut h, unit, sim_world), towns[expected]);
+        assert_eq!(find_nearest_town(&mut h, unit, sim_world), towns[expected].raw_u64());
         assert_eq!(
             find_nearest_town_with_capture(&mut h, unit, GameHost::for_sweep(()).town_capture, sim_world),
-            towns[expected]
+            towns[expected].raw_u64()
         );
     }
 }
@@ -1033,7 +1033,7 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
         world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         handle
     };
-    let (first, second) = (town(1), town(9));
+    let (first, second) = (town(1).raw_u64(), town(9).raw_u64());
     player.lists = Some(Box::default());
     player.lists.as_mut().unwrap()[PlayerList::Towns].extend([first, second, 999]);
     world.set_player(id, player);
@@ -1197,8 +1197,8 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
     cm.width = 8;
     cm.height = 8;
     let mut ids = vec![0; 64];
-    let mut areas = vec![0];
-    let mut subs = vec![0];
+    let mut areas = vec![None];
+    let mut subs = vec![None];
     for (index, y) in [(1, 2), (2, 4)] {
         let (id, area) = w.areas_mut().alloc(Table::PathAreas);
         let rec = &mut w.areas_mut().path_area_mut(id).unwrap().rec;
@@ -1209,8 +1209,8 @@ fn installed_space_targets_follow_surface_regions_and_the_docks_assigned_planet(
         rec.path_area_id = index;
         rec.is_stale = false;
         ids[4 * 8 + y] = index;
-        areas.push(area);
-        subs.push(sub);
+        areas.push(Some(area));
+        subs.push(Some(sub));
     }
     cm.sub_sector_ids = Some(ids.into());
     cm.tables_mut().tables[Table::PathAreas as usize] = areas;
