@@ -236,6 +236,9 @@ pub struct LobbyControls {
     /// The trigger events fired (an event and the control it came from), run after the event that fired them, as
     /// the manager ran its queued events.
     pub fired: VecDeque<(u32, u32)>,
+    /// The session has set the form up since it opened (`LobbyUpdateForm`, the last of the updates a joining player
+    /// sends the lobby): its options, players and events are there, and nothing sent earlier can change them.
+    pub updated: bool,
 }
 
 impl LobbyControls {

@@ -879,7 +879,7 @@ impl Driver {
                 let class = self.game.top_form_class();
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
-            sleep_ms(50);
+            sleep_ms(5);
         }
     }
 
@@ -920,7 +920,6 @@ impl Driver {
             self.wait_for(&format!("{label} to stick"), 20.0, || {
                 self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
-            sleep_ms(200); // the lobby's update round trip through the local server
         }
         lock(&self.chosen).push(Chosen {
             control,
@@ -947,10 +946,11 @@ impl Driver {
         let n = options.computers;
         let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
-            // each combo there and filled: the slots' lines come with the local server's first lobby update
-            (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k)) && [177, 179, 207].iter().all(|&c| filled(c))
+            // set up by the local server's updates, each combo there and filled
+            self.game.lobby_ready()
+                && (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k))
+                && [177, 179, 207].iter().all(|&c| filled(c))
         });
-        sleep_ms(1500); // the local server's readiness and queued lobby updates (the harness waits 3 s)
         let mut choice = |name: &str| {
             let k = self.game.engine_choice(name);
             if k >= 0 {
@@ -980,7 +980,6 @@ impl Driver {
         for (control, value) in &list {
             self.select(*control, value, &format!("control {control}"), session_cell);
         }
-        sleep_ms(1000);
         let chosen = lock(&self.chosen).clone();
         for c in &chosen {
             if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == c.index) {
@@ -1379,7 +1378,11 @@ impl Driver {
                 && p.timer_running
                 && self.world_ready(session_cell, loaded, expected)
         });
-        sleep_ms(500);
+        if loaded {
+            sleep_ms(500);
+        } else {
+            self.wait_for("the loading's threads", 60.0, || self.game.loading_settled(session_cell));
+        }
         let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
             let w = scope.view();
@@ -1536,16 +1539,9 @@ impl Driver {
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
         });
-        // (the menu settled: the form on top for 300 ms; a click into a form still opening was lost)
-        let mut since = Instant::now();
-        let mut top = self.game.top_form();
+        // (what leaving posted to the interface handled; a click into a form still opening was lost)
         self.wait_for("the single player menu to settle", 30.0, || {
-            let now = self.game.top_form();
-            if now != top {
-                top = now;
-                since = Instant::now();
-            }
-            (top == FORM_SINGLE || top == FORM_MAIN) && since.elapsed() > Duration::from_millis(300)
+            self.game.interface_idle() && matches!(self.game.top_form(), FORM_SINGLE | FORM_MAIN)
         });
     }
 
