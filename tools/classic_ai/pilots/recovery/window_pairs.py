@@ -9,6 +9,7 @@ import arrivals
 import game_log
 import granary_pairs
 import local_trial
+import push_orders
 import recall_cycles
 import territory_rows
 
@@ -48,18 +49,21 @@ if __name__ == "__main__":
     parser.add_argument("--base", type=Path, required=True, help="directory of earlier trials by seed")
     parser.add_argument("--module", action="append", required=True, help="module that should differ for the trial seat")
     parser.add_argument("--cycles", type=Path, help="also write automatic recalls at the same cutoff")
+    parser.add_argument("--pushes", type=Path, help="also write town attacks at the same cutoff")
     parser.add_argument("folders", type=Path, nargs="+")
     args = parser.parse_args()
     prices = local_trial.bank.exchange.prices()
-    scores, recalls = [], []
+    reports = [(path, measure, []) for path, measure in
+               ((args.cycles, recall_cycles.measure), (args.pushes, push_orders.measure)) if path]
+    scores = []
     for trial in args.folders:
         for row, log in paired(args.base / trial.name, trial, args.module, prices):
             scores.append(row)
-            if args.cycles:
+            for _, measure, records in reports:
                 record = {k: row[k] for k in ("pair", "seed", "seat", "policy", "last_sample_ms")}
-                totals = recall_cycles.measure(game_log.path_lines(log), int(row["seat"]), int(row["last_sample_ms"]))
-                recalls.append(dict(**record, **totals))
-    if args.cycles:
-        with args.cycles.open("w", newline="") as output:
-            write(output, recalls)
+                totals = measure(game_log.path_lines(log), int(row["seat"]), int(row["last_sample_ms"]))
+                records.append(dict(**record, **totals))
+    for path, _, records in reports:
+        with path.open("w", newline="") as output:
+            write(output, records)
     write(sys.stdout, scores)

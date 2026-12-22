@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4445,5 +4445,5 @@
+     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+     local n = math.min(o.max, #ids - keep)
+-    if n < o.min then
++    if n < o.min and view.era < ERA.copper then
+         return
+     end

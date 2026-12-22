@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Town attacks
+
+On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
+sent 39 parties against towns instead of 27. The enemy lost
+131 more land citizens and we lost 131 more troops. We extended
+eight changed games from 150 to 210 minutes and checked all
+earlier ticks. On 767 Classic won 41 minutes sooner. On 783
+and 790 it gave up two wins. Keep the current attack rule.
+
 ## Copper defense and missing miners
 
 On 745 the town spent 1,235 of its 1,241 gold when the

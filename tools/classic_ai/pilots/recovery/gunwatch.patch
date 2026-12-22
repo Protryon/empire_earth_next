@@ -1,0 +1,34 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4467,6 +4467,29 @@
+             if unit and not unit.inside then
+                 if unit.held == "engine" then outside = outside + 1 else held = held + 1 end
+-            end
+-        end
++                local rank, role, task, group = 0, "-", "-", -1
++                for k, whoid in ipairs(ids) do
++                    if whoid == id then rank = k break end
++                end
++                for _, g in ipairs(G.all(a)) do
++                    for _, wid in ipairs(g.units) do
++                        if wid == id then
++                            group, role, task = g.id, g.role or "-", g.task or "-"
++                            break
++                        end
++                    end
++                end
++                print(string.format("classic_lua siege.ready id=%d class=%s held=%s home2=%d rank=%d n=%d group=%d role=%s task=%s action=%s",
++                    id, unit.type, unit.held, d2(unit.x, unit.y, view.town_x, view.town_y), rank, n, group, role, task, unit.action or "-"))
++            end
++        end
++        local industry, empty = 0, 0
++        for _, id in ipairs(ai.units{type = C.siege_factory, built = true}) do
++            local w = ai.unit(id)
++            if w then
++                industry = industry + 1
++                if (w.queue or 0) == 0 then empty = empty + 1 end
++            end
++        end
++        print(string.format("classic_lua siege.shops shops=%d empty=%d", industry, empty))
+         local m, top = 0, 0
+         for _, tower in ipairs(towers) do
