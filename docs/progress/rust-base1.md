@@ -76,6 +76,8 @@ What changed beside the statics:
   number come back as `Option` or `Result`; a client's connection has a `ConnectionState`; a sent message's number no
   longer shares its `u32` with the error of a failed send. The numbers stay only in the replays, and in `status_code` for
   the game's input calls, which pass them on.
+- **A single player game opens no socket.** Its server took the LAN game's ports although nobody can join it; a server
+  is now made with `Some(NetworkGame)` or, for a local game, `None`. A taken port cannot stop it any more.
 - **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
   is given its body, which holds the object. The replays run the same bodies.
 - **A failed `Connect` keeps the connection there was**, as the recorded original does.

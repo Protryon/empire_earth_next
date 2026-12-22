@@ -685,7 +685,7 @@ fn publish_fails_without_its_transfer_listener() {
     assert_eq!(publish(&tcp, (b"n", b"a"), (false, true), true, false).map(drop), FAILED);
     let state = tcp.host.0.lock().unwrap();
     // (1 and 2 are the probes of the start and of the restart)
-    assert_eq!(state.closed, [1, 2, 3, 4], "the datagram socket and the listener: neither keeps its port");
+    assert_eq!(state.closed, [1, 2, 4, 3], "the listener and the datagram socket: neither keeps its port");
     drop(state);
     assert_eq!(*tcp.listen_socket().lock(), None);
 }
@@ -1137,6 +1137,8 @@ fn adapter_index_of_connect_comes_from_the_adapter_list() {
 fn xfer_receive_codes() {
     let tcp = activated();
     let mut buffer = vec![0u8; 8];
+    assert_eq!(tcp.xfer_receive(&mut buffer), Err(ProtocolError::Unavailable), "no transfer connection yet");
+    tcp.connect_for_xfer(&datagram_connection(1, sa(5, 0x7f00_0001)), &null_event()).unwrap();
     tcp.host.0.lock().unwrap().recvs.push_back(3);
     assert_eq!(tcp.xfer_receive(&mut buffer), Ok(3));
     tcp.host.0.lock().unwrap().recvs.push_back(0);

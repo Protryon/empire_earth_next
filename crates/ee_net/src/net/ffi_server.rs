@@ -1036,6 +1036,7 @@ mod tests {
                 Slot(4),
                 Get(4, 3),
                 AddInput(4, 9),
+                AddInput(4, 8),
                 SetS2awId(4, 77),
                 Boot(2, true, false),
                 Slot28,

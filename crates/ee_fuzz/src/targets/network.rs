@@ -9,7 +9,7 @@ use ee_net::net::recplay::RecPlay;
 use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketKind, SocketResult};
-use ee_net_tcp::plugin::ProtocolError;
+use ee_net_tcp::plugin::{ProtocolError, Publication};
 use ee_net_tcp::{Connection, Server, Tcp};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
 use ee_sim::netmsg::classes::CLASSES;
@@ -242,7 +242,22 @@ pub fn tcp_datagrams(data: &[u8]) {
             assert!(received == 0 || server.client(index).is_some());
         }
     }
+    // (the clients of above, their transfer connections taken by the listener a published game has)
     let tcp = Tcp::new(Wire::new(data));
+    let event = Event::new(ee_base::ts::Event::new(false));
+    let game = Publication {
+        name: b"game",
+        address: b"10.0.0.9",
+        listening: false,
+        xfer: true,
+        data_event: &event,
+        listen_event: &event,
+        accept_event: &event,
+        allow_duplicates: true,
+        announce: false,
+        adapter: 0,
+    };
+    tcp.publish(&game).expect("the wire's sockets open");
     while !tcp.host.0.lock().unwrap().is_empty() {
         let _ = tcp.accept_for_xfer(&server);
     }

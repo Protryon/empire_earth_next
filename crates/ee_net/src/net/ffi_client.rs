@@ -628,6 +628,7 @@ mod tests {
                 SetSlot(4, false, 0xfe),
                 Get(4, 2),
                 AddInput(4, 9),
+                AddInput(4, 8),
                 Close(eleven),
                 Delete(eleven),
                 Free(eleven),
