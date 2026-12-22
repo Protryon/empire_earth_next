@@ -43,7 +43,6 @@ ALLOWED = {
     'app/minimap.rs': 2,
     'app/minimap_state.rs': 7,
     'app/sight_capture.rs': 2,
-    'astar/path_search.rs': 1,
     'astar/pm.rs': 1,
     'astar/pm_capture.rs': 1,
     'geom/collision.rs': 3,
