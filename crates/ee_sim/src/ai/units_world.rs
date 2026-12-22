@@ -70,12 +70,6 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     class
 }
 
-// A carcass can remain in the combat grid for gathering. Its attack stat survives
-// and its search timer can be zero, just like an active attacker.
-fn active_threat(hp: i64, attack: f32, search_timer: i32) -> bool {
-    hp > 0 && attack != 0.0 && search_timer <= 60_000
-}
-
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): count live armed units
 /// belonging to other players in the regions around the tile (one tile on small island and planet maps). Exclude
 /// idle searchers. Return the enemy influence directly when it is zero or less.
@@ -124,17 +118,6 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
             theirs && active_threat(v.hit_points(), attack, v.complex_fields().mTargetSearchTimer)
         })
         .count() as i32
-}
-
-#[test]
-fn nearby_carcasses_do_not_block_resource_sites() {
-    // Two dead elephants at (42,51) blocked both gold mines on 507.
-    assert!(!active_threat(0, 12.0, 0));
-    assert!(!active_threat(-1, 12.0, 0));
-    assert!(active_threat(1, 12.0, 0));
-    assert!(active_threat(1, 5.0, 60_000));
-    assert!(!active_threat(40, 12.0, 60_001));
-    assert!(!active_threat(40, 0.0, 0));
 }
 
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event

@@ -123,6 +123,12 @@ pub struct Remembered {
     pub building: i32,
 }
 
+// A carcass can remain in the combat grid for gathering. Its attack stat survives
+// and its search timer can be zero, just like an active attacker.
+pub(super) fn active_threat(hp: i64, attack: f32, search_timer: i32) -> bool {
+    hp > 0 && attack != 0.0 && search_timer <= 60_000
+}
+
 /// `ai.mark`: the script's own danger.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DangerMark {
@@ -1397,6 +1403,17 @@ impl UnitsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nearby_carcasses_do_not_block_resource_sites() {
+        // Two dead elephants at (42,51) blocked both gold mines on 507.
+        assert!(!active_threat(0, 12.0, 0));
+        assert!(!active_threat(-1, 12.0, 0));
+        assert!(active_threat(1, 12.0, 0));
+        assert!(active_threat(1, 5.0, 60_000));
+        assert!(!active_threat(40, 12.0, 60_001));
+        assert!(!active_threat(40, 0.0, 0));
+    }
 
     #[test]
     fn units_state_follows_player_placement_and_rejects_freed_keys() {
