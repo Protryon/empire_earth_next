@@ -48763,3 +48763,8 @@ first, its stack walk can fault again before ASan can resolve the original acces
 
 - Strings are found by key, and a mod's new ones get numbers after the last keyed one. Four of the game's own strings
   had no key, so a mod's first strings would have replaced them. Every string has a key now.
+- A set named "committed this step" was only ever filled in one of the three scripts that use it. The soldiers of a
+  finished recovery ignored their guard's orders for the rest of the game, and a load freed them. State outside
+  `memory` that a load clears can be the bug itself: then the played game is wrong, not the loaded one.
+- A branch's save version is free only until the branch lands. 0.297 went out with a first part, so the next field of
+  the same branch needed 0.298, or saves written in between would be read wrongly.
