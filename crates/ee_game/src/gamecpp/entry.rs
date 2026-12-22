@@ -460,6 +460,7 @@ fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::Ga
     let _ = stderr.flush();
     if let Some(log) = log {
         log.line(text.as_bytes());
+        log.sync();
     }
 }
 
@@ -595,6 +596,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         drop(splash);
     }
     drop(net_rt);
+    crate::game_log::finish();
     0
 }
 

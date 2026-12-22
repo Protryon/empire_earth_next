@@ -276,12 +276,13 @@ fn playtest_note_is_flushed_locally_and_never_sent_as_chat_or_cheat() {
     let mut world = ee_sim::World::new();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..Default::default() });
     let path = std::env::temp_dir().join(format!("ee-local-note-{}.log", std::process::id()));
-    world.shared.log.writer().open(std::fs::File::create_new(&path).unwrap());
+    crate::game_log::start(&world.shared.log, std::fs::File::create_new(&path).unwrap());
     let mut host =
         World { edit: "/note p2 raid → mills\ncheck".as_bytes().to_vec(), cheats: true, ..Default::default() };
     dispatch(&mut host, EE_SCREENS_CH_SEND, &mut world);
+    world.shared.log.sync();
     let line = std::fs::read_to_string(&path).unwrap();
-    world.shared.log.writer().close();
+    world.shared.log.close();
     std::fs::remove_file(path).unwrap();
     let newline = if cfg!(windows) { "\r\n" } else { "\n" };
     assert_eq!(line, format!("EE-GAME 12345 p0 note text=p2 raid → mills check{newline}"));

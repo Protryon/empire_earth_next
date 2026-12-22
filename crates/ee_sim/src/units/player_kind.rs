@@ -167,7 +167,7 @@ pub fn add_resource_in(world: &mut crate::World, player: u64, index: i32, amount
     });
     #[cfg(not(test))]
     if let Some(pl) = world.player_by_handle(player).filter(|p| p.is_computer()) {
-        cp::record_income(pl, index, amount);
+        cp::record_income(world, pl, index, amount);
     }
 }
 
@@ -356,10 +356,10 @@ fn resource_debits_distinguish_installed_stock_and_the_two_computer_flags() {
     store.update(|w| take_resource_in(w, player, 2, 5));
     store.update(|w| take_resource_in(w, player, 2, -3));
     assert_eq!(stock(), 35);
-    store.inspect(|world| world.shared.log.writer().open(Default::default()));
+    store.inspect(|world| world.shared.log.start());
     store.update(|world| add_resource_in(world, player, 2, 5));
     assert_eq!(stock(), 40);
-    assert_eq!(store.inspect(|world| world.shared.log.writer().take(1).income[2]), 5);
+    assert_eq!(store.inspect(|world| world.shared.log.take(1).income[2]), 5);
     store.update(|world| {
         let pl = world.player_by_handle_mut(player).unwrap();
         pl.kind.mKind = EeUnitsPlayerKindTag::Human;

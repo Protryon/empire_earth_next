@@ -2482,7 +2482,7 @@ pub(crate) struct Installed {
     generation: Arc<()>,
     reserved: Weak<()>,
     capture: Weak<()>,
-    pub(super) abandoned_requests: Arc<std::sync::Mutex<Vec<u64>>>,
+    pub(super) captured: super::pm_capture::Captured,
     manager: Option<PathManager>,
     pub(super) terrain: Option<Arc<super::cm::EeAStarCmRecord>>,
     recording: Arc<crate::app::capture::Recording>,
@@ -2763,7 +2763,7 @@ fn install_paths(world: &mut crate::World, terrain: Option<Arc<super::cm::EeASta
             manager: Some(PathManager { installation: Some(Arc::downgrade(&generation)), ..Default::default() }),
             reserved: Weak::new(),
             capture: Weak::new(),
-            abandoned_requests: Default::default(),
+            captured: Default::default(),
             generation,
         }
     });
@@ -3543,9 +3543,8 @@ fn open_path<'a, B, I, T>(
     (|world: &mut crate::World| {
         // A dropped capture cannot borrow World during unwinding. Retire
         // its pins before the next operation on this installation.
-        if let Some(installed) = &world.path_manager {
-            let pending = std::mem::take(&mut *installed.abandoned_requests.lock().unwrap());
-            for request in pending {
+        if let Some(installed) = &mut world.path_manager {
+            for request in installed.captured.abandoned() {
                 request::release_in(world, request);
             }
         }
@@ -4161,6 +4160,9 @@ fn retire_call<T, R>(
         held.into_iter().flatten(),
         |world| {
             let reply = result.map(|completed| {
+                if let Some(scope) = &completed.scope {
+                    scope.settle(world);
+                }
                 drop(completed.scope);
                 drop(completed.running);
                 (completed.reply, completed.data)
