@@ -6,12 +6,6 @@
 
 use crate::plat_core::utf8;
 
-/// `wchar_t`: UTF-16 units on Windows, UTF-32 elsewhere.
-#[cfg(windows)]
-pub type WChar = u16;
-#[cfg(not(windows))]
-pub type WChar = i32;
-
 /// The text before its first NUL (all of it without one).
 fn text(s: &[u8]) -> &[u8] {
     let end = s.iter().position(|&b| b == 0).unwrap_or(s.len());

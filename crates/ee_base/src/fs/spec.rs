@@ -320,11 +320,6 @@ impl FileSpec {
         self.stream.is_some()
     }
 
-    /// The `FOpen` stream (`GetStream()`), if any: read, written and sought as the C runtime's stream was.
-    pub fn stream_mut(&mut self) -> Option<&mut Stream> {
-        self.stream.as_mut()
-    }
-
     /// The open file (`Open`), if any.
     pub fn file(&self) -> Option<&File> {
         match &self.handle {

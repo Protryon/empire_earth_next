@@ -311,45 +311,6 @@ pub fn from_cp1252(s: &[u8]) -> Vec<u8> {
     out
 }
 
-/// UTF-8 as Windows-1252 bytes: a character the code page lacks (and a stray byte) becomes `?`.
-pub fn to_cp1252(s: &[u8]) -> Vec<u8> {
-    chars(s).map(|(_, cp, _)| codepoint_to_cp1252(cp).unwrap_or(b'?')).collect()
-}
-
-/// The UTF-16 units of UTF-8 text (a stray byte gives U+FFFD).
-pub fn to_utf16(s: &[u8]) -> Vec<u16> {
-    let mut out = Vec::with_capacity(s.len());
-    for (_, cp, _) in chars(s) {
-        let c = char::from_u32(cp).unwrap_or(char::REPLACEMENT_CHARACTER);
-        out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
-    }
-    out
-}
-
-/// The UTF-8 bytes of UTF-16 units: a surrogate pair is one character, a lone surrogate U+FFFD (but one of
-/// U+DC80..U+DCFF, a stray byte's character, gives that byte back, as `encode`).
-pub fn from_utf16(units: &[u16]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(units.len());
-    for unit in char::decode_utf16(units.iter().copied()) {
-        push(&mut out, unit.map_or_else(|lone| lone.unpaired_surrogate() as u32, |c| c as u32));
-    }
-    out
-}
-
-/// The UTF-32 code points of UTF-8 text (a stray byte gives U+FFFD).
-pub fn to_utf32(s: &[u8]) -> Vec<u32> {
-    chars(s).map(|(_, cp, _)| if (0xD800..=0xDFFF).contains(&cp) { REPLACEMENT } else { cp }).collect()
-}
-
-/// The UTF-8 bytes of UTF-32 code points (a surrogate or an out-of-range value gives U+FFFD).
-pub fn from_utf32(text: &[u32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    for &cp in text {
-        push(&mut out, cp);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,24 +478,7 @@ mod tests {
             assert_eq!(codepoint_to_cp1252(cp1252_to_codepoint(b)), Some(b), "{b:#x} round-trips");
         }
         assert_eq!(from_cp1252(b"caf\xe9 \x80 \x92"), "café € ’".as_bytes());
-        assert_eq!(to_cp1252("café € ’ 中".as_bytes()), b"caf\xe9 \x80 \x92 ?");
-        assert_eq!(to_cp1252(&[b'a', 0xC3]), b"a?");
         // 128 ASCII bytes, 128 two-byte characters, 17 of the 0x80..0x9F ones three bytes (U+2000 and up)
         assert_eq!(from_cp1252(&(0..=255u8).collect::<Vec<u8>>()).len(), 128 + 128 * 2 + 17);
-    }
-
-    #[test]
-    fn utf16_and_utf32_conversions() {
-        assert_eq!(to_utf16("aé€😀".as_bytes()), vec![0x61, 0xE9, 0x20AC, 0xD83D, 0xDE00]);
-        assert_eq!(to_utf16(&[0xC3]), vec![0xFFFD], "a stray byte shows as U+FFFD");
-        assert_eq!(from_utf16(&[0x61, 0xE9, 0x20AC, 0xD83D, 0xDE00]), "aé€😀".as_bytes());
-        assert_eq!(from_utf16(&[0xDC00, 0x41]), "\u{FFFD}A".as_bytes(), "a lone surrogate");
-        assert_eq!(from_utf16(&[0xD83D, 0x41]), "\u{FFFD}A".as_bytes());
-        assert_eq!(to_utf32("a😀".as_bytes()), vec![0x61, 0x1F600]);
-        assert_eq!(from_utf32(&[0x61, 0x1F600, 0x110000]), "a😀\u{FFFD}".as_bytes());
-        assert_eq!(lossy(&[b'a', 0xC3, b'b']), "a\u{FFFD}b".as_bytes());
-        assert_eq!(to_string_lossy(&[b'a', 0xFF]), "a\u{FFFD}");
-        let text = "Wé😀\u{FFFF}";
-        assert_eq!(from_utf16(&to_utf16(text.as_bytes())), text.as_bytes());
     }
 }

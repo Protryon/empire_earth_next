@@ -456,12 +456,6 @@ pub fn file_time(time: std::time::SystemTime) -> u64 {
     FILETIME_1970 + (since_1970.as_nanos() / 100) as u64
 }
 
-/// A file's size and last write time (a `FILETIME`, 0 when the system has none), from the open file.
-pub fn size_and_write_time(path: &[u8]) -> io::Result<(u64, u64)> {
-    let meta = open(path, false)?.metadata()?;
-    Ok((meta.len(), meta.modified().map_or(0, file_time)))
-}
-
 // ------------------------------------------------------------------------------------------- directory search
 
 /// One entry of a directory search.
