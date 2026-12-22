@@ -376,8 +376,9 @@ The [existing reserve rule](CLASSIC_RESERVES.md) allows purchases
 out of the Bronze budget while a needed resource is unstaffed.
 These orders account for the immediate drop in gold. They do not
 show that retaining that gold would have saved either town. The
-placement change affects the earlier game too. Test queue limits
-separately while keeping ordinary emergency training available.
+placement change affects the earlier game too. A [separate test
+of queue limits](CLASSIC_BRONZE_QUEUES.md) followed the money into
+orders for other units and checked how long the towns survived.
 
 **Decision.** Use the placement change. Fewer new foundations are
 lost near recent attacks, military exchange improves and the towns

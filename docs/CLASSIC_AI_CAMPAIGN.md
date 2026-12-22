@@ -8,8 +8,9 @@ In [16 new pairs](CLASSIC_BUILDING_PRESSURE.md#fresh-placement-check-on-617632)
 it lost 9 new foundations near recent losses against 30 previously.
 Military losses fell from 2,978 to 2,720 with flat deposits. Two
 towns missed Bronze. Both ordered several Prophets in a single pass
-after losing their iron crew. The tests separate the building choice,
-repair orders, and what happened to those towns' savings.
+after losing their iron crew. [Five queue limits](CLASSIC_BRONZE_QUEUES.md)
+show why protecting gold alone can still leave the town short of iron.
+The normal queue policy stays in place.
 
 ## Guard towers
 

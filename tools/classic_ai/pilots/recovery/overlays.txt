@@ -312,3 +312,12 @@ rallywatch - militia@f2a454d330 +
 rallyguard rallywatch +
 patrolwatch - militia@f2a454d330 +
 patrolrelief patrolwatch +
+templewatch - units@f2a454d330 +
+templeslots templewatch +
+templeone templeslots +
+nowwatch templewatch +
+nowbatch nowwatch +
+standwatch nowwatch +
+standby standwatch +
+rearwatch templewatch +
+rearline rearwatch +
