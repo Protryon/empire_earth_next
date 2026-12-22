@@ -162,7 +162,7 @@ fn screenshot(
             break;
         }
     }
-    let frame = || super::render_to::render_frame(g);
+    let frame = |interface| super::render_to::render_frame(g, interface);
     if let Some(picture) = super::render_to::render_to(owner, &mut capture, session, frame) {
         use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;

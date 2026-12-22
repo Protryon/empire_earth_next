@@ -62,6 +62,8 @@ fn world_line(shared: &SharedWorld) -> Ge3DLine {
 #[derive(Clone)]
 pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
+    /// Whether the picture shows the user interface; its own frames are drawn accordingly, no others.
+    interface: bool,
     pub(crate) post_game: bool,
     done: Option<Arc<Event>>,
 }
@@ -73,10 +75,10 @@ fn captures() -> std::sync::MutexGuard<'static, BTreeMap<usize, ScreenCapture>> 
 }
 
 impl ScreenCapture {
-    pub(crate) fn request(width: i32) -> usize {
+    pub(crate) fn request(width: i32, interface: bool) -> usize {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        captures().insert(id, Self { width, post_game: false, done: None });
+        captures().insert(id, Self { width, interface, post_game: false, done: None });
         id
     }
 
@@ -187,24 +189,24 @@ pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
     let _ = g;
 }
 
-/// `Render(false, false)`: one frame without the mouse pointer or the flip, tried again while another thread has the
-/// World or the frame's lock.
-pub(crate) fn render_frame(g: GraphicsId) {
+/// `Render(false, false)`: one frame without the mouse pointer or the flip, with or without the `interface`, tried
+/// again while another thread has the World or the frame's lock.
+pub(crate) fn render_frame(g: GraphicsId, interface: bool) {
     #[cfg(not(test))]
-    while !crate::rts::graphics::render_direct(g, false, false) {
+    while !crate::rts::graphics::render_direct(g, false, false, interface) {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     #[cfg(test)]
-    let _ = g;
+    let _ = (g, interface);
 }
 
-/// EEGraphics::RenderTo: the picture drawn (None when no frame could be read back); `frame` draws one
-/// ([`render_frame`]). Call it with no World held.
+/// EEGraphics::RenderTo: the picture drawn (None when no frame could be read back); `frame` draws one with or without
+/// the interface ([`render_frame`]). Call it with no World held.
 pub(crate) fn render_to(
     owner: &WorldCell,
     capture: &mut ScreenCapture,
     session: &SharedWorld,
-    mut frame: impl FnMut(),
+    mut frame: impl FnMut(bool),
 ) -> Option<FrameImage> {
     let targets = &owner.camera;
     let tiles = (capture.width != -1).then(TileGuards::hold);
@@ -216,7 +218,7 @@ pub(crate) fn render_to(
 
     targets.set_counts_own_frames(true);
     let picture = if capture.width == -1 {
-        frame();
+        frame(capture.interface);
         owner.graphics().access(|g| g.read_frame())
     } else {
         let saved_location = CameraIoHost::new(owner.shared(), owner, targets).location();
@@ -320,7 +322,7 @@ pub(crate) fn render_to(
                 targets.set_scene_current(false);
                 targets.set_following(false);
                 targets.set_lists_current(false);
-                frame();
+                frame(capture.interface);
                 if destination.bottom > height as f32 {
                     destination.bottom = height as f32;
                 }
@@ -401,10 +403,10 @@ mod tests {
     #[test]
     fn a_capture_draws_with_the_world_free() {
         let owner = WorldCell::isolated();
-        let id = ScreenCapture::request(-1);
+        let id = ScreenCapture::request(-1, true);
         let mut capture = ScreenCapture::get(id).unwrap();
         let mut frames = 0;
-        let picture = render_to(&owner, &mut capture, &owner.shared(), || {
+        let picture = render_to(&owner, &mut capture, &owner.shared(), |_| {
             // a frame's start reads the World: an outer borrow or a held gate here would panic or shut others out
             owner.inspect(std::panic::Location::caller(), |_| ());
             assert!(!crate::sim_world::is_locked_on_current_thread());
@@ -413,6 +415,19 @@ mod tests {
         assert_eq!(frames, 1);
         assert!(picture.is_none(), "no display, so no frame to read back");
         ScreenCapture::remove(id);
+    }
+
+    #[test]
+    fn a_captures_frames_are_drawn_as_it_was_asked_for() {
+        let owner = WorldCell::isolated();
+        for interface in [true, false] {
+            let id = ScreenCapture::request(-1, interface);
+            let mut capture = ScreenCapture::get(id).unwrap();
+            let mut frames = Vec::new();
+            render_to(&owner, &mut capture, &owner.shared(), |shown| frames.push(shown));
+            assert_eq!(frames, [interface]);
+            ScreenCapture::remove(id);
+        }
     }
 
     #[test]
@@ -433,7 +448,7 @@ mod tests {
     #[test]
     fn a_completed_capture_wakes_the_requester_even_after_its_removal() {
         for cancel in [false, true] {
-            let id = ScreenCapture::request(1024);
+            let id = ScreenCapture::request(1024, true);
             assert!(ScreenCapture::prepare(id));
             let render = ScreenCapture::get(id).unwrap();
             assert_eq!(render.width, 1024);
