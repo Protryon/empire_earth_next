@@ -38,6 +38,11 @@ ai = {
     resources=function(q)
         assert(q.kind == "wood" and q.limit == 12)
         if q.near[3] == 60 then return {101} end
+        if arg[2] == "sidewood" then
+            assert(q.near[1] == 5 and q.near[2] == 9 and q.near[3] == 6)
+            scans = scans + 1
+            return {102,103,104,105}
+        end
         assert(q.near[1] == 11 and q.near[2] == 12 and q.near[3] == 4)
         scans = scans + 1
         return {101,102,103,104,105}
@@ -59,6 +64,58 @@ local function check(expected, searches)
     assign(view, memory)
     assert(table.concat(requests, ",") == expected, table.concat(requests, ","))
     assert(scans == searches)
+end
+if arg[2] == "sidewood" then
+    local function village()
+        prepare()
+        trees[101].x, trees[101].y = 35, 8
+        for id=102,105 do trees[id].x, trees[id].y = id-96, 10 end
+        memory.rm.danger = {{x=21, y=8, t=98000}}
+        R.drops = function(food)
+            assert(not food)
+            return {{id=4, x=2, y=8, built=false}, {id=5, x=5, y=9, built=true}}
+        end
+    end
+    local original = "101,101,101,101"
+    village()
+    check("102,103,103,103", 1)
+    village()
+    blocked[6], visible[7] = 1, true
+    check("104,102,104,104", 1)
+    village()
+    visible[1], visible[2] = true, true
+    check("101,101,102,103", 1)
+    village()
+    visible[5] = true
+    check(original, 0)
+    village()
+    memory.rm.danger = {{x=35, y=8}}
+    fallback(view, memory, {{id=3, x=3, y=8}, {id=4, x=4, y=8}})
+    assert(table.concat(requests, ",") == "102,103" and scans == 1)
+    village()
+    visible[6], blocked[7], counts[104], counts[105] = true, true, 6, 6
+    check(original, 1)
+    for _, point in ipairs({{x=21, y=17}, {x=46, y=8}, {x=4, y=8}, {x=-9, y=8}}) do
+        village()
+        memory.rm.danger = {point}
+        check(original, 0)
+    end
+    village()
+    trees[101].x, memory.rm.danger = 13, {{x=20, y=8}}
+    check(original, 0)
+    village()
+    view.epoch = 1
+    check(original, 0)
+    for _, key in ipairs({"deathmatch","island","planets"}) do
+        village()
+        memory.t[key] = true
+        check(original, 0)
+    end
+    village()
+    memory.rm.danger = nil
+    check(original, 0)
+    print("Classic local timber checks passed")
+    return
 end
 prepare()
 check("101,102,103,103", 1)

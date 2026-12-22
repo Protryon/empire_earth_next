@@ -34,6 +34,14 @@ class TreeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 list(trees.redirects([self.choice.replace(old, new), move()], 1, 200))
 
+    def test_local_tree_requires_a_long_trip_and_a_nearby_alternative(self):
+        line = ("EE-AI 100 p1 next next.print classic_lua crew.near worker=8 at=1,3 tree=60 "
+                "dest=1,16 to=61 localpos=7,11 store=20")
+        self.assertEqual(list(trees.redirects([line, move()], 1, 100, local=True)), [(100, 8, 60, 61, True)])
+        for old, new in (("7,11", "8,11"), ("1,16", "1,15"), ("to=61", "to=60"), ("worker=8", "worker=6")):
+            with self.assertRaises(ValueError):
+                list(trees.redirects([line.replace(old, new), move()], 1, 200, local=True))
+
     def test_wood_after_order_until_next_known_assignment(self):
         lines = [move(), move(worker=9), deposit(100), deposit(101, res=4), deposit(102, worker=7),
                  move(103, result="failed"), deposit(110), move(120, tree=72), deposit(120),

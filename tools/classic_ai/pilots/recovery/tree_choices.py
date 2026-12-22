@@ -5,13 +5,15 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arrival_paths
+import arrivals
 import economy_windows
 import granary_pairs
 import game_log
 import worker_orders
 
 
-def redirects(lines, seat, cutoff):
+def redirects(lines, seat, cutoff, *, local=False):
     """The trace describes a choice. A matching receipt tells us if the order took effect."""
     pending = None
     for line in lines:
@@ -19,7 +21,15 @@ def redirects(lines, seat, cutoff):
         if not event or int(event[2]) != seat or int(event[1]) > cutoff:
             continue
         ms, verb, body = int(event[1]), event[4], event[5].partition(" | ")[0]
-        if verb == "next.print" and body.startswith("classic_lua arrival.split "):
+        if local and verb == "next.print" and body.startswith("classic_lua crew.near "):
+            fields = game_log.kv(body)
+            x, y = map(int, fields["at"].split(","))
+            tx, ty = map(int, fields["dest"].split(","))
+            u, v = map(int, fields["localpos"].split(","))
+            if pending or fields["tree"] == fields["to"] or (x-tx)**2 + (y-ty)**2 <= 144 or (x-u)**2 + (y-v)**2 > 100:
+                raise ValueError(f"invalid local tree or missing receipt at {ms}")
+            pending = ms, int(fields["worker"]), int(fields["tree"]), int(fields["to"])
+        elif not local and verb == "next.print" and body.startswith("classic_lua arrival.split "):
             fields = game_log.kv(body)
             if pending or not int(fields["before"]) >= 6 > int(fields["after"]) >= 0:
                 raise ValueError(f"invalid crew counts or missing receipt at {ms}")
@@ -75,6 +85,32 @@ def first_loads(lines, seat, start, targets):
                 wood_in_five_minutes=sum(n for _, _, n in loads))
 
 
+def local_trees(watch, change):
+    """Follow identical IDs for the first decision, then count recruits in the changed game."""
+    pair = list(arrivals.matched(watch, change, observer="control", label="sidelog"))
+    case, _ = pair[1]
+    seat, cutoff = case["seat"], case["end_ms"]
+    moves = list(redirects(game_log.path_lines(change / "game.log"), seat, cutoff, local=True))
+    accepted = [r for r in moves if r[4]]
+    start = accepted[0][0] if accepted else None
+    batch = [r for r in accepted if r[0] == start]
+    if len({r[1] for r in batch}) != len(batch):
+        raise ValueError("repeated worker in the first batch")
+    if start is not None and start + 300_000 > cutoff:
+        raise ValueError("missing five minutes of follow-up for the first batch")
+    for i, (info, folder) in enumerate(pair):
+        log = folder / "game.log"
+        targets = {r[1]: r[2 + i] for r in batch}
+        loads = first_loads(game_log.path_lines(log), seat, start, targets)
+        cutters = set(r[1] for r in accepted) if i else set()
+        recruits = [r for r in arrival_paths.paths(game_log.path_lines(log), seat, info["start_ms"], cutoff)
+                    if r["worker"] in cutters and any(w == r["worker"] and r["born_ms"] <= t < r["stop_ms"]
+                                                     for t, w, *_ in accepted)]
+        outcomes = {key: sum(r["outcome"] == key for r in recruits) for key in ("delivered", "lost", "off_map", "pending")}
+        yield dict(**info, first_redirect_ms=start, first_batch=len(batch), **loads, requests=len(moves) if i else 0,
+                   accepted=len(accepted) if i else 0, cutters=len(cutters), before_first=len(recruits), **outcomes)
+
+
 def compare(control, candidate, prices):
     folders = control, candidate
     rows = [r for r, _ in granary_pairs.compare(*folders, prices, "splitwood", ("econ.lua",))]
@@ -118,8 +154,13 @@ def compare(control, candidate, prices):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pair", required=True, type=Path, action="append", nargs=2, metavar=("OLD", "NEW"))
-    prices = granary_pairs.bank.exchange.prices()
-    rows = [row for old, new in parser.parse_args().pair for row in compare(old, new, prices)]
+    parser.add_argument("--local", action="store_true", help="compare nearby tree choices in verified replays")
+    args = parser.parse_args()
+    if args.local:
+        rows = [row for old, new in args.pair for row in local_trees(old, new)]
+    else:
+        prices = granary_pairs.bank.exchange.prices()
+        rows = [row for old, new in args.pair for row in compare(old, new, prices)]
     if len({(row["seed"], row["seat"], row["policy"]) for row in rows}) != len(rows):
         parser.error("duplicate comparison")
     writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
