@@ -171,7 +171,7 @@ pub fn ee_gamecpp_capture_storm_sweep(
     set_weather(world, m, true, sim_world);
     let env = owner(m).expect("live weather manager");
     for kind in [StormKind::Rain, StormKind::Snow, StormKind::Hurricane, StormKind::Blizzard] {
-        let pending = PendingStorm::prepare(world, kind, &shared.random, sim_world);
+        let pending = PendingStorm::prepare(world, kind, sim_world);
         let visited = pending.footprint();
         let graphic = env.graphic_effects().id(if st::is_rain(kind as i32) { EFFECT_RAIN } else { EFFECT_SNOW } as u32);
         let mut link = StormVisual { archive_handle: visited.handle, effect: None };

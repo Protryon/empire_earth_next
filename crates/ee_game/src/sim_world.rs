@@ -539,9 +539,6 @@ impl Drop for AccessMode {
 }
 
 impl WorldScope<'static> {
-    pub(crate) fn empty() -> Self {
-        Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: None }
-    }
     /// Hold only the synchronization gate. No publication or arena is opened.
     pub(crate) fn write_guard() -> Self {
         let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {

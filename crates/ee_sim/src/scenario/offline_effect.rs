@@ -988,25 +988,13 @@ impl EffectCall {
         match self.0 {
             Call::Select(mut effect, choice) => {
                 let players = effect.players.as_mut().expect("player selector");
-                let (_, targets) = choice.resolve(true, |low, high| {
-                    ee_base::random::RandomStream::integer_from_draw(shared.random.generate_in(sim_world), low, high)
-                });
+                let (_, targets) = choice.resolve(true, |low, high| sim_world.draw_int(low, high));
                 players.targets = targets.into_iter();
                 Some(effect)
             }
             Call::Resource(mut effect, slot, request) => {
                 let players = effect.players.as_mut().expect("resource draw");
-                players.drawn = Some((
-                    slot,
-                    SetAttribute {
-                        attribute: ee_base::random::RandomStream::integer_from_draw(
-                            shared.random.generate_in(sim_world),
-                            2,
-                            6,
-                        ) as u32,
-                        ..request
-                    },
-                ));
+                players.drawn = Some((slot, SetAttribute { attribute: sim_world.draw_int(2, 6) as u32, ..request }));
                 Some(effect)
             }
             #[cfg(not(test))]

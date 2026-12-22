@@ -485,7 +485,7 @@ mod tests {
                 (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| order.first(&store, &mines, world));
             crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
             assert_eq!(first, mines.first().copied());
-            assert_eq!(store.shared().random.seed(), expected.seed);
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         }
     }
 

@@ -1,13 +1,11 @@
-//! The state-to-key functions and the mappings from Direct3D 7 state to WebGPU state: a blit's filter, the pipeline
-//! key, blend factors and compare functions. wgpu's enums are plain data: none of this needs a device.
+//! The state-to-key functions and the mappings from Direct3D 7 state to WebGPU state: a blit's mode
+//! and filter. wgpu's enums are plain data: none of this needs a device.
 
-/// How a blit quad draws. The values are the C++'s `GXBlitMode`.
+/// How a blit quad draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlitMode {
     Copy,
-    Keyed,
     Fill,
-    Premultiplied,
     Depth,
 }
 
@@ -51,18 +49,6 @@ impl BlitFilter {
     }
 }
 
-pub fn blit_blend(mode: BlitMode) -> Option<wgpu::BlendState> {
-    if mode != BlitMode::Premultiplied {
-        return None;
-    }
-    let component = wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-        operation: wgpu::BlendOperation::Add,
-    };
-    Some(wgpu::BlendState { color: component, alpha: component })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,13 +62,5 @@ mod tests {
         let linear = BlitFilter::new(true).sampler();
         assert_eq!((linear.min_filter, linear.mag_filter), (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear));
         assert_eq!(linear.mipmap_filter, wgpu::FilterMode::Nearest);
-    }
-
-    #[test]
-    fn blit_blend_is_premultiplied_over() {
-        assert!(blit_blend(BlitMode::Copy).is_none());
-        let b = blit_blend(BlitMode::Premultiplied).unwrap();
-        assert_eq!(b.color.src_factor, wgpu::BlendFactor::One);
-        assert_eq!(b.alpha.dst_factor, wgpu::BlendFactor::OneMinusSrcAlpha);
     }
 }

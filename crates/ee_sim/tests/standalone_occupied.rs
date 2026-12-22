@@ -25,7 +25,7 @@ fn generated(occupied: bool) -> WorldStore {
         mCurrentTick: 171,
         ..world.shared.clock.saved()
     });
-    world.shared.random.set_seed(544);
+    world.restore_gameplay_seed(544);
     world.start_offline_projectiles();
     let seats = [1, 2].map(|n| {
         let mut seat = Seat::human(player(n));
@@ -119,7 +119,7 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[0, 0]);
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();
-    assert_eq!(target.shared().random.seed(), 544);
+    assert_eq!(target.inspect(|world| world.gameplay_seed()), 544);
     assert_eq!(target.shared().clock.saved().mCurrentTick, 171);
     assert_eq!(MatchArchive::save(&target, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
 }
@@ -131,7 +131,7 @@ fn absent_placement_must_not_advance_clock_or_rng() {
     let mut archive = MatchArchive::decode(&bytes).unwrap();
     let target = WorldStore::new(World::new());
     target.update(|world| world.set_standalone_rate(2, 1.));
-    target.shared().random.set_seed(999);
+    target.update(|world| world.restore_gameplay_seed(999));
     let before = target.inspect(World::checkpoint_clock).unwrap();
     assert!(archive.restore_turn(&target, None).is_err());
     target.update(|world| {
@@ -142,7 +142,7 @@ fn absent_placement_must_not_advance_clock_or_rng() {
     assert_eq!(target.inspect(World::checkpoint_clock).unwrap(), before);
     target.update(|world| archive.units.as_ref().unwrap().install(world)).unwrap();
     archive.restore_turn(&target, None).unwrap();
-    assert_eq!(target.shared().random.seed(), 544);
+    assert_eq!(target.inspect(|world| world.gameplay_seed()), 544);
 }
 
 #[test]

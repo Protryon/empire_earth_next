@@ -213,18 +213,14 @@ fn screen() -> i64 {
 }
 
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
-/// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
+/// light at 0, colour keying, clockwise culling, lighting, shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
-/// fog type, the projection mode and the vsync.
-fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, projection: bool) {
+/// vsync.
+fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
-    r.set_fog_type(0);
-    if projection {
-        r.set_projection_mode(1);
-    }
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(graphics, |s| {
@@ -336,7 +332,7 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     );
     verify(r == KESE_OK, 1346);
     set_game_view(&world_cell.camera, START_VIEW);
-    render_states(&graphics, screen(), true);
+    render_states(&graphics, screen());
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
@@ -402,7 +398,6 @@ pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath
 }
 
 /// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
-#[cfg_attr(test, allow(dead_code))] // the game's archive additions (app_direct_ops) are not built in tests
 pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
     let path = data_path()?;
     let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -457,6 +452,13 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
     replace_data_path(Some(data.into_shared()));
+    // the mods read the game's own tables through the path; then their media go in front of it, the last mod's first
+    let media = crate::mods::start().media_directories();
+    with_data_path_mut(|path| {
+        for directory in &media {
+            path.add_startup_directory(directory, false);
+        }
+    });
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
@@ -780,7 +782,7 @@ pub fn change_screen(
     host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
-    render_states(&graphics, screen, false);
+    render_states(&graphics, screen);
     let end = window_end(&origin);
     super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);
     let end = window_end(&origin);

@@ -333,12 +333,6 @@ pub(crate) fn install_gameplay_seed(
     }
 }
 
-/// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
-#[cfg(test)]
-pub(crate) fn random(physics: &EePhysicsObject) -> f32 {
-    physics.shared.random.generate()
-}
-
 /// The network producer transfers one reference even when shutdown wins.
 pub fn server_queue_push(worker: &EePhysicsObject, message: usize) {
     let mut pending = messages(worker);
@@ -502,7 +496,7 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(
 }
 
 /// `RTSPhysics::Save`: the seed, the counters and flags; the first write error.
-pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize) -> i32 {
+pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
     let (running, stop, l28, speed, interval, tps, ticks_run, default_tps, slow) = {
         let f = &physics.rts;
         (
@@ -517,7 +511,6 @@ pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize) ->
             f.mSlowPlayback.get(),
         )
     };
-    let seed = physics.shared.random.seed();
     let steps: [&dyn Fn(&mut C) -> i32; 9] = [
         &|c: &mut C| c.write_ulong(file, seed),
         &|c: &mut C| c.write_ulong(file, l28),
@@ -926,8 +919,8 @@ pub fn physics_load(physics: &EePhysicsObject, file: usize, sim_world: &mut ee_s
 
 /// `RTSPhysics::Save`.
 #[cfg(not(test))]
-pub fn physics_save(physics: &EePhysicsObject, file: usize) -> i32 {
-    save(&mut Ffi, physics, file)
+pub fn physics_save(physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
+    save(&mut Ffi, physics, file, seed)
 }
 
 /// `RTSPhysics::SetSpeed`.
@@ -1105,7 +1098,6 @@ mod tests {
              plat:event_wait(4294967295) plat:name"
         );
         assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
-        assert_eq!(object.shared.random.seed(), 1);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
         let lock = Arc::downgrade(&f.mServerMessageQueueLock.get().unwrap());
         server_queue_push(&object, 91);
@@ -1151,8 +1143,7 @@ mod tests {
         let f = &object.rts;
         f.mL28.set(4);
         let mut c = Fake::default();
-        object.shared.random.set_seed(99);
-        assert_eq!(save(&mut c, &object, 2), 0);
+        assert_eq!(save(&mut c, &object, 2, 99), 0);
         let writes: Vec<_> = c.log.iter().filter(|l| l.starts_with("write")).cloned().collect();
         assert_eq!(writes.len(), 10);
         assert_eq!(writes[0], "write_ulong(2, 99)");
@@ -1160,7 +1151,7 @@ mod tests {
         assert_eq!(writes[3], "write_float(2, 1.0)");
         let mut c2 = Fake::default();
         c2.answer("write_bool", &[6]);
-        assert_eq!(save(&mut c2, &object, 2), 6);
+        assert_eq!(save(&mut c2, &object, 2, 99), 6);
         assert_eq!(c2.log.iter().filter(|l| l.starts_with("write")).count(), 3);
     }
 
@@ -1252,7 +1243,7 @@ mod tests {
 
     #[test]
     fn random_range_draws_once() {
-        let stream = ee_base::random::RandomStream::default();
+        let mut stream = ee_base::random::RandomStream::default();
         let mut expected = ee_base::random::LcgRandom::default();
         assert_eq!(stream.generate_int(3, 9), 3, "the initial draw rounds to the minimum");
         assert_eq!(stream.seed(), expected.next_in_series());

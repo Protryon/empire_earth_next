@@ -360,20 +360,18 @@ mod tests {
         grid.width = 64;
         grid.height = 64;
         world.restore_gameplay_seed(8000);
-        let random = world.shared.random.clone();
-        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-
-        random.set_trace_in(move |stream, _, world: &mut crate::World| {
-            stream.set_trace(None);
+        world.observe_draws(|_, world| {
+            world.ignore_draws();
             world.restore_gameplay_seed(1);
         });
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
         let mut expected = ee_base::random::URandom::new(1);
         let result = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|world| Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref(), world))
             .unwrap();
         assert!(result.0);
         assert_eq!(result.1[0], 59. + radius(expected.generate()));
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
     }
 
     #[test]

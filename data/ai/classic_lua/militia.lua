@@ -627,7 +627,87 @@ local function enemy_guard_tower(memory, a)
         and a.player and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player]
 end
 
--- the micro step's events: a hit on an own land citizen by another player's unit seen
+-- A warship can stop short and shoot a boat on the near edge of a
+-- tower's range. Check the point where a direct pursuer could fire.
+-- Range and speed are in hundredths of a tile, positions in tiles.
+local function covered_shot(tower, x, y, enemy, start)
+    local dist = R.d2(x, y, enemy.x, enemy.y)
+    if dist <= start + 9 or dist * 10000 <= enemy.range^2 then return false end
+    local fraction = enemy.range / (100 * math.sqrt(dist))
+    local sx = x + fraction * (enemy.x - x)
+    local sy = y + fraction * (enemy.y - y)
+    return R.d2(tower.x, tower.y, sx, sy) * 10000 <= tower.range^2
+end
+
+-- Two points on the same sea can be on opposite sides of a cape.
+local function open_water(boat, x, y, sea)
+    local dx, dy = x - boat.x, y - boat.y
+    local steps = math.max(math.abs(dx), math.abs(dy))
+    -- Test the destination first. Most tiles around a tower are dry.
+    for i = steps, 1, -1 do
+        local px = boat.x + (dx * i + steps // 2) // steps
+        local py = boat.y + (dy * i + steps // 2) // steps
+        local tile = ai.tile(px, py)
+        if not tile or tile.sea ~= sea then return false end
+    end
+    return true
+end
+
+-- The engine skips detached boats. Only pull the one taking fire
+-- and only when it can retreat to a stronger, existing guard tower.
+local function shelter_boat(memory, boat, enemy, time)
+    if not memory.cp or memory.cp.era < ERA.stone
+        or boat.player ~= memory.me or boat.held ~= "lua" or boat.inside or not boat.speed or not enemy.range
+        or (memory.boat_escape and memory.boat_escape[boat.id]) then return end
+    local groups = require("lib.groups")
+    if groups.over_share(350) then return end
+    local here = ai.tile(boat.x, boat.y)
+    if not here or (here.sea or 0) == 0 then return end
+    local class = require("classic_lua.tune").tower_class(memory.cp.era)
+    if not class or not ai.can_hurt(class, enemy.type) then return end
+    local towers = {}
+    for _, id in ipairs(ai.units{type = class, built = true, near = {boat.x, boat.y, DEFEND_RANGE}}) do
+        local t = ai.unit(id)
+        if t and (t.attack or 0) > 0 and (t.range or 0) > enemy.range then
+            towers[#towers + 1] = t
+        end
+    end
+    nearest_first(towers, boat.x, boat.y)
+    -- Budget the micro step. Search at most three 9x9 neighborhoods.
+    -- Prefer a short trip and a berth close to the tower. A berth
+    -- over 30 seconds away leaves the boat exposed for too long.
+    local start = R.d2(boat.x, boat.y, enemy.x, enemy.y)
+    local reach = (boat.speed * 30)^2
+    local best, cover, bx, by
+    for i = 1, math.min(#towers, 3) do
+        local t = towers[i]
+        local radius = math.min(4, t.range // 100)
+        for dx = -radius, radius do
+            if groups.over_share(500) then break end
+            for dy = -radius, radius do
+                local x, y = t.x + dx, t.y + dy
+                local offset = dx * dx + dy * dy
+                local trip = R.d2(boat.x, boat.y, x, y)
+                local cost = trip + 4 * offset
+                if offset * 10000 <= t.range^2 and trip * 10000 <= reach
+                    and (not best or cost < best) and covered_shot(t, x, y, enemy, start)
+                    and open_water(boat, x, y, here.sea) then
+                    best, cover, bx, by = cost, t, x, y
+                end
+            end
+        end
+    end
+    if cover and ai.move({boat.id}, bx, by, {forced = true}) == "ok" then
+        memory.boat_escape = memory.boat_escape or {}
+        memory.boat_escape[boat.id] = {tower = cover.id, until_ms = time + 45000}
+        print(string.format("classic_lua sea.withdraw boat=%d from=%d,%d to=%d,%d enemy=%s pos=%d,%d d=%d clear=%d"
+            .. " attacker=%d tower=%d center=%d,%d range=%d sea=%d shot=%d speed=%d",
+            boat.id, boat.x, boat.y, bx, by, enemy.type, enemy.x, enemy.y, start, R.d2(bx, by, enemy.x, enemy.y),
+            enemy.id, cover.id, cover.x, cover.y, cover.range, here.sea, enemy.range, boat.speed))
+    end
+end
+
+-- The micro step answers hits on citizens and fishing boats.
 function M.on_events(memory, events, time)
     local personality = memory.t ~= nil and memory.t.personality or nil
     if personality == nil then
@@ -676,15 +756,14 @@ function M.on_events(memory, events, time)
         if e.kind == "attacked" and e.attacker ~= nil then
             local v = ai.unit(e.unit)
             local a = ai.unit(e.attacker)
-            -- EECPRMNavalFlee's danger zone: the engine's naval flight moves the own units round a unit under a
-            -- warship's fire (the boats round a boat; the citizens and melee soldiers round a land unit), but puts its
-            -- zone on the classic's own lists, which the script's gatherers are not on. The zone where any left, once
-            -- every 4 s (the engine's own period)
+            -- Keep the engine's four-second naval flight interval for
+            -- the script's own boats and land gatherer danger zones.
             if v ~= nil and a ~= nil and a.category == "ship" and v.category ~= "building" and a.player ~= nil
                 and a.player > 0 and a.player ~= memory.me and not (memory.allies or {})[a.player] and personality.naval_flee
                 and (memory.naval_zone == nil or time - memory.naval_zone >= MILITIA_MS) then
                 memory.naval_zone = time
                 local boat = v.category == "boat"
+                if boat then shelter_boat(memory, v, a, time) end
                 local left = false
                 for _, id in ipairs(ai.units{near = {v.x, v.y, NAVAL_RANGE}}) do
                     local u = R.unit(id)

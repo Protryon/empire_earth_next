@@ -28,7 +28,7 @@ fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
     let mut world = World::new();
     world.set_standalone_rate(1, 1.);
     world.publish_clock();
-    world.shared.random.set_seed(123);
+    world.restore_gameplay_seed(123);
     if recycle {
         let old = [0, 1].map(|_| world.units_mut().insert(Box::new(Unit::new(true)), false).0);
         for key in old {
@@ -126,7 +126,7 @@ fn area_icons_without_a_manager_preserve_the_same_checkpoint_at_low_and_high_det
         store.inspect(|w| {
             assert_eq!(w.units().holders(key), Some(2));
             assert_eq!(w.units().get(key).unwrap().complex.mNumAreaEffects, 0);
-            (bytes, w.checkpoint_projectiles().unwrap(), w.shared.random.seed())
+            (bytes, w.checkpoint_projectiles().unwrap(), w.gameplay_seed())
         })
     };
     assert_eq!(run(0), run(2));
@@ -203,7 +203,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
     for _ in 0..2 {
         assert!(advance(&store, Inputs::default()).unwrap().is_none());
         store.inspect(|world| {
-            assert_eq!(world.shared.random.seed(), 123);
+            assert_eq!(world.gameplay_seed(), 123);
             assert_eq!(world.saved_physics().mNumTicksDone, 0);
             assert_eq!([a, b].map(|id| world.units().holders(id).unwrap()), [1, 2]);
         });
@@ -216,7 +216,7 @@ fn direct_idle_turn_installs_queued_projectiles_exactly_once_before_drawing() {
 fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     let (mut world, [(a, from), (b, to)]) = fixture(false);
     let graphics = world.shared.graphic_effects.clone();
-    let draws = RandomStream::default();
+    let mut draws = RandomStream::default();
     draws.set_seed(123);
     let request =
         |i| EffectRequest { graphic_effect: graphics.get(i) as u64, place: EffectPlace::BetweenUnits { from, to } };
@@ -251,7 +251,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     for _ in 0..2 {
         draws.generate();
     } // physics tick and wind
-    assert_eq!(store.shared().random.seed(), draws.seed());
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), draws.seed());
     let second = server.step(&store, None, Turn::default());
     assert!(second.tick.unwrap().is_some());
     let impacts: Vec<_> = second
@@ -270,7 +270,7 @@ fn idle_cancellation_and_impact_retain_the_right_endpoints_without_rendering() {
     for _ in 0..6 {
         draws.generate();
     } // physics, wind and two rolls
-    assert_eq!(store.shared().random.seed(), draws.seed());
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), draws.seed());
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     assert_ne!(a, c);
     assert_ne!(b, d);
     other.install_legacy_physics(live.shared().clock.saved());
-    other.shared.random.set_seed(live.shared().random.seed());
+    other.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed()));
 
     // A late parse failure must not transfer even the first holder.
     for cut in 0..bytes.len() {
@@ -333,7 +333,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
             (
                 points,
                 w.units().get(keys[1]).unwrap().complex.mRoll.to_bits(),
-                w.shared.random.seed(),
+                w.gameplay_seed(),
                 w.checkpoint_projectiles().unwrap(),
             )
         })
@@ -404,7 +404,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     assert_eq!(other.units().holders(id), Some(1));
     install(&other, 1500);
     other.install_legacy_physics(store.shared().clock.saved());
-    other.shared.random.set_seed(store.shared().random.seed());
+    other.restore_gameplay_seed(store.inspect(|world| world.gameplay_seed()));
     other.restore_projectiles(&bytes).unwrap();
     assert_eq!(other.units().holders(id), Some(2));
     let restored = Arc::new(WorldStore::new(other));
@@ -480,7 +480,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
         queue_two_ticks(&mut world);
         let store = Arc::new(WorldStore::new(world));
         let mut server = Server::default();
-        let draws = RandomStream::default();
+        let mut draws = RandomStream::default();
         draws.set_seed(123);
         for pass in 1..=2 {
             let step = server.step(&store, None, Turn::default());
@@ -488,7 +488,7 @@ fn a_reused_address_cannot_redirect_a_queued_launch_or_swap() {
             assert!(!step.outputs.iter().any(|event| matches!(event, Output::Effect { reserved: None, .. })));
             draws.generate();
             draws.generate();
-            assert_eq!(store.shared().random.seed(), draws.seed());
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), draws.seed());
             store.inspect(|w| {
                 assert_eq!(w.units().holders(other), Some(1));
                 assert_eq!(w.units().holders(source), Some(if started && pass == 1 { 2 } else { 1 }));
@@ -603,7 +603,7 @@ fn match_installs_projectile_holds_only_when_the_turn_is_restored() {
             assert_eq!(w.units().get_by_saved(ids[0]).unwrap().complex.mNumAreaEffects, 0);
             w.units().get_by_saved(ids[1]).unwrap().complex.mRoll
         });
-        (impacts, roll.to_bits(), store.shared().random.seed())
+        (impacts, roll.to_bits(), store.inspect(|world| world.gameplay_seed()))
     };
     let expected = finish(&live, &mut server);
     assert_eq!(expected.0, [Ge3DPoint::new(1., 23., 2.), Ge3DPoint::new(1., 7.25, 2.)]);

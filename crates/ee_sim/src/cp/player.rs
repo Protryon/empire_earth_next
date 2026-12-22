@@ -134,21 +134,8 @@ impl EeCpFields {
         }
     }
 
-    /// `SetNextAttackTime` 0x3d4cd: a random number of minutes (`random(min, max)`, the game's generator: the
-    /// initial delay before the first attack, the frequency after), plus the epoch span's share, scaled by the
-    /// deathmatch or difficulty modifier, clamped to the bounds, added to `time`; the later ones mark the attack
-    /// started.
-    pub fn set_next_attack_time(
-        &mut self,
-        time: u32,
-        epochs: i32,
-        deathmatch: bool,
-        random: &ee_base::random::RandomStream,
-    ) {
-        let (lo, hi) = self.attack_interval();
-        self.apply_attack_time(time, epochs, deathmatch, random.generate_int(lo, hi));
-    }
-
+    /// `SetNextAttackTime` 0x3d4cd draws a number of minutes from this range (the initial delay before the first
+    /// attack, the frequency after). [`Self::apply_attack_time`] takes the draw.
     pub(crate) fn attack_interval(&self) -> (i32, i32) {
         if self.mIsStarted {
             (self.mAttackFrequencyMin, self.mAttackFrequencyMax)
@@ -157,6 +144,8 @@ impl EeCpFields {
         }
     }
 
+    /// The drawn `minutes` plus the epoch span's share, scaled by the deathmatch or difficulty modifier, clamped to the
+    /// bounds and added to `time`. The later ones mark the attack started.
     pub(crate) fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
         let (low, high);
         if !self.mIsStarted {

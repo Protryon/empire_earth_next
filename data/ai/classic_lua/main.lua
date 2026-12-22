@@ -267,8 +267,8 @@ function M.init(view, memory)
     T.load(memory)
     memory.cp = {started = false, combat_state = 0, next_enable = 0, next_attack = 0, next_expansion = 0,
                  attack_started = false, epoch = view.epoch, era = view.era}
-    -- the engine's reflexes for the units the script holds are off (the classic's own militia and flight are the
-    -- script's: ORIGIN); the naval flight stays the engine's
+    -- Keep naval flight for units still on the engine's roster.
+    -- The script handles its own militia, danger zones and fishing boats.
     if ai.reflex ~= nil then
         ai.reflex{militia = false, danger = false}
     end
@@ -578,7 +578,7 @@ function M.step(view, memory)
     return {}
 end
 
--- every 250 game ms: the hits on the citizens answered at once (the classic answers in DamageTaken); the events are
+-- every 250 game ms: hits on citizens and boats answered at once (the classic answers in DamageTaken); the events are
 -- kept for the step
 function M.micro(info, memory)
     if memory.t == nil then

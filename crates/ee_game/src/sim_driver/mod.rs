@@ -18,6 +18,7 @@
 
 pub mod combat_sweep;
 pub mod digest;
+mod draw_trace;
 pub mod driver;
 pub mod dump;
 pub mod editor;

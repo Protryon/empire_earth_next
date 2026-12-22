@@ -3,13 +3,13 @@
 //! execution to the current session when the UI thread drains them.
 
 pub mod game_actions;
-#[cfg(test)]
-mod game_actions_cpp_consts_tests;
 #[cfg(not(test))]
 pub(crate) mod game_actions_ffi;
 #[cfg(test)]
 mod game_actions_golden;
 pub mod game_actions_host;
+#[cfg(test)]
+mod game_actions_numbers;
 #[cfg(test)]
 mod game_actions_tests;
 pub mod queue;
