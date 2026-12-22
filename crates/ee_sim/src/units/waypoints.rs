@@ -849,22 +849,22 @@ struct Route {
     points: Vec<[f32; 3]>,
 }
 
-fn sector_at(world: &crate::World, map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
-    let Some(r) = map else { return 0 };
+fn sector_at(
+    world: &crate::World,
+    map: Option<&crate::astar::cm::EeAStarCmRecord>,
+    x: i64,
+    y: i64,
+) -> Option<crate::ids::AreaHandle> {
+    let r = map?;
     // The installed graph may have irregular sectors described only by
     // its tile-to-subsector grid. Use the same parents as the path search.
     if r.sector_size == 0 && r.sub_sector_ids.is_some() {
         let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-        return world.areas().sub(r.sub_sector_at_in(world, point)).map_or(0, |s| s.sector);
+        return world.areas().sub(r.sub_sector_at_in(world, point)).and_then(|s| s.sector);
     }
-    match r.sector_index(x as i32, y as i32) {
-        Some(i) => {
-            r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
-        }
-        None => 0,
-    }
+    r.sector_at(x as i32, y as i32)
 }
-fn sector_center(world: &crate::World, h: u64) -> (i64, i64) {
+fn sector_center(world: &crate::World, h: Option<crate::ids::AreaHandle>) -> (i64, i64) {
     world.areas().sector(h).map_or((0, 0), |s| (s.center.x as i64, s.center.y as i64))
 }
 fn distance_squared(a: (i64, i64), b: (i64, i64)) -> i64 {
@@ -1121,7 +1121,7 @@ fn can_advance(world: &crate::World, unit: u64) -> bool {
     let (tx, ty) = u.tile_xy();
     let from = sector_at(world, manager, tx, ty);
     let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
-    if from == 0 || to == 0 {
+    if from.is_none() || to.is_none() {
         return false;
     }
     let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);

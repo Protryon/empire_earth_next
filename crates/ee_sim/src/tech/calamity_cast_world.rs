@@ -69,7 +69,7 @@ pub struct Cast<'a> {
     class: ClassSnapshot,
     caster: u64,
     #[cfg(not(test))]
-    player: u64,
+    player: Option<crate::ids::PlayerHandle>,
     player_index: i32,
     player_id: usize,
     sees_all: bool,
@@ -88,11 +88,11 @@ impl<'a> Cast<'a> {
     pub(crate) fn read(w: &'a World, class: ClassSnapshot, caster: u64, target: u64, lookup: bool) -> Self {
         let unit = rec::unit_in(w, caster);
         let player_id = unit.and_then(|u| u.rts.mPlayer);
-        let player = rec::player_handle_in(w, player_id);
+        let player = player_id.and_then(|id| w.player_key(id));
         let owner = player_id.and_then(|id| w.player(id));
         let player_index = WorldView::from_world(w)
             .and_then(|view| {
-                (0..view.num_players() as usize).rev().find(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
+                (0..view.num_players() as usize).rev().find(|&i| view.player(i).map(|p| p.key()) == player)
             })
             .map_or(-1, |i| i as i32);
         let direct = rec::unit_in(w, target);
@@ -110,7 +110,7 @@ impl<'a> Cast<'a> {
             class,
             caster,
             #[cfg(not(test))]
-            player: if caster == 0 { rec::player_handle_in(w, crate::ids::PlayerId::new(0)) } else { player },
+            player: if caster == 0 { crate::ids::PlayerId::new(0).and_then(|id| w.player_key(id)) } else { player },
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.mSeesAll),
@@ -222,7 +222,7 @@ impl CastQueries for Cast<'_> {
                 let tile = self.world.map().and_then(|m| m.tile(x.into(), y.into())).map_or(0, |t| t.as_handle());
                 out.ok = crate::units::uu_ffi::is_tile_unblocked_in_world(
                     self.world,
-                    (self.player, tile),
+                    (crate::ids::PlayerHandle::opt_u64(self.player), tile),
                     self.class.unit_class,
                 );
             }
@@ -519,7 +519,7 @@ mod tests {
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = slot as u32;
             player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-            header.rts.mPlayers[slot] = world.name_player(&mut player) as usize;
+            header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
         }
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());

@@ -18,7 +18,7 @@ pub enum ReplayKind {
 /// and the recipient's mutable records are bound anew after each effect.
 pub struct Replay {
     kind: ReplayKind,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     target: i32,
     remaining: Option<std::vec::IntoIter<u32>>,
     deferred: Vec<u32>,
@@ -28,7 +28,7 @@ pub struct Replay {
 }
 
 impl Replay {
-    pub fn new(kind: ReplayKind, player: u64) -> Self {
+    pub fn new(kind: ReplayKind, player: crate::ids::PlayerHandle) -> Self {
         Self {
             kind,
             player,
@@ -73,7 +73,7 @@ impl Replay {
     ) -> ControlFlow<bool, PreparedUpgrade> {
         use std::ops::ControlFlow::{Break, Continue};
         use ReplayKind::*;
-        debug_assert_eq!(self.player, edit.player);
+        debug_assert_eq!(Some(self.player), edit.player);
         if self.remaining.is_none() {
             let Some(player) = edit.world.player_by_handle(edit.player) else { return Break(false) };
             // The player archive stores the effective bonus. Replaying purchases

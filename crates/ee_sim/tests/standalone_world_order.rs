@@ -56,8 +56,8 @@ fn session(ids: [u32; 2]) -> WorldStore {
     tile.add_unit_raw(b);
     map.init_unit_regions(1, 1);
     let regions = map.unit_regions_mut().unwrap();
-    regions.add(0, 0, a);
-    regions.add(0, 0, b);
+    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(a));
+    regions.add(0, 0, ee_sim::ids::UnitHandle::from_u64(b));
     world.install_map(map);
     WorldStore::new(world)
 }

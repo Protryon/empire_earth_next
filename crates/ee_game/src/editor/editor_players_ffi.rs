@@ -6,6 +6,7 @@ use crate::editor::editor_tech as records;
 use crate::editor::editor_world::{traced, EditorWorld};
 use crate::gamecpp::global_objects::{with_world_fields_mut, with_world_options, world_fields, world_rts};
 use crate::gamecpp::records::player_at;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeWorldFields;
 use ee_sim::world::view::ArenaView;
 
@@ -235,7 +236,9 @@ impl PlayersHost for Host {
             let handle = player_at(&world.shared, player as usize) as u64;
             let owner = crate::editor::editor_form_ffi::editor_owner(0)
                 .or_else(|| crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner));
-            let refs = owner.filter(|_| handle != 0).and_then(|o| ee_sim::units::player::refs_of(o, handle));
+            let refs = owner
+                .filter(|_| handle != 0)
+                .and_then(|o| ee_sim::units::player::refs_of(o, PlayerHandle::from_u64(handle)));
             if let Some(refs) = refs {
                 ee_sim::units::player_diplomacy::set_shared_los(&refs, shared, world);
             }
@@ -245,7 +248,7 @@ impl PlayersHost for Host {
 
     fn apply_color(&mut self, player: u32, color: u32, sim_world: &mut ee_sim::World) -> bool {
         traced(sim_world, EE_SCREENS_SEPL_OP_APPLY_COLOR, [player as i32, color as i32, 0, 0], |world| {
-            let rgb = ee_data::tables::player_color(color as usize, 0);
+            let rgb = crate::gamecpp::database::data().player_color(color as usize, 0);
             let player = player_at(&world.shared, player as usize);
             if player == 0 {
                 return false;
@@ -323,7 +326,7 @@ impl PlayersHost for Host {
     fn set_ai_flags(&mut self, player: u32, flags: [bool; EE_SCREENS_SEPL_AI_COUNT], sim_world: &mut ee_sim::World) {
         let [active, ..] = flags;
         if let Some(cp) = computer(player, sim_world) {
-            ee_sim::cp::player_ops::set_active_in(sim_world, cp.player_handle().raw_u64(), active);
+            ee_sim::cp::player_ops::set_active_in(sim_world, cp.player_handle(), active);
         }
         // The trace has the first flag as a read.
         let args = [player as i32, EE_SCREENS_SEPL_PV_AI, 0, i32::from(active)];
@@ -342,11 +345,7 @@ impl PlayersHost for Host {
 
     fn set_citizens(&mut self, player: u32, percent: i32, sim_world: &mut ee_sim::World) {
         if let Some(cp) = computer(player, sim_world) {
-            ee_sim::cp::player_game::set_citizen_percentage_in(
-                sim_world,
-                cp.player_handle().raw_u64(),
-                percent as f32 * 0.01,
-            );
+            ee_sim::cp::player_game::set_citizen_percentage_in(sim_world, cp.player_handle(), percent as f32 * 0.01);
         }
         // Another read in the trace.
         let args = [player as i32, EE_SCREENS_SEPL_PV_CITIZENS, 0, percent];

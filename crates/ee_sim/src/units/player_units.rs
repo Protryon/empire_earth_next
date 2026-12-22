@@ -91,12 +91,12 @@ impl Capacity {
 
     /// Updating flight time and power never triggers callbacks. The saved
     /// class and all matching complex units change under the same borrow.
-    pub(super) fn rescale(self, world: &mut crate::World, player: u64, matching: ImprovedUnits, old: i32) {
+    pub(super) fn rescale(self, world: &mut crate::World, player: PlayerHandle, matching: ImprovedUnits, old: i32) {
         use super::player::PlayerQuery;
         if old == 0 {
             return;
         }
-        for (_, info) in matching.read(world, player) {
+        for (_, info) in matching.read(world, Some(player)) {
             let Some(unit) = super::rec::unit_mut_in(world, info.complex) else { continue };
             let field = match self {
                 Self::Flight(_) => &mut unit.complex.mFlightTime,
@@ -237,7 +237,7 @@ const OFF_MAP: i32 = -10000;
 
 /// Resolve just one link of the player's unit list in the caller's arena.
 /// Do not retain a cursor across host calls that can remove the next unit.
-pub(crate) fn next_unit_in(world: &crate::World, player: u64, previous: u64) -> Option<u64> {
+pub(crate) fn next_unit_in(world: &crate::World, player: PlayerHandle, previous: u64) -> Option<u64> {
     let units = world.units();
     let next = if previous == 0 {
         let head = world.player_by_handle(player)?.objects.mFirstUnit.raw() as u64;
@@ -273,12 +273,12 @@ pub(crate) enum UnitQuery {
     /// Require the bucket entry itself to be complex without following its mComplexUnit link.
     WorldComplex(u32),
     Pending {
-        player: u64,
+        player: Option<PlayerHandle>,
         index: usize,
     },
     Previous(u64),
     ById {
-        player: u64,
+        player: Option<PlayerHandle>,
         id: u32,
     },
 }
@@ -314,8 +314,8 @@ pub(crate) fn selected_panel_in(
     passenger: u64,
 ) -> Option<crate::world::ui_posts::IconRefresh> {
     let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
-    let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
-    if world.player_handle(owner) != local {
+    let local = crate::world::WorldView::from_world(world)?.current_player()?.key();
+    if world.player_key(owner) != Some(local) {
         return None;
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
@@ -336,8 +336,8 @@ pub(super) fn unit_record(world: &crate::World, unit: u64) -> Option<(u64, EeUni
 }
 
 /// Look up the player's unit in an existing simulation snapshot.
-pub fn player_unit_in(world: &crate::World, player: u64, id: u32) -> Option<&crate::world::unit::Unit> {
-    let handle = UnitQuery::ById { player, id }.resolve(world)?;
+pub fn player_unit_in(world: &crate::World, player: PlayerHandle, id: u32) -> Option<&crate::world::unit::Unit> {
+    let handle = UnitQuery::ById { player: Some(player), id }.resolve(world)?;
     world.units().get_by_handle(handle)
 }
 
@@ -345,14 +345,14 @@ fn pending_at(player: &crate::world::Player, index: usize) -> Option<u64> {
     player.lists.as_deref()?[crate::units::player_lists::PlayerList::Pending].get(index).copied()
 }
 
-pub fn pending_unit(world: &crate::World, player: u64, index: usize) -> Option<u64> {
-    UnitQuery::Pending { player, index }.resolve(world)
+pub fn pending_unit(world: &crate::World, player: PlayerHandle, index: usize) -> Option<u64> {
+    UnitQuery::Pending { player: Some(player), index }.resolve(world)
 }
 
 /// Loading a unit's media may have replaced or removed it. Queue the
 /// entry currently at that index, without holding a borrow over the load.
 pub struct EditorPending {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub index: usize,
 }
 
@@ -375,7 +375,7 @@ pub struct PlayerStartup {
 }
 
 impl PlayerStartup {
-    pub fn new(player: u64, tree: crate::tech::nodes::BoundTree, epochs: Option<(i32, i32)>) -> Self {
+    pub fn new(player: PlayerHandle, tree: crate::tech::nodes::BoundTree, epochs: Option<(i32, i32)>) -> Self {
         Self { tree, epochs, pending: PendingPlacements::new(player), after_effects: None }
     }
 
@@ -406,7 +406,7 @@ impl PlayerStartup {
 /// Each placement can append to the player's list. Keep only its owner
 /// and position between callbacks, never the list or a world borrow.
 pub struct PendingPlacements {
-    player: u64,
+    player: PlayerHandle,
     index: usize,
 }
 
@@ -417,7 +417,7 @@ struct PendingPlacement {
 }
 
 impl PendingPlacements {
-    pub fn new(player: u64) -> Self {
+    pub fn new(player: PlayerHandle) -> Self {
         Self { player, index: 0 }
     }
 
@@ -508,7 +508,7 @@ pub(super) fn queue_kill_key(
     force: bool,
 ) -> Option<()> {
     use super::player_lists::PlayerList;
-    let player = player.into().resolve(world);
+    let player = player.into().resolve_key(world);
     world.player_by_handle(player)?.lists.as_deref()?;
     let unit = world.units_mut().get_mut(key)?;
     if !unit.rts.mIsQueuedForDelete || force {
@@ -522,7 +522,7 @@ pub(super) fn queue_kill_key(
 /// Kill callbacks may change the live list. The reverse walk keeps its
 /// original upper bound and only releases a unit after queueing deletion.
 pub(super) struct StrandedCleanup {
-    player: u64,
+    player: PlayerHandle,
     walk: super::player_body::ListWalk,
     killed: Option<u64>,
 }
@@ -533,7 +533,7 @@ pub(super) enum StrandedAction {
 }
 
 impl StrandedCleanup {
-    pub(super) fn new(player: u64) -> Self {
+    pub(super) fn new(player: PlayerHandle) -> Self {
         Self { player, walk: super::player_body::ListWalk::Backward(None), killed: None }
     }
 
@@ -586,7 +586,7 @@ impl PendingCursor {
     pub(super) fn construction(paid_site: Option<u64>) -> Self {
         Self { paid_site, ..Self::new(PendingPass::Add { release: true }, false) }
     }
-    pub(super) fn next(&mut self, world: &mut crate::World, player: u64) -> Option<(PendingPass, u64)> {
+    pub(super) fn next(&mut self, world: &mut crate::World, player: PlayerHandle) -> Option<(PendingPass, u64)> {
         // Payment may move or replace the complex unit. Resolve it after
         // payment, once, before any registration or sight callback.
         if let Some(unit) = self.paid_site.take() {
@@ -626,7 +626,7 @@ impl PendingCursor {
 #[cfg(not(test))]
 pub fn add_pending_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     keep_id: bool,
     release: bool,
     sim_world: &mut crate::World,
@@ -642,7 +642,7 @@ pub fn add_pending_units(
 #[cfg(not(test))]
 pub fn release_pending_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     sim_world: &mut crate::World,
 ) {
     super::player_roster::pending_units(owner, player, PendingCursor::new(PendingPass::Release, false), sim_world);
@@ -665,7 +665,7 @@ pub enum Roster {
     Current,
     /// Follow the unit's player slot at the point of the query or edit.
     OwnerOf(u64),
-    Player(u64),
+    Player(Option<PlayerHandle>),
     Slot(usize),
 }
 
@@ -676,11 +676,11 @@ struct UnitList {
 
 impl super::player::PlayerQuery for UnitList {
     type Output = Vec<u64>;
-    fn read(self, w: &crate::World, _: u64) -> Self::Output {
+    fn read(self, w: &crate::World, _: Option<PlayerHandle>) -> Self::Output {
         let player = match self.source {
             Roster::Current => crate::world::WorldView::from_world(w).and_then(|w| w.current_player()),
             Roster::Player(_) | Roster::OwnerOf(_) => {
-                w.player_by_handle(self.source.resolve(w)).map(crate::world::PlayerView::from_player)
+                w.player_by_handle(self.source.resolve_key(w)).map(crate::world::PlayerView::from_player)
             }
             Roster::Slot(slot) => super::rec::order_player(w, slot),
         };
@@ -695,46 +695,58 @@ impl super::player::PlayerQuery for UnitList {
 
 impl From<Option<PlayerHandle>> for Roster {
     fn from(player: Option<PlayerHandle>) -> Self {
-        Self::Player(PlayerHandle::opt_u64(player))
+        Self::Player(player)
+    }
+}
+
+impl From<PlayerHandle> for Roster {
+    fn from(player: PlayerHandle) -> Self {
+        Self::Player(Some(player))
     }
 }
 
 impl From<u64> for Roster {
     fn from(player: u64) -> Self {
-        Self::Player(player)
+        Self::Player(PlayerHandle::from_u64(player))
     }
 }
 
 impl Roster {
-    /// [`Self::resolve`] by the player's own type.
-    pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(self.resolve(world))
+    /// [`Self::resolve_key`] as an integer, 0 for no player.
+    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
+        PlayerHandle::opt_u64(self.resolve_key(world))
     }
 
     /// Resolve the published header first. A staged player can occupy the
     /// header slot while the installed arena still refers to another player.
-    pub(crate) fn resolve(self, world: &crate::World) -> u64 {
+    pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {
         match self {
             Self::Current => {
-                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle())
+                crate::world::WorldView::from_world(world).and_then(|w| w.current_player()).map(|p| p.key())
             }
             Self::Player(handle) => handle,
             Self::OwnerOf(unit) => {
-                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id))
+                world.units().get_by_handle(unit).and_then(|u| u.rts.mPlayer).and_then(|id| world.player_key(id))
             }
-            Self::Slot(index) => super::rec::order_player(world, index).map_or(0, |p| p.handle()),
+            Self::Slot(index) => super::rec::order_player(world, index).map(|p| p.key()),
         }
     }
 
     pub fn handles_in(self, world: &crate::World, complex: bool) -> Vec<u64> {
         use super::player::PlayerQuery;
-        UnitList { source: self, complex }.query_in(world, 0)
+        UnitList { source: self, complex }.read(world, None)
     }
 }
 
 /// Split the limit before recounting. The RTS roster excludes player zero
 /// and can contain staged players that do not yet own an installed slot.
-pub fn update_population_limit(world: &mut crate::World, players: &[u64], total: i32, limit: &mut i32, recount: bool) {
+pub fn update_population_limit(
+    world: &mut crate::World,
+    players: &[PlayerHandle],
+    total: i32,
+    limit: &mut i32,
+    recount: bool,
+) {
     let active =
         players.iter().filter_map(|&handle| world.player_by_handle(handle)).filter(|p| p.is_active()).count() as u32;
     *limit = (total as u32).checked_div(active).map_or(0, |v| v as i32);
@@ -814,15 +826,21 @@ struct RemovalFacts {
 
 impl Removal {
     #[cfg(test)]
-    fn advance(self, world: &mut crate::World, player: u64, unit: u64) -> Option<RosterCall> {
+    fn advance(self, world: &mut crate::World, player: PlayerHandle, unit: u64) -> Option<RosterCall> {
         let u = super::player_views::unit_info(world, unit);
-        self.prepare(world, player, unit, u)
+        self.prepare(world, Some(player), unit, u)
     }
 
-    fn prepare(self, world: &mut crate::World, player: u64, unit: u64, u: EeUnitsPlayerUnit) -> Option<RosterCall> {
+    fn prepare(
+        self,
+        world: &mut crate::World,
+        player: Option<PlayerHandle>,
+        unit: u64,
+        u: EeUnitsPlayerUnit,
+    ) -> Option<RosterCall> {
         use super::player::PlayerQuery;
         if matches!(self, Self::Population { swapped: false }) {
-            world.shared.log.unit_lost(world, player, unit);
+            world.shared.log.unit_lost(world, PlayerHandle::opt_u64(player), unit);
         }
         let state = crate::world::WorldView::from_world(world);
         let info = RemovalFacts {
@@ -841,7 +859,7 @@ impl Removal {
         };
         let step = if self == Self::AreaEffects {
             if u.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(world, player);
+                super::uu_body::mark_generated(world, PlayerHandle::opt_u64(player));
             }
             Self::Wall
         } else {
@@ -967,12 +985,12 @@ impl HeroTotal {
 }
 impl super::player::PlayerQuery for HeroTotal {
     type Output = i32;
-    fn read(self, world: &crate::World, player: u64) -> i32 {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> i32 {
         self.count(&world.player_by_handle(player).expect("hero owner").fields)
     }
 }
 
-pub(super) struct RecountHeroes(pub(super) u64);
+pub(super) struct RecountHeroes(pub(super) PlayerHandle);
 impl PlayerMutation for RecountHeroes {
     type Output = ();
     fn apply_in(self, w: &mut crate::World) {
@@ -988,7 +1006,7 @@ impl HeroCounts {
         f.mNumTeleporters = self.teleporters;
     }
 
-    fn scan(w: &crate::World, player: u64) -> Self {
+    fn scan(w: &crate::World, player: PlayerHandle) -> Self {
         use super::player::PlayerQuery;
         let mut counts = HeroCounts::default();
         let Some(owner) = w.player_by_handle(player) else {
@@ -1001,7 +1019,7 @@ impl HeroCounts {
                 return false;
             };
             let class = node.fields.mUnitClass as i64;
-            class > 0 && super::player_upgrades::ClassAt(class as usize).read(w, player).is_some_and(|c| c.hero)
+            class > 0 && super::player_upgrades::ClassAt(class as usize).read(w, Some(player)).is_some_and(|c| c.hero)
         };
         for source in crate::world::PlayerView::from_player(owner).units_in(w) {
             let Some(unit) = source.complex_unit_in(w) else {
@@ -1028,23 +1046,21 @@ impl HeroCounts {
 /// The limit has already been published. Population reads no host data
 /// and calls no player methods, so the whole roster can be recounted in
 /// slot order without releasing the world between a scan and its writes.
-pub(super) struct RecountRoster<'a>(pub(super) &'a [u64]);
+pub(super) struct RecountRoster<'a>(pub(super) &'a [PlayerHandle]);
 
 impl PlayerMutation for RecountRoster<'_> {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
         for &handle in self.0 {
-            if handle != 0 {
-                let count = Population::scan(world, handle);
-                let player = world.player_by_handle_mut(handle).expect("roster player");
-                count.save(&mut player.saved);
-            }
+            let count = Population::scan(world, handle);
+            let player = world.player_by_handle_mut(handle).expect("roster player");
+            count.save(&mut player.saved);
         }
     }
 }
 
 impl Population {
-    fn scan(w: &crate::World, player: u64) -> Self {
+    fn scan(w: &crate::World, player: PlayerHandle) -> Self {
         let mut result = Population::default();
         let Some(p) = w.player_by_handle(player) else {
             return result;
@@ -1083,8 +1099,8 @@ struct NextProducer {
 }
 impl super::player::PlayerQuery for NextProducer {
     type Output = Option<u64>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let mut next = next_unit_in(world, player, self.previous)?;
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
+        let mut next = next_unit_in(world, player?, self.previous)?;
         while let Some(unit) = world.units().get_by_handle(next) {
             if unit
                 .unit
@@ -1103,7 +1119,7 @@ impl super::player::PlayerQuery for NextProducer {
 pub(super) struct ImprovedUnits(pub u32);
 impl super::player::PlayerQuery for ImprovedUnits {
     type Output = Vec<(u64, EeUnitsPlayerUnit)>;
-    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+    fn read(self, w: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let Some(p) = w.player_by_handle(player) else { return Vec::new() };
         crate::world::PlayerView::from_player(p)
             .units_in(w)
@@ -1158,7 +1174,7 @@ impl CapitolChange {
         }
     }
 
-    fn apply_permissions(self, world: &mut crate::World, player: u64) {
+    fn apply_permissions(self, world: &mut crate::World, player: Option<PlayerHandle>) {
         let Some(tree) = world.player_by_handle(player).and_then(|p| p.objects.mTechnologies) else { return };
         let obsolete = world.tech().tree_get(tree, TECH_SETTLEMENT as i32).is_some_and(|n| world.tech().is_obsolete(n));
         self.permissions(obsolete, |id, allowed| {
@@ -1168,7 +1184,7 @@ impl CapitolChange {
         });
     }
 
-    fn needs_permissions(self, world: &mut crate::World, player: u64, u: EeUnitsPlayerUnit) -> bool {
+    fn needs_permissions(self, world: &mut crate::World, player: Option<PlayerHandle>, u: EeUnitsPlayerUnit) -> bool {
         use super::player::{CitizenContains, PlayerQuery};
         if self == Self::Placed && !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             let saved = &mut world.player_by_handle_mut(player).expect("placed unit owner").saved;
@@ -1201,7 +1217,7 @@ enum RosterEdit {
 enum RosterResult {
     #[cfg(not(test))]
     Pulse {
-        player: u64,
+        player: Option<PlayerHandle>,
         camouflage: bool,
     },
     #[cfg(not(test))]
@@ -1240,7 +1256,7 @@ enum PlacementWork {
     Roster,
 }
 
-fn placement_work(world: &crate::World, player: u64) -> PlacementWork {
+fn placement_work(world: &crate::World, player: Option<PlayerHandle>) -> PlacementWork {
     use super::player::PlayerQuery;
     let state = super::player::CurrentPlay.read(world, player);
     if state.loading {
@@ -1256,7 +1272,7 @@ fn placement_work(world: &crate::World, player: u64) -> PlacementWork {
     }
 }
 
-fn note_placement(step: super::step::UnitStep<'_>, player: u64) -> Option<(u64, bool)> {
+fn note_placement(step: super::step::UnitStep<'_>, player: Option<PlayerHandle>) -> Option<(u64, bool)> {
     match placement_work(step.world, player) {
         PlacementWork::Skip => return None,
         PlacementWork::WallsOnly => return Some((0, false)),
@@ -1313,14 +1329,14 @@ fn completed_vital(saved: &mut EeUnitsPlayerSaved, u: EeUnitsPlayerUnit) -> bool
 /// callback may have changed its owner or class.
 fn register_completion(
     step: &mut super::step::UnitStep<'_>,
-    player: u64,
+    player: Option<PlayerHandle>,
     pending: Option<wonders::Pending>,
 ) -> std::ops::ControlFlow<(u32, bool), wonders::Pause> {
     use super::player::PlayerQuery;
     use std::ops::ControlFlow::{Break, Continue};
     let power = pending.or_else(|| {
-        let recipient = super::player::CompletedWonder(step.handle).read(step.world, player);
-        (recipient != 0).then(|| wonders::Pending::added(recipient, step.handle, false))
+        let recipient = super::player::CompletedWonder(step.handle).read(step.world, player)?;
+        Some(wonders::Pending::added(recipient, step.handle, false))
     });
     if let Some(call) = power.and_then(|power| power.advance(step.world)) {
         return Continue(call);
@@ -1343,7 +1359,7 @@ struct RosterWalk {
 impl RosterWalk {
     fn advance(&mut self, world: &mut crate::World, roster: Roster, unit: u64) -> RosterResult {
         use RosterEdit::*;
-        let player = roster.resolve(world);
+        let player = roster.resolve_key(world);
         if let Kill(force) = self.edit {
             queue_kill_in(world, player, unit, force);
             return RosterResult::Next(None);
@@ -1365,7 +1381,7 @@ impl RosterWalk {
     }
 
     #[cfg(not(test))]
-    fn complete(&mut self, mut step: super::step::UnitStep<'_>, player: u64) -> RosterResult {
+    fn complete(&mut self, mut step: super::step::UnitStep<'_>, player: Option<PlayerHandle>) -> RosterResult {
         use std::ops::ControlFlow::{Break, Continue};
         use RosterEdit::*;
         if matches!(self.edit, Register) {
@@ -1385,10 +1401,12 @@ impl RosterWalk {
             // A movement callback may have replaced the building.
             let unit = step.roster_info();
             if unit.unit_type == TYPE_HOUSE {
-                super::uu_body::mark_generated(step.world, player);
+                super::uu_body::mark_generated(step.world, PlayerHandle::opt_u64(player));
             }
             if unit.wall {
-                if let Some(last) = super::player_lists::remove_site(step.world, player, step.handle) {
+                if let Some(last) =
+                    player.and_then(|player| super::player_lists::remove_site(step.world, player, step.handle))
+                {
                     self.edit = Released;
                     return RosterResult::Release(last);
                 }
@@ -1452,20 +1470,25 @@ impl RosterEdit {
         }
     }
 
-    fn apply(self, step: super::step::UnitStep<'_>, player: u64) -> RosterResult {
+    fn apply(self, step: super::step::UnitStep<'_>, player: Option<PlayerHandle>) -> RosterResult {
         let info = step.roster_info();
         let world = &mut *step.world;
         let unit = step.handle;
         let change = match self {
             Self::Remove(removal) => match removal.prepare(world, player, unit, info) {
                 Some(RosterCall::Wonder(complex)) => {
-                    if let Some(call) = wonders::Pending::removed(player, complex).advance(world) {
+                    if let Some(call) =
+                        player.and_then(|player| wonders::Pending::removed(player, complex).advance(world))
+                    {
                         return RosterResult::Wonder(call);
                     }
                     return Self::Remove(Removal::Vital).apply(step, player);
                 }
                 Some(RosterCall::Account { site }) => {
-                    if let Some(release) = site.and_then(|unit| super::player_lists::remove_site(world, player, unit)) {
+                    if let Some(release) = site
+                        .zip(player)
+                        .and_then(|(unit, player)| super::player_lists::remove_site(world, player, unit))
+                    {
                         return RosterResult::Site(release);
                     }
                     CapitolChange::Taken
@@ -1979,7 +2002,7 @@ impl FreeUnitPower {
     fn advance(
         mut self,
         world: &mut crate::World,
-        player: u64,
+        player: PlayerHandle,
     ) -> Option<std::ops::ControlFlow<FreeUnitAction, NextProducer>> {
         use super::player::{CurrentPlayer, PlayerQuery, PlayerSounds};
         use std::ops::ControlFlow::{Break, Continue};
@@ -1997,7 +2020,7 @@ impl FreeUnitPower {
                     Self::Search(NextProducer { previous: 0, producer: TYPE_CAPITOL })
                 }
                 Self::Search(mut cursor) => {
-                    if let Some(unit) = cursor.read(world, player) {
+                    if let Some(unit) = cursor.read(world, Some(player)) {
                         cursor.previous = unit;
                         return Some(Continue(cursor));
                     }
@@ -2016,8 +2039,8 @@ impl FreeUnitPower {
                 }
                 Self::Created => {
                     world.player_by_handle_mut(player).expect("free unit owner").saved.mFreeUnitCounter = 0;
-                    if CurrentPlayer.read(world, player) == Some(player) {
-                        return Some(Break(FreeUnitAction::Announce(PlayerSounds.read(world, player))));
+                    if CurrentPlayer.read(world, Some(player)) == Some(player) {
+                        return Some(Break(FreeUnitAction::Announce(PlayerSounds.read(world, Some(player)))));
                     }
                     Self::Extend
                 }
@@ -2034,12 +2057,9 @@ impl FreeUnitPower {
 #[cfg(not(test))]
 pub(super) fn update_free_unit_power(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: PlayerHandle,
     sim_world: &mut crate::World,
 ) {
-    if player == 0 {
-        return;
-    }
     let mut phase = FreeUnitPower::Tick;
     use std::ops::ControlFlow::{Break, Continue};
     while let Some(action) = super::player::PlayerEdit::run(

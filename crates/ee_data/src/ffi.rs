@@ -1,10 +1,7 @@
-//! Safe Rust entry points for the game's shared rules and `.civ` reader
-//! (formerly the C-ABI layer in `include/rust/ee_rust.h`).
+//! The reader of a saved civilization's `.civ` text.
 
 use crate::node::Kind;
-use crate::rules::Rules;
 use crate::text;
-use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 /// A keyed .civ text's upgrades: each key with its line.
 pub type CivKeys = Vec<(Vec<u8>, i32)>;
@@ -35,24 +32,6 @@ pub fn civ_read(text: &[u8], w: &[u8]) -> Result<(Vec<u8>, CivKeys), Vec<u8>> {
         }
     }
     Ok((name, keys))
-}
-
-// ------------------------------------------------------------------------------------------------ rules
-
-static GAME_RULES: OnceLock<RwLock<Rules>> = OnceLock::new();
-
-fn game_rules_lock() -> &'static RwLock<Rules> {
-    GAME_RULES.get_or_init(|| RwLock::new(Rules::default()))
-}
-
-/// The game's rules as their last load left them (shared read lock).
-pub fn game_rules() -> RwLockReadGuard<'static, Rules> {
-    game_rules_lock().read().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Mutable access to the game's rules (used during database load).
-pub fn game_rules_mut() -> RwLockWriteGuard<'static, Rules> {
-    game_rules_lock().write().unwrap_or_else(|e| e.into_inner())
 }
 
 #[cfg(test)]

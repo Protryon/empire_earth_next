@@ -3,7 +3,7 @@
 
 #![cfg(not(test))]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle};
 use crate::units::citizen::{CitizenRecords, CzTile, EeUnitsCzUnit, StorageRecords};
 use std::ops::Deref;
 
@@ -101,7 +101,7 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
         unit_geom::complex_distance_in(&self.0, a, b).expect("live units")
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        crate::units::player_units::Roster::Player(player).handles_in(&self.0, false)
+        crate::units::player_units::Roster::Player(PlayerHandle::from_u64(player)).handles_in(&self.0, false)
     }
 }
 impl StorageRecords for Arena<&mut crate::World> {

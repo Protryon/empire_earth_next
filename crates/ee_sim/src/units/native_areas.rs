@@ -18,7 +18,7 @@ pub(super) fn stage_areas(
     }
     for (state, _) in &pending.players {
         let id = state.staged.player.player;
-        let handle = world.player_handle(id);
+        let handle = world.player_key(id).ok_or("missing native area player")?;
         let lists = world.player(id).and_then(|p| p.lists.as_deref()).ok_or("missing native area lists")?;
         if !lists[PlayerList::Towns].is_empty() || !lists[PlayerList::Herds].is_empty() {
             return Err("occupied native area lists");

@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-6 files, 30 names, and none through a type of a lower crate (it was three).
+6 files, 27 names, and none through a type of a lower crate (it was three).
 
 ## Done
 
@@ -79,7 +79,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
-| `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
@@ -114,9 +113,20 @@ outlive the lock. Each step lands on its own.
    are now. A debug build stops if the World belongs to another session than the header.
    `World::project_header` is the one way a scenario changes the records; the `OutputSink` no longer has a part in it.
 2. `units/`, `app/`, `netmsg/` (done): `WorldRead::view()` becomes `view_in(world)`.
-3. `ai/` and `netmsg/ai_units.rs`, after the player handles' slice there.
+3. `ai/` and `netmsg/ai_units.rs` (done): a script binding keeps the header and reads it in the World of each query. A
+   `WorldRead` keeps its publication until step 4, because the script's host is made from it.
 4. The records become fields, `view` and the two locks go, and `ee_game` publishes a copy for its readers with no World.
 5. The clock.
+
+Readers in `ee_game` with no World at hand:
+
+- For display only: `gamecpp/status.rs`, a copy of the clock, the game speed and "there is a map" that each World edit
+  leaves when it ends. The HUD's clock and the headless driver's own thread read it. The collision spheres flag comes
+  with the frame's render snapshot. Nothing that goes into a message, a save or the simulation may use these.
+- Which players are present: `rts/roster.rs`, one atomic bit for each slot, written by the same edit that changes the
+  roster. ee_net asks while it holds its communications tick lock, which another thread can wait for with the World in
+  hand, so the answer must neither wait nor be late. A debug build stops when the roster and the bits differ.
+- All others get the World passed in.
 ## The minimap
 
 Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is
@@ -156,17 +166,77 @@ acceptable.
 
 ## WorldStore
 
-`WorldStore` becomes a plain owner: `{ session, access }` with no lock and not `Sync`. The steps:
+`WorldStore` is a plain owner of one World, with no lock and not `Sync`. The mutex is `ee_game::sim_world::WorldCell`'s,
+which takes and releases it at the same places as before: after the frame gate, for one World borrow. So the lock order
+and the waits are the same. (An earlier plan held it for a whole tick. Nothing needs that, and it would add waits.) The
+steps, all done:
 
-1. **The Lua hosts first.** They live in the World and hold a `Weak<WorldStore>` (`ai/lua_host.rs`,
-   `BindingOwner::Standalone`). Once `WorldStore` is not `Sync`, that makes the World not `Send`. Pass the binding to
-   each call instead; `pcall_with` already takes it that way. The entry, load and memory calls, the replay check and the
-   finalizers do not.
-2. `Access::Connected` keeps only the host's sink. The sink gains `session()` and `lend(&mut dyn FnMut(&WorldStore))`.
-3. `ee_game::sim_world::WorldCell` holds the `ReentrantMutex<WorldStore>` beside its frame gate, and locks it in
-   `lend`, `update`, `inspect`, for a whole tick, and around the delivery of outputs.
-4. `OutputBatch` loses its guard, `borrowed_on_current_thread` asks the host's mutex, and `GameWorld` drops `Sync`.
-   About 15 test fixtures build `Access::Connected` by hand and change with it.
+1. **The Lua hosts.** They live in the World and held a `Weak<WorldStore>`, which would make the World not `Send`
+   once `WorldStore` is not `Sync`. Every call that runs a script now gets the owner with it (`ai/lua_host.rs`,
+   `BindingOwner`), and the VM keeps only which publication it belongs to. Saving the memory and closing a VM need none.
+2. **The tick functions.** `weather_connected`, `after_weather_connected` and `finish_connected` took a `&WorldStore` and
+   locked it several times. They get a `TickHost`, which has one operation:
+   lock, edit, unlock, deliver. `WorldCell::update` does not fit, because it also refreshes the camera and finishes
+   releases. `a_connected_tick_delivers_its_outputs_in_order` holds the trace of the old code and passes on both. The one
+   difference: the wind draw, the end of the weather and the last check of the tick used to leave the outputs of other
+   edits in the queue, and now deliver them. In the game nothing queues any there, because each handler delivers its own.
+   The AI turn runs on the same host. Its outputs still wait for the end of the turn (`WorldCell::defer_outputs`).
+3. **The outputs.** A batch no longer keeps the store locked. `WorldCell::locked_edit` binds the network route under the
+   mutex and returns plain records, and `dispatch_free` delivers them. A debug build stops there if this thread still
+   holds the mutex. What an operation delivers in the middle of its edit (`Host::present`) has the World in hand, so it
+   runs with the mutex held, as before (listed below).
+4. **The mutex.** `Access::Connected` holds a `Host`, which reads, edits and presents, and never lends its store.
+   `WorldCell::has_teams` is an atomic that only `locked_edit` writes, at the end of each edit: nearly all writers of the
+   teams are in the simulation, so the roster mask's way, a writer in `ee_game`, does not fit. `GameWorld` is not `Sync`
+   any more, and an effect keeps a `SharedOwner`. A test whose World has no other thread is a `LocalHost`.
+
+### Calls into the network
+
+None is made with the mutex held. Farm replanting (`Output::ProposeReplant`) was the last: its callback ran at the end of
+the edit, under the mutex. Now a delivery only notes the order and its route beside the World (`Locked::replants`), and
+`locked_edit` calls `FarmTransport::propose_replant` after it has let the mutex go, in the same place as before: after
+the edit that delivered the order and before that edit's own outputs. In a tick the physics thread still holds the frame
+gate then.
+
+### Outputs presented in the middle of an edit
+
+These run with the mutex held, because the operation goes on with what the handler did or has yet to change the records
+the output names. The handlers are `WorldCell::dispatch_in`'s.
+
+| Where | Output |
+|---|---|
+| `deliver_immediate` | always `OrderMedia`, `ObserveOrder`, `ScenarioCamera` (save and restore), `ScenarioGraphic` and `ScenarioEffectTrace` |
+| `flush_before_transaction`: calamity casts (`tech/calamity_record.rs`), unit upgrades (`units/upgrade_media.rs`) | what the phase and the edit have queued |
+| `flush_outputs_in`, `publish_in`: calamities and contagion (`tech/calamity_*.rs`, `contagion_functor.rs`, `area_records.rs`), research (`tech/nodes.rs`), scenario entry (`scenario/entry.rs`), game messages (`netmsg/bodies.rs`, `replant.rs`), shots (`combat/shot_view.rs`), path requests (`astar/pm.rs`), unit sounds (`units/audio.rs`), a player's events and resignation (`units/player_events.rs`, `ai/units_more.rs`), saves and start-up (`persist_save.rs`, `startup.rs`) | what the edit has queued |
+
+Any kind of output can come through the last two. Two handlers do more than post to a queue: `TechMedia::Sleep` sleeps
+for 1 ms, and the media handlers may load a file.
+
+### Waits for another thread with the World borrowed
+
+Found by reading the callers of every sleep, event, join and barrier in `ee_game`. None of the hangs was reproduced.
+
+These can hang, because the other thread may itself need the World:
+
+| Where | Waits for | Note |
+|---|---|---|
+| `ui_runtime/ui_game.rs` `stop_physics`, from `load_saved_game`, `restart_game`, `cancel_game` and `close_scenario_editor` | the physics thread to stop its timer | a tick that waits for the World never reaches the message. `dispatch_queued` stops physics outside the World for 0x410, 0x411 and 0x412 only. The lane `rust-ops3` is fixing the load |
+| `gamecpp/startup.rs` `clear_game`, at the end of the program | the same | the physics thread stops only here if the UI loop ended during a game |
+| `gamecpp/startup.rs` `clear_game`, `gamecpp/persist_save.rs` `reload_saved_game`, `ui_game.rs` `leave_map_to` and `finish_exit` | the preloader's queue | `ee_preload_wait_for_queue` lets go of the frame gate but not of the store's mutex, so a queued load that needs the World waits for this thread |
+| `gamecpp/persist_save.rs` `unmute` | one rendered frame (`wait_render_now`) | the frame needs the World's facts first. Known, and left alone on request |
+
+These end by themselves, and hold up every other user of the World until then:
+
+| Where | Waits for |
+|---|---|
+| `ui_host/ui_calls.rs` `pause_graphics`, `ui_objects_ffi.rs` `ee_screens_ui_resume_graphics`, `message.rs` `load_main_screen`, `startup.rs` `pause_graphics`, `editor_whole_ffi.rs` `pause` | the graphics thread to pause or go on. It only tries for the frame lock and still reads its messages |
+| `ui_calls.rs` `EE_SCREENS_UG_OP_RELEASE_SCENE`, `startup.rs` `clear_game` | the graphics queue (`post_queue_barrier_and_wait`) |
+| `server.rs` `start_physics` | the physics thread to start its timer. The timer is off, so no tick is running |
+| `game_actions_ffi.rs` `reconnect` | 7 seconds, before it connects to the new host |
+| `persist_save.rs` `mute` | 642 ms, for the sound to fade |
+| `editor_selt_ffi.rs` `LoadHost::sleep` | 1 ms in each pass of the editor's loader |
+
+`send_to_all_and_wait` only queues its message.
 
 ## Checks of the unit notes (2026-12-22)
 

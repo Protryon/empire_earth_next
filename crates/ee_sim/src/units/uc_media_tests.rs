@@ -152,14 +152,15 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     class.set_research(0, 9);
     class.set_research(1, 3);
     let upgrade = UnitClassUpgrade::new(Some(id));
-    assert!(ClassMedia::resolve(&world, &upgrade, handle, true).is_none());
+    assert!(ClassMedia::resolve(&world, &upgrade, handle.raw_u64(), true).is_none());
     let class = world.unit_classes_mut().insert(id, class);
-    let Some(ClassMedia::Priest { class: base }) = ClassMedia::resolve(&world, &upgrade, handle, false) else {
+    let Some(ClassMedia::Priest { class: base }) = ClassMedia::resolve(&world, &upgrade, handle.raw_u64(), false)
+    else {
         panic!()
     };
     assert_eq!(base, class);
     let Some(ClassMedia::Buttons(ResearchButtons { tree: selected, research, commands, human, .. })) =
-        ClassMedia::resolve(&world, &upgrade, handle, true)
+        ClassMedia::resolve(&world, &upgrade, handle.raw_u64(), true)
     else {
         panic!()
     };
@@ -192,17 +193,17 @@ fn priest_media_rechecks_the_original_class_after_conversion_graphics() {
     let original = world.unit_classes_mut().insert(id, class);
     let handle = StatsHandle::from_u64(world.register_upgrade(UnitClassUpgrade::new(Some(id)))).unwrap();
     let query = || ClassAssets::Upgrade { handle, buttons: false };
-    let Some(ClassMedia::Priest { class }) = query().read(&world, 0) else { panic!() };
+    let Some(ClassMedia::Priest { class }) = query().read(&world, None) else { panic!() };
     assert_eq!(class, original);
     let live = world.unit_classes_mut().by_handle_mut(class).unwrap();
     live.links.mProjectileClass = Some(ClassId::new(7));
     live.fields.mUnitType = 23;
-    let Some(ClassMedia::Base(base)) = (ClassAssets::AfterPriest { class }).read(&world, 0) else { panic!() };
+    let Some(ClassMedia::Base(base)) = (ClassAssets::AfterPriest { class }).read(&world, None) else { panic!() };
     assert_eq!(base.unit_type, 23);
     assert_eq!(base.related[0], Some(ClassId::new(7)));
     assert!(base.effects.is_empty());
     world.unit_classes_mut().insert(id, UnitClass::new());
-    assert!((ClassAssets::AfterPriest { class }).read(&world, 0).is_none());
-    let Some(ClassMedia::Base(normal)) = query().read(&world, 0) else { panic!() };
+    assert!((ClassAssets::AfterPriest { class }).read(&world, None).is_none());
+    let Some(ClassMedia::Base(normal)) = query().read(&world, None) else { panic!() };
     assert_eq!(normal.related[0], None);
 }

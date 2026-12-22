@@ -483,8 +483,8 @@ impl MoveHost for ClsGame<'_> {
         use crate::units::uu_search::{game::ScreenedSearch, TargetScreen};
         let range = crate::combat::cg_query::hit_distance_squared_for(
             self.owner,
-            unit,
-            target,
+            crate::ids::UnitHandle::from_u64(unit),
+            crate::ids::UnitHandle::from_u64(target),
             (-10000.0, -10000.0),
             sim_world,
         );

@@ -13,6 +13,35 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_assembly_audit_keeps_commands_and_the_other_seat(self):
+        line = "EE-AI 100 p1 next next.print classic_lua sea.assemble id=31 held=2 boats=5 place=22,35 d=66 | f=3"
+        others = [line.replace("p1 ", "p2 "), line.replace("boats=5", "boats=1"), line.replace("held=2", "held=0"),
+                  line.replace("next.print", "next.cmd"), line.replace("d=66", "d=66 unknown=2")]
+        self.assertEqual(list(gp.without_assembly_reports([line] + others, 1)), others)
+
+    def test_identical_ticks_allow_only_retired_slots_and_released_costs(self):
+        header = "EE-AI 100 p2 next next.print "
+        close = header + "classic_lua army.retire id=8 held=0 drop=5 slots=0 | f=30"
+        gone = header + "group gone id=8 task=defend lost=0 | f=30"
+        army = header + "classic_lua army groups=3 units=44 slots=12 packages=1 allowance=14 room=15 | f=30"
+        summary = header + "classic_lua t=1 cit=21/39 need=50/100/0/-50/0 adv=false | f=30"
+        new = army.replace("groups=3", "groups=2").replace("slots=12", "slots=7").replace("allowance=14", "allowance=19")
+        released = summary.replace("/100/0/-50/", "/-25/0/-75/")
+        command = "EE-AI 110 p2 next next.cmd train n=1 a=1074 first=99 result=ok"
+        before = [army, summary, command, gone.replace("100", "120")]
+        after = [close, gone, new, released, command]
+        gp.check_retirements(before, after, 2)
+        gp.check_retirements([summary, command], [released, command], 2)
+        with self.assertRaises(ValueError):
+            gp.check_retirements(before, after, 1)
+        for key, value in [("id=8", "id=5"), ("drop=5", "drop=4"), ("held=0", "held=3"),
+                           ("lost=0", "lost=2"), ("units=44", "units=43"), ("allowance=19", "allowance=13"),
+                           ("f=30", "f=29"), ("/-25/", "/125/"), ("cit=21", "cit=23"), ("first=99", "first=100")]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gp.check_retirements(before, [line.replace(key, value) for line in after], 2)
+        with self.assertRaises(ValueError):
+            gp.check_retirements(before, after[:-1], 2)
+
     def test_identical_ticks_allow_only_unpaid_refill_records(self):
         prefix = "EE-AI 10 p2 next next.print classic_lua "
         trim = prefix + "labor.trim pending=5 paid=0 cut=2 | f=30"

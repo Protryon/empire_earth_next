@@ -361,14 +361,16 @@ fn two_worlds_isolate_staged_and_installed_cp_selections_and_restores() {
     let mut first_live = make_cp(11);
     let first_live_handle = first.name_player(&mut first_live);
     first.set_player(slot, first_live);
-    let first_staged_handle = first.register_unplaced_player(make_cp(12));
+    let first_staged_handle =
+        crate::ids::PlayerHandle::from_u64(first.register_unplaced_player(make_cp(12)).raw_u64()).unwrap();
 
-    let second_staged_handle = second.register_unplaced_player(make_cp(22));
-    second.stage_player(slot, second_staged_handle as usize);
+    let second_staged_handle =
+        crate::ids::PlayerHandle::from_u64(second.register_unplaced_player(make_cp(22)).raw_u64()).unwrap();
+    second.stage_player(slot, second_staged_handle.raw());
 
     // Same slot index in both worlds resolves only installed players for `Slot`/`Installed`,
     // while `Owner::Player` also finds staged players in its owning world only.
-    assert_eq!(Owner::Slot(1).select_in(&first).unwrap().as_handle(), first_live_handle);
+    assert_eq!(Owner::Slot(1).select_in(&first).unwrap().handle(), first_live_handle);
     assert!(Owner::Slot(1).select_in(&second).is_none());
     assert!(Owner::Installed(second_staged_handle).select_in(&second).is_none());
     assert_eq!(

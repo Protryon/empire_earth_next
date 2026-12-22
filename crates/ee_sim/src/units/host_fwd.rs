@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -114,7 +114,7 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 /// lookup and debit must both use the player's current technology tree.
 pub(super) fn pay_class(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) {
@@ -129,7 +129,9 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.mTechnologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology))
                 .map_or(0, crate::ids::TechNodeId::to_raw);
-            crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            if let Some(player) = Some(player) {
+                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            }
         },
         sim_world,
     );
@@ -436,7 +438,7 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
     let goal = query.current_goal();
     if goal.is_kind(K::kGoalAttackUnit) {
         let attacked = match goal.record.map(|g| &g.state) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             _ => 0,
         };
         return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())

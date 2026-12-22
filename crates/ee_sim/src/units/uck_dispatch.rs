@@ -280,7 +280,9 @@ impl SpatialSound {
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(world, sound);
-        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
+        if self.visibility.is_some_and(|unit| {
+            !crate::combat::leaves::seen_by_in(world, crate::ids::UnitHandle::from_u64(unit), None, true)
+        }) {
             params[0] = 0.;
         }
         params

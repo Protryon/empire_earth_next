@@ -4,6 +4,7 @@
 
 use super::more;
 use super::*;
+use crate::ids::PlayerHandle;
 
 use crate::ai::units_command::{CommandSlot, CommandStep, RestoreSlot};
 use crate::netmsg::{
@@ -32,7 +33,7 @@ pub(super) fn improve_cost(
     let scale = world.upgrade(slot).map_or(0.0, |u| u.fields.mCostScale);
     let modifier = player.computer().map(|cp| cp.fields.cost_scale());
     let cost_factor = upgrade.mFactors[order.index as usize].mScale;
-    let level = order.level_in(world, handle);
+    let level = order.level_in(world, PlayerHandle::from_u64(handle));
     let factor = cost_factor * level as f32;
     let cost = std::array::from_fn(|i| {
         let value = ee_base::math::um::lrintf(costs[2 + i] as f32 * scale * factor);
@@ -48,7 +49,7 @@ struct Command<'a, 't> {
     selection: Option<CommandSelection>,
     message: &'a EeAiUnitsMessage,
     record: Record<'a>,
-    slot: Option<CommandSlot<'t>>,
+    slot: Option<CommandSlot>,
     restore: Option<RestoreSlot>,
     orders: Orders,
 }
@@ -59,7 +60,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
         if let Some(selection) = &mut self.selection {
             let g = self.g;
             if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
-                let group = crate::units::player_lists::active_group(world, g.me_handle.0.raw_u64());
+                let group = crate::units::player_lists::active_group(world, g.me_handle.0);
                 return Continue(Action::Select(group, unit));
             }
             self.selection = None;
@@ -69,7 +70,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
                 CommandStep::Complete(group) => return Break(group),
                 CommandStep::Dispatch { sender, restore } => {
                     self.restore = restore;
-                    self.orders.start_in(world, self.g.t.view(), sender, self.message.kind, &self.record)
+                    self.orders.start_in(world, self.g.t.header(), sender, self.message.kind, &self.record)
                 }
             }
         } else {
@@ -95,7 +96,7 @@ pub(super) fn exec(
     let state = command.state();
     let owner = state.owner;
     if selection.is_some()
-        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_handle.0.raw_u64()), sim_world)
+        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_handle.0), sim_world)
     {
         return;
     }
@@ -110,7 +111,7 @@ pub(super) fn exec(
         selection,
         message: m,
         record,
-        slot: Some(CommandSlot { roster: g.t.view(), player: g.me_handle.0 }),
+        slot: Some(CommandSlot { roster: g.t.header(), player: g.me_handle.0 }),
         restore: None,
         orders: Orders::default(),
     };

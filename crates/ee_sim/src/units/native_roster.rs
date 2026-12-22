@@ -14,6 +14,7 @@ use crate::{
     units::{
         group_obj::{self, SavedGroup, SavedPaths},
         save_prim::{NativeFields, SaveIo},
+        shared_formations::SharedFormations,
         town_save::{self, PendingTowns},
     },
 };
@@ -56,10 +57,12 @@ pub(super) struct NativeWorldTail {
     pub(super) groups: Vec<Vec<SavedGroup>>,
     pub(super) graphs: Vec<SavedGraph>,
     pub(super) disabled_techs: Vec<Vec<i32>>,
+    pub(super) rules: Vec<super::PlayerRules>,
+    pub(super) formations: SharedFormations,
 }
 
 impl NativeWorldTail {
-    fn read(input: &mut NativeFields<'_>, seats: NativeSeats) -> Result<Self, &'static str> {
+    fn read(input: &mut NativeFields<'_>, version: (u32, u32), seats: NativeSeats) -> Result<Self, &'static str> {
         let mut searches = Vec::new();
         for _ in 0..input.number()? {
             searches
@@ -93,11 +96,25 @@ impl NativeWorldTail {
             ids.sort_unstable();
             disabled_techs.push(ids);
         }
-        Ok(Self { searches, groups, graphs, disabled_techs })
+        let mut rules = Vec::new();
+        if save_versions::EESaveHasPlayerRules(version.0, version.1) {
+            rules = super::PlayerRules::load(input).map_err(|_| "invalid native player rules")?;
+            if rules.len() != seats.count {
+                return Err("native player rules count mismatch");
+            }
+        }
+        let mut formations = SharedFormations::default();
+        if save_versions::EESaveHasSharedFormations(version.0, version.1) {
+            formations = SharedFormations::load(input).map_err(|_| "invalid native formations")?;
+            if !formations.is_valid(seats.count) {
+                return Err("invalid native formations");
+            }
+        }
+        Ok(Self { searches, groups, graphs, disabled_techs, rules, formations })
     }
 }
 
-/// Staged native world sections from AreaEffects through TechAllowed.
+/// Staged native world sections from AreaEffects through the shared formations.
 /// The placement orders and effects refer to saved unit IDs. They can only
 /// be applied after the matching player and unit bodies have been loaded.
 pub struct NativeRoster {
@@ -156,7 +173,7 @@ impl NativeRoster {
             }
             players.push(row);
         }
-        let tail = NativeWorldTail::read(&mut input, seats)?;
+        let tail = NativeWorldTail::read(&mut input, version, seats)?;
         *bytes = input.0;
         Ok(Self { tail, areas, tiles, regions, timers, towns, ghosts, continents: continents.to_vec(), zones, players })
     }
@@ -247,12 +264,28 @@ mod tests {
         words(&mut data, &[2, 2, 3, 4, 5, 0, 0]);
         // First seat unrestricted, second seat with repeated, unsorted IDs.
         words(&mut data, &[2, 0, 4, 101, 11, 101, u32::MAX]);
+        if version >= 298 {
+            for (count, bonus, limit) in [(Some(2), 0, 6), (None, 12, 9)] {
+                words(&mut data, count.as_slice());
+                words(&mut data, &[bonus, limit]);
+                data.push(u8::from(bonus != 0));
+                // One technology of the second seat: available, not allowed.
+                words(&mut data, if bonus == 0 { &[0] } else { &[1, 101, 2 | 0x1e << 2] });
+            }
+        }
+        if version >= 299 {
+            // One wedge, which both groups of the second seat hold.
+            words(&mut data, &[1, 4]);
+            words(&mut data, &[0; 21]);
+            data.push(1);
+            words(&mut data, &[2, 0, 2, 0, 0]);
+        }
         data
     }
 
     #[test]
     fn native_roster_stages_saved_ids_in_order_through_tech_allowed() {
-        for version in [283, 285] {
+        for version in [283, 285, 297, 298, 299] {
             let mut data = sample(version, 0x1000001);
             data.extend(b"tiles");
             let mut input = data.as_slice();
@@ -260,6 +293,24 @@ mod tests {
             assert_eq!(input, b"tiles");
             assert!(roster.tail.searches.is_empty() && roster.tail.graphs.is_empty());
             assert_eq!(roster.tail.disabled_techs, [vec![], vec![-1, 11, 101, 101]]);
+            let rules = |population_bonus, gatherer_limit, instant_build| super::super::PlayerRules {
+                population_bonus,
+                gatherer_limit,
+                instant_build,
+                technologies: if instant_build {
+                    vec![super::super::TechnologyState {
+                        id: 101,
+                        allowed: false,
+                        available: true,
+                        prerequisites: 0x1e,
+                    }]
+                } else {
+                    Vec::new()
+                },
+            };
+            let expected = if version >= 298 { vec![rules(0, 6, false), rules(12, 9, true)] } else { Vec::new() };
+            assert_eq!(roster.tail.rules, expected);
+            assert_eq!(roster.tail.formations.is_valid(2), version >= 299);
             let lists = &roster.tail.groups;
             assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0, 1, 0]);
             assert_eq!(lists[2][0].units, [(0x1000004, true)]);
@@ -272,7 +323,7 @@ mod tests {
             assert_eq!(roster.regions, Pending::RegionOrder(vec![(3, vec![9])]));
             assert_eq!(roster.timers.boats[0], 77);
             assert_eq!(roster.towns.players[&1][0].area, b"CMRG");
-            assert_eq!(roster.ghosts[0].model_scale, (version == 285).then_some(2.));
+            assert_eq!(roster.ghosts[0].model_scale, (version >= 285).then_some(2.));
             assert_eq!(roster.continents, b"CMRG!");
             assert_eq!(roster.timers.claim_last[0], 250);
             assert_eq!(roster.zones[1][0].time, 12);

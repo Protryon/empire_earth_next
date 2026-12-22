@@ -1,0 +1,10 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4572,4 +4572,7 @@
+                     local tech, kind = U.class_tech(view, u.type), R.class_of(u.type).ai_kind
+                     if not (tech and tech.obsolete) and kind ~= 0x10 and kind ~= 0x14 then
++                        local hit = a.ward and a.ward[u.id]
++                        print(string.format("classic_lua clinic.debug id=%d key=%s type=%s last=%d me=%d owner=%d",
++                            u.id, tostring(id), type(id), hit and hit.start or -1, memory.me, u.player or -1))
+                         patient, site, dist = u, closest, dd
+                     end

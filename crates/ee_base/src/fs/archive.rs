@@ -2,8 +2,6 @@
 //! the tag table, the compressed files. The directory walk, `FSFileSpec` handling and the file mapping stay in
 //! `FSArchive.cpp`.
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use std::collections::BTreeMap;
 
 use crate::codec::compression;
@@ -47,7 +45,7 @@ impl TagKey {
 impl PartialEq for TagKey {
     fn eq(&self, other: &Self) -> bool {
         // `operator<` is PlatMbsCmp, as in `std::map<UWideString, ...>`
-        mbs_cmp(self, other) == 0
+        self.content() == other.content()
     }
 }
 impl Eq for TagKey {}
@@ -58,12 +56,8 @@ impl PartialOrd for TagKey {
 }
 impl Ord for TagKey {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        mbs_cmp(self, other).cmp(&0)
+        self.content().cmp(other.content())
     }
-}
-
-fn mbs_cmp(a: &TagKey, b: &TagKey) -> i32 {
-    utf8::compare(a.content(), b.content()).signum()
 }
 
 /// `GetBytesUsedToSave` of a `UWideString`: the byte count of its characters + a dword + the terminator.

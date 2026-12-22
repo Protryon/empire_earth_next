@@ -10,7 +10,7 @@ use crate::combat::{
     goal_objects::GroundGoal,
 };
 use crate::{
-    ids::SavedUnitId,
+    ids::{SavedUnitId, UnitHandle},
     units::{
         build::GOAL_BUILD_REPAIR,
         gather::GOAL_GATHER,
@@ -268,7 +268,7 @@ impl QueuedGoals {
                         (GoalKind::Gather(g), GOAL_GATHER) => Body::Gather(GatherOrder::capture(world, ids, *g)?),
                         (GoalKind::AttackGround(g), GOAL_ATTACK_GROUND) => Body::Ground(*g),
                         (GoalKind::Heal(g), GOAL_HEAL_UNIT) => Body::Heal {
-                            target: ids.saved(world, g.target).map_err(|_| "missing patient")?,
+                            target: ids.saved(world, UnitHandle::opt_u64(g.target)).map_err(|_| "missing patient")?,
                             location: g.location,
                             elapsed: g.elapsed,
                         },
@@ -452,7 +452,8 @@ impl QueuedGoals {
                             world.units_mut().add_holder(patient).expect("retained patient");
                         }
                         GoalKind::Heal(EeCombatHealGoal {
-                            target: world.units().handle_of(patient).unwrap(),
+                            target: world.units().key_of(patient),
+                            saved: None,
                             location,
                             elapsed,
                         })

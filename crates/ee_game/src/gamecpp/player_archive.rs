@@ -2,6 +2,7 @@
 //! the world. RTS units, technology lifecycle, patrols and herds can all call back into it.
 use crate::sim_world::WorldCell;
 use ee_sim::cp::player_game::ComputerArchive;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::tech::tree_objects as tree;
 use ee_sim::units::{
     patrol_group::{self, PatrolSave},
@@ -14,35 +15,45 @@ use ee_sim::units::{
 
 struct Driver<'a> {
     owner: &'a WorldCell,
-    player: u64,
+    player: PlayerHandle,
     file: SaveFile,
     archive: PlayerFile,
 }
 
 impl<'a> Driver<'a> {
-    fn new(owner: &'a WorldCell, player: u64, file: SaveFile) -> Self {
+    fn new(owner: &'a WorldCell, player: PlayerHandle, file: SaveFile) -> Self {
         Self { owner, player, file, archive: PlayerFile::new(player, file) }
     }
 }
 
 /// ReplacePlayer transfers the base records only, even for a computer player.
-pub(super) fn save_base(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn save_base(owner: &WorldCell, player: PlayerHandle, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
     player_save::save(&mut Driver::new(owner, player, file), file.major, file.minor, sim_world)
 }
 
-pub(super) fn load_base(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn load_base(owner: &WorldCell, player: PlayerHandle, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
     player_save::load(&mut Driver::new(owner, player, file), file.major, file.minor, sim_world)
 }
 
 /// Resolve the controller before the base transfer, and append its block even
 /// on a partial transfer so the computer loader sees the original status.
-pub(super) fn save_player(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn save_player(
+    owner: &WorldCell,
+    player: PlayerHandle,
+    file: SaveFile,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let computer = ComputerArchive::capture(owner, player, file, sim_world);
     let status = save_base(owner, player, file, sim_world);
     computer.map_or(status, |block| block.save(status, sim_world))
 }
 
-pub(super) fn load_player(owner: &WorldCell, player: u64, file: SaveFile, sim_world: &mut ee_sim::World) -> i32 {
+pub(super) fn load_player(
+    owner: &WorldCell,
+    player: PlayerHandle,
+    file: SaveFile,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let computer = ComputerArchive::capture(owner, player, file, sim_world);
     let status = load_base(owner, player, file, sim_world);
     computer.map_or(status, |block| block.load(status, sim_world))

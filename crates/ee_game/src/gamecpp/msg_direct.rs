@@ -65,8 +65,7 @@ pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
 pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
-    use crate::hud::hud_views::{ui_message_by_id, ById};
-    ui_message_by_id(ById::Swap(crate::iced_ui::FORM_SPLASH), sim_world);
+    crate::iced_ui::navigate(crate::iced_ui::FORM_SPLASH, true, sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.

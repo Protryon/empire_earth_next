@@ -204,8 +204,14 @@ impl CivRefusal {
         let _ = self.draw.finish(owner, sim_world);
     }
 
-    pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
-        let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
+    pub(crate) fn snapshot(
+        world: &crate::World,
+        requester: Option<crate::ids::PlayerHandle>,
+        local: Option<crate::ids::PlayerHandle>,
+    ) -> Self {
+        let name = |handle: Option<crate::ids::PlayerHandle>| {
+            world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default()
+        };
         Self { draw: world.defer_gameplay_draw(), requester: name(requester), local: name(local) }
     }
 }
@@ -325,7 +331,7 @@ mod tests {
         use crate::world::game_hooks::WorldStore;
         game.restore_gameplay_seed(43);
         let owner = WorldStore::new(game);
-        let snapshot = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        let snapshot = owner.inspect(|w| CivRefusal::snapshot(w, Some(remote), Some(current)));
         let replacement = WorldStore::default();
         replacement.update(|w| w.restore_gameplay_seed(72));
         assert_eq!(snapshot.requester, b"requester");
@@ -338,7 +344,7 @@ mod tests {
         expected.next_in_series();
         let seed = expected.next_in_series();
         assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
-        let stale = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        let stale = owner.inspect(|w| CivRefusal::snapshot(w, Some(remote), Some(current)));
         (&replacement as &dyn crate::world::game_hooks::GameWorld).update(|world| stale.finish(&replacement, world));
         assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
         assert_eq!(replacement.inspect(crate::World::gameplay_seed), 72);

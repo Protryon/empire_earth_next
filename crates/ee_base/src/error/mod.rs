@@ -1,7 +1,7 @@
 //! The Low-Level Engine's Error System (`src/Low-Level Engine/Error System/Error System.cpp` before; LLE lane round
-//! 2): the debug-output filter read from `Filter.txt`, the verification failure (`ESVerify`), the last native
-//! error and the checksum sets (`checksum.rs`). [`debug_out`] reads `Filter.txt` (text mode, through `PlatFOpen`)
-//! and sends what passes to the platform's debug output.
+//! 2): the debug-output filter read from `Filter.txt`, the verification failure (`ESVerify`) and the checksum
+//! sets (`checksum.rs`). [`debug_out`] reads `Filter.txt` (text mode) and sends what passes to the platform's debug
+//! output.
 //!
 //! `Filter.txt` (in the startup directory, read on the first debug message): one filter per line, read as `fgets`
 //! with a 1024-byte buffer read it (a longer line is several filters; a line ends at its first NUL). The first
@@ -19,14 +19,12 @@ mod golden;
 #[cfg(test)]
 mod golden_checksum;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 /// The filters of `Filter.txt` and its mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filters {
-    /// Loaded (the first message with a startup path read the file, found or not).
-    pub loaded: bool,
     /// `true`: suppress what matches (`-`); `false`: show only what matches (`+`).
     pub suppress: bool,
     /// `OutputToDebugger` was read (nothing reads it).
@@ -36,7 +34,7 @@ pub struct Filters {
 
 impl Default for Filters {
     fn default() -> Self {
-        Filters { loaded: false, suppress: true, output_to_debugger: false, filters: Vec::new() }
+        Filters { suppress: true, output_to_debugger: false, filters: Vec::new() }
     }
 }
 
@@ -49,7 +47,7 @@ fn fgets(text: &[u8]) -> (&[u8], &[u8]) {
 
 impl Filters {
     /// Reads `Filter.txt`'s text (`None`: not found): the filters are replaced, the mode kept unless the file sets
-    /// it; the filters count as loaded either way.
+    /// it.
     pub fn load(&mut self, text: Option<&[u8]>) {
         self.filters.clear();
         let mut rest = text.unwrap_or_default();
@@ -74,7 +72,6 @@ impl Filters {
                 self.filters.push(line.to_vec());
             }
         }
-        self.loaded = true;
     }
 
     /// Whether a debug message passes (`strstr` matching: an empty filter matches every message).
@@ -91,39 +88,32 @@ impl Filters {
             self.filters.iter().any(matches)
         }
     }
-
-    /// The shutdown: the filters freed (still counted as loaded, as in the original).
-    pub fn clear(&mut self) {
-        self.filters.clear();
-    }
 }
 
-static FILTERS: Mutex<Filters> =
-    Mutex::new(Filters { loaded: false, suppress: true, output_to_debugger: false, filters: Vec::new() });
-static NATIVE_ERROR: AtomicU64 = AtomicU64::new(0);
+/// `Filter.txt`, read by the first message sent once the startup path is known.
+static FILTERS: OnceLock<Filters> = OnceLock::new();
+/// A verification failure is being reported.
 static IN_VERIFY: AtomicBool = AtomicBool::new(false);
 
-fn filters() -> std::sync::MutexGuard<'static, Filters> {
-    FILTERS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Whether `Filter.txt` was read (C++ reads it on the first debug message that has a startup path).
-pub fn filters_loaded() -> bool {
-    filters().loaded
-}
-
-/// `ESDebugOut`: cuts `text` at the first NUL or 1023 bytes, reads `Filter.txt` from the startup directory on the
-/// first message that has a startup path, and sends the message to the debugger if the filters let it through
-/// (a leading `'!'` always passes and is not shown).
-pub fn debug_out(text: &[u8]) {
+/// The filters in force (None before there is a startup path to read them from).
+fn filters() -> Option<&'static Filters> {
     let (volume, directory) = (crate::ustring::startup_path(false), crate::ustring::startup_path(true));
-    if !filters_loaded() && !volume.is_empty() && !directory.is_empty() {
-        let found = crate::fs::spec::read_text_file(&volume, &directory, b"Filter.txt");
-        filters().load(found.as_deref());
+    if volume.is_empty() || directory.is_empty() {
+        return None;
     }
+    Some(FILTERS.get_or_init(|| {
+        let mut filters = Filters::default();
+        filters.load(crate::fs::spec::read_text_file(volume, directory, b"Filter.txt").as_deref());
+        filters
+    }))
+}
+
+/// `ESDebugOut`: cuts `text` at the first NUL or 1023 bytes and sends the message to the debugger if the filters let
+/// it through (a leading `'!'` always passes and is not shown).
+pub fn debug_out(text: &[u8]) {
     let cut = cut_debug_text(text);
     let message = &cut[..cut.len() - 1];
-    if filters().passes(message) {
+    if filters().is_none_or(|filters| filters.passes(message)) {
         let out = if message.first() == Some(&b'!') { &cut[1..] } else { &cut[..] };
         crate::plat_core::message::debug_output(std::ffi::CStr::from_bytes_until_nul(out).unwrap_or(c""));
     }
@@ -140,34 +130,6 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
     let mut text = buffer[..length].to_vec();
     text.push(0);
     text
-}
-
-/// `ESInitialize`: [`shutdown_hook`] registered with the engine's shutdown list (ee_util).
-pub fn initialize() {
-    crate::util::system::register_shutdown(shutdown_hook);
-}
-
-/// `ESShutdown` (a shutdown-list function): [`shutdown`].
-pub fn shutdown_hook(_forced: bool) {
-    shutdown();
-}
-
-/// The shutdown hook's part (`ESShutdown`): the filters freed.
-pub fn shutdown() {
-    filters().clear();
-}
-
-/// `ESRecordNativeError`: a nonzero native error is remembered; returns it unchanged.
-pub fn record_native_error(error: u32) -> u32 {
-    if error != 0 {
-        NATIVE_ERROR.store(error as u64, Ordering::Relaxed);
-    }
-    error
-}
-
-/// `ESGetNativeError`: the last nonzero native error recorded.
-pub fn native_error() -> u32 {
-    NATIVE_ERROR.load(Ordering::Relaxed) as u32
 }
 
 /// A verification failure's report ("<file> (<line>) : Verification failure (<expression>)"); `None` for a failure
@@ -263,14 +225,7 @@ mod tests {
         let mut f = loaded("OutputToDebugger\n+\n");
         assert!(f.output_to_debugger && !f.suppress && f.filters.is_empty());
         f.load(None);
-        assert!(f.loaded && !f.suppress);
-    }
-
-    #[test]
-    fn native_error_keeps_the_last_nonzero() {
-        assert_eq!(record_native_error(5), 5);
-        assert_eq!(record_native_error(0), 0);
-        assert_eq!(native_error(), 5);
+        assert!(!f.suppress && f.filters.is_empty());
     }
 
     #[test]

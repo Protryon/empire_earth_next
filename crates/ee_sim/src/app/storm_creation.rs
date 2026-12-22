@@ -8,6 +8,7 @@ use crate::astar::{
     modifier_obj::GraphPlanner,
 };
 use crate::ids::PlayerId;
+use crate::ids::{AreaRef, TownHandle};
 use crate::units::player_lists::StormTowns;
 use crate::world::{game_hooks::GameWorld, WorldView};
 #[cfg(test)]
@@ -67,7 +68,7 @@ enum Choice {
     Footprint(StormRoute),
     Player,
     Town(usize),
-    Destination(u64),
+    Destination(Option<TownHandle>),
     Origin,
     Fallback,
     Sample(AreaSample),
@@ -94,7 +95,7 @@ impl Choice {
         let largest = |category| {
             let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
             let index = cm.largest_continent_in(world, category) as u16 as usize;
-            cm.table(EeAStarCmTable::Continents)[index]
+            cm.table(EeAStarCmTable::Continents)[index].map(AreaRef::Pathing)
         };
         let published = || WorldView::from_world(world).expect("published weather world");
         let area = match self {
@@ -105,25 +106,23 @@ impl Choice {
                     Some(_) => PlayerId::from_index(slot)
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
-                        .map_or(0, crate::world::Player::as_handle),
-                    None => published().rts().get().mPlayers[slot] as u64,
+                        .map(crate::world::Player::handle),
+                    None => crate::ids::PlayerHandle::from_raw(published().rts().get().mPlayers[slot]),
                 };
-                if player != 0 {
-                    if let Some(towns) = StormTowns::read(world, player) {
-                        return Draw::Town(towns);
-                    }
+                if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
+                    return Draw::Town(towns);
                 }
                 largest(1)
             }
-            Self::Destination(0) => largest(1),
-            Self::Destination(town) => town,
+            Self::Destination(None) => largest(1),
+            Self::Destination(town) => town.map(AreaRef::Town),
             Self::Origin => largest(2),
-            Self::Fallback => 0,
+            Self::Fallback => None,
             Self::Sample(next) => {
                 let point = next.read_with_terrain(world, terrain);
                 match point.resolved() {
                     // No cliff or hill. Reuse this read for the largest fallback.
-                    Some(AreaResult::Miss) => 0,
+                    Some(AreaResult::Miss) => None,
                     // A town hull can supply the destination immediately.
                     // Snow still needs its coin draw before selecting terrain.
                     Some(AreaResult::Hit(at)) if goal.is_none() && climate != Precipitation::Snow => {
@@ -131,14 +130,14 @@ impl Choice {
                         if climate == Precipitation::Rain {
                             largest(2)
                         } else {
-                            0
+                            None
                         }
                     }
                     _ => return Draw::Point(point),
                 }
             }
         };
-        let area = if area == 0 { largest(0) } else { area };
+        let area = area.or_else(|| largest(0));
         Draw::Point(AreaSample::at(area).read(world))
     }
 }
@@ -266,7 +265,7 @@ impl StormRoute {
             choice = match draw {
                 Draw::Ready(plan) => return plan,
                 Draw::Slot(count) => Choice::Town(sim_world.draw_int(1, count - 1) as usize),
-                Draw::Town(towns) => Choice::Destination(towns.draw(sim_world)),
+                Draw::Town(towns) => Choice::Destination(TownHandle::from_u64(towns.draw(sim_world))),
                 Draw::Point(point) => match point.draw(sim_world) {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,
@@ -407,7 +406,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
         let mut terrain = EeAStarCmRecord::new();
         let table = EeAStarCmTable::Continents;
         let continents = &mut terrain.tables_mut().tables[table as usize];
-        continents.push(0);
+        continents.push(None);
         for category in [1, 2] {
             let (_, handle) = world.areas_mut().alloc(table);
             let obj = world.areas_mut().continent_mut(handle).unwrap();
@@ -416,7 +415,7 @@ fn footprint_bounds_follow_the_last_draw_and_share_an_empty_origin_read() {
             if category == 1 || populated {
                 obj.base.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
             }
-            continents.push(handle);
+            continents.push(Some(handle));
         }
         world.restore_gameplay_seed(27);
         world.observe_draws(move |_, world: &mut crate::World| {
@@ -452,14 +451,14 @@ fn replacing_the_session_during_slot_and_tile_draws_keeps_the_worlds_generator()
     let mut terrain = EeAStarCmRecord::new();
     let table = EeAStarCmTable::Continents;
     let continents = &mut terrain.tables_mut().tables[table as usize];
-    continents.push(0);
+    continents.push(None);
     for category in [1, 2] {
         let (_, handle) = world.areas_mut().alloc(table);
         let obj = world.areas_mut().continent_mut(handle).unwrap();
         obj.rec.id = u16::from(category);
         obj.rec.category = category;
         obj.base.tiles.set.create(&[TilePoint { x: i32::from(category), y: 6 }]);
-        continents.push(handle);
+        continents.push(Some(handle));
     }
     world.restore_gameplay_seed(27);
     // The slot draw selects the alternate session. During the first
@@ -493,6 +492,7 @@ fn replacing_the_session_during_slot_and_tile_draws_keeps_the_worlds_generator()
 fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
     use super::{STORM_BLIZZARD, STORM_HURRICANE, STORM_RAIN, STORM_SNOW};
     use crate::astar::{continent_grid::TilePoint, objects::EeAStarContinentObj, world_view::install_manager};
+    use crate::ids::AreaHandle;
     use crate::world::{
         game_hooks::{GameSession, TestOwner},
         view_tests::FakeWorld,
@@ -506,13 +506,14 @@ fn storm_origins_use_local_water_or_snow_fallback_and_keep_the_draw_order() {
         obj.rec.id = id;
         obj.rec.category = category;
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
-        world.areas_mut().insert_continent_for_test(100 + u64::from(id), obj);
+        world.areas_mut().insert_continent_for_test(AreaHandle::from_raw(100 + usize::from(id)).unwrap(), obj);
     }
     {
         let cm = install_manager(&mut world);
         cm.width = 16;
         cm.height = 16;
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 101, 102];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] =
+            vec![None, AreaHandle::from_raw(101), AreaHandle::from_raw(102)];
     }
     use std::sync::atomic::{AtomicUsize, Ordering};
     let cell = Arc::new(Probe { owner: TestOwner(std::sync::Mutex::new(world)), reads: AtomicUsize::new(0) });
@@ -552,14 +553,14 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let mut terrain = EeAStarCmRecord::new();
     let table = EeAStarCmTable::Continents;
     let continents = &mut terrain.tables_mut().tables[table as usize];
-    continents.push(0);
+    continents.push(None);
     for (id, category, x, y) in [(1u16, 1, 3, 7), (2, 2, 8, 5)] {
         let (_, handle) = world.areas_mut().alloc(table);
         let obj = world.areas_mut().continent_mut(handle).unwrap();
         obj.rec.id = id;
         obj.rec.category = category;
         obj.base.tiles.set.create(&[TilePoint { x, y }]);
-        continents.push(handle);
+        continents.push(Some(handle));
     }
     let slot = PlayerId::new(1).unwrap();
     let mut human = Box::<Player>::default();
@@ -568,7 +569,7 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let (_, town) = world.towns_mut().alloc_town(owner_handle);
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
-    lists[PlayerList::Towns].push(town);
+    lists[PlayerList::Towns].push(town.raw_u64());
     human.lists = Some(lists);
     world.set_player(slot, human);
     let owner = WorldStore::new(world);

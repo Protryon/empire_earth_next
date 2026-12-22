@@ -345,21 +345,6 @@ fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
     false
 }
 
-/// Runs `replace` up to `tries` times, sleeping 50 ms before each retry, until it succeeds (main's retry, kept for
-/// its test; `replace_file` above retries only the sharing errors and `write_file` then rewrites in place).
-#[allow(dead_code)]
-fn retry_replace(tries: u32, mut replace: impl FnMut() -> bool) -> bool {
-    for attempt in 0..tries {
-        if attempt != 0 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        if replace() {
-            return true;
-        }
-    }
-    false
-}
-
 #[cfg(unix)]
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
     let (Some(from), Some(to)) = (os_path(temporary), os_path(path)) else {

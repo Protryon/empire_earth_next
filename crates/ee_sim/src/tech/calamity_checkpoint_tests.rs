@@ -251,6 +251,13 @@ fn native_spells_keep_helper_slots_through_missing_units_and_preserve_member_ord
     assert_eq!(archive.helpers[0].order, 1);
     assert_eq!(archive.helpers[1].order, 0);
     assert_eq!(archive.helpers[0].units, [82, 71, 82].map(SavedUnitId::new));
+    // The save's record of a dead caster keeps its cast.
+    let ghost = crate::units::world_save::EeUnitsWorldGhost { id: 73, ..Default::default() };
+    bytes.pop();
+    crate::units::world_save::install_ghost_records(&mut world, vec![ghost]);
+    let with_dead = CalamityCheckpoint::from_native(&world, &bytes, (0, 283)).unwrap();
+    assert_eq!(with_dead.orders.len(), 3);
+    assert_eq!(with_dead.held_units().collect::<Vec<_>>(), [71, 73, 82].map(SavedUnitId::new));
     archive.restore(&mut world).unwrap();
     assert_eq!(CalamityCheckpoint::capture(&world).unwrap(), archive);
     assert!(!world.has_outputs());

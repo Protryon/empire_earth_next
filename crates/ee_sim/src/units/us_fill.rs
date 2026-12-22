@@ -58,9 +58,9 @@ pub(crate) fn insert(world: &mut crate::World, object: u64, list: Option<(u32, u
 
 /// Publishing a player's roster and clearing the owner's units each update both
 /// views of the same player without any callbacks between them.
-pub(super) fn clear_player(world: &mut crate::World, player: u64) -> u32 {
-    let removed = world.clear_listings(player);
-    world.unit_players.drop_player(player);
+pub(super) fn clear_player(world: &mut crate::World, player: crate::ids::PlayerHandle) -> u32 {
+    let removed = world.clear_listings(player.raw_u64());
+    world.unit_players.drop_player(player.raw_u64());
     removed as u32
 }
 
@@ -73,8 +73,8 @@ pub(super) fn publish_player(world: &mut crate::World, player: u64) {
 
 /// Clear this owner's membership and ID indexes before detaching the player.
 /// Its events and civilization must be released after the World borrow ends.
-pub fn detach_player(world: &mut crate::World, player: usize) -> Option<Box<crate::world::Player>> {
-    clear_player(world, player as u64);
+pub fn detach_player(world: &mut crate::World, player: crate::ids::PlayerHandle) -> Option<Box<crate::world::Player>> {
+    clear_player(world, player);
     world.take_player_by_addr(player)
 }
 
@@ -90,20 +90,20 @@ mod tests {
             let mut owner = Box::new(Player::new());
             owner.rts.mPlayerID = 1;
             let handle = world.register_unplaced_player(owner);
-            publish_player(&mut world, handle);
+            publish_player(&mut world, handle.raw_u64());
             let (unit, object) = world.units_mut().insert(Box::new(Unit::new(true)), false);
             world.units_mut().get_mut(unit).unwrap().rts.mUnitID = id;
-            insert(&mut world, object, Some((1, handle)));
+            insert(&mut world, object, Some((1, handle.raw_u64())));
             handle
         });
-        let owner = detach_player(&mut world, first as usize).unwrap();
-        assert_eq!(owner.as_handle(), first);
+        let owner = detach_player(&mut world, first).unwrap();
+        assert_eq!(owner.handle(), first);
         assert!(world.player_by_handle(first).is_none());
-        assert!(world.unit_players.get(first).is_none());
-        assert!(world.unit_players.get(second).is_some());
+        assert!(world.unit_players.get(first.raw_u64()).is_none());
+        assert!(world.unit_players.get(second.raw_u64()).is_some());
         assert!(world.unit_record(1).is_none());
-        assert_eq!(world.unit_record(2).unwrap().player, second);
-        assert!(detach_player(&mut world, first as usize).is_none());
+        assert_eq!(world.unit_record(2).unwrap().player, second.raw_u64());
+        assert!(detach_player(&mut world, first).is_none());
     }
 
     #[test]
@@ -166,7 +166,7 @@ mod tests {
         insert(&mut w, unit, None);
         assert_eq!(w.unit_store.unlisted_objects(), [unit]);
         let entry = |list| listing(&w, unit, list).unwrap().0;
-        assert_eq!(entry(None), Listing { unit: id, object: unit, owner: 2, player: handle });
+        assert_eq!(entry(None), Listing { unit: id, object: unit, owner: 2, player: handle.raw_u64() });
         assert_eq!(entry(Some((5, 0x80))), Listing { unit: id, object: unit, owner: 5, player: 0x80 });
         // An object below EEUnit has no owner of its own.
         w.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;

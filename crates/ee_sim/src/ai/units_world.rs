@@ -29,8 +29,8 @@ impl crate::units::player::PlayerMutation for GiveTribute {
             }
             let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
-            crate::units::player_kind::take_resource_in(world, self.from.0.raw_u64(), resource, amount);
-            transfer.transfer_in(world, self.from.0.raw_u64(), self.to.raw_u64());
+            crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
+            transfer.transfer_in(world, Some(self.from.0), Some(self.to));
             if let Some(receiver) = self.receiver {
                 crate::ai::next_game::record_tribute(world, receiver, self.sender, amount);
             }
@@ -51,7 +51,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     let scope = crate::cp::place_capture::placement_in(
         world,
         &g.me.view(world).expect("registered player").player().ai_session().recording,
-        g.me_handle.0.raw_u64(),
+        g.me_handle.0,
         kind as u32,
     );
     let epoch = g
@@ -75,8 +75,8 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
 /// belonging to other players in the regions around the tile (one tile on small island and planet maps). Exclude
 /// idle searchers. Return the enemy influence directly when it is zero or less.
 pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_>, x: i32, y: i32) -> i32 {
-    let published = g.t.view();
-    let (map, table, size) = if let Some(view) = published {
+    let (map, table, size) = if let Some(header) = g.t.header() {
+        let view = header.of(world);
         let Some((map, table)) = view.in_arena(world).map().zip(world.live_influence.as_ref()) else { return 0 };
         (map, table, table.region_size())
     } else {
@@ -99,7 +99,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = match published {
+    let count = match g.t.view_in(world) {
         Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),
     };
@@ -112,7 +112,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
     let units = units_table.collect(left, top, right, bottom);
     units
         .into_iter()
-        .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+        .filter_map(|handle| UnitView::from_world_handle(world, handle))
         .filter(|v| {
             let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0.raw_u64());
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);

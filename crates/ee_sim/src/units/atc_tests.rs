@@ -564,9 +564,9 @@ fn retirement_keeps_the_controller_visible_and_rechecks_generation_after_callbac
     use super::super::player::PlayerMutation;
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, player.raw_u64());
     let original = world.player_by_handle(player).unwrap().objects.mAirTraffic[0].unwrap();
-    let mut state = RetireControl { player, index: 0, controller: None, slot: 0 };
+    let mut state = RetireControl { player: player.raw_u64(), index: 0, controller: None, slot: 0 };
     world.atcs_mut().get_mut(original).unwrap().slots.push(Slot::new(SavedUnitId::new(0)));
     assert_eq!(state.apply_in(&mut world), Some(original));
     assert_eq!(world.player_by_handle(player).unwrap().objects.mAirTraffic[0], Some(original));
@@ -726,7 +726,7 @@ fn player_traffic_keeps_the_current_controller_and_follows_rebound_slots() {
 
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, player.raw_u64());
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let mut traffic = PlayerTraffic::new(player.into(), std::array::from_fn(|_| Pause(false)));
     assert!(traffic.advance(&mut world).is_break());
@@ -745,15 +745,15 @@ fn retiring_traffic_waits_for_each_airport_release_before_detaching_the_controll
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), player);
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, player.raw_u64());
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let owner = TestOwner(std::sync::Mutex::new(world));
     let session: &dyn GameWorld = &owner;
-    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player)) {
+    if let Some(pending) = session.update(|world| PendingTraffic::begin(world, player.raw_u64())) {
         session.update(|sim_world| pending.finish(session, sim_world));
     }
-    session.update(|sim_world| replace_player_units(session, player, &[], sim_world));
-    let mut retire = RetireTraffic::new(player);
+    session.update(|sim_world| replace_player_units(session, player.raw_u64(), &[], sim_world));
+    let mut retire = RetireTraffic::new(player.raw_u64());
     let (unit, release) = session.update(|world| {
         let (id, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().add_holder(id);
@@ -777,7 +777,7 @@ fn takeoff_cancellation_keeps_its_original_queue_after_an_aircraft_changes_contr
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
     let id = crate::ids::PlayerId::new(1).unwrap();
     world.install_player_from_handle(id, player);
-    initialize_player(&mut world, player);
+    initialize_player(&mut world, player.raw_u64());
     let controls = world.player_by_handle(player).unwrap().objects.mAirTraffic;
     let mut class = crate::world::UnitClass::new();
     class.fields.mAirTrafficType = 1;

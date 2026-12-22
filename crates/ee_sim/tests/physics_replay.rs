@@ -10,10 +10,11 @@ use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
+use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost, TickHost, WorldStore};
 use ee_sim::world::Player;
 use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
+use std::rc::Rc;
 
 fn set_fixture_clock(store: &WorldStore, edit: impl FnOnce(&mut ee_sim::units::physics_save::EeUnitsPhysicsSaved)) {
     store.update(|world| {
@@ -289,7 +290,9 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         let mut seat = Box::new(if computer { Player::new_computer() } else { Player::new() });
         use ee_sim::world::group::{Group, GroupKind};
         let player = world.name_player(&mut seat);
-        let mut group = |kind| world.groups_mut().alloc(Group { player, kind, ..Default::default() }).to_raw() as usize;
+        let mut group = |kind| {
+            world.groups_mut().alloc(Group { player: player.raw_u64(), kind, ..Default::default() }).to_raw() as usize
+        };
         seat.objects.mActiveGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
         seat.objects.mSelectedGroup = ee_sim::ids::GroupId::from_raw(group(GroupKind::Selected) as u64);
         seat.objects.mGroups = std::array::from_fn(|_| ee_sim::ids::GroupId::from_raw(group(GroupKind::Saved) as u64));
@@ -303,8 +306,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         store
     }
 
-    let restored = std::sync::Arc::new(session(true));
-    let other = std::sync::Arc::new(session(false));
+    let restored = std::rc::Rc::new(session(true));
+    let other = std::rc::Rc::new(session(false));
     let mut replies = ee_sim::ai::llm::ReplyReplay::default();
     let shared = restored.shared();
     let other_shared = other.shared();
@@ -478,12 +481,15 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
     }
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else { continue };
                 self.store.update(|world| match unit_id.raw() {
                     // PathUpdate opens the first edit. Queue another notice
@@ -520,7 +526,7 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
             owner.store.update(|sim_world| resources.after_civilization(sim_world).weather(0., 0., None, sim_world));
         let (paths, _) = owner.store.update(|sim_world| storms.advance_storms(sim_world));
         owner.store.update(|world| world.request_replant(1));
-        assert!(paths.after_weather_connected(&owner.store, &owner).area_due);
+        assert!(paths.after_weather_connected(&physics::Connected(&owner)).area_due);
         assert_eq!(owner.store.shared().clock.saved().mAreaEffectsClock, 300.);
         owner.store.inspect(|world| {
             assert_eq!(!world.active_area_effects.is_empty(), replace);
@@ -601,12 +607,15 @@ fn final_delivery_precedes_tick_completion() {
     struct Connected(WorldStore);
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if let ee_sim::world::outputs::Output::ProposeReplant { .. } = output {
                     set_fixture_clock(&self.0, |saved| {
                         assert_eq!(saved.mNumTicksDone, 0);
@@ -619,7 +628,7 @@ fn final_delivery_precedes_tick_completion() {
     let owner = Connected(WorldStore::default());
     let completion = through_log(&owner, &owner.0, 2, 11);
     owner.0.update(|world| world.request_replant(17));
-    assert!(completion.finish_connected(23, &owner.0, &owner));
+    assert!(completion.finish_connected(23, &physics::Connected(&owner)));
     let saved = owner.0.shared().clock.saved();
     assert_eq!(saved.mNumTicksDone, 1);
     assert!(!saved.mGameStarted);
@@ -988,7 +997,7 @@ fn a_sweep_cannot_record_a_second_session_with_the_same_unit_ids() {
 #[test]
 fn weak_script_access_cannot_consume_a_physics_tick() {
     let driver = Driver::new(321);
-    let weak = std::sync::Arc::downgrade(&driver.store);
+    let weak = std::rc::Rc::downgrade(&driver.store);
     let shared = driver.store.shared();
     set_fixture_clock(&driver.store, |clock| clock.mTicksToProcess = 1);
     let before = shared.clock.saved();
@@ -1019,12 +1028,15 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
     struct Connected(WorldStore);
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output {
                     self.0.update(|world| {
                         let saved = world.saved_physics();
@@ -1056,7 +1068,7 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
     owner.0.update(|world| world.request_replant(456));
     expected.set_seed(456);
     let (yaw, wind) = shared.clock.saved().advance_wind(0., expected.generate());
-    let (storms, sample) = weather.weather_connected(0., 0., None, &owner.0, &owner);
+    let (storms, sample) = weather.weather_connected(0., 0., None, &physics::Connected(&owner));
     assert_eq!((sample.yaw, sample.wind), (yaw, wind));
     assert_eq!(owner.0.inspect(World::gameplay_seed), expected.seed());
     assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
@@ -1067,12 +1079,15 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
     struct Replacing(WorldStore);
     impl GameWorld for Replacing {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Replacing {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Replacing {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
                     self.0.update(|world| {
                         *world = World::new();
@@ -1099,7 +1114,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         owner.0.update(|world| world.request_replant(123));
         if let Some(weather) = weather {
             let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
-            let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &owner.0, &owner);
+            let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&owner));
             assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
             assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
         } else {
@@ -1111,10 +1126,8 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
 
 #[test]
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
-    use std::sync::Arc;
-
     for (replace, enabled) in [(false, false), (false, true), (true, false)] {
-        let store = Arc::new(WorldStore::default());
+        let store = Rc::new(WorldStore::default());
         let shared = store.shared();
         store.update(|world| {
             world.set_physics_rate(2, 1.);
@@ -1182,4 +1195,113 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
     assert!(store.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
     assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.gameplay_seed())), before);
+}
+
+/// What a tick delivers, in order, with the World each delivery finds. The three calls that edit the World several
+/// times are the host's own; the edits between them queue notices as the game's do.
+#[test]
+fn a_connected_tick_delivers_its_outputs_in_order() {
+    struct Host {
+        store: WorldStore,
+        trace: std::sync::Mutex<Vec<String>>,
+    }
+    impl Host {
+        /// The game's edit: what it queued is delivered before it returns.
+        fn edit<R>(&self, edit: impl FnOnce(&mut World) -> R) -> R {
+            (self as &dyn TickHost).edit(edit)
+        }
+        fn note(&self, what: &str) {
+            let line = self.store.inspect(|world| {
+                let saved = world.saved_physics();
+                let areas = world.active_area_effects.items.len();
+                format!(
+                    "{what} time {} area {} areas {areas} done {} seed {}",
+                    saved.mGameTime,
+                    saved.mAreaEffectsClock,
+                    saved.mNumTicksDone,
+                    world.gameplay_seed()
+                )
+            });
+            self.trace.lock().unwrap().push(line);
+        }
+    }
+    impl GameWorld for Host {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected(self)
+        }
+    }
+    impl LocalHost for Host {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
+                let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else {
+                    self.note("other");
+                    continue;
+                };
+                self.note(&format!("replant {}", unit_id.raw()));
+                // A handler edits the World as well. Its notice comes before the rest of this batch.
+                if unit_id.raw() < 100 {
+                    self.edit(|world| world.request_replant(unit_id.raw() + 100));
+                }
+            }
+        }
+    }
+
+    let host = Host { store: WorldStore::default(), trace: Default::default() };
+    host.store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.restore_gameplay_seed(123);
+        world.storms.install_manager(1);
+        install_active_area(world);
+    });
+    set_fixture_clock(&host.store, |clock| {
+        clock.mTicksToProcess = 1;
+        clock.mAreaEffectsClock = 1800.;
+    });
+    // left by an earlier edit that did not deliver
+    let queue = |ids: [u32; 2]| host.store.update(|world| ids.map(|id| world.request_replant(id)));
+    let tick = TickDriver::begin(&host, 1).unwrap();
+    let weather =
+        host.edit(|world| tick.civilization(CivilizationInputs::default(), world).0.after_civilization(world));
+    queue([1, 2]);
+    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &physics::Connected(&host));
+    host.note(&format!("weather {:08x}", sample.yaw.to_bits()));
+    let (paths, _) = host.edit(|world| storms.advance_storms(world));
+    queue([3, 4]);
+    let area = paths.after_weather_connected(&physics::Connected(&host));
+    assert!(area.area_due);
+    host.note("after the areas");
+    let (after, capture) = host.edit(|world| area.after_area(world).update_units(None, world));
+    capture.unwrap();
+    let (completion, ai) = host.edit(|world| after.after_effects().after_calamities(world).after_log(false, &0, world));
+    assert!(ai.is_none());
+    queue([5, 6]);
+    completion.finish_connected(23, &physics::Connected(&host));
+    host.note("done");
+    assert!(host.store.update(World::take_outputs).is_none());
+    let trace = host.trace.into_inner().unwrap();
+    // Taken from the tick that locked the store by itself in each of the three calls.
+    assert_eq!(
+        trace,
+        [
+            "replant 1 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 101 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 2 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 102 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "weather 3f28476e time 500 area 1800 areas 1 done 0 seed 1248692941",
+            "replant 3 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 103 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 4 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 104 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "after the areas time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 5 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 105 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 6 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 106 time 500 area 300 areas 0 done 0 seed 858830767",
+            "done time 500 area 300 areas 0 done 1 seed 858830767",
+        ]
+    );
 }

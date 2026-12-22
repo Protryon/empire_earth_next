@@ -803,8 +803,13 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.rts.mPlayer = Some(pid);
         let (id, other) = world.units_mut().insert(unit, true);
-        let mut source =
-            CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true, hidden_from_viewer: false };
+        let mut source = CloakSource {
+            unit: 0,
+            player: handle.raw_u64(),
+            position: [0.; 3],
+            concealed: true,
+            hidden_from_viewer: false,
+        };
         assert_eq!(source.detector(&world, other), None);
         source.player = 0;
         assert_eq!(source.detector(&world, other), Some(2));
@@ -1044,7 +1049,6 @@ mod tests {
     #[test]
     fn recoil_stops_if_either_observer_replaces_the_world_with_matching_unit_ids() {
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
         for replace_at in [1, 2] {
             let (mut world, complex, victim) = moving_space_unit();
             let mut expected = ee_base::random::LcgRandom::default();
@@ -1060,7 +1064,7 @@ mod tests {
                     *world = replacement;
                 }
             });
-            let store = Arc::new(WorldStore::new(world));
+            let store = std::rc::Rc::new(WorldStore::new(world));
             (store.as_ref() as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| notify_damage(store.as_ref(), victim, sim_world));
             store.inspect(|world| {

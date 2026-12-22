@@ -7,7 +7,7 @@ use crate::app::{active, capture::Divergence, storm::StormSchedule};
 use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
-use crate::world::game_hooks::GameWorld;
+use crate::world::game_hooks::{GameWorld, TickHost};
 use crate::world::{Player, WorldView};
 use ee_data::tables::SimulationData;
 use ee_data::world_constants::EEWorldConstant;
@@ -313,28 +313,20 @@ impl<'a> WeatherStep<'a> {
         time_of_day: f32,
         yaw: f32,
         manager: Option<WeatherManager>,
-        store: &crate::world::game_hooks::WorldStore,
-        sink: &dyn crate::world::game_hooks::OutputSink,
+        host: &dyn TickHost,
     ) -> (StormStep<'a>, Weather) {
-        let (sample, batch) =
-            store.commit_at(std::panic::Location::caller(), |world| self.sample_weather(time_of_day, manager, world));
-        if let Some(batch) = batch {
-            sink.deliver(batch);
-        }
-        let sample = self.complete_sample(store, sample);
-        store.update(|world| self.finish_weather(yaw, manager, sample, world))
+        let sample = host.edit(|world| self.sample_weather(time_of_day, manager, world));
+        let sample = self.complete_sample(host, sample);
+        host.edit(|world| self.finish_weather(yaw, manager, sample, world))
     }
 
-    fn complete_sample(
-        &self,
-        store: &crate::world::game_hooks::WorldStore,
-        sample: Option<WeatherDraw>,
-    ) -> Option<WeatherDraw> {
+    fn complete_sample(&self, host: &dyn TickHost, sample: Option<WeatherDraw>) -> Option<WeatherDraw> {
         sample.and_then(|mut sample| {
             if sample.wind.is_none() {
                 let session = self.tick.owner.tick_session()?;
-                let draw = store.update(|world| std::ptr::eq(world.shared.as_ref(), session).then(|| world.draw()))?;
-                if !store.inspect(|world| std::ptr::eq(world.shared.as_ref(), session)) {
+                let current = |world: &crate::World| std::ptr::eq(world.shared.as_ref(), session);
+                let draw = host.edit(|world| current(world).then(|| world.draw()))?;
+                if !host.edit(|world| current(world)) {
                     return None;
                 }
                 sample.wind = Some(draw);
@@ -416,26 +408,15 @@ impl<'a> PathStep<'a> {
         }
     }
 
-    pub fn after_weather_connected(
-        self,
-        store: &crate::world::game_hooks::WorldStore,
-        sink: &dyn crate::world::game_hooks::OutputSink,
-    ) -> AreaCheck<'a> {
+    pub fn after_weather_connected(self, host: &dyn TickHost) -> AreaCheck<'a> {
         use crate::tech::area_manager::AreaSweep;
         let tick = self.0;
-        let ((), batch) = store.commit_at(std::panic::Location::caller(), |world| Self::paths(tick.owner, world));
-        if let Some(batch) = batch {
-            sink.deliver(batch);
-        }
-        let (area_due, batch) =
-            store.commit_at(std::panic::Location::caller(), |world| tick.timer(crate::World::area_check_due, world));
-        if let Some(batch) = batch {
-            sink.deliver(batch);
-        }
+        host.edit(|world| Self::paths(tick.owner, world));
+        let area_due = host.edit(|world| tick.timer(crate::World::area_check_due, world));
         if area_due {
             let mut sweep = AreaSweep::default();
             loop {
-                let (more, batch) = store.commit_at(std::panic::Location::caller(), |world| {
+                let more = host.edit(|world| {
                     let Some(callback) =
                         tick.timer(|world| sweep.advance(world, PhysicsTick::AREA_PERIOD_MS, false), world)
                     else {
@@ -444,9 +425,6 @@ impl<'a> PathStep<'a> {
                     sweep.deliver(tick.owner, callback, world);
                     true
                 });
-                if let Some(batch) = batch {
-                    sink.deliver(batch);
-                }
                 if !more {
                     break;
                 }
@@ -559,27 +537,16 @@ impl TickCompletion<'_> {
     }
 
     /// Complete placement and deliver its notifications before consuming the start flag.
-    pub fn finish_connected(
-        self,
-        end_ms: u32,
-        store: &crate::world::game_hooks::WorldStore,
-        sink: &dyn crate::world::game_hooks::OutputSink,
-    ) -> bool {
+    pub fn finish_connected(self, end_ms: u32, host: &dyn TickHost) -> bool {
         let current = |world: &crate::World| std::ptr::eq(self.clock, world.shared.clock.as_ref());
         // A pending callback can replace the session before placement begins.
-        let ((), pending) = store.commit_at(std::panic::Location::caller(), |_| ());
-        if let Some(batch) = pending {
-            sink.deliver(batch);
-        }
-        let ((), batch) = store.commit_at(std::panic::Location::caller(), |world| {
+        host.edit(|_| ());
+        host.edit(|world| {
             if current(world) {
                 active::flush_world(self.owner, world);
             }
         });
-        if let Some(batch) = batch {
-            sink.deliver(batch);
-        }
-        store.update(|world| current(world) && world.finish_physics_tick(end_ms))
+        host.edit(|world| current(world) && world.finish_physics_tick(end_ms))
     }
 
     fn finish_round(

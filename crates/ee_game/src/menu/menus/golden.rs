@@ -206,9 +206,9 @@ impl Driver {
     }
 
     /// The mouse over the entity: the description the screen shows for it, as the form's label got it.
-    fn campaign_mouse_over(&mut self, state: &Mutex<Menus>) {
+    fn campaign_mouse_over(&mut self, state: &RefCell<Menus>) {
         let campaign = PC_CAMPAIGN_BUTTONS.iter().position(|&b| b == self.entity).unwrap_or(usize::MAX);
-        let text = campaign_description(&state.lock().unwrap(), campaign);
+        let text = campaign_description(&state.borrow(), campaign);
         self.line(format!("deletearray {PC_INTRO_LABEL}"));
         self.out.push(cat(&[format!("  append {PC_INTRO_LABEL} '").as_bytes(), &text, b"'"]));
     }
@@ -287,7 +287,7 @@ fn replays_the_menus_golden() {
         if event == EE_SCREENS_MAIN_OPEN {
             d.main_menu_model(sim_world);
         }
-        assert!(dispatch(&mut d, &Mutex::default(), event, sim_world));
+        assert!(dispatch(&mut d, &RefCell::default(), event, sim_world));
         civ_max = d.civ_max;
         let state = format!(
             "' mp {} state {} editor {} saved {} won {} box '",
@@ -319,7 +319,7 @@ fn replays_the_play_campaign_golden() {
         CAMPAIGN.split(|&b| b == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l)).filter(|l| !l.is_empty()).collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
-    let state = Mutex::default();
+    let state = RefCell::default();
     let mut manager: [Vec<u8>; 3] = Default::default();
     let mut seen = std::collections::BTreeSet::new();
     for (n, &a) in starts.iter().enumerate() {

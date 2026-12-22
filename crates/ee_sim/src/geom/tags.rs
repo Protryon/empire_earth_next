@@ -25,18 +25,24 @@ const PARTS: usize = 14;
 /// One tag point: the model it is tagged on (referenced while the point lives) and the index of the tag point in
 /// that model's per-frame arrays (`EETagPoint`).
 #[derive(Clone, Debug)]
-pub struct EeGfxTagPoint {
-    pub model: ModelHandle,
+pub struct EeGfxTagPoint<I = ModelHandle> {
+    pub model: I,
     pub index: u32,
 }
 
 /// The tag points of one kind (`EETagPointList`).
-#[derive(Debug, Default)]
-pub struct EeGfxTagList {
-    points: Vec<EeGfxTagPoint>,
+#[derive(Debug)]
+pub struct EeGfxTagList<I = ModelHandle> {
+    points: Vec<EeGfxTagPoint<I>>,
 }
 
-impl EeGfxTagList {
+impl<I> Default for EeGfxTagList<I> {
+    fn default() -> Self {
+        Self { points: Vec::new() }
+    }
+}
+
+impl<I: Copy + Ord> EeGfxTagList<I> {
     /// Copy point IDs for calculations after dropping the row lock.
     /// The snapshot owns no media references.
     pub fn snapshot(&self) -> Self {
@@ -54,23 +60,23 @@ impl EeGfxTagList {
     }
 
     /// The points (`mPoints`).
-    pub fn points(&self) -> &[EeGfxTagPoint] {
+    pub fn points(&self) -> &[EeGfxTagPoint<I>] {
         &self.points
     }
 
     /// Point `i`.
-    pub fn point(&self, i: usize) -> &EeGfxTagPoint {
+    pub fn point(&self, i: usize) -> &EeGfxTagPoint<I> {
         &self.points[i]
     }
 
     /// `Add` (0xd9a5d): a new point for tag point `index` of `model`, which it references.
-    fn add<M: TagModels>(&mut self, models: &M, model: ModelHandle, index: u32) {
+    fn add<M: TagModels<I>>(&mut self, models: &M, model: I, index: u32) {
         models.reference(model);
         self.points.push(EeGfxTagPoint { model, index });
     }
 
     /// `Clear` (0xdab52): each point's model dereferenced and the list emptied, in order.
-    fn clear<M: TagModels>(&mut self, models: &M) {
+    fn clear<M: TagModels<I>>(&mut self, models: &M) {
         for point in self.points.drain(..) {
             models.dereference(point.model);
         }
@@ -78,27 +84,27 @@ impl EeGfxTagList {
 }
 
 /// What the part scan reads of a model (and writes to its materials) and how a point holds it.
-pub trait TagModels {
-    fn tag_count(&self, model: ModelHandle) -> usize;
-    fn tag_name(&self, model: ModelHandle, i: usize) -> Vec<u8>;
+pub trait TagModels<I = ModelHandle> {
+    fn tag_count(&self, model: I) -> usize;
+    fn tag_name(&self, model: I, i: usize) -> Vec<u8>;
     /// `GetTagPoint(i, frame)` (the frame's array).
-    fn tag_point(&self, model: ModelHandle, i: usize, frame: usize) -> Ge3DPoint;
-    fn internal(&self, model: ModelHandle, frame: usize) -> GeTransformation;
+    fn tag_point(&self, model: I, i: usize, frame: usize) -> Ge3DPoint;
+    fn internal(&self, model: I, frame: usize) -> GeTransformation;
     /// The internal transforms at `frame` of the model, then of each parent up to its root (a point's chain).
-    fn chain(&self, model: ModelHandle, frame: usize) -> Vec<GeTransformation>;
+    fn chain(&self, model: I, frame: usize) -> Vec<GeTransformation>;
     /// The root of the model's hierarchy (itself for a root).
-    fn root(&self, model: ModelHandle) -> ModelHandle;
+    fn root(&self, model: I) -> I;
     /// The sub-models (the empty slots left out).
-    fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle>;
-    fn frame_count(&self, model: ModelHandle) -> u32;
+    fn sub_models(&self, model: I) -> Vec<I>;
+    fn frame_count(&self, model: I) -> u32;
     /// `GetBoundingBox(0)`.
-    fn bounding_box(&self, model: ModelHandle) -> GeBoundingBox;
-    fn material_names(&self, model: ModelHandle) -> Vec<Vec<u8>>;
+    fn bounding_box(&self, model: I) -> GeBoundingBox;
+    fn material_names(&self, model: I) -> Vec<Vec<u8>>;
     /// `GetMaterial(i)->SetColor(color)`.
-    fn set_material_color(&self, model: ModelHandle, i: usize, color: [f32; 3]);
-    fn reference(&self, model: ModelHandle);
+    fn set_material_color(&self, model: I, i: usize, color: [f32; 3]);
+    fn reference(&self, model: I);
     /// `GEModel::Dereference` (the model's own: it may leave its cache).
-    fn dereference(&self, model: ModelHandle);
+    fn dereference(&self, model: I);
 }
 
 /// A tag scan reads the same model facts in a renderer and an installed
@@ -175,23 +181,35 @@ impl<T: RegistryTags> TagModels for T {
 }
 
 /// One part's materials that take the player colour (`EEColorGroup`).
-struct ColorGroup {
-    model: ModelHandle,
+#[derive(Debug)]
+struct ColorGroup<I> {
+    model: I,
     materials: Vec<i32>,
 }
 
 /// A graphic object's tag points, colour groups and attack points (made at its first load, freed at its last
 /// unload).
-#[derive(Default)]
-pub struct EeGfxGraphicTags {
+#[derive(Debug)]
+pub struct EeGfxGraphicTags<I = ModelHandle> {
     /// `mTagPointMaps`: by kind, then by root model (both in key order, as the `std::map`s).
-    kinds: BTreeMap<i32, BTreeMap<ModelHandle, Box<EeGfxTagList>>>,
+    kinds: BTreeMap<i32, BTreeMap<I, Box<EeGfxTagList<I>>>>,
     /// `mTagPoints`: the "weapon_mount" points by part.
-    weapons: [Option<Box<EeGfxTagList>>; PARTS],
+    weapons: [Option<Box<EeGfxTagList<I>>>; PARTS],
     /// `mColorGroups`
-    colors: [Vec<ColorGroup>; PARTS],
+    colors: [Vec<ColorGroup<I>>; PARTS],
     /// `mPoints`: every "attack" point
     points: Vec<Ge3DPoint>,
+}
+
+impl<I> Default for EeGfxGraphicTags<I> {
+    fn default() -> Self {
+        Self {
+            kinds: BTreeMap::new(),
+            weapons: Default::default(),
+            colors: std::array::from_fn(|_| Vec::new()),
+            points: Vec::new(),
+        }
+    }
 }
 
 /// The graphic object's points the scan writes (`mDefaultPoint`, `mTopPoint`, `mBar`).
@@ -217,20 +235,20 @@ pub(super) fn pick_attack(points: &[Ge3DPoint], time: i32) -> Option<&Ge3DPoint>
     points.get(i as usize)
 }
 
-impl EeGfxGraphicTags {
+impl<I: Copy + Ord> EeGfxGraphicTags<I> {
     /// `CollectTagPoints(part, model, parent)` (0xd8bb2): `model`'s tag points (and its sub-models', under the
     /// combined transformation) into the kinds' lists for its root model (not for part 0's model's own when `part`
     /// is not 0), "weapon_mount" into the part's list, "attack" the default point (and the top point at frame
     /// `last5`, `mLastFrames[5]`), "status bar" the bar (else the box's top raises it); "player color" materials
     /// into the part's colour group. `part0` is `mModels[0]`.
     #[allow(clippy::too_many_arguments)]
-    pub fn collect<M: TagModels>(
+    pub fn collect<M: TagModels<I>>(
         &mut self,
         models: &M,
         part: usize,
-        model: ModelHandle,
+        model: I,
         parent: &GeTransformation,
-        part0: Option<ModelHandle>,
+        part0: Option<I>,
         last5: u32,
         out: &mut ScanPoints,
     ) {
@@ -281,12 +299,12 @@ impl EeGfxGraphicTags {
     }
 
     /// `GetTagPoints(part, kind)`'s lookup: the list of `kind` for the part's model `model` (None without one).
-    pub fn find(&self, model: ModelHandle, kind: i32) -> Option<&EeGfxTagList> {
+    pub fn find(&self, model: I, kind: i32) -> Option<&EeGfxTagList<I>> {
         self.kinds.get(&kind).and_then(|lists| lists.get(&model)).map(|b| &**b)
     }
 
     /// The part's "weapon_mount" list (`mTagPoints[part]`).
-    pub fn weapon(&self, part: usize) -> Option<&EeGfxTagList> {
+    pub fn weapon(&self, part: usize) -> Option<&EeGfxTagList<I>> {
         self.weapons.get(part).and_then(|w| w.as_deref())
     }
 
@@ -300,7 +318,7 @@ impl EeGfxGraphicTags {
     }
 
     /// `SetGroupColor(color, part)` (0xd9008).
-    pub fn set_color<M: TagModels>(&self, models: &M, part: usize, color: [f32; 3]) {
+    pub fn set_color<M: TagModels<I>>(&self, models: &M, part: usize, color: [f32; 3]) {
         for group in &self.colors[part] {
             for &m in &group.materials {
                 models.set_material_color(group.model, m as usize, color);
@@ -309,14 +327,14 @@ impl EeGfxGraphicTags {
     }
 
     /// The unload's release of part `part`'s list (`mTagPoints[i]->Clear()`, deleted).
-    pub fn clear_weapon<M: TagModels>(&mut self, models: &M, part: usize) {
+    pub fn clear_weapon<M: TagModels<I>>(&mut self, models: &M, part: usize) {
         if let Some(mut list) = self.weapons[part].take() {
             list.clear(models);
         }
     }
 
     /// The unload's release of the kinds' lists (each cleared, by kind, then by model) and of the rest.
-    pub fn clear<M: TagModels>(&mut self, models: &M) {
+    pub fn clear<M: TagModels<I>>(&mut self, models: &M) {
         for (_, lists) in std::mem::take(&mut self.kinds) {
             for (_, mut list) in lists {
                 list.clear(models);

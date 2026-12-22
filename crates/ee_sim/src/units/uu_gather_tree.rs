@@ -19,23 +19,13 @@ impl ForestMap for super::uu_cases::View<'_> {
             crate::astar::cm_queries::CmArea::Forest,
             crate::astar::continent_grid::TilePoint { x, y },
         );
-        if forest == 0 {
-            return 0;
-        }
         crate::astar::objects::inspect_forest_in(w, forest, |f| f.id).unwrap_or(0)
     }
     fn forest_size(&mut self, id: u16) -> u32 {
         let w = self.0;
         let Some(cm) = super::rec::order_terrain(w) else { return 0 };
-        let forest = cm.tables().tables[crate::astar::cm::EeAStarCmTable::Forests as usize]
-            .get(usize::from(id))
-            .copied()
-            .unwrap_or(0);
-        if forest == 0 {
-            0
-        } else {
-            crate::astar::cm_io::area_tile_count_in(w, forest) as u32
-        }
+        cm.table_at(crate::astar::cm::EeAStarCmTable::Forests, usize::from(id))
+            .map_or(0, |forest| crate::astar::cm_io::area_tile_count_in(w, forest) as u32)
     }
 }
 
@@ -314,8 +304,8 @@ mod tests {
         cm.width = 4;
         cm.height = 4;
         cm.continent_ids = Some(vec![1; 16].into());
-        cm.tables_mut().tables[Table::Continents as usize] = vec![0, land];
-        cm.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+        cm.tables_mut().tables[Table::Continents as usize] = vec![None, Some(land)];
+        cm.tables_mut().tables[Table::Forests as usize] = vec![None, Some(forest)];
         crate::astar::pm::install_standalone(&mut w, cm);
 
         assert_eq!(View(&w).forest_id([1, 1]), 0);

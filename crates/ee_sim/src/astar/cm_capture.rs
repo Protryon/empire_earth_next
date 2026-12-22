@@ -12,6 +12,7 @@ use std::sync::{atomic::Ordering, Arc};
 use crate::app::capture_record::Record;
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
+use crate::ids::{AreaHandle, AreaRef};
 
 /// "CNTQ", "CNTN"
 pub(crate) const CNTQ: u32 = 0x5154_4e43;
@@ -85,15 +86,15 @@ impl Query {
         self.i(y);
     }
     /// An area as its serial and type, -1 -1 for none.
-    pub(super) fn area_in(&mut self, world: &crate::World, h: u64) {
+    pub(super) fn area_in(&mut self, world: &crate::World, area: Option<AreaRef>) {
         if !self.on() {
             return;
         }
-        if h == 0 {
+        if area.is_none() {
             self.i(-1);
             self.i(-1);
         } else if let Some((serial, area_type)) =
-            crate::astar::objects::inspect_area_in(world, h, |a, _| (a.serial, a.area_type))
+            crate::astar::objects::inspect_area_in(world, area, |a, _| (a.serial, a.area_type))
         {
             self.i(i64::from(serial));
             self.i(i64::from(area_type));
@@ -111,13 +112,13 @@ impl Query {
             self.tile(x as i64, y as i64);
         }
     }
-    pub(super) fn areas_in(&mut self, world: &crate::World, v: &[u64]) {
+    pub(super) fn areas_in(&mut self, world: &crate::World, v: &[Option<AreaHandle>]) {
         if !self.on() {
             return;
         }
         self.i(v.len() as i64);
         for &h in v {
-            self.area_in(world, h);
+            self.area_in(world, h.map(Into::into));
         }
     }
     pub(super) fn state_in(&mut self, world: &crate::World, r: &EeAStarCmRecord) {

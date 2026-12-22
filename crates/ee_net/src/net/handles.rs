@@ -1,27 +1,38 @@
-//! The tables behind the communications, server and client handles ([`CommsId`](crate::net::ffi_comms::CommsId),
-//! [`ServerId`](crate::net::ffi_server::ServerId), [`ClientId`](crate::net::ffi_client::ClientId)): a handle is its
-//! entry's 1-based position and is never given out again, so a stale handle finds nothing rather than a later
-//! object. Value reads on a missing object answer `None`, operations [`NetError::Gone`]; an engine status other
-//! than `kErrorOK` is an error of its own.
+//! What the server's and client's handles ([`ServerHandle`](crate::net::ffi_server::ServerHandle),
+//! [`ClientHandle`](crate::net::ffi_client::ClientHandle)) share: the slot the object lives in until it is freed, and
+//! why a call failed. Value reads on a freed object answer `None`, operations [`NetError::Gone`].
 
-use crate::net::qhost::ERROR_ALREADY_EXISTS;
 use ee_base::lle_enums::ErrorCode;
+use ee_net_tcp::plugin::ProtocolError;
 use std::fmt;
-use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
-/// Why a call on a communications, server or client handle failed.
+use parking_lot::Mutex;
+
+/// The status of a dropped input (`kErrorWouldBlock`'s number).
+const INPUT_DROPPED: i32 = 7;
+/// `kErrorAlreadyExists`.
+const ALREADY_EXISTS: i32 = 2;
+
+/// Why a call on a server or client failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetError {
-    /// The handle names no live object: never made, or freed. Nothing was done.
+    /// The object was freed. Nothing was done.
     Gone,
     /// `Disconnect` with no connection open (`kErrorAlreadyExists`).
     NotConnected,
     /// `XferFileToClient`: the message manager took no transfer for that slot (`kErrorNotFound`).
     XferRefused,
-    /// The engine's or the protocol plug-in's own status, never `kErrorOK`: a failed connect, send, search or
-    /// close, a detected game past the last, a client's input throttled or not sendable.
-    Engine(i32),
+    /// A client's input not sent and given back: too many in this second, or one that may not go now.
+    Dropped,
+    /// The protocol plug-in's own: a failed connect, send, search or close, a detected game past the last.
+    Protocol(ProtocolError),
+}
+
+impl From<ProtocolError> for NetError {
+    fn from(error: ProtocolError) -> Self {
+        NetError::Protocol(error)
+    }
 }
 
 impl NetError {
@@ -29,17 +40,9 @@ impl NetError {
     pub const fn code(self) -> i32 {
         match self {
             NetError::Gone | NetError::XferRefused => ErrorCode::NotFound as i32,
-            NetError::NotConnected => ERROR_ALREADY_EXISTS,
-            NetError::Engine(code) => code,
-        }
-    }
-
-    /// An engine status as a result: `kErrorOK` is success, any other code [`NetError::Engine`].
-    pub(crate) const fn check(code: i32) -> Result<(), NetError> {
-        if code == ErrorCode::Ok as i32 {
-            Ok(())
-        } else {
-            Err(NetError::Engine(code))
+            NetError::NotConnected => ALREADY_EXISTS,
+            NetError::Dropped => INPUT_DROPPED,
+            NetError::Protocol(error) => error.code(),
         }
     }
 }
@@ -55,40 +58,43 @@ impl fmt::Display for NetError {
             NetError::Gone => f.write_str("no such network object"),
             NetError::NotConnected => f.write_str("no connection open"),
             NetError::XferRefused => f.write_str("the file transfer was not queued"),
-            NetError::Engine(code) => write!(f, "network engine status {code}"),
+            NetError::Dropped => f.write_str("the input was not sent"),
+            NetError::Protocol(error) => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for NetError {}
 
-/// Live objects by handle; a freed entry stays `None`.
-pub(crate) struct Table<T>(Mutex<Vec<Option<Arc<T>>>>);
+/// The slot a session's server or client lives in, shared by every copy of its handle: freed, it is empty for all of
+/// them, and an object made later never takes its place.
+pub(crate) struct Slot<T>(Arc<Mutex<Option<Arc<T>>>>);
 
-impl<T> Table<T> {
-    pub(crate) const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
+impl<T> Clone for Slot<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Slot<T> {
+    pub(crate) fn new(object: Arc<T>) -> Self {
+        Self(Arc::new(Mutex::new(Some(object))))
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<Option<Arc<T>>>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    /// A slot whose object is gone.
+    #[cfg(test)]
+    pub(crate) fn closed() -> Self {
+        Self(Arc::new(Mutex::new(None)))
     }
 
-    /// A new entry at the end: its handle.
-    pub(crate) fn insert(&self, object: Arc<T>) -> NonZeroUsize {
-        let mut entries = self.lock();
-        entries.push(Some(object));
-        NonZeroUsize::new(entries.len()).expect("a pushed entry has a 1-based position")
+    /// The live object.
+    pub(crate) fn get(&self) -> Option<Arc<T>> {
+        self.0.lock().clone()
     }
 
-    /// The live object of a handle.
-    pub(crate) fn get(&self, handle: NonZeroUsize) -> Option<Arc<T>> {
-        self.lock().get(handle.get() - 1).and_then(Clone::clone)
-    }
-
-    /// The object taken out; its handle finds nothing from now on.
-    pub(crate) fn take(&self, handle: NonZeroUsize) -> Option<Arc<T>> {
-        self.lock().get_mut(handle.get() - 1).and_then(Option::take)
+    /// The object taken out: from now on nothing is found here.
+    pub(crate) fn take(&self) -> Option<Arc<T>> {
+        self.0.lock().take()
     }
 }
 
@@ -98,28 +104,24 @@ mod tests {
 
     #[test]
     fn errors_give_back_the_engine_codes() {
-        assert_eq!(NetError::check(0), Ok(()));
-        assert_eq!(NetError::check(7), Err(NetError::Engine(7)));
         assert_eq!(status_code(Ok(())), 0);
         assert_eq!(status_code(Err(NetError::Gone)), 3);
         assert_eq!(status_code(Err(NetError::XferRefused)), 3);
         assert_eq!(status_code(Err(NetError::NotConnected)), 2);
-        assert_eq!(status_code(NetError::check(9)), 9);
+        assert_eq!(status_code(Err(NetError::Dropped)), 7);
+        assert_eq!(status_code(Err(NetError::Protocol(ProtocolError::Unavailable))), 9);
     }
 
     #[test]
-    fn handles_are_never_reused() {
-        let table = Table::new();
-        let first = table.insert(Arc::new(1));
-        let second = table.insert(Arc::new(2));
-        assert_eq!((first.get(), second.get()), (1, 2));
-        assert_eq!(table.take(first).as_deref(), Some(&1));
-        assert!(table.get(first).is_none());
-        assert!(table.take(first).is_none());
-        let third = table.insert(Arc::new(3));
-        assert_eq!(third.get(), 3);
-        assert!(table.get(first).is_none());
-        assert_eq!(table.get(second).as_deref(), Some(&2));
-        assert!(table.get(NonZeroUsize::new(9).unwrap()).is_none());
+    fn a_freed_object_is_gone_for_every_copy_of_its_handle() {
+        let object = Arc::new(5);
+        let slot = Slot::new(object.clone());
+        let copy = slot.clone();
+        assert_eq!(copy.get().as_deref(), Some(&5));
+        assert_eq!(slot.take().as_deref(), Some(&5));
+        assert!(copy.get().is_none());
+        assert!(copy.take().is_none());
+        assert_eq!(Arc::strong_count(&object), 1);
+        assert!(Slot::<i32>::closed().get().is_none());
     }
 }

@@ -136,7 +136,9 @@ fn state_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Build {
 
 pub(super) fn site_events(world: &crate::World, goal: impl Into<Option<GoalId>>) -> super::player_events::EventBatch {
     let b = state_in(world, goal);
-    super::player_events::EventBatch::site(world, b.player, b.target.object(), b.repair)
+    crate::ids::PlayerHandle::from_u64(b.player).map_or_else(Default::default, |player| {
+        super::player_events::EventBatch::site(world, player, b.target.object(), b.repair)
+    })
 }
 
 fn state_for(owner: &dyn crate::world::game_hooks::GameWorld, goal: GoalId, sim_world: &crate::World) -> Build {
@@ -772,9 +774,8 @@ trait Construction {
 
 impl Construction for crate::World {
     fn refund(&mut self, refund: FoundationRefund) -> BuildAction {
-        let player =
-            super::rec::player_handle_in(self, super::rec::unit_in(self, refund.worker).and_then(|u| u.rts.mPlayer));
-        if let Some((resource, amount)) = refund.credit {
+        let player = super::rec::unit_in(self, refund.worker).and_then(|u| self.player_key(u.rts.mPlayer?));
+        if let Some((player, (resource, amount))) = player.zip(refund.credit) {
             super::player_kind::add_resource_in(self, player, resource, amount);
         }
         let resource = refund.credit.map_or(2, |(index, _)| index + 1);
@@ -792,7 +793,11 @@ impl Construction for crate::World {
         super::uu_spots::attack_part_in(self, worker, complex)
     }
     fn in_work_reach(&self, worker: u64, part: u64) -> bool {
-        crate::combat::cg_query::cgq_in_work_reach(self, worker, part)
+        crate::combat::cg_query::cgq_in_work_reach(
+            self,
+            crate::ids::UnitHandle::from_u64(worker),
+            crate::ids::UnitHandle::from_u64(part),
+        )
     }
     #[cfg(not(test))]
     fn beside(&mut self, worker: u64, site: (Option<UnitClassHandle>, u64)) -> bool {
@@ -857,7 +862,13 @@ impl Construction for crate::World {
         {
             let slot = super::rec::unit_in(self, worker).and_then(|u| u.rts.mPlayer);
             let player = super::rec::player_handle_in(self, slot);
-            player != 0 && super::player_econ::game::can_repair_in(self, player, (outer, worker), amount as u32)
+            player != 0
+                && super::player_econ::game::can_repair_in(
+                    self,
+                    crate::ids::PlayerHandle::from_u64(player),
+                    (outer, worker),
+                    amount as u32,
+                )
         }
         #[cfg(test)]
         {
@@ -867,7 +878,9 @@ impl Construction for crate::World {
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         #[cfg(not(test))]
-        crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        }
         #[cfg(test)]
         let _ = (player, node, fraction);
     }
@@ -877,8 +890,9 @@ impl Construction for crate::World {
     fn can_produce(&mut self, target: u64, outer: u64) -> bool {
         #[cfg(not(test))]
         {
-            let slot = super::rec::unit_in(self, target).and_then(|u| u.rts.mPlayer);
-            let player = super::rec::player_handle_in(self, slot);
+            let Some(player) = super::rec::unit_in(self, target).and_then(|u| self.player_key(u.rts.mPlayer?)) else {
+                return false;
+            };
             let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
             let technology = technology.map_or(0, |c| self.technology_of(self.player_by_handle(player), c));
             super::player_kind::can_produce_in(
@@ -2669,12 +2683,16 @@ pub(crate) mod tests {
         farm.unit.mHitPoints = 1;
         let (_, outer) = world.units_mut().insert(farm, true);
         let goal = world.goals_mut().alloc(GOAL_BUILD_REPAIR, false, 0);
-        let state =
-            Build { target_type: UNIT_TYPE_FARM, target: Held::Object(outer), player: player_handle, ..Build::empty() };
+        let state = Build {
+            target_type: UNIT_TYPE_FARM,
+            target: Held::Object(outer),
+            player: player_handle.raw_u64(),
+            ..Build::empty()
+        };
         world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(state));
         let identity = BuildIdentity::read(crate::units::goal_obj::GoalRecord::in_world(&world, goal));
         assert_eq!((identity.player, identity.target, identity.class_type, identity.node), (7, Some(62), 0, 0));
-        assert_eq!(state.prepare_payment(&mut world, worker, outer), Some(player_handle));
+        assert_eq!(state.prepare_payment(&mut world, worker, outer), Some(player_handle.raw_u64()));
         assert!(world.units().get_by_handle(outer).unwrap().complex.mIsPaidFor);
         assert_eq!(state.prepare_payment(&mut world, worker, outer), None);
     }

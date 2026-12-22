@@ -1,0 +1,23 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -438,4 +438,20 @@
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
++        -- If the last miner leaves during an advance, protect that
++        -- metal alone while the rest of the economy keeps working.
++        if view.era == ERA.copper and share == 1000 and memory.civ and memory.civ.advancing
++            and M.hire_for_jobs(memory) then
++            for _, r in ipairs({"gold", "iron"}) do
++                if (cost[r] or 0) > 0 and (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0
++                    and view.army_strength > view.threat_strength * 2 then
++                    R.memo("last_metal", function()
++                        print(string.format("classic_lua reserve.metal kind=%s class=%s stock=%d recent=%d own=%d threat=%d",
++                            r, class or "tech", view.stock[r], view.income[r], view.army_strength, view.threat_strength))
++                        return true
++                    end)
++                    return false
++                end
++            end
++        end
+         -- If the iron crew leaves while saving for Copper, keep paying
+         -- for immediate defenders and workers. Only use the surplus to

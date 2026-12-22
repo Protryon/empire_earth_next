@@ -18,6 +18,7 @@ use ee_sim::{
     },
     World,
 };
+use std::rc::Rc;
 
 #[derive(Default)]
 struct Header {
@@ -81,7 +82,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
     world.set_player(PlayerId::new(1).unwrap(), human);
 
     let store = world.scenario_mut();
@@ -197,7 +198,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             player.rts.mObserverMode = false;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
             player.saved.mEndOfGameCount = 1;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut player) as usize;
+            header.rts.mPlayers[slot as usize] = world.name_player(&mut player).raw();
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
@@ -783,7 +784,6 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         trigger_members::{OfflineTrigger, TriggerError, TriggerList},
     };
     use ee_sim::units::game_over::OfflineVictory;
-    use std::sync::Arc;
 
     for whole_round in [false, true] {
         let mut world = World::new();
@@ -807,7 +807,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         let mut entries = store.trigger_entries(original);
         entries.set_condition(0, false, 0);
         entries.set_operator(TriggerList::Effects, 0, EE_SCENARIO_OPERATOR_OR);
-        let session = Arc::new(WorldStore::new(world));
+        let session = Rc::new(WorldStore::new(world));
         session.update(|world| {
             world.observe_draws(move |_, world: &mut World| {
                 let slot = &mut world.scenario_mut().manager_mut(manager).unwrap().lists.list_mut(Triggers)[0];
@@ -855,7 +855,6 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
         round::{OfflineInputs, OfflineRound},
     };
     use ee_sim::units::game_over::OfflineVictory;
-    use std::sync::Arc;
     let mut world = World::new();
     world.set_standalone_rate(2, 1.);
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.shared.clock.saved() });
@@ -907,7 +906,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     e.mAIToggle = 2;
     e.mIsOn = true;
     e.mPlayer = 4;
-    let owner = Arc::new(WorldStore::new(world));
+    let owner = Rc::new(WorldStore::new(world));
     let mut victory =
         OfflineVictory { manager, enabled: false, cinematic: false, scenario: true, local: Some(local), wonders: 0 };
     assert_eq!(
@@ -1247,7 +1246,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
 #[test]
 fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     use ee_sim::world::{
-        game_hooks::{Access, GameWorld, OutputBatch, OutputSink},
+        game_hooks::{Access, GameWorld, LocalHost},
         outputs::Output,
     };
 
@@ -1258,16 +1257,16 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world))
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
-            let [Output::ScenarioWeather(change)] = batch.records() else { panic!("expected one weather change") };
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut ee_sim::World) {
+            let [Output::ScenarioWeather(change)] = &batch[..] else { panic!("expected one weather change") };
             assert!(!change.enabled);
             {
                 assert_eq!(world.storms.enabled_manager(), None);
@@ -1285,7 +1284,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
     world.set_player(PlayerId::new(1).unwrap(), human);
     world.storms.install_manager(1);
     world.publish_clock();
