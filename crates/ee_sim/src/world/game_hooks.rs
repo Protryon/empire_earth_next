@@ -48,9 +48,6 @@ pub struct SharedWorld {
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
-    pub ui: super::ui_posts::UiRegistration,
-    pub preload: Arc<super::preload::PreloadQueue>,
-    pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
     pub effect_handles: super::effect_store::EffectHandles,
@@ -62,7 +59,6 @@ pub struct SharedWorld {
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
-    pub minimap: Arc<crate::app::minimap_state::MiniMap>,
     /// Whether the placement ghosts are drawn. The game's section around a walk over them
     /// is `WorldCell::ghost_section`.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
@@ -162,15 +158,11 @@ impl Default for SharedWorld {
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
             areas,
-            ui: Default::default(),
-            preload: Default::default(),
-            editor: Default::default(),
             log: Default::default(),
             models: Default::default(),
             collision: Default::default(),
             environment,
             camera: Default::default(),
-            minimap: Default::default(),
             ghost_units: Default::default(),
             local_player_out: Default::default(),
         }

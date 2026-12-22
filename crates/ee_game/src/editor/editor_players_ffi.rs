@@ -451,7 +451,7 @@ impl PlayersHost for Host {
     }
 
     fn redraw_minimap(&mut self, sim_world: &mut ee_sim::World) {
-        if sim_world.shared.minimap.installed() {
+        if sim_world.minimap.installed() {
             crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(sim_world);
         }
     }

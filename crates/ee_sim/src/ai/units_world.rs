@@ -66,7 +66,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     };
     if let Some(mut scope) = scope {
         scope.word(class as u32);
-        scope.finish_placement(None);
+        scope.finish_placement(world);
     }
     class
 }

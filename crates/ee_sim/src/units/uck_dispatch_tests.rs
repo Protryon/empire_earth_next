@@ -335,7 +335,7 @@ fn unit_sound_snapshots_tile_or_model_and_defers_priest_visibility() {
     let session = std::sync::Arc::downgrade(&w.shared);
     drop(w);
     assert!(session.upgrade().is_none());
-    assert_eq!(air.render(0), [0., 0., 1.]);
+    assert_eq!(air.render(&Default::default(), 0), [0., 0., 1.]);
 }
 
 #[test]

@@ -205,11 +205,7 @@ pub fn new_camera(value: Ge3DPoint) -> P {
     register(SaveChunk::Camera(Mutex::new(value)))
 }
 pub fn new_world(
-    source: Option<(
-        &'static crate::sim_world::WorldCell,
-        &ee_sim::world::camera_targets::CameraTargets,
-        &ee_sim::World,
-    )>,
+    source: Option<(&'static crate::sim_world::WorldCell, &ee_render::camera::GameCamera, &ee_sim::World)>,
 ) -> P {
     let (snapshot, source) = match source {
         Some((owner, camera, world)) => (SavedWorld::capture(camera.zoom(), world), Some(owner)),
@@ -496,15 +492,7 @@ impl SaveChunk {
                 status
             }
             Self::Multiplayer(_) => parts::pmh_load(major, minor, Pf(file), destination, world),
-            Self::Calamities(_) => parts::pch_load(
-                destination.owner,
-                &destination.session.environment.calamities,
-                p,
-                major,
-                minor,
-                Pf(file),
-                world,
-            ),
+            Self::Calamities(_) => parts::pch_load(destination.owner, p, major, minor, Pf(file), world),
             Self::Object(chunk) => {
                 let object = chunk.object;
                 match chunk.kind {

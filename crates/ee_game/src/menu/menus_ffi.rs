@@ -591,7 +591,7 @@ impl MenuHost for Form {
             MenuEffect::OpenLobby => game.rc_external_lobby(),
             MenuEffect::LeaveEditor => {
                 if let Some(manager) = ui_objects::manager() {
-                    manager.set_in_editor(false);
+                    manager.set_in_editor(false, sim_world);
                 }
             }
             MenuEffect::Multiplayer(enabled) => game.sc_game_state_multiplayer(enabled),

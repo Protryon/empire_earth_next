@@ -107,7 +107,7 @@ pub(crate) fn ui_manager_delete(
     sim_world: &mut ee_sim::World,
 ) {
     um_delete_editor(manager.key(), sim_world);
-    crate::ui_runtime::ui_objects::forget_manager(manager);
+    crate::ui_runtime::ui_objects::forget_manager(manager, sim_world);
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }

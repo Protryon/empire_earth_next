@@ -373,10 +373,6 @@ pub fn sim_direct(
                 crate::gamecpp::records::with_unit(p, |rec| rec.complex.mAffectingAreaEffects.len(), sim_world) as i64
             }
         }
-        O::SetScenarioDialogs => {
-            sim_world.shared.ui.dialogs_answered.store(a[0] != 0, std::sync::atomic::Ordering::Release);
-            0
-        }
         O::DmCxWpCount => {
             if p == 0 {
                 return Some(0);
@@ -486,9 +482,7 @@ pub fn sed_direct(
     let _ = s;
 
     let r = match op {
-        O::TriggerStoring => {
-            i64::from(!sim_world.shared.editor.showing_trigger.load(std::sync::atomic::Ordering::Acquire))
-        }
+        O::TriggerStoring => i64::from(!owner.ui.showing_trigger.load(std::sync::atomic::Ordering::Acquire)),
         O::ClickSetMessage => {
             gc::game_actions_cpp_host::with_fields(p, |r| r.mMessage = core::num::NonZeroUsize::new(a[0] as usize));
             0

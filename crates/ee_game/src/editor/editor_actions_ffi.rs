@@ -23,7 +23,7 @@ use crate::sim_world::WorldCell;
 
 struct Host<'a> {
     owner: Option<&'a WorldCell>,
-    camera: Option<&'a ee_sim::world::camera_targets::CameraTargets>,
+    camera: Option<&'a ee_render::camera::GameCamera>,
 }
 
 impl Host<'_> {
@@ -113,9 +113,6 @@ impl SeaHost for Host<'_> {
     fn redraw(&mut self, r: SeaRect, world: &mut World) {
         crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect([r.left, r.right, r.top, r.bottom], world);
     }
-    fn refresh(&mut self, world: &mut World) {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(world);
-    }
     fn store_tile(&mut self, world: &mut World) {
         crate::editor::editor_groups_ffi::store_mouse_tile(world);
     }
@@ -156,12 +153,7 @@ impl PaintRef {
         })
         .unwrap_or(false)
     }
-    pub(crate) fn run(
-        &self,
-        owner: &WorldCell,
-        camera: &ee_sim::world::camera_targets::CameraTargets,
-        world: &mut World,
-    ) {
+    pub(crate) fn run(&self, owner: &WorldCell, camera: &ee_render::camera::GameCamera, world: &mut World) {
         self.with(|paint| paint.run(&mut Host { owner: Some(owner), camera: Some(camera) }, world));
     }
 }

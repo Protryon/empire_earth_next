@@ -451,7 +451,7 @@ mod tests {
             .graphic_effects
             .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: 0x23, ..Default::default() }, 0)
             as u64;
-        db.replace_classes(vec![Some(ClassSnapshot {
+        world.calamity_classes.replace_classes(vec![Some(ClassSnapshot {
             handle: 17,
             kind: kind::LEPROSY,
             radius_tiles: 1,

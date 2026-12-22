@@ -248,7 +248,7 @@ const NO_TILE: i32 = -10000;
 /// The service a game of ours answers for.
 const SERVICE: &[u8] = b"EEService";
 
-/// Camera and minimap changes are applied to the dispatch session, even
+/// Camera changes are applied to the owner of the dispatched action, even
 /// when the UI has switched to a different screen since posting.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ViewCommand {
@@ -258,7 +258,6 @@ pub enum ViewCommand {
     Follow(UnitHandle),
     Scroll { dx: f32, dy: f32 },
     StopFollowing,
-    RefreshMinimap,
 }
 
 /// The editor's click kinds.
@@ -1183,7 +1182,6 @@ impl<H: ViewHost> Ga<'_, H> {
         let z = self.h.mesh_z([x, y], world);
         self.h.change_view(ViewCommand::MarkChanged, world);
         self.h.change_view(ViewCommand::SetLocation([x, y, z]), world);
-        self.h.change_view(ViewCommand::RefreshMinimap, world);
         self.h.change_view(ViewCommand::StopFollowing, world);
     }
 

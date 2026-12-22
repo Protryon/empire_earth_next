@@ -445,7 +445,7 @@ fn research_post_precedes_rereading_the_repaired_wonder() {
     let (key, handle) = world.units_mut().insert(unit, false);
     let post = research_post(&world, handle).unwrap();
     assert!(repair_wonder(&world, handle, NEW).is_some());
-    post.post();
+    post.post(&mut world);
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.complex.mCurrentResearch = TECH_NONE;
     unit.complex.mIsBuilt = false;

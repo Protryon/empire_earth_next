@@ -10,6 +10,8 @@
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
 /// The DX7 plug-in's emulation (R4 deletes it).
+pub mod camera;
+
 pub mod dx7;
 /// The Graphics Engine's objects (R4 deletes its draw objects).
 pub mod ge;

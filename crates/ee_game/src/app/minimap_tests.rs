@@ -1,12 +1,14 @@
 //! minimap.rs over a mock host: the cells' counts, dots and pixels, the redraw's walk, the terrain colours.
 #![allow(clippy::excessive_precision)]
 
-use crate::app::minimap::{
-    diagonal_order, CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, TileSight, CELLS, OFF_MAP,
+use super::{
+    diagonal_order, index, CellVisibility, EeAppMiniMap, EeAppMiniMapItem, MiniMapHost, Pixels, TileSight, CELLS,
+    OFF_MAP,
 };
 use ee_base::math::types::GeTransformation;
 use ee_base::math::types::GeVector;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Default)]
 struct Mock {
@@ -26,7 +28,7 @@ impl MiniMapHost for Mock {
         self.asked.push((x, y));
         self.sight.get(&(x, y)).copied()
     }
-    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, _sim_world: &crate::World) {
+    fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>, _sim_world: &ee_sim::World) {
         out.extend(self.items.get(&(x, y)).into_iter().flatten().copied());
     }
     fn terrain_color(&mut self, _id: u32) -> [f32; 3] {
@@ -72,8 +74,10 @@ impl Fixture {
         f.map.pixel_height = 1;
         f
     }
-    fn pixel(&self, x: usize, y: usize) -> u16 {
-        self.map.cell_pixels[64 * x + y]
+    /// The pixel of a cell after the changes so far have settled.
+    fn pixel(&mut self, h: &mut Mock, x: usize, y: usize) -> u16 {
+        self.map.settle(h);
+        self.map.pixels.cells[64 * x + y]
     }
 }
 
@@ -84,29 +88,47 @@ fn building(player: u16, color: u16, flag: i32) -> EeAppMiniMapItem {
 #[test]
 fn invalid_cell_coordinates_cannot_wrap_into_another_row() {
     let mut f = Fixture::new();
-    let mut h = Mock::default();
     for (x, y) in [(0, 64), (1, -1), (64, 0), (-1, 0)] {
-        f.map.redraw_cell(&mut h, x, y);
+        f.map.mark(x, y);
     }
-    assert!(f.map.cell_pixels.iter().all(|&pixel| pixel == 0xf000));
+    assert!(f.map.marked.is_empty());
+}
+
+#[test]
+fn a_cell_settles_once_and_copies_the_pixels_only_when_they_change() {
+    let mut f = Fixture::new();
+    let mut h = Mock::default();
+    f.map.count_cell(2, 3, true);
+    f.map.count_cell(2, 3, true);
+    assert_eq!(f.map.marked, [index(2, 4) as u16]);
+    let empty = f.map.pixels.clone();
+    assert!(f.map.settle(&mut h));
+    assert_eq!((empty.cells[index(2, 4)], f.map.pixels.cells[index(2, 4)]), (0xf000, 0x777));
+    // Another source of sight shows nothing new: a snapshot keeps sharing the pixels.
+    let shown = f.map.pixels.clone();
+    f.map.count_cell(2, 3, true);
+    assert!(!f.map.settle(&mut h));
+    assert!(Arc::ptr_eq(&shown.cells, &f.map.pixels.cells));
+    assert!(!f.map.settle(&mut h));
 }
 
 #[test]
 fn a_full_redraw_clears_stale_pixels_outside_the_new_map() {
-    let sim_world = &mut crate::World::new();
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fixture::new();
     let mut h = Mock::default();
-    f.map.count_cell(&mut h, 2, 3, true);
-    assert_eq!(f.pixel(2, 4), 0x777);
+    f.map.count_cell(2, 3, true);
+    assert_eq!(f.pixel(&mut h, 2, 4), 0x777);
     f.map.redraw(&mut h, sim_world);
-    assert_eq!(f.pixel(2, 4), 0xf000);
+    assert_eq!(f.pixel(&mut h, 2, 4), 0xf000);
 }
 
 #[test]
 fn hud_expands_column_order_cells_into_row_order_image_pixels() {
-    let mut map = EeAppMiniMap::default();
-    map.cell_pixels[3 * 64 + 5] = 0xff00;
-    map.cell_pixels[5 * 64 + 3] = 0xf0f0;
+    let mut map = Pixels::default();
+    let cells = Arc::make_mut(&mut map.cells);
+    cells[3 * 64 + 5] = 0xff00;
+    cells[5 * 64 + 3] = 0xf0f0;
     let pixels = map.composite_rgba();
     assert_eq!(pixels.len(), 128 * 128 * 4);
     let pixel = |x: usize, y: usize| {
@@ -121,7 +143,7 @@ fn hud_expands_column_order_cells_into_row_order_image_pixels() {
 
 #[test]
 fn terrain_updates_are_bounded_and_preserve_untouched_pixels() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
     let mut h = Mock::default();
     let light = GeVector { x: 0.0, y: 0.0, z: 1.0 };
     for rect in [[-1, 2, 0, 2], [0, 129, 1, 2], [0, 2, -1, 1], [0, 2, 0, 129]] {
@@ -147,15 +169,15 @@ fn counts_start_at_two_and_pick_the_cell_pixel() {
     let mut f = Fixture::new();
     let mut h = Mock::default();
     // tile (2, 3): the cell of its centre (2.5, 3.5) rounded half to even, (2, 4)
-    f.map.count_cell(&mut h, 2, 3, true);
+    f.map.count_cell(2, 3, true);
     assert_eq!(f.map.counts[2 * 64 + 4], 2);
-    assert_eq!(f.pixel(2, 4), 0x777);
-    f.map.count_cell(&mut h, 2, 3, false);
+    assert_eq!(f.pixel(&mut h, 2, 4), 0x777);
+    f.map.count_cell(2, 3, false);
     assert_eq!(f.map.counts[2 * 64 + 4], 1);
-    assert_eq!(f.pixel(2, 4), 0x7000);
-    f.map.count_cell(&mut h, 2, 3, false);
-    assert_eq!(f.pixel(2, 4), 0xf000);
-    f.map.count_cell(&mut h, 2, 3, false);
+    assert_eq!(f.pixel(&mut h, 2, 4), 0x7000);
+    f.map.count_cell(2, 3, false);
+    assert_eq!(f.pixel(&mut h, 2, 4), 0xf000);
+    f.map.count_cell(2, 3, false);
     assert_eq!(f.map.counts[2 * 64 + 4], 0xffff); // the original's unsigned short wraps
 }
 
@@ -164,30 +186,29 @@ fn buildings_keep_a_flagged_head_first_and_draw_the_first() {
     let mut f = Fixture::new();
     let mut h = Mock::default();
     // a tile size of 1: the centre (x + 0.5, y + 0.5); (4, 4) -> cell (4, 4)
-    f.map.building(&mut h, &building(1, 0x111, 1), 4, 4, true);
-    f.map.building(&mut h, &building(2, 0x222, 0), 4, 4, true);
+    f.map.building(&building(1, 0x111, 1), 4, 4, true);
+    f.map.building(&building(2, 0x222, 0), 4, 4, true);
     let cell = &f.map.dots[4 * 64 + 4];
     assert_eq!(cell.iter().map(|d| d.color).collect::<Vec<_>>(), vec![0x111, 0x222]);
-    assert_eq!(f.pixel(4, 4), 0x111);
+    assert_eq!(f.pixel(&mut h, 4, 4), 0x111);
     // removal matches player and colour only
-    f.map.building(&mut h, &building(1, 0x111, 0), 4, 4, false);
-    assert_eq!(f.pixel(4, 4), 0x222);
+    f.map.building(&building(1, 0x111, 0), 4, 4, false);
+    assert_eq!(f.pixel(&mut h, 4, 4), 0x222);
     // without a flagged head, a new dot goes first
-    f.map.building(&mut h, &building(3, 0x333, 0), 4, 4, true);
-    assert_eq!(f.pixel(4, 4), 0x333);
+    f.map.building(&building(3, 0x333, 0), 4, 4, true);
+    assert_eq!(f.pixel(&mut h, 4, 4), 0x333);
     // a class without a colour: nothing
     let none = EeAppMiniMapItem { shown: false, ..building(5, 0x555, 0) };
-    f.map.building(&mut h, &none, 4, 4, true);
+    f.map.building(&none, 4, 4, true);
     assert_eq!(f.map.dots[4 * 64 + 4].len(), 2);
 }
 
 #[test]
 fn a_wall_adds_three_more_segments_along_its_facing() {
     let mut f = Fixture::new();
-    let mut h = Mock::default();
     let wall = EeAppMiniMapItem { wall: true, facing: 2, tile_size: 2, ..building(1, 0x111, 0) };
     // tile size 2: the centre (x + 1, y + 1)
-    f.map.building(&mut h, &wall, 10, 10, true);
+    f.map.building(&wall, 10, 10, true);
     for x in [11, 13, 15, 17] {
         assert_eq!(f.map.dots[x * 64 + 11].len(), 1, "segment at {x}");
     }
@@ -198,29 +219,28 @@ fn units_move_between_cells_and_hide_on_unseen_tiles() {
     let mut f = Fixture::new();
     let mut h = Mock::default();
     let unit = EeAppMiniMapItem { unit: true, ..building(1, 0x0a0, 0) };
-    f.map.move_unit(&mut h, &unit, [OFF_MAP, OFF_MAP], [6, 6]);
-    assert_eq!(f.pixel(6, 6), 0x0a0);
+    f.map.move_unit(&unit, [OFF_MAP, OFF_MAP], [6, 6]);
+    assert_eq!(f.pixel(&mut h, 6, 6), 0x0a0);
     // within the cell (6.5 -> 6, 7.5 -> 8: another cell); (6, 6) -> (6, 6) is no move at all
-    f.map.move_unit(&mut h, &unit, [6, 6], [6, 7]);
+    f.map.move_unit(&unit, [6, 6], [6, 7]);
     assert!(f.map.units[6 * 64 + 6].is_empty());
     assert_eq!(f.map.units[6 * 64 + 8][0].y, 7);
-    assert_eq!(f.pixel(6, 6), 0xf000);
+    assert_eq!(f.pixel(&mut h, 6, 6), 0xf000);
     // a unit on a tile the local player does not see: the cell's count shows
     h.hidden.push((6, 7));
-    f.map.redraw_cell(&mut h, 6, 8);
-    assert_eq!(f.pixel(6, 8), 0xf000);
+    f.map.mark(6, 8);
+    assert_eq!(f.pixel(&mut h, 6, 8), 0xf000);
     // the same cell: the dot's tile updated, no redraw
-    f.map.move_unit(&mut h, &unit, [6, 7], [5, 7]);
+    f.map.move_unit(&unit, [6, 7], [5, 7]);
     assert_eq!((f.map.units[6 * 64 + 8][0].x, f.map.units[6 * 64 + 8][0].y), (5, 7));
 }
 
 #[test]
 fn recolor_skips_gaia() {
     let mut f = Fixture::new();
-    let mut h = Mock::default();
-    f.map.building(&mut h, &building(0, 0x100, 0), 1, 1, true);
-    f.map.building(&mut h, &building(2, 0x200, 0), 3, 3, true);
-    f.map.move_unit(&mut h, &EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, [OFF_MAP, OFF_MAP], [5, 5]);
+    f.map.building(&building(0, 0x100, 0), 1, 1, true);
+    f.map.building(&building(2, 0x200, 0), 3, 3, true);
+    f.map.move_unit(&EeAppMiniMapItem { unit: true, ..building(2, 0x300, 0) }, [OFF_MAP, OFF_MAP], [5, 5]);
     let mut units = [0u16; 17];
     let mut colors = [0u16; 17];
     units[2] = 0xa;
@@ -256,7 +276,7 @@ fn the_redraw_walks_the_diagonals_then_the_edges() {
 
 #[test]
 fn the_redraw_clears_then_counts_and_adds_every_tile() {
-    let sim_world = &mut crate::World::new();
+    let sim_world = &mut ee_sim::World::new();
     let mut f = Fixture::new();
     let mut h = Mock::default();
     f.map.counts[7] = 9;
@@ -278,13 +298,13 @@ fn the_redraw_clears_then_counts_and_adds_every_tile() {
     assert_eq!(f.map.counts[2 * 64 + 2], 1);
     assert_eq!(f.map.dots[0].len(), 1);
     assert_eq!(f.map.units[0].len(), 1);
-    assert_eq!(f.pixel(0, 0), 0x0b0);
+    assert_eq!(f.pixel(&mut h, 0, 0), 0x0b0);
     assert_eq!(CELLS, 64 * 64);
 }
 
 #[test]
 fn pixel_colours_average_the_lit_vertices_or_take_the_nearest() {
-    let f = Fixture::new();
+    let mut f = Fixture::new();
     let mut h = Mock::default();
     let light = GeVector { x: 0.0, y: 0.0, z: 1.0 };
     // pixel (5, 5): the vertex (5, 5) only (a span of one); lit: terrain * vertex colour * 1 + ambient, clamped

@@ -16,7 +16,7 @@ pub fn ee_screens_ui_construct(
     rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
     let posts = rec.posts.clone();
     UI.register(rec);
-    session.ui.register(&posts);
+    owner.ui.register(&posts);
 }
 
 pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
@@ -24,7 +24,7 @@ pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut
         crate::commands::runtime::clear(queue, sim_world);
     }
     if let Some(owner) = UI.matching(rec) {
-        owner.session.ui.unregister(&owner.posts);
+        owner.owner.ui.unregister(&owner.posts);
     }
     UI.forget(rec);
 }
@@ -61,10 +61,10 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
 }
 
 /// `EEUIManager`'s constructor's stores (`EE_SCREENS_UM_OP_FORMS`), on the registered record.
-pub(crate) fn manager_forms() {
+pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
     if let Some(m) = ui_objects::manager() {
         let main_game = world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
-        ui_objects::set_forms(&m, main_game);
+        ui_objects::set_forms(&m, main_game, sim_world);
     }
 }
 

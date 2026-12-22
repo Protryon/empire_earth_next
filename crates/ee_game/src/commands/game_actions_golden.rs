@@ -140,10 +140,6 @@ impl Numbered for Replay<'_> {
             ViewCommand::Follow(unit) => (3, unit.raw(), [0.0; 3]),
             ViewCommand::Scroll { dx, dy } => (5, 0, [dx, dy, 0.0]),
             ViewCommand::StopFollowing => (6, 0, [0.0; 3]),
-            ViewCommand::RefreshMinimap => {
-                self.ask(MINIMAP, 0, &[1]);
-                return;
-            }
         };
         self.call(CAMERA, unit, &[field], &f);
     }

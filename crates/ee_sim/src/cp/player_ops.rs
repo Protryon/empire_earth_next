@@ -54,8 +54,9 @@ pub(super) fn unit_added(world: &mut crate::World, player: u64, unit: u64, recor
         }
         &**p
     });
-    if let Some(note) = scope {
-        note.finish_placement(placement);
+    if let Some(mut note) = scope {
+        note.record_state(placement);
+        note.finish_placement(world);
     }
 }
 
@@ -118,16 +119,19 @@ impl crate::units::player::PlayerMutation for ClearAfterCenters<'_> {
     fn apply_in(self, world: &mut crate::World) {
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         p.computer_mut().expect("computer player").fields.mIsStarted = false;
-        let scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
+        let mut scope = place_capture::placement_in(world, self.recording, self.player, plce::RESET);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         let cp = p.computer_mut().expect("computer player");
         if let Some(placement) = cp.objects.placement.as_mut() {
             Arc::make_mut(placement).reset();
         }
-        if let Some(note) = scope {
-            note.finish_placement(cp.objects.placement.as_deref());
+        if let Some(note) = scope.as_mut() {
+            note.record_state(cp.objects.placement.as_deref());
         }
         cp.fields.lists_mut().zones.clear();
+        if let Some(note) = scope {
+            note.finish_placement(world);
+        }
     }
 }
 

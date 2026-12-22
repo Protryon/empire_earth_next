@@ -11,11 +11,9 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::app::minimap_state::MiniMap;
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
-use std::sync::Arc;
 
 /// `mWonders`' count of power `i[0]` (the Rust list: player_units.rs)
 const POWER_ENEMY_SIGHT: i32 = 5;
@@ -159,12 +157,7 @@ pub enum StancePhase {
     Finish { other: u64 },
 }
 
-fn publish_stance(
-    world: &mut crate::World,
-    player: u64,
-    (target, stance): (usize, u32),
-    phase: StancePhase,
-) -> Option<Arc<MiniMap>> {
+fn publish_stance(world: &mut crate::World, player: u64, (target, stance): (usize, u32), phase: StancePhase) {
     if let StancePhase::Finish { other } = phase {
         let records = crate::world::view::WorldPublication::for_player(
             world.player_by_handle(player).map(crate::world::PlayerView::from_player),
@@ -176,12 +169,10 @@ fn publish_stance(
         }
     }
     super::players::set_stance(world, player, target, stance);
-    if matches!(phase, StancePhase::BeforeSight) {
-        return None;
+    if matches!(phase, StancePhase::Finish { .. }) {
+        super::player_units::share_bonus_in(world, true);
+        super::player_units::share_bonus_in(world, false);
     }
-    super::player_units::share_bonus_in(world, true);
-    super::player_units::share_bonus_in(world, false);
-    Some(world.shared.minimap.clone())
 }
 
 /// Both players and their lists belong to the same borrowed simulation.
@@ -194,7 +185,7 @@ pub trait Relations {
     fn set_sharer(&mut self, other: u64, add: bool);
     fn share_sight(&mut self, enabled: bool);
     fn reset_wonders(&mut self, other: u64);
-    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>>;
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase);
     fn viewing(&self, other: u64) -> bool;
 }
 
@@ -292,7 +283,7 @@ impl Relations for PlayerEdit<'_> {
     fn reset_wonders(&mut self, other: u64) {
         super::player_rest::WonderChange::Restart { other: self.resolve(other) }.update(self.world, self.player);
     }
-    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>> {
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
         publish_stance(self.world, self.player, (target, stance), phase)
     }
     fn viewing(&self, other: u64) -> bool {
@@ -350,7 +341,7 @@ enum StanceAction {
     Share { count: usize, me: usize, target: usize },
     Sight { target: usize },
     Clear { target: usize },
-    Redraw(Option<Arc<MiniMap>>),
+    Redraw,
 }
 
 #[derive(Clone, Copy)]
@@ -398,7 +389,8 @@ impl StanceEdit {
     }
 
     fn publish(&self, r: &mut impl Relations, target: usize) -> StanceAction {
-        StanceAction::Redraw(r.store_stance(target, self.stance, StancePhase::Finish { other: self.other }))
+        r.store_stance(target, self.stance, StancePhase::Finish { other: self.other });
+        StanceAction::Redraw
     }
 }
 
@@ -482,7 +474,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        redraw: impl FnOnce(&mut H, &mut crate::World),
         sim_world: &mut crate::World,
     ) -> Option<TeamChange> {
         let edit = StanceEdit { other, stance };
@@ -513,7 +505,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         other: u64,
         stance: u32,
         map: bool,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        redraw: impl FnOnce(&mut H, &mut crate::World),
         sim_world: &mut crate::World,
     ) {
         let edit = StanceEdit { other, stance };
@@ -526,7 +518,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         owner: &dyn GameWorld,
         edit: StanceEdit,
         mut action: StanceAction,
-        redraw: impl FnOnce(&mut H, Option<Arc<MiniMap>>, &mut crate::World),
+        redraw: impl FnOnce(&mut H, &mut crate::World),
         sim_world: &mut crate::World,
     ) {
         let StanceEdit { other, stance } = edit;
@@ -577,8 +569,8 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                     self.h.clear_view(sim_world);
                     self.h.relations(|r| edit.publish(r, target), sim_world)
                 }
-                StanceAction::Redraw(minimap) => {
-                    redraw(self.h, minimap, sim_world);
+                StanceAction::Redraw => {
+                    redraw(self.h, sim_world);
                     break;
                 }
             }
@@ -643,15 +635,10 @@ pub struct PendingStance {
 }
 
 impl PendingStance {
-    pub fn finish(
-        self,
-        owner: &dyn GameWorld,
-        redraw: impl FnOnce(Option<Arc<MiniMap>>, &mut crate::World),
-        sim_world: &mut crate::World,
-    ) {
+    pub fn finish(self, owner: &dyn GameWorld, redraw: impl FnOnce(&mut crate::World), sim_world: &mut crate::World) {
         let refs = crate::units::player::refs_of(owner, self.sender).expect("live player");
         with_ref(&refs, |player| {
-            player.finish_stance(owner, self.edit, self.action, |_, minimap, world| redraw(minimap, world), sim_world);
+            player.finish_stance(owner, self.edit, self.action, |_, world| redraw(world), sim_world);
             player.reconcile_stance(self.ids, self.edit, self.allied, sim_world);
         });
     }
@@ -675,7 +662,7 @@ impl WorldStance {
         let Self { ids, players, stance, map } = self;
         let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
         with_ref(&refs, |player| {
-            player.change_stance(owner, ids, players[1], stance, map, |_, _, sim_world| redraw(sim_world), sim_world);
+            player.change_stance(owner, ids, players[1], stance, map, |_, sim_world| redraw(sim_world), sim_world);
         });
     }
 }
@@ -686,10 +673,10 @@ pub fn set_stance(
     other: u64,
     stance: u32,
     map: bool,
-    redraw: impl FnOnce(&crate::World),
+    redraw: impl FnOnce(&mut crate::World),
     sim_world: &mut crate::World,
 ) {
-    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, _, world| redraw(world), sim_world))
+    with_ref(refs, |p| p.set_diplomatic_stance(owner, other, stance, map, |_, world| redraw(world), sim_world))
 }
 
 pub fn set_shared_los(refs: &EeUnitsPlayerRefs<'_>, enabled: bool, sim_world: &mut crate::World) {

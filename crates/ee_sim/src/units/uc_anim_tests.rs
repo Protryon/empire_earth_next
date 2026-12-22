@@ -595,8 +595,7 @@ fn healing_pass_releases_for_capture_and_samples_the_next_live_slot() {
         let formula = match pause {
             HealingPause::Record(formula) => formula,
             HealingPause::Refresh(panel) => {
-                panel.deliver();
-                panic!("unselected units require no panel");
+                panic!("unselected units require no panel: {panel:?}");
             }
         };
         if let HealingFormula::Passenger(target, _) = &formula {

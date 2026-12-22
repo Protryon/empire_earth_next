@@ -1354,9 +1354,7 @@ pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let command = s.command();
         let state = command.state();
         if let Some(pending) = command.execute(|sim_world| state.notify(order, sim_world)) {
-            command.execute(|sim_world| {
-                pending.finish(state.owner, |map, _| map.expect("published stance").request_redraw(), sim_world)
-            });
+            command.execute(|sim_world| pending.finish(state.owner, |world| world.minimap.redraw(), sim_world));
             true
         } else {
             false

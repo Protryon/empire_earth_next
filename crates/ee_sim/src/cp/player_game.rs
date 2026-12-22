@@ -228,9 +228,8 @@ impl<'a> Scope<'a> {
 
 impl Drop for Scope<'_> {
     fn drop(&mut self) {
-        if let Some(scope) = self.s.get_mut().take() {
-            scope.cancel();
-        }
+        // Closing takes the World. Only a panic may leave a scope open.
+        debug_assert!(self.s.get_mut().is_none() || std::thread::panicking(), "a capture scope was not closed");
     }
 }
 
@@ -1518,8 +1517,10 @@ impl<'t> Update<'t> {
         let ScheduledPlayer { mut ctx, starting, .. } = seat;
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
-        let saved = store.inspect(|world| scope(world, "cp"));
-        pc::ee_cp_capture_thread(&cp.ctx.session.recording);
+        let saved = store.inspect(|world| {
+            pc::ee_cp_capture_thread(world);
+            scope(world, "cp")
+        });
         Self {
             cp,
             saved,
@@ -1684,7 +1685,8 @@ fn restore_centers(world: &mut crate::World, ctx: &EeCpPlaceCtx, roster: &Restor
     }
     if let Some(mut scope) = scope {
         scope.word(0);
-        scope.finish_placement(placement.as_deref());
+        scope.record_state(placement.as_deref());
+        scope.finish_placement(world);
     }
     let now = clock(world);
     let p = world.player_by_handle_mut(ctx.player).expect("registered player");

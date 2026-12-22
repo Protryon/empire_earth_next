@@ -102,7 +102,7 @@ impl<T: Numbered> ButtonHost for T {
     fn node_calamity_cost(&mut self, _: &World) -> i64 {
         self.o(44)
     }
-    fn calamity_cost(&mut self, calamity: u32) -> i32 {
+    fn calamity_cost(&mut self, calamity: u32, _: &World) -> i32 {
         self.a(55, calamity.into()) as i32
     }
     fn class_present(&mut self, class: i64, _: &World) -> bool {

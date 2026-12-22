@@ -711,7 +711,7 @@ impl EeGfxEffectManager {
     fn capture_states(&self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) {
         let w = mworld();
         let recording = &token.session.recording;
-        if !recording.active() || !recording.keeps(EFST) {
+        if !recording.active() {
             return;
         }
         let file = (w.memory_file)();
