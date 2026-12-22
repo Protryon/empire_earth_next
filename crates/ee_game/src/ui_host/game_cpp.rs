@@ -1092,6 +1092,8 @@ shims! {
     fn view_right() -> f32 = obj_direct::view_right;
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
+    @sim_world: &mut ee_sim::World; fn um_attach_forms() = crate::ui_runtime::ui_objects_ffi::manager_forms;
+    fn um_music() = ui15a_direct::um_music;
     @sim_world: &mut ee_sim::World; fn um_load_database(manager: ManagerKey) = ui15a_direct::um_load_database;
     @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
