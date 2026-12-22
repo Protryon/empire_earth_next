@@ -116,13 +116,22 @@ pub(crate) fn cur_t_tile_y(ctx: &CursorRead, sim_world: &ee_sim::World) -> i32 {
     crate::gamecpp::records::with_unit(ctx.target_handle(sim_world), |rec| rec.rts.mTileY, sim_world) as i32
 }
 pub(crate) fn cur_sel_air_base(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_air_base(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
+    uc_is::is_air_base(
+        ee_sim::ids::UnitClassHandle::from_raw(class_of(selected(ctx, index, sim_world), sim_world)),
+        sim_world,
+    )
 }
 pub(crate) fn cur_sel_crusader(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_crusader(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
+    uc_is::is_crusader(
+        ee_sim::ids::UnitClassHandle::from_raw(class_of(selected(ctx, index, sim_world), sim_world)),
+        sim_world,
+    )
 }
 pub(crate) fn cur_sel_priest(ctx: &CursorRead, index: u32, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_priest(class_of(selected(ctx, index, sim_world), sim_world) as u64, sim_world)
+    uc_is::is_priest(
+        ee_sim::ids::UnitClassHandle::from_raw(class_of(selected(ctx, index, sim_world), sim_world)),
+        sim_world,
+    )
 }
 
 // ---- the main game form's calls (main_form_calls.rs)
@@ -311,7 +320,7 @@ pub(crate) fn sbt_unit_cloaked(unit: usize, sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::with_unit(unit, |rec| rec.complex.mCloaked, sim_world) > 0
 }
 pub(crate) fn sbt_unit_is_priest(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_priest(class_of(unit, sim_world) as u64, sim_world)
+    uc_is::is_priest(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
 }
 pub(crate) fn sbt_first_category(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     crate::gamecpp::records::with_class(
@@ -345,11 +354,11 @@ pub(crate) fn send_remove_research(unit: u32, technology: i32, shift: bool) {
 }
 /// `gUnitClassTable[index]`.
 pub(crate) fn sbt_class(rec: &FormCallHead, index: i64, sim_world: &ee_sim::World) -> usize {
-    rec.class_at(index, |c| c.as_handle() as usize, sim_world).unwrap_or(0)
+    rec.class_at(index, |c| c.as_handle().raw(), sim_world).unwrap_or(0)
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world)
+    ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
 }
 /// `class->GetPopulationCost()` (`mWeight`).
 pub(crate) fn sbt_class_population(class: usize, sim_world: &ee_sim::World) -> i64 {
@@ -378,10 +387,10 @@ pub(crate) fn mg_player_human(player: usize, sim_world: &ee_sim::World) -> bool 
 // ---- the icon bar's (EEUICUnitIconBar.cpp)
 
 pub(crate) fn ib_class_transport(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_transport(class_of(unit, sim_world) as u64, sim_world)
+    uc_is::is_transport(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
 }
 pub(crate) fn ib_class_air_base(unit: usize, sim_world: &ee_sim::World) -> bool {
-    uc_is::is_air_base(class_of(unit, sim_world) as u64, sim_world)
+    uc_is::is_air_base(ee_sim::ids::UnitClassHandle::from_raw(class_of(unit, sim_world)), sim_world)
 }
 pub(crate) fn ib_class_paratrooper_bomber(unit: usize, sim_world: &ee_sim::World) -> bool {
     crate::gamecpp::records::with_class(class_of(unit, sim_world), |rec| rec.fields.mIsParatrooperBomber, sim_world)
@@ -1414,7 +1423,7 @@ fn gate_ghost(
     ee_sim::units::ghost_make::create_gate(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
-        gate.unit_class as u64,
+        ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
         r::player_at(&sim_world.shared, gate.player as usize) as u64,
         sim_world,
     )

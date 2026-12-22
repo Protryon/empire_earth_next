@@ -1,5 +1,6 @@
 //! Entry points for class updates and action changes. Callers snapshot the unit
 //! identity before entering either sequence. Only the update may defer a conversion.
+
 /// The unit identity copied before dispatch. Updates and notes can re-enter the World.
 #[derive(Clone, Copy)]
 pub struct UpdateTarget {
@@ -38,7 +39,7 @@ impl ActionEntry {
     pub(crate) fn run(
         &self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         sequence: crate::units::actions::ActionSequence,
         sim_world: &mut crate::World,
     ) {

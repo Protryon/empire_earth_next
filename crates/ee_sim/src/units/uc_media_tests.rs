@@ -11,7 +11,7 @@ fn media_snapshot_pins_only_catalogs_and_rechecks_slots_for_unload() {
     let slot = ClassId::new(4);
     let handle = w.unit_classes_mut().insert(slot, class);
     let shared = std::sync::Arc::downgrade(&w.shared);
-    let ClassMediaWork { catalog: owner, links, data, .. } = ClassSource::Handle(handle).snapshot(&w).unwrap();
+    let ClassMediaWork { catalog: owner, links, data, .. } = ClassSource::Handle(Some(handle)).snapshot(&w).unwrap();
     assert!(std::sync::Arc::ptr_eq(&data, w.data()));
     assert!(std::sync::Arc::ptr_eq(&owner, &w.shared.areas));
     assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared.areas));

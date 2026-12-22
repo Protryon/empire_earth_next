@@ -9,7 +9,7 @@
 //! (`(float)(dx * dx) + (float)(dy * dy)` of 32-bit wrapping products).
 
 use super::dop_repair::Version;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::goal_obj::GoalOrder;
 use crate::units::rust_goal::GoalHost;
 use crate::units::rust_goal::{base_condition, hex8, EeUnitsGoalIo, Held};
@@ -127,7 +127,7 @@ impl UnloadState for UnloadOrder<'_> {
 #[derive(Clone, Copy)]
 pub struct Carrier {
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub kind: i64,
     pub teleporter: bool,
     pub(super) unloading: super::ucx_transports::UnloadPlan,
@@ -841,7 +841,7 @@ mod tests {
         fn carrier(&mut self, unit: u64, _sim_world: &crate::World) -> Carrier {
             Carrier {
                 unit,
-                class: 0,
+                class: None,
                 kind: self.kind,
                 teleporter: self.class_type == UNIT_TYPE_TELEPORTER,
                 unloading: super::super::ucx_transports::UnloadPlan::Transport { tower: false },

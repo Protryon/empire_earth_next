@@ -1775,7 +1775,7 @@ mod tests {
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (key, unit) = w.units_mut().insert(citizen, false);
-        let queries = UnitQueries { unit, class: 0 };
+        let queries = UnitQueries { unit, class: None };
         let record = EeUnitRecord {
             id: 7,
             object: unit,

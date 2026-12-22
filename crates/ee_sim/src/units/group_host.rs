@@ -65,7 +65,7 @@ mod live {
         }
         if let Some(c) = v.class_in(world) {
             let f = &c.unit_class().fields;
-            u.class = c.handle();
+            u.class = Some(c.handle());
             u.unit_type = c.unit_type() as u32 as i32 as i64;
             u.kind_flags = f.mKindFlags as i64;
             u.category = c.category() as u32 as i32 as i64;

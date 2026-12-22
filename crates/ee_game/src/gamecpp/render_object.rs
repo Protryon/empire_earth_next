@@ -58,7 +58,10 @@ fn player_color(player: P, sim_world: &ee_sim::World) -> [f32; 3] {
 /// The class's scaffolding model for player `player` (`gWorld.mPlayers[player]`'s upgrade of the scaffolding class),
 /// 0 for a class without one.
 fn scaffolding_model(_owner: &crate::sim_world::WorldCell, class: P, player: usize, sim_world: &ee_sim::World) -> P {
-    let Some(scaffolding) = sim_world.unit_classes().by_handle(class as u64).and_then(|c| c.links.mScaffoldingClass)
+    let Some(scaffolding) = sim_world
+        .unit_classes()
+        .by_handle(ee_sim::ids::UnitClassHandle::from_raw(class))
+        .and_then(|c| c.links.mScaffoldingClass)
     else {
         return 0;
     };
@@ -689,10 +692,11 @@ impl FillHost for GameFill<'_> {
             }
     }
     fn land_building(&mut self, class: u64) -> bool {
-        ee_sim::world::ClassView::from_world_handle(self.0, class).is_some_and(|c| c.land_building())
+        ee_sim::world::ClassView::from_world_handle(self.0, ee_sim::ids::UnitClassHandle::from_u64(class))
+            .is_some_and(|c| c.land_building())
     }
     fn ground_location(&mut self, class: u64, mut point: [f32; 3]) -> [f32; 3] {
-        if let Some(cls) = self.0.unit_classes().by_handle(class) {
+        if let Some(cls) = self.0.unit_classes().by_handle(ee_sim::ids::UnitClassHandle::from_u64(class)) {
             let f = &cls.fields;
             ee_sim::units::uck_dispatch::project_ground(
                 f.mCategory,
@@ -765,7 +769,9 @@ impl FillHost for GameFill<'_> {
         })
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
-        let Some(cls) = self.0.unit_classes().by_handle(class) else { return 0 };
+        let Some(cls) = self.0.unit_classes().by_handle(ee_sim::ids::UnitClassHandle::from_u64(class)) else {
+            return 0;
+        };
         let Some(scaffolding) = cls.links.mScaffoldingClass else { return 0 };
         let Some(pid) = ee_sim::ids::PlayerId::from_index(player as usize) else { return 0 };
         let Some(p) = self.0.player(pid) else { return 0 };
@@ -1168,7 +1174,7 @@ fn fill_ghost_records(
         cursor.get_or_insert_with(|| session.ghost_units.draw_cursor(world)).next_in(world)
     } {
         let g = &obj.fields;
-        let class = obj.class.handle as P;
+        let class = ee_sim::ids::UnitClassHandle::opt_raw(obj.class.handle);
         let upgrade = obj.upgrade as P;
         let source = sim_world.upgrade(upgrade as u64).expect("ghost stats").links.mModel.raw();
         record.unit.head.source = source as u64;
@@ -1176,8 +1182,12 @@ fn fill_ghost_records(
         let player_color = player_color(g.mPlayer.raw(), sim_world);
         let mut t = obj.transformation;
         t.m[2][3] += 0.001;
-        let unit_type =
-            sim_world.unit_classes().by_handle(class as u64).expect("ghost class").fields.mUnitType as i32 as i64;
+        let unit_type = sim_world
+            .unit_classes()
+            .by_handle(ee_sim::ids::UnitClassHandle::from_raw(class))
+            .expect("ghost class")
+            .fields
+            .mUnitType as i32 as i64;
         if unit_type == RO_TYPE_SPACE_TURRET {
             t.m[2][3] += SPACE_TURRET_HEIGHT;
         } else if unit_type == RO_TYPE_ORBITAL_STATION {
@@ -1192,7 +1202,11 @@ fn fill_ghost_records(
         record.unit.head.is_fogged = false;
         record.unit.head.scale = sim_world.upgrade(upgrade as u64).expect("ghost stats").fields.mScale;
         record.unit.head.can_place = (g.mCanPlace as i64) != 0;
-        let uc = &sim_world.unit_classes().by_handle(class as u64).expect("ghost class").fields;
+        let uc = &sim_world
+            .unit_classes()
+            .by_handle(ee_sim::ids::UnitClassHandle::from_raw(class))
+            .expect("ghost class")
+            .fields;
         record.unit.head.grid_size = (uc.mTileSize as i64) as i32;
         record.unit.head.player_color = player_color;
         record.unit.head.info = class as u64;

@@ -233,8 +233,10 @@ fn read_ids(h: &mut (impl PlayerSaveHost + ?Sized), count: u32) -> (Vec<i32>, i3
 }
 
 /// Sparse class tables can have gaps at the beginning.
-fn first_class(mut slot: impl FnMut(usize) -> Option<u64>) -> Option<u64> {
-    (0..).map_while(&mut slot).find(|&h| h != 0)
+fn first_class(
+    mut slot: impl FnMut(usize) -> Option<Option<crate::ids::UnitClassHandle>>,
+) -> Option<crate::ids::UnitClassHandle> {
+    (0..).map_while(&mut slot).find_map(|class| class)
 }
 
 /// Only the substitute upgrade propagates its read error.

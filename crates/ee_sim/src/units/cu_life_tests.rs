@@ -298,14 +298,14 @@ fn init_offsets_a_large_units_placement() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::TileSize)), 0, 0, 3)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 3)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::TileSize)), 50, 0, 3)
         .answer(Trace::UpgradeAreaTemplate, 60, 2, 12)
         .answer(Trace::CreateAreaEffect, 0, 12, 70);
     let mut placement = [[0.0; 4]; 4];
     placement[0][3] = 10.5;
     placement[1][3] = -7.25;
     placement[2][3] = 5.0;
-    init(&mut h, 1, 50, placement, 60, 4, sim_world);
+    init(&mut h, 1, Some(UnitClassHandle::fixture(50)), placement, 60, 4, sim_world);
     assert!(h.at(Trace::UnitInit) < h.at(Trace::TPmSetLocation));
     let set = h.placement.unwrap();
     assert_eq!((set[0][3], set[1][3], set[2][3]), (11.5, -6.25, 5.0));
@@ -414,12 +414,12 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
         .answer(Trace::Read(Query::Friend(0)), 9, 0, 1)
-        .answer(Trace::Read(Query::SelectedClass(0, ClassField::TileSize)), 50, 0, 1)
+        .answer(Trace::Read(Query::SelectedClass(None, ClassField::TileSize)), 50, 0, 1)
         .answer(Trace::NewLocationGoal, 0, 0, 77);
     // the tiles are tried from the back (the mock's shuffle leaves them): x 12 taken, (11, 12) free
     h.answers.insert((Trace::CanStandOn, 0, 12), 0);
     h.answers.insert((Trace::CanStandOn, 0, 11), 1);
-    assert!(step_aside(&mut h, 1, 9, 50, 10, 10, false, sim_world));
+    assert!(step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, false, sim_world));
     // the ring of a 1-tile footprint: 5 x 5 less the inner 3 x 3 = 16 tiles, shuffled
     assert!(h.log.iter().any(|e| e.0 == Trace::ScratchTilesShuffle && e.2 == 16));
     let goal = h.log.iter().find(|e| e.0 == Trace::NewLocationGoal).unwrap();
@@ -431,7 +431,7 @@ fn step_aside_sends_an_idle_unit_to_a_free_ring_tile() {
         .answer(Trace::Read(Query::HasCommand), 0, 0, 1)
         .answer(Trace::CommandType, 0, 0, ACTION_IDLE)
         .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0));
-    assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, false, sim_world));
+    assert!(!step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, false, sim_world));
     assert_eq!(h.count(Trace::ScratchTilesShuffle), 0);
 }
 
@@ -445,7 +445,7 @@ fn waiting_worker_only_changes_action_when_the_gather_callback_succeeds() {
             .answer(Trace::ReadFloat(FloatField::MaxVelocity), 0, 0, bits(2.0))
             .answer(Trace::GatherGoal, 0, 0, goal)
             .answer(Trace::FindGatherSpot, goal as u64, 0, i64::from(found));
-        assert!(!step_aside(&mut h, 1, 9, 50, 10, 10, true, sim_world));
+        assert!(!step_aside(&mut h, 1, 9, Some(UnitClassHandle::fixture(50)), 10, 10, true, sim_world));
         assert_eq!(h.count(Trace::FindGatherSpot), usize::from(goal != 0));
         assert_eq!(h.asked(Trace::StartAction, 0, ACTION_MOVE_TO_WAITING_AREA), found);
         assert_eq!(h.count(Trace::ActionChanged), usize::from(found));
@@ -461,7 +461,7 @@ fn waiting_worker_does_not_dispatch_a_recycled_goal() {
     let mut worker = Box::new(crate::world::Unit::new(true));
     worker.complex.mGoalState = Some(gather);
     let (_, unit) = world.units_mut().insert(worker, true);
-    let actor = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let actor = crate::units::unit_queries::UnitQueries { unit, class: None };
     assert!(actor.resolve(&world).gather(&world).is_some());
     world.goals_mut().remove(gather);
     world.goals_mut().alloc(kind, false, 1);
@@ -1064,7 +1064,7 @@ fn placement_finishes_before_media_and_later_slots_follow_the_live_upgrade() {
     let mut placement = [[0.; 4]; 4];
     placement[0][3] = 2.25;
     placement[1][3] = 6.75;
-    let setup = InitialPlacement { class: 0, placement, player: world.player_handle(player) };
+    let setup = InitialPlacement { class: None, placement, player: world.player_handle(player) };
     let mut slots = 0..4;
     assert_eq!(setup.next(UnitStep::new(&mut world, unit, false), &mut slots).unwrap().index, 4);
     let u = world.units_mut().get_mut(id).unwrap();

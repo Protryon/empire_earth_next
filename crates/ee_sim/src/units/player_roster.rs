@@ -446,7 +446,7 @@ impl RosterWalk {
             if let Action::Grant { cursor, unit, ref mut phase } = next {
                 // Start with the roster edit that attached the unit. Each
                 // callback can change both the tree and the construction state.
-                let source = super::unit_queries::UnitQueries { unit, class: 0 };
+                let source = super::unit_queries::UnitQueries { unit, class: None };
                 self.grant = phase.next(source.resolve(world), player);
                 if self.grant.is_none() {
                     next = cursor.map_or(Action::Done, |cursor| Action::PendingAdded { cursor, unit });

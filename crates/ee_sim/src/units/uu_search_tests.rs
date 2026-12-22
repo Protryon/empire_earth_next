@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
@@ -60,8 +60,8 @@ impl SearchData for Mock {
     fn attacked_by(&mut self, _uni_t: u64, _t: u64) -> bool {
         false
     }
-    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<u64> {
-        (mode != TargetMode::List || self.complex(t) != 0).then_some(1)
+    fn visible_class(&mut self, _unit: u64, t: u64, mode: TargetMode) -> Option<UnitClassHandle> {
+        (mode != TargetMode::List || self.complex(t) != 0).then_some(UnitClassHandle::fixture(1))
     }
     fn stats(&self, _: u64) -> EeCombatSearchIn {
         self.stats
@@ -91,14 +91,14 @@ impl SearchData for Mock {
         self.log.push(Event::Id);
         unit as i32 * 10
     }
-    fn class(&mut self, unit: u64) -> u64 {
+    fn class(&mut self, unit: u64) -> Option<UnitClassHandle> {
         self.log.push(Event::Class(unit));
-        unit
+        UnitClassHandle::from_u64(unit)
     }
-    fn priest(&mut self, _class: u64) -> bool {
+    fn priest(&mut self, _class: Option<UnitClassHandle>) -> bool {
         false
     }
-    fn can_attack_class(&mut self, _unit: u64, _class: u64) -> bool {
+    fn can_attack_class(&mut self, _unit: u64, _class: Option<UnitClassHandle>) -> bool {
         self.attackable
     }
     fn has_ignored(&mut self, _unit: u64) -> bool {
@@ -117,7 +117,7 @@ impl SrHost for Mock {
     fn list_stats(&mut self, _unit: u64, _sim_world: &crate::World) -> EeCombatSearchIn {
         self.stats
     }
-    fn region_part_allowed(&mut self, _: u64, _: (u64, u64), _sim_world: &mut crate::World) -> bool {
+    fn region_part_allowed(&mut self, _: u64, _: (u64, UnitClassHandle), _sim_world: &mut crate::World) -> bool {
         true
     }
     fn can_convert(&mut self, _uni_t: u64, _t: u64, _sim_world: &mut crate::World) -> bool {

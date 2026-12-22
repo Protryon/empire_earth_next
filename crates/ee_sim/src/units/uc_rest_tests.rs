@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_mock::Mock;
 
 const VOLCANO_RADII: i32 = -71;
@@ -68,14 +68,14 @@ impl ContainerHost for Mock {
             }),
         )
     }
-    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
-        self.log.push((-6, class, unit as i64, 0));
+    fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Vec<[i32; 2]> {
+        self.log.push((-6, UnitClassHandle::opt_u64(class), unit as i64, 0));
         vec![[4, 5], [6, 7], [8, 9]]
     }
 }
 
 impl FacingHost for Mock {
-    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
+    fn facing_point(&mut self, _: (Option<UnitClassHandle>, u64), xy: [f32; 2], tolerance: bool) -> bool {
         self.rest.facing = Some((xy, tolerance));
         true
     }
@@ -159,12 +159,12 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         world.goals_mut().remove(first);
         let replacement = world.goals_mut().alloc(GOAL_EXPLORE, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(replacement);
-        Altitude::Explore(retained).apply(world, class, &mut point);
+        Altitude::Explore(retained).apply(world, Some(class), &mut point);
         assert_eq!(point[2], 3.);
-        Altitude::Explore(Some(replacement)).apply(world, class, &mut point);
+        Altitude::Explore(Some(replacement)).apply(world, Some(class), &mut point);
         assert_eq!(point[2], 7.);
         world.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCruiseAltitude = 11.;
-        Altitude::Cruise.apply(world, class, &mut point);
+        Altitude::Cruise.apply(world, Some(class), &mut point);
         assert_eq!(point[2], 11.);
         let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(attack);
@@ -187,13 +187,13 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_ATTACK_UNIT);
-    helicopter_priest_path(&mut h, 1, 2, sim_world);
+    helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.rest.flight, [Drop, Aim, Landing([1., 2., 3.]), Path(2, [1., 2., 3.], false)]);
     let mut h = Mock::default().with_goal(Some(GoalId::fixture(9))).with_goal_kind(GOAL_CAST_CALAMITY);
-    helicopter_priest_path(&mut h, 1, 2, sim_world);
+    helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert_eq!(h.rest.flight[..2], [Goal, Priest]);
     let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
-    helicopter_priest_path(&mut h, 1, 2, sim_world);
+    helicopter_priest_path(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world);
     assert!(h.rest.flight.contains(&Landing([0., 0., 7.])));
 }
 
@@ -205,7 +205,7 @@ fn a_new_helicopter_priest_takes_its_height() {
     h.read_transform(2, &mut pose.m, sim_world);
     crate::units::ucx_transports::Lift::Aircraft.create(
         &mut h,
-        1,
+        Some(UnitClassHandle::fixture(1)),
         2,
         pose,
         |host| {
@@ -277,7 +277,7 @@ fn resource_search_preserves_the_dispatch_and_reads_the_held_resource_before_sto
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let (actor, class) = crate::units::rec::unit_and_class_in(&world, unit).unwrap();
     let origin = ResourceOrigin::read(&world, actor, class);
-    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (handle, 17, 0, 0));
+    assert_eq!((origin.class, origin.category, origin.storage, origin.range), (Some(handle), 17, 0, 0));
     assert_eq!(origin.centers(unit, false), (unit, None));
 
     use crate::units::{gather::Edit, rust_goal::Held};
@@ -303,7 +303,7 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
             assert!(table.by_handle(handle).is_none());
             table.by_handle_mut(handle).unwrap().fields.mUnitType = kind;
         }
-        table.register_pending(0);
+        table.register_pending(UnitClassHandle::fixture(usize::MAX));
         for handle in handles {
             table.register_pending(handle);
         }
@@ -414,7 +414,7 @@ fn the_parts_follow_their_links() {
 fn the_volcano_erupts_toward_a_random_point() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default();
-    assert!(erupt_volcano(&mut h, 1, 2, sim_world));
+    assert!(erupt_volcano(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world));
     assert!(h.volcano_missing);
     assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
     assert_eq!(h.position_reads, [(1, 2)]);
@@ -463,7 +463,7 @@ fn explicit_range_without_a_reachable_healee_returns_none() {
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default().with_tile(8);
     h.rest.land.extend([false, true]);
-    assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
+    assert_eq!(container_continent(&mut h, Some(UnitClassHandle::fixture(1)), 2, 0), 7);
     assert_eq!(h.rest.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
@@ -484,7 +484,7 @@ fn a_free_tile_is_no_cliff_water_space_or_edge() {
 fn a_unit_faces_its_target_tile_centre_when_simple() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().with_coords(3, 4);
-    assert!(faces_target(&mut h, 1, 2, 9, true, sim_world));
+    assert!(faces_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 9, true, sim_world));
     assert_eq!(h.rest.facing, Some(([3.5, 4.5], true)));
 }
 
@@ -493,10 +493,10 @@ fn the_base_ring_empties_the_list_unless_appending() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().tile_size(3);
     let mut tiles = vec![[1, 2], [3, 4]];
-    base_surrounding(&mut h, 1, 2, &mut tiles, 1, false, sim_world);
+    base_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), 2, &mut tiles, 1, false, sim_world);
     assert!(tiles.is_empty());
     tiles.push([5, 6]);
-    base_surrounding(&mut h, 1, 2, &mut tiles, 0, true, sim_world);
+    base_surrounding(&mut h, Some(UnitClassHandle::fixture(1)), 2, &mut tiles, 0, true, sim_world);
     assert_eq!(tiles, [[5, 6]]);
     assert_eq!(h.rings, [(1, [0, 0, 3, 3], 0, false), (0, [0, 0, 3, 3], 1, true)]);
 }
@@ -578,7 +578,7 @@ fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
         .float(VOLCANO_RADII, [2.0, 6.0, 0.0, 0.0])
         .with_position([1.25, 4.25, 8.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
-    assert!(erupt_volcano(&mut h, 1, 2, sim_world));
+    assert!(erupt_volcano(&mut h, Some(UnitClassHandle::fixture(1)), 2, sim_world));
     assert!(!h.volcano_missing);
     assert_eq!(h.args(VOLCANO_RADII).len(), 1);
     assert_eq!(
@@ -702,7 +702,7 @@ fn elevation_uses_launcher_height_and_target_class_from_the_supplied_world() {
             high_bonus: 0.25
         }
     );
-    assert_eq!(ElevationSite::read(&world, 0u64.into(), 0, 0), ElevationSite::default());
+    assert_eq!(ElevationSite::read(&world, None.into(), 0, 0), ElevationSite::default());
 }
 
 #[test]

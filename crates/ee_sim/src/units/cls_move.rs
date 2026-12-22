@@ -19,7 +19,7 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
 
 use crate::combat::goal_attack::Sidestep;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 
 use crate::units::unit_fields::EeUnitsComplexUnitFields;
 use crate::units::uu::EeUnitsUuUnit;
@@ -165,7 +165,11 @@ impl super::step::UnitStep<'_> {
     }
 
     /// After dropping a path, the attack handle and route may both have changed.
-    pub(super) fn begin_route(self, class: u64, attack: Option<GoalId>) -> (i32, Option<Ge3DPoint>) {
+    pub(super) fn begin_route(
+        self,
+        class: Option<UnitClassHandle>,
+        attack: Option<GoalId>,
+    ) -> (i32, Option<Ge3DPoint>) {
         if self.world.goals().get(attack).is_some_and(|g| i32::from(g.kind) == MV_GOAL_ATTACK_UNIT) {
             Sidestep::Reset.apply_in(self.world, attack);
         }
@@ -204,7 +208,11 @@ pub struct Route<'a> {
 }
 
 impl<'a> Route<'a> {
-    pub(super) fn read(world: &'a crate::World, class: u64, u: Option<&'a crate::world::Unit>) -> Self {
+    pub(super) fn read(
+        world: &'a crate::World,
+        class: Option<UnitClassHandle>,
+        u: Option<&'a crate::world::Unit>,
+    ) -> Self {
         let origin = u.map_or([0.; 3], |u| {
             let t = &u.physical_model.location;
             [t.x(), t.y(), t.z()]
@@ -373,12 +381,18 @@ pub trait MoveHost {
     fn escape(&mut self, unit: u64, enemy: u64, sim_world: &mut crate::World) -> Option<Escape>;
     /// a unit's records and pointer members (`obj` an `EEUnit*`)
     fn unit(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsUuUnit;
-    fn route<R>(&mut self, class: u64, unit: u64, read: impl FnOnce(Route<'_>) -> R, sim_world: &crate::World) -> R;
+    fn route<R>(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        read: impl FnOnce(Route<'_>) -> R,
+        sim_world: &crate::World,
+    ) -> R;
     /// The first melee sidestep resolves its target after releasing the path.
     #[cfg(not(test))]
     fn start_detour(
         &mut self,
-        actor: (u64, u64),
+        actor: (Option<UnitClassHandle>, u64),
         attack: Option<GoalId>,
         approach: Option<(Option<GoalId>, Ge3DPoint, Ge3DPoint)>,
         sim_world: &mut crate::World,
@@ -428,14 +442,14 @@ pub trait MoveHost {
     #[cfg(test)]
     fn detour(
         &mut self,
-        dispatch: (u64, u64),
+        dispatch: (Option<UnitClassHandle>, u64),
         count: i32,
         sim_world: &crate::World,
     ) -> (i32, Option<Obstacle>, crate::units::uu_line::CombatCapture);
     #[cfg(not(test))]
     fn arrival_or_detour(
         &mut self,
-        actor: (u64, u64),
+        actor: (Option<UnitClassHandle>, u64),
         count: i32,
         tile: Tile,
         sim_world: &mut crate::World,
@@ -454,7 +468,7 @@ pub trait MoveHost {
     #[cfg(test)]
     fn begin_route(
         &mut self,
-        dispatch: (u64, u64),
+        dispatch: (Option<UnitClassHandle>, u64),
         attack: Option<GoalId>,
         sim_world: &mut crate::World,
     ) -> (i32, Option<Ge3DPoint>);
@@ -487,12 +501,12 @@ pub trait MoveHost {
     /// `StartAction`, the class's `ActionChanged(unit)`, `UpdateWaterState(true)`,
     /// `gPathManager.CancelPaths(unit, true)`, `mInitialContactLocation = point`
     fn start_action(&mut self, unit: u64, action: i32, sim_world: &mut crate::World);
-    fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
     /// Re-read the unit after GetDestination, then publish the resulting
     /// movement action after the path manager releases the queues.
     fn route_to_goal(
         &mut self,
-        dispatch: (u64, u64),
+        dispatch: (Option<UnitClassHandle>, u64),
         goal: Option<GoalId>,
         point: Ge3DPoint,
         sim_world: &mut crate::World,
@@ -562,7 +576,12 @@ fn bounded_tile([x, y]: Tile) -> crate::world::unit_fields::EeUnitsTilePoint {
 }
 
 /// `EEUnitClass::FindPath(unit)` (`class` the `this`).
-pub fn find_path<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn find_path<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let PathInput { goal, attack, position, .. } = h.path_input(unit, sim_world);
     // the C++'s one point: the goal's location, later the destination's input
     let mut located = Ge3DPoint::default();
@@ -720,7 +739,7 @@ pub(super) fn collision_action<H: MoveHost + ?Sized>(h: &mut H, unit: u64, actio
 #[allow(clippy::too_many_arguments)]
 fn sidestep<H: MoveHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     goal: Option<GoalId>,
     attack: Option<GoalId>,
@@ -798,7 +817,12 @@ fn blocked_on<H: MoveHost + ?Sized>(
 
 /// `EEUnitClass::NextWaypoint(unit)`: a land unit whose next waypoint's tile is blocked, or whose diagonal step
 /// cuts two blocked corners, notes the blocker (collision state 2); then the unit's `NextWaypoint()`.
-pub fn next_waypoint<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn next_waypoint<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let mut first_corner = false;
     let mut second_corner = false;
     let mut blocker = 0u64;
@@ -1104,7 +1128,7 @@ pub(super) enum PathOrigin {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    pub(super) fn path_start_location(&mut self, class: u64) -> Option<GeTransformation> {
+    pub(super) fn path_start_location(&mut self, class: Option<UnitClassHandle>) -> Option<GeTransformation> {
         if self
             .world
             .unit_classes()
@@ -1181,7 +1205,12 @@ pub(super) fn destination_tile(location: &GeTransformation, point: Ge3DPoint) ->
 /// `EEUnitClass::PathToGoal(unit)`: a path request from the unit's tile to its goal (its paths cancelled when it
 /// stands there), the start heading when unset; physics action 4 when it has no waypoints afterwards.
 #[cfg(test)]
-pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn path_to_goal<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let goal = h.goal(unit, sim_world);
     h.drop_path(unit);
     let goal_point = h.goal_destination(goal, unit, Ge3DPoint::default(), sim_world);
@@ -1191,7 +1220,7 @@ pub fn path_to_goal<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_
 /// Try up to eight directions. A stale session cancels the remaining actions.
 fn flee_from<H: MoveHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     enemy: u64,
     old_goal: Option<GoalId>,
@@ -1230,11 +1259,16 @@ fn idle<H: MoveHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World
 }
 
 /// `EEUnitClass::Flee(unit)`: runs from the unit's pursuer, else idles.
-pub fn flee<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn flee<H: MoveHost + ?Sized>(h: &mut H, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
     let _ = flee_pursuer(h, class, unit, sim_world);
 }
 
-fn flee_pursuer<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) -> Option<()> {
+fn flee_pursuer<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> Option<()> {
     let old_goal = h.goal(unit, sim_world);
     let enemy = h.pursuer_of(unit, sim_world);
     if enemy != 0 {
@@ -1246,7 +1280,12 @@ fn flee_pursuer<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_worl
 
 /// `EEUnitClass::FleeAttacker(unit)`: runs from the last attacker (else the pursuer; neither: `Flee`), then
 /// releases the last attacker.
-pub fn flee_attacker<H: MoveHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn flee_attacker<H: MoveHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let (old_goal, mut enemy) = h.goal_and_attacker(unit, sim_world);
     if enemy == 0 {
         enemy = h.pursuer_of(unit, sim_world);

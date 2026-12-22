@@ -487,7 +487,7 @@ fn shot_entries_freeze_only_the_initial_state_before_physics() {
     unit.rts.mTileX = OFF_MAP;
     unit.unit.mHitPoints = 91;
     let (id, handle) = world.units_mut().insert(unit, false);
-    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
     let action = ShotAction::read(&query.resolve(&world), true);
     let tick = ShotTick::read(&world, world.units().get(id).unwrap());
     let unit = world.units_mut().get_mut(id).unwrap();

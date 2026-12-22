@@ -27,10 +27,10 @@ fn pointers_are_named_by_first_use_in_the_record() {
 fn frame_class_names_keep_live_types_and_zero_retired_handles() {
     let mut world = ee_sim::World::new();
     let slot = ee_sim::ids::ClassId::new(6);
-    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new());
+    let retired = world.unit_classes_mut().insert(slot, ee_sim::world::UnitClass::new()).raw_u64();
     let mut class = ee_sim::world::UnitClass::new();
     class.fields.mUnitType = 77;
-    let live = world.unit_classes_mut().insert(slot, class);
+    let live = world.unit_classes_mut().insert(slot, class).raw_u64();
     let names = ClassNames::capture(&world, [retired, live, 0, live]);
     drop(world);
     assert_eq!(names.name(retired), 0);

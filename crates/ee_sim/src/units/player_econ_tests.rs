@@ -198,7 +198,7 @@ fn a_classless_payment_records_minus_one() {
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.pay_improvement(0, 3, sim_world);
+        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
         assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
         assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });

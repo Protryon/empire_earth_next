@@ -228,9 +228,9 @@ impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
         s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
     #[cfg(test)]
-    pub fn pay_improvement(self, class: u64, index: i32, sim_world: &mut crate::World) {
+    pub fn pay_improvement(self, class: Option<crate::ids::UnitClassHandle>, index: i32, sim_world: &mut crate::World) {
         let s = Decision::new(self.e);
-        let ty = if class != 0 { self.p.pay_class_improvement(class, index, sim_world) as i32 } else { -1 };
+        let ty = class.map_or(-1, |class| self.p.pay_class_improvement(class, index, sim_world) as i32);
         s.finish(Trace::PayImprovement, &[ty, index], 0, sim_world);
     }
     pub fn refund(

@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::host::{EE_UNITS_LOAD_CAN_GARRISON, EE_UNITS_LOAD_MOVES, EE_UNITS_LOAD_TRANSPORT};
 #[cfg(test)]
 use crate::units::host::{
@@ -456,7 +456,7 @@ pub(crate) fn targetable_input(
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
-pub(crate) fn attack_class(world: &crate::World, unit: u64, class: u64) -> bool {
+pub(crate) fn attack_class(world: &crate::World, unit: u64, class: Option<UnitClassHandle>) -> bool {
     let Some(target) = world.unit_classes().by_handle(class) else { return false };
     let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
     can_attack_class_in(world, u, target)
@@ -606,8 +606,8 @@ pub(crate) mod game {
             point: [f32; 2],
             sim_world: &mut crate::World,
         ) -> u64 {
-            let class =
-                crate::units::rec::ClassRef::at(unit_type as usize).unwrap_or(crate::units::rec::ClassRef::Handle(0));
+            let class = crate::units::rec::ClassRef::at(unit_type as usize)
+                .unwrap_or(crate::units::rec::ClassRef::Handle(None));
             crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
         }
         fn pg_new_with_point(&mut self, player: u64, at: [i32; 2], sim_world: &mut crate::World) -> u64 {
@@ -630,7 +630,7 @@ pub(crate) mod game {
             crate::units::goal_calls::load_order(self.0, kind, arg, carrier, passengers, sim_world)
         }
         fn placed_building(&mut self, unit: u64, sim_world: &crate::World) -> Option<u64> {
-            UnitQueries { unit, class: 0 }.inspect_target_for(
+            UnitQueries { unit, class: None }.inspect_target_for(
                 self.0,
                 |target| {
                     let part = target.unit()?;

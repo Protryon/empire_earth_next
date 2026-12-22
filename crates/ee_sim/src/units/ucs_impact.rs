@@ -2,6 +2,7 @@
 //! Placement, goals and decals happen after the decision has been recorded.
 use crate::combat::captured::FormulaTrace;
 use crate::combat::impact::*;
+use crate::ids::UnitClassHandle;
 use crate::units::rec;
 use crate::units::uc_body::PlacementHost;
 use ee_base::math::types::GeTransformation;
@@ -74,7 +75,7 @@ pub(crate) trait ImpactActions: PlacementHost {
 
 struct Terrain<'w> {
     world: &'w crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     location: Option<[f32; 3]>,
 }
@@ -116,7 +117,7 @@ impl ImpactHost for Terrain<'_> {
 /// Keep the launch and goal fields across a location callback. The
 /// footprint and terrain are evaluated against the world after it returns.
 struct ImpactRequest {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     input: EeCombatImpactIn,
     trace: FormulaTrace,
@@ -135,7 +136,7 @@ struct ImpactResult {
 }
 
 impl ImpactRequest {
-    fn start(world: &crate::World, class: u64, unit: u64, water: bool) -> Option<ImpactPhase> {
+    fn start(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Option<ImpactPhase> {
         use super::kinds::*;
         let kinds = super::uck_dispatch::class_kinds(world, class);
         let actor = rec::unit_in(world, unit);
@@ -226,7 +227,7 @@ impl ImpactResult {
 #[cfg(not(test))]
 pub fn check_impact(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     water: bool,
     sim_world: &mut crate::World,
@@ -244,7 +245,7 @@ pub(crate) struct PreparedImpact(Option<ImpactPhase>);
 
 #[cfg(not(test))]
 impl PreparedImpact {
-    pub(crate) fn read(world: &crate::World, class: u64, unit: u64, water: bool) -> Self {
+    pub(crate) fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, water: bool) -> Self {
         Self(ImpactRequest::start(world, class, unit, water))
     }
 

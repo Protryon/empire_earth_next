@@ -387,7 +387,7 @@ pub(super) fn destination<H: GoalHost>(
             // Range checks, wall spots and retargeting can change the goal.
             // Publish against its current state only after those calls finish.
             #[cfg(not(test))]
-            let (point, source) = super::cg_context::with_stored_query_for(h.session(), attacker, 0, |host| {
+            let (point, source) = super::cg_context::with_stored_query_for(h.session(), attacker, None, |host| {
                 let [x, y, z] = inout.map(f32::from_bits);
                 let mut point = ee_base::math::types::Ge3DPoint::new(x, y, z);
                 // The reach sample was read before this query existed. Carry its session trace too.

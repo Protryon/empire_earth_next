@@ -158,7 +158,8 @@ mod tests {
             use super::super::calamity_drop::{Launch, ProjectileOrder};
             let at = Ge3DPoint::new(0., 0., 0.);
             let result = (&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
-                Launch::Meteor { part: handle, class, point: at, retained: None }.run(&probe, at, sim_world)
+                Launch::Meteor { part: handle, class: Some(class), point: at, retained: None }
+                    .run(&probe, at, sim_world)
             });
             assert!(matches!(result, Some(ProjectileOrder::Meteor { key, actor, .. }) if (key,actor)==(parent,meteor)));
             assert_eq!(probe.edits.load(Ordering::SeqCst), 1 + usize::from(visual));

@@ -186,7 +186,7 @@ fn record_case(
         }
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_BUILT) => complex()?.is_built() as i64,
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_TILE) => unit()?.tile().map_or(0, |t| t.handle() as i64),
-        (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CLASS_PTR) => class().map_or(0, |c| c.handle() as i64),
+        (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CLASS_PTR) => class().map_or(0, |c| c.handle().raw_u64() as i64),
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_CONTAINER) => complex()?.container_handle() as i64,
         (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_TILE_HEIGHT) => {
             f[0] = unit()?.tile()?.height();
@@ -233,7 +233,7 @@ fn record_case(
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_AIR_BASE) => i64::from(class()?.unit_class().fields.is_air_base()),
         _ if key == EE_SCREENS_GAH_K_CLASS_TILE_SIZE => {
             // SAFETY: the case's object is a live class
-            { ClassView::from_world_handle(sim_world, p as u64) }?.tile_size()
+            { ClassView::from_world_handle(sim_world, ee_sim::ids::UnitClassHandle::from_raw(p)) }?.tile_size()
         }
         // Resolve the player, group and member from the same arena. No
         // group operation below invokes a callback.
@@ -465,7 +465,7 @@ fn tech(key: u32, i: &[i64; 8], sim_world: &ee_sim::World) -> Option<i64> {
                 .ok()
                 .and_then(ee_sim::units::rec::ClassRef::at)
                 .and_then(|key| key.resolve(world))
-                .map_or(0, |class| class.as_handle() as i64);
+                .map_or(0, |class| class.as_handle().raw_u64() as i64);
         }
         i64::from(data.contains_class(i[2] as i32))
     })(sim_world))

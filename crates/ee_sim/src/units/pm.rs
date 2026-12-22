@@ -38,6 +38,7 @@
     clippy::unnecessary_cast
 )]
 
+use crate::ids::UnitClassHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -563,7 +564,7 @@ impl PushInputs {
 
     pub(super) fn read(mover: super::unit_queries::Target<'_>, other: u64, source: PushSource) -> Option<Self> {
         let world = mover.world;
-        let peer = super::unit_queries::UnitQueries { unit: other, class: 0 }.resolve(world);
+        let peer = super::unit_queries::UnitQueries { unit: other, class: None }.resolve(world);
         if source == PushSource::Contact && !Self::contact_allowed(&mover, &peer) {
             return None;
         }
@@ -662,7 +663,7 @@ pub struct StepInputs {
 impl StepInputs {
     /// Class dispatch can specify an override. Resolve that exact class in the
     /// same world as the unit and leave the unit's own class untouched.
-    pub(super) fn for_class(world: &crate::World, class: u64, unit: u64) -> Option<(Kind, Self)> {
+    pub(super) fn for_class(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> Option<(Kind, Self)> {
         let kind = world.unit_classes().by_handle(class)?.links.mPhysicsModel?;
         let input = crate::units::rec::unit_in(world, unit).map(Self::from_unit).unwrap_or_default();
         Some((kind, input))
@@ -1250,7 +1251,7 @@ impl MovementEnd {
         let (row, class) = super::rec::unit_and_class_in(world, unit)?;
         if matches!(self, Self::WaypointHeight) {
             let next = RouteLeg::read(row)?.target;
-            let class = class.map_or(0, crate::world::UnitClass::as_handle);
+            let class = class.map(crate::world::UnitClass::as_handle);
             let height = super::ucn_noted::height_at_in(world, class, unit, [next.x, next.y, next.z]);
             let cx = &mut super::rec::unit_mut_in(world, unit)?.complex;
             if cx.mHeight != height {
@@ -2283,7 +2284,7 @@ impl CollisionUnits for crate::World {
         self.units().get_by_handle(unit).map_or(0., |r| super::pm_flight::rates_in(self, r).linear.max)
     }
     fn inspected_goal(&mut self, unit: u64) -> MotionGoal {
-        let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self);
+        let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(self);
         MotionGoal::read(target, MotionAim::Inspect).0
     }
     fn tile_size(&mut self, unit: u64) -> i32 {
@@ -2714,7 +2715,7 @@ impl BlockerChange {
                         }
                     }
                 }
-                let target = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                let target = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
                 let wood = MotionGoal::read(target, MotionAim::AfterClear).0.wood;
                 return Break(Some(if wood { ACTION_FIND_NEW_RESOURCE } else { ACTION_IDLE as i32 }));
             }
@@ -3162,7 +3163,7 @@ impl StepOrigin {
 #[cfg(not(test))]
 enum PhysicsStep {
     First(Kind),
-    Class(u64),
+    Class(Option<UnitClassHandle>),
     Collapse { origin: StepOrigin, part: Option<super::pm_ground::FallenPart> },
     Flight { origin: StepOrigin, resume: super::pm_flight::FlightResume },
     After { origin: StepOrigin, tick: EeUnitsPmTick, roll: bool },
@@ -3250,7 +3251,7 @@ impl PhysicsStep {
         // With no dock callbacks, scale and sample the aircraft in this edit.
         if let Some(air) = origin.aircraft().filter(|_| !step.world.has_outputs()) {
             let route = if air.follow {
-                AirRoute::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(step.world))
+                AirRoute::read(super::unit_queries::UnitQueries { unit, class: None }.resolve(step.world))
             } else {
                 AirRoute::default()
             };
@@ -3328,7 +3329,7 @@ const MODELS: [Kind; 12] = [
 #[cfg(not(test))]
 pub(crate) fn step_of_class_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {

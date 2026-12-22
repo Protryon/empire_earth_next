@@ -1,5 +1,7 @@
 //! Compound unit operations preserve the order of model queries, actions and trace events.
 
+use crate::ids::UnitClassHandle;
+
 /// the UUTL notes' third values (the C++'s UUEvent)
 const EVENT_BUILD_TARGET: i32 = 1;
 const EVENT_RESTART: i32 = 2;
@@ -61,7 +63,7 @@ pub trait UuOps {
     fn step_aside(&mut self, movement: super::uu_world::SiteMove, sim_world: &mut crate::World);
     fn create_unit(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         player: u64,
         x: i32,
         y: i32,
@@ -70,7 +72,7 @@ pub trait UuOps {
     ) -> u64;
     fn set_hit_points(&mut self, unit: u64, amount: i32, sim_world: &mut crate::World);
     fn add_unseen(&mut self, unit: u64, sim_world: &mut crate::World);
-    fn pay(&mut self, class: u64, player: u64, sim_world: &mut crate::World);
+    fn pay(&mut self, class: Option<UnitClassHandle>, player: u64, sim_world: &mut crate::World);
     fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World);
     /// `UUEvent(a, b, c)` (TEST ONLY: UUTL)
     fn note_event(&mut self, stream: Option<super::notes::NoteStream<128>>, words: [i32; 3]) {
@@ -147,7 +149,7 @@ pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: u64, player: u64) -> 
 #[allow(clippy::too_many_arguments)]
 pub fn make_wall_piece<H: UuOps + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     player: u64,
     x: i32,
     y: i32,

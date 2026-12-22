@@ -2,7 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-use crate::ids::{ClassId, GoalId};
+use crate::ids::{ClassId, GoalId, UnitClassHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
@@ -146,7 +146,7 @@ impl VolcanoSite {
     #[cfg(not(test))]
     fn read(world: &crate::World, unit: u64) -> Option<Self> {
         use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
-        let target = crate::units::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
         let class = world.shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
         Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
@@ -185,7 +185,7 @@ pub trait PriestPath: UcHost {
 pub trait ContainerHost {
     fn target_continent(&mut self, target: u64) -> u64;
     fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
-    fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
+    fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Vec<[i32; 2]>;
 }
 
 pub trait UcRestRust {
@@ -215,7 +215,7 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 #[cfg(test)]
 pub(super) fn explore_altitude<H: UcHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     goal: Option<GoalId>,
     target: &mut [f32; 3],
     sim_world: &mut crate::World,
@@ -266,7 +266,13 @@ impl Helicopter {
     }
 
     #[cfg(not(test))]
-    pub(super) fn approach(self, h: &mut (impl UcHost + ?Sized), class: u64, unit: u64, sim_world: &mut crate::World) {
+    pub(super) fn approach(
+        self,
+        h: &mut (impl UcHost + ?Sized),
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
         let (origin, goal, approach) = h.map_records(|world| self.prepare(world, unit), sim_world);
         let owner = h.action_owner();
         let target = match approach {
@@ -297,7 +303,12 @@ impl Helicopter {
 
 /// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
 /// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
-pub fn helicopter_priest_path<H: PriestPath + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn helicopter_priest_path<H: PriestPath + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     #[cfg(not(test))]
     Helicopter::Priest.approach(h, class, unit, sim_world);
     #[cfg(test)]
@@ -334,7 +345,7 @@ fn sight_range(world: &crate::World, unit: u64) -> f32 {
 /// GatherFields returns the held resource, even though the search calls it storage.
 #[derive(Default)]
 pub(super) struct ResourceOrigin {
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub category: u32,
     pub storage: u64,
     pub range: i32,
@@ -346,7 +357,7 @@ impl ResourceOrigin {
         let storage =
             if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { 0 };
         Self {
-            class: class.map_or(0, crate::world::UnitClass::as_handle),
+            class: class.map(crate::world::UnitClass::as_handle),
             category: class.map_or(0, |c| c.fields.mCategory),
             storage,
             range: lrintf(sight_range(world, record.as_handle()) * 5.),
@@ -382,7 +393,7 @@ pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit
 /// slot count and the unpublished classes for the next load.
 fn release_classes(table: &mut crate::world::UnitClassTable) {
     for index in 0..table.len() {
-        table.set_slot(crate::ids::ClassId::new(index as u16), 0);
+        table.set_slot(crate::ids::ClassId::new(index as u16), None);
     }
 }
 
@@ -416,7 +427,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool, si
 /// buildings' host).
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -553,7 +564,12 @@ pub fn find_target_near<H: HealingSearch + ?Sized>(
 
 /// `GetContainerContinent(unit, target)`: the continent of the last surrounding tile (asked from the end) that is
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
-pub fn container_continent<H: ContainerHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
+pub fn container_continent<H: ContainerHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    target: u64,
+) -> u64 {
     let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
     let tiles = h.surrounding_tiles(class, unit);
     h.scan_approach(target_continent, tiles)
@@ -573,7 +589,7 @@ fn choose_approach(target: u64, candidates: impl Iterator<Item = (u64, bool)>) -
 
 /// `EEComplexUnit::DistanceSquared3D(point)`: the squared distance from the unit's point.
 pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &crate::World) -> f32 {
-    let p = position_of(&location(&mut UnitContext { h, class: 0, unit }, unit, sim_world));
+    let p = position_of(&location(&mut UnitContext { h, class: None, unit }, unit, sim_world));
     let dz = p[2] - point[2];
     let dy = p[1] - point[1];
     let dx = p[0] - point[0];
@@ -597,13 +613,13 @@ pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool
 
 #[cfg(test)]
 pub trait FacingHost: UcHost {
-    fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
+    fn facing_point(&mut self, objects: (Option<UnitClassHandle>, u64), xy: [f32; 2], tolerance: bool) -> bool;
 }
 
 #[cfg(test)]
 pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     tolerance: bool,
@@ -629,7 +645,7 @@ pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
 #[cfg(test)]
 pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     tiles: &mut Vec<[i32; 2]>,
     corners: i32,
@@ -747,7 +763,7 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
-    fn square_footprint(world: &crate::World, objects: (u64, u64)) -> [i32; 4] {
+    fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, u64)) -> [i32; 4] {
         let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
         let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.mTileSize);
         [x, y, size, size]
@@ -755,7 +771,7 @@ pub mod game {
 
     pub(in crate::units) fn base_ring(
         world: &crate::World,
-        objects: (u64, u64),
+        objects: (Option<UnitClassHandle>, u64),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
@@ -795,7 +811,7 @@ pub mod game {
             });
             choose_approach(target, candidates)
         }
-        fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
+        fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
             crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
             tiles
@@ -847,7 +863,7 @@ pub mod game {
 
     pub(crate) fn erupt_volcano(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) -> bool {

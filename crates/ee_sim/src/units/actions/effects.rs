@@ -1,6 +1,7 @@
 //! Action side effects. Capture tags are only serialized to the USST
 //! digest, and never select which operation runs.
 use super::{ActionNote, ActionReads};
+use crate::ids::UnitClassHandle;
 use crate::units::step::UnitStep;
 #[cfg(not(test))]
 use crate::units::{uca_air, ucb_release};
@@ -71,7 +72,7 @@ impl IdleTail {
         &mut self,
         step: &mut UnitStep<'_>,
         original_id: u32,
-        class: u64,
+        class: Option<UnitClassHandle>,
         mut note: impl FnMut(ActionNote),
     ) -> bool {
         if let Self::Path(hold) = *self {
@@ -606,14 +607,14 @@ fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
     world.announce_result(false, vec![]);
     let mut phase = IdleTail::Path(Some(41));
     let mut notes = Vec::new();
-    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, None, |tag| notes.push(tag)));
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
     world.unit_store.insert(EeUnitRecord { domains: 4, ..record });
     for _ in 0..2 {
-        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, None, |tag| notes.push(tag)));
     }
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
     assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);

@@ -4,13 +4,14 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::cls_host::ClsGame;
 use crate::units::cls_level::RunwayHost;
 
 impl RunwayHost for ClsGame<'_> {
     fn create_unit(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         x: i64,
         y: i64,
         player: i64,

@@ -3,7 +3,7 @@
 //! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
@@ -28,7 +28,7 @@ const RINGS_PER_SPHERE: f32 = 10.0;
 pub struct FindPlacement {
     pub point: [f32; 3],
     pub unit: u64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub x: u32,
     pub y: u32,
     pub size: i32,
@@ -42,7 +42,7 @@ impl FindPlacement {
         Self {
             point,
             unit,
-            class: 0,
+            class: None,
             x: x as u32,
             y: y as u32,
             size: 1,
@@ -149,7 +149,7 @@ pub enum Orientation {
 }
 
 impl Orientation {
-    fn read(world: &crate::World, class: u64, first: Option<GoalId>) -> Self {
+    fn read(world: &crate::World, class: Option<UnitClassHandle>, first: Option<GoalId>) -> Self {
         let Some(first) = first else { return Self::None };
         let airport =
             world.unit_classes().by_handle(class).is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
@@ -180,7 +180,14 @@ pub struct ProductionSite {
 }
 
 impl ProductionSite {
-    fn ground(&self, producer: u64, made: u64, point: [f32; 3], face: bool, rings: i32) -> FindPlacement {
+    fn ground(
+        &self,
+        producer: u64,
+        made: Option<UnitClassHandle>,
+        point: [f32; 3],
+        face: bool,
+        rings: i32,
+    ) -> FindPlacement {
         let [x, y] = self.tile.map(|v| v as u32);
         FindPlacement {
             point,
@@ -194,7 +201,7 @@ impl ProductionSite {
             target: producer,
         }
     }
-    fn read(world: &crate::World, producer: UnitQueries, made: u64) -> Self {
+    fn read(world: &crate::World, producer: UnitQueries, made: Option<UnitClassHandle>) -> Self {
         let target = producer.resolve(world);
         Self {
             domains: world.unit_classes().by_handle(made).map_or(0, |c| c.fields.mDomains),
@@ -217,7 +224,7 @@ impl ProductionRoute {
     fn read(
         world: &crate::World,
         producer: UnitQueries,
-        made: u64,
+        made: Option<UnitClassHandle>,
         (population, limit): (i32, i32),
         free: impl FnOnce(Option<crate::ids::AtcId>) -> i32,
     ) -> Option<Self> {
@@ -368,14 +375,20 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn dock_ship_placement(
         &mut self,
         point: [f32; 3],
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         face: bool,
         facing_only: bool,
         m: &mut [[f32; 4]; 4],
     ) -> bool;
 
-    fn create_for_producer(&mut self, unit: u64, class: u64, m: [[f32; 4]; 4], sim_world: &mut crate::World) -> u64;
+    fn create_for_producer(
+        &mut self,
+        unit: u64,
+        class: Option<UnitClassHandle>,
+        m: [[f32; 4]; 4],
+        sim_world: &mut crate::World,
+    ) -> u64;
     fn finish_placement(
         &mut self,
         product: UnitQueries,
@@ -384,12 +397,17 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
         sim_world: &mut crate::World,
     );
     #[cfg(test)]
-    fn production_site(&mut self, producer: UnitQueries, made: u64, sim_world: &crate::World) -> ProductionSite;
+    fn production_site(
+        &mut self,
+        producer: UnitQueries,
+        made: Option<UnitClassHandle>,
+        sim_world: &crate::World,
+    ) -> ProductionSite;
     #[cfg(not(test))]
     fn place_product(
         &mut self,
         producer: UnitQueries,
-        made: u64,
+        made: Option<UnitClassHandle>,
         orientation: ([f32; 3], bool),
         rings: i32,
         placement: &mut [[f32; 4]; 4],
@@ -422,7 +440,7 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
     fn production_route(
         &mut self,
         producer: UnitQueries,
-        made: u64,
+        made: Option<UnitClassHandle>,
         sim_world: &mut crate::World,
     ) -> Option<ProductionRoute>;
     fn load_aircraft(&mut self, unit: u64, created: u64, sim_world: &mut crate::World);
@@ -431,9 +449,9 @@ pub trait Production: UcRust + crate::units::uc_body::UnitActionHost {
 /// `ProduceUnit(unit, made, arg)` of class `class`: whether `made` was produced (see the module).
 pub fn produce_unit<H: Production + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
-    made: u64,
+    made: Option<UnitClassHandle>,
     arg: bool,
     sim_world: &mut crate::World,
 ) -> bool {
@@ -678,7 +696,7 @@ pub(crate) mod game {
         fn place_product(
             &mut self,
             producer: UnitQueries,
-            made: u64,
+            made: Option<UnitClassHandle>,
             (point, face): ([f32; 3], bool),
             rings: i32,
             placement: &mut [[f32; 4]; 4],
@@ -708,7 +726,7 @@ pub(crate) mod game {
         fn create_for_producer(
             &mut self,
             unit: u64,
-            class: u64,
+            class: Option<UnitClassHandle>,
             m: [[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) -> u64 {
@@ -873,7 +891,7 @@ pub(crate) mod game {
         fn production_route(
             &mut self,
             producer: UnitQueries,
-            made: u64,
+            made: Option<UnitClassHandle>,
             sim_world: &mut crate::World,
         ) -> Option<ProductionRoute> {
             use crate::units::eu_more::UnitRecords;

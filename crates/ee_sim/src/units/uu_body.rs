@@ -2,7 +2,7 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::Note;
 use crate::world::outputs::Acquired;
@@ -110,7 +110,7 @@ pub(super) fn wall_state(
 impl super::step::UnitStep<'_> {
     /// Clear the converted building's queue before examining the original
     /// wall. Animation and action callbacks run after releasing this world.
-    fn conversion_state(self, old: u64, class: u64) -> Option<WallState> {
+    fn conversion_state(self, old: u64, class: Option<UnitClassHandle>) -> Option<WallState> {
         if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
             unit.complex.mBuildQueue.clear();
         }
@@ -163,7 +163,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 }
 
 /// Copy the producing classes in tree order before any queue callbacks.
-struct Producers(u64);
+struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
     type Output = (i32, Vec<u32>);
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
@@ -364,7 +364,7 @@ impl TargetProfile {
 /// Only owned values cross the subsequent world edits.
 #[derive(Clone, Copy, Default)]
 pub struct ClassSummary {
-    pub(super) handle: u64,
+    pub(super) handle: Option<UnitClassHandle>,
     pub(super) kind: i64,
     category: i64,
     pub(super) technology: i32,
@@ -377,7 +377,7 @@ impl ClassSummary {
     pub(super) fn read(class: &crate::world::UnitClass) -> Self {
         let f = &class.fields;
         Self {
-            handle: class.as_handle(),
+            handle: Some(class.as_handle()),
             kind: i64::from(f.mUnitType),
             category: i64::from(f.mCategory),
             technology: f.mTechnology,
@@ -396,7 +396,7 @@ impl ClassSummary {
     }
 
     fn land_building(self) -> bool {
-        self.handle != 0 && crate::units::cls_dispatch::is_land_building(self.category as usize)
+        self.handle.is_some() && crate::units::cls_dispatch::is_land_building(self.category as usize)
     }
 }
 
@@ -527,7 +527,7 @@ impl Health {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Creation {
-    class: u64,
+    class: Option<UnitClassHandle>,
     tile: [i32; 2],
     player: i32,
     foundation: bool,
@@ -584,7 +584,7 @@ pub trait SiteData {
     fn purchases(&self, player: u64) -> Purchases;
     fn adaptation_source(&self, unit: u64) -> Option<AdaptationSource>;
     fn utility_input(&self, unit: u64) -> UtilityInput;
-    fn class_summary(&self, handle: u64) -> ClassSummary;
+    fn class_summary(&self, handle: Option<UnitClassHandle>) -> ClassSummary;
     fn visibility(&self, unit: u64, player: u64) -> u32;
 
     fn health(&self, unit: u64) -> Health;
@@ -606,7 +606,7 @@ impl SiteData for crate::World {
         super::ffi::UnitLookup::Live.resolve_in(self, id) as u64
     }
     fn calamity_cast(&self, unit: u64) -> Option<Cast> {
-        let goal = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(self).current_goal();
+        let goal = super::unit_queries::UnitQueries { unit, class: None }.resolve(self).current_goal();
         let (target, technology) = match goal.record.map(|record| &record.state) {
             Some(crate::world::GoalKind::Calamity(cast))
                 if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalCastCalamity) =>
@@ -663,7 +663,7 @@ impl SiteData for crate::World {
             id: crate::units::uu_note::unit_id_in(self, unit),
         }
     }
-    fn class_summary(&self, handle: u64) -> ClassSummary {
+    fn class_summary(&self, handle: Option<UnitClassHandle>) -> ClassSummary {
         ClassSummary::in_world(self, handle)
     }
     fn visibility(&self, unit: u64, player: u64) -> u32 {
@@ -744,7 +744,13 @@ pub trait UbHost {
     );
     fn class_media(&mut self, player: u64, unit_type: i32, request: MediaRequest, sim_world: &mut crate::World);
     /// Resolve the source generation and previous part in the same edit that retains the swap.
-    fn swap_queues(&mut self, unit: u64, new: u64, building: Option<u64>, sim_world: &mut crate::World) -> (u64, bool);
+    fn swap_queues(
+        &mut self,
+        unit: u64,
+        new: u64,
+        building: Option<Option<UnitClassHandle>>,
+        sim_world: &mut crate::World,
+    ) -> (u64, bool);
     /// Return whether the current class needs an action notification after the reset.
     fn reset_production(&mut self, unit: u64, sim_world: &mut crate::World) -> bool;
     fn remove(&mut self, unit: u64, reason: Removal, sim_world: &mut crate::World);
@@ -753,7 +759,7 @@ pub trait UbHost {
     fn add_unseen(&mut self, unit: u64, sim_world: &mut crate::World);
 
     fn start_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World);
-    fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World);
+    fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
     fn restart_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World);
     fn assign_farm(&mut self, worker: u64, farm: u64, repair_owner: Option<u64>, sim_world: &mut crate::World);
     fn replace_goal_target(&mut self, goal: Option<GoalId>, targets: [u64; 2], sim_world: &mut crate::World);
@@ -763,7 +769,12 @@ pub trait UbHost {
     fn prepare_nearby(records: &Self::Site, unit: u64, target: u64, site: TargetSite) -> Self::Nearby;
     fn search_near_old(&mut self, unit: u64, search: Self::Nearby, sim_world: &mut crate::World);
     fn ignores_part(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) -> bool;
-    fn production_classes(&self, player: u64, class: u64, sim_world: &crate::World) -> (i32, Vec<u32>);
+    fn production_classes(
+        &self,
+        player: u64,
+        class: Option<UnitClassHandle>,
+        sim_world: &crate::World,
+    ) -> (i32, Vec<u32>);
     fn append_units(&mut self, player: u64, unit_type: u32, units: &mut Vec<u64>, sim_world: &crate::World) -> bool;
     fn replace_research(&mut self, unit: u64, change: [i32; 2], sim_world: &mut crate::World);
     fn unload_last(&mut self, container: u64, sim_world: &mut crate::World) -> Option<u64>;
@@ -855,9 +866,9 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
     );
     h.deselect(selection, sim_world);
     transfer_groups(h, unit, None, sim_world);
-    // The original Rust media bridge interpreted this unit handle as a class
-    // key. Preserve its slot-zero fallback and the load/copy/unload ordering.
-    let media_type = h.read_site(|r| r.class_summary(unit).kind as i32, sim_world);
+    // The original Rust media bridge read a class under the unit's handle, which
+    // names none. Preserve its slot-zero fallback and the load/copy/unload ordering.
+    let media_type = h.read_site(|r| r.class_summary(None).kind as i32, sim_world);
     h.class_media(player, media_type, MediaRequest::Load(0x7f), sim_world);
     let new_unit = make_unit_copy(h, unit, player_index, class.handle, sim_world);
     h.class_media(player, media_type, MediaRequest::Unload, sim_world);
@@ -953,7 +964,7 @@ pub(crate) fn keeps_conversion_class(
     if matches!(summary.kind, UNIT_TYPE_SETTLEMENT | UNIT_TYPE_TOWN_CENTER) && purchases.has(CIV_POWER_ADAPTATION) {
         return false;
     }
-    transferred_class(world, &purchases, summary).handle == class.as_handle()
+    transferred_class(world, &purchases, summary).handle == Some(class.as_handle())
 }
 
 /// Removal can change ownership. Resolve its final owner and series only
@@ -1095,7 +1106,7 @@ pub fn make_unit_copy<H: ConstructionHost + ?Sized>(
     h: &mut H,
     unit: u64,
     player: i64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> u64 {
     let request = h.read_site(|r| Creation::copy(r, &Replacement { unit, player, class }), sim_world);
@@ -1104,7 +1115,7 @@ pub fn make_unit_copy<H: ConstructionHost + ?Sized>(
 
 impl Creation {
     fn copy(r: &impl SiteData, &Replacement { unit, player, class }: &Replacement) -> Self {
-        let class = if class == 0 { r.unit_class(unit).handle } else { class };
+        let class = if class.is_none() { r.unit_class(unit).handle } else { class };
         let source = r.placement(unit);
         Self { class, tile: source.tile, player: player as i32, foundation: source.foundation }
     }
@@ -1134,7 +1145,7 @@ fn create_copy(
 pub struct Replacement {
     pub unit: u64,
     pub player: i64,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
 }
 
 /// `EEReplaceUnit(unit, player, class)` (pack/unpack): a new unit of `class` with the hit point share, the groups and
@@ -1143,7 +1154,7 @@ pub fn replace_unit<H: ConstructionHost + ?Sized>(
     h: &mut H,
     unit: u64,
     player: i64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) -> u64 {
     replace(h, Replacement { unit, player, class }, true, sim_world)
@@ -1159,7 +1170,7 @@ fn replace<H: ConstructionHost + ?Sized>(
     let (input, kind, request) = h.read_site(
         |r| {
             let input = r.utility_input(unit);
-            let kind = if class == 0 { -2 } else { r.class_summary(class).kind };
+            let kind = if class.is_none() { -2 } else { r.class_summary(class).kind };
             (input, kind, Creation::copy(r, &request))
         },
         sim_world,
@@ -1286,7 +1297,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
     unit_type: i64,
     x: i64,
     y: i64,
-    pay: impl FnOnce(&mut H, u64, u64, &mut crate::World),
+    pay: impl FnOnce(&mut H, u64, Option<UnitClassHandle>, &mut crate::World),
     place_pending: impl FnOnce(&mut H, u64, Option<u64>, &mut crate::World),
     sim_world: &mut crate::World,
 ) -> u64 {
@@ -1323,7 +1334,7 @@ pub fn make_building<H: ConstructionHost + ?Sized>(
 pub fn replace_queued_technology<H: UbHost + ?Sized>(
     h: &mut H,
     player: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     new_technology: i64,
     sim_world: &mut crate::World,
 ) {
@@ -1501,13 +1512,13 @@ impl TileUpdate {
     }
 
     /// A move can change the unit's class and replace the waypoint list.
-    fn flight_waypoint(world: &crate::World, unit: u64) -> Option<(u64, [f32; 3])> {
+    fn flight_waypoint(world: &crate::World, unit: u64) -> Option<(Option<UnitClassHandle>, [f32; 3])> {
         let u = super::rec::unit_in(world, unit)?;
         let c = world.class(u.unit.mUnitClass?)?;
         if i64::from(c.fields.mDomains) & MOVEMENT_AIR == 0 {
             return None;
         }
-        Some((c.as_handle(), u.waypoints.as_deref()?.path_start()?.0))
+        Some((Some(c.as_handle()), u.waypoints.as_deref()?.path_start()?.0))
     }
 
     fn capture_result(&self, world: &crate::World, unit: u64) {
@@ -2111,7 +2122,7 @@ pub mod game {
             &mut self,
             unit: u64,
             new: u64,
-            building: Option<u64>,
+            building: Option<Option<UnitClassHandle>>,
             sim_world: &mut crate::World,
         ) -> (u64, bool) {
             use crate::units::cu_body;
@@ -2193,7 +2204,7 @@ pub mod game {
         fn start_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World) {
             crate::units::uai_fwd_view::start_action(self.owner, unit, action, sim_world);
         }
-        fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+        fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             crate::units::uck_kinds::game::action_for_owner(self.owner, class, unit, sim_world)
         }
         fn restart_action(&mut self, unit: u64, action: i64, sim_world: &mut crate::World) {
@@ -2261,7 +2272,12 @@ pub mod game {
             use crate::units::{cu_body, cu_small};
             cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false, sim_world)
         }
-        fn production_classes(&self, player: u64, class: u64, sim_world: &crate::World) -> (i32, Vec<u32>) {
+        fn production_classes(
+            &self,
+            player: u64,
+            class: Option<UnitClassHandle>,
+            sim_world: &crate::World,
+        ) -> (i32, Vec<u32>) {
             use crate::units::player::PlayerQuery;
             self.read_site(|w| Producers(class).query_in(w, player), sim_world)
         }
@@ -2391,7 +2407,7 @@ pub mod game {
             return false;
         }
         use uu_line::LfHost;
-        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, 0, |h| {
+        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, None, |h| {
             crate::combat::leaves::DropPlan::aim(
                 h,
                 unit,

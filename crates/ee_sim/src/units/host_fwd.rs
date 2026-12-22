@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::audio::{self, Playback};
 use crate::units::cu_body::CuHost;
 
@@ -17,7 +17,7 @@ use crate::units::rec::with_unit_in;
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class` in `world`, if present.
 pub(crate) fn class_fields_in(
     world: &crate::World,
-    class: u64,
+    class: Option<UnitClassHandle>,
 ) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
     crate::units::rec::ClassRef::Handle(class).resolve(world).map(|c| c.fields)
 }
@@ -45,18 +45,17 @@ pub fn player_class_media(
 
 use crate::units::upgrade_media::game::unit_class_media;
 
-pub(crate) fn class_of_kind_in(world: &crate::World, class: u64, mask: u64) -> u64 {
-    if class == 0 {
-        return 0;
-    }
-    let Some(cat) = class_fields_in(world, class).map(|f| f.mCategory as usize) else {
-        return 0;
-    };
+pub(crate) fn class_of_kind_in(
+    world: &crate::World,
+    class: Option<UnitClassHandle>,
+    mask: u64,
+) -> Option<UnitClassHandle> {
+    let cat = class_fields_in(world, class)?.mCategory as usize;
     if cat < crate::units::kinds::EE_UNIT_CLASS_KINDS.len() && crate::units::kinds::EE_UNIT_CLASS_KINDS[cat] & mask != 0
     {
         class
     } else {
-        0
+        None
     }
 }
 
@@ -116,7 +115,7 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 pub(super) fn pay_class(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: u64,
-    class: u64,
+    class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) {
     super::player::PlayerEdit::run(
@@ -429,7 +428,7 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
 pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, include_gather: bool) -> bool {
-    let query = super::unit_queries::UnitQueries { unit: candidate, class: 0 }.resolve(world);
+    let query = super::unit_queries::UnitQueries { unit: candidate, class: None }.resolve(world);
     let Some(unit) = query.unit() else { return false };
     if include_gather && unit.complex.mLauncherClass.is_some() {
         return false;

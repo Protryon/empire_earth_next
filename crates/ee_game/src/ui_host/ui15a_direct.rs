@@ -1649,8 +1649,12 @@ fn class_upgrade_name(
 }
 
 pub(crate) fn sbt_class_upgrade_named(class: usize, sim_world: &ee_sim::World) -> bool {
-    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(class as u64), sim_world)
-        .is_some_and(|name| !name.is_empty())
+    class_upgrade_name(
+        r::user_interface().owner,
+        ee_sim::units::rec::ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(class)),
+        sim_world,
+    )
+    .is_some_and(|name| !name.is_empty())
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_world: &ee_sim::World) {

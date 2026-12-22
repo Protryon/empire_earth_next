@@ -210,7 +210,8 @@ fn load_unit_media(
     while u != 0 {
         ee_sim::units::unit_calls::game::load_media(owner, u as u64, super::is_foundation(u, sim_world), sim_world);
         let class = unit_class(u, sim_world);
-        if ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world) {
+        if ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
+        {
             let buttons = super::records::read_unit_in(
                 super::records::UnitKey::Handle(u),
                 |world, unit| {

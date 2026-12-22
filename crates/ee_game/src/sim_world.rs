@@ -1557,34 +1557,34 @@ mod tests {
         });
         assert_ne!(handle_a, handle_b);
 
-        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a as usize);
-        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b as usize);
+        assert_eq!(owner_a.inspect(caller, |world| uc_at_in(world, 3)), handle_a.raw());
+        assert_eq!(owner_b.inspect(caller, |world| uc_at_in(world, 3)), handle_b.raw());
         assert_eq!(owner_a.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(101));
         assert_eq!(owner_b.inspect(caller, |world| with_class_at_in(world, 3, |c| c.unit_type())), Some(202));
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
             Some(7001)
         );
         assert_eq!(
-            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            owner_a.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
             None
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b as usize, |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_b.raw(), |c| c.fields.mNameStringID)),
             Some(8002)
         );
         assert_eq!(
-            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a as usize, |c| c.fields.mNameStringID)),
+            owner_b.inspect(caller, |world| try_with_class_in(world, handle_a.raw(), |c| c.fields.mNameStringID)),
             None
         );
 
         owner_a.inspect(caller, |world| {
             assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 101);
-            assert!(ClassRef::Handle(handle_b).resolve(world).is_none());
+            assert!(ClassRef::Handle(Some(handle_b)).resolve(world).is_none());
         });
         owner_b.inspect(caller, |world| {
             assert_eq!(ClassRef::at(3).unwrap().resolve(world).unwrap().fields.mUnitType, 202);
-            assert!(ClassRef::Handle(handle_a).resolve(world).is_none());
+            assert!(ClassRef::Handle(Some(handle_a)).resolve(world).is_none());
         });
     }
 }

@@ -299,8 +299,8 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     assert_eq!(first.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 111);
     assert_eq!(second.inspect(|w| ClassRef::Slot(ClassId::new(1)).resolve(w).unwrap().fields.mUnitType), 222);
-    assert!(first.inspect(|w| ClassRef::Handle(cls_b).resolve(w).is_none()));
-    assert!(second.inspect(|w| ClassRef::Handle(cls_a).resolve(w).is_none()));
+    assert!(first.inspect(|w| ClassRef::Handle(Some(cls_b)).resolve(w).is_none()));
+    assert!(second.inspect(|w| ClassRef::Handle(Some(cls_a)).resolve(w).is_none()));
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);

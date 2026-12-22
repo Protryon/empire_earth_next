@@ -246,7 +246,7 @@ impl UnitDump {
         text.push_str("OUT OF SYNCH DUMP:  **************    GOALS        *************\n");
         let mut point = [0.; 3];
         let mut cursor = QueueCursor::default();
-        let query = UnitQueries { unit, class: 0 };
+        let query = UnitQueries { unit, class: None };
         while let Some(line) = query.inspect_target_for(owner, |target| {
             let world = target.world;
             let line = cursor.next(target, self.goal, &mut text, &tail);
@@ -356,7 +356,7 @@ mod tests {
         let (id, unit) = world.units_mut().insert(actor, false);
         let mut text = String::new();
         let mut cursor = QueueCursor::default();
-        let query = UnitQueries { unit, class: 0 };
+        let query = UnitQueries { unit, class: None };
         assert!(
             matches!(cursor.next(query.resolve(&world),None,&mut text,""),Some(GoalLine::Detail(raw)) if raw==Some(goal))
         );

@@ -1,7 +1,7 @@
 //! Live aircraft interactions. Each goal, path, animation or traffic call runs
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
-use crate::ids::{AtcId, GoalId};
+use crate::ids::{AtcId, GoalId, UnitClassHandle};
 use crate::units::eu_more::UnitRecords;
 
 use crate::units::rust_goal::*;
@@ -120,7 +120,7 @@ pub(super) fn attack_ground_goal_in(
 impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn flight_order(
         &mut self,
-        actor: (u64, u64),
+        actor: (Option<UnitClassHandle>, u64),
         retained: Option<Option<GoalId>>,
         sim_world: &crate::World,
     ) -> FlightOrder {
@@ -194,7 +194,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn secondary_target(
         &mut self,
-        actor: (u64, u64),
+        actor: (Option<UnitClassHandle>, u64),
         sim_world: &mut crate::World,
     ) -> Option<(Option<GoalId>, Option<u64>)> {
         let unit = actor.1;
@@ -232,7 +232,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn goal_action(&mut self, goal: GoalId, sim_world: &mut crate::World) -> i32 {
         goal_action_in(self.records.owner, goal, sim_world)
     }
-    fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         crate::units::uck_kinds::game::action_changed_in(self.records.owner, class, unit, sim_world);
     }
     fn assign_airport(
@@ -275,14 +275,14 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             sim_world,
         );
     }
-    fn return_to_airport(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn return_to_airport(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         ucn_noted::return_to_airport(
             self.records.owner,
             crate::units::unit_queries::UnitQueries { class, unit },
             sim_world,
         );
     }
-    fn refuel(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) {
+    fn refuel(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) {
         self.edit_unit(unit, UnitEdit::Refuel(class), sim_world);
     }
     fn takeoff_animation(&mut self, unit: u64, sim_world: &mut crate::World) {
@@ -295,11 +295,17 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             sim_world,
         );
     }
-    fn update_flight_height(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn update_flight_height(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         use crate::units::{cls_carrier::RouteHeight, cls_move_host::RoutePlan};
         RoutePlan::Height(class, RouteHeight::Flight).apply(self.records.owner, unit, sim_world);
     }
-    fn install_holding(&mut self, class: u64, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
+    fn install_holding(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        [x, y, z]: [f32; 3],
+        sim_world: &mut crate::World,
+    ) {
         use crate::units::cls_move_host::RoutePlan;
         RoutePlan::SpaceshipHolding(class, ee_base::math::types::Ge3DPoint::new(x, y, z)).apply(
             self.records.owner,
@@ -346,7 +352,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     }
     fn install_return(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) -> Option<([f32; 3], FlightOrder)> {
@@ -371,7 +377,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             sim_world,
         )
     }
-    fn spin_on_death(&mut self, class: u64, unit: u64, animal: bool, sim_world: &mut crate::World) {
+    fn spin_on_death(&mut self, class: Option<UnitClassHandle>, unit: u64, animal: bool, sim_world: &mut crate::World) {
         use crate::units::pm;
         self.records.records(
             |world| {

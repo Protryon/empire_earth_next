@@ -193,7 +193,7 @@ pub(super) fn replace_player_units(
         if unit == 0 {
             return None;
         }
-        let source = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+        let source = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let Some((goal, pair)) = walk.next(source.unit(), pairs) else {
             let cargo = Query::CargoCount.get(world, unit) > 0 || Query::Container.get(world, unit) != 0;
             return Some(Break((unit, cargo)));
@@ -477,7 +477,10 @@ enum TileReach {
 fn ballistic(mut read: impl FnMut(Query) -> i64) -> bool {
     let projectile = read(Query::ProjectileClass) as u64;
     projectile != 0
-        && matches!(read(Query::SelectedClass(projectile, ClassField::Category)), CATEGORY_PROJECTILE | CATEGORY_BOMB)
+        && matches!(
+            read(Query::SelectedClass(crate::ids::UnitClassHandle::from_u64(projectile), ClassField::Category)),
+            CATEGORY_PROJECTILE | CATEGORY_BOMB
+        )
 }
 
 impl TileReach {
@@ -554,7 +557,7 @@ impl ReachDestination {
             let (reach, continent) = match self {
                 Self::Unit(other) => (None, Continent::target(world, unit, other)),
                 Self::Tile(tile) => {
-                    let actor = super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world);
+                    let actor = super::unit_queries::UnitQueries { unit, class: None }.resolve(world);
                     let (reach, continent) =
                         TileReach::read(&actor, tile).plan(|| Continent::read(world, unit, tile.into()));
                     (Some(reach), continent)

@@ -355,10 +355,10 @@ impl ClassNames {
     pub fn capture(world: &ee_sim::World, handles: impl IntoIterator<Item = u64>) -> Self {
         let mut names = Self::default();
         for handle in handles {
-            names
-                .0
-                .entry(handle)
-                .or_insert_with(|| ClassView::from_world_handle(world, handle).map_or(0, |c| c.unit_type() as u32));
+            names.0.entry(handle).or_insert_with(|| {
+                let class = ee_sim::ids::UnitClassHandle::from_u64(handle);
+                ClassView::from_world_handle(world, class).map_or(0, |c| c.unit_type() as u32)
+            });
         }
         names
     }

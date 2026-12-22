@@ -1,5 +1,7 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
+use super::unit_queries::DispatchClass;
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -121,7 +123,7 @@ enum Creation {
     Base,
 }
 
-fn creation_for_class(class: &crate::world::UnitClass) -> (u64, Creation) {
+fn creation_for_class(class: &crate::world::UnitClass) -> (UnitClassHandle, Creation) {
     (class.as_handle(), creation(class_kinds_of(class.fields.mCategory)))
 }
 
@@ -232,9 +234,8 @@ struct Motion {
 }
 
 impl SpatialSound {
-    pub(crate) fn read(world: &crate::World, unit: u64, class: Option<u64>) -> Self {
-        let class = class.unwrap_or_else(|| super::rec::unit_class_handle_in(world, unit));
-        Self::for_kind(world, unit, sound_kind(class_kinds(world, class)))
+    pub(crate) fn read(world: &crate::World, unit: u64, class: DispatchClass) -> Self {
+        Self::for_kind(world, unit, sound_kind(class_kinds(world, class.resolve(world, unit))))
     }
 
     fn for_kind(world: &crate::World, unit: u64, kind: SoundKind) -> Self {
@@ -319,7 +320,7 @@ impl SpatialSound {
 
 #[cfg(not(test))]
 #[derive(Clone, Copy)]
-pub(super) struct SoundClass(pub Option<u64>, pub u64);
+pub(super) struct SoundClass(pub DispatchClass, pub u64);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
     type Value = [f32; 3];
@@ -328,7 +329,7 @@ impl super::cu_records::RecordQuery for SoundClass {
     }
 }
 
-pub(super) fn class_kinds(world: &crate::World, class: u64) -> u64 {
+pub(super) fn class_kinds(world: &crate::World, class: Option<UnitClassHandle>) -> u64 {
     world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
 }
 
@@ -338,13 +339,16 @@ fn creation_at(
     world: &crate::World,
     source: super::rec::ClassRef,
     tile: Option<[i32; 2]>,
-) -> Option<(u64, Creation, f32)> {
+) -> Option<(Option<UnitClassHandle>, Creation, f32)> {
     use super::rec::{ClassRef, MapSource};
     let (handle, kind) = match source {
         ClassRef::Handle(h) => (h, creation(class_kinds(world, h))),
         ClassRef::Slot(_) => match source.resolve(world) {
-            Some(class) => creation_for_class(class),
-            None if tile.is_none() => (0, Creation::Base),
+            Some(class) => {
+                let (handle, kind) = creation_for_class(class);
+                (Some(handle), kind)
+            }
+            None if tile.is_none() => (None, Creation::Base),
             None => return None,
         },
     };
@@ -465,7 +469,7 @@ fn begin_tiles(
     edit_tiles(world, handle, tiles, add, fixed_map)
 }
 
-pub(super) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> bool {
+pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> bool {
     use crate::world::UnitView;
     const ACTION_CLOSED: u32 = 15001;
     if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
@@ -487,10 +491,10 @@ pub(super) fn part_left_out_in(world: &crate::World, class: u64, unit: u64) -> b
 
 /// A final tile release can retire the unit, remove its node or change its
 /// class. Region removal follows the placement after those callbacks.
-fn remaining_region(world: &crate::World, unit: u64) -> Option<u64> {
+fn remaining_region(world: &crate::World, unit: u64) -> Option<Option<UnitClassHandle>> {
     let (row, class) = super::rec::unit_and_class_in(world, unit)?;
     row.rts.mTileNode?;
-    Some(class.map_or(0, crate::world::UnitClass::as_handle))
+    Some(class.map(crate::world::UnitClass::as_handle))
 }
 
 /// Adding a tile retains the unit, so the caller can continue placing it
@@ -553,13 +557,13 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitClassHandle>> {
         membership(owner, unit, None, sim_world)
     }
 
     fn begin_region(
         world: &mut crate::World,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         add: bool,
     ) -> Option<(crate::units::uu::UuView, FootprintNote)> {
@@ -575,7 +579,7 @@ pub mod game {
 
     /// Loading rebuilds spatial membership only. A fresh building's
     /// ambient kills and influence changes have already happened.
-    pub(in crate::units) fn stage_region(world: &mut crate::World, class: u64, unit: u64) {
+    pub(in crate::units) fn stage_region(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64) {
         if let Some((record, note)) = begin_region(world, class, unit, true) {
             crate::units::uu_world::BuildingClearance::register(world, record, true);
             note.finish(world);
@@ -584,7 +588,7 @@ pub mod game {
 
     pub(crate) fn region_membership(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         change: crate::cp::influence::InfluenceChange,
         sim_world: &mut crate::World,
@@ -598,13 +602,13 @@ pub mod game {
     fn membership(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        region: Option<(u64, crate::cp::influence::InfluenceChange)>,
+        region: Option<(Option<UnitClassHandle>, crate::cp::influence::InfluenceChange)>,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitClassHandle>> {
         use crate::cp::influence::InfluenceChange;
         use crate::units::{uu_cases::OwnedOps, uu_world::BuildingClearance, uu_world_ops::kill_ambient};
         enum Boundary {
-            Done(Option<u64>),
+            Done(Option<Option<UnitClassHandle>>),
             Release(crate::units::cu_records::FinalRelease),
             Kill(u64),
         }
@@ -667,7 +671,7 @@ pub mod game {
     }
     pub(crate) fn call_paratroop_plane(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -697,7 +701,7 @@ pub mod game {
     }
     pub(crate) fn has_sunk(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &crate::World,
     ) -> bool {
@@ -718,7 +722,7 @@ pub mod game {
     /// refresh can intervene before resource fields are read.
     pub(in crate::units) fn initialize_simple(
         world: &mut crate::World,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
     ) -> Option<(crate::world::ui_posts::IconRefresh, bool)> {
         let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
@@ -739,7 +743,7 @@ pub mod game {
     }
     pub(in crate::units) fn unit_created(
         host: &mut crate::units::uc_body::game::SessionGame<'_>,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -797,7 +801,7 @@ pub mod game {
         Matrix([[f32; 4]; 4]),
     }
     pub(crate) struct Created {
-        pub class: u64,
+        pub class: Option<UnitClassHandle>,
         pub unit: u64,
     }
 
@@ -817,7 +821,7 @@ pub mod game {
 
     enum Spawn<'a> {
         Unit(UnitSpawn),
-        Death { class: u64, unit: u64 },
+        Death { class: Option<UnitClassHandle>, unit: u64 },
         Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
     }
 
@@ -855,7 +859,7 @@ pub mod game {
 
     pub(in crate::units) fn create_death_class(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         sim_world: &mut crate::World,
     ) {
@@ -908,7 +912,7 @@ pub mod game {
                         let row = class.resolve(world)?;
                         let (handle, kind) = creation_for_class(row);
                         let site = Site::Matrix(centered_placement(at, row.fields.mTileSize).m);
-                        return Some((site, player.resolve(world, creator)?, (handle, kind, 0.), pending));
+                        return Some((site, player.resolve(world, creator)?, (Some(handle), kind, 0.), pending));
                     }
                     Placement::Ground([x, y]) => {
                         let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
@@ -1066,7 +1070,7 @@ pub mod game {
 
     pub fn create_unit(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         creator: u64,
         tile: [i32; 2],
         player: i32,
@@ -1088,7 +1092,7 @@ pub mod game {
 
     pub(in crate::units) fn create_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        class: u64,
+        class: Option<UnitClassHandle>,
         player: u64,
         tile: [i32; 2],
         foundation: bool,
@@ -1110,7 +1114,7 @@ pub mod game {
     pub(in crate::units) fn produce_at(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,
-        class: u64,
+        class: Option<UnitClassHandle>,
         matrix: [[f32; 4]; 4],
         sim_world: &mut crate::World,
     ) -> u64 {
@@ -1168,7 +1172,7 @@ pub mod game {
         .expect("matrix placement resolves missing classes as base units")
         .unit as i64
     }
-    pub fn ground_location(world: &crate::World, class: u64, point: &mut [f32; 3]) {
+    pub fn ground_location(world: &crate::World, class: Option<UnitClassHandle>, point: &mut [f32; 3]) {
         if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
             let f = &c.fields;
             project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {

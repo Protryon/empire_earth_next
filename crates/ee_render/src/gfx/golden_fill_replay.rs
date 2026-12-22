@@ -386,7 +386,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.mFacesCamera = k.faces;
         c.fields.mIsLandBuildingClass = k.land;
         let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
-        w.classes.push(h);
+        w.classes.push(h.raw_u64());
     }
     for k in &g.stats {
         let mut s = FStats::new(None);

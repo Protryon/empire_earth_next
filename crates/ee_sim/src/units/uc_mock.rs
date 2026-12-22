@@ -1,7 +1,7 @@
 //! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::{PlacementSite, TickCall, UcHost, UnitActionHost, UnitEdit};
 use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
@@ -126,7 +126,7 @@ pub struct Mock {
     pub sounds_played: Vec<(u64, [f32; 3])>,
     pub farm: Option<u32>,
     pub moves: Vec<(u64, [i32; 2])>,
-    pub projectile: u64,
+    pub projectile: Option<UnitClassHandle>,
     pub projections_to_tile: Vec<[f32; 3]>,
     pub turret_reads: Vec<usize>,
     pub turret_angles: Vec<f32>,
@@ -340,38 +340,51 @@ impl Mock {
 }
 
 impl crate::units::uc_body::PlacementHost for Mock {
-    fn place_death_class(&mut self, class: u64, unit: u64) {
-        self.death_calls.push((class, unit));
+    fn place_death_class(&mut self, class: Option<UnitClassHandle>, unit: u64) {
+        self.death_calls.push((UnitClassHandle::opt_u64(class), unit));
     }
     fn spawn_at(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         creator: Option<u64>,
         m: [[f32; 4]; 4],
         player: i32,
         _sim_world: &mut crate::World,
     ) -> u64 {
-        self.spawn_points.push((class, creator.unwrap_or_default(), m, player));
+        self.spawn_points.push((UnitClassHandle::opt_u64(class), creator.unwrap_or_default(), m, player));
         self.new_unit
     }
-    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement, _sim_world: &mut crate::World) -> u64 {
-        self.allocations.push((class, player, placement));
+    fn allocate_unit(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        player: u64,
+        placement: Placement,
+        _sim_world: &mut crate::World,
+    ) -> u64 {
+        self.allocations.push((UnitClassHandle::opt_u64(class), player, placement));
         self.new_unit
     }
-    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2], _sim_world: &mut crate::World) -> u64 {
+    fn move_unit_to(&mut self, unit: u64, xy: [i32; 2], _sim_world: &mut crate::World) -> Option<UnitClassHandle> {
         self.moves.push((unit, xy));
-        self.class_by_unit.get(&unit).copied().unwrap_or_default()
+        UnitClassHandle::from_u64(self.class_by_unit.get(&unit).copied().unwrap_or_default())
     }
     fn update_unit_tile(&mut self, unit: u64, m: &[[f32; 4]; 4], _sim_world: &mut crate::World) {
         self.tile_updates.push((unit, self.edits.len(), [m[0][3], m[1][3], m[2][3]]));
     }
-    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32, _sim_world: &mut crate::World) {
+    fn level_ground(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        _map: u64,
+        _xy: [i32; 2],
+        height: &mut f32,
+        _sim_world: &mut crate::World,
+    ) {
         self.levels.push(*height);
         if let Some(z) = self.leveled {
             *height = z;
         }
     }
-    fn created(&mut self, class: u64, event: CreationEvent, sim_world: &mut crate::World) {
+    fn created(&mut self, class: Option<UnitClassHandle>, event: CreationEvent, sim_world: &mut crate::World) {
         if let CreationEvent::Settle { complex, orientation, check_player } = event {
             if complex != 0 {
                 if self.class_profile(class, sim_world).reaches_planet() {
@@ -390,7 +403,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
     }
     fn placement_world(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         _: usize,
         site: PlacementSite<'_>,
         sim_world: &mut crate::World,
@@ -411,30 +424,30 @@ impl crate::units::uc_body::PlacementHost for Mock {
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
-    fn fire_shot(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.fired_shots.push((class, unit));
+    fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.fired_shots.push((UnitClassHandle::opt_u64(class), unit));
     }
-    fn step_physics(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
+    fn step_physics(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
         self.ticks.push(TickCall::Physics(class, unit));
     }
-    fn advance_camouflage(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Camouflage(class, unit));
+    fn advance_camouflage(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.ticks.push(TickCall::Camouflage(UnitClassHandle::opt_u64(class), unit));
     }
-    fn advance_effects(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.ticks.push(TickCall::Effects(class, unit));
+    fn advance_effects(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.ticks.push(TickCall::Effects(UnitClassHandle::opt_u64(class), unit));
     }
 }
 
 impl crate::units::uc_body::TileSpawn for Mock {
     fn spawn_on_tile(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         creator: Option<u64>,
         tile: [i32; 2],
         player: i32,
         _sim_world: &mut crate::World,
     ) -> u64 {
-        self.spawn_tiles.push((class, creator.unwrap_or_default(), tile, player));
+        self.spawn_tiles.push((UnitClassHandle::opt_u64(class), creator.unwrap_or_default(), tile, player));
         self.new_unit
     }
 }
@@ -452,7 +465,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
     }
     fn ripple_sample(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         _: u64,
         model: &ee_base::math::types::GeTransformation,
         (_, index): crate::geom::graphic::Tag,
@@ -461,7 +474,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         let [x, y, z] = self.ripple_points[index as usize];
         let location = model.apply_point(ee_base::math::types::Ge3DPoint::new(x, y, z));
         let ground = self.ground_height_at([floor(location.x) as i32, floor(location.y) as i32]);
-        Some((location, ground, class))
+        Some((location, ground, UnitClassHandle::opt_u64(class)))
     }
 
     fn set_land_planet(&mut self, unit: u64) {
@@ -501,8 +514,14 @@ impl UcHost for Mock {
         self.edit_unit(unit, edit, sim_world);
         CentreMove::Step(pose)
     }
-    fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3], _sim_world: &mut crate::World) {
-        self.launches.push((self.edits.len(), class, unit, location));
+    fn launch_projectile(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        location: [f32; 3],
+        _sim_world: &mut crate::World,
+    ) {
+        self.launches.push((self.edits.len(), UnitClassHandle::opt_u64(class), unit, location));
     }
     fn tile_is_free(&mut self, xy: [i32; 2], _sim_world: &crate::World) -> bool {
         if self.tile_at(xy) == 0 || !super::uc_rest::free_terrain(self.rest.terrain) {
@@ -547,7 +566,7 @@ impl UcHost for Mock {
     }
     fn animation_clock(
         &mut self,
-        _: u64,
+        _: Option<UnitClassHandle>,
         unit: u64,
         input: &mut crate::units::animate::EeUnitsAnimateIn,
         sim_world: &crate::World,
@@ -578,8 +597,8 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::Orbitals(unit));
     }
 
-    fn regenerate_power(&mut self, class: u64, unit: u64) {
-        self.building.power = Some((class, unit));
+    fn regenerate_power(&mut self, class: Option<UnitClassHandle>, unit: u64) {
+        self.building.power = Some((UnitClassHandle::opt_u64(class), unit));
     }
     fn advance_rot(&mut self, unit: u64) -> i32 {
         self.ticks.push(TickCall::Rot(unit));
@@ -592,7 +611,11 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
-    fn projectile_class(&mut self, _: u64, _sim_world: &mut crate::World) -> u64 {
+    fn projectile_class(
+        &mut self,
+        _: Option<UnitClassHandle>,
+        _sim_world: &mut crate::World,
+    ) -> Option<UnitClassHandle> {
         self.projectile
     }
     fn launch_site(
@@ -638,11 +661,11 @@ impl UcHost for Mock {
         frames
     }
 
-    fn initialize_health(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn initialize_health(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         self.edit_unit(unit, UnitEdit::HealDelayFrom(class), sim_world);
         self.restored.push(unit);
     }
-    fn initialize_loadout(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn initialize_loadout(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         self.edit_unit(unit, UnitEdit::RememberMaxHitPoints, sim_world);
         self.edit_unit(unit, UnitEdit::Velocity(0.), sim_world);
         self.edit_unit(unit, UnitEdit::LoadoutFrom(class), sim_world);
@@ -687,13 +710,13 @@ impl UcHost for Mock {
         self.edit_unit(unit, UnitEdit::TrailTimer(left), sim_world);
         true
     }
-    fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
-        self.trail_emissions.push((class, unit, self.edits.len()));
+    fn emit_trail(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Option<i32> {
+        self.trail_emissions.push((UnitClassHandle::opt_u64(class), unit, self.edits.len()));
         Some(self.trail_duration)
     }
     fn ripple_step(
         &mut self,
-        _: u64,
+        _: Option<UnitClassHandle>,
         unit: u64,
         projectile: bool,
         sim_world: &crate::World,
@@ -737,7 +760,7 @@ impl UcHost for Mock {
         self.locations_3d.push(p);
         self.forced_move.unwrap()
     }
-    fn is_land_building(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+    fn is_land_building(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> bool {
         false
     }
 
@@ -769,12 +792,12 @@ impl UcHost for Mock {
         &mut self,
         unit_type: u32,
         _sim_world: &mut crate::World,
-    ) -> (u64, crate::units::uc_create::ClassProfile) {
+    ) -> (Option<UnitClassHandle>, crate::units::uc_create::ClassProfile) {
         self.class_queries.push(unit_type);
-        (0, self.creation)
+        (None, self.creation)
     }
-    fn class_of_unit(&mut self, unit: u64) -> u64 {
-        self.class_by_unit.get(&unit).copied().unwrap_or_default()
+    fn class_of_unit(&mut self, unit: u64) -> Option<UnitClassHandle> {
+        UnitClassHandle::from_u64(self.class_by_unit.get(&unit).copied().unwrap_or_default())
     }
     fn passenger_count(&self, _: u64, _sim_world: &crate::World) -> u32 {
         self.passengers
@@ -807,11 +830,17 @@ impl UcHost for Mock {
         }
     }
 
-    fn ground_location(&mut self, class: u64, map: Option<u64>, at: &mut [f32; 3], _sim_world: &crate::World) {
+    fn ground_location(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        map: Option<u64>,
+        at: &mut [f32; 3],
+        _sim_world: &crate::World,
+    ) {
         if let Some(map) = map {
             *at = self.project_ground(map, *at);
         }
-        self.ground_calls.push((class, *at));
+        self.ground_calls.push((UnitClassHandle::opt_u64(class), *at));
         if let Some(p) = self.grounded {
             *at = p;
         }
@@ -824,8 +853,8 @@ impl UcHost for Mock {
         self.action_at = self.log.len();
         self.start_actions.push((unit, action));
     }
-    fn class_action_changed(&mut self, class: u64, unit: u64, _sim_world: &mut crate::World) {
-        self.class_actions.push((class, unit, self.log.len(), self.edits.len()));
+    fn class_action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, _sim_world: &mut crate::World) {
+        self.class_actions.push((UnitClassHandle::opt_u64(class), unit, self.log.len(), self.edits.len()));
     }
     fn unit_action_changed(&mut self, unit: u64, _sim_world: &mut crate::World) {
         self.changed_actions.push(unit)
@@ -897,8 +926,12 @@ impl UcHost for Mock {
             *input = crate::units::animate::EeUnitsAnimateIn { state: input.state, paused: input.paused, ..*frames };
         }
     }
-    fn class_profile(&mut self, class: u64, _sim_world: &crate::World) -> crate::units::uc_create::ClassProfile {
-        self.creation_reads.push((self.log.len(), class));
+    fn class_profile(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        _sim_world: &crate::World,
+    ) -> crate::units::uc_create::ClassProfile {
+        self.creation_reads.push((self.log.len(), UnitClassHandle::opt_u64(class)));
         self.creation
     }
     fn terrain_tilt(
@@ -958,7 +991,7 @@ impl crate::units::uc_create::FarmHost for Mock {
     fn farm_type(&mut self, _: u64) -> u32 {
         self.farm.unwrap_or_default()
     }
-    fn farm_owner(&mut self, _: u64, _: u64) -> Option<u32> {
+    fn farm_owner(&mut self, _: u64, _: Option<UnitClassHandle>) -> Option<u32> {
         self.farm.map(|_| 0)
     }
     fn block_takes(
@@ -975,7 +1008,7 @@ impl crate::units::uc_create::FarmHost for Mock {
 impl UcCreateRust for Mock {
     fn prepare_launch(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         prefer_turret: bool,
         sim_world: &mut crate::World,
@@ -999,8 +1032,8 @@ impl UcCreateRust for Mock {
         let has_special = self.class_profile(class, sim_world).special_attack;
         let tag = 0;
         let building = self.class_profile(class, sim_world).category == super::uc_create::CATEGORY_BUILDING;
-        let bomb =
-            projectile != 0 && self.class_profile(projectile, sim_world).category == super::uc_create::CATEGORY_BOMB;
+        let bomb = projectile.is_some()
+            && self.class_profile(projectile, sim_world).category == super::uc_create::CATEGORY_BOMB;
         let mut location = ee_base::math::types::GeTransformation::IDENTITY;
         self.read_transform(unit, &mut location.m, sim_world);
         super::uc_create::Shot {

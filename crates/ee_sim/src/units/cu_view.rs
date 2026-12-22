@@ -1,6 +1,6 @@
 //! Typed complex-unit services and shared reads for goals, classes and combat.
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::atc;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
@@ -79,13 +79,13 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame<'_> {
             sim_world,
         );
     }
-    fn select_to_release(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+    fn select_to_release(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool {
         super::cls_host::ConditionAction::Select(class).run(self, unit, sim_world)
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) -> bool {
+    fn erupt_volcano(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) -> bool {
         crate::units::uc_rest::game::erupt_volcano(self.owner, class, unit, sim_world)
     }
-    fn has_sunk(&mut self, unit: u64, class: u64, sim_world: &crate::World) -> bool {
+    fn has_sunk(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &crate::World) -> bool {
         crate::units::uck_dispatch::game::has_sunk(self.owner, class, unit, sim_world)
     }
 }

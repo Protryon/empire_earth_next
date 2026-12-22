@@ -169,14 +169,14 @@ fn with_unit<R: Default>(
     f: impl FnOnce(&UnitView<'_>) -> R,
     sim_world: &crate::World,
 ) -> R {
-    UnitQueries { unit: obj, class: 0 }
+    UnitQueries { unit: obj, class: None }
         .inspect_target_for(owner, |target| target.view().as_ref().map(f), sim_world)
         .unwrap_or_default()
 }
 
 /// The unit's `mUnitClass` (0: none).
-fn class_of(owner: &dyn GameWorld, obj: u64, sim_world: &crate::World) -> u64 {
-    with_unit_class(owner, obj, |_, class| class.as_handle(), sim_world).unwrap_or(0)
+fn class_of(owner: &dyn GameWorld, obj: u64, sim_world: &crate::World) -> Option<crate::ids::UnitClassHandle> {
+    with_unit_class(owner, obj, |_, class| class.as_handle(), sim_world)
 }
 
 /// The game's host: the C++ functions.
@@ -433,7 +433,7 @@ impl PmHost for Game<'_> {
             .unwrap_or_else(|| fall.resolve(at, |_, _| 0, |_| 0))
     }
     fn sample_goal(&mut self, unit: u64, aim: super::pm::MotionAim, sim_world: &mut crate::World) -> MotionGoal {
-        let (mut goal, call) = UnitQueries { unit, class: 0 }.inspect_target_for(
+        let (mut goal, call) = UnitQueries { unit, class: None }.inspect_target_for(
             self.owner,
             |target| MotionGoal::read(target, aim),
             sim_world,
@@ -485,7 +485,7 @@ impl PmHost for Game<'_> {
         use std::ops::ControlFlow::Continue;
         sim_world.prepare_update(|world| {
             let inputs = |source| {
-                super::pm::PushInputs::read(UnitQueries { unit: pair.u, class: 0 }.resolve(world), pair.o, source)
+                super::pm::PushInputs::read(UnitQueries { unit: pair.u, class: None }.resolve(world), pair.o, source)
             };
             let edit = pair.prepare(stage, inputs)?;
             Continue(move |world: &mut crate::World| pair.apply(world, edit))
@@ -493,7 +493,7 @@ impl PmHost for Game<'_> {
     }
     fn trample(&mut self, obj: u64, other: u64, sim_world: &mut crate::World) {
         // Snapshot both participants before TakeHit can reenter the simulation.
-        let hit = UnitQueries { unit: obj, class: 0 }.inspect_target_for(
+        let hit = UnitQueries { unit: obj, class: None }.inspect_target_for(
             self.owner,
             |source| {
                 let attack = source.stats().map_or(0., |s| s.mAttack);
@@ -638,7 +638,11 @@ impl PmHost for Game<'_> {
         super::cls_move_host::RoutePlan::OrientAndDock(orientation).apply(self.owner, obj, sim_world);
     }
     fn air_route(&mut self, obj: u64, sim_world: &crate::World) -> crate::units::pm::AirRoute {
-        UnitQueries { unit: obj, class: 0 }.inspect_target_for(self.owner, crate::units::pm::AirRoute::read, sim_world)
+        UnitQueries { unit: obj, class: None }.inspect_target_for(
+            self.owner,
+            crate::units::pm::AirRoute::read,
+            sim_world,
+        )
     }
 }
 

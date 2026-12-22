@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_host::ClsGame;
@@ -25,34 +25,43 @@ pub(super) enum RoutePlan {
     Motion(mv::MotionChange),
     Centre,
     Escape,
-    Approach { class: u64, altitude: super::landing::Altitude, from: [f32; 3], target: [f32; 3], snap: bool },
-    FlyOff { class: u64, point: [f32; 2] },
+    Approach {
+        class: Option<UnitClassHandle>,
+        altitude: super::landing::Altitude,
+        from: [f32; 3],
+        target: [f32; 3],
+        snap: bool,
+    },
+    FlyOff {
+        class: Option<UnitClassHandle>,
+        point: [f32; 2],
+    },
     CircleSide(super::cls_carrier::CircleSide),
-    PathToGoal(u64),
-    Airfield(u64, super::ucn_noted::Flight),
+    PathToGoal(Option<UnitClassHandle>),
+    Airfield(Option<UnitClassHandle>, super::ucn_noted::Flight),
     FailedDetour(Option<GoalId>, Option<super::cu_body::LinkDrain>),
     Circle,
-    Height(u64, super::cls_carrier::RouteHeight),
-    SpaceshipHolding(u64, Ge3DPoint),
-    Holding(u64, super::cls_carrier_host::Holding),
-    Dock(u64),
-    ReturnToAirport(u64),
+    Height(Option<UnitClassHandle>, super::cls_carrier::RouteHeight),
+    SpaceshipHolding(Option<UnitClassHandle>, Ge3DPoint),
+    Holding(Option<UnitClassHandle>, super::cls_carrier_host::Holding),
+    Dock(Option<UnitClassHandle>),
+    ReturnToAirport(Option<UnitClassHandle>),
     Land(super::cls_carrier::Landing),
     OrientAndDock(ee_base::math::types::GeOrientation),
 }
 
 enum FollowUp {
     Escape(GoalId),
-    Destination(u64, Option<GoalId>),
+    Destination(Option<UnitClassHandle>, Option<GoalId>),
     Centre(super::uc_create::CentreMove),
-    Airfield(u64, super::ucn_noted::Flight, super::ucn_noted::FlightPlan),
+    Airfield(Option<UnitClassHandle>, super::ucn_noted::Flight, super::ucn_noted::FlightPlan),
     Dock(super::ucbd_note::Note),
     Blocker(Option<GoalId>, super::cu_body::LinkDrain, super::step::FinalRelease),
     Collision(i32),
-    Holding(u64, super::cls_carrier_host::HoldingPause),
+    Holding(Option<UnitClassHandle>, super::cls_carrier_host::HoldingPause),
     CircleDraw(crate::world::game_hooks::PendingDraw),
     NewGoal(Ge3DPoint),
-    Fly(u64, Ge3DPoint),
+    Fly(Option<UnitClassHandle>, Ge3DPoint),
 }
 impl RoutePlan {
     fn advance(self, world: &mut crate::World, unit: u64) -> Option<FollowUp> {
@@ -239,7 +248,7 @@ impl MoveHost for ClsGame<'_> {
     }
     fn route<R>(
         &mut self,
-        class: u64,
+        class: Option<UnitClassHandle>,
         unit: u64,
         read: impl FnOnce(mv::Route<'_>) -> R,
         sim_world: &crate::World,
@@ -252,7 +261,7 @@ impl MoveHost for ClsGame<'_> {
     }
     fn start_detour(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         attack: Option<GoalId>,
         approach: Option<(Option<GoalId>, Ge3DPoint, Ge3DPoint)>,
         sim_world: &mut crate::World,
@@ -366,7 +375,7 @@ impl MoveHost for ClsGame<'_> {
     }
     fn arrival_or_detour(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         count: i32,
         tile: Tile,
         sim_world: &mut crate::World,
@@ -402,7 +411,7 @@ impl MoveHost for ClsGame<'_> {
         })(sim_world)
     }
     fn goal_and_attacker(&mut self, unit: u64, sim_world: &crate::World) -> (Option<GoalId>, u64) {
-        super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+        super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, u| {
                 let Some(u) = u else { return (None, 0) };
@@ -505,7 +514,7 @@ impl MoveHost for ClsGame<'_> {
         RoutePlan::Edit(route).apply(self.owner, unit, sim_world);
     }
     fn find_bounded_path(&mut self, unit: u64, to: Tile, sim_world: &mut crate::World) -> Vec<Ge3DPoint> {
-        let (map, kind, from, limit) = super::unit_queries::UnitQueries { unit, class: 0 }.inspect_link_for(
+        let (map, kind, from, limit) = super::unit_queries::UnitQueries { unit, class: None }.inspect_link_for(
             self.owner,
             |world, u| {
                 let at = u.map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY));
@@ -537,12 +546,12 @@ impl MoveHost for ClsGame<'_> {
             sim_world,
         );
     }
-    fn action_changed(&mut self, class: u64, unit: u64, sim_world: &mut crate::World) {
+    fn action_changed(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         crate::units::uck_kinds::game::action_changed_in(self.owner, class, unit, sim_world);
     }
     fn route_to_goal(
         &mut self,
-        (class, unit): (u64, u64),
+        (class, unit): (Option<UnitClassHandle>, u64),
         goal: Option<GoalId>,
         point: Ge3DPoint,
         sim_world: &mut crate::World,
@@ -599,7 +608,7 @@ impl MoveHost for ClsGame<'_> {
 /// `EEUnitClass::FindPath(unit)`.
 pub fn ee_units_mv_find_path(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -609,7 +618,7 @@ pub fn ee_units_mv_find_path(
 /// `EEUnitClass::NextWaypoint(unit)`.
 pub fn ee_units_mv_next_waypoint(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -650,7 +659,7 @@ pub fn ee_units_mv_path_toward_in(
 /// `EEUnitClass::PathToGoal(unit)`.
 pub fn ee_units_mv_path_to_goal(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -660,7 +669,7 @@ pub fn ee_units_mv_path_to_goal(
 /// `EEUnitClass::Flee(unit)`.
 pub fn ee_units_mv_flee(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {
@@ -670,7 +679,7 @@ pub fn ee_units_mv_flee(
 /// `EEUnitClass::FleeAttacker(unit)`.
 pub fn ee_units_mv_flee_attacker(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     sim_world: &mut crate::World,
 ) {

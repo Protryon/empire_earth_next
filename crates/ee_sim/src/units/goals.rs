@@ -2079,7 +2079,7 @@ mod tests {
         record.push_owned_goal_queue(Box::new(q));
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| tick(&owner, &UnitQueries { unit, class: 0 }, sim_world));
+            .update(|sim_world| tick(&owner, &UnitQueries { unit, class: None }, sim_world));
         let world = owner.0.into_inner().unwrap();
         let u = world.units().get(id).unwrap();
         assert_eq!(u.complex.mGoalState, Some(first));

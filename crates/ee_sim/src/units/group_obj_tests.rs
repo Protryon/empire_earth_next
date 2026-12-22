@@ -134,7 +134,7 @@ impl World {
                 location: [id as f32, id as f32 * 2.0, 0.0],
                 player: PLAYER,
                 complex: handle,
-                class: 0x100 + unit_type as u64,
+                class: crate::ids::UnitClassHandle::from_u64(0x100 + unit_type as u64),
                 unit_type,
                 kind_flags,
                 category: 1,
@@ -719,21 +719,26 @@ fn a_selection_adds_once_sorts_and_stamps_its_changes() {
 
 #[test]
 fn the_selection_sorter_follows_its_rules() {
-    let base = GroupUnit { class: 1, hit_points: 10, max_hit_points: 10, ..Default::default() };
+    let base = GroupUnit {
+        class: Some(crate::ids::UnitClassHandle::fixture(1)),
+        hit_points: 10,
+        max_hit_points: 10,
+        ..Default::default()
+    };
     let healthy = GroupUnit { id: 9, ..base };
     let wounded = GroupUnit { id: 1, hit_points: 1, ..base };
     assert!(selection_less(&healthy, &wounded) && !selection_less(&wounded, &healthy));
     let a = GroupUnit { id: 1, ..base };
     let b = GroupUnit { id: 2, ..base };
     assert!(selection_less(&a, &b));
-    let short = GroupUnit { class: 2, range: 1.0, ..base };
-    let long = GroupUnit { class: 3, range: 2.0, ..base };
+    let short = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), range: 1.0, ..base };
+    let long = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), range: 2.0, ..base };
     assert!(selection_less(&short, &long));
-    let small = GroupUnit { class: 2, scale: 1.0, unit_type: 9, ..base };
-    let big = GroupUnit { class: 3, scale: 2.0, unit_type: 1, ..base };
+    let small = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), scale: 1.0, unit_type: 9, ..base };
+    let big = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), scale: 2.0, unit_type: 1, ..base };
     assert!(selection_less(&small, &big));
-    let strong = GroupUnit { class: 2, melee: true, attack: 5.0, ..base };
-    let weak = GroupUnit { class: 3, attack: 1.0, ..base };
+    let strong = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(2)), melee: true, attack: 5.0, ..base };
+    let weak = GroupUnit { class: Some(crate::ids::UnitClassHandle::fixture(3)), attack: 1.0, ..base };
     assert!(selection_less(&strong, &weak));
     let slow = GroupUnit { stats: 1, max_velocity: 1.0, ..base };
     let fast = GroupUnit { stats: 2, max_velocity: 2.0, ..base };

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitClassHandle;
 
 #[test]
 fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
@@ -35,8 +36,8 @@ impl NoteWorld for Notes {
     fn unit_id(&self, unit: u64) -> u32 {
         100 + unit as u32
     }
-    fn class_type(&self, class: u64) -> u32 {
-        if class == 7 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
+        if class == Some(UnitClassHandle::fixture(7)) {
             0x42
         } else {
             0
@@ -74,7 +75,7 @@ fn bits(v: f32) -> u32 {
 #[test]
 fn a_note_writes_the_wrappers_words_in_order() {
     let mut n = on(10);
-    n.c(&Notes, 7).u(&Notes, 2).u(&Notes, 0).c(&Notes, 0).i(-3).f(1.5).t([2, -4]);
+    n.c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 2).u(&Notes, 0).c(&Notes, None).i(-3).f(1.5).t([2, -4]);
     assert_eq!(
         n.words(),
         [10, 0x42, 102, (-2i32) as u32, (-2i32) as u32, (-3i32) as u32, bits(1.5), 2, (-4i32) as u32]
@@ -107,7 +108,7 @@ fn a_units_state_is_its_path_location_goal_and_point() {
 #[test]
 fn an_off_note_reads_nothing_and_keeps_no_words() {
     let mut n = Note::begin(None, 0);
-    n.i(1).c(&Notes, 7).u(&Notes, 1).s(&Notes, 1).ts(&[]).ul(&Notes, &[1]);
+    n.i(1).c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 1).s(&Notes, 1).ts(&[]).ul(&Notes, &[1]);
     assert!(n.words().is_empty() && !n.is_on());
 }
 

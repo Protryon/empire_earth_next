@@ -80,13 +80,18 @@ pub(crate) fn native(
     let map = || crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize;
     // `EEUnitClass::IsLandBuilding()` (its class body)
     let land = |class: usize, sim_world: &ee_sim::World| {
-        ee_sim::units::cls_dispatch::class_is_land_building(class as u64, sim_world)
+        ee_sim::units::cls_dispatch::class_is_land_building(ee_sim::ids::UnitClassHandle::from_raw(class), sim_world)
     };
     // `gWorld.mMap->mTerrainMesh`'s Rust object, `gWorld.mMap->GetTile(x, y)` (0 off the map)
 
     let unit = |handle: usize| sim_world.units().get_by_handle(handle as u64).expect("live editor unit");
-    let class_fields =
-        |handle: usize| &sim_world.unit_classes().by_handle(handle as u64).expect("live editor class").fields;
+    let class_fields = |handle: usize| {
+        &sim_world
+            .unit_classes()
+            .by_handle(ee_sim::ids::UnitClassHandle::from_raw(handle))
+            .expect("live editor class")
+            .fields
+    };
     let class_at = |idx: usize| uc_at_in(sim_world, idx);
     let u_class = |u: usize, sim_world: &ee_sim::World| unit_class_in(u, sim_world);
     let u_player = |u: usize, sim_world: &mut ee_sim::World| unit_player_in(u, sim_world);
@@ -173,7 +178,7 @@ pub(crate) fn native(
             let class = class_at(i(0) as usize) as u64;
             ee_sim::units::uck_dispatch::game::create_unit(
                 owner?,
-                class,
+                ee_sim::ids::UnitClassHandle::from_u64(class),
                 0,
                 [l(1), l(2)],
                 player as i32,
@@ -200,7 +205,9 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_CLASS => class_at(i(0) as usize) as isize,
-        EE_SCREENS_SEAX_CLASS_FLIES => ee_sim::units::cls_dispatch::class_flies_over(p as u64, sim_world) as isize,
+        EE_SCREENS_SEAX_CLASS_FLIES => {
+            ee_sim::units::cls_dispatch::class_flies_over(ee_sim::ids::UnitClassHandle::from_raw(p), sim_world) as isize
+        }
         EE_SCREENS_SEAX_CLASS_CRUISE => {
             f[0] = class_fields(p).mCruiseAltitude;
             0
@@ -219,8 +226,15 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT_WORLD => {
             let mat = crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation.m;
-            ee_sim::units::uck_dispatch::game::create_unit_at(owner?, p as u64, 0, Some(mat), i(0) as i64, 0, sim_world)
-                as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(
+                owner?,
+                ee_sim::ids::UnitClassHandle::from_raw(p),
+                0,
+                Some(mat),
+                i(0) as i64,
+                0,
+                sim_world,
+            ) as isize
         }
         EE_SCREENS_SEAX_UNIT_CLOAKABLE | EE_SCREENS_SEAX_UNIT_CLOAKED => {
             let change = if op == EE_SCREENS_SEAX_UNIT_CLOAKED {
@@ -384,8 +398,15 @@ pub(crate) fn native(
         }
         EE_SCREENS_SEAX_CREATE_AT => {
             let mat = t.map(|transform| transform.m);
-            ee_sim::units::uck_dispatch::game::create_unit_at(owner?, p as u64, 0, mat, i(0) as i64, 0, sim_world)
-                as isize
+            ee_sim::units::uck_dispatch::game::create_unit_at(
+                owner?,
+                ee_sim::ids::UnitClassHandle::from_raw(p),
+                0,
+                mat,
+                i(0) as i64,
+                0,
+                sim_world,
+            ) as isize
         }
         EE_SCREENS_SEAX_PLAYERS_CLEAR => {
             SEAX_RMAP.lock().unwrap().0.clear();

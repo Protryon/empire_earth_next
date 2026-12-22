@@ -1,6 +1,6 @@
 //! Adapt typed service calls to the test fixtures' ordered traces and scripted answers.
 use super::{CuHost, UnitActions, UnitProperties, UnitServices};
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cu_records::Trace;
 
 impl<H: CuHost + ?Sized> UnitProperties for H {
@@ -454,9 +454,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn holder_release(&mut self, unit: u64, sim_world: &mut crate::World) {
         self.record(Trace::HolderRelease, unit, 0, 0, 0, &mut [0.0; 4], sim_world);
     }
-    fn unit_init(&mut self, unit: u64, identity: (u64, i64), sim_world: &mut crate::World) {
+    fn unit_init(&mut self, unit: u64, identity: (Option<UnitClassHandle>, i64), sim_world: &mut crate::World) {
         let (kind, player) = identity;
-        self.record(Trace::UnitInit, unit, kind, player, 0, &mut [0.0; 4], sim_world);
+        self.record(Trace::UnitInit, unit, UnitClassHandle::opt_u64(kind), player, 0, &mut [0.0; 4], sim_world);
     }
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4], sim_world: &mut crate::World) {
         self.record(Trace::SoundParameters, unit, sound, 0, 0, parameters, sim_world);
@@ -746,8 +746,8 @@ impl<H: CuHost + ?Sized> UnitActions for H {
             self.record(Trace::SetHeightAtPoint, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.], sim_world);
         }
     }
-    fn initialize_collision(&mut self, unit: u64, class: u64, sim_world: &mut crate::World) {
-        self.record(Trace::InitializeCollision, unit, class, 0, 0, &mut [0.; 4], sim_world);
+    fn initialize_collision(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World) {
+        self.record(Trace::InitializeCollision, unit, UnitClassHandle::opt_u64(class), 0, 0, &mut [0.; 4], sim_world);
     }
 
     fn world_can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool {

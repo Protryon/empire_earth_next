@@ -175,7 +175,7 @@ enum SightDelivery {
 impl SightChange {
     pub(super) fn run(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player::PlayerQuery;
-        let source = super::unit_queries::UnitQueries { unit, class: 0 };
+        let source = super::unit_queries::UnitQueries { unit, class: None };
         let change = source.inspect_target_for(
             owner,
             |target| {

@@ -7,7 +7,7 @@
 #[cfg(not(test))]
 use super::cu_world::{ReleasePause, UnitRelease};
 use super::tech_cases::{Front, ProductionFront, ProductionTime};
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
@@ -349,7 +349,7 @@ pub trait UnitServices {
     #[cfg(test)]
     fn holder_release(&mut self, unit: u64, sim_world: &mut crate::World);
     #[cfg(test)]
-    fn unit_init(&mut self, unit: u64, identity: (u64, i64), sim_world: &mut crate::World);
+    fn unit_init(&mut self, unit: u64, identity: (Option<UnitClassHandle>, i64), sim_world: &mut crate::World);
     #[cfg(test)]
     fn sound_parameters(&mut self, unit: u64, sound: u64, parameters: &mut [f32; 4], sim_world: &mut crate::World);
     #[cfg(test)]
@@ -475,7 +475,7 @@ pub trait UnitActions {
     #[cfg(test)]
     fn follow_waypoint(&mut self, unit: u64, old_tile: u64, sim_world: &crate::World);
     #[cfg(test)]
-    fn initialize_collision(&mut self, unit: u64, class: u64, sim_world: &mut crate::World);
+    fn initialize_collision(&mut self, unit: u64, class: Option<UnitClassHandle>, sim_world: &mut crate::World);
 
     #[cfg(test)]
     fn world_can_reach(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) -> bool;
@@ -1557,11 +1557,11 @@ impl Product {
         Self::admit_class(t, class, scale)
     }
 
-    fn admit_class(t: super::unit_queries::Target<'_>, class: u64, scale: f32) -> Option<Self> {
+    fn admit_class(t: super::unit_queries::Target<'_>, class: Option<UnitClassHandle>, scale: f32) -> Option<Self> {
         use super::rec::ClassRef;
         let world = t.world;
         let unit = t.handle;
-        let selected = if class != 0 {
+        let selected = if class.is_some() {
             Some(ClassRef::Handle(class))
         } else {
             t.unit().and_then(|u| u.unit.mUnitClass).map(ClassRef::Slot)
@@ -1585,13 +1585,13 @@ impl Product {
         let Some((kind, class, scale)) = h.read_record(unit, super::tech_cases::ProductStats(node), sim_world) else {
             return Some(Self { scale: 1., citizen: false });
         };
-        if h.record(Trace::ClassIsAircraft, unit, class, 0, 0, &mut [0.; 4], sim_world) != 0 {
+        if h.record(Trace::ClassIsAircraft, unit, UnitClassHandle::opt_u64(class), 0, 0, &mut [0.; 4], sim_world) != 0 {
             let weight = h.read_record(unit, Query::SelectedClass(class, ClassField::Weight), sim_world) as i32;
             if weight > h.read_record(unit, Query::AtcCargoRoom(class), sim_world) as i32 {
                 return None;
             }
         }
-        let selected = h.read_record(unit, Query::LookupClass(kind), sim_world) as u64;
+        let selected = UnitClassHandle::from_u64(h.read_record(unit, Query::LookupClass(kind), sim_world) as u64);
         let citizen = h.read_record(unit, Query::SelectedClass(selected, ClassField::UnsignedType), sim_world)
             == UNIT_TYPE_CITIZEN;
         Some(Self { scale, citizen })
@@ -1621,10 +1621,8 @@ impl RecordQuery for FemaleCitizen {
     ) -> Self::Value {
         use super::cu_records::Trace;
         let other = Query::LookupClass(UNIT_TYPE_FEMALE_CITIZEN as i32).recorded(peer, &mut read) as u64;
-        if other == 0 {
-            return None;
-        }
-        let field = Query::SelectedClass(other, ClassField::Technology);
+        let other = UnitClassHandle::from_u64(other)?;
+        let field = Query::SelectedClass(Some(other), ClassField::Technology);
         let technology = field.recorded(peer, &mut read);
         if read(Trace::ResearchNode, 0, technology) == 0 {
             return None;
@@ -1665,7 +1663,7 @@ impl ProductionRecords for super::step::UnitStep<'_> {
         if !super::player_kind::can_produce_in(self.world, player, (front.tech as i32, kind, 1), false, 2, None) {
             return None;
         }
-        let target = super::unit_queries::UnitQueries { unit: self.handle, class: 0 }.resolve(self.world);
+        let target = super::unit_queries::UnitQueries { unit: self.handle, class: None }.resolve(self.world);
         Product::admit(target, front.node)
     }
     fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
@@ -2187,7 +2185,7 @@ pub(crate) fn special_order_action(
 #[cfg(not(test))]
 pub(super) enum CommandChange {
     Health { unit: u64, points: i64 },
-    Created { unit: u64, class: u64 },
+    Created { unit: u64, class: Option<UnitClassHandle> },
     Special { unit: u64, attack: bool },
     Movement { unit: u64, command: MovementCommand },
     Start { unit: u64, action: i32 },
@@ -2199,7 +2197,7 @@ pub(super) enum CommandChange {
 
 #[cfg(not(test))]
 struct CommandPass {
-    health: Option<u64>,
+    health: Option<Option<UnitClassHandle>>,
     request: Option<CommandChange>,
     recipient: Option<ActionRecipient>,
     install: Option<i32>,
@@ -2879,7 +2877,7 @@ pub(super) fn find_contacts_in(world: &mut crate::World, unit: u64) {
     if f64::from(radius) < 0.5 {
         radius = 0.5;
     }
-    let source = Layer::read(world, unit, 0);
+    let source = Layer::read(world, unit, None);
     for tx in floor(x - radius)..=floor(x + radius) {
         for ty in floor(y - radius)..=floor(y + radius) {
             let Some(tile) = world.map().and_then(|m| m.tile(i64::from(tx as u32), i64::from(ty as u32))) else {
@@ -2915,7 +2913,7 @@ struct Layer {
     category: i64,
 }
 impl Layer {
-    fn read(world: &crate::World, unit: u64, selected: u64) -> Self {
+    fn read(world: &crate::World, unit: u64, selected: Option<UnitClassHandle>) -> Self {
         // A missing peer class falls back to the source, as in SelectedClass.
         let read = |field| Query::SelectedClass(selected, field).get(world, unit);
         let category = read(ClassField::Category);

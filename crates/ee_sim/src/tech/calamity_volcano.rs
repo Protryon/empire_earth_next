@@ -54,7 +54,7 @@ pub(super) fn launch(world: &mut crate::World, class: &ClassSnapshot, target: Ge
 
 #[cfg(not(test))]
 pub(super) struct Clearance {
-    class: u64,
+    class: Option<crate::ids::UnitClassHandle>,
     scan: Option<(VolcanoSite, std::vec::IntoIter<u64>)>,
     tiles: Vec<[i32; 2]>,
 }
@@ -68,7 +68,7 @@ pub(super) struct Move {
 
 #[cfg(not(test))]
 impl Clearance {
-    pub(super) fn new(class: u64) -> Self {
+    pub(super) fn new(class: Option<crate::ids::UnitClassHandle>) -> Self {
         Self { class, scan: None, tiles: Vec::new() }
     }
 

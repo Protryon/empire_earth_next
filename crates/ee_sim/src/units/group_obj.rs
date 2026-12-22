@@ -18,7 +18,7 @@ use crate::world::state::World;
 use crate::world::ui_posts::UiTarget;
 use std::collections::BTreeMap;
 
-use crate::ids::{GoalId, GroupId};
+use crate::ids::{GoalId, GroupId, UnitClassHandle};
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
 /// follow it, the units' flags (zero but for a loaded request) and a word (0 but for a loaded request).
@@ -203,7 +203,7 @@ pub struct GroupUnit {
     pub player: u64,
     pub complex: u64,
     pub active_group: Option<GroupId>,
-    pub class: u64,
+    pub class: Option<UnitClassHandle>,
     pub unit_type: i64,
     pub kind_flags: i64,
     pub category: i64,
@@ -2985,7 +2985,7 @@ pub(super) fn continent_in(world: &World, records: &impl GroupRecords, g: GroupI
 // ---- the active group (EEActiveGroup)
 
 fn admissible(unit: &GroupUnit) -> bool {
-    unit.hit_points > 0 && unit.class != 0 && unit.unit_type != TYPE_NAVAL_MINE
+    unit.hit_points > 0 && unit.class.is_some() && unit.unit_type != TYPE_NAVAL_MINE
 }
 
 /// Admission is checked exactly once. Removing a previous member or

@@ -11,7 +11,7 @@ pub(crate) enum UnitEdit {
     Height(f32),
     ResourceAmount(i32),
     TakeResource(i32),
-    Class(u64),
+    Class(Option<crate::ids::UnitClassHandle>),
     ComplexSelf,
     LastAttacker(u64),
     SurvivedHit(i32),
@@ -238,18 +238,18 @@ mod eu_world_tests {
         // ClassRef::resolve, ClassProfile::in_world, and ClassSummary::in_world isolate slots and handles per world.
         assert_eq!(ClassRef::Slot(slot).resolve(&world_a).unwrap().fields.mUnitType, 101);
         assert_eq!(ClassRef::Slot(slot).resolve(&world_b).unwrap().fields.mUnitType, 202);
-        assert!(ClassRef::Handle(cls_handle_a).resolve(&world_b).is_none());
-        assert!(ClassRef::Handle(cls_handle_b).resolve(&world_a).is_none());
-        assert_eq!(ClassProfile::in_world(&world_a, slot).unwrap().projectile, proj_a);
-        assert_eq!(ClassProfile::in_world(&world_b, slot).unwrap().projectile, proj_b);
+        assert!(ClassRef::Handle(Some(cls_handle_a)).resolve(&world_b).is_none());
+        assert!(ClassRef::Handle(Some(cls_handle_b)).resolve(&world_a).is_none());
+        assert_eq!(ClassProfile::in_world(&world_a, slot).unwrap().projectile, Some(proj_a));
+        assert_eq!(ClassProfile::in_world(&world_b, slot).unwrap().projectile, Some(proj_b));
         assert_eq!(ClassSummary::in_world(&world_a, cls_handle_a).technology, 11);
         assert_eq!(ClassSummary::in_world(&world_b, cls_handle_b).technology, 22);
 
         // Apply edits in each world and verify cross-world handles and shared IDs never bleed across worlds.
         ComplexSelf.apply_in(&mut world_a, unit_a);
         ComplexSelf.apply_in(&mut world_b, unit_b);
-        Class(cls_handle_a).apply_in(&mut world_a, unit_a);
-        Class(cls_handle_b).apply_in(&mut world_b, unit_b);
+        Class(Some(cls_handle_a)).apply_in(&mut world_a, unit_a);
+        Class(Some(cls_handle_b)).apply_in(&mut world_b, unit_b);
         Player(player_handle_a).apply_in(&mut world_a, unit_a);
         Player(player_handle_b).apply_in(&mut world_b, unit_b);
         HitPoints(80).apply_in(&mut world_a, unit_a);

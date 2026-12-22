@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_mock::Mock;
 
 #[derive(Default)]
@@ -42,7 +42,7 @@ impl UcHost for Citizen {
     fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: u64, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
@@ -288,7 +288,7 @@ impl UcHost for Priest {
     fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: u64, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
@@ -317,7 +317,12 @@ impl UcHost for Priest {
     }
 }
 impl ConversionHost for Priest {
-    fn begin_conversion(&mut self, _class: u64, _unit: u64, _sim_world: &mut crate::World) -> Option<ConversionStart> {
+    fn begin_conversion(
+        &mut self,
+        _class: Option<UnitClassHandle>,
+        _unit: u64,
+        _sim_world: &mut crate::World,
+    ) -> Option<ConversionStart> {
         if !self.enemy {
             return Some(ConversionStart::Stop);
         }
@@ -338,7 +343,7 @@ impl ConversionHost for Priest {
     fn conversion_step(
         &mut self,
         _: u64,
-        _: u64,
+        _: Option<UnitClassHandle>,
         target: u64,
         warn: bool,
         _sim_world: &mut crate::World,
@@ -444,7 +449,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
     priest.complex.mGoalState = Some(goal);
     priest.complex.mConversionEffect.mValue = 77;
     let (_, unit) = world.units_mut().insert(priest, true);
-    let query = crate::units::unit_queries::UnitQueries { unit, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit, class: None };
     let read = |world: &World| {
         ConversionEffects::enemy_target(query.resolve(world)).map(|(t, fx)| {
             assert!(Arc::ptr_eq(&fx.effects, &world.shared.graphic_effects));
@@ -463,7 +468,7 @@ fn conversion_uses_the_enemy_gameplay_id_and_rejects_a_retired_attack_goal() {
 fn a_priest_stops_converting_an_ally() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    update_conversion(&mut h, 1, 2, convert, sim_world);
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), 2, convert, sim_world);
     assert_eq!(h.events, [Release, Clear]);
     assert_eq!(h.base.start_actions, [(2, ACTION_IDLE)]);
 }
@@ -472,7 +477,7 @@ fn a_priest_stops_converting_an_ally() {
 fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, indicator: u32::MAX, ..Default::default() };
-    update_conversion(&mut h, 1, 2, convert, sim_world);
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), 2, convert, sim_world);
     let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
     assert_eq!(h.events, [Effect(7, effect), Warn(7)]);
     assert_eq!(h.indicator, effect + 1);
@@ -491,7 +496,7 @@ fn conversion_uses_the_dispatch_class_and_the_owning_world_clock_across_wrap() {
     priest.complex.mWorkTimer = 731;
     priest.complex.mConversionStartTime = u32::MAX - 2;
     let (id, unit) = world.units_mut().insert(priest, false);
-    let query = UnitQueries { unit, class };
+    let query = UnitQueries { unit, class: Some(class) };
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 1,
         mTickSeconds: 0.25,
@@ -539,7 +544,7 @@ fn conversion_draws_once_when_due_and_accepts_the_exact_threshold() {
 fn a_conversion_not_due_advances_the_work_timer() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
-    update_conversion(&mut h, 1, 2, convert, sim_world);
+    update_conversion(&mut h, Some(UnitClassHandle::fixture(1)), 2, convert, sim_world);
     assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
 }
@@ -547,14 +552,14 @@ fn a_conversion_not_due_advances_the_work_timer() {
 fn a_conversion_converts_and_spends_the_faith() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest::default();
-    convert_target(&mut h, 1, 2, 7, convert, sim_world);
+    convert_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 7, convert, sim_world);
     assert_eq!(h.events, [Release, Converted(7), Spend(5), Play(70)]);
 }
 #[test]
 fn area_conversion_walks_the_seen_units_backwards() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { area: true, base: Mock::default().with_complex(13), ..Default::default() };
-    convert_target(&mut h, 1, 2, 7, convert, sim_world);
+    convert_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 7, convert, sim_world);
     assert_eq!(h.base.conversion_records.len(), 2);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert_eq!(h.conversion_checks, [13, 13]);
@@ -563,7 +568,7 @@ fn area_conversion_walks_the_seen_units_backwards() {
 fn area_conversion_skips_missing_complexes_before_formula_capture() {
     let sim_world = &mut crate::World::new();
     let mut h = Priest { area: true, base: Mock::default().with_complex(0), ..Default::default() };
-    convert_target(&mut h, 1, 2, 7, convert, sim_world);
+    convert_target(&mut h, Some(UnitClassHandle::fixture(1)), 2, 7, convert, sim_world);
     assert_eq!(h.base.complex_reads, [12, 11]);
     assert!(h.conversion_checks.is_empty());
     assert!(h.base.conversion_records.is_empty());
@@ -592,7 +597,7 @@ fn missing_ammo_skips_the_damage_table() {
     );
 }
 
-fn temple_world() -> (crate::World, u64, u64) {
+fn temple_world() -> (crate::World, Option<UnitClassHandle>, u64) {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::Unit::new(true));
     u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -602,7 +607,7 @@ fn temple_world() -> (crate::World, u64, u64) {
     let mut temple = crate::world::UnitClass::new();
     temple.fields.mCategory = CATEGORY_BUILDING_PRIEST as u32;
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), temple);
-    (world, class, unit)
+    (world, Some(class), unit)
 }
 
 #[test]
@@ -637,7 +642,7 @@ fn temple_queues_swirl_then_smoke_and_clears_their_handles() {
     assert_ne!(smoke, 0);
     assert_ne!(swirl, smoke);
     assert_eq!(world.take_outputs().unwrap().len(), 3);
-    finish_conversion(&mut world, UnitQueries { unit, class: 0 }, None, sim_world);
+    finish_conversion(&mut world, UnitQueries { unit, class: None }, None, sim_world);
     assert!(!world.has_outputs());
     finish_conversion(&mut world, UnitQueries { unit, class }, None, sim_world);
     assert_eq!(
@@ -833,7 +838,7 @@ fn conversion_area_resolves_parts_and_sight_again_after_each_callback() {
     let record = world.units_mut().get_mut(other).unwrap();
     record.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     record.unit.mComplexUnit = Some(other);
-    let query = crate::units::unit_queries::UnitQueries { unit: priest, class: 0 };
+    let query = crate::units::unit_queries::UnitQueries { unit: priest, class: None };
     let mut area = ConversionArea { converted: unit, old_player: 0, stats: Some(5), near: vec![unit, unit, unit, 0] };
     let next = |area: &mut ConversionArea, world: &crate::World| {
         let player = query.resolve(world).view().and_then(|u| u.player_in(world));

@@ -580,7 +580,7 @@ mod game {
         }
         fn create_unit(
             &mut self,
-            class: u64,
+            class: Option<crate::ids::UnitClassHandle>,
             player: u64,
             x: i32,
             y: i32,
@@ -599,7 +599,7 @@ mod game {
                 sim_world,
             );
         }
-        fn pay(&mut self, class: u64, player: u64, sim_world: &mut crate::World) {
+        fn pay(&mut self, class: Option<crate::ids::UnitClassHandle>, player: u64, sim_world: &mut crate::World) {
             host_fwd::pay_class(self.0, player, class, sim_world);
         }
         fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
@@ -792,7 +792,10 @@ mod tests {
         assert!(View(&w).paid(b));
         use super::super::uu_body::ClassSummary;
         let profile = ClassSummary::read(ClassSummary::slot(4).unwrap().resolve(&w).unwrap());
-        assert_eq!(profile.handle, w.class(unit_in(&w, a).unwrap().unit.mUnitClass.unwrap()).unwrap().as_handle());
+        assert_eq!(
+            profile.handle,
+            Some(w.class(unit_in(&w, a).unwrap().unit.mUnitClass.unwrap()).unwrap().as_handle())
+        );
         assert!(profile.wall);
         let searcher = unit_in(&w, a).unwrap();
         assert_eq!(
