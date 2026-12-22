@@ -1,0 +1,85 @@
+# Lane rust-saves1: a loaded game plays on as the saved one
+
+The goal is that a game loaded from a save has the same simulation as the game that was saved. Two losses found before
+the lane started (`d4fec742cd`, `f6357610ca`) mattered only when the save fell on one particular step, so the lane
+looked for more by reading every record that `ee_sim`'s `World` reaches.
+
+## Fixed
+
+| What the load lost or changed | Since |
+|---|---|
+| A save made while an ally's `attack_player`, `defend_player` or `flare` request waited for the AI did not load at all | all saves |
+| A heal goal's base record (order flag, path attempts, inactive mark) and its location | 0.297 |
+| A unit's roll, its packed mark and the mark of a build queued with Shift | 0.297 |
+| A player's population bonus and gatherer limit set by a scenario trigger, and the instant building cheat | 0.297 |
+| The AI's last scan: home resources, enemy buildings, the order of the sorted forests | AI block 7 |
+| The militia and naval flight intervals of the AI's reflexes | AI block 7 |
+| What the AI scripts read once from `ai.class` and kept outside `memory` | script memory |
+| A computer player's volcano (or other fixed unit) on a cliff tile was removed | saves from 0.283 |
+| A storm or volcano named its unit after a load, which the out-of-synch checksum counts | all saves |
+
+Older saves load as before. In a save of 0.283 or later the two calamity fixes also apply, as they need no new data.
+
+## Census: fields that need an argument
+
+Everything not listed is saved.
+
+### Units
+
+| Field | Why a load may leave it out |
+|---|---|
+| `mCalamityFlags` | Marked again when the calamities are restored |
+| `mIsCollidable`, `mCanBeHidden`, `mIsCitizen` | Come from the class or its category |
+| `mNumPathRequests` | Counts requests. Only the traces and the checkpoints read it |
+| `mFormationSlot` | Read to skip an equal write, and to choose which units show a marker |
+| `mOrbitals` | Drawing |
+| `mL334`, `mL338`, `mU356`, `mU35E` | Nothing reads them |
+
+### Players
+
+| Field | Why a load may leave it out |
+|---|---|
+| `mConversionFactor`, `mTributeFee`, `mPopulationLimitBonus`, `mBB44` | The civilization and the researched technologies are applied again |
+| `mWonderState`, `mAreaConversion`, `mHealsUnits` | The wonders register again |
+| Hero and teleporter counts | Counted again from the units. The checksum holds them |
+| `mNumAttacks` | Counted again when the goals are restored |
+| `mEarthquakeShaken` | Drawing, cleared in each tick |
+| `mJITManufacturing` | Used up inside one message |
+| `mShiftMode` | Whether the player holds Shift. It is left out on purpose: restored, it would stay on until the next Shift message |
+
+### World
+
+| Field | Why a load may leave it out |
+|---|---|
+| `live_influence` | Sums of the placed units per region, built again by the placement |
+| `collision_period` | Sampled again at the start of each tick |
+| `voting` | Only a later proposal reads it, to refuse a second one |
+| `ai_inbox` | Chat lines that no AI has read yet. Accepted: the AI reads them at its next turn |
+| `ai_traces`, `game_log`, `logged_selections`, `fanaticism_colors`, `voices` | Traces, logs, drawing and sound |
+| `reload_range`, the calamity and unit class tables | Read from the data |
+
+### The AI's Lua
+
+Only `memory` survives a load, and `EE_AI_RELOAD=1` forgets everything else at every turn of a running game.
+
+| Local or cache | Why a load may leave it out |
+|---|---|
+| The step cache (`lib/verbs`) | Every step and every micro turn starts with an empty one |
+| Class caches in Age of AI's `holy`, `creep`, `ferry`, `tactics`, `packing` | Hold only class data that no improvement changes |
+| `can_hurt`, `factor`, `role`, `sProducers` | The same |
+| `busy_now`, `sees_all`, `G.committed`, `SN_TR_CAP` | Set at the start of each step |
+| `PENDING` in `voice.lua` | Requests to the language model |
+
+A static cache still costs work budget (`ai.used`) at its first use. After a load the first step pays that again, which
+can matter only when that step reaches its budget.
+
+## How to check
+
+`docs/PORTING.md` and `sim_oracle.py saveload -h` have the commands. Many saves of one played game find the most:
+
+```
+python3 -I tools/sim_oracle.py saveload NAME --settings calamity --seeds 5 --at 330-2630:100 --play 45
+```
+
+For a failure, run the one save again with `--dump-tick MS` at the tick that the report names, and compare the two dumps.
+`--world` dumps every field, for `cargo run -p xtask -- world-diff A B`.
