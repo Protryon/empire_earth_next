@@ -136,6 +136,11 @@ pub struct World {
     pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
+    pub(crate) ai_traces: crate::ai::trace_line::Traces,
+    /// When the game log takes its next sample. A new game restarts it.
+    pub game_log: super::game_log::Schedule,
+    /// Each player's selection as last written to the game log.
+    pub(crate) logged_selections: Vec<String>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Running town and herd sequences. Reset at game start, not during staged loads.
@@ -198,7 +203,7 @@ pub struct World {
     /// Mock combat records belong to the specific fixture passed to a query.
     #[cfg(test)]
     pub(crate) combat_records: crate::combat::store::tests::Records,
-    /// Unit plain-state store (moved from `units::store::STORE`).
+    /// The units in the players' lists, by saved id.
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Live and deferred unit IDs, including overlapping generations during reload.
@@ -327,6 +332,9 @@ impl World {
             published_rts: None,
             live_influence: None,
             ai_session,
+            ai_traces: Default::default(),
+            game_log: Default::default(),
+            logged_selections: Vec::new(),
             llm: Default::default(),
             ai_inbox: Default::default(),
             ai_game_seed: 0,
@@ -484,7 +492,7 @@ impl World {
         self.unit_diagnostics = Default::default();
         self.shared.recording.utilities.reset();
         *self.shared.recording.unit_notes() = Default::default();
-        self.shared.log.last_selection.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.logged_selections.clear();
         self.tick_count = 0;
         self.voting = Default::default();
         self.population_rules = None;
@@ -1122,27 +1130,6 @@ impl World {
     /// Mutable access to the owned scenario store.
     pub fn scenario_mut(&mut self) -> &mut ScenarioStore {
         &mut self.scenario
-    }
-
-    /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
-    /// refreshes and saved-id syncs never re-enter `with_world`.
-    pub(crate) fn with_unit_store_ctx<R>(
-        &mut self,
-        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) -> R,
-    ) -> R {
-        let (mut ctx, recording) = self.unit_store_parts();
-        f(&mut ctx, recording)
-    }
-
-    pub(crate) fn unit_store_parts(&mut self) -> (crate::units::store::StoreCtx<'_>, &crate::app::capture::Recording) {
-        let ctx = crate::units::store::StoreCtx::new(
-            &mut self.unit_store,
-            &self.goals,
-            &mut self.units,
-            &self.unit_classes,
-            &self.scripts,
-        );
-        (ctx, &self.shared.recording)
     }
 }
 

@@ -71,7 +71,7 @@ impl StatusHost for UnitStep<'_> {
         peers.into_iter().any(|other| source.detector(view.0, other).is_some_and(|id| view.hostile(source.player, id)))
     }
     fn camouflage_start(&mut self) -> st::CamouflageStart {
-        let (world, handle, key, id, capture) = (&mut *self.world, self.handle, self.key, self.id, self.capture);
+        let (world, key, id, capture) = (&*self.world, self.key, self.id, self.capture);
         let unit = key.and_then(|k| world.units().get(k)).expect("a live unit");
         // A player can be staged during load. Resolve through the staged handle.
         let owner = world.player_handle(unit.rts.mPlayer.expect("a unit's player"));
@@ -81,9 +81,7 @@ impl StatusHost for UnitStep<'_> {
         let timer = unit.complex.mCamouflageTimer;
         let second = unit.complex.mU32C;
         let tick_ms = clock_in(world).tick_ms;
-        let events = world.with_unit_store_ctx(|s, d| {
-            step::step_camouflage(s, &mut d.unit_notes().reads, id, handle, timer, second, no_vital, tick_ms)
-        });
+        let events = step::camouflage(timer, second, no_vital, tick_ms);
         st::CamouflageStart {
             capture: capture.then(|| world.shared.recording.clone()),
             id,

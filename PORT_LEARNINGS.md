@@ -48639,3 +48639,32 @@ first, its stack walk can fault again before ASan can resolve the original acces
   members of the same move as obstacles and moved their slots to whole tiles outside the block.
   Ignore those members for compact orders. Other stationary clusters, terrain and buildings
   still constrain the slots. Other presets, fleets and computer orders keep their spacing.
+
+## A copied target folder can hide a stale crate (2026-12-22)
+
+- Cargo identifies a workspace member by its path relative to the workspace and decides from
+  file times whether it is fresh. A `git archive` export carries the commit's old times, so an
+  export given a copy of another checkout's target folder kept that checkout's `ee_sim`. It
+  showed only because an `ee_game` call no longer matched. Touch every exported source after
+  copying a target folder, or start with an empty one.
+- An export has no `.git`, so `ee_base`'s build script cannot find the toolchain through the main
+  checkout. Set `EE_TOOLCHAIN` to a folder that holds `fonts/`.
+
+## The game, its frames and its window waited on each other (2026-12-22)
+
+- A windowed AI game stopped for good once, just before a computer player's move order. No thread states were
+  kept and it never happened again, so the cause is inferred. Recording every futex wait with its call stack
+  (an LD_PRELOAD shim around `syscall`) in a tour and an AI game showed a chain that would do it:
+  - each frame, the graphics thread asked the window thread for the window's position and waited for the answer
+    while it held the graphics system;
+  - a move order's marker is an effect, and starting or ending one locked the graphics system inside the tick,
+    which holds the World (up to 134 ms);
+  - so a window thread that did not answer would have stopped the frames, then the simulation, then the UI.
+- Neither wait is left. The event thread publishes the position when the window moves, and an effect queues its
+  model counts for the renderer to apply (`BuiltCounts`).
+- Inside a tick, never lock the graphics system: queue the change. While holding the graphics system, never wait
+  for the window thread (`on_main`): read published state.
+- Two more reversed orders turned up by reading. A save from the UI took the server's `s2aw_lock` under the World,
+  while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
+  read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
+  graphics system.

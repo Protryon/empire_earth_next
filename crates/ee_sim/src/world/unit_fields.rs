@@ -5,13 +5,8 @@
 //! names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long` on every data model) and order, so no reader
 //! changed; `RTSUnit` stays the first base at offset 0 of every unit object.
 //!
-//! The unit store (ee_sim::units::store) and the views (view.rs) read these records directly: a store record holds the addresses of its object's
-//! records ([`crate::units::store::EeUnitRecord`]'s `rts_fields`, `unit_fields`, `complex_fields`) and every read of the
-//! store refreshes the mirrored values from them ([`crate::units::store::StoreCtx::get`]), where the C++ used to report each
-//! write through a holder.
-//!
-//! The records' `bool`s are read by the store as bytes (a byte other than 0 or 1, as a hand-edited save can leave
-//! through `FSFile::Read(bool&)`, is a valid C++ `bool` read but not a valid Rust one).
+//! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
+//! (ee_sim::units::store) included, goes to them.
 
 #![allow(non_snake_case)]
 
@@ -50,7 +45,7 @@ pub struct EeUnitsRtsUnitFields {
     pub mIsValid: bool,
     /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
     pub mObjectKind: EeUnitsObjectKind,
-    /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+    /// New (port): it has an entry in the unit store (ee_sim::units::store)
     pub mInUnitStore: bool,
 }
 
@@ -69,7 +64,7 @@ pub struct EeUnitsUnitFields {
     pub mHitPoints: i32,
     /// what a resource has left (saved)
     pub mResourceAmount: i32,
-    /// +0x2c (the unit store reads it: EEUnitStore.h)
+    /// +0x2c
     pub mUnitClass: Option<ClassId>,
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
     pub mComplexUnit: Option<UnitId>,

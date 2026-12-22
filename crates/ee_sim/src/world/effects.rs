@@ -11,34 +11,38 @@ use super::outputs::MediaRequest;
 use super::outputs::Output;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The effect and volcano sequences start independently at one and span
 /// match resets in this session. Neither draws from the physics generator.
-/// Only the main effect sequence contributes to EFST capture.
+/// Only the main effect sequence contributes to EFST capture. The effect
+/// managers draw from it, one after the other in the order of their steps.
+/// The state is one seed per sequence and nothing spans two draws.
 #[derive(Debug)]
 pub struct EffectRandom {
-    stream: Mutex<URandom>,
-    jitter: Mutex<URandom>,
+    stream: AtomicU32,
+    jitter: AtomicU32,
 }
 
 impl Default for EffectRandom {
     fn default() -> Self {
-        Self { stream: Mutex::new(URandom::new(1)), jitter: Mutex::new(URandom::new(1)) }
+        Self { stream: AtomicU32::new(1), jitter: AtomicU32::new(1) }
     }
 }
 
 impl EffectRandom {
-    fn stream(&self) -> MutexGuard<'_, URandom> {
-        self.stream.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
     pub fn random(&self) -> f32 {
-        self.stream().generate()
+        let mut draw = 0.0;
+        self.stream.update(Ordering::AcqRel, Ordering::Acquire, |seed| {
+            let mut series = URandom { seed };
+            draw = series.generate();
+            series.seed
+        });
+        draw
     }
 
     pub fn random_float(&self, min: f32, max: f32) -> f32 {
-        self.stream().generate_range(min, max)
+        self.random() * (max - min) + min
     }
 
     /// Effects round to the nearest integer, unlike the gameplay integer generator.
@@ -47,16 +51,20 @@ impl EffectRandom {
     }
 
     pub fn random_seed(&self) -> u32 {
-        self.stream().seed
+        self.stream.load(Ordering::Acquire)
     }
 
     pub fn set_random_seed(&self, seed: u32) {
-        self.stream().seed = seed;
+        self.stream.store(seed, Ordering::Release);
     }
 
-    /// A volcano updates a whole mesh from one uninterrupted sequence.
-    pub fn jitter(&self) -> MutexGuard<'_, URandom> {
-        self.jitter.lock().unwrap_or_else(|e| e.into_inner())
+    /// The volcano's sequence, which moves the points of its mesh.
+    pub fn jitter_seed(&self) -> u32 {
+        self.jitter.load(Ordering::Acquire)
+    }
+
+    pub fn set_jitter_seed(&self, seed: u32) {
+        self.jitter.store(seed, Ordering::Release);
     }
 }
 

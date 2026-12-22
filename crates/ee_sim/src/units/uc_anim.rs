@@ -7,6 +7,7 @@
 
 use crate::ids::GoalId;
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
+use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
 use crate::units::uc_body::*;
 use ee_base::math::transform::RotationOrder;
@@ -60,14 +61,14 @@ pub(super) struct AnimationSnapshot {
 }
 
 impl AnimationSnapshot {
-    pub(super) fn sample(world: &crate::World, class: u64, unit: u64) -> Self {
+    pub(super) fn sample(world: &crate::World, class: u64, unit: impl Into<UnitRef>) -> Self {
         // A published header keeps its own timing even during startup.
         // Only an explicit standalone rate supplies an unpublished clock.
         let tick = match crate::world::WorldView::from_world(world) {
             Some(view) => Some(view.tick_ms() as u32),
             None => world.standalone_physics().map(|clock| clock.mTickTimeMs as u32),
         };
-        Self::read(world, world.units().get_by_handle(unit), class, tick)
+        Self::read(world, unit.into().get_in(world.units()), class, tick)
     }
 
     fn read(w: &crate::World, unit: Option<&crate::world::Unit>, class: u64, tick_ms: Option<u32>) -> Self {
@@ -269,14 +270,22 @@ fn animation_fields<H: UcHost + ?Sized>(
 
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) -> u32 {
+pub fn animate<H: UnitActionHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: impl Into<UnitRef>,
+    sim_world: &mut crate::World,
+) -> u32 {
+    // The records are read and written by id. Everything that calls out takes the handle.
+    let row = unit.into();
+    let unit = row.handle;
     #[cfg(not(test))]
     let (i, idle) = {
         let mut idle = None;
         let i = AnimationSnapshot::for_tick(|| {
             h.map_records(
                 |world| {
-                    let sample = AnimationSnapshot::sample(world, class, unit);
+                    let sample = AnimationSnapshot::sample(world, class, row);
                     // Only a paused idle loop can require a draw. The model
                     // lookup may retry with a different animation.
                     if idle.is_none() && sample.input.paused && matches!(sample.input.state, 7 | 8) {
@@ -293,13 +302,13 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim
     let i = animation_fields(h, class, unit, sim_world);
     let o = animate_clock(&i);
     if o.set_paused {
-        h.edit_unit(unit, UnitEdit::AnimationPaused(o.paused), sim_world);
+        h.edit_unit(row, UnitEdit::AnimationPaused(o.paused), sim_world);
     }
     if o.set_frame {
         h.set_model_frame(unit, o.frame, sim_world);
     }
     if o.set_time {
-        h.edit_unit(unit, UnitEdit::AnimationTime(o.time), sim_world);
+        h.edit_unit(row, UnitEdit::AnimationTime(o.time), sim_world);
     }
     if o.stop_sound {
         #[cfg(not(test))]
@@ -322,7 +331,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim
         h.update_horse_breath((class, unit), i.state, sim_world);
     }
     let steps = o.steps;
-    let Some((sound, audio)) = h.finish_animation(unit, &i, &o, sim_world) else { return steps };
+    let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
         super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
@@ -504,11 +513,18 @@ impl RippleStep {
         matches!(terrain, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER)
     }
 
+    /// Only a unit standing on water leaves ripples.
+    #[cfg(not(test))]
+    pub(super) fn on_water(world: &crate::World, unit: &crate::world::Unit) -> bool {
+        let tile = unit.rts.mTile.and_then(|at| world.map()?.tile_at_pos(at));
+        tile.is_some_and(|tile| Self::water(tile.terrain_type()))
+    }
+
     #[cfg(not(test))]
     pub(super) fn read(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: u64,
-        unit: u64,
+        unit: UnitRef,
         projectile: bool,
         sim_world: &crate::World,
     ) -> Option<Self> {
@@ -519,8 +535,7 @@ impl RippleStep {
             |target| {
                 let world = target.world;
                 let unit = target.unit()?;
-                let terrain = world.map()?.tile_at_pos(unit.rts.mTile?)?.terrain_type();
-                if !Self::water(terrain) {
+                if !Self::on_water(world, unit) {
                     return None;
                 }
                 let rate = crate::units::uc_rest::inverse_max_velocity(world, unit) * unit.complex.mVelocity;
@@ -577,9 +592,15 @@ impl RippleStep {
 }
 
 /// The interval between ripples shrinks as a unit approaches its maximum speed.
-pub fn update_ripples<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
+pub fn update_ripples<H: UnitActionHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: impl Into<UnitRef>,
+    sim_world: &mut crate::World,
+) {
+    let unit = unit.into();
     if let Some(step) = h.ripple_step(class, unit, false, sim_world) {
-        step.advance(h, class, unit, sim_world);
+        step.advance(h, class, unit.handle, sim_world);
     }
 }
 

@@ -144,7 +144,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
         let id = script::action_id(from);
         let mut action = script::Action::new(id as u32);
-        action.triggers.push(script::Trigger {
+        action.push_trigger(script::Trigger {
             conditions: vec![i64::from(script::trigger_id(event))],
             any_of: true,
             true_id: script::action_id(to),

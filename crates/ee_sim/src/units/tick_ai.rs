@@ -209,10 +209,9 @@ impl<'w, 's> Decisions<'w, 's> {
     /// Resolve the current seat after sampling the clock. Report after
     /// releasing the arena, then commit the cursor on the next edit.
     pub fn report_profile(&mut self, micros: i64, sim_world: &mut crate::World) {
-        let Advance::Profile { session, player, time } = self.advance(None, sim_world).expect("already admitted")
-        else {
+        let Advance::Profile { player, time } = self.advance(None, sim_world).expect("already admitted") else {
             unreachable!("AI turn did not request a profile")
         };
-        trace::ee_ai_trace_profile(&session, player, time, micros);
+        trace::ee_ai_trace_profile(sim_world, player, time, micros);
     }
 }

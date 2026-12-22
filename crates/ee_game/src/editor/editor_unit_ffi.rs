@@ -14,9 +14,9 @@ use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
 pub(crate) fn rotate(form: usize, input: RotationInput, sim_world: &mut ee_sim::World) {
-    if let Some((angle, owner, session)) = crate::editor::editor_form_ffi::rotate_units(form, input) {
+    if let Some((angle, owner)) = crate::editor::editor_form_ffi::rotate_units(form, input) {
         // Turning the selection may reenter the editor. Release both model locks first.
-        crate::menu::shell_calls::rotate(&mut crate::ui_host::game_cpp::Ffi, angle, owner, &session, sim_world);
+        crate::menu::shell_calls::rotate(&mut crate::ui_host::game_cpp::Ffi, angle, owner, sim_world);
     }
 }
 
@@ -373,7 +373,7 @@ impl UnitHost for Host<'_> {
     }
 
     fn lock_ghosts(&mut self, lock: bool) {
-        let section = &self.session.ghost_units.section;
+        let section = &self.owner.ghost_section;
         if lock {
             section.enter();
         } else {

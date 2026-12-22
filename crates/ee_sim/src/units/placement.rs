@@ -267,12 +267,8 @@ impl Change {
                     units.add_holder(id);
                     w.active_lists.placements.push((handle, creator));
                 }
-                return;
             }
-            Self::Reset => {
-                units.chain_first = None;
-                return;
-            }
+            Self::Reset => units.chain_first = None,
             Self::Unlink => unlink_in(units, unit),
             Self::Link(after) => link_after(units, unit, after),
             Self::Place { anchor, x } => {
@@ -296,9 +292,6 @@ impl Change {
                 link_after(units, unit, at);
             }
         }
-        // StoreLinked only publishes membership. An intermediate detached
-        // state in a link/resort is never visible outside this transaction.
-        w.with_unit_store_ctx(|s, _| s.sync_map_link(unit as u64));
     }
 }
 

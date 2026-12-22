@@ -1,19 +1,18 @@
-//! Evaluate one unit AI script step. The live state is compared with its recorded
-//! counterpart before evaluating triggers. A callback can replace the unit,
-//! its goal or its command, so no script or World borrow survives a callback.
+//! Evaluate one unit AI script step. A callback can replace the unit,
+//! its goal or its command, so no unit or World borrow survives a callback.
 //! Trigger times use wrapping 32-bit arithmetic.
 
 use crate::units::eu_more::record::UnitEdit;
+use crate::units::rec::UnitRef;
 use crate::units::script::{self, Trigger};
 use crate::units::step::UnitStep;
-use crate::units::store::EeUnitRecord;
 use crate::units::uck_kinds::{ActionChange, ClassUpdate};
 use std::ops::ControlFlow::{self, Break, Continue};
+use std::sync::Arc;
 
 use crate::unit_ids::EEUnitActionID;
 
-/// What `AIStep` reads of the unit: from its record, or from the members when it has none (a killed unit still
-/// stepped).
+/// What `AIStep` reads of the unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct EeUnitsAIState {
     /// `mCommand ? mCommand->mType : 0`
@@ -24,17 +23,14 @@ struct EeUnitsAIState {
     goal_kind: i32,
 }
 
-impl EeUnitsAIState {
-    fn of(r: &EeUnitRecord) -> Self {
-        EeUnitsAIState { command: r.command, next_trigger_time: r.next_trigger_time, goal_kind: r.goal_kind }
-    }
-}
-
 /// Unit fields consumed together before AIStep can invoke any game callbacks.
+/// The script follows `command`, the handle behind `state.command`.
 #[derive(Clone, Copy)]
 struct AIUnit {
     id: u32,
     is_citizen: bool,
+    command: u64,
+    goal: Option<crate::ids::GoalId>,
     state: EeUnitsAIState,
 }
 
@@ -44,6 +40,8 @@ impl AIUnit {
         Self {
             id: unit.id(),
             is_citizen: cx.mIsCitizen,
+            command: unit.command_handle(),
+            goal: unit.goal_id(),
             state: EeUnitsAIState {
                 command: i64::from(unit.command_type()),
                 next_trigger_time: i64::from(cx.mNextTriggerTime),
@@ -53,59 +51,29 @@ impl AIUnit {
     }
 }
 
-/// The live note words precede the store comparison. Only the state used
-/// by the AI decision is replaced by a matching record.
-struct StepRead {
-    words: [u32; 3],
-    unit: AIUnit,
-    command: u64,
-    capture: bool,
-    gather_action: Option<u32>,
-}
-
-fn recorded_state(
-    store: &mut crate::units::store::StoreCtx<'_>,
-    reads: &mut crate::units::step::Reads,
-    id: u32,
-    object: u64,
-    live: EeUnitsAIState,
-) -> EeUnitsAIState {
-    if let Some(record) = store.get(id).filter(|r| r.object == object) {
-        let value = EeUnitsAIState::of(record);
-        reads.mismatches += u32::from(value != live);
-        value
-    } else {
-        reads.unrecorded += 1;
-        live
-    }
-}
-
 impl UnitStep<'_> {
-    /// Keep the command handle together with its recorded state. The latter
-    /// can disagree with the current unit, so the script always follows the
-    /// live handle while the decision uses the reconciled command type.
-    fn read_ai(&mut self, previous_id: Option<u32>, time: i64) -> StepRead {
-        let object = self.handle;
-        let world = &mut *self.world;
-        let (mut unit, command, goal) = self
-            .key
-            .and_then(|key| crate::world::UnitView::from_world_id(world, key))
-            .map(|u| (AIUnit::read(world, u), u.command_handle(), u.goal_id()))
-            .unwrap_or((
-                AIUnit { id: 0, is_citizen: false, state: EeUnitsAIState { goal_kind: -1, ..Default::default() } },
-                0,
-                None,
-            ));
-        let words = [unit.state.command as u32, unit.state.next_trigger_time as u32, time as u32];
-        let id = previous_id.unwrap_or(unit.id);
-        unit.state = world.with_unit_store_ctx(|store, diagnostics| {
-            recorded_state(store, &mut diagnostics.unit_notes().reads, id, object, unit.state)
-        });
-        // The store may supply a different goal kind, but IsActive always
-        // consults the unit's current goal. No callback intervenes here.
+    /// A unit that is gone reads as one with no command and no goal.
+    fn read_ai(&self) -> AIUnit {
+        self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)).map_or(
+            AIUnit {
+                id: 0,
+                is_citizen: false,
+                command: 0,
+                goal: None,
+                state: EeUnitsAIState { goal_kind: -1, ..Default::default() },
+            },
+            |unit| AIUnit::read(self.world, unit),
+        )
+    }
+
+    /// The idle action of a citizen whose gather goal is no longer active.
+    fn gather_action(&self, unit: &AIUnit) -> Option<u32> {
         let gather = unit.is_citizen && unit.state.goal_kind == i32::from(crate::units::gather::GOAL_GATHER);
-        let gather_action = if previous_id.is_none() && gather { inactive_action(world, goal) } else { None };
-        StepRead { words, unit, command, capture: self.capture, gather_action }
+        if gather {
+            inactive_action(self.world, unit.goal)
+        } else {
+            None
+        }
     }
 }
 
@@ -178,8 +146,9 @@ impl UnitStep<'_> {
             .map_or(0, |c| c.as_handle())
     }
     fn change_command(&mut self, action: u64) -> ActionChange {
-        UnitEdit::Command(action).apply_in(self.world, self.handle);
-        ActionChange::for_unit(self.world, self.handle)
+        let unit = self.unit();
+        UnitEdit::Command(action).apply_in(self.world, unit);
+        ActionChange::for_unit(self.world, unit)
     }
 }
 
@@ -200,88 +169,88 @@ impl Evaluation {
     }
 }
 
-/// One trigger is stable across condition calls. A later trigger is read
-/// from the script only if this one failed to select an action.
-struct Conditions {
-    trigger: Trigger,
-    next: usize,
-    finished: bool,
-}
-
-impl Conditions {
-    fn pick(&self, passed: bool) -> Evaluation {
-        let t = &self.trigger;
-        let (id, action) = if passed { (t.true_id, t.true_action) } else { (t.false_id, t.false_action) };
+impl Trigger {
+    fn pick(&self, passed: bool, finished: bool) -> Evaluation {
+        let (id, action) = if passed { (self.true_id, self.true_action) } else { (self.false_id, self.false_action) };
         if id == 0 {
             Evaluation::NoAction
-        } else if self.finished {
+        } else if finished {
             Evaluation::GoalFinished
         } else {
             Evaluation::Command(action)
         }
     }
+}
 
-    fn advance(&mut self, event: Option<i32>) -> ControlFlow<Evaluation, u32> {
-        let all = self.trigger.all_of;
-        if !all && !self.trigger.any_of {
+/// The place in a command's triggers. A later trigger is evaluated only if the ones before it selected no action.
+/// The script is immutable, so sharing its triggers keeps them stable across the condition calls.
+struct ScriptCursor {
+    triggers: Arc<Vec<Trigger>>,
+    index: usize,
+    /// The next condition of that trigger, and whether one of them found its goal finished.
+    condition: usize,
+    finished: bool,
+}
+
+impl ScriptCursor {
+    /// A command that is not registered has no triggers.
+    fn new(world: &crate::World, command: u64) -> Self {
+        Self::over(script::action_triggers(world, command).unwrap_or_default())
+    }
+
+    fn over(triggers: Arc<Vec<Trigger>>) -> Self {
+        Self { triggers, index: 0, condition: 0, finished: false }
+    }
+
+    fn advance(&mut self, mut event: Option<i32>) -> ControlFlow<Evaluation, u32> {
+        while let Some(trigger) = self.triggers.get(self.index) {
+            match Self::evaluate(trigger, &mut self.condition, &mut self.finished, event.take()) {
+                Break(Evaluation::NoAction) => {
+                    self.index += 1;
+                    self.condition = 0;
+                    self.finished = false;
+                }
+                step => return step,
+            }
+        }
+        Break(Evaluation::NoAction)
+    }
+
+    fn evaluate(
+        trigger: &Trigger,
+        next: &mut usize,
+        finished: &mut bool,
+        event: Option<i32>,
+    ) -> ControlFlow<Evaluation, u32> {
+        let all = trigger.all_of;
+        if !all && !trigger.any_of {
             return Break(Evaluation::NoAction);
         }
         if let Some(event) = event {
             // Remember a finished goal even when a later all-of condition fails.
-            self.finished |= event == 2;
+            *finished |= event == 2;
             let passed = event != 0;
             if passed != all {
-                return Break(self.pick(passed));
+                return Break(trigger.pick(passed, *finished));
             }
         }
-        let Some(&id) = self.trigger.conditions.get(self.next) else {
-            return Break(self.pick(all));
+        let Some(&id) = trigger.conditions.get(*next) else {
+            return Break(trigger.pick(all, *finished));
         };
-        self.next += 1;
+        *next += 1;
         Continue(id as u32)
-    }
-}
-
-struct ScriptCursor {
-    command: u64,
-    index: usize,
-    current: Option<Conditions>,
-}
-
-impl ScriptCursor {
-    fn new(command: u64) -> Self {
-        Self { command, index: 0, current: None }
-    }
-
-    fn advance(&mut self, world: &crate::World, mut event: Option<i32>) -> ControlFlow<Evaluation, u32> {
-        loop {
-            let mut conditions = match self.current.take() {
-                Some(current) => current,
-                None => {
-                    let Some(trigger) = script::trigger_view(world, self.command, self.index) else {
-                        return Break(Evaluation::NoAction);
-                    };
-                    self.index += 1;
-                    Conditions { trigger, next: 0, finished: false }
-                }
-            };
-            match conditions.advance(event.take()) {
-                Break(Evaluation::NoAction) => {}
-                Break(result) => return Break(result),
-                Continue(trigger) => {
-                    self.current = Some(conditions);
-                    return Continue(trigger);
-                }
-            }
-        }
     }
 }
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Effect {
-    Check { class: u64, trigger: u32 },
+    Check {
+        class: u64,
+        trigger: u32,
+    },
     Start(u32),
-    Changed(ActionChange),
+    /// Boxed: most effects are checks, and the sweep moves every effect.
+    Changed(Box<ActionChange>),
     DropGoals,
     Camouflage(u64),
 }
@@ -327,9 +296,10 @@ impl AiStep {
     pub(super) fn tick(
         &mut self,
         world: &mut crate::World,
-        unit: u64,
+        unit: impl Into<UnitRef>,
         answer: Option<Answer>,
     ) -> ControlFlow<Option<ClassUpdate>, Effect> {
+        let unit = unit.into();
         match self.advance(UnitStep::for_tick(world, unit), answer) {
             Some(effect) => Continue(effect),
             None => Break(ClassUpdate::for_unit(world, unit)),
@@ -348,26 +318,27 @@ impl AiStep {
             match std::mem::replace(&mut self.phase, Phase::Finish) {
                 Phase::Begin => {
                     let time = i64::from(step.world.game_time_ms() as i32);
-                    let read = step.read_ai(None, time);
-                    self.id = read.unit.id;
-                    self.before = read.words;
-                    self.capture = read.capture;
-                    if let Some(action) = read.gather_action {
+                    let unit = step.read_ai();
+                    self.id = unit.id;
+                    self.before = [unit.state.command as u32, unit.state.next_trigger_time as u32, time as u32];
+                    self.capture = step.capture;
+                    if let Some(action) = step.gather_action(&unit) {
                         self.out.path = 1;
                         self.out.action = action;
                         self.phase = Phase::AfterStart { check_idle: false };
                         return Some(Effect::Start(action));
-                    } else if read.command == 0 {
+                    } else if unit.command == 0 {
                         self.out.path = 2;
-                    } else if read.unit.state.waiting(time) {
+                    } else if unit.state.waiting(time) {
                         self.out.path = 3;
                     } else {
                         self.out.path = 4;
-                        self.phase = Phase::Evaluate { script: ScriptCursor::new(read.command), after_drop: false };
+                        self.phase =
+                            Phase::Evaluate { script: ScriptCursor::new(step.world, unit.command), after_drop: false };
                     }
                 }
                 Phase::Evaluate { mut script, after_drop } => {
-                    let result = match script.advance(step.world, event.take()) {
+                    let result = match script.advance(event.take()) {
                         Continue(trigger) => {
                             self.phase = Phase::Evaluate { script, after_drop };
                             return Some(Effect::Check { class: step.script_class(), trigger });
@@ -393,27 +364,27 @@ impl AiStep {
                     }
                 }
                 Phase::AfterDrop => {
-                    let read = step.read_ai(Some(self.id), 0);
-                    if read.unit.state.goal_kind < 0 {
+                    let unit = step.read_ai();
+                    if unit.state.goal_kind < 0 {
                         self.phase = Phase::AfterStart { check_idle: true };
                         return Some(Effect::Start(EEUnitActionID::kActionIdle as u32));
                     }
-                    self.phase = Phase::Evaluate { script: ScriptCursor::new(read.command), after_drop: true };
+                    self.phase =
+                        Phase::Evaluate { script: ScriptCursor::new(step.world, unit.command), after_drop: true };
                 }
                 Phase::AfterStart { check_idle } => {
                     if check_idle {
                         self.phase = Phase::CheckIdle;
                     }
-                    return Some(Effect::Changed(ActionChange::for_unit(step.world, step.handle)));
+                    return Some(Effect::Changed(Box::new(ActionChange::for_unit(step.world, step.unit()))));
                 }
                 Phase::AfterCamouflage(action) => {
                     self.phase = Phase::CheckIdle;
-                    return Some(Effect::Changed(step.change_command(action)));
+                    return Some(Effect::Changed(Box::new(step.change_command(action))));
                 }
                 Phase::CheckIdle => {
-                    let state = step.read_ai(Some(self.id), 0).unit.state;
-                    if state.command as u32 == EEUnitActionID::kActionIdle as u32 {
-                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(350)).apply_in(step.world, step.handle);
+                    if step.read_ai().state.command as u32 == EEUnitActionID::kActionIdle as u32 {
+                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(350)).apply_in(step.world, step.unit());
                     }
                 }
                 Phase::Finish => {
@@ -486,41 +457,6 @@ mod tests {
         cx.mNextTriggerTime = 9;
         assert_eq!(read(&world).state, EeUnitsAIState { command: 0, next_trigger_time: 9, goal_kind: -1 });
     }
-
-    #[test]
-    fn live_words_precede_the_store_comparison_and_stale_ids_fall_back() {
-        let mut world = crate::World::new();
-        let mut unit = Box::new(crate::world::Unit::new(true));
-        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        unit.rts.mUnitID = 17;
-        unit.complex.mNextTriggerTime = 33;
-        let (_, object) = world.units_mut().insert(unit, true);
-        let saved = EeUnitRecord { id: 17, object, goal_kind: -1, next_trigger_time: 91, ..Default::default() };
-        world.with_unit_store_ctx(|store, _| store.insert(saved));
-        let start = UnitStep::new(&mut world, object, true).read_ai(None, 81);
-        assert!(start.capture);
-        assert_eq!(start.words, [0, 33, 81]);
-        assert_eq!(start.unit.state.next_trigger_time, 91);
-        assert_eq!(world.shared.recording.unit_notes().reads.mismatches, 1);
-        let (_, other) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.with_unit_store_ctx(|store, _| store.insert(EeUnitRecord { object: other, ..saved }));
-        let next = UnitStep::new(&mut world, object, false).read_ai(Some(17), 0);
-        assert_eq!(next.unit.state.next_trigger_time, 33);
-        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
-    }
-
-    #[test]
-    fn the_members_are_read_when_the_store_has_no_record() {
-        let mut world = crate::World::new();
-        let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.complex.mNextTriggerTime = 7;
-        let (_, object) = world.units_mut().insert(u, true);
-        let read = UnitStep::new(&mut world, object, false).read_ai(None, 900);
-        assert_eq!(read.unit.state, EeUnitsAIState { command: 0, next_trigger_time: 7, goal_kind: -1 });
-        assert_eq!(read.words, [0, 7, 900]);
-        assert_eq!(world.shared.recording.unit_notes().reads.unrecorded, 1);
-    }
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
@@ -535,11 +471,13 @@ mod tests {
             inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState),
             Some(EEUnitActionID::kActionIdle as u32)
         );
-        assert_eq!(UnitStep::new(&mut world, object, false).read_ai(None, 0).gather_action, None);
+        let action = |world: &mut crate::World| {
+            let step = UnitStep::new(world, object, false);
+            step.gather_action(&step.read_ai())
+        };
+        assert_eq!(action(&mut world), None);
         world.units_mut().get_mut(id).unwrap().complex.mIsCitizen = true;
-        let first = UnitStep::new(&mut world, object, false).read_ai(None, 0);
-        assert_eq!(first.gather_action, Some(EEUnitActionID::kActionIdle as u32));
-        assert_eq!(UnitStep::new(&mut world, object, false).read_ai(Some(0), 0).gather_action, None);
+        assert_eq!(action(&mut world), Some(EEUnitActionID::kActionIdle as u32));
         crate::units::goal_obj::dealloc_in(&mut world, goal);
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), Some(0));
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = None;
@@ -598,11 +536,11 @@ mod tests {
     #[test]
     fn all_of_stops_at_the_first_false_and_any_of_at_the_first_true() {
         let t = Trigger { false_id: 2, false_action: 22, ..triggered(&[10, 11, 12], 21) };
-        let mut all = Conditions { trigger: t.clone(), next: 0, finished: false };
+        let mut all = ScriptCursor::over(Arc::new(vec![t.clone()]));
         assert_eq!(all.advance(None), Continue(10));
         assert_eq!(all.advance(Some(1)), Continue(11));
         assert_eq!(all.advance(Some(0)), Break(Evaluation::Command(22)));
-        let mut any = Conditions { trigger: Trigger { all_of: false, any_of: true, ..t }, next: 0, finished: false };
+        let mut any = ScriptCursor::over(Arc::new(vec![Trigger { all_of: false, any_of: true, ..t }]));
         assert_eq!(any.advance(None), Continue(10));
         assert_eq!(any.advance(Some(0)), Continue(11));
         assert_eq!(any.advance(Some(1)), Break(Evaluation::Command(21)));
@@ -612,7 +550,7 @@ mod tests {
     fn handled_goal_survives_a_later_failed_condition_only_when_the_branch_picks() {
         for false_id in [0, 2] {
             let t = Trigger { false_id, any_of: true, ..triggered(&[7, 9], 21) };
-            let mut all = Conditions { trigger: t, next: 0, finished: false };
+            let mut all = ScriptCursor::over(Arc::new(vec![t]));
             assert_eq!(all.advance(None), Continue(7));
             assert_eq!(all.advance(Some(2)), Continue(9));
             let expected = if false_id == 0 { Evaluation::NoAction } else { Evaluation::GoalFinished };
@@ -627,9 +565,11 @@ mod tests {
         let missing = Trigger { true_id: 0, ..triggered(&[8], 42) };
         let any = Trigger { any_of: true, false_id: 3, false_action: 19, ..Default::default() };
         let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![disabled, missing, any, triggered(&[], 99)]);
-        let mut cursor = ScriptCursor::new(command);
-        assert_eq!(cursor.advance(&w, None), Continue(8));
-        assert_eq!(cursor.advance(&w, Some(2)), Break(Evaluation::Command(19)));
+        let mut cursor = ScriptCursor::new(&w, command);
+        assert_eq!(cursor.advance(None), Continue(8));
+        // The second trigger found a finished goal, which the third one's pick does not see.
+        assert_eq!(cursor.advance(Some(2)), Break(Evaluation::Command(19)));
+        assert_eq!(ScriptCursor::new(&w, 1).advance(None), Break(Evaluation::NoAction));
     }
 
     #[test]
@@ -654,12 +594,11 @@ mod tests {
         w.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
         assert_eq!(
             ai.advance(UnitStep::new(&mut w, handle, true), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(crate::world::UnitView::from_world_id(&w, id).unwrap().command_handle(), idle);
         assert_eq!(ai.advance(UnitStep::new(&mut w, handle, true), None), None);
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
-        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 2);
         let mut expected = crate::units::notes::Notes::default();
         expected.state(STATE_CONDITION, 17, &[10, 1]);
         expected.state(STATE_CONDITION, 17, &[11, 1]);
@@ -684,7 +623,6 @@ mod tests {
         let answer = Some(Answer { trigger: 13, event: 2 });
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), answer), None);
         assert_eq!((ai.out.first, ai.out.second), (2, 2));
-        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 3);
     }
 
     #[test]
@@ -704,14 +642,13 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Camouflage(idle)));
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         // The action notification changes the command again before the idle check.
         UnitEdit::Command(command).apply_in(&mut w, handle);
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, 1));
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 0);
-        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 3);
     }
 
     #[test]
@@ -728,12 +665,11 @@ mod tests {
         UnitEdit::Command(idle).apply_in(&mut w, handle);
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.first, ai.out.second), (2, u32::MAX));
         assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
-        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 3);
     }
 
     #[test]
@@ -765,26 +701,9 @@ mod tests {
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), Some(Effect::Start(5000)));
         assert_eq!(
             ai.advance(UnitStep::for_tick(&mut w, handle), None),
-            Some(Effect::Changed(ActionChange::for_unit(&w, handle)))
+            Some(Effect::Changed(ActionChange::for_unit(&w, handle).into()))
         );
         assert_eq!(ai.advance(UnitStep::for_tick(&mut w, handle), None), None);
         assert_eq!((ai.out.path, ai.out.action), (1, 5000));
-        assert_eq!(w.shared.recording.unit_notes().reads.unrecorded, 2);
-    }
-
-    #[test]
-    fn exhausted_script_uses_the_recorded_idle_state_once_for_the_final_check() {
-        let mut w = crate::World::new();
-        let command = action(&mut w, EEUnitActionID::kActionTakeoff, vec![]);
-        let (id, object) = add_unit(&mut w, command);
-        let rec = EeUnitRecord { id: 17, object, command: 5000, goal_kind: -1, ..Default::default() };
-        w.with_unit_store_ctx(|store, _| store.insert(rec));
-        let mut ai = AiStep::new();
-        assert!(EeUnitsAIState::of(&rec).waiting(1));
-        assert!(!EeUnitsAIState::of(&rec).waiting(0));
-        assert_eq!(ai.advance(UnitStep::for_tick(&mut w, object), None), None);
-        assert_eq!((ai.out.path, ai.out.first, ai.out.second), (4, 0, u32::MAX));
-        assert_eq!(w.shared.recording.unit_notes().reads.mismatches, 2);
-        assert_eq!(w.units().get(id).unwrap().complex.mNextTriggerTime, 350);
     }
 }

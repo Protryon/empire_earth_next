@@ -694,7 +694,7 @@ impl UcHost for Mock {
     fn ripple_step(
         &mut self,
         _: u64,
-        unit: u64,
+        unit: crate::units::rec::UnitRef,
         projectile: bool,
         sim_world: &crate::World,
     ) -> Option<crate::units::uc_anim::RippleStep> {
@@ -702,10 +702,10 @@ impl UcHost for Mock {
         if projectile || self.current_tile == 0 || !RippleStep::water(self.terrain) {
             return None;
         }
-        self.wake_reads.push(unit);
+        self.wake_reads.push(unit.handle);
         Some(RippleStep {
             timer: self.wake,
-            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit, sim_world),
+            rate: self.group_inverse.unwrap_or(0.25) * self.unit_velocity(unit.handle, sim_world),
             interval: self.ripple_interval,
             tick: self.clock.ms,
         })
@@ -916,7 +916,13 @@ impl UcHost for Mock {
         0.
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, _sim_world: &mut crate::World) {
+    fn edit_unit(
+        &mut self,
+        unit: impl Into<crate::units::rec::UnitRef>,
+        edit: UnitEdit,
+        _sim_world: &mut crate::World,
+    ) {
+        let unit = unit.into().handle;
         self.edits.push((self.log.len(), unit, edit));
     }
 

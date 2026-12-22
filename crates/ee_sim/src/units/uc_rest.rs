@@ -3,6 +3,7 @@
 
 use crate::combat::EeCombatElevationIn;
 use crate::ids::{ClassId, GoalId};
+use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
@@ -365,7 +366,7 @@ impl ResourceOrigin {
 }
 
 /// `EEComplexUnit::UpdateOrbitals()`: each orbital's update.
-pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: impl Into<UnitRef>, sim_world: &mut crate::World) {
     h.edit_unit(unit, UnitEdit::AdvanceOrbitals, sim_world);
 }
 

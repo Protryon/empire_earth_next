@@ -344,7 +344,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     }
     world_unload_media(owner, &session.environment, sim_world);
     {
-        let _guard = session.ghost_units.section.lock();
+        let _guard = owner.ghost_section.lock();
         clear_ghosts(owner, sim_world);
     }
     let env = crate::gamecpp::records::world_fields(&sim_world.shared).mEnvironmentManager as P;
@@ -565,8 +565,7 @@ fn world_remove_all_units(owner: &crate::sim_world::WorldCell, sim_world: &mut e
 pub fn clear_ghosts(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let _world = super::WorldReadGuard::acquire();
     if ee_sim::app::ghosts::count_in(sim_world) != 0 {
-        let session = owner.shared();
-        let _guard = session.ghost_units.section.lock();
+        let _guard = owner.ghost_section.lock();
         super::ghost_preview::clear_locked(owner, sim_world);
     }
 }

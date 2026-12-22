@@ -2269,7 +2269,11 @@ fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i
     );
     let sample = || {
         s.read(|w, _| {
-            super::trace_line::TraceSample::from_player(g.t.view().map_or(now, |v| v.game_time() as u32), g.me.view(w))
+            super::trace_line::TraceSample::from_player(
+                w,
+                g.t.view().map_or(now, |v| v.game_time() as u32),
+                g.me.view(w),
+            )
         })
     };
     if let Some(ids) = members {
@@ -2446,6 +2450,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             for members in super::trace_line::member_lists(&ids) {
                 s.read(|world, _| {
                     super::trace_line::TraceSample::from_player(
+                        world,
                         g.t.view().map_or(world.saved_physics().mGameTime as u32, |v| v.game_time() as u32),
                         g.me.view(world),
                     )

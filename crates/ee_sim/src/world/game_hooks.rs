@@ -63,8 +63,8 @@ pub struct SharedWorld {
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
     pub minimap: Arc<crate::app::minimap_state::MiniMap>,
-    /// Recursive section shared by simulation placement, the editor and rendering.
-    /// Never wait on it while borrowing the arena.
+    /// Whether the placement ghosts are drawn. The game's section around a walk over them
+    /// is `WorldCell::ghost_section`.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
     /// The local player is out of the game or only watches it. The network threads read it to hold back the orders

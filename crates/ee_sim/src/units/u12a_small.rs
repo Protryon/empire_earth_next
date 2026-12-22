@@ -43,7 +43,7 @@ pub fn set_location<H: CuHost + ?Sized>(
 }
 
 /// Tile movement can change contacts and animation. Update the physical model
-/// and the unit store's position only after those callbacks finish.
+/// only after those callbacks finish.
 fn commit_position<H: CuHost + ?Sized>(
     _h: &mut H,
     unit: u64,
@@ -69,7 +69,7 @@ pub(super) fn push_to<H: CuHost + ?Sized>(
     Position::Contact(push).place(h, unit, sim_world)
 }
 
-/// Keep the position mirror and the post-contact push state together.
+/// Keep the position and the post-contact push state together.
 /// Starting a shuffle can replace the model. Resume only the frame/time
 /// update in that case, without overwriting a pose changed by the callback.
 #[cfg(not(test))]

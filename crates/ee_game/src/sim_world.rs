@@ -27,6 +27,7 @@ pub(crate) fn check_capture(
         if let Err(err) = recording.flush() {
             eprintln!("Could not write simulation capture: {err}");
         }
+        crate::game_log::finish();
         std::process::exit(3);
     }
 }
@@ -141,6 +142,9 @@ pub struct WorldCell {
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
+    /// Held around a walk or a rebuild of the placement ghosts (`mGhostUnitsLock`), whose
+    /// media callbacks run between two borrows of the world.
+    pub(crate) ghost_section: std::sync::Arc<ee_base::ts::ReentrantMutex>,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -252,6 +256,7 @@ impl WorldCell {
             voices: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
+            ghost_section: Default::default(),
             build: OnceLock::new(),
             farms: Default::default(),
             cheats: Default::default(),
@@ -286,6 +291,7 @@ impl WorldCell {
             voices: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
+            ghost_section: Default::default(),
             build: OnceLock::new(),
             farms: Default::default(),
             cheats: Default::default(),

@@ -542,7 +542,7 @@ impl PathSearch {
             let nanos = (profile.now)().duration_since(start).as_nanos() as u64;
             let goal = self.goal();
             let id = crate::world::UnitView::from_world_handle(sim, goal.unit).map_or(0, |u| u.id());
-            profile.samples.lock().unwrap().push(SearchSample {
+            profile.samples.borrow_mut().push(SearchSample {
                 id,
                 bounded: self.bounded,
                 fresh,
@@ -785,7 +785,7 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
-    profile: std::sync::OnceLock<SearchProfile>,
+    profile: std::cell::OnceCell<SearchProfile>,
     pub(super) bounded: u64,
     // A reset can retire a bounded search even while ASRN owns its
     // machine. The installation remains live across that reset.
@@ -1857,13 +1857,13 @@ pub struct SearchSample {
 #[derive(Debug)]
 struct SearchProfile {
     now: fn() -> std::time::Instant,
-    samples: std::sync::Mutex<Vec<SearchSample>>,
+    samples: std::cell::RefCell<Vec<SearchSample>>,
 }
 
 /// Enable profiling for this world using the driver's clock and drain the previous frame.
 pub fn take_search_samples(world: &crate::World, now: fn() -> std::time::Instant) -> Vec<SearchSample> {
     let profile = world.tile_searches.profile.get_or_init(|| SearchProfile { now, samples: Default::default() });
-    std::mem::take(&mut *profile.samples.lock().unwrap())
+    profile.samples.take()
 }
 
 #[cfg(test)]

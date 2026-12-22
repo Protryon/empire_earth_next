@@ -306,7 +306,7 @@ fn put_ghosts(
     ty: i32,
     sim_world: &mut ee_sim::World,
 ) {
-    let guard = session.ghost_units.section.lock();
+    let guard = owner.ghost_section.lock();
     session.ghost_units.set_visible(true);
     use ee_sim::{app::ghosts, units::obj_fields::GhostKey};
     let n = ghosts::count_in(sim_world);
@@ -372,12 +372,8 @@ fn put_ghosts(
 }
 
 /// Copy each tile and its placement result from the same world, in list order.
-fn ghost_text(
-    _owner: &'static crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &ee_sim::World,
-) -> String {
-    let _guard = session.ghost_units.section.lock();
+fn ghost_text(owner: &'static crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> String {
+    let _guard = owner.ghost_section.lock();
     {
         let world = sim_world;
         use ee_sim::units::obj_fields::GhostKey;
@@ -399,14 +395,10 @@ fn ghost_text(
     }
 }
 
-fn clear_ghosts(
-    owner: &'static crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
-    sim_world: &mut ee_sim::World,
-) {
+fn clear_ghosts(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     #[cfg(test)]
     let _ = owner;
-    let guard = session.ghost_units.section.lock();
+    let guard = owner.ghost_section.lock();
     #[cfg(not(test))]
     crate::gamecpp::world::clear_ghosts(owner, sim_world);
     drop(guard);
@@ -681,7 +673,7 @@ fn with_command(
             if a == 0 {
                 return;
             }
-            let guard = owner().ghost_units.section.lock();
+            let guard = target().0.ghost_section.lock();
             let _world = target().0;
             let count = ee_sim::app::ghosts::count_in(sim_world);
             for k in 0..count {
@@ -775,11 +767,11 @@ fn with_command(
                 );
             }
             put_ghosts(target().0, owner(), l(3), l(4), sim_world);
-            out.push(ghost_text(target().0, owner(), sim_world));
+            out.push(ghost_text(target().0, sim_world));
         }),
         "ghostat" => Box::new(|out, sim_world| {
             put_ghosts(target().0, owner(), l(1), l(2), sim_world);
-            out.push(ghost_text(target().0, owner(), sim_world));
+            out.push(ghost_text(target().0, sim_world));
         }),
         "placeghost" | "drop" => Box::new(|out, sim_world| {
             // placeghost PLAYER [UNIT] | drop [UNIT]
@@ -809,7 +801,7 @@ fn with_command(
             if let Some(tab) = &tab {
                 tab.set_under_mouse(-1);
             }
-            clear_ghosts(target().0, owner(), sim_world);
+            clear_ghosts(target().0, sim_world);
             out.push(format!("  placed {}", if placed { "1" } else { "0" }));
         }),
         "cancelmove" => Box::new(|_, sim_world| {
@@ -820,7 +812,7 @@ fn with_command(
                     action.cancel(sim_world);
                 }
             }
-            clear_ghosts(target().0, owner(), sim_world);
+            clear_ghosts(target().0, sim_world);
         }),
         // check ID 0|1: SetChecked, which fires the box's checked or unchecked event. The hide-UI box (0x12) shows
         // the UI while checked: EESEEHideUI posts the check state as EESEEChangeViewport's flag, which calls

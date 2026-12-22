@@ -133,6 +133,18 @@ impl UnitAddress for SavedComplex {
 
 pub trait UnitAddress: Copy {
     fn handle(self, world: &crate::World) -> u64;
+    /// The unit at `handle`, which is this address's own.
+    fn id(self, world: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+        world.units().id_of_handle(handle)
+    }
+}
+impl UnitAddress for super::rec::UnitRef {
+    fn handle(self, _: &crate::World) -> u64 {
+        self.handle
+    }
+    fn id(self, world: &crate::World, _: u64) -> Option<crate::ids::UnitId> {
+        self.id_in(world.units())
+    }
 }
 impl UnitAddress for u64 {
     fn handle(self, _: &crate::World) -> u64 {
@@ -153,7 +165,7 @@ impl UnitQueries {
 impl<U: UnitAddress> UnitQueries<U> {
     pub(crate) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
         let handle = self.unit.handle(world);
-        Target { world, handle, unit: world.units().id_of_handle(handle), dispatch: self.class }
+        Target { world, handle, unit: self.unit.id(world, handle), dispatch: self.class }
     }
 
     pub(crate) fn inspect_target_for<R>(
@@ -197,7 +209,7 @@ impl Target<'_> {
         self.animation() != super::uc_anim::UnitGraphic::attack_set(self.world, self.unit())
     }
     pub(super) fn swimming(&self) -> bool {
-        self.unit().is_some_and(|unit| super::pm_host::is_swimming_in(self.world, unit.as_handle()))
+        self.unit().and_then(|unit| super::pm_host::swim_state(self.world, unit)).unwrap_or(false)
     }
     pub(crate) fn aircraft_carrier(&self) -> bool {
         self.inspect_class(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()

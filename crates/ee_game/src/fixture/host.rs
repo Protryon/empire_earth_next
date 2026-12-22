@@ -216,6 +216,7 @@ pub fn stderr(text: &str) {
 
 /// The process's `exit(code)` (its handlers and the streams' flush run, as the C++ fixture's call).
 pub fn exit(code: i32) -> ! {
+    crate::game_log::finish();
     std::process::exit(code)
 }
 

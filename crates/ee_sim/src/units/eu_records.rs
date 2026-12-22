@@ -25,7 +25,7 @@ pub(crate) enum UnitEdit {
 }
 
 impl UnitEdit {
-    pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: u64) {
+    pub(in crate::units) fn apply_in(self, w: &mut crate::World, unit: impl Into<rec::UnitRef>) {
         // Stage the new owner before assigning the slot, even during a reload.
         let owner = if let Self::Player(handle) = self {
             w.player_id_of_addr(handle as usize).or_else(|| {
@@ -36,7 +36,7 @@ impl UnitEdit {
         } else {
             None
         };
-        let Some(id) = rec::unit_id_in(w, unit) else { return };
+        let Some(id) = unit.into().id_in(w.units()) else { return };
         let attacker = if let Self::LastAttacker(a) = self { rec::unit_id_in(w, a) } else { None };
         let class = if let Self::Class(a) = self { w.unit_classes().id_of_handle(a) } else { None };
         let pos = if let Self::Tile(x, y) = self {

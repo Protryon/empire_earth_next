@@ -193,3 +193,28 @@ fn an_id_kept_as_an_integer_decodes_checked() {
     assert_ne!(stale, second);
     assert!(!b.contains(stale) && b.contains(second));
 }
+
+#[test]
+fn queued_count_changes_apply_in_order_and_skip_models_that_went() {
+    let mut b = BuiltModels::default();
+    let (kept, released) = (quad(&mut b, true), quad(&mut b, true));
+    b.reference(kept);
+    b.reference(released);
+    let counts = BuiltCounts::default();
+    // An effect starts and ends on one model, and holds another whose owner lets go before the changes arrive.
+    counts.reference(kept);
+    counts.dereference(kept);
+    counts.reference(released);
+    let _ = counts.apply(&mut b);
+    b.dereference(released);
+    assert!(b.contains(kept) && b.contains(released));
+    counts.dereference(released);
+    let _ = counts.apply(&mut b);
+    assert!(b.contains(kept) && !b.contains(released));
+    // Nothing is applied twice, and a late change cannot reach the model made in the freed slot.
+    counts.dereference(released);
+    let replacement = quad(&mut b, true);
+    let _ = counts.apply(&mut b);
+    let _ = counts.apply(&mut b);
+    assert!(b.contains(kept) && b.contains(replacement));
+}

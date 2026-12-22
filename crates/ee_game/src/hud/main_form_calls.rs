@@ -255,11 +255,11 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             0
         }
         EE_SCREENS_MF_OP_GHOST_LOCK => {
-            if let Some(session) = &rec.session {
+            if let Some(owner) = rec.owner {
                 if a != 0 {
-                    session.ghost_units.section.enter()
+                    owner.ghost_section.enter()
                 } else {
-                    session.ghost_units.section.leave()
+                    owner.ghost_section.leave()
                 }
             }
             0

@@ -101,8 +101,7 @@ fn screen(_: bool) -> u32 {
     0
 }
 fn terrain() -> &'static ee_sim::terrain::TerrainField {
-    static EMPTY: std::sync::OnceLock<ee_sim::terrain::TerrainField> = std::sync::OnceLock::new();
-    EMPTY.get_or_init(ee_sim::terrain::TerrainField::default)
+    Box::leak(Box::default())
 }
 
 fn world_once() {
@@ -319,6 +318,26 @@ fn the_rain_releases_its_sounds_and_storm_model_in_the_original_order() {
             "media unload 60",
         ]
     );
+}
+
+/// The stand-in graphics owner panics when it is locked, as the simulation would wait for the frame being drawn.
+#[test]
+fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system() {
+    use crate::renderer::built_models::{BuiltModels, ModelCounts};
+    let sim_world = &mut ee_sim::World::new();
+    let (_l, _g, _o) = setup();
+    let graphics = std::sync::Arc::new(crate::gfx::raster::Graphics::default());
+    let mut built = BuiltModels::default();
+    let model = built.create(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "volcano model", true);
+    built.reference(model);
+    let e = EffectId::new(regions(), &MockUnits, graphics.clone());
+    e.begin(kind::RAIN);
+    fx(e, |o| o.head.volcano_model = crate::gfx::raster::EeGfxModel::Built(model));
+    e.release(sim_world);
+    assert!(built.contains(model), "the renderer has not run yet");
+    let _ = graphics.media().built_counts.apply(&mut built);
+    assert!(!built.contains(model));
+    take();
 }
 
 #[test]

@@ -67,13 +67,7 @@ enum IdleTail {
 }
 
 impl IdleTail {
-    fn prepare(
-        &mut self,
-        step: &mut UnitStep<'_>,
-        original_id: u32,
-        class: u64,
-        mut note: impl FnMut(ActionNote),
-    ) -> bool {
+    fn prepare(&mut self, step: &mut UnitStep<'_>, class: u64, mut note: impl FnMut(ActionNote)) -> bool {
         if let Self::Path(hold) = *self {
             step.finish_path(hold);
             *self = Self::Water;
@@ -84,7 +78,7 @@ impl IdleTail {
         if let Self::Water = self {
             *self = Self::Goal;
             let actor = crate::units::unit_queries::UnitQueries { unit: step.handle, class }.resolve(step.world);
-            let input = super::ActionInput::new(actor, original_id, step.handle);
+            let input = super::ActionInput { host: actor };
             if input.domains() & super::MOVEMENT_SEA_OR_SPACE != 0 {
                 note(ActionNote::UpdateWaterState);
                 step.update_water_state(false);
@@ -236,7 +230,7 @@ impl ActionReads<'_> {
             loop {
                 let callback = actor.step(
                     |mut step| {
-                        if !phase.prepare(&mut step, self.original_id, actor.class, |tag| self.note(tag, 0, 0)) {
+                        if !phase.prepare(&mut step, actor.class, |tag| self.note(tag, 0, 0)) {
                             return Continue(());
                         }
                         Break(step.advance_goal(&mut computer))
@@ -598,22 +592,27 @@ fn local_actions_record_even_when_the_unit_is_gone() {
 
 #[test]
 fn idle_rechecks_domains_after_delivery_without_repeating_the_hold() {
-    use crate::units::store::EeUnitRecord;
+    use crate::units::store::{stage, EeUnitRecord};
     let mut world = crate::World::new();
-    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let record = EeUnitRecord { id: 7, object: handle, domains: 2, ..Default::default() };
-    world.unit_store.insert(record);
+    let record = EeUnitRecord {
+        id: 7,
+        object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+        domains: 2,
+        ..Default::default()
+    };
+    let handle = stage(&mut world, record);
+    let key = world.units().id_of_handle(handle).unwrap();
     world.announce_result(false, vec![]);
     let mut phase = IdleTail::Path(Some(41));
     let mut notes = Vec::new();
-    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+    assert!(!phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 0, |tag| notes.push(tag)));
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 41);
     assert!(notes.is_empty());
     assert_eq!(world.take_outputs().unwrap().len(), 1);
     world.units_mut().get_mut(key).unwrap().complex.mAnimationTime = 9;
-    world.unit_store.insert(EeUnitRecord { domains: 4, ..record });
+    stage(&mut world, EeUnitRecord { domains: 4, ..record });
     for _ in 0..2 {
-        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 7, 0, |tag| notes.push(tag)));
+        assert!(phase.prepare(&mut UnitStep::for_tick(&mut world, handle), 0, |tag| notes.push(tag)));
     }
     assert_eq!(world.units().get(key).unwrap().complex.mAnimationTime, 9);
     assert_eq!(notes, [ActionNote::UpdateWaterState, ActionNote::UnitGoalDone]);

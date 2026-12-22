@@ -3,6 +3,7 @@
 
 use crate::combat::captured::FormulaTrace;
 use crate::ids::GoalId;
+use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
@@ -293,8 +294,9 @@ fn emit_trail_if_due(world: &mut crate::World, class: u64, unit: u64) -> bool {
 }
 
 impl UnitEdit {
-    pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
-        let id = world.units().id_of_handle(handle)?;
+    pub(crate) fn apply_in(self, world: &mut crate::World, unit: impl Into<UnitRef>) -> Option<()> {
+        let unit = unit.into();
+        let id = unit.id_in(world.units())?;
         let tick_seconds = match self {
             Self::AdvanceWheels | Self::AdvanceOrbitals => world.simulation_clock().map_or(0., |p| p.mTickSeconds),
             _ => 0.,
@@ -343,12 +345,10 @@ impl UnitEdit {
             Self::LandResources(class) => {
                 // The creating class supplies resources. A started action
                 // may have changed the current class that supplies power.
-                Self::ResourceFrom(class).apply_in(world, handle);
-                if super::rec::unit_and_class_in(world, handle)
-                    .and_then(|(_, c)| c)
-                    .is_some_and(|c| c.fields.mUnitType == super::ucg_ground::UNIT_TYPE_RADIO_MAN)
-                {
-                    return Self::PowerFromClass.apply_in(world, handle);
+                Self::ResourceFrom(class).apply_in(world, unit);
+                let class = world.units().get(id).and_then(|u| world.class(u.unit.mUnitClass?));
+                if class.is_some_and(|c| c.fields.mUnitType == super::ucg_ground::UNIT_TYPE_RADIO_MAN) {
+                    return Self::PowerFromClass.apply_in(world, unit);
                 }
             }
             Self::ResourceFrom(class) => {
@@ -540,15 +540,6 @@ impl UnitEdit {
             Self::SpendFaith(cost) => c.mPower = c.mPower.wrapping_sub(cost),
             Self::Power(power) => c.mPower = power,
         }
-        if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
-            let target = world.units().get(id)?;
-            if target.rts.mInUnitStore {
-                let m = &target.physical_model.location.m;
-                let saved = target.rts.mUnitID;
-                let bits = [m[0][3], m[1][3], m[2][3]].map(f32::to_bits);
-                world.unit_store.set_location(saved, handle, bits);
-            }
-        }
         Some(())
     }
 }
@@ -561,7 +552,6 @@ pub enum EditTarget {
 }
 
 impl EditTarget {
-    /// Update the model and mirror its translation to the owning store entry.
     pub fn set_transform_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -760,15 +750,23 @@ impl SoundView {
 /// Off-screen voices only need the slower update. Do not query the camera
 /// on a full refresh tick or when this unit has no work.
 fn refresh_due(id: u32, tick: u32, visible: impl FnOnce() -> bool) -> bool {
-    id % 3 == tick % 3 && (id % 21 == tick % 21 || visible())
+    refresh_phase(id, tick) && (id % 21 == tick % 21 || visible())
 }
 
-fn scheduled_sound(world: &crate::World, unit: u64) -> Option<u64> {
-    let u = world.units().get_by_handle(unit)?;
-    u.complex.mSound?;
-    let audio = super::audio::UnitAudio::read(world, unit);
-    let sample = audio.sample()?;
+/// The ticks on which a visible unit's voice is refreshed.
+fn refresh_phase(id: u32, tick: u32) -> bool {
+    id % 3 == tick % 3
+}
+
+fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
+    let u = unit.get_in(world.units())?;
+    let current = u.complex.mSound?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
+    if !refresh_phase(u.rts.mUnitID, tick) {
+        return None;
+    }
+    let audio = super::audio::UnitAudio::of_sound(world, Some(current));
+    let sample = audio.sample()?;
     if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible()) {
         return None;
     }
@@ -782,9 +780,9 @@ fn scheduled_sound(world: &crate::World, unit: u64) -> Option<u64> {
     sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
 }
 
-fn refresh_voice(world: &mut crate::World, unit: u64, class: u64) -> bool {
+fn refresh_voice(world: &mut crate::World, unit: UnitRef, class: u64) -> bool {
     let Some(sound) = scheduled_sound(world, unit) else { return false };
-    let params = super::uck_dispatch::SpatialSound::read(world, unit, Some(class)).parameters(world, sound);
+    let params = super::uck_dispatch::SpatialSound::read(world, unit.handle, Some(class)).parameters(world, sound);
     super::step::UnitStep::for_tick(world, unit).adjust_sound(params);
     true
 }
@@ -902,7 +900,7 @@ pub trait UcHost {
     #[cfg(not(test))]
     fn finish_tick(
         &mut self,
-        unit: u64,
+        unit: UnitRef,
         sound_class: Option<u64>,
         command: Option<CommandTick>,
         sim_world: &mut crate::World,
@@ -910,11 +908,12 @@ pub trait UcHost {
     #[cfg(test)]
     fn finish_tick(
         &mut self,
-        unit: u64,
+        unit: UnitRef,
         sound_class: Option<u64>,
         command: Option<CommandTick>,
         sim_world: &crate::World,
     ) -> u32 {
+        let unit = unit.handle;
         if let Some(class) = sound_class {
             if let Some(SoundSchedule { tick, id, audio }) = self.sound_schedule(unit) {
                 if refresh_due(id, tick, || self.sound_in_view(unit)) {
@@ -1032,7 +1031,7 @@ pub trait UcHost {
     fn ripple_step(
         &mut self,
         class: u64,
-        unit: u64,
+        unit: UnitRef,
         projectile: bool,
         sim_world: &crate::World,
     ) -> Option<crate::units::uc_anim::RippleStep> {
@@ -1041,7 +1040,7 @@ pub trait UcHost {
             crate::units::uc_anim::RippleStep::read(self.action_owner(), class, unit, projectile, sim_world)
         }
         #[cfg(test)]
-        panic!("unexpected ripple timing for {class}, {unit} (projectile={projectile})")
+        panic!("unexpected ripple timing for {class}, {} (projectile={projectile})", unit.handle)
     }
     #[cfg(test)]
     fn emit_ripple(&mut self, graphic_effect: u64, at: &ee_base::math::types::GeTransformation) {
@@ -1429,7 +1428,7 @@ pub trait UcHost {
     #[cfg(not(test))]
     fn finish_animation(
         &mut self,
-        unit: u64,
+        unit: UnitRef,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
@@ -1437,13 +1436,13 @@ pub trait UcHost {
     #[cfg(test)]
     fn finish_animation(
         &mut self,
-        unit: u64,
+        unit: UnitRef,
         input: &super::animate::EeUnitsAnimateIn,
         output: &super::animate::EeUnitsAnimateOut,
         sim_world: &mut crate::World,
     ) -> Option<(u64, crate::units::audio::UnitAudio)> {
         let sound = match output.sound {
-            1 | 2 => self.model_sounds(unit, Some(input.state as usize))[output.sound as usize - 1],
+            1 | 2 => self.model_sounds(unit.handle, Some(input.state as usize))[output.sound as usize - 1],
             _ => 0,
         };
         if !input.paused {
@@ -1453,7 +1452,7 @@ pub trait UcHost {
                 sim_world,
             );
         }
-        (sound != 0).then(|| (sound, self.unit_audio(unit)))
+        (sound != 0).then(|| (sound, self.unit_audio(unit.handle)))
     }
     #[cfg(test)]
     fn unit_audio(&self, unit: u64) -> crate::units::audio::UnitAudio {
@@ -1550,7 +1549,7 @@ pub trait UcHost {
         crate::terrain::ground::record_tilt(recording, result, location, axis)
     }
 
-    fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World);
+    fn edit_unit(&mut self, unit: impl Into<UnitRef>, edit: UnitEdit, sim_world: &mut crate::World);
 
     #[cfg(test)]
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
@@ -1925,7 +1924,7 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim
     h.advance_combat_timers(unit, sim_world);
     let result = crate::units::uc_anim::animate(h, class, unit, sim_world);
     if matches!(
-        h.finish_tick(unit, Some(class), Some(CommandTick::BodyOrResources), sim_world),
+        h.finish_tick(unit.into(), Some(class), Some(CommandTick::BodyOrResources), sim_world),
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD
     ) {
         crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame, sim_world);
@@ -1934,8 +1933,13 @@ pub fn update_animal<H: TickHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim
 
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
-pub fn refresh_sound<H: UnitActionHost + ?Sized>(h: &mut H, class: u64, unit: u64, sim_world: &mut crate::World) {
-    h.finish_tick(unit, Some(class), None, sim_world);
+pub fn refresh_sound<H: UnitActionHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: impl Into<UnitRef>,
+    sim_world: &mut crate::World,
+) {
+    h.finish_tick(unit.into(), Some(class), None, sim_world);
 }
 
 /// `CreateDeathUnit(unit)`: the class's death unit spawned on the unit's (or its container's) tile, launched at
@@ -2242,7 +2246,7 @@ pub(crate) mod game {
         }
         fn finish_tick(
             &mut self,
-            unit: u64,
+            unit: UnitRef,
             mut sound_class: Option<u64>,
             command: Option<CommandTick>,
             sim_world: &mut crate::World,
@@ -2262,8 +2266,10 @@ pub(crate) mod game {
                         if let CommandTick::Priest { class } = policy {
                             crate::units::step::UnitStep::for_tick(world, unit).regenerate_power(class);
                         }
-                        let command =
-                            crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.command_type());
+                        let command = unit
+                            .id_in(world.units())
+                            .and_then(|id| crate::world::UnitView::from_world_id(world, id))
+                            .map_or(0, |u| u.command_type());
                         match command {
                             ACTION_UNIT_ROTTING => {
                                 rotting_time(world, unit);
@@ -2300,7 +2306,7 @@ pub(crate) mod game {
         }
         fn finish_animation(
             &mut self,
-            unit: u64,
+            unit: UnitRef,
             input: &crate::units::animate::EeUnitsAnimateIn,
             output: &crate::units::animate::EeUnitsAnimateOut,
             sim_world: &mut crate::World,
@@ -2311,7 +2317,7 @@ pub(crate) mod game {
             self.records.records(
                 |world| {
                     let sound = if matches!(output.sound, 1 | 2) {
-                        let model = crate::units::host_fwd::UnitModel::linked(world, world.units().get_by_handle(unit));
+                        let model = crate::units::host_fwd::UnitModel::linked(world, unit.get_in(world.units()));
                         model
                             .graphics
                             .part(model.handle, input.state as usize, crate::geom::graphic::Tags::Count)
@@ -2352,8 +2358,8 @@ pub(crate) mod game {
                 .then_some(UnitEdit::ResetTrailFrom(class))
         }
 
-        fn edit_unit(&mut self, unit: u64, edit: UnitEdit, sim_world: &mut crate::World) {
-            EditTarget::Direct(unit).edit(&mut self.records, edit, sim_world);
+        fn edit_unit(&mut self, unit: impl Into<UnitRef>, edit: UnitEdit, sim_world: &mut crate::World) {
+            self.records.records(|world| edit.apply_in(world, unit), sim_world);
         }
 
         fn start_tick(

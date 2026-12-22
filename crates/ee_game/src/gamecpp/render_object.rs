@@ -1156,12 +1156,12 @@ fn fill_doppelganger_unit(
 
 /// EERenderObject::FillGhostRecords: a render record for every ghost unit, when the ghost units changed.
 fn fill_ghost_records(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &ee_sim::World,
 ) {
     let mut record = EeGfxListGhost::default();
-    let _guard = session.ghost_units.section.lock();
+    let _guard = owner.ghost_section.lock();
     let mut cursor = None;
     while let Some(obj) = {
         let world = sim_world;

@@ -1241,11 +1241,11 @@ fn swaps_debit_population_without_logging_a_loss() {
     victim.unit.mUnitClass = Some(ClassId::new(0));
     let (id, unit) = w.units_mut().insert(victim, false);
     w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    w.shared.log.writer().open(Default::default());
+    w.shared.log.start();
     for (swapped, population, lost) in [(true, 3, 0), (false, 0, 1)] {
         assert_eq!(Removal::Population { swapped }.advance(&mut w, player, unit), Some(RosterCall::Town(unit)));
         assert_eq!(w.player_by_handle(player).unwrap().saved.mPopulationCount, population);
-        assert_eq!(w.shared.log.writer().take(1).lost, [lost, 0, 0]);
+        assert_eq!(w.shared.log.take(1).lost, [lost, 0, 0]);
     }
 }
 

@@ -6,7 +6,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
     c: &mut C,
     angle: f32,
     owner: &crate::sim_world::WorldCell,
-    session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) {
     use ee_sim::app::ghosts;
@@ -14,7 +13,7 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(
     if ghosts::count_in(sim_world) > 0 {
         // The count check precedes the recursive section. Re-read membership
         // after locking, then rotate in place without any callback.
-        let _ghosts = session.ghost_units.section.lock();
+        let _ghosts = owner.ghost_section.lock();
         ({
             let world = &mut *sim_world;
             for i in 0..ghosts::count_in(world) {

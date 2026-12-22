@@ -1,8 +1,6 @@
 //! Unit action changes. The handlers preserve random draws and effect ordering. A callback
 //! can restart this handler or change a linked unit, so no record borrow spans a call.
 
-use crate::units::store::EeUnitRecord;
-
 #[cfg(not(test))]
 type ActionHost<'a> = crate::units::unit_queries::ActionQueries<'a>;
 #[cfg(test)]
@@ -267,12 +265,6 @@ struct ActionReads<'a> {
     session: &'a crate::world::game_hooks::SharedWorld,
     #[cfg(not(test))]
     capture: Option<&'a crate::app::capture::Recording>,
-    #[cfg(not(test))]
-    original_id: u32,
-    #[cfg(test)]
-    record: Option<EeUnitRecord>,
-    #[cfg(test)]
-    stats: Option<crate::units::stats::EeUnitStatsRecord>,
 }
 
 impl ActionReads<'_> {
@@ -292,39 +284,28 @@ impl ActionReads<'_> {
     }
 }
 
-/// Every read uses the identity captured at entry. A callback may have
-/// unlisted the actor or reused the ID, so never borrow a replacement's
-/// record. Keep the unlisted unit fallback and its class in this world.
+/// A callback may have changed the unit, so nothing read here is kept across one.
 struct ActionInput<'w> {
     host: super::unit_queries::Target<'w>,
-    record: Option<EeUnitRecord>,
 }
 
 impl<'w> ActionInput<'w> {
-    fn new(actor: super::unit_queries::Target<'w>, original_id: u32, handle: u64) -> Self {
-        let record = actor.world.update_record(original_id, handle);
-        Self { host: actor, record }
-    }
-
     fn live(&self) -> Option<(crate::world::UnitView<'w>, crate::world::ClassView<'w>)> {
         let unit = self.host.view().filter(|u| u.is_complex())?;
         let class = unit.class_in(self.host.world)?;
         Some((unit, class))
     }
     fn command(&self) -> u32 {
-        self.record.as_ref().map_or_else(|| self.live().map_or(0, |(u, _)| u.command_type()), |r| r.command as u32)
+        self.live().map_or(0, |(u, _)| u.command_type())
     }
     fn category(&self) -> u32 {
-        self.record.as_ref().map_or_else(|| self.live().map_or(0, |(_, c)| c.category() as u32), |r| r.category as u32)
+        self.live().map_or(0, |(_, c)| c.category() as u32)
     }
     fn domains(&self) -> u8 {
-        self.record.as_ref().map_or_else(|| self.live().map_or(0, |(_, c)| c.domains()), |r| r.domains)
+        self.live().map_or(0, |(_, c)| c.domains())
     }
     fn resource_amount(&self) -> i32 {
-        self.record.as_ref().map_or_else(
-            || self.live().map_or(0, |(u, _)| u.unit_fields().mResourceAmount),
-            |r| r.resource_amount as i32,
-        )
+        self.live().map_or(0, |(u, _)| u.unit_fields().mResourceAmount)
     }
     fn carrying(&self) -> bool {
         self.category() == CATEGORY_LAND_CITIZEN
@@ -335,19 +316,10 @@ impl<'w> ActionInput<'w> {
         if !matches!(self.category(), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN) {
             return false;
         }
-        let loaded = self.record.as_ref().map_or_else(
-            || {
-                self.live()
-                    .is_some_and(|(u, _)| self.host.world.units().handle_of_opt(u.complex_fields().mContainer) != 0)
-            },
-            |r| r.container != 0,
-        );
+        let loaded = self.live().is_some_and(|(u, _)| u.complex_fields().mContainer.is_some());
         loaded && self.host.unit().and_then(|u| u.owned_goal_queue(0)).is_some_and(|q| q.len() > 1)
     }
     fn stats(&self) -> Option<&'w crate::world::stats_fields::EeUnitsUnitClassUpgradeFields> {
-        if let Some(stats) = self.record.as_ref().and_then(|r| self.host.world.upgrade(r.stats)) {
-            return Some(&stats.fields);
-        }
         let (unit, _) = self.live()?;
         Some(&unit.stats()?.upgrade().fields)
     }
@@ -358,25 +330,20 @@ impl<'w> ActionInput<'w> {
         (self.command() == ACTION_GATHER_RESOURCE).then(|| self.stats().map_or(0, |s| s.mGatherTimes[2]))
     }
     fn read_goal(&self) -> i32 {
-        self.record.as_ref().map_or_else(
-            || self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0))),
-            |r| r.goal_kind,
-        )
+        self.live().map_or(0, |(u, _)| u.goal_in(self.host.world).map_or(-1, |g| i32::from(g.0)))
     }
     fn herd(&self) -> bool {
-        self.record.as_ref().map_or_else(|| self.live().is_some_and(|(u, _)| u.herd_handle() != 0), |r| r.herd != 0)
+        self.live().is_some_and(|(u, _)| u.herd_handle() != 0)
     }
     fn read_unit_type(&self) -> u32 {
-        self.record
-            .as_ref()
-            .map_or_else(|| self.live().map_or(0, |(_, c)| c.unit_type() as u32), |r| r.unit_type as u32)
+        self.live().map_or(0, |(_, c)| c.unit_type() as u32)
     }
 }
 
 #[cfg(not(test))]
 impl ActionReads<'_> {
     fn current<R>(&self, read: impl FnOnce(&ActionInput<'_>) -> R, sim_world: &crate::World) -> R {
-        self.host.inspect_target(|actor| read(&ActionInput::new(actor, self.original_id, self.host.unit)), sim_world)
+        self.host.inspect_target(|actor| read(&ActionInput { host: actor }), sim_world)
     }
     fn command(&self, sim_world: &crate::World) -> u32 {
         self.current(|input| input.command(), sim_world)
@@ -410,57 +377,53 @@ impl ActionReads<'_> {
         read(self)
     }
     fn domains(&mut self) -> u8 {
-        self.record.map_or_else(|| self.host.domains(), |r| r.domains)
+        self.host.domains()
     }
     fn category(&mut self) -> u32 {
-        self.record.map_or_else(|| self.host.category(), |r| r.category as u32)
+        self.host.category()
     }
     fn resource_amount(&mut self, _sim_world: &mut crate::World) -> i32 {
-        self.record.map_or_else(|| self.host.resource_amount(), |r| r.resource_amount as i32)
+        self.host.resource_amount()
     }
     fn container(&mut self) -> bool {
-        self.record.map_or_else(|| self.host.container(), |r| r.container != 0)
+        self.host.container()
     }
     fn herd(&mut self, _sim_world: &mut crate::World) -> bool {
-        self.record.map_or_else(|| self.host.herd(), |r| r.herd != 0)
+        self.host.herd()
     }
     fn unit_type(&mut self, _sim_world: &mut crate::World) -> u32 {
         self.read_unit_type()
     }
     fn read_unit_type(&mut self) -> u32 {
-        self.record.map_or_else(|| self.host.unit_type(), |r| r.unit_type as u32)
+        self.host.unit_type()
     }
     fn keep_orders(&mut self, _sim_world: &mut crate::World) -> bool {
         matches!(self.category(), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
             && self.container()
-            && self
-                .record
-                .and_then(|r| crate::units::goals::fixture_queue(r.object, 0, |q| q.len()))
-                .map_or_else(|| self.host.queued_goals(), |n| n > 1)
+            && self.host.queued_goals()
     }
     fn fire_over_walls(&mut self, _sim_world: &mut crate::World) -> bool {
         self.read_fire_over_walls()
     }
     fn read_fire_over_walls(&mut self) -> bool {
-        self.stats.map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
+        self.host.fire_over_walls()
     }
     fn mining_timer(&mut self, sim_world: &mut crate::World) -> Option<i32> {
-        (self.command(sim_world) == ACTION_GATHER_RESOURCE)
-            .then(|| self.stats.map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32))
+        (self.command(sim_world) == ACTION_GATHER_RESOURCE).then(|| self.host.gather_time_2())
     }
     fn command(&mut self, _sim_world: &mut crate::World) -> u32 {
-        self.record.map_or_else(|| self.host.command(), |r| r.command as u32)
+        self.host.command()
     }
     fn goal(&mut self, _sim_world: &crate::World) -> i32 {
         self.read_goal()
     }
     fn read_goal(&mut self) -> i32 {
-        self.record.map_or_else(|| self.host.goal_kind(), |r| r.goal_kind)
+        self.host.goal_kind()
     }
     /// a land citizen carrying resources of a class that carries none
     fn carrying(&mut self) -> bool {
         self.category() == CATEGORY_LAND_CITIZEN
-            && self.record.map_or_else(|| self.host.resource_amount(), |r| r.resource_amount as i32) > 0
+            && self.host.resource_amount() > 0
             && self.host.class_resource_amount() == 0
     }
 }
@@ -1220,8 +1183,6 @@ impl ActionSequence {
         #[cfg(not(test))] owner: &'a dyn crate::world::game_hooks::GameWorld,
         #[cfg(not(test))] session: &'a crate::world::game_hooks::SharedWorld,
         #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
-        #[cfg(not(test))] original_id: u32,
-        #[cfg(test)] record: Option<EeUnitRecord>,
         sim_world: &mut crate::World,
     ) {
         let mut reads = ActionReads {
@@ -1232,12 +1193,6 @@ impl ActionSequence {
             session,
             #[cfg(not(test))]
             capture,
-            #[cfg(not(test))]
-            original_id,
-            #[cfg(test)]
-            stats: record.and_then(|r| crate::units::stats::stats_of(sim_world, r.stats)),
-            #[cfg(test)]
-            record,
         };
         let u = &mut reads;
         match self {
@@ -1450,7 +1405,7 @@ mod tests {
     }
 
     fn run(kind: ActionSequence, m: &mut Mock, sim_world: &mut crate::World) -> Vec<(ActionNote, i64, i64)> {
-        kind.run(m, None, sim_world);
+        kind.run(m, sim_world);
         m.log.clone()
     }
 
@@ -1756,12 +1711,14 @@ mod tests {
     }
 
     #[test]
-    fn actions_refresh_the_live_queue_and_reject_reused_store_ids() {
+    fn actions_read_the_live_unit_and_queue() {
         use crate::units::{goals, unit_queries::UnitQueries};
         let mut w = crate::World::new();
         let cid = crate::ids::ClassId::new(1);
         let mut class = crate::world::UnitClass::new();
-        class.fields.mUnitType = 42;
+        class.fields.mUnitType = 77;
+        class.fields.mCategory = CATEGORY_LAND_CITIZEN;
+        class.fields.mDomains = 2;
         class.fields.mResourceAmount = 0;
         w.unit_classes_mut().insert(cid, class);
         let mut stats = crate::world::UnitClassUpgrade::new(None);
@@ -1772,103 +1729,28 @@ mod tests {
         citizen.unit.mUnitClass = Some(cid);
         citizen.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         w.units_mut().name(&mut citizen);
+        citizen.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        citizen.unit.mResourceAmount = 12;
+        citizen.complex.mContainer = Some(crate::ids::UnitId::from_parts(9, 1));
+        citizen.complex.mHerd = crate::ids::HerdHandle::from_raw(1);
+        citizen.complex.mCommand = Some(crate::units::script::fixture_command(&mut w, ACTION_GATHER_RESOURCE));
+        let goal = crate::units::goal_obj::goal_new_in(&mut w, GOAL_LOCATION as u8, false, 12);
+        citizen.complex.mGoalState = Some(goal);
         goals::grow_unit_goal_queues(&mut citizen, 1);
         citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
         let (key, unit) = w.units_mut().insert(citizen, false);
         let queries = UnitQueries { unit, class: 0 };
-        let record = EeUnitRecord {
-            id: 7,
-            object: unit,
-            stats,
-            category: i64::from(CATEGORY_LAND_CITIZEN),
-            container: 1,
-            command: i64::from(ACTION_GATHER_RESOURCE),
-            goal_kind: GOAL_LOCATION,
-            unit_type: 77,
-            resource_amount: 12,
-            domains: 2,
-            herd: 1,
-            ..Default::default()
-        };
-        w.unit_store.insert(record);
-        let actor = ActionInput::new(queries.resolve(&w), 7, unit);
+        let actor = ActionInput { host: queries.resolve(&w) };
         assert_eq!((actor.domains(), actor.read_goal(), actor.read_unit_type()), (2, GOAL_LOCATION, 77));
         assert!(actor.herd() && actor.carrying() && actor.keep_orders());
         assert!(actor.read_fire_over_walls());
         assert_eq!(actor.mining_timer(), Some(123));
         w.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.pop();
-        assert!(!ActionInput::new(queries.resolve(&w), 7, unit).keep_orders());
-        let (_, other) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        w.unit_store.insert(EeUnitRecord { object: other, ..record });
-        let actor = ActionInput::new(queries.resolve(&w), 7, unit);
-        assert_eq!(actor.read_unit_type(), 42);
+        assert!(!ActionInput { host: queries.resolve(&w) }.keep_orders());
+        w.units_mut().get_mut(key).unwrap().unit.mStats = None;
+        let actor = ActionInput { host: queries.resolve(&w) };
         assert!(!actor.read_fire_over_walls());
-        assert_eq!(actor.mining_timer(), None);
-    }
-
-    #[test]
-    fn the_stats_reads_come_from_the_record() {
-        let sim_world = &mut crate::World::new();
-        let mut stats = crate::world::UnitClassUpgrade::new(None);
-        stats.fields.mCanFireOverWalls = true;
-        stats.fields.mGatherTimes[2] = 1234;
-        let object = sim_world.register_upgrade(stats);
-        let record = EeUnitRecord {
-            command: i64::from(ACTION_GATHER_RESOURCE),
-            goal_kind: -1,
-            stats: object,
-            ..Default::default()
-        };
-        // the mine's work timer: the record's gather time, not the host's (0)
-        let mut m = unit(ACTION_GATHER_RESOURCE);
-        ActionSequence::MiningBuilding.run(&mut m, Some(record), sim_world);
-        assert_eq!(m.log, vec![(ActionNote::SetWorkTimer, 1234, 0)]);
-        assert_eq!(m.gather_time_2_reads, 0);
-        // idling with fire over walls (the record's): stance 7 whatever the draw
-        let mut m = unit(ACTION_IDLE);
-        m.random = 0.75;
-        let idle = EeUnitRecord { command: i64::from(ACTION_IDLE), ..record };
-        ActionSequence::Base.run(&mut m, Some(idle), sim_world);
-        assert!(m.log.contains(&(ActionNote::SetAnimation, 7, 0)));
-        sim_world.remove_upgrade(object);
-    }
-
-    #[test]
-    fn the_queued_goals_come_from_the_queues() {
-        let sim_world = &mut crate::World::new();
-        // a citizen in a container with two queued goals keeps them when it idles (its queue 0)
-        use crate::units::{goals, rec};
-        let mut citizen = Box::new(crate::world::unit::Unit::new(true));
-        rec::with_units_mut(|units| units.name(&mut citizen));
-        goals::grow_unit_goal_queues(&mut citizen, 1);
-        citizen.owned_goal_queue_mut(0).unwrap().goals.extend([1, 2].map(crate::ids::GoalId::tagged));
-        let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));
-        let record = EeUnitRecord {
-            object,
-            command: i64::from(ACTION_IDLE),
-            goal_kind: -1,
-            category: i64::from(CATEGORY_LAND_CITIZEN),
-            container: 1,
-            ..Default::default()
-        };
-        let mut m = unit(ACTION_IDLE);
-        ActionSequence::Base.run(&mut m, Some(record), sim_world);
-        assert!(!ops(&m.log).contains(&ActionNote::ClearGoals));
-        assert_eq!(m.queued_goals_reads, 0);
-        // one goal: cleared
-        assert_eq!(goals::fixture_queue(object, 0, |q| q.goals.pop()), Some(Some(crate::ids::GoalId::tagged(2))));
-        let mut m = unit(ACTION_IDLE);
-        ActionSequence::Base.run(&mut m, Some(record), sim_world);
-        assert!(ops(&m.log).contains(&ActionNote::ClearGoals));
-        assert_eq!(m.queued_goals_reads, 0);
-        assert!(rec::with_units_mut(|units| units.remove(id)).is_some());
-        assert_eq!(goals::fixture_queue(object, 0, |q| q.len()), None);
-        // Without an arena queue the action must ask its host.
-        let mut m = unit(ACTION_IDLE);
-        m.queued_goals = true;
-        ActionSequence::Base.run(&mut m, Some(record), sim_world);
-        assert_eq!(m.queued_goals_reads, 1);
-        assert!(!ops(&m.log).contains(&ActionNote::ClearGoals));
+        assert_eq!(actor.mining_timer(), Some(0));
     }
 
     #[test]

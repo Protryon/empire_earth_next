@@ -277,11 +277,6 @@ pub fn change_timer_in(
     QueueCommand::Timer { index, update }.commit_in(owner, unit, sim_world)
 }
 
-#[cfg(test)]
-pub(super) fn fixture_queue<R>(unit: u64, index: usize, edit: impl FnOnce(&mut EeUnitsGoalQueue) -> R) -> Option<R> {
-    crate::units::rec::with_unit_mut(unit, |u| u.owned_goal_queue_mut(index).map(edit)).flatten()
-}
-
 /// A copied queue used to follow its push with a separate SetOwner even
 /// if cloning removed the queue. Preserve that exceptional zero owner.
 #[derive(Clone, Copy)]

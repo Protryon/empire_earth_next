@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::world::unit::Unit;
-pub(crate) use crate::world::unit::UnitKey;
+pub(crate) use crate::world::unit::{UnitKey, UnitRef};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 use crate::world::WorldView;
 

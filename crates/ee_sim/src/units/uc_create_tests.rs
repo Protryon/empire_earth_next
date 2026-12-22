@@ -409,7 +409,7 @@ fn counting_an_unlisted_unit_publishes_it_in_the_same_world() {
     assert!(Publication::Count { unlisted: Some(unit) }.publish(&mut w, class).is_none());
     assert!(w.units().get(id).unwrap().rts.mInUnitStore);
     assert_eq!(w.unit_classes().by_handle(class).unwrap().fields.mNumUnits, 2);
-    w.with_unit_store_ctx(|s, _| assert_eq!(s.unlisted_objects(), [unit]));
+    assert_eq!(w.unit_store.unlisted_objects(), [unit]);
 }
 
 #[test]

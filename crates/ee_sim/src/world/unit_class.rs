@@ -13,6 +13,7 @@ use ee_base::ustring::UString;
 use std::sync::Arc;
 
 use crate::ids::{ClassId, KeyIssuer, UnitClassHandle};
+use crate::world::handle_map::HandleMap;
 use crate::world::heads::UnitClassHead;
 use crate::world::unit_class_fields::{
     AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
@@ -200,7 +201,7 @@ pub struct UnitClassTable {
     /// Lives as long as the table, so no class gets the handle of an earlier one.
     pub(super) keys: KeyIssuer<UnitClassHandle>,
     /// O(1) reverse map from a class's handle to its registered [`ClassId`].
-    handle_to_id: std::collections::HashMap<u64, ClassId>,
+    handle_to_id: HandleMap<ClassId>,
     /// Newly allocated classes awaiting `register` during `CreateUnitClasses`.
     #[allow(clippy::vec_box)]
     pending: Vec<Box<UnitClass>>,
@@ -266,7 +267,7 @@ impl UnitClassTable {
         }
         if handle == 0 {
             if let Some(mut old) = self.slots[idx].take() {
-                self.handle_to_id.remove(&old.as_handle());
+                self.handle_to_id.remove(old.as_handle());
                 old.release_effects_and_links(&self.effects);
             }
             return;
@@ -276,7 +277,7 @@ impl UnitClassTable {
             cls.id = id;
             let handle = cls.as_handle();
             if let Some(mut old) = self.slots[idx].replace(cls) {
-                self.handle_to_id.remove(&old.as_handle());
+                self.handle_to_id.remove(old.as_handle());
                 old.release_effects_and_links(&self.effects);
             }
             self.handle_to_id.insert(handle, id);
@@ -292,12 +293,12 @@ impl UnitClassTable {
         cls.id = id;
         let taken = |key: UnitClassHandle| {
             let handle = key.raw_u64();
-            self.handle_to_id.contains_key(&handle) || self.pending.iter().any(|c| c.key == Some(key))
+            self.handle_to_id.contains(handle) || self.pending.iter().any(|c| c.key == Some(key))
         };
         cls.key = Some(self.keys.admit(cls.key, taken));
         let handle = cls.as_handle();
         if let Some(mut old) = self.slots[idx].replace(cls) {
-            self.handle_to_id.remove(&old.as_handle());
+            self.handle_to_id.remove(old.as_handle());
             old.release_effects_and_links(&self.effects);
         }
         self.handle_to_id.insert(handle, id);
@@ -363,7 +364,7 @@ impl UnitClassTable {
         if handle == 0 {
             return None;
         }
-        self.handle_to_id.get(&handle).copied()
+        self.handle_to_id.get(handle).copied()
     }
 
     /// Iterates over every occupied `(ClassId, &UnitClass)` slot in index order.

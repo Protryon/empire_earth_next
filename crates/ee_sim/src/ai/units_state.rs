@@ -1421,7 +1421,7 @@ mod tests {
         let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
         assert!(cp.units_key(&world).is_none());
         let key = cp.ensure_units(&mut world);
-        let old = world.player_by_handle(cp.0).unwrap().computer().unwrap().objects.clone();
+        let old = crate::cp::objects::EeCpObjects { mUnitsState: Some(key), ..Default::default() };
         assert!(old.units_state(&world).is_some());
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
         assert!(!cp.held_for_reflex(&world, 42));
@@ -1685,21 +1685,20 @@ mod tests {
     }
 
     #[test]
-    fn detached_strategy_cannot_modify_a_replacement_for_the_same_seat() {
+    fn a_replacement_strategy_starts_fresh_for_the_same_seat() {
+        use crate::ai::next_state::LiveNext;
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
-        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
-        let original = cp.objects.strategy.get_or_insert_with(Default::default).clone();
-        original.apply(|s| s.epoch = 7);
+        LiveNext::for_player(&mut world, me).1.apply(|s| s.epoch = 7);
         let detached = Retirement::Reset.detach(me, &mut world).unwrap();
         assert!(Retirement::Reset.detach(me, &mut world).is_none());
-        let cp = world.player_by_handle_mut(me.0).unwrap().computer_mut().unwrap();
-        let fresh = cp.objects.strategy.get_or_insert_with(Default::default);
-        fresh.apply(|s| s.epoch = 2);
+        LiveNext::for_player(&mut world, me).1.apply(|s| {
+            assert_ne!(s.epoch, 7);
+            s.epoch = 2;
+        });
+        assert_eq!(detached.0.apply(|s| s.epoch), 7);
         detached.close();
-        assert_eq!(original.apply(|s| s.epoch), 7);
-        original.apply(|s| s.epoch = 8);
-        assert_eq!(fresh.apply(|s| s.epoch), 2);
+        assert_eq!(LiveNext::for_player(&mut world, me).1.apply(|s| s.epoch), 2);
     }
 
     #[test]

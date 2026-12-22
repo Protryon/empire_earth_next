@@ -262,7 +262,7 @@ pub mod game {
             enemy.id(),
             before - after.max(0)
         );
-        crate::ai::trace_line::TraceSample::from_player(now, Some(player)).write(
+        crate::ai::trace_line::TraceSample::from_player(world, now, Some(player)).write(
             Some("combat"),
             b"hit",
             text.as_bytes(),

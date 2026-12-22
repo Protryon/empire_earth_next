@@ -14,6 +14,7 @@ use crate::tech::area_records::AreaLinks;
 use crate::units::cu_body::*;
 use crate::units::cu_life::*;
 use crate::units::cu_records::{Change, ClassField, Field, FinalRelease, FloatField, Link, Query};
+use crate::units::rec::UnitRef;
 use std::ops::ControlFlow;
 
 /// `kUnitCategoryGate`, `kUnitCategoryProjectile`, `kUnitCategoryBomb`
@@ -747,28 +748,30 @@ impl ContactMove {
         to: (i64, i64),
         update: bool,
     ) -> (Self, Option<super::eu_body::MoveOrigin>) {
-        let unit = step.handle;
-        let old_tile = super::rec::TileSource::Unit(unit).in_world(step.world).map_or(0, crate::world::Tile::as_handle);
-        let moved = Query::Collidable.get(step.world, unit) != 0
-            && (to.0 != Query::TileX.get(step.world, unit) || to.1 != Query::TileY.get(step.world, unit));
-        let origin = super::eu_body::begin_move(step.world, unit, to, update);
+        let row = step.key.and_then(|id| step.world.units().get(id));
+        let old_tile = super::rec::tile_handle_in(step.world, row.and_then(|u| u.rts.mTile));
+        let moved = row
+            .is_some_and(|u| u.complex.mIsCollidable != 0 && to != (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)));
+        let origin = super::eu_body::begin_move(step.world, step.unit(), to, update);
         (Self { old_tile, moved }, origin)
     }
 }
 
 #[cfg(not(test))]
-fn swim_animation(world: &crate::World, unit: u64) -> Option<(bool, i64)> {
-    Some((super::pm_host::swim_state(world, unit)?, Query::Animation.get(world, unit)))
+fn swim_animation(world: &crate::World, unit: Option<crate::ids::UnitId>) -> Option<(bool, i64)> {
+    let unit = world.units().get(unit?)?;
+    Some((super::pm_host::swim_state(world, unit)?, i64::from(unit.complex.mAnimation)))
 }
 #[cfg(not(test))]
 impl ContactMove {
     fn after_contacts(self, step: super::step::UnitStep<'_>) -> Option<(bool, i64)> {
-        let unit = step.handle;
+        let (unit, key) = (step.handle, step.key);
         let world = step.world;
         if self.moved {
             super::cu_body::find_contacts_in(world, unit);
         }
-        let tile = super::rec::TileSource::Unit(unit).in_world(world).map_or(0, crate::world::Tile::as_handle);
+        let position = key.and_then(|id| world.units().get(id)?.rts.mTile);
+        let tile = super::rec::tile_handle_in(world, position);
         if tile != self.old_tile {
             if let Some((point, _)) = super::waypoints::list_in(world, unit).and_then(|path| path.path_start()) {
                 if follows_height(|field| Query::Class(field).get(world, unit)) {
@@ -778,7 +781,7 @@ impl ContactMove {
                 }
             }
         }
-        swim_animation(world, unit)
+        swim_animation(world, key)
     }
 }
 
@@ -786,12 +789,14 @@ impl ContactMove {
 /// height and animation together once all contact callbacks have returned.
 pub fn move_to_location<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: impl Into<UnitRef>,
     x: f32,
     y: f32,
     update: bool,
     sim_world: &mut crate::World,
 ) {
+    let row = unit.into();
+    let unit = row.handle;
     #[cfg(test)]
     let old_tile = h.unit_tile(unit, sim_world);
     let tx = h.floor_coordinate(unit, x, sim_world);
@@ -811,7 +816,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(
         super::cu_body::find_contacts(h, unit, sim_world);
     }
     #[cfg(not(test))]
-    let animation = ContactChange::Move { to, update }.run(h.world_owner(), unit, None, sim_world);
+    let animation = ContactChange::Move { to, update }.run(h.world_owner(), row, None, sim_world);
     #[cfg(test)]
     let animation = {
         h.follow_waypoint(unit, movement.old_tile, sim_world);
@@ -1759,18 +1764,18 @@ impl ContactChange {
     pub(super) fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: impl Into<UnitRef>,
         drain: Option<ContactDrain>,
         sim_world: &mut crate::World,
     ) -> Option<(bool, i64)> {
-        Contacts { change: self, unit, drain, movement: None }.run(owner, sim_world)
+        Contacts { change: self, unit: unit.into(), drain, movement: None }.run(owner, sim_world)
     }
 }
 
 #[cfg(not(test))]
 struct Contacts {
     change: ContactChange,
-    unit: u64,
+    unit: UnitRef,
     drain: Option<ContactDrain>,
     movement: Option<ContactMove>,
 }
@@ -1780,8 +1785,8 @@ impl UnitTransition for Contacts {
     type Output = Option<(bool, i64)>;
     type Call = (super::eu_body::MoveOrigin, (i64, i64));
     fn advance(&mut self, world: &mut crate::World) -> ControlFlow<Self::Output, Pause<Self::Output, Self::Call>> {
-        let unit = self.unit;
-        let mut step = super::step::UnitStep::for_tick(world, unit);
+        let mut step = super::step::UnitStep::for_tick(world, self.unit);
+        let unit = self.unit.handle;
         // A same-tile or position-only move needs no collision callback.
         // Keep the old tile across visibility and final-release callbacks.
         if let ContactChange::Move { to, update } = self.change {
@@ -1824,7 +1829,7 @@ impl UnitTransition for Contacts {
         (origin, to): Self::Call,
         sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, self.unit, origin, to, sim_world);
+        super::eu_body::game::finish_move(owner, self.unit.handle, origin, to, sim_world);
         None
     }
 }
