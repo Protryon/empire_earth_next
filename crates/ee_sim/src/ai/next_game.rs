@@ -107,9 +107,6 @@ pub fn engine_ai_in(
     me: CpHandle,
     sim_world: &crate::World,
 ) -> Vec<u8> {
-    if me.is_null() {
-        return Vec::new();
-    }
     LiveNext::existing_in(sim_world, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
@@ -543,7 +540,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
         }
-        let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
+        let Some((px, py)) = next_host::area_hull(world, o.key(), [x, y]) else {
             continue;
         };
         let dx = px.wrapping_sub(x) as i64;
@@ -1200,7 +1197,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0, k);
+                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0.raw_u64(), k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -2063,8 +2060,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         }),
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.source.binding())),
-        open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
-        open_player: scripts.map(|_| me).unwrap_or_default(),
+        open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config)
 }
@@ -2585,7 +2581,7 @@ pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::u
     let seats: Vec<_> = world
         .players()
         .filter(|(_, seat)| seat.computer().is_some_and(|cp| cp.objects.has_strategy()))
-        .map(|(_, seat)| CpHandle::from(seat.as_handle()))
+        .map(|(_, seat)| CpHandle(seat.handle()))
         .collect();
     seats.into_iter().filter_map(|seat| Retirement::Reset.detach(seat, world)).collect()
 }
@@ -2682,7 +2678,9 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
             let player = PlayerView::from_world_handle(world, me.0);
             crate::world::view::WorldPublication::for_player(player).read().view().is_some()
         }
-        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.handle() == me.0),
+        crate::ai::MatchRoster::Installed(_) => {
+            roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
+        }
     };
     admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }

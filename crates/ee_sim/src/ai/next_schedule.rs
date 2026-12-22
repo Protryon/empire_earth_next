@@ -8,6 +8,7 @@ use crate::ai::llm::{Delivery, ReplyReplay, ReplySlot};
 use crate::ai::manifest::Entry;
 use crate::cp::player_game::{ScheduledPlayer, TurnPause};
 use crate::cp::player_ops::{finish_turn, TurnAction};
+use crate::ids::PlayerHandle;
 use crate::units::world_save::SavedSchedule;
 use crate::world::{game_hooks::WorldStore, view::WorldPublication};
 
@@ -83,7 +84,7 @@ fn install(world: &mut crate::World, saved: Option<SavedSchedule>) -> Result<(),
         // Keep its slot in the rotation without granting startup resources.
         let starting = saved.is_none() || (!cp.fields.mActive && !cp.fields.mIsStarted);
         check_installed(world, slot, p, starting)?;
-        let handle = CpHandle(p.as_handle());
+        let handle = CpHandle(p.handle());
         if starting {
             pending_start.push(handle);
         }
@@ -199,7 +200,7 @@ impl Micro {
             return None;
         }
         if let Some(&player) = s.players.get(s.cursor.next_player as usize) {
-            if let Some(seat) = ScheduledPlayer::active_in(w, player.0) {
+            if let Some(seat) = ScheduledPlayer::active_in(w, player.0.raw_u64()) {
                 return Some(Work::Strategy(player, seat));
             }
         }
@@ -281,7 +282,7 @@ impl Tick {
         }
         for (slot, player) in world.players() {
             let Some(cp) = player.computer() else { continue };
-            let me = CpHandle(player.as_handle());
+            let me = CpHandle(player.handle());
             let scheduled = schedule.players.contains(&me);
             let micro = cp.fields.mActive && cp.objects.mUnitsState.is_some() && cp.objects.has_strategy();
             // Check the restored managers again before issuing any command
@@ -295,7 +296,7 @@ impl Tick {
             } else if scheduled || (micro && view.is_some()) {
                 let published =
                     view.filter(|v| slot.index() < v.num_players() as usize).and_then(|v| v.player(slot.index()));
-                if published.is_none_or(|p| p.handle() != player.as_handle()) {
+                if published.is_none_or(|p| p.handle() != player.handle().raw_u64()) {
                     return Err("AI replay player is not published");
                 }
             }
@@ -321,7 +322,7 @@ impl Tick {
             tick: self,
             scripts,
             pending: None,
-            player: CpHandle::default(),
+            player: None,
             profiling: false,
             phase: Phase::Micro(Micro { installed, ..Default::default() }),
         }
@@ -343,7 +344,7 @@ pub(crate) enum TurnInput<'a> {
 /// Only clock sampling and civilization file I/O leave the tick driver.
 pub enum Request {
     StartProfile,
-    Civilization { player: u64, path: &'static [u8] },
+    Civilization { player: PlayerHandle, path: &'static [u8] },
     EndProfile,
 }
 
@@ -371,7 +372,8 @@ pub(crate) struct Run<'a> {
     tick: Tick,
     scripts: ScriptInputs<'a>,
     pending: Option<Work>,
-    player: CpHandle,
+    /// The seat whose turn it is, once one was selected.
+    player: Option<CpHandle>,
     profiling: bool,
     phase: Phase<'a>,
 }
@@ -396,7 +398,10 @@ impl<'a> Run<'a> {
     pub fn advance_in(&mut self, world: &mut crate::World) -> Advance {
         assert!(self.pending.is_none(), "undispatched AI work");
         if matches!(self.phase, Phase::Report) {
-            let player = self.player.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32).unwrap_or(0);
+            let player = self
+                .player
+                .and_then(|seat| seat.read_in(world, |_, (player, _)| player.rts.mPlayerID as u32))
+                .unwrap_or(0);
             self.phase = Phase::Commit;
             return Advance::Profile { player, time: self.tick.time };
         }
@@ -425,10 +430,11 @@ impl<'a> Run<'a> {
         match &mut self.phase {
             Phase::Micro(micro) => micro.advance_in(world, time, self.scripts.catalog),
             Phase::Active { turn, start_script, activity_scope } => {
+                let seat = self.player.expect("an active turn's seat");
                 // Sample after the profiling pause, before reveal and grants.
                 // Ready scripts need no extra dispatch or player lookup.
                 if std::mem::take(start_script) {
-                    let (id, state, world) = LiveNext::for_player(world, self.player);
+                    let (id, state, world) = LiveNext::for_player(world, seat);
                     if let Some(start) = state.apply(|s| ScriptStart::plan(world, s, id, self.scripts.catalog)) {
                         return Some(Work::Start(start));
                     }
@@ -436,8 +442,7 @@ impl<'a> Run<'a> {
                 // Lua can replace the roster. Resolve the seat again before
                 // reading its kill queue, and only yield if a report is due.
                 if let Some(saved) = *activity_scope {
-                    let activity = self
-                        .player
+                    let activity = seat
                         .read_in(world, |world, (player, _)| trace::Activity::sample(world, player, time))
                         .flatten();
                     if let Some(activity) = activity {
@@ -452,10 +457,10 @@ impl<'a> Run<'a> {
                 if let Some(action) = turn.advance_in(world, time, self.scripts) {
                     return Some(Work::Player(action));
                 }
-                let p = world.player_by_handle_mut(self.player.0).expect("registered player");
+                let p = world.player_by_handle_mut(seat.0).expect("registered player");
                 let fields = &mut p.computer_mut().expect("computer player").fields;
                 world.ai_schedule.cursor = finish_turn(Some(fields), self.profiling, cursor, seats, interval, time);
-                world.ai_schedule.pending_start.retain(|&handle| handle != self.player);
+                world.ai_schedule.pending_start.retain(|&handle| handle != seat);
                 Some(Work::Finish)
             }
             Phase::Commit => {
@@ -474,10 +479,11 @@ impl<'a> Run<'a> {
         let time = self.tick.time;
         let session = &self.tick.session;
         let scripts = self.scripts;
+        let seat = || self.player.expect("an active turn's seat");
         if let Some(work) = self.pending.take() {
             match work {
                 Work::Start(start) => {
-                    start.issue(session, self.player, scripts, store);
+                    start.issue(session, seat(), scripts, store);
                 }
                 Work::Restore(deadline, start) => {
                     let Phase::Micro(micro) = &mut self.phase else { unreachable!() };
@@ -496,7 +502,7 @@ impl<'a> Run<'a> {
                 Work::Error(error) => error.report(session, store),
                 Work::Release(lua) => drop(lua),
                 Work::Strategy(player, seat) => {
-                    self.player = player;
+                    self.player = Some(player);
                     self.profiling = trace_on(session);
                     self.phase = Phase::Prepare(Some(seat));
                     if self.profiling {
@@ -507,7 +513,7 @@ impl<'a> Run<'a> {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     match turn.dispatch(action, scripts, store) {
                         Some(TurnPause::Civilization(path)) => {
-                            return Break(Some(Request::Civilization { player: self.player.0, path }))
+                            return Break(Some(Request::Civilization { player: seat().0, path }))
                         }
                         Some(TurnPause::Activity { saved }) => *activity_scope = Some(saved),
                         None => {}
@@ -516,12 +522,14 @@ impl<'a> Run<'a> {
                 Work::Activity(report) => {
                     let Phase::Active { turn, activity_scope, .. } = &mut self.phase else { unreachable!() };
                     let previous = store.inspect(|world| scope(world, "cp"));
-                    report.write_losses(store, self.player);
+                    let player = seat();
+                    report.write_losses(store, player);
                     let population = store.inspect(|world| {
-                        let economy = crate::units::player_econ::game::EconomyView { world, player: self.player.0 };
+                        let economy =
+                            crate::units::player_econ::game::EconomyView { world, player: player.0.raw_u64() };
                         i64::from(economy.total_population(true, true))
                     });
-                    report.write(store, self.player, population);
+                    report.write(store, player, population);
                     let outer = activity_scope.take().expect("pending activity");
                     store.inspect(|world| {
                         scope(world, previous);
@@ -567,7 +575,7 @@ pub(crate) fn installed_snapshot(world: &crate::World) -> Result<SavedSchedule, 
     let mut handles = schedule.players.iter();
     for (id, player) in world.players() {
         let Some(cp) = player.computer() else { continue };
-        let handle = CpHandle(player.as_handle());
+        let handle = CpHandle(player.handle());
         let starting = !cp.fields.mActive && schedule.pending_start.contains(&handle);
         check_installed(world, id, player, starting)?;
         if handles.next().copied() != Some(handle) {
