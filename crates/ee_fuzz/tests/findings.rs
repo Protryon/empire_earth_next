@@ -70,7 +70,6 @@ macro_rules! open_findings {
 open_findings! {
     recording_size = "recording-size",
     recording_truncated = "recording-truncated",
-    archive_offset_overflow = "archive-offset-overflow",
 }
 
 macro_rules! fixed_findings {
@@ -100,6 +99,7 @@ fixed_findings! {
     png_dimensions = "png-dimensions",
     quoted_delete = "quoted-delete",
     table_row_number = "table-row-number",
+    archive_offset_overflow = "archive-offset-overflow",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.

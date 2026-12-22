@@ -43,9 +43,6 @@ in the code, not tried, unless it says so.
   for a file that ends early.
 - Nothing in the game starts a playback today (`playback_mode_file` has no caller outside its module).
 
-**`archive-offset-overflow`** (`archive`). Confirmed, dev profile only (overflow checks); the release profile wraps.
-- Where: `ee_base/src/fs/archive.rs` `set_file_offsets`: `offset as i32 + entry.length`.
-
 ## Fixed
 
 By lane safety1. This lane found these on `5ddfb5eebf` too; their inputs are ordinary tests now.
@@ -83,6 +80,8 @@ Later, on the same branch:
 - `table-row-number` (`db_tables`): a row numbered 4,000,000 in 283 bytes made as many records. No real limit is known
   for a table's rows, so this one is chosen: a text may leave out up to 65,536 rows (the game's own leave out up to
   about 3,700). Rows that are listed are not limited by it.
+- `archive-offset-overflow` (`archive`, dev profile only): the offsets of an archive's members past 2 GiB overflowed a
+  signed sum. The file holds unsigned words, so the sum is unsigned now, with the release profile's results.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

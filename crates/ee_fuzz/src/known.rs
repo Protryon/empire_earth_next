@@ -35,12 +35,6 @@ pub const KNOWN: &[Known] = &[
         shows: Shows::Panic(&[("verify", " 1:142"), ("verify", " 1:180"), ("verify", " 1:185")]),
         inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
     },
-    Known {
-        id: "archive-offset-overflow",
-        targets: &["archive"],
-        shows: Shows::Panic(&[("fs/archive.rs", "with overflow")]),
-        inputs: || vec![long_member()],
-    },
 ];
 
 /// A finding whose reader refuses it now.
@@ -108,6 +102,7 @@ pub const FIXED: &[Fixed] = &[
     },
     Fixed { id: "quoted-delete", target: "numbers", inputs: || vec![b"\x7f".to_vec()] },
     Fixed { id: "table-row-number", target: "db_tables", inputs: || vec![far_row()] },
+    Fixed { id: "archive-offset-overflow", target: "archive", inputs: || vec![long_member()] },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
