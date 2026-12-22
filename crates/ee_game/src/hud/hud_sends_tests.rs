@@ -84,9 +84,11 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!(ints(&status_button(ButtonMessage::Patrol).unwrap()), vec![-1]);
     assert!(status_button(ButtonMessage::Unload).is_none());
     assert!(status_button(ButtonMessage::Research { five: false }).is_none());
-    let io = EeScreensMainFormIo { f: [1.5, 2.5, 0.0, 0.0], n: [3, 0x1ff] };
-    let m = mouse_mode(EE_SCREENS_MF_SEND_AIRPORT, 4, &io).unwrap();
+    let m = airport(AirportCommand::Bomber, [1.5, 2.5], 3, true);
     assert_eq!(m.values[0], ActionValue::Point([1.5, 2.5]));
-    assert_eq!(ints(&m)[1..], [4, 3, 0xff]);
-    assert!(mouse_mode(EE_SCREENS_MF_SEND_RALLY, 0, &io).is_none());
+    assert_eq!(ints(&m)[1..], [9, 3, 1]);
+    let m = attack_ground([1.5, -2.5]);
+    assert_eq!((m.kind, m.values), (MSG_ATTACK_GROUND, vec![ActionValue::Float(1.5), ActionValue::Float(-2.5)]));
+    let m = flare([4, -5]);
+    assert_eq!((m.kind, ints(&m)), (MSG_SEND_FLARE, vec![4, -5]));
 }

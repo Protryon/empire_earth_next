@@ -8,9 +8,9 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-use crate::hud::main_form::*;
-
-use crate::input::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
+use crate::input::mouse_modes::{
+    EeScreensBuildGateFields, EeScreensBuildWallFields, KeyboardMode, MouseMode, Placement,
+};
 
 pub(crate) struct RustMainGameForm {
     pub(crate) owner: &'static crate::sim_world::WorldCell,
@@ -171,9 +171,9 @@ pub(crate) fn with_group<R>(key: usize, f: impl FnOnce(&mut EEUIFMGMainGroup) ->
 /// `EEUIFMainGame`'s plain members (ee/EEUIFMainGame.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensMainFormFields {
-    /// the keyboard and mouse modes of each interface state (`EE_SCREENS_MF_MODE_*`; 2: the cinematic's keys)
-    pub mKeyboardModes: [i32; 22],
-    pub mMouseModes: [i32; 22],
+    /// the keyboard and mouse modes of each interface state (2: the cinematic's keys)
+    pub mKeyboardModes: [KeyboardMode; 22],
+    pub mMouseModes: [MouseMode; 22],
     /// the interface state (5: gate, 6: wall, 0x11: no scrolling)
     pub mUIState: i32,
     /// the background media (-1: none)
@@ -228,70 +228,6 @@ pub struct EeScreensStatusBoxFields {
     pub resource_shown: bool,
 }
 
-/// `EE_SCREENS_MF_OP_FIELD` (`set` None) or `SET_FIELD` (`set` the value) of the field `id` on the record: the
-/// C++'s `member = (decltype(member))value; return (int64_t)member;`. None for a field the record does not hold
-/// (the gate's direction, the wall's state, the tooltip shadow, the build's tech: the C++'s).
-pub(crate) fn field(r: &mut EeScreensMainFormFields, id: i64, set: Option<i64>) -> Option<i64> {
-    macro_rules! long {
-        ($m:ident) => {{
-            if let Some(v) = set {
-                r.$m = v as i32;
-            }
-            r.$m as i64
-        }};
-    }
-    macro_rules! ulong {
-        ($m:ident) => {{
-            if let Some(v) = set {
-                r.$m = v as u32;
-            }
-            r.$m as i64
-        }};
-    }
-    macro_rules! flag {
-        ($m:ident) => {{
-            if let Some(v) = set {
-                r.$m = v != 0;
-            }
-            r.$m as i64
-        }};
-    }
-    Some(match id {
-        EE_SCREENS_MF_FIELD_STRINGS_CHANGED => 0, // The hidden diagnostic line is stored in the HUD model.
-        EE_SCREENS_MF_FIELD_ELAPSED => ulong!(mElapsed),
-        EE_SCREENS_MF_FIELD_REFRESH_GROUP => flag!(mRefreshGroup),
-        EE_SCREENS_MF_FIELD_UI_STATE => long!(mUIState),
-        EE_SCREENS_MF_FIELD_CURSOR_LOCKED => flag!(mIsCursorLocked),
-        EE_SCREENS_MF_FIELD_INFO_BLINKING => flag!(mInfoBlinking),
-        EE_SCREENS_MF_FIELD_BUTTON_BLINKING => flag!(mIsButtonBlinking),
-        EE_SCREENS_MF_FIELD_ENTITY_GROUP => long!(mEntityGroup),
-        EE_SCREENS_MF_FIELD_CURRENT_GROUP => ulong!(mCurrentGroup),
-        EE_SCREENS_MF_FIELD_MEDIA_ID => long!(mMediaID),
-        EE_SCREENS_MF_FIELD_ENTITY_GROUP_SET => flag!(mEntityGroupSet),
-        EE_SCREENS_MF_FIELD_B5F0 => flag!(mB5F0),
-        EE_SCREENS_MF_FIELD_HOT_KEY_MODE => ulong!(mHotKeyMode),
-        _ => return None,
-    })
-}
-
-/// The form host's ops on the record: the fields, and the modes' setters (`mMouseModes[a] = b`,
-/// `mKeyboardModes[a] = b`); None for the host's others.
-pub(crate) fn op(r: &mut EeScreensMainFormFields, op: u32, a: i64, b: i64) -> Option<i64> {
-    match op {
-        EE_SCREENS_MF_OP_FIELD => field(r, a, None),
-        EE_SCREENS_MF_OP_SET_FIELD => field(r, a, Some(b)),
-        EE_SCREENS_MF_OP_MOUSE_TEST => {
-            r.mMouseModes[a as usize] = b as i32;
-            Some(0)
-        }
-        EE_SCREENS_MF_OP_KEYBOARD_TEST => {
-            r.mKeyboardModes[a as usize] = b as i32;
-            Some(0)
-        }
-        _ => None,
-    }
-}
-
 /// Only the reset flag is shared with simulation, through a weak registration.
 #[derive(Debug, Default)]
 pub struct EeScreensMainGroupFields {
@@ -312,28 +248,7 @@ pub struct EeScreensMainGroupFields {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fields_keep_the_cpp_conversions() {
-        let mut r = EeScreensMainFormFields::default();
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_UI_STATE, 6), Some(6));
-        assert_eq!(r.mUIState, 6);
-        // a bool stores != 0 and answers 0 or 1
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 5), Some(1));
-        assert!(r.mIsCursorLocked);
-        // an unsigned long answers zero-extended, a long sign-extended
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_ELAPSED, -1), Some(u32::MAX as i64));
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_MEDIA_ID, -1), Some(-1));
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_MEDIA_ID, 0), Some(-1));
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_HOT_KEY_MODE, 0), Some(0));
-        // the gate's direction and the others stay the C++'s
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_GATE_DIRECTION, 0), None);
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_TOOLTIP_SHADOW, 0), None);
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_MOUSE_TEST, 21, 4), Some(0));
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_KEYBOARD_TEST, 0, 2), Some(0));
-        assert_eq!((r.mMouseModes[21], r.mKeyboardModes[0]), (4, 2));
-        assert_eq!(op(&mut r, EE_SCREENS_MF_OP_POLL, 0, 0), None);
-    }
+    use crate::input::mouse_modes::MouseHost;
 
     #[test]
     fn graphics_thread_polls_the_hud_timer_started_on_the_ui_thread() {
@@ -450,7 +365,7 @@ mod tests {
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
         call.o.mForm = form.get();
-        assert_eq!(call.with_fields(|fields| op(fields, EE_SCREENS_MF_OP_PREVIEW_GATE, 0, 0)), Some(None));
+        assert_eq!(call.with_fields(|fields| fields.mMediaID), Some(0));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
@@ -483,21 +398,9 @@ mod tests {
         stale.o.mForm = form.get();
         assert!(stale.with_fields(|_| ()).is_none());
         let mut host = crate::ui_host::game_cpp::Fake::default();
-        let mut io = EeScreensMainFormIo { n: [42, 0], ..Default::default() };
-        assert_eq!(
-            crate::hud::main_form_calls::call(
-                &mut host,
-                &mut stale,
-                EE_SCREENS_MF_OP_PREVIEW_GATE,
-                0,
-                0,
-                &mut io,
-                sim_world,
-                crate::sim_world::cell()
-            ),
-            Some(0)
-        );
-        assert_eq!(io.n[0], 42);
+        let direction =
+            crate::hud::main_form_calls::Host { c: &mut host, rec: &mut stale }.preview_gate([0.0; 2], 42, sim_world);
+        assert_eq!(direction, 42);
         assert!(host.calls().is_empty());
         assert!(stale.owner.is_none());
         assert!(stale.session.is_none());

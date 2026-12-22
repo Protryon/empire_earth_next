@@ -245,7 +245,8 @@ impl WorldForm {
         self.view.lock().unwrap().music.clone()
     }
 
-    pub(crate) fn tooltip_shadow(&self) -> bool {
+    #[cfg(test)]
+    fn tooltip_shadow(&self) -> bool {
         self.view.lock().unwrap().shadow
     }
 
