@@ -102,7 +102,7 @@ pub(crate) struct GraphicsSignals {
     pub(crate) queue_done: Option<Event>,
     pub(crate) lock_mode: AtomicI32,
     /// The GE releases other threads made while the graphics thread was live ([`release`]).
-    releases: Mutex<Vec<Release>>,
+    releases: Mutex<Vec<ee_render::ge::cppobj::HeldSurface>>,
 }
 
 pub(crate) fn signals(graphics: GraphicsId) -> Option<Arc<GraphicsSignals>> {
@@ -158,54 +158,34 @@ fn live_signals() -> Option<Arc<GraphicsSignals>> {
     slot.as_ref().filter(|s| !s.stopping && !s.state.pause.paused()).map(|s| Arc::clone(&s.state))
 }
 
-/// A GE object's reference given back from outside the graphics system: its last one destroys it, releasing its
-/// GX surfaces.
-pub(crate) enum Release {
-    /// `GESurface::Dereference()`.
-    Surface(ee_render::ge::cppobj::HeldSurface),
-    /// `GETexture::Dereference()`: the texture manager's count.
-    Texture(ee_render::ge::cppobj::HeldTexture),
-}
-
 impl GraphicsSignals {
     fn owns(&self, graphics: &ee_render::renderer::system::Graphics) -> bool {
         self.owner.as_deref().is_some_and(|owner| std::ptr::eq(owner, graphics))
     }
 }
 
-impl Release {
-    fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
-        match self {
-            Release::Surface(held) => held.release(gx),
-            Release::Texture(held) => held.dereference(gx),
-        }
-    }
-}
-
-/// Gives `release` back: now on the graphics thread or with the graphics thread paused or not running; queued for
+/// Gives the reference to `surface` back (its last destroys it and its GX surface): now on the graphics thread or with the graphics thread paused or not running; queued for
 /// the graphics thread's next pass while it is live.
-pub(crate) fn release(graphics: &ee_render::renderer::system::Graphics, release: Release) {
+pub(crate) fn release(graphics: &ee_render::renderer::system::Graphics, surface: ee_render::ge::cppobj::HeldSurface) {
     if !ON_GRAPHICS_THREAD.get() {
         if let Some(state) = live_signals().filter(|state| state.owns(graphics)) {
-            state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(release);
+            state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(surface);
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| graphics.with_gx(|gx| release.run(gx)));
+    graphics.with_gx(|gx| surface.release(gx));
 }
 
-/// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
+/// The queued releases run.
 fn drain_releases(state: &GraphicsSignals) {
     let pending = core::mem::take(&mut *state.releases.lock().unwrap_or_else(|e| e.into_inner()));
     if pending.is_empty() {
         return;
     }
-    crate::gamecpp::texture_manager::serialized(|| {
-        state.owner.as_ref().expect("queued releases belong to a worker").with_gx(|gx| {
-            for release in pending {
-                release.run(gx);
-            }
-        });
+    state.owner.as_ref().expect("queued releases belong to a worker").with_gx(|gx| {
+        for surface in pending {
+            surface.release(gx);
+        }
     });
 }
 

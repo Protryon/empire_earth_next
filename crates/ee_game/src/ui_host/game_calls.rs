@@ -693,10 +693,6 @@ pub(crate) fn pause<C: Cpp + ?Sized>(c: &mut C) {
     c.world_pause(true);
 }
 
-pub(crate) fn mip_filter<C: Cpp + ?Sized>(c: &mut C, filter: u32) {
-    c.rc_mip_filter(filter);
-}
-
 pub(crate) fn texture_resolution<C: Cpp + ?Sized>(c: &mut C, resolution: i32) {
     c.rc_texture_resolution(resolution);
 }

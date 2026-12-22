@@ -51,8 +51,8 @@ with a window that is never shown, and `next_frame` never draws.
 
 Each deletes something. The order goes from what has no reader to what every frame needs.
 
-1. **The texture manager.** `GETexture`, `GETextureManager`, their shells, the button textures. The two data pictures
-   become decoded pixels, without a surface or the graphics lock.
+1. **The texture manager** (done, below). `GETexture`, `GETextureManager`, their shells, the button textures. The two
+   data pictures become decoded pixels, without a surface or the graphics lock.
 2. **The dead paths**: `Flavor::Hal`, quirks and device list, the unread render states, GX text, text locks, colour
    keys, window blits.
 3. **A frame target in `renderer/`**: colour, depth, clear, present, read-back; the screenshots and `render_to` read
@@ -60,3 +60,22 @@ Each deletes something. The order goes from what has no reader to what every fra
 4. **The survivors move** to where they belong and the three folders go.
 
 Not in the lane: `gfx/`, except where it calls the three.
+
+## Done
+
+### Slice 1: the texture manager
+
+`wc -l` over the three folders: 20,858 -> 16,641. `git diff --shortstat` of the slice: 219 insertions, 26,088 deletions
+(20,856 of them the two golden traces of the C++ manager, whose subject is gone).
+
+- Gone: `ge/{texobj,texobj_tex,texture,managers}.rs`, the texture shells of `ge/cppobj.rs`, `ee_game`'s
+  `gamecpp/texture_manager.rs`, the settings' "MIP filter" call that told only this manager, the PNG loading of
+  `openformats/surface_file.rs` (only screenshots are left there).
+- A button no longer decodes and uploads a picture nobody draws. Its `load_media` only counts its uses, for the debug
+  media dump. The rest of that chain (`ee_sim`'s `upgrade_media.rs`, `uc_media.rs`, `node_media.rs`) feeds nothing else
+  and can go with `units/`.
+- `ColorPalette.png` and `Volcano.png` are decoded by `openformats::find::find_data_picture`. Building a volcano during a
+  cast no longer locks the graphics system.
+- The pack (which file, how many MIP levels dropped) was already `renderer::texture_files`; its tests and
+  `gamecpp/texture_pack_scan_tests.rs` stay. The settings no longer keep a second copy of the pack's state.
+- The debug media dump lost its "Texture Manager - Current Loaded Files" section.
