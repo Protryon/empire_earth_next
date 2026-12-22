@@ -782,13 +782,11 @@ pub mod game {
     struct MediaPreparation {
         manager: crate::ids::ScenarioManagerId,
         cursor: lists::MediaCursor,
-        chosen: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
         loaded: Option<crate::scenario::manager::EeScenarioUnitClassMedia>,
     }
 
     #[must_use]
     pub enum StartupStep {
-        Choose(lists::CreateMedia),
         Load { player: Option<crate::ids::PlayerHandle>, media: crate::scenario::manager::EeScenarioUnitClassMedia },
         Apply(Box<mc::ScheduledEffect>),
     }
@@ -816,7 +814,7 @@ pub mod game {
         /// Pin the original manager before releasing its previous media.
         pub fn prepare_media(&mut self, world: &crate::World) -> mc::MediaRelease {
             let manager = self.scene.manager(world).expect("live manager");
-            self.media = Some(MediaPreparation { manager, cursor: Default::default(), chosen: None, loaded: None });
+            self.media = Some(MediaPreparation { manager, cursor: Default::default(), loaded: None });
             mc::MediaRelease::prepare(manager)
         }
 
@@ -836,34 +834,22 @@ pub mod game {
         fn next_media(&mut self, world: &mut crate::World) -> Option<StartupStep> {
             let media = self.media.as_mut()?;
             loop {
-                let selected = if let Some(chosen) = media.chosen.take() {
-                    chosen
-                } else {
-                    let Some(candidate) = media.cursor.resume(world.scenario_mut(), media.manager, media.loaded.take())
-                    else {
-                        self.media = None;
-                        return None;
-                    };
-                    match candidate.prepare(world, self.scene) {
-                        Ok(Some(selected)) => selected,
-                        Ok(None) => continue,
-                        Err(draw) => return Some(StartupStep::Choose(draw)),
-                    }
+                let Some(candidate) = media.cursor.resume(world.scenario_mut(), media.manager, media.loaded.take())
+                else {
+                    self.media = None;
+                    return None;
                 };
+                let Some(selected) = candidate.prepare(world, self.scene) else { continue };
                 if let Some(player) = selected.bind(world, self.scene) {
                     return Some(StartupStep::Load { player, media: selected });
                 }
             }
         }
 
-        /// Media resolution can draw a player. Loads and effects may reenter
-        /// the store, so perform all three after releasing the startup borrow.
+        /// Loads and effects may reenter
+        /// the store, so perform both after releasing the startup borrow.
         pub fn apply(&mut self, step: StartupStep, sim_world: &mut crate::World) {
             match step {
-                StartupStep::Choose(candidate) => {
-                    let chosen = candidate.choose(&mut host(self.scene, None), sim_world);
-                    self.media.as_mut().expect("active media preparation").chosen = chosen;
-                }
                 StartupStep::Load { player, media } => {
                     crate::units::host_fwd::player_class_media(
                         self.scene.owner(),
