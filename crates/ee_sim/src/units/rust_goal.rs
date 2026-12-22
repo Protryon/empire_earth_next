@@ -2559,8 +2559,7 @@ pub(super) fn run_goal_in(
     sim_world: &mut crate::World,
 ) -> i64 {
     let h = OpHost::with_owner(host, owner);
-    let (op, kind) = dispatch;
-    if matches!(op, GoalAction::Save | GoalAction::Load) {
+    if matches!(dispatch.0, GoalAction::Save | GoalAction::Load) {
         let base = goal_obj::GoalOrder::read_for(owner, goal, sim_world).base.map(GoalBase::from).unwrap_or_default();
         return run_record_in(h, dispatch, goal, targets, io, base, sim_world);
     }
@@ -3394,7 +3393,10 @@ mod archive_tests {
                 });
                 let goal = world.goals().get(loaded).unwrap();
                 let GoalKind::Heal(state) = goal.state else { panic!() };
-                assert_eq!(goal_obj::goal_base_in(&world, loaded).map(GoalBase::from), Some(if whole { base } else { fresh }));
+                assert_eq!(
+                    goal_obj::goal_base_in(&world, loaded).map(GoalBase::from),
+                    Some(if whole { base } else { fresh })
+                );
                 let (id, elapsed) = if target { (41, 640) } else { (0, 0) };
                 let location = if whole { heal.location } else { [0; 3] };
                 assert_eq!(state, EeCombatHealGoal { target: id, elapsed, location });
