@@ -1,0 +1,12 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -615,7 +615,8 @@
+             if not threatened then safe[#safe+1] = u end
+         end
+         safe_count = #safe
+-        if safe_count > 0 then units = safe end
++        -- Do not make a single outlying center serve the whole town.
++        if safe_count >= 2 then units = safe end
+     end
+     local made, j = 0, 1
+     for _ = 1, count do

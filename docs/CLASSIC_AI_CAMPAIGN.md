@@ -20,6 +20,11 @@ repair and replacements. The [16-map comparison](CLASSIC_WORKFORCE.md#sixteen-lo
 tracks age progression, actual orders, casualties, army strength
 and the loss on 514. On [the High rematch](CLASSIC_WORKFORCE.md#starting-from-pre)
 the new rule reached Dark by 110:46.
+[Restoring trimmed requests](CLASSIC_WORKFORCE.md#ten-more-maps-and-the-full-comparison)
+helped the first three towns. Across the ten verification
+maps it improved food deliveries and left the army smaller
+in six games. The default keeps the original batch limit
+and waits for paid training to finish before a fresh batch.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
@@ -258,10 +263,12 @@ and changes to evacuation routes.
 1. **Mine staffing.** The arrival cap alone failed. Follow the next
    assignment of the displaced worker. Compare a productive local
    alternative with travel and waiting at the original site.
-2. **Replacing losses.** The tests of priority hiring split by map.
-   A local refill after a confirmed death made no change in four
-   traces. Check the production building, its queue, a safe job at
-   the exit and the time to the replacement's first delivery.
+2. **Replacing losses.** On [518](CLASSIC_WORKER_ARRIVALS.md#choosing-the-training-building)
+   avoiding exposed centers cut first-minute deaths from 53 to
+   four. On 514 none of the 51 replacements delivered anything.
+   Check how much cover lasts through training and the walk
+   from the exit to the first job. Keep recording the time to
+   first delivery and losses among workers already in the field.
 3. **When to return to a raided resource.** Track each attack, the
    nearby military response, tower coverage and deliveries between
    attacks. After a loss, give replacements safe work until the patch

@@ -1,6 +1,7 @@
 """Compare a controlled Classic change and trace each requested Granary."""
 import argparse
 import csv
+from itertools import zip_longest
 import json
 from pathlib import Path
 import re
@@ -82,12 +83,62 @@ def skipped_orders(before, after, seat=None):
     return count
 
 
-def first_change(a, b, audit_seat=None):
+def check_refills(before, after, seat):
+    """On identical ticks allow only the tested seat's unpaid citizen bookkeeping."""
+    header = rf"EE-AI \d+ p{seat} next next\.print classic_lua "
+    queue = re.compile(header + r"labor\.(trim|reopen) pending=(\d+) paid=\d+ (cut|add)=(\d+)")
+    summary = re.compile(header + r"t=\d+ .*? need=(-?\d+)/")
+    jobs = re.compile(header + r"labor\.jobs ")
+
+    restored = 0
+
+    def decisions(lines, changed, reports):
+        nonlocal restored
+        withdrawn = 0
+        for line in lines:
+            if jobs.match(line):
+                # The first call for this step prints the job count. It
+                # can move before the army log at the same timestamp.
+                reports.append(line)
+                continue
+            match = queue.fullmatch(line.partition(" | ")[0].rstrip())
+            if not match:
+                yield line
+                continue
+            pending, n = int(match[2]), int(match[4])
+            if match[1] == "trim" and match[3] == "cut" and 0 < n <= pending <= 10:
+                withdrawn = withdrawn + n if n < pending else 0
+            elif (changed and match[1] == "reopen" and match[3] == "add" and 0 < n <= withdrawn
+                  and pending > 0 and pending + n <= 10):
+                withdrawn -= n
+                restored += n
+            else:
+                raise ValueError(f"invalid unpaid citizen change: {line!r}")
+
+    a, b = [], []
+    for old, new in zip_longest(decisions(before, False, a), decisions(after, True, b)):
+        if old == new:
+            continue
+        x, y = summary.match(old or ""), summary.match(new or "")
+        if x and y and old[:x.start(1)] == new[:y.start(1)] and old[x.end(1):] == new[y.end(1):]:
+            # The food ledger can differ by up to one ten-citizen batch.
+            delta = abs(int(x[1]) - int(y[1]))
+            if delta <= 50 * min(restored, 10) and delta % 50 == 0:
+                continue
+        raise ValueError(f"unexpected decision on identical ticks: {old!r} vs {new!r}")
+    if a != b:
+        raise ValueError("different job counts on identical ticks")
+
+
+def first_change(a, b, audit_seat=None, refill_seat=None):
     def decisions(root):
         return (line for line in checks.events(root) if " next.save " not in line)
     traces = [sim_oracle.tick_lines(root / "ticks") for root in (a, b)]
     change = sim_oracle.first_tick_difference(*traces)
     if change is None:
+        if refill_seat is not None:
+            check_refills(decisions(a), decisions(b), refill_seat)
+            return None, None
         return None, skipped_orders(decisions(a), decisions(b), audit_seat)
     index, _, reason = change
     if reason != "differs":
@@ -101,7 +152,8 @@ def check_modules(old, new, expected):
         raise ValueError(f"expected changes to {sorted(expected)}, got {sorted(changed)}")
 
 
-def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False):
+def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_skips=False, balances=False,
+            audit_refills=False):
     cfg = json.loads((b / "config.json").read_text())
     seat = cfg.get("candidate_seat", 1)
     seed, = cfg["seeds"]
@@ -110,7 +162,7 @@ def compare(a, b, prices, label="turngranary", modules=("build.lua",), audit_ski
     check_modules(old, new, modules)
     for folder in (a, b):
         checks.checked_ticks(folder, bank.duel.copper.read_result(folder), cfg["seconds"])
-    change, skipped = first_change(a, b, seat if audit_skips else None)
+    change, skipped = first_change(a, b, seat if audit_skips else None, seat if audit_refills else None)
     before, after = pair
     if any(before[k] != after[k] for k in ("first_sample_ms", "last_sample_ms")):
         raise ValueError(f"mismatched samples on {seed}")
@@ -141,15 +193,18 @@ if __name__ == "__main__":
     parser.add_argument("--label", default="turngranary", help="candidate name in both CSVs")
     parser.add_argument("--module", action="append", help="exact set of changed filenames, default build.lua")
     parser.add_argument("--balances", action="store_true", help="include stock and asset value at the common cutoff")
-    parser.add_argument("--audit-skips", action="store_true",
-                        help="on identical ticks allow and count only complete extra no_home_site requests")
+    audit = parser.add_mutually_exclusive_group()
+    audit.add_argument("--audit-skips", action="store_true",
+                       help="on identical ticks allow and count only complete extra no_home_site requests")
+    audit.add_argument("--audit-refills", action="store_true",
+                       help="on identical ticks check commands and allow only the unpaid citizen ledger to differ")
     args = parser.parse_args()
     if not args.label or args.label == "control":
         parser.error("choose a distinct name for the changed policy")
     prices = bank.exchange.prices()
     modules = args.module or ["build.lua"]
     results = [record for a, b in args.pair
-               for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances)]
+               for record in compare(a, b, prices, args.label, modules, args.audit_skips, args.balances, args.audit_refills)]
     positions = [row for row, _ in results]
     requests = [site for _, rows in results for site in rows]
     if len({(row["seed"], row["seat"], row["policy"]) for row in positions}) != len(positions):
