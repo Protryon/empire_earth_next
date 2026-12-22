@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 185 reconstructions matched the original script
+All 204 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -2248,7 +2248,7 @@ except for `units.lua` on the challenger. The helpers check
 the new seat against the corresponding Low or High baseline.
 
 ```bash
-for tag in syncpay standrate firstdate
+for tag in syncpay standrate firstdate grossrate
 do
     lua "$recipes/income_tests.lua" "$moves/$tag" || exit 1
 done
@@ -2292,4 +2292,189 @@ income_high syncpay game3 3960000 || exit 1
 python3 -I "$recipes/budget_orders.py" "$income/syncmean/506" "$income/syncmean/517" \
     "$income/rematch/syncpay" > "$income/mean_orders.csv" || exit 1
 cmp docs/classic_income_mean_orders.csv "$income/mean_orders.csv" || exit 1
+```
+
+### Testing the deadline and the standing force
+
+Use the exact same starts as the rolling forecast above.
+These are new output directories. For the complete Low batch,
+`income_low` reads candidate receipts through the end of each
+simulation. Position totals still stop at the common sample.
+
+```bash
+for args in '3450 4320 metal_early early' '5040 6300 metal late'
+do
+    read -r at until_s source_dir table <<< "$args"
+    trials=()
+    for tag in firstdate grossrate standrate syncmean
+    do
+        run="$income/limits_$table/$tag/517.2.$at"
+        python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+            --source "$helpdir/$source_dir/517" --candidate-seat 2 \
+            --incumbent "$danger/whole-livecash" --control "$plots/turn-seat" \
+            --candidate "$moves/$tag/classic_lua" --at-ms "${at}000" --until-seconds "$until_s" || exit 1
+        trials+=(--trial "$tag" "$run")
+    done
+    score_income "limits_$table" "${trials[@]}" || exit 1
+done
+trials=()
+for seed in 506 511
+do
+    for tag in firstdate grossrate standrate syncmean
+    do
+        run="$income/limits_guards/$tag/$seed"
+        replay_110 "$tag" "$seed" "$helpdir/saves/$seed" "$plots/turn-seat" "$run" || exit 1
+        trials+=(--trial "$tag" "$run")
+    done
+done
+score_income limits_guards "${trials[@]}" || exit 1
+trials=()
+for tag in firstdate grossrate standrate syncmean
+do
+    run="$income/limits_high/$tag"
+    high_replay "$tag" "$run" || exit 1
+    trials+=(--trial "$tag" "$run")
+done
+score_income limits_high "${trials[@]}" || exit 1
+
+for row in 'standrate stand' 'firstdate date' 'grossrate gross' 'afterbronze after'
+do
+    read -r tag table <<< "$row"
+    income_high "$tag" "$table" "" || exit 1
+    python3 -I "$recipes/budget_orders.py" "$income/rematch/$tag" > "$income/${table}_orders.csv" || exit 1
+    cmp "docs/classic_income_${table}_orders.csv" "$income/${table}_orders.csv" || exit 1
+done
+for tag in firstdate standrate grossrate
+do
+    income_low "$tag" "${tag}_low" 506 511 517 || exit 1
+done
+income_low syncpay final {504..519} || exit 1
+python3 -I "$recipes/defense_window_tests.py" || exit 1
+python3 -I "$recipes/defense_window.py" --game control "$backup/backupgrain" \
+    --game syncpay "$income/rematch/syncpay" --game standrate "$income/rematch/standrate" \
+    --game firstdate "$income/rematch/firstdate" > "$income/mid.csv" || exit 1
+python3 -I "$recipes/defense_window.py" --since-ms 8400000 --game control "$backup/low/backupgrain/511" \
+    --game syncpay "$income/syncpay/511" > "$income/last511.csv" || exit 1
+for table in mid last511
+do
+    cmp "docs/classic_income_$table.csv" "$income/$table.csv" || exit 1
+done
+```
+
+## Comparing the shipped scripts with game three
+
+For the [results since the playtest](CLASSIC_SINCE_GAME3.md)
+use the old High [AI rematch](CLASSIC_GAME_3.md) in
+`$work/play3/duel`. Keep its earlier simulator for that one
+game. The remaining games use the same `simLiving` and the
+same [backup Granary runs](#testing-a-backup-granary-near-home)
+as before. Keep `EE_AI_EXP=deposits,spending` throughout.
+
+```bash
+since="$backup/since"
+mkdir -p "$since/old"
+git archive 6f249e5364 data/ai/classic_lua | tar -x -C "$since/old" --strip-components=3
+python3 -I "$runner/local_duel.py" "$since/mirror" --exe "$simLiving" \
+    --incumbent "$since/old" --seed 1323416794 --seconds 7200 \
+    --resources high --opponent-civ "Byzantine Rome" --local-player-limits || exit 1
+python3 -I "$recipes/economy_windows_tests.py" || exit 1
+histories=(--game mirror "$since/mirror/game.log" --game default "$backup/backupgrain/game.log")
+python3 -I "$recipes/economy_windows.py" --seat 2 \
+    --game previous "$work/play3/duel/game.log" "${histories[@]}" \
+    --window 0 4320 --window 0 4800 --window 0 5460 --window 4320 5460 --window 4800 5460 \
+    > "$since/windows.csv" || exit 1
+python3 -I "$recipes/economy_windows.py" --seat 2 "${histories[@]}" \
+    --window 0 7200 --window 5460 7200 > "$since/finish.csv" || exit 1
+
+since_score() {
+    local table=$1 module
+    shift
+    local modules=()
+    for module in build civ econ explore main militia resource units
+    do
+        modules+=(--module "$module.lua")
+    done
+    python3 -I "$recipes/granary_pairs.py" --label backupgrain --balances "${modules[@]}" \
+        "$@" --positions "$since/$table.csv" --sites "$since/$table-sites.csv"
+}
+since_score high --pair "$since/mirror" "$backup/backupgrain" || exit 1
+pairs=()
+for seed in {504..519}
+do
+    seat=$((1 + seed % 2))
+    python3 -I "$runner/local_duel.py" "$since/low/$seed" --exe "$simLiving" \
+        --seed "$seed" --seconds 9000 --random-civ --candidate-seat "$seat" \
+        --incumbent "$danger/whole-livecash" --candidate "$since/old" || exit 1
+    pairs+=(--pair "$since/low/$seed" "$backup/low/backupgrain/$seed")
+done
+since_score low "${pairs[@]}" || exit 1
+for table in high high-sites low low-sites windows finish
+do
+    cmp "docs/classic_since3_$table.csv" "$since/$table.csv" || exit 1
+done
+```
+
+## Auditing worker orders and blocked fields
+
+The [original orders](CLASSIC_WORKFORCE.md) use complete Low
+games and one interval of High. The blocked-field trial starts
+at the verified minute-81 checkpoint.
+
+```bash
+labor="$backup/workforce"
+mkdir -p "$labor"
+python3 -I "$recipes/labor_tests.py" || exit 1
+games=()
+for seed in {504..519}
+do
+    games+=(--game backupgrain "$backup/low/backupgrain/$seed")
+done
+python3 -I "$recipes/labor.py" "${games[@]}" > "$labor/old.csv" || exit 1
+python3 -I "$recipes/labor.py" --game backupgrain "$backup/backupgrain" \
+    --since-ms 4860000 --until-ms 6540000 > "$labor/cost.csv" || exit 1
+for table in old cost
+do
+    cmp "docs/classic_workforce_$table.csv" "$labor/$table.csv" || exit 1
+done
+
+labor_high() {
+    local tag=$1
+    python3 -I "$runner/local_trial.py" "$labor/high/$tag" --exe "$simLiving" \
+        --source "$backup/backupgrain" --candidate-seat 2 --incumbent "$danger/old" \
+        --control "$backup/whole-backupgrain" --candidate "$moves/$tag/classic_lua" \
+        --at-ms 4860000 --until-seconds 7200
+}
+labor_high clearplots || exit 1
+cmp "$labor/high/clearplots/ticks" "$backup/backupgrain/resume-4860000/ticks" || exit 1
+score_income clear_saved --trial clearplots "$labor/high/clearplots" || exit 1
+```
+
+## A late retreat on 511
+
+Capture `syncpay` again from the beginning to create a verified
+save just before the attacks. The [turn counts](CLASSIC_INCOME.md#does-holding-a-retreat-order-solve-the-loss-on-511)
+use the last ten minutes, while the economic report begins at
+the first shared sample after the save.
+
+```bash
+flight="$income/flight"
+mkdir -p "$flight"
+cp -R "$income/syncpay-seat" "$flight/syncpay-seat"
+low_start syncpay 511 "$flight" 8290000 || exit 1
+source_game="$flight/syncpay/511"
+cmp "$income/syncpay/511/ticks" "$source_game/ticks" || exit 1
+trials=()
+for tag in routelog rushout keepheading holdclear
+do
+    run="$flight/$tag/511.2.8290"
+    python3 -I "$runner/local_trial.py" "$run" --exe "$simLiving" \
+        --source "$source_game" --candidate-seat 2 --incumbent "$danger/whole-livecash" \
+        --control "$income/syncpay-seat" --candidate "$moves/$tag/classic_lua" \
+        --at-ms 8290000 --until-seconds 9000 || exit 1
+    trials+=(--trial "$tag" "$run")
+done
+cmp "$source_game/resume-8290000/ticks" "$flight/routelog/511.2.8290/ticks" || exit 1
+score_income flight "${trials[@]}" || exit 1
+python3 -I "$recipes/defense_window.py" --since-ms 8400000 "${trials[@]}" > "$income/flight_deaths.csv" || exit 1
+cmp docs/classic_income_flight_deaths.csv "$income/flight_deaths.csv" || exit 1
 ```

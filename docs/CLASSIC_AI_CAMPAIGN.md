@@ -10,6 +10,13 @@ to a common destination and compares the two economies with
 Classic playing the same map from both sides. The [assignment history](CLASSIC_GAME_3.md#where-the-miners-went)
 shows how the economy dismantled working mine crews while trying to restore food.
 
+[Results since game three](CLASSIC_SINCE_GAME3.md) compare the old
+and shipped scripts on the same simulator. The report separates
+the loss of food production from the accumulation of unspent wood.
+The [workforce study](CLASSIC_WORKFORCE.md) traces the target of
+243 workers to the population limit, counts the citizens ordered
+while food ran low and checks the army's own deletion orders.
+
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
 Use it to distinguish a shortage of workers from a shortage of
