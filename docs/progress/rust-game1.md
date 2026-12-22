@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 121 | 54 | 25 | 50 |
-| This lane's directories | 16 | 17 | 6 | 21 |
+| All of ee_game | 119 | 52 | 25 | 52 |
+| This lane's directories | 14 | 15 | 6 | 23 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -55,7 +55,7 @@ For 6 there is a second cure on the physics side: a thread waiting for the gate 
 | `persist_save.rs` `mute`, the World | 642 ms asleep |
 | `editor_selt_ffi.rs` `LoadHost::sleep`, the World | 1 ms in each pass |
 | `lobby_launch.rs` `pump`, `PHASE` | nothing now: the UI thread owns the launch, the `lobby-launch` thread answers by a channel |
-| `protocol_live.rs` `with`, `SESSION`; `lan_protocol_live.rs` `with`, `LIVE` | a call on the lobby only: files are read, the LAN browser started and the other locks taken outside |
+| `protocol_live.rs` and `lan_protocol_live.rs` `with` | nothing now: only the UI thread has the lobby services |
 | `lobby/shell.rs` `help_state`, `SHELL` | nothing now: the help file is read outside |
 | the renderer, the graphics system | a frame, with the store (`frame_starting`), the lobby lock and `MAILBOX` taken inside. Nothing that holds the store or the lobby lock may ask for the graphics system |
 
@@ -78,8 +78,8 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 |---|---|---|---|---|
 | `PHASE`, `PLAYING` | `iced_ui/lobby_screens/lobby_launch.rs` | UI (thread local) | - | done: no lock |
 | `CONNECTION` | same | UI, network | - | stays: one flag from the network |
-| `SESSION`, `LAUNCHED` | `iced_ui/lobby_screens/protocol_live.rs` | UI, F | nothing | UI state, once F reads what the UI publishes |
-| `LIVE`, `LAUNCHED` | `iced_ui/lobby_screens/lan_protocol_live.rs` | UI, F | nothing | the same |
+| `SERVICE` | `iced_ui/lobby_screens/protocol_live.rs` | thread local, UI | - | done: no lock. F reads the lines the UI thread leaves at the end of each pump (`fixture/lobby.rs`) |
+| `LIVE` | `iced_ui/lobby_screens/lan_protocol_live.rs` | thread local, UI | - | done: the same |
 | `CURRENT` | `iced_ui/lobby_screens/banner.rs` | UI, G | nothing | a published picture (`Arc`) |
 | `MAILBOX` | `iced_ui/mailbox.rs` | UI, G, F | nothing | stays: it is the message box between UI and G |
 | `SPRITE` | `iced_ui/minimap_flare.rs` | G | nothing | a field of G's UI runtime |
@@ -113,8 +113,8 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `LOBBY_SAVE` | `ui_host/fs_direct.rs` | thread local, UI | - | the lobby's chosen save, which took the place of `HEADERS`, `LOBBY_HEADER` and `LOBBY_FILE`; a field of the lobby's form later |
 | `SINK`, `THREADS`, `THREAD` | `ui_host/sgvw.rs` | any | one line written | stay: a trace that is off unless asked for |
 
-`LOBBY_SAVE` and `LOBBY` are empty on every thread but the UI's, so a use on a wrong thread would go unseen. Both go
-through `ui_objects::check_ui_thread`, which writes `ERROR: the lobby's save was used on thread ...` to stderr (the
+`LOBBY_SAVE`, `LOBBY`, `SERVICE` and `LIVE` are empty on every thread but the UI's, so a use on a wrong thread would go
+unseen. All go through `ui_objects::check_ui_thread`, which writes `ERROR: the lobby's save was used on thread ...` to stderr (the
 harness's `game.log`) and stops a debug build.
 
 ## The statics of other lanes
