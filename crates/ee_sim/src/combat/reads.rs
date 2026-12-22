@@ -198,7 +198,7 @@ impl ImpactWalk for crate::World {
             model: self
                 .units()
                 .get_by_handle(object)
-                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built_volumes.is_some()),
+                .is_some_and(|u| u.physical_model.model.is_some() || u.physical_model.built.is_some()),
             scale: stats.as_ref().map_or(0., |s| f32::from_bits(s.scale)),
             built: r.built != 0,
             hp: r.hit_points,
