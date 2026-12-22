@@ -23,11 +23,12 @@ local function run(push, opts)
         towers[i] = {type = "tower", hp = (opts.first and i == 1) and opts.first or 100}
     end
     for id = 1, opts.count or 24 do
-        units[id] = {id = id, x = 28, y = 40, hp = id == 1 and opts.hp or 10, attack = 5,
+        units[id] = {id = id, player = 1, x = 28, y = 40, hp = id == 1 and opts.hp or 10, attack = 5,
                      type = id <= (opts.rams or 0) and "siege04_ram" or "inf02_spearman",
                      held = "lua", category = "soldier"}
     end
     ai = {
+        me = function() return 1 end,
         units = function(query)
             if query.category == "soldier" and not query.held and opts.rams then return {1, 2} end
             return {}
