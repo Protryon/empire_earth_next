@@ -237,7 +237,7 @@ pub fn update(u: &mut EeScreensMiniMapUpdate) {
 /// The flare cursor (`gMouse->mPointer`).
 pub(crate) const FLARE_POINTER: i64 = 0x16;
 
-/// Flare targeting uses local pixels and truncates the resulting tile coordinates toward zero.
+/// Flare targeting takes a point in mini-map units (`local`) and truncates the resulting tile coordinates toward zero.
 pub(crate) fn flare_tile(matrix: &[f32; 6], local: [f32; 2]) -> (i64, i64) {
     let world = apply(matrix, local);
     (world[0] as i32 as i64, world[1] as i32 as i64)
