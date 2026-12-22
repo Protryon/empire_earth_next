@@ -2520,9 +2520,9 @@ mod selection_transaction_tests {
             }
         }
 
-        const TOWN_A: u64 = 0x7200;
-        const TOWN_B: u64 = 0x7201;
-        const HERD: u64 = 0x8200;
+        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7200);
+        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7201);
+        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::fixture(0x8200);
 
         struct OwnerSplit<'a> {
             owner: &'a dyn GameWorld,
@@ -2551,8 +2551,8 @@ mod selection_transaction_tests {
                 });
             }
             fn create(&mut self, player: PlayerHandle, id: i32) -> u64 {
-                self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Create(player.raw_u64()).run_in(
+                crate::ids::TownHandle::opt_u64(self.owner.update(|sim_world| {
+                    AreaEdit::<EeTownFields>::Create(Some(player)).run_in(
                         self.owner,
                         |h, t, _, _sim_world| {
                             t.mTownID = id;
@@ -2560,14 +2560,18 @@ mod selection_transaction_tests {
                         },
                         sim_world,
                     )
-                })
+                }))
             }
             fn restore_area(&mut self, _: u64, bytes: &[u8]) -> bool {
                 !bytes.is_empty()
             }
             fn delete(&mut self, town: u64) {
                 self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Delete(town).run_in(self.owner, |_, _, _, _sim_world| (), sim_world);
+                    AreaEdit::<EeTownFields>::Delete(crate::ids::TownHandle::from_u64(town)).run_in(
+                        self.owner,
+                        |_, _, _, _sim_world| (),
+                        sim_world,
+                    );
                 });
             }
             fn register_area(&mut self, _: u64) {}
@@ -2620,8 +2624,8 @@ mod selection_transaction_tests {
                 pl.rts.mPlayerID = 1;
                 pl.objects.mTechnologies = Some(tree);
                 pl.lists = Some(Box::default());
-                pl.lists.as_mut().unwrap()[PlayerList::Towns] = vec![TOWN_A, TOWN_B];
-                pl.lists.as_mut().unwrap()[PlayerList::Herds] = vec![HERD];
+                pl.lists.as_mut().unwrap()[PlayerList::Towns] = vec![TOWN_A.raw_u64(), TOWN_B.raw_u64()];
+                pl.lists.as_mut().unwrap()[PlayerList::Herds] = vec![HERD.raw_u64()];
                 let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
@@ -2646,12 +2650,12 @@ mod selection_transaction_tests {
 
         // Re-entrant AreaEdit + tech allow/obsolete + TownSplit staging/reorder in `first` never leak into `second`.
         owner1.update(|sim_world| {
-            AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(
+            AreaEdit::<EeHerdFields>::TimedUpdate(Some(HERD)).run_in(
                 crate::units::group_host::GroupWorld::world_owner(&groups1),
                 |_, outer, _, sim_world| {
                     outer.mBirthTimer = 1234;
                     // Re-entry during AreaEdit callback succeeds cleanly because the arena borrow was released.
-                    AreaEdit::<EeTownFields>::Update(TOWN_A).run_in(
+                    AreaEdit::<EeTownFields>::Update(Some(TOWN_A)).run_in(
                         crate::units::group_host::GroupWorld::world_owner(&groups1),
                         |_, town, _, _sim_world| town.mValue = 55,
                         sim_world,
@@ -2714,7 +2718,7 @@ mod selection_transaction_tests {
                 w.tech().fields(node2).mIsAllowed,
                 w.player_by_handle(p2).unwrap().lists.as_ref().unwrap()[PlayerList::Towns].clone(),
             )),
-            (80, 0, 7, true, vec![TOWN_A, TOWN_B])
+            (80, 0, 7, true, vec![TOWN_A.raw_u64(), TOWN_B.raw_u64()])
         );
     }
 }
@@ -2755,7 +2759,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
-    let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let (id, member) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let (point_id, point) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     let route = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![point]));
@@ -2765,7 +2769,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Repatrol].push(member);
     let pid = crate::ids::PlayerId::new(1).unwrap();
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].push(town);
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].push(town.raw_u64());
     world.set_player(pid, owner);
     let player = world.player_handle(pid);
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(pid);

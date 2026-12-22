@@ -56,16 +56,16 @@ struct Roster {
 
 /// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
 /// player 0).
-pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
+pub(super) fn new_players(source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::World)>) -> P {
     let p = super::persistent::register(SaveChunk::Players(PlayerChunk {
         roster: std::sync::Mutex::new(Roster {
             players: Vec::new(),
             fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
         }),
-        source,
+        source: source.map(|(owner, _)| owner),
     }));
-    if let Some(owner) = source {
-        pph_from_world(p, &owner.shared());
+    if let Some((_, sim_world)) = source {
+        pph_from_world(p, sim_world);
     }
     p
 }
@@ -98,7 +98,8 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
 }
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
-fn pph_from_world(helper: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
+fn pph_from_world(helper: P, sim_world: &ee_sim::World) {
+    let shared = &sim_world.shared;
     let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::player_at(shared, i)).filter(|&pl| pl != 0).collect();
     let (current, max) = (
         crate::gamecpp::records::world_fields(shared).mCurrentPlayer,
@@ -231,7 +232,9 @@ impl Roster {
                     self.fields.mLoaded = true;
                 }
                 if last || status != PF_OK {
-                    ee_sim::units::player_diplomacy::restore_shared_sight(world, &self.players);
+                    let players: Vec<_> =
+                        self.players.iter().filter_map(|&player| ee_sim::ids::PlayerHandle::from_raw(player)).collect();
+                    ee_sim::units::player_diplomacy::restore_shared_sight(world, &players);
                 }
             });
         }
@@ -265,10 +268,9 @@ fn load_player(
         _ => 0,
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
-    r = if pl == 0 {
-        PF_FAILED
-    } else {
-        super::player_archive::load_player(owner, pl as u64, archive, sim_world) as i64
+    r = match ee_sim::ids::PlayerHandle::from_raw(pl) {
+        Some(player) => super::player_archive::load_player(owner, player, archive, sim_world) as i64,
+        None => PF_FAILED,
     };
     if r != PF_OK {
         return Err(r);
@@ -391,7 +393,7 @@ pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, 
         if r == PF_OK {
             r = super::player_archive::save_player(
                 owner,
-                pl as u64,
+                ee_sim::ids::PlayerHandle::from_raw(pl).expect("saved player"),
                 ee_sim::units::player_save::SaveFile {
                     file: file.0,
                     major,
@@ -1350,7 +1352,7 @@ mod tests {
                 player.rts.mPlayerID = id;
                 player.saved.mSharedLOS = true;
                 player.lists = Some(Box::default());
-                world.register_unplaced_player(player) as P
+                world.register_unplaced_player(player).raw()
             })
         });
         let helper = new_players(None);

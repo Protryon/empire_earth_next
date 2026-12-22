@@ -116,8 +116,7 @@ fn is_town_unit(w: &crate::World, u: crate::world::UnitView<'_>) -> bool {
     if id == 0 {
         return false;
     }
-    let continent = r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied();
-    continent.is_some_and(|handle| handle != 0 && w.areas().continent(handle).is_some_and(|o| o.rec.category == 1))
+    w.areas().continent(r.continent_of_id(id)).is_some_and(|o| o.rec.category == 1)
 }
 
 #[cfg(not(test))]
@@ -151,7 +150,7 @@ pub struct PatrolPoints {
 impl PatrolPoints {
     pub(crate) fn plan(world: &mut crate::World, town: u64) -> Option<(crate::ids::AreaId, Self)> {
         use crate::astar::objects::PlayerArea;
-        let (id, fields) = EeTownFields::lookup(world, town)?;
+        let (id, fields) = EeTownFields::lookup(world, crate::ids::TownHandle::from_u64(town))?;
         if fields.mPatrolGroup.is_some() {
             return None;
         }
@@ -262,20 +261,14 @@ impl TownHost for TownPhase<'_> {
     }
     fn category(&self, id: u16) -> i64 {
         let Some(c) = search_terrain(self.world)
-            .and_then(|r| {
-                r.tables().tables[crate::astar::cm::EeAStarCmTable::Continents as usize].get(id as usize).copied()
-            })
-            .filter(|&h| h != 0)
+            .and_then(|r| r.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize))
         else {
             return -1;
         };
         self.world.areas().continent(c).map_or(0, |o| i64::from(o.rec.category))
     }
     fn closest_points(&mut self, id: u16) -> Option<(Point, Point)> {
-        let c = search_terrain(self.world)?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize);
-        if c == 0 {
-            return None;
-        }
+        let c = search_terrain(self.world)?.table_at(crate::astar::cm::EeAStarCmTable::Continents, id as usize)?;
         let mut measurements = crate::astar::area_continent::Measurements::default();
         let (found, (a, b)) = measurements.closest_points(self.world, c, self.town);
         measurements.commit();
@@ -319,13 +312,13 @@ mod tests {
         player.lists = Some(Box::default());
         let towns = [(); 2].map(|_| {
             let owner_handle = world.name_player(&mut player);
-            let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+            let town = world.towns_mut().alloc_town(owner_handle).1;
             let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
             hull.push(EeHullPoint::new(4, 1));
             hull.push(EeHullPoint::new(6, 3));
             town
         });
-        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns);
+        player.lists.as_mut().unwrap()[PlayerList::Towns].extend(towns.map(crate::ids::TownHandle::raw_u64));
         let player = world.register_unplaced_player(player);
         let mut scan = PatrolScan::default();
         let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
@@ -340,7 +333,7 @@ mod tests {
         assert_eq!(live.mValue, 42);
         assert_ne!(second.group, route.group);
         drop(world.towns_mut().remove_town(towns[0]));
-        let replacement = world.towns_mut().alloc_town(player.raw_u64()).1;
+        let replacement = world.towns_mut().alloc_town(player).1;
         assert!(scan.advance(&mut world, player, TownRefresh::Assigned).is_none());
         assert!(world.towns().get(replacement).unwrap().town.mPatrolGroup.is_none());
     }
@@ -361,9 +354,14 @@ mod tests {
         let town = owner.update(|sim_world| {
             AreaEdit::<EeTownFields>::run_phase(
                 owner,
-                |_| AreaEdit::Create(player.raw_u64()),
+                |_| AreaEdit::Create(Some(player)),
                 |world, town, f, _| {
-                    let mut phase = TownPhase { world, transition: (false, false), town, patrol: None };
+                    let mut phase = TownPhase {
+                        world,
+                        transition: (false, false),
+                        town: crate::ids::TownHandle::opt_u64(town),
+                        patrol: None,
+                    };
                     Town::new(&mut phase, f).reset();
                     assert!(phase.patrol.is_none());
                     Break(town)
@@ -380,7 +378,12 @@ mod tests {
                     let hull = &mut world.towns_mut().get_mut(town).unwrap().area.area.hull;
                     hull.push(EeHullPoint::new(2, 3));
                     hull.push(EeHullPoint::new(7, 5));
-                    let mut phase = TownPhase { world, transition: runtime.transition, town, patrol: None };
+                    let mut phase = TownPhase {
+                        world,
+                        transition: runtime.transition,
+                        town: crate::ids::TownHandle::opt_u64(town),
+                        patrol: None,
+                    };
                     Town::new(&mut phase, f).refresh_patrol_group();
                     Continue(phase.patrol.unwrap())
                 },
@@ -461,8 +464,11 @@ mod tests {
         }
         tile.add_unit_raw(0);
         w.install_map(map);
-        assert_eq!(patrol_in(&w, town, PlayerHandle::from_u64(player)), Some(PatrolGroupId::from_parts(1, 1)));
-        assert_eq!(patrol_in(&w, town, None), None);
+        assert_eq!(
+            patrol_in(&w, town.raw_u64(), PlayerHandle::from_u64(player)),
+            Some(PatrolGroupId::from_parts(1, 1))
+        );
+        assert_eq!(patrol_in(&w, town.raw_u64(), None), None);
         assert_eq!(patrol_in(&w, 0, PlayerHandle::from_u64(player)), None);
     }
 
@@ -505,11 +511,11 @@ mod tests {
         cm.width = 1;
         cm.height = 1;
         cm.continent_ids = Some(Box::new([1]));
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, crate::ids::AreaHandle::from_raw(11)];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;
-        w.areas_mut().insert_continent_for_test(11, land);
+        w.areas_mut().insert_continent_for_test(crate::ids::AreaHandle::fixture(11), land);
         crate::astar::pm::install_standalone(&mut w, cm);
         assert!(counts(&w));
         w.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;

@@ -1,5 +1,8 @@
 //! Game starts and the UI loop run against the original queue owner.
 
+use crate::iced_ui::civ_builder::FORM_CIV_BUILDER;
+use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::scr_direct;
 use crate::ui_runtime::ui_game;
 use crate::ui_runtime::ui_thread::UiHost;
 
@@ -33,6 +36,14 @@ impl ui_game::CivilizationBuilder for GameHost<'_> {
             reload,
             sim_world,
         );
+    }
+    fn builder_music(&mut self) -> Vec<u8> {
+        let mut music = Vec::new();
+        scr_direct::form_music(FORM_CIV_BUILDER, EeScreensShimOut::of(&mut music));
+        music
+    }
+    fn set_builder_music(&mut self, music: &[u8]) {
+        scr_direct::form_set_music(FORM_CIV_BUILDER, EeScreensShimText::of(music));
     }
 }
 
@@ -105,11 +116,9 @@ impl UiHost for GameHost<'_> {
     fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, sim_world: &mut ee_sim::World) -> i64 {
         if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_TOWN_GROUPS {
             if let Some(slot) = ee_sim::ids::PlayerId::new(a as u8) {
-                let player = {
-                    let w = &*sim_world;
-                    w.player_handle(slot)
-                };
-                ee_sim::units::player_kind::refresh_town_groups_in(self.0.owner, player, sim_world);
+                if let Some(player) = sim_world.player_key(slot) {
+                    ee_sim::units::player_kind::refresh_town_groups_in(self.0.owner, player, sim_world);
+                }
             }
             return 0;
         }

@@ -242,8 +242,8 @@ pub fn parse_csv(text: &[u8]) -> Res<Csv> {
     }
     let header = rows.remove(0);
     let header_line = lines.remove(0);
-    for i in 0..header.len() {
-        if header[..i].contains(&header[i]) {
+    for (i, name) in header.iter().enumerate() {
+        if header[..i].contains(name) {
             fail!("line ", header_line, ": duplicate column names");
         }
     }
@@ -529,13 +529,13 @@ impl<'a> Getter<'a> {
     pub fn leftover(&self) -> Res<()> {
         let mut extra: Vec<u8> = Vec::new();
         let mut count = 0;
-        for i in 0..self.used.len() {
-            if !self.used[i] {
+        for (key, &used) in self.map.keys.iter().zip(&self.used) {
+            if !used {
                 if count < 5 {
                     if !extra.is_empty() {
                         extra.extend_from_slice(b", ");
                     }
-                    extra.extend_from_slice(&self.map.keys[i]);
+                    extra.extend_from_slice(key);
                 }
                 count += 1;
             }

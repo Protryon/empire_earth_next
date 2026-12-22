@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
-use ee_base::time::{current_time, SystemClock};
+use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -62,7 +62,7 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
+        CameraIoHost::new(sim_world, self.action_owner(), &self.action_owner().camera)
     }
 }
 
@@ -175,8 +175,12 @@ impl OrderHost for CommandContext<'_> {
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(&world.shared) as u64;
-        let time = records::PhysicsStatus::sample(&world.shared.clock).game_ms as u32;
-        crate::gamecpp::world_stats::record_context(world).saved_group_reset(world, player, time);
+        let time = records::PhysicsStatus::of(world).game_ms as u32;
+        crate::gamecpp::world_stats::record_context(world).saved_group_reset(
+            world,
+            PlayerHandle::from_u64(player),
+            time,
+        );
     }
     fn click_effect(
         &mut self,
@@ -428,7 +432,9 @@ impl OrderHost for CommandContext<'_> {
 
 impl CalamityHost for CommandContext<'_> {
     fn can_produce(&mut self, technology: i32, world: &mut World) -> bool {
-        let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
+        let Some(player) = WorldView::from_world(world).and_then(|world| world.current_player_key()) else {
+            return false;
+        };
         let order = (technology, 0x20, 1);
         ee_sim::units::player_kind::can_produce(self.action_owner(), player, order, true, 3, None, world)
     }
@@ -555,16 +561,16 @@ impl ViewHost for CommandContext<'_> {
         action.data.edges
     }
     fn scroll_timer_running(&mut self, action: &EeScreensGaFields) -> bool {
-        action.data.poll.running
+        action.data.poll.is_running()
     }
     fn scroll_timer_poll(&mut self, action: &mut EeScreensGaFields) -> u32 {
-        action.data.poll.poll(&ee_base::time::TIME, &SystemClock)
+        action.data.poll.poll()
     }
     fn scroll_timer_start(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.start(&SystemClock);
+        action.data.poll.start();
     }
     fn scroll_timer_stop(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.running = false;
+        action.data.poll.stop();
     }
 }
 
@@ -915,7 +921,7 @@ impl EditorHost for CommandContext<'_> {
     fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World) {
         use crate::editor::editor_unit_ffi::{send_unit_event, UnitEvent};
         let (player, unit_type) = records::owner_and_type(unit.raw(), world).expect("live unit class");
-        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), player as u64) {
+        if let Some(refs) = ee_sim::units::player::refs_of(self.action_owner(), PlayerHandle::from_u64(player as u64)) {
             refs.apply_improvement(unit_type as i32, improvement, lower, world);
         }
         let tab = editor_tab(editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as i64);

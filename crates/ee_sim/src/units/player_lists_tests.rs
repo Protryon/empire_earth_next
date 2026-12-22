@@ -224,15 +224,15 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
     let (player, town) = owner.update(|world| {
         let mut p = Box::new(crate::world::Player::new());
         let owner_handle = world.name_player(&mut p);
-        let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let town = world.towns_mut().alloc_town(owner_handle).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.area.hull_center.x = 19;
         record.area.area.hull.push(vertex);
         record.town.mTownID = 16;
         p.lists = Some(Box::default());
-        p.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+        p.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
         let view = crate::world::PlayerView::from_player(&p);
-        assert_eq!(view.list(PlayerList::Towns), &[0, town]);
+        assert_eq!(view.list(PlayerList::Towns), &[0, town.raw_u64()]);
         (world.register_unplaced_player(p), town)
     });
     let center_x = |index| owner.inspect(|w| town_area_in(w, player, index).map(|area| area.hull_center.x));

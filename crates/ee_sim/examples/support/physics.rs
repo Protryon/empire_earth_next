@@ -31,7 +31,7 @@ use ee_sim::units::tick_driver::{offline, CivilizationInputs, TickDriver, Weathe
 use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
+use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost, TickHost, WorldStore};
 use ee_sim::world::graphic_effects::EffectRow;
 use ee_sim::world::outputs::Output;
 use ee_sim::world::preload::PreloadPost;
@@ -216,7 +216,7 @@ fn tick_header(count: usize) -> TickHeader {
 }
 
 pub(super) struct Driver {
-    pub(super) store: std::sync::Arc<WorldStore>,
+    pub(super) store: std::rc::Rc<WorldStore>,
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
@@ -230,15 +230,28 @@ pub(super) struct Driver {
     next_environment: u32,
 }
 
-impl GameWorld for Driver {
-    fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-        Access::Connected { store: &self.store, sink: self }
+/// A connected session as the host of a tick's stages.
+pub(super) struct Connected<'a>(pub(super) &'a dyn GameWorld);
+
+impl TickHost for Connected<'_> {
+    fn commit(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut World)) {
+        let Access::Connected(host) = self.0.access(caller) else { panic!("expected a connected session") };
+        host.commit(caller, edit);
     }
 }
 
-impl OutputSink for Driver {
-    fn deliver(&self, batch: OutputBatch<'_>) {
-        let records = batch.into_records();
+impl GameWorld for Driver {
+    fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+        Access::Connected(self)
+    }
+}
+
+impl LocalHost for Driver {
+    fn store(&self) -> &WorldStore {
+        &self.store
+    }
+    fn deliver(&self, batch: Vec<Output>) {
+        let records = batch;
         self.delivered.lock().unwrap().extend(records);
     }
 }
@@ -443,7 +456,7 @@ impl Driver {
             }
         }
         Ok(Self {
-            store: std::sync::Arc::new(store),
+            store: std::rc::Rc::new(store),
             ambient,
             delivered: Mutex::default(),
             processed: 0,
@@ -676,7 +689,7 @@ impl Driver {
                 assert!(ai.is_none(), "fixture has no computer seats");
                 let time_of_day = weather.daylight.unwrap_or(self.time_of_day);
                 if connected {
-                    completion.finish_connected(start + 9, &self.store, self);
+                    completion.finish_connected(start + 9, &Connected(self));
                 } else {
                     self.store.update(|sim_world| completion.finish(start + 9, sim_world));
                 }

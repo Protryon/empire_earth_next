@@ -28,9 +28,9 @@ pub(super) enum Execution {
 
 /// Save only the slot and installed player index across the message.
 /// The player's active group can change while the message executes.
-pub(super) struct CommandSlot<'t> {
+pub(super) struct CommandSlot {
     /// Resolve the sender from the published roster, even while loading.
-    pub roster: Option<crate::world::WorldView<'t>>,
+    pub roster: Option<crate::world::view::Header>,
     pub player: PlayerHandle,
 }
 
@@ -47,7 +47,7 @@ pub(super) enum CommandStep {
     Dispatch { sender: Option<PlayerHandle>, restore: Option<RestoreSlot> },
 }
 
-impl<'t> CommandSlot<'t> {
+impl CommandSlot {
     pub(super) fn begin(self, world: &mut crate::World, mode: Execution, record: &Record<'_>) -> CommandStep {
         let restore = (mode != Execution::AsIs).then(|| {
             let saved = world.player_id_of_addr(self.player).and_then(|id| {
@@ -57,7 +57,7 @@ impl<'t> CommandSlot<'t> {
             RestoreSlot { saved, selection: (mode == Execution::Selection).then_some(self.player) }
         });
         let slot = if restore.is_some() { BORROWED_SLOT } else { 0xff };
-        let sender = match self.roster {
+        let sender = match self.roster.map(|header| header.of(world)) {
             Some(header) => first_sender(
                 slot,
                 (1..header.num_players())
@@ -133,7 +133,7 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 mod tests {
     use super::*;
 
-    fn start<'t>(slot: CommandSlot<'t>, world: &mut crate::World, order: &Message) -> CommandStep {
+    fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
         slot.begin(world, order.mode, &Record::new(order.kind as u8, &mut bytes))
     }
@@ -146,10 +146,19 @@ mod tests {
         let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
+        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
+        // Without a published roster a command finds the installed player.
+        let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
+            start(CommandSlot { roster: None, player }, &mut world, &order)
+        else {
+            panic!("installed player should resolve")
+        };
+        assert_eq!(sender, player);
+        assert!(restore.restore_in(&mut world).is_none());
+        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         // An empty published roster takes precedence over installed players.
         let published = crate::world::view_tests::FakeWorld::default();
-        let roster = Some(crate::world::WorldView::fixture(&published));
-        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
+        let roster = Some(published.publish_in(&mut world));
         let CommandStep::Dispatch { restore: Some(restore), sender: None } =
             start(CommandSlot { roster, player }, &mut world, &order)
         else {
@@ -159,15 +168,6 @@ mod tests {
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         world.player_mut(id).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(14, 1));
-        // Without a published roster the same command finds the installed player.
-        let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
-            start(CommandSlot { roster: None, player }, &mut world, &order)
-        else {
-            panic!("installed player should resolve")
-        };
-        assert_eq!(sender, player);
-        assert!(restore.restore_in(&mut world).is_none());
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
         let CommandStep::Complete(Some(group)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
@@ -190,7 +190,7 @@ mod tests {
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 2;
         published.rts.mPlayers[1] = player.raw();
-        let roster = Some(crate::world::WorldView::fixture(&published));
+        let roster = Some(published.publish_in(&mut world));
         let order = message(EEMessageID::kMessageLockUnlock, Execution::Selection, &[Value::I(1)]);
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("gate order should finish in the slot edit")
@@ -226,7 +226,7 @@ mod tests {
         );
         for (slot, food) in [(BORROWED_SLOT, 0), (6, 500)] {
             world.player_mut(rival).unwrap().rts.mSlot = slot;
-            let roster = Some(crate::world::WorldView::fixture(&published));
+            let roster = Some(published.publish_in(&mut world));
             let command = CommandSlot { roster, player };
             assert!(matches!(start(command, &mut world, &order), CommandStep::Complete(None)));
             let buyer = world.player(id).unwrap();

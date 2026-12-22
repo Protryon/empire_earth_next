@@ -7,7 +7,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
 
-#[allow(clippy::needless_range_loop)] // the loops mirror the C++ index by index
 pub mod content;
 pub mod db_tables;
 pub mod dump;
@@ -27,7 +26,6 @@ pub mod saved_rows;
 pub mod spec;
 pub mod tables;
 mod tables_codec;
-#[allow(clippy::needless_range_loop)]
 pub mod text;
 pub mod textrow;
 pub mod traits;

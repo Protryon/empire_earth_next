@@ -15,21 +15,22 @@ fn unhex(s: &str) -> Vec<u8> {
 /// -> (messages checked, sequences with a differing verdict, the first difference)
 fn replay(text: &str) -> (usize, usize, Option<String>) {
     let mut filters = Filters::default();
-    let mut path = false;
+    let (mut path, mut loaded) = (false, false);
     let mut file: Option<Vec<u8>> = None;
     let (mut checked, mut failed, mut skipping, mut first) = (0, 0, false, None);
     for (number, line) in text.lines().enumerate() {
         let f: Vec<&str> = line.split(' ').collect();
         match f[0] {
             "seq" => {
-                filters = Filters::default();
+                (filters, loaded) = (Filters::default(), false);
                 path = f[2] == "1";
                 file = (f[3] == "1").then(|| unhex(f[4]));
                 skipping = false;
             }
             "msg" if !skipping => {
                 // ESFilterDebugOutput: the file is read on the first message that has a startup path
-                if !filters.loaded && path {
+                if !loaded && path {
+                    loaded = true;
                     filters.load(file.as_deref());
                 }
                 let got = filters.passes(&unhex(f[1])) as i32;

@@ -49,7 +49,7 @@ struct Command<'a, 't> {
     selection: Option<CommandSelection>,
     message: &'a EeAiUnitsMessage,
     record: Record<'a>,
-    slot: Option<CommandSlot<'t>>,
+    slot: Option<CommandSlot>,
     restore: Option<RestoreSlot>,
     orders: Orders,
 }
@@ -70,7 +70,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
                 CommandStep::Complete(group) => return Break(group),
                 CommandStep::Dispatch { sender, restore } => {
                     self.restore = restore;
-                    self.orders.start_in(world, self.g.t.view(), sender, self.message.kind, &self.record)
+                    self.orders.start_in(world, self.g.t.header(), sender, self.message.kind, &self.record)
                 }
             }
         } else {
@@ -111,7 +111,7 @@ pub(super) fn exec(
         selection,
         message: m,
         record,
-        slot: Some(CommandSlot { roster: g.t.view(), player: g.me_handle.0 }),
+        slot: Some(CommandSlot { roster: g.t.header(), player: g.me_handle.0 }),
         restore: None,
         orders: Orders::default(),
     };

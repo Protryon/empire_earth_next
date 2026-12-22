@@ -70,8 +70,8 @@ impl EeAStarGraphGoalRec {
             point38: TilePoint::default(),
             point40: TilePoint::default(),
             unit: None,
-            from: 0,
-            to: 0,
+            from: None,
+            to: None,
             flags_player: 0,
             path_flags: [false; 17],
             l70: 0,
@@ -86,7 +86,7 @@ pub struct SubSector {
     pub neighbors: u32,
     pub center: (i32, i32),
     pub links: usize,
-    pub sector: u64,
+    pub sector: Obj,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -138,7 +138,7 @@ impl Hooks<'_> {
 impl GraphHost for Hooks<'_> {
     fn start_object(&mut self) -> Obj {
         let from = self.g().from;
-        let id = if from != 0 { self.id(from) } else { -1 };
+        let id = if from.is_some() { self.id(from) } else { -1 };
         self.notes.answer(EV_GRAPH_START, [0, 0, 0, 0, 0], id);
         from
     }
@@ -167,7 +167,7 @@ impl GraphHost for Hooks<'_> {
                     let s = sector(self.world, n.object);
                     if s.center.0.wrapping_sub(g.point40.x).wrapping_abs() <= 1
                         && s.center.1.wrapping_sub(g.point40.y).wrapping_abs() <= 1
-                        && neighbors(self.world, n.object).contains(&(to as u64))
+                        && neighbors(self.world, n.object).contains(&to)
                     {
                         let kind = sector(self.world, to).kind;
                         !g.path_flags[kind as usize]
@@ -186,7 +186,7 @@ impl GraphHost for Hooks<'_> {
         sector(self.world, object).neighbors
     }
     fn neighbor(&mut self, object: Obj, i: u32) -> Obj {
-        neighbors(self.world, object).get(i as usize).copied().unwrap_or(0) as Obj
+        neighbors(self.world, object).get(i as usize).copied().flatten()
     }
     fn graph_location(&mut self, object: Obj) -> (i32, i32) {
         sector(self.world, object).center
@@ -194,23 +194,23 @@ impl GraphHost for Hooks<'_> {
     fn can_enter(&mut self, neighbor: Obj, from: Obj) -> bool {
         let g = self.g();
         let result = if let Some(m) = self.modifier {
-            m.graph_can_enter(self.world, &g, neighbor as u64, from as u64)
+            m.graph_can_enter(self.world, &g, neighbor, from)
         } else {
             // AcceptNeighbor: a passable kind (or a gate open to the player), then a passable link from `from`
             let s = sector(self.world, neighbor);
             let pass = g.path_flags[s.kind as usize];
-            let links = from != 0 && s.links > 0;
+            let links = from.is_some() && s.links > 0;
             if (!pass && s.kind == KIND_GATE) || (pass && links) {
                 let world = self.world;
                 let areas = world.areas();
-                if let Some(dest) = areas.sub_object(neighbor as u64) {
+                if let Some(dest) = areas.sub_object(neighbor) {
                     (pass
                         || crate::astar::sub_sector_pass::GateCheck::Path.allows(
                             world,
                             dest,
                             crate::ids::PlayerId::from_index(g.player_id as usize),
                         ))
-                        && (!links || modifier_obj::has_passable_link(areas, &g.path_flags, &dest.rec, from as u64))
+                        && (!links || modifier_obj::has_passable_link(areas, &g.path_flags, &dest.rec, from))
                 } else {
                     pass
                 }
@@ -223,7 +223,7 @@ impl GraphHost for Hooks<'_> {
     }
     fn step_cost(&mut self, parent: &GraphNodeView, object: Obj) -> i32 {
         let cost = if let Some(m) = self.modifier {
-            m.graph_cost(self.world, parent.object as u64, object as u64)
+            m.graph_cost(self.world, parent.object, object)
         } else {
             // the default: 1 inside one sector, else 10 straight or 14 diagonal between the sectors' centers
             let (a, b) = (sector(self.world, parent.object), sector(self.world, object));
@@ -359,7 +359,7 @@ impl GraphSearch {
         }
         let Some(search) = world.graph_searches.get_mut(h) else { return };
         let path = search.path();
-        let from = search.goal.from as u64;
+        let from = search.goal.from;
         super::pm_apply::finish_request_in(world, request, &path, from);
     }
 
@@ -420,8 +420,8 @@ impl GraphSearch {
         self.modifier = None;
         let g = self.goal_mut();
         g.l70 = 0;
-        g.from = 0;
-        g.to = 0;
+        g.from = None;
+        g.to = None;
         g.path_flags = [false; 17];
         g.flags_player = 0;
     }
@@ -651,7 +651,7 @@ impl GraphSearch {
         let g = self.goal();
         let kind = self.modifier.as_ref().map_or(modifier_obj::SAVED_NONE, |m| m.save(out));
         let sectors = super::pm_host::sub_sectors_in(world);
-        let object = &mut |k: i32| sectors.get(k as usize).copied().unwrap_or(0) as Obj;
+        let object = &mut |k: i32| sectors.get(k as usize).copied().flatten();
         if i64::from(self.node_count) != sectors.len() as i64 + 1 || !self.st.objects_match(object) {
             return false;
         }
@@ -668,7 +668,7 @@ impl GraphSearch {
         ];
         out.found = self.m.found;
         let unit = if g.unit.is_none() { -1 } else { super::pm_host::unit_id_in(world, g.unit) as i32 };
-        let id = |s: Obj| if s == 0 { -1 } else { sector(world, s).id };
+        let id = |s: Obj| if s.is_none() { -1 } else { sector(world, s).id };
         let (from, to) = (id(g.from), id(g.to));
         out.goal = [
             g.start.x,
@@ -701,8 +701,7 @@ impl GraphSearch {
     /// the sector table as it stands after that release.
     fn load_storage(&mut self, world: &crate::World, s: &EePathSavedGraph, bytes: &[u8]) -> bool {
         let table = super::pm_host::sub_sectors_in(world);
-        let loaded =
-            GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().unwrap_or(0) as Obj);
+        let loaded = GraphStorage::from_bytes(self.st.kind, bytes, &mut |k| table.get(k as usize).copied().flatten());
         let Some(loaded) = loaded else {
             return false;
         };
@@ -733,7 +732,7 @@ impl GraphSearch {
 
     fn restore_endpoints(&mut self, world: &crate::World, s: &EePathSavedGraph) {
         let table = super::pm_host::sub_sectors_in(world);
-        let [from, to] = [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().unwrap_or(0) as Obj);
+        let [from, to] = [s.goal[15], s.goal[16]].map(|k| table.get(k as usize).copied().flatten());
         let g = self.goal_mut();
         g.from = from;
         g.to = to;
@@ -921,7 +920,7 @@ impl EePathSavedGraph {
     pub(super) fn valid_sectors(&self, world: &crate::World) -> bool {
         let table = super::pm_host::sub_sectors_in(world);
         self.machine[7] == (table.len() + 1) as i32
-            && self.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(|&h| h != 0))
+            && self.goal[15..=16].iter().all(|&id| id == -1 || table.get(id as usize).is_some_and(Option::is_some))
     }
 }
 
@@ -996,7 +995,7 @@ impl GraphDelivery {
                 }
             }
         } else if target.request != 0
-            && !super::pm_apply::finish_request_in(world, target.request, &path, search.goal.from as u64)
+            && !super::pm_apply::finish_request_in(world, target.request, &path, search.goal.from)
         {
             return (Some(search), ControlFlow::Break(false));
         }
@@ -1239,7 +1238,7 @@ pub(super) mod tests {
             let table = crate::astar::pm_host::sub_sectors_in(world);
             tiles.map(|(x, _)| {
                 let id = x.clamp(1, self.n as i32);
-                let handle = table.get(id as usize).map_or(id as Obj, |&h| h as Obj);
+                let handle = table.get(id as usize).copied().unwrap_or(crate::ids::AreaHandle::from_raw(id as usize));
                 GraphEnd { tile: (id, 0), handle, id, center: TilePoint { x: id * 10, y: 0 } }
             })
         }
@@ -1333,7 +1332,7 @@ pub(super) mod tests {
                 )
             })
             .unwrap();
-        assert_eq!((goal.from, goal.to), (1, 5));
+        assert_eq!((goal.from, goal.to), (crate::ids::AreaHandle::from_raw(1), crate::ids::AreaHandle::from_raw(5)));
         assert_eq!((goal.start.x, goal.goal.x), (10, 50));
         // These sector fields are reversed in the saved game layout.
         assert_eq!((goal.goal_sector, goal.start_sector), (1, 5));
@@ -1535,8 +1534,8 @@ pub(super) mod tests {
             let record = crate::astar::world_view::install_manager(world);
             let table = &mut record.tables_mut().tables[crate::astar::cm::EeAStarCmTable::PathSubSectors as usize];
             table.clear();
-            table.push(0);
-            table.extend(handles.iter().map(|&h| h as u64));
+            table.push(None);
+            table.extend(&handles);
         }
         handles
     }
@@ -1554,11 +1553,11 @@ pub(super) mod tests {
             rec.id = i as u16;
             rec.kind = 1;
             rec.location = crate::astar::hull::EeHullPoint::new(i as i32 * 10, 0);
-            rec.sector = sector;
-            row.push(sub as Obj);
+            rec.sector = Some(sector);
+            row.push(Some(sub));
         }
         for pair in row.windows(2) {
-            let (a, b) = (pair[0] as u64, pair[1] as u64);
+            let (a, b) = (pair[0], pair[1]);
             world.areas_mut().sub_mut(a).unwrap().rec.lists.neighbors.push(b);
             world.areas_mut().sub_mut(b).unwrap().rec.lists.neighbors.push(a);
         }
@@ -1604,8 +1603,7 @@ pub(super) mod tests {
         assert_eq!(point(&mut world, &mut route), [10.5, 0.5, 0.]);
         order.forced_move = false;
         world.goals_mut().set_kind_state(original, GoalKind::Location(order));
-        world.areas_mut().sub_mut(sectors[1] as u64).unwrap().rec.location =
-            crate::astar::hull::EeHullPoint::new(31, 9);
+        world.areas_mut().sub_mut(sectors[1]).unwrap().rec.location = crate::astar::hull::EeHullPoint::new(31, 9);
         assert_eq!(point(&mut world, &mut route), [31.5, 9.5, 0.]);
         assert!(matches!(route.next(&mut world), Some(RouteAction::PrepareMove)));
         assert!(route.next(&mut world).is_none());
@@ -1798,7 +1796,7 @@ pub(super) mod tests {
         let table = world.map_mut().unwrap().standalone_influence.as_deref_mut().unwrap();
         table.add(2, 20, 30, 1);
         table.add(2, 30, 18, 1);
-        let cost = |world: &crate::World| planner.graph_cost(world, row[0] as u64, row[1] as u64);
+        let cost = |world: &crate::World| planner.graph_cost(world, row[0], row[1]);
         assert_eq!(cost(&world), 10);
         world.player_mut(PlayerId::new(1).unwrap()).unwrap().saved.mEnemies[2] = 1;
         assert_eq!(cost(&world), 360);

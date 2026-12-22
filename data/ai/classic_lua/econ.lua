@@ -230,16 +230,32 @@ local function drop_site(view, memory, class, target, radius)
         if tx then
             local s = math.max(1, R.class_of(class).size or 1)
             local r = math.max(1, R.class_of(target.type).size or 1)
+            local function fits(ax, ay)
+                local ok, bx, by = B().drop_footprint_fits(class, ax, ay)
+                if ok then return true end
+                blocked = blocked or {}
+                for dx = 0, s - 1 do
+                    for dy = 0, s - 1 do
+                        blocked[(bx - dx) .. "," .. (by - dy)] = true
+                    end
+                end
+                return false
+            end
             local best, x, y
             for _, off in ipairs({{-s, 0}, {0, -s}, {r, 0}, {0, r}}) do
                 local ax, ay = target.x + off[1], target.y + off[2]
                 local d = R.d2(ax, ay, tx, ty)
-                if ax >= 0 and ay >= 0 and (not best or d < best) and usable(ax, ay) and ai.can_place(class, ax, ay) then
+                if ax >= 0 and ay >= 0 and (not best or d < best) and usable(ax, ay)
+                        and ai.can_place(class, ax, ay) and fits(ax, ay) then
                     best, x, y = d, ax, ay
                 end
             end
-            if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty, blocked) end
-            if usable(x, y) then return x, y end
+            if x then return x, y end
+            for _ = 1, 3 do
+                x, y = require("lib.place").spot(class, {target.id}, tx, ty, blocked)
+                if not usable(x, y) then break end
+                if fits(x, y) then return x, y end
+            end
         end
     end
     local x, y = R.find_site(class, target.x, target.y, {min = 2, max = radius, margin = true})

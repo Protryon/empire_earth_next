@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use ee_net::net::native::{self, Event};
 use ee_net::net::qhost::Wait;
 use ee_net::net::tokio_host::TokioHost;
-use ee_net::runtime::NetRuntime;
+use ee_net::runtime::{NetRuntime, WORKER_THREADS};
 use ee_net_tcp::host::{
     Host, SocketError, EVENT_ACCEPT, EVENT_READ, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
@@ -351,4 +351,50 @@ fn tcp_plugin_lockstep_and_xfer_loopback() {
     drop(accept_ev);
     drop(listen_ev);
     drop(data_ev);
+}
+
+/// A restart replaces the local server: the old one's ports are closed and the new one binds them at once. `close` left
+/// the listener to an aborted task, so the bind could come first and fail. The runtime's workers are held here, as a busy
+/// machine may hold them: the ports must be free without any help from them.
+#[test]
+fn a_closed_port_is_free_at_once() {
+    let rt = NetRuntime::new().expect("NetRuntime::new");
+    let host = TokioHost::new(rt.net_handle());
+    let event = native::event_new();
+    let open = |kind, port| {
+        let socket = host.open(kind);
+        assert!(host.set_non_blocking(socket, true));
+        assert!(host.bind(socket, loopback_addr(port)), "port {port}: {:?}", host.last_error());
+        assert!(kind != SOCK_STREAM || host.listen(socket, MAX_BACKLOG), "port {port}: {:?}", host.last_error());
+        assert!(host.select_event(socket, &event, EVENT_READ));
+        socket
+    };
+    for kind in [SOCK_STREAM, SOCK_DGRAM] {
+        let old = open(kind, 0);
+        let port = host.local_address(old).expect("bound").port();
+        std::thread::sleep(Duration::from_millis(50)); // its task waits on the socket by now
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Arc::new(std::sync::Mutex::new(held));
+        let running = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        for _ in 0..WORKER_THREADS {
+            let (held, running) = (Arc::clone(&held), Arc::clone(&running));
+            rt.net_handle().spawn(async move {
+                running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(5));
+            });
+        }
+        while running.load(std::sync::atomic::Ordering::SeqCst) < WORKER_THREADS as u32 {
+            std::thread::yield_now();
+        }
+        assert!(host.close(old));
+        let probe = std::net::SocketAddr::from(loopback_addr(port));
+        let free = match kind {
+            SOCK_STREAM => std::net::TcpListener::bind(probe).map(drop),
+            _ => std::net::UdpSocket::bind(probe).map(drop),
+        };
+        drop(release);
+        free.unwrap_or_else(|e| panic!("port {port} is still taken after close: {e}"));
+        let new = open(kind, port);
+        assert!(host.close(new));
+    }
 }

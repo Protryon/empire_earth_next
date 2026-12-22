@@ -736,7 +736,8 @@ pub(super) fn send_slot_info(server: SessionId, sim_world: &ee_sim::World) {
 }
 
 /// `IsPlayerPresent`: a world player index that holds a player.
-fn player_present(player: u8, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
+fn player_present(player: u8, sim_world: &ee_sim::World) -> bool {
+    let shared = &sim_world.shared;
     (player as u32) < crate::gamecpp::records::world_rts(shared).mNumPlayers
         && crate::gamecpp::records::player_at(shared, player as usize) != 0
 }
@@ -744,7 +745,7 @@ fn player_present(player: u8, shared: &ee_sim::world::game_hooks::SharedWorld) -
 /// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
 pub fn citizens_default() -> u32 {
     let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
-    ee_data::tables::world_entry_or_default(row).mLongValue as u32
+    crate::gamecpp::database::data().entry(row).mLongValue as u32
 }
 
 /// `kSlotServer`.
@@ -752,7 +753,7 @@ pub const SLOT_SERVER: u8 = 0xfe;
 
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8, sim_world: &ee_sim::World) -> u8 {
-    if player_present(player, &sim_world.shared) {
+    if player_present(player, sim_world) {
         super::records::player_rts(crate::gamecpp::records::player_at(&sim_world.shared, player as usize), sim_world)
             .mSlot
     } else {
@@ -884,7 +885,8 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         })
     }
     fn is_player_present(&self, player: u8) -> bool {
-        player_present(player, &self.1.shared())
+        // The caller can hold the communications tick lock: never wait for the World here.
+        self.1.present.has(player)
     }
     fn report_laggers(&self, slots: &[u8], warning: bool) {
         // The broadcast includes the host, whose system message handler

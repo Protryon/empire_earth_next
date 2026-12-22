@@ -1,4 +1,4 @@
-//! The engine's shutdown list and the system questions (`os_type`, `os_language`).
+//! The engine's shutdown list and the system's language.
 //!
 //! [`shutdown`] runs the registered closures last first, each removed before it runs, so one may register another.
 
@@ -31,26 +31,6 @@ fn with_list<R>(body: impl FnOnce(&mut Vec<ShutdownFn>) -> R) -> R {
     return body(&mut SHUTDOWN.lock().unwrap_or_else(|e| e.into_inner()));
     #[cfg(test)]
     SHUTDOWN.with_borrow_mut(body)
-}
-
-/// The Windows family from a `GetVersion` value: 1 = 95, 2 = 98/ME, 3 = NT 5 or later, 4 = NT 4 or older (or a 9x
-/// major below 4).
-pub fn os_type(version: u32) -> u32 {
-    let major = version & 0xff;
-    let minor = (version >> 8) & 0xff;
-    if version < 0x8000_0000 {
-        if major < 5 {
-            4
-        } else {
-            3
-        }
-    } else if major < 4 {
-        4
-    } else if major > 4 || (major == 4 && minor >= 10) {
-        2
-    } else {
-        1
-    }
 }
 
 /// Adds `function` to the shutdown list. It runs once, at the next [`shutdown`].
@@ -137,16 +117,5 @@ mod tests {
         assert!(!shutdown_in_progress());
         shutdown(false);
         assert_eq!(RAN.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn os_types() {
-        assert_eq!(os_type(0x0a00_000a), 3); // NT 10.0
-        assert_eq!(os_type(0x0000_0004), 4); // NT 4
-        assert_eq!(os_type(0x8000_0004), 1); // 95
-        assert_eq!(os_type(0x8000_0a04), 2); // 98
-        assert_eq!(os_type(0x8000_5a04), 2); // ME
-        assert_eq!(os_type(0x8000_0003), 4);
-        assert_eq!(os_type(0x8000_0005), 2);
     }
 }

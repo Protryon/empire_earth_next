@@ -371,7 +371,7 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
         u.complex.mCollisionResolutionCount = 2600.;
         u.complex.mActiveGoal = None;
     });
-    let owner = std::sync::Arc::new(crate::world::game_hooks::WorldStore::new(world));
+    let owner = std::rc::Rc::new(crate::world::game_hooks::WorldStore::new(world));
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|world| obstacle(
         owner.as_ref(),
         unit,

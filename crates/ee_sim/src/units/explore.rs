@@ -159,9 +159,6 @@ pub(super) fn area_bounds(world: &crate::World, unit: u64) -> Option<[i32; 4]> {
         crate::astar::cm_queries::CmArea::PathArea,
         crate::ids::UnitHandle::from_u64(unit),
     );
-    if area == 0 {
-        return None;
-    }
     let b = crate::astar::objects::area_ref_in(world.areas(), world.towns(), area)?.area.hull_bounds;
     Some([b.top, b.bottom, b.left, b.right])
 }
@@ -709,9 +706,9 @@ mod tests {
         rec.path_area_id = 1;
         rec.is_stale = false;
         let tables = &mut cm.tables_mut().tables;
-        tables[Table::Continents as usize] = vec![0, continent];
-        tables[Table::PathAreas as usize] = vec![0, area];
-        tables[Table::PathSubSectors as usize] = vec![0, sub];
+        tables[Table::Continents as usize] = vec![None, Some(continent)];
+        tables[Table::PathAreas as usize] = vec![None, Some(area)];
+        tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
         crate::astar::pm::install_standalone(&mut w, cm);
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -106,8 +106,12 @@ local drop = assert(load(chunk .. "return drop_site", "econ.lua", "t", env))()
 classes[C.town_center] = {size=2}
 classes[C.settlement] = {size=2}
 local bush = {id=5, type=C.forage_bush, x=79, y=79}
-local allowed = true
-function ai.can_place(_, x, y) return allowed and (x == 77 or y == 77) end
+-- Leave room for the whole 2x2 foundation, including the far corner.
+local corner_x
+function ai.can_place(_, x, y)
+    if corner_x then return x >= corner_x and x <= corner_x + 1 and y >= 77 and y <= 78 end
+    return x == 77 or x == 78 or y == 77 or y == 78
+end
 function ai.find_site() return 77, 76 end
 modules["lib.place"] = {spot = function() return 77, 77 end}
 local x, y = drop(view, m, C.town_center, bush, 5)
@@ -132,7 +136,7 @@ assert(x == 77 and y == 79, "skip a cancelled foundation on the next attempt")
 assert(drop(view, m, C.settlement, bush, 5) == 79, "berry placement keeps the ordinary retry")
 assert(drop(view, m, C.town_center, iron, 5) == 79, "the other building class did not stall")
 local old_spot = modules["lib.place"].spot
-allowed = false
+corner_x = 78
 modules["lib.place"].spot = function(kind, targets, _, _, blocked)
     assert(kind == C.settlement and targets[1] == 8 and blocked["79,77"])
     return 78, 77
@@ -146,10 +150,10 @@ assert(not drop(view, m, C.settlement, iron, 5), "reject that tile even in the w
 ai.find_site = old_find
 x, y = drop(view, m, C.settlement, iron, 5)
 assert(x == 77 and y == 76, "a single failure leaves other nearby tiles usable")
-modules["lib.place"].spot, allowed = old_spot, true
+modules["lib.place"].spot, corner_x = old_spot, nil
 view.time = view.time + 600001
 assert(drop(view, m, C.settlement, iron, 5) == 79, "reconsider a clear tile after expiry")
-allowed = false
+corner_x = 77
 x, y = drop(view, m, C.town_center, bush, 5)
 assert(x == 77 and y == 77)
 

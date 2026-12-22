@@ -6,8 +6,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
+use ee_sim::ids::PlayerHandle;
 
-use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
+use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
@@ -182,19 +183,17 @@ fn update_group(form: usize, set: impl FnOnce(&mut crate::hud::main_form_fields:
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
-    with_poll(form(rec), |slot| *slot = Some(poll));
+    with_poll(form(rec), |slot| *slot = Some(TimePoll::new(milliseconds)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
     with_poll(form(rec), |slot| {
         if let Some(poll) = slot.as_mut() {
-            poll.start(&SystemClock);
+            poll.start();
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
-        .unwrap_or_default()
+    with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll()))).unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
     with_poll(form, |slot| *slot = None);
@@ -512,7 +511,7 @@ fn player_economy<R>(
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -525,7 +524,7 @@ pub(crate) fn sb_count_queued(call: &BoxCallHead, improvement: i64, kind: i64, s
 
 /// `EEButtonObject::Get(index)` (NULL past the table).
 fn button_at(index: u32) -> usize {
-    ee_data::db_tables::buttons().at(index as usize)
+    crate::gamecpp::database::data().button_handle(index as usize)
 }
 use crate::ui_runtime::uit_direct::button_fields;
 pub(crate) fn mg_button_object(index: u32) -> usize {
@@ -563,8 +562,9 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { player: world.at(player as i64) as u64, owner }
-        .register_areas(kind, sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
+    }
 }
 pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
@@ -572,8 +572,9 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_herds(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
+    }
 }
 pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
@@ -581,8 +582,9 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_towns(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
+    }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut ByteText) {
@@ -816,15 +818,8 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    ee_sim::units::player_kind::can_produce(
-        owner,
-        es_direct::current_player(sim_world) as u64,
-        (technology, class, count),
-        true,
-        3,
-        reason,
-        sim_world,
-    )
+    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
+    ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -965,7 +960,7 @@ pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
 fn media_row(index: u32) -> Option<NonZeroUsize> {
-    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize))
+    NonZeroUsize::new(crate::gamecpp::database::data().media_handle(index as usize))
 }
 pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     let media = media_row(media as i32 as u32);
@@ -979,13 +974,13 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
 }
 pub(crate) fn mf_media_load(rec: &FormCallHead) {
     let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media) {
+    if crate::gamecpp::database::data().media.contains(&media) {
         crate::preload_media::media_load(media, true);
     }
 }
 pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
     let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media) {
+    if crate::gamecpp::database::data().media.contains(&media) {
         crate::preload_media::media_load(media, false);
     }
 }

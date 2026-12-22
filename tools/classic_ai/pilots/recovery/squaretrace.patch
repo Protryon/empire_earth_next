@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -248,4 +248,6 @@
+                 local ok, bx, by = clear_drop(class, ax, ay, s)
+                 if ok then return true end
++                print(string.format("classic_lua storage.tile resource=%s patch=%d,%d site=%d,%d blocked=%d,%d",
++                    target.kind or "-", target.x, target.y, ax, ay, bx, by))
+                 blocked = blocked or {}
+                 for dx = 0, s - 1 do

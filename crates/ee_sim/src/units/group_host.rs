@@ -192,13 +192,13 @@ mod live {
         }
         fn subsector_at(&self, x: i64, y: i64) -> (i64, i64) {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
-            let sub = crate::astar::world_view::search_terrain(self).map_or(0, |r| r.sub_sector_at_in(self, point));
+            let sub = crate::astar::world_view::search_terrain(self).and_then(|r| r.sub_sector_at_in(self, point));
             self.areas().sub(sub).map_or((0, 0), |s| (s.location.x as i64, s.location.y as i64))
         }
         fn path_area_at(&self, x: i64, y: i64) -> u16 {
             let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
             let area = crate::astar::world_view::search_terrain(self)
-                .map_or(0, |r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
+                .and_then(|r| r.area_at_in(self, crate::astar::cm_queries::CmArea::PathArea, point));
             self.areas().path_area(area).map_or(0, |pa| pa.rec.id)
         }
         fn slot_area_at(&self, x: i64, y: i64) -> Option<u16> {

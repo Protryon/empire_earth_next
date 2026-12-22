@@ -150,7 +150,7 @@ fn current_handle(t: &WorldScope) -> u64 {
 
 /// Resolve the saved player-local ID and its arena generation in one read.
 pub(crate) fn local_unit(t: &WorldScope, id: u32, sim_world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
-    let player = current_handle(t);
+    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(t))?;
     (|world: &ee_sim::World| {
         let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
         Some((handle, world.units().id_of_handle(handle)?))
@@ -889,8 +889,9 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) ->
                 0
             }
             EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
-                if op == EE_SCREENS_UG_OP_SWAP_ID && a == EE_SCREENS_UG_FORM_POST_GAME_SUMMARY {
-                    // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
+                if op == EE_SCREENS_UG_OP_SWAP_ID {
+                    // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play. The
+                    // World is cleared by now: a HUD left below would read players that are gone.
                     while crate::iced_ui::nav_pop_swapped(sim_world) {}
                 }
                 crate::iced_ui::navigate(a as u32, op == EE_SCREENS_UG_OP_SWAP_ID, sim_world);

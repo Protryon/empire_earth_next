@@ -38,12 +38,12 @@ pub(super) fn reserve(
             use crate::cp::town::EeTownFields;
             world.area_ids.town = world.area_ids.town.wrapping_add(1);
             let id = world.area_ids.town;
-            let handle = EeTownFields::allocate(world, player.raw_u64());
+            let handle = EeTownFields::allocate(world, Some(player));
             // A fresh town has no patrol to release. Its counters and continent are already zero.
             let town = &mut world.towns_mut().get_mut(handle).expect("new town").town;
             town.mTownID = id;
             town.mReach = 0x100;
-            Some(Reservation::Town(handle))
+            Some(Reservation::Town(handle.raw_u64()))
         }
         Herd => {
             let u = world.units().get_by_handle(unit)?;

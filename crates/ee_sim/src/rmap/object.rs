@@ -1239,12 +1239,12 @@ impl Generator {
 /// `std::sort` by display name (`UWideString::operator<`: the multibyte order). A stable sort: the C++'s insertion
 /// sort for up to 32 entries is stable too.
 pub fn sort_generators(list: &mut [Generator]) {
-    list.sort_by(|a, b| utf8::compare(Generator::text(&a.display), Generator::text(&b.display)).cmp(&0));
+    list.sort_by(|a, b| Generator::text(&a.display).cmp(Generator::text(&b.display)));
 }
 
 /// The index of the generator named `name` (`==`: the multibyte order's equality).
 pub fn find_generator(list: &[Generator], name: &[u8]) -> Option<usize> {
-    list.iter().position(|g| utf8::compare(Generator::text(&g.name), name) == 0)
+    list.iter().position(|g| Generator::text(&g.name) == name)
 }
 
 /// An immutable list in script-index order. Readers retain the whole list for
@@ -1294,13 +1294,13 @@ impl GeneratorCatalog {
 
     /// Creating a map uses case-insensitive comparison, unlike option assignment.
     pub fn script(&self, name: &[u8]) -> Option<&Generator> {
-        self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name) == 0)
+        self.0.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), name).is_eq())
     }
 }
 
 impl Generator {
     pub fn default_script(&self) -> Option<&[u8]> {
-        (utf8::compare_folded(Self::text(&self.module), b"Default") == 0).then(|| Self::text(&self.name))
+        utf8::compare_folded(Self::text(&self.module), b"Default").is_eq().then(|| Self::text(&self.name))
     }
 }
 

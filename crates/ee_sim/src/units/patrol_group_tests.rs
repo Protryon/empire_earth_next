@@ -308,7 +308,7 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     let mut world = crate::World::new();
     let mut pl = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut pl);
-    let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let other = world.towns_mut().alloc_town(pl.as_handle()).1;
     world.towns_mut().get_mut(town).unwrap().area.area.hull.push(EeHullPoint::new(3, 4));
     let mut u = Box::new(crate::world::Unit::new(true));
@@ -324,10 +324,10 @@ fn town_repair_adopts_the_first_free_matching_route_and_retains_it_once() {
     });
     world.towns_mut().get_mut(other).unwrap().town.mPatrolGroup = Some(routes[1]);
     let lists = pl.lists.get_or_insert_with(Default::default);
-    lists[PlayerList::Towns].extend([town, other]);
+    lists[PlayerList::Towns].extend([town.raw_u64(), other.raw_u64()]);
     lists[PlayerList::Patrols].extend(routes.map(|id| id.to_raw()));
     let player = world.register_unplaced_player(pl);
-    assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town));
+    assert_eq!(town_needing_refresh(&mut world, player, 0, false), Some(town.raw_u64()));
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
     assert_eq!(world.towns().get(town).unwrap().town.mPatrolGroup, Some(routes[2]));
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);

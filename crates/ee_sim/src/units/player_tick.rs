@@ -419,7 +419,8 @@ impl<'a> PlayerSweep<'a> {
         for index in current.into_iter().chain((0..end).rev()) {
             let Some(&handle) = herds.get(index) else { continue };
             let time = (Some(index) != current).then_some(self.tick.game_time);
-            let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, handle, time) else { continue };
+            let herd = crate::ids::HerdHandle::from_u64(handle);
+            let Some(entry) = crate::astar::objects::HerdSnapshot::inspect(world, herd, time) else { continue };
             if let Some(herd) = entry.due {
                 return Some(PlayerAction::UpdateHerd { index, herd: Box::new(herd) });
             }

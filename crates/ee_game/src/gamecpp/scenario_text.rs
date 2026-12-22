@@ -23,10 +23,7 @@ pub(crate) fn transfer_text(
 }
 
 fn format(resource: u16, args: ErrorArgs<'_>) -> Vec<u8> {
-    let mut fmt = ee_base::util::strings::resource_string_for_get(resource).unwrap_or_else(|| {
-        ee_base::error::record_native_error(1814);
-        Vec::new()
-    });
+    let mut fmt = ee_base::util::strings::resource_string_for_get(resource).unwrap_or_default();
     if let Some(pos) = fmt.iter().position(|&b| b == 0) {
         fmt.truncate(pos);
     }

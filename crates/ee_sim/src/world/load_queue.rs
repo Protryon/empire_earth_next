@@ -202,14 +202,7 @@ impl WorldFixup {
 
 fn restore_technologies(world: &mut crate::World, lists: &[Vec<i32>]) {
     for (slot, disabled) in lists.iter().enumerate() {
-        let player = match crate::world::WorldView::from_world(world) {
-            Some(view) if slot < view.num_players() as usize => view
-                .player(slot)
-                .and_then(|p| world.player_id_of_addr(p.handle() as usize))
-                .and_then(|id| world.player(id)),
-            Some(_) => break,
-            None => crate::ids::PlayerId::from_index(slot).and_then(|id| world.player(id)),
-        };
+        let player = crate::units::world_save::player_at(world, slot).and_then(|id| world.player(id));
         let Some(tree) = player.and_then(|p| p.objects.mTechnologies) else { continue };
         let nodes: Vec<_> =
             world.tech().node_keys(tree, None).filter_map(|id| Some((id, world.tech().tree_get(tree, id)?))).collect();
@@ -520,26 +513,31 @@ fn a_seed_armed_during_repair_waits_until_the_next_input_pass() {
 
 #[test]
 fn work_posted_while_resolving_waits_for_both_phases_of_the_next_tick() {
-    use std::sync::{mpsc, Arc};
+    use std::sync::mpsc;
+    thread_local! {
+        static OWNER: super::WorldStore = super::WorldStore::default();
+    }
 
-    let owner = Arc::new(super::WorldStore::default());
-    let pending = Arc::downgrade(&owner);
     let (tx, rx) = mpsc::channel();
-    owner.update(|world| {
-        world.fixups.after_load(
-            LoadPhase::Resolve,
-            Box::new(move || {
-                let later = tx.clone();
-                pending.upgrade().unwrap().update(|world| {
-                    world.fixups.after_load(LoadPhase::Resolve, Box::new(move || later.send(2).unwrap()));
-                    world.fixups.after_load(LoadPhase::Restore, Box::new(move || tx.send(1).unwrap()));
-                });
-            }),
-        )
+    OWNER.with(|owner| {
+        owner.update(|world| {
+            world.fixups.after_load(
+                LoadPhase::Resolve,
+                Box::new(move || {
+                    let later = tx.clone();
+                    OWNER.with(|owner| {
+                        owner.update(|world| {
+                            world.fixups.after_load(LoadPhase::Resolve, Box::new(move || later.send(2).unwrap()));
+                            world.fixups.after_load(LoadPhase::Restore, Box::new(move || tx.send(1).unwrap()));
+                        })
+                    });
+                }),
+            )
+        });
+        assert!(LoadQueue::records_for(owner).next().is_none());
+        assert!(rx.try_iter().next().is_none());
+        assert!(LoadQueue::records_for(owner).next().is_none());
     });
-    assert!(LoadQueue::records_for(owner.as_ref()).next().is_none());
-    assert!(rx.try_iter().next().is_none());
-    assert!(LoadQueue::records_for(owner.as_ref()).next().is_none());
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), [1, 2]);
 }
 

@@ -199,12 +199,12 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
         herd
     });
     let mut lists = EeUnitsPlayerLists::default();
-    lists[PlayerList::Herds] = vec![first, other, last];
+    lists[PlayerList::Herds] = [first, other, last].map(crate::ids::HerdHandle::raw_u64).to_vec();
     player.lists = Some(Box::new(lists));
-    assert_eq!(matching_herds(&world, &player, 3), vec![last as usize, first as usize]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw(), first.raw()]);
     assert!(matching_herds(&world, &player, 9).is_empty());
     world.areas_mut().remove_herd(first);
-    assert_eq!(matching_herds(&world, &player, 3), vec![last as usize]);
+    assert_eq!(matching_herds(&world, &player, 3), vec![last.raw()]);
 }
 
 #[test]
@@ -795,11 +795,11 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     let mut slots = Vec::new();
     for (x, continent) in [(2, 5), (4, 7)] {
         let owner_handle = world.name_player(&mut owner);
-        let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let town = world.towns_mut().alloc_town(owner_handle).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
-        slots.push(town);
+        slots.push(town.raw_u64());
     }
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
@@ -815,13 +815,13 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
-    let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
     let player = world.register_unplaced_player(owner);
     let route = world.patrol_groups_mut().alloc(Default::default());
     assert_eq!(town_needing_refresh(&mut world, player, 0, true), None);
-    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town));
+    assert_eq!(town_needing_refresh(&mut world, player, 1, true), Some(town.raw_u64()));
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
     assert_eq!(town_needing_refresh(&mut world, player, 1, true), None);
 }
@@ -833,7 +833,7 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
     let owner_handle = world.name_player(&mut owner);
-    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle.raw_u64()).1);
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1.raw_u64());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);

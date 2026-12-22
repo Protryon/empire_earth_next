@@ -137,7 +137,10 @@ fn with_content<R>(directory: &[u8], f: impl FnOnce(&mut Content) -> R) -> R {
     CONTENT.with(|slot| {
         let mut borrow = slot.borrow_mut();
         let content = borrow.get_or_insert_with(|| Content::new(Box::new(read_text_table)));
-        f(content)
+        content.overrides = super::database::overrides();
+        let result = f(content);
+        super::database::set_overrides(std::mem::take(&mut content.overrides));
+        result
     })
 }
 
@@ -318,7 +321,9 @@ pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
 pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
-    let res = with_content(br"db\", |c| ee_data::ffi::game_rules_mut().load(c));
+    let mut rules = super::database::data().rules.clone();
+    let res = with_content(br"db\", |c| rules.load(c));
+    super::database::edit(|data| data.rules = rules);
     if let Err(err) = res {
         let mut m = b"db\\".to_vec();
         m.extend_from_slice(&err.text);
@@ -331,7 +336,7 @@ pub fn ee_gamecpp_db_dump_rules() {
     let Some(file) = dump_file() else {
         return;
     };
-    let out = ee_data::ffi::game_rules().dump();
+    let out = crate::gamecpp::database::data().rules.dump();
     append(&file, &out);
 }
 

@@ -166,6 +166,25 @@ mod tests {
         assert_eq!(take_ghost_references(&mut world), [handle as usize]);
     }
 
+    /// The drop site's bonus asks for the resource a citizen gathered from last, also after it was used up.
+    #[test]
+    fn a_citizen_keeps_the_exhausted_resource_whose_load_it_carries() {
+        use crate::units::dop_repair::links::Resource;
+        let (mut world, _, resource) = fixture();
+        world.player_mut(resource.player().unwrap()).unwrap().rts.mNextUniqueID = 10;
+        let mut citizen = Box::new(Unit::new(true));
+        citizen.pending_load_refs_mut().last_resource = resource.raw();
+        let (id, _) = world.units_mut().insert(citizen, false);
+        Resource::Last.stage(&mut world, id).unwrap();
+        let last = world.units().get(id).unwrap().complex.mLastResource.expect("the exhausted resource");
+        let tree = world.units().get(last).unwrap();
+        assert_eq!((tree.rts.mUnitID, tree.rts.mTileX, tree.rts.mTileY), (resource.raw(), 2, 1));
+        assert!(!tree.rts.mIsValid);
+        // The load's own reference goes at the first tick, the citizen's stays.
+        assert_eq!(world.units().holders(last), Some(2));
+        assert_eq!(take_ghost_references(&mut world).len(), 1);
+    }
+
     #[test]
     fn live_matches_win_and_invalid_ghost_bindings_never_allocate() {
         let (mut world, attacker, resource) = fixture();

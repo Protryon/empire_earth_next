@@ -307,11 +307,7 @@ fn create(path: SoundPath, mixer: MixerId, category_count: u32, channel_count: u
         finished,
         exit,
         muted: AtomicBool::new(false),
-        pace: if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
-            Pace::GameClock(Mutex::default())
-        } else {
-            Pace::RealTime
-        },
+        pace: if ee_base::plat_core::sim::SIM_MODE.get() { Pace::GameClock(Mutex::default()) } else { Pace::RealTime },
         stats: sound_stats(),
     });
 
@@ -359,7 +355,7 @@ fn sound_stats() -> bool {
 
 /// Nobody hears the headless simulation's sounds. Only the statistics need them played.
 pub fn unheard() -> bool {
-    ee_base::plat_core::sim::SIM_MODE.get() != 0 && !sound_stats()
+    ee_base::plat_core::sim::SIM_MODE.get() && !sound_stats()
 }
 
 /// The scavenger thread: the one-shot sounds are updated every turn, and every second is a pass

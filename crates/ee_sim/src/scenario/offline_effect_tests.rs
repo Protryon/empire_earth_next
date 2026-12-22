@@ -290,8 +290,8 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
 fn a_weak_script_link_cannot_admit_an_independent_effect() {
     let sim_world = &mut crate::World::new();
     let (owner, mut rules, id) = fixture(Default::default());
-    let store = std::sync::Arc::new(owner);
-    let weak = std::sync::Arc::downgrade(&store);
+    let store = std::rc::Rc::new(owner);
+    let weak = std::rc::Rc::downgrade(&store);
     let seed = store.inspect(|world| world.gameplay_seed());
     assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0., sim_world), Err(EffectError::MissingSession));
     assert_eq!(store.inspect(|world| world.gameplay_seed()), seed);

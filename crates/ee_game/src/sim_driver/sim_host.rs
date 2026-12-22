@@ -126,10 +126,9 @@ pub fn control_with_event(form: u32, code: u32, sim_world: &mut ee_sim::World) -
     crate::iced_ui::nav_event_control(form, code, sim_world).map_or(-1, |control| control as i32)
 }
 
-pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
+pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
     let Some(physics) = owner.try_physics() else { return Default::default() };
     let worker = physics.worker();
-    let status = gc::records::PhysicsStatus::sample(&worker.shared.clock);
     EeSimDriverPhysics {
         present: true,
         timer_running: worker.rts.timer_running(),
@@ -140,10 +139,10 @@ pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
 }
 
 /// The scenario editor on top with a map.
-pub fn editor_up(shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
+pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
     let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && crate::gamecpp::records::world_rts(shared).mMap != 0
+        && owner.status.latest().has_map
 }
 
 /// Buy the same upgrades as a local player before the first AI turn.
@@ -311,9 +310,8 @@ pub(crate) fn configure_defeat_guard(
 /// recorder).
 pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
-    plat::SIM_MODE.set(1);
-    plat::SIM_SEED_SET.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
-    plat::SIM_SEED.set(s.seed);
+    plat::SIM_MODE.set(true);
+    plat::set_sim_seed(s.seed); // a loaded game: the file's seed, as the game loads it
     owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
@@ -327,7 +325,7 @@ pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id)
+    crate::gamecpp::database::data().entry(id)
 }
 
 /// The player's first living building (0: none).
@@ -356,15 +354,15 @@ pub fn flare(
 ) -> EeSimDriverSpot {
     let human = crate::gamecpp::map::local_player(sim_world);
     let spot = first_building(player, sim_world);
-    if human == 0 || spot == 0 {
+    let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
-    }
+    };
     (|world: &mut ee_sim::World| {
         let Some(unit) = world.units().get_by_handle(spot as u64) else {
             return EeSimDriverSpot::default();
         };
         let (x, y) = (unit.rts.mTileX as i32, unit.rts.mTileY as i32);
-        let count = ee_sim::units::player_events::notify_flare(world, human as u64, (x, y));
+        let count = ee_sim::units::player_events::notify_flare(world, human, (x, y));
         EeSimDriverSpot { found: true, x, y, count: count as u32 }
     })(sim_world)
 }
@@ -422,12 +420,12 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
 
 /// A rules override (EE-SIM --set; was EERulesAddOverride): Ok, else the problem.
 pub fn rules_add(text: &str) -> Result<(), String> {
-    ee_data::rules::add_override(text.as_bytes()).map_err(|e| e.to_string())
+    crate::gamecpp::database::add_override(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The overrides that changed nothing, each with the reason (was EERulesOverrideProblems).
 pub fn rules_problems() -> Vec<String> {
-    ee_data::rules::override_problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
+    crate::gamecpp::database::overrides().problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
 /// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; `0` and `false` before the
@@ -475,11 +473,6 @@ fn capture_only_list(recording: &cap::Recording, tags: &[i64]) {
     recording.only(&list);
 }
 
-/// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
-fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
-    ee_data::ffi::game_rules()
-}
-
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -492,7 +485,7 @@ fn combat_capture_sweep(
         recording: &shared.recording,
         tick_ms: clock.mTickTimeMs as i32,
         tick_seconds: clock.mTickSeconds,
-        regeneration_interval: rules().combat.regeneration_interval,
+        regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
     };
     super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);
@@ -757,8 +750,8 @@ fn missile_sweep(
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
-                if owner != 0 {
-                    ee_sim::units::player_units::add_pending_units(arena, owner as u64, false, true, sim_world);
+                if let Some(owner) = ee_sim::ids::PlayerHandle::from_raw(owner) {
+                    ee_sim::units::player_units::add_pending_units(arena, owner, false, true, sim_world);
                 }
                 let mut t = 0;
                 while t < 120
@@ -830,9 +823,11 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::player_at(&sim_world.shared, (n - 1) as usize) as u64;
-        ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
-        ee_sim::units::tile_sight_host::fog_seen_in(arena, last, sim_world);
+        let last = crate::gamecpp::records::player_at(&sim_world.shared, (n - 1) as usize);
+        if let Some(last) = ee_sim::ids::PlayerHandle::from_raw(last) {
+            ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
+        }
+        ee_sim::units::tile_sight_host::fog_seen_in(arena, last as u64, sim_world);
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;

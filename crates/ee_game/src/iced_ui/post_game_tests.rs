@@ -683,7 +683,7 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
             player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
             player.stats_store.set(1, 1, 100, 0);
         }
-        arena.register_unplaced_player(player)
+        arena.register_unplaced_player(player).raw_u64()
     });
     let settings = ScoreSettings {
         current: 1,

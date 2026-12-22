@@ -83,8 +83,8 @@ fn the_flat_costs() {
     assert!(GraphPlanner::storm(true).graph_can_enter(
         &crate::World::new(),
         &crate::astar::graph_search::EeAStarGraphGoalRec::new(),
-        5,
-        0
+        crate::ids::AreaHandle::from_raw(5),
+        None
     ));
 }
 
@@ -158,10 +158,11 @@ fn sector_costs_and_corner_links_use_the_same_area_table() {
     let (_, b) = areas.alloc(PathSectors);
     let (_, from) = areas.alloc(PathSubSectors);
     let (_, to) = areas.alloc(PathSubSectors);
-    areas.sub_mut(from).unwrap().rec.sector = a;
-    areas.sub_mut(to).unwrap().rec.sector = a;
+    let (from, to) = (Some(from), Some(to));
+    areas.sub_mut(from).unwrap().rec.sector = Some(a);
+    areas.sub_mut(to).unwrap().rec.sector = Some(a);
     assert_eq!(SectorStep::read(&areas, from, to).cost(), 1);
-    areas.sub_mut(to).unwrap().rec.sector = b;
+    areas.sub_mut(to).unwrap().rec.sector = Some(b);
     areas.sector_mut(b).unwrap().center.x = 3;
     assert_eq!(SectorStep::read(&areas, from, to).cost(), 10);
     areas.sector_mut(b).unwrap().center.y = 4;
@@ -171,7 +172,7 @@ fn sector_costs_and_corner_links_use_the_same_area_table() {
     areas.sub_mut(from).unwrap().rec.id = 7;
     areas.sub_mut(from).unwrap().rec.kind = 3;
     assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
-    areas.sub_mut(to).unwrap().rec.lists.insert_link(EeAStarSubSectorLink { id: 7, first: 0, second: from });
+    areas.sub_mut(to).unwrap().rec.lists.insert_link(EeAStarSubSectorLink { id: 7, first: None, second: from });
     assert!(!has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));
     flags[3] = true;
     assert!(has_passable_link(&areas, &flags, areas.sub(to).unwrap(), from));

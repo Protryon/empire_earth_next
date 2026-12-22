@@ -156,12 +156,12 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
-    let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let record = world.towns_mut().get_mut(town).unwrap();
     record.town.mTownID = 31;
     record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
     let handle = world.register_unplaced_player(owner);
     let row = TownRepair::new(&mut world, handle).snapshot(0, 1);
     assert_eq!(row.id, 31);
@@ -179,7 +179,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
         let (_, herd) = world.areas_mut().alloc_herd(9);
         world.areas_mut().herd_fields_mut(herd).unwrap().mID = 17;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Herds].push(herd);
+        player.lists.as_mut().unwrap()[PlayerList::Herds].push(herd.raw_u64());
         world.set_player(slot, player);
         (world.player_handle(slot), herd)
     };
@@ -187,15 +187,15 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let (owner, herd) = install(&mut source);
     let (_, town) = source.towns_mut().alloc_town(owner);
     source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
-    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(town);
+    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(town.raw_u64());
     let mut record = EeAStarCmRecord::new();
     record.last_serial = 101;
-    for (handle, serial) in [(town, 43), (herd, 22)] {
+    for (handle, serial) in [(crate::ids::AreaRef::Town(town), 43), (crate::ids::AreaRef::Herd(herd), 22)] {
         objects::with_area_in(&mut source, handle, |a, _| a.serial = serial).unwrap();
         record.tables_mut().add_area(serial, handle);
     }
     let encoded = cm_io::write_regions_in(&source, &record);
-    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town) };
+    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town.raw_u64()) };
     assert!(archive(&source).1.is_empty());
     source.set_standalone_rate(2, 1.);
     assert_eq!(archive(&source).1, vec![vec![], vec![saved.clone()]]);
@@ -209,8 +209,11 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(status.all_player_areas_matched());
     restored.finish_region_restore(status);
-    assert_eq!(restored.tables().area(43), slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0]);
-    assert_eq!(restored.tables().area(22), herd);
+    assert_eq!(
+        restored.tables().area(43).map(crate::ids::AreaRef::raw_u64),
+        Some(slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0])
+    );
+    assert_eq!(restored.tables().area(22), Some(herd.into()));
     assert_eq!(restored.last_serial, 101);
 }
 
@@ -221,13 +224,13 @@ fn town_restart_recomputes_saved_flags_across_empty_slots() {
     player.lists = Some(Box::default());
     let owner = world.register_unplaced_player(player);
     let towns = [10, 11].map(|id| {
-        let (_, town) = world.towns_mut().alloc_town(owner.raw_u64());
+        let (_, town) = world.towns_mut().alloc_town(owner);
         let fields = &mut world.towns_mut().get_mut(town).unwrap().town;
         fields.mTownID = id;
         fields.mNearWater = true;
         fields.mNearMapEdge = true;
         fields.mContinent = 0;
-        town
+        town.raw_u64()
     });
     slots_mut(&mut world, owner).extend([towns[0], 0, towns[1]]);
     restart(&mut world, owner);

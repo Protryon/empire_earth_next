@@ -7,21 +7,8 @@ pub mod message;
 pub mod path;
 pub mod sim;
 pub mod sim_clock;
-pub mod string;
 pub mod time;
 pub mod utf8;
-
-/// Copies between C strings and the game's byte strings.
-pub(crate) mod c_text {
-    /// `text` and a terminator, cut at its first NUL (a C string cannot go further).
-    #[cfg(test)]
-    pub(crate) fn terminated(text: &[u8]) -> Vec<u8> {
-        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-        let mut out = text[..end].to_vec();
-        out.push(0);
-        out
-    }
-}
 
 /// Serialises the tests that touch process-wide state (environment, current directory, the multibyte code page).
 #[cfg(test)]
@@ -64,5 +51,16 @@ pub(crate) fn test_remove_dir(dir: impl AsRef<std::path::Path>) {
             }
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod c_text {
+    /// `text` and a terminator, cut at its first NUL (a C string cannot go further).
+    pub(crate) fn terminated(text: &[u8]) -> Vec<u8> {
+        let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
+        let mut out = text[..end].to_vec();
+        out.push(0);
+        out
     }
 }

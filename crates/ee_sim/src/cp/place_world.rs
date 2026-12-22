@@ -10,7 +10,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
-use crate::ids::PlayerHandle;
+use crate::ids::{AreaHandle, PlayerHandle};
 
 /// Keep both continent queries and the connectivity record in their
 /// original order. Missing site origins skip the second continent query.
@@ -24,7 +24,7 @@ pub(super) fn citizen_connected(
     use super::place_host::CitizenTarget;
     let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
     let end = match target {
-        CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
+        CitizenTarget::Site { tile: [x, y], land_mass } if start.is_none() => {
             return cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == land_mass
         }
         CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
@@ -44,7 +44,7 @@ pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: 
     let kind_id = cm.largest_continent_in(world, kind) as u16;
     let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
     let land = cm.continent_at_in(world, TilePoint { x, y });
-    if land == 0 {
+    if land.is_none() {
         return SiteShore::MissingTown;
     }
     let id = objects::inspect_continent_in(world, land, |c| c.id).unwrap_or(0);
@@ -58,7 +58,7 @@ pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: 
     SiteShore::Adjacent(tiles)
 }
 
-fn hull_center(world: &crate::World, area: u64) -> Tile {
+fn hull_center(world: &crate::World, area: Option<AreaHandle>) -> Tile {
     let center = objects::inspect_area_in(world, area, |a, _| a.hull_center).unwrap_or_default();
     [center.x, center.y]
 }
@@ -70,12 +70,12 @@ pub(super) fn town_continents_in(
     cm: Option<&EeAStarCmRecord>,
     player: &crate::world::Player,
     from: Tile,
-) -> Vec<(u64, Tile)> {
+) -> Vec<(Option<AreaHandle>, Tile)> {
     let towns: Vec<_> = towns_in(world, player)
         .into_iter()
         .flatten()
         .filter(|(id, _)| *id != 0)
-        .map(|(id, center)| (cm.map_or(0, |r| r.continent_of_id(id)), center))
+        .map(|(id, center)| (cm.and_then(|r| r.continent_of_id(id)), center))
         .collect();
     let keys: Vec<_> = towns.iter().map(|&(c, _)| distance_squared(from, hull_center(world, c))).collect();
     sort_order(&keys).into_iter().map(|i| towns[i as usize]).collect()
@@ -88,7 +88,7 @@ pub(super) fn tower_chokes_in(
     cm: &EeAStarCmRecord,
     player: &crate::world::Player,
     town: Tile,
-) -> Vec<u64> {
+) -> Vec<Option<AreaHandle>> {
     let at = cm.continent_at_in(world, TilePoint { x: town[0], y: town[1] });
     let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
     let mut handles = Vec::new();
@@ -119,7 +119,7 @@ fn footprint(world: &crate::World, handle: u64) -> ([i32; 2], u32, i32) {
 pub(super) fn open_choke_tiles_in(
     world: &crate::World,
     player: &crate::world::Player,
-    choke: u64,
+    choke: Option<AreaHandle>,
     class: i32,
     units: &mut Vec<u64>,
 ) -> Vec<Tile> {
@@ -341,7 +341,7 @@ impl<'w> Terrain<'w> {
         (terrain >= 0).then_some(terrain)
     }
 
-    pub(super) fn shore_tiles(self, continent: u64) -> Vec<Tile> {
+    pub(super) fn shore_tiles(self, continent: Option<AreaHandle>) -> Vec<Tile> {
         objects::inspect_continent_in(self.world, continent, |c| {
             c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
         })
@@ -452,7 +452,7 @@ mod tests {
         cm.width = 1;
         cm.height = 1;
         cm.continent_ids = Some(Box::new([1]));
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, AreaHandle::from_raw(11)];
         let tile = [0, 0];
         let missing = [-1, 0];
         assert!(citizen_connected(
@@ -480,18 +480,19 @@ mod tests {
         cm.width = 2;
         cm.height = 2;
         cm.continent_ids = Some(Box::new([1, 1, 2, 2]));
-        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11, 22];
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] =
+            vec![None, AreaHandle::from_raw(11), AreaHandle::from_raw(22)];
         let mut land = Box::<objects::EeAStarContinentObj>::default();
         land.rec.id = 1;
         land.rec.category = 1;
-        w.areas_mut().insert_continent_for_test(11, land);
+        w.areas_mut().insert_continent_for_test(AreaHandle::fixture(11), land);
         let mut sea = Box::<objects::EeAStarContinentObj>::default();
         sea.rec.id = 2;
         sea.rec.category = 2;
         for y in 0..2 {
             sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
         }
-        w.areas_mut().insert_continent_for_test(22, sea);
+        w.areas_mut().insert_continent_for_test(AreaHandle::fixture(22), sea);
         assert_eq!(site_shore_in(&w, &cm, [-1, 0], 2), SiteShore::MissingTown);
         assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Disconnected);
         cm.flags_width = 3;
@@ -506,24 +507,26 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut cm = EeAStarCmRecord::new();
-        cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = vec![0, 11, 22, 33];
         let mut player = Box::new(crate::world::Player::new_computer());
         let owner_handle = w.name_player(&mut player);
-        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let town = w.towns_mut().alloc_town(owner_handle).1;
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 1;
         row.area.area.hull_center.x = 2;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Towns].push(town);
-        assert_eq!(town_continents_in(&w, Some(&cm), &player, [0, 0]), [(0, [2, 0])]);
-        for (handle, x) in [(11, 1), (22, 20), (33, 3)] {
-            w.areas_mut().insert_herd_for_test(handle, 9);
+        player.lists.as_mut().unwrap()[PlayerList::Towns].push(town.raw_u64());
+        assert_eq!(town_continents_in(&w, Some(&cm), &player, [0, 0]), [(None, [2, 0])]);
+        let chokes = [1, 20, 3].map(|x| {
+            let (_, handle) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
             objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
-        }
-        assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
-        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
+            Some(handle)
+        });
+        let [near, _, last] = chokes;
+        cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = [&[None], &chokes[..]].concat();
+        assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [near, last]);
+        objects::with_area_in(&mut w, last, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
         let mut units = Vec::new();
-        assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
+        assert_eq!(open_choke_tiles_in(&w, &player, last, 4, &mut units), [[4, 6]]);
         let class = crate::ids::ClassId::new(4);
         let mut tower = crate::world::UnitClass::new();
         tower.fields.mUnitType = 4;
@@ -533,7 +536,7 @@ mod tests {
         building.unit.mHitPoints = 2;
         building.unit.mUnitClass = Some(class);
         units.push(w.units_mut().insert(building, false).1);
-        assert!(open_choke_tiles_in(&w, &player, 33, 4, &mut units).is_empty());
+        assert!(open_choke_tiles_in(&w, &player, last, 4, &mut units).is_empty());
     }
     #[test]
     fn installed_tower_blocks_a_choke_only_while_alive_and_in_range() {
@@ -556,8 +559,8 @@ mod tests {
         let (key, handle) = w.units_mut().insert(unit, false);
         map.unit_regions_mut().unwrap().add(0, 0, handle);
         w.install_map(map);
-        w.areas_mut().insert_herd_for_test(33, 9);
-        objects::with_area_in(&mut w, 33, |area, tiles| {
+        let (_, choke) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
+        objects::with_area_in(&mut w, choke, |area, tiles| {
             let b = &mut area.hull_bounds;
             b.left = 2;
             b.top = 2;
@@ -566,7 +569,7 @@ mod tests {
             tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
         })
         .unwrap();
-        let open = |world: &crate::World| open_choke_tiles_in(world, &player, 33, 4, &mut Vec::new());
+        let open = |world: &crate::World| open_choke_tiles_in(world, &player, Some(choke), 4, &mut Vec::new());
         w.set_standalone_rate(2, 1.);
         assert_eq!(open(&w), [[2, 2]]);
         w.units_mut().get_mut(key).unwrap().rts.mTileX = 2;
@@ -783,15 +786,15 @@ mod tests {
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
         let owner_handle = w.name_player(&mut player);
-        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
-        let stale = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let stale = w.towns_mut().alloc_town(owner_handle).1;
         w.towns_mut().remove_town(stale).unwrap();
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 13;
         row.area.area.hull_center.x = -7;
         row.area.area.hull_center.y = -11;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, stale, town]);
+        player.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, stale.raw_u64(), town.raw_u64()]);
         assert_eq!(towns_in(&w, &player), [None, Some((0, [0, 0])), Some((13, [-7, -11]))]);
     }
 
