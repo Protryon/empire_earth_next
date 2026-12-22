@@ -98,8 +98,7 @@ impl Relations for World {
         self.log.push(format!("timers {}", other.raw()));
     }
     fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
-        if matches!(phase, StancePhase::Finish {other} if other == PlayerHandle::from_u64(self.current).unwrap() || self.current == 0)
-        {
+        if matches!(phase, StancePhase::Finish {other} if self.current == 0 || other.raw_u64() == self.current) {
             self.log.push("visibility".into());
         }
         if let Some(slot) = self.saved.borrow_mut().mEnemies.get_mut(target) {
