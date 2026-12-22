@@ -475,7 +475,7 @@ mod tests {
             assert_eq!((part.points, part.turret_models), (vec![(child, 0)], vec![Some(child)]));
             assert_eq!((part.default_point, part.top), ([1.5, 0., 0.], [7.5, 0., 0.]));
         }
-        assert!(graphics.part(all, 1, Tags::Weapon).tag_count.is_none());
+        assert!(graphics.part(other, 1, Tags::Weapon).tag_count.is_none());
         assert_eq!(graphics.part(all, 0, Tags::Kind(9)).tag_count, Some(1));
         let row = graphics.lookup(all as usize).unwrap();
         assert_eq!(row.models().unwrap().points.bar, Ge3DPoint::new(0.5, 0., 2.));

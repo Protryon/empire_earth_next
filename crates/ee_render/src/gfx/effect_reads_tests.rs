@@ -110,6 +110,19 @@ fn moved(x: f32, y: f32, z: f32) -> [[f32; 4]; 4] {
     t.m
 }
 
+/// The geometry of a model with one attack point.
+fn attack_geometry(at: Ge3DPoint) -> ee_sim::geom::graphic::GraphicGeometry {
+    use ee_sim::geom::model_info::ModelInfo;
+    use ee_sim::geom::model_store::{CemFrame, CemModel, Counts};
+    let model = CemModel {
+        counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
+        tag_point_names: vec![b"attack".to_vec()],
+        frames: vec![CemFrame { tag_points: vec![at], transform: GeTransformation::IDENTITY, ..Default::default() }],
+        ..Default::default()
+    };
+    ee_sim::geom::graphic::GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[]))
+}
+
 /// A row whose media is loaded.
 pub(crate) fn push_loaded(table: &mut GraphicTable, mut row: GraphicDefinition, loaded: LoadedGraphic) -> usize {
     row.fields.mMediaIndex = 1;
@@ -126,7 +139,8 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     let mut stats = FStats::new(None);
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
-    let mut loaded = LoadedGraphic { mDefaultPoint: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }, ..Default::default() };
+    let default_point = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };
+    let mut loaded = LoadedGraphic { mDefaultPoint: default_point, ..Default::default() };
     let mut graphic = GraphicDefinition::default();
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;
@@ -148,7 +162,9 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         ..Default::default()
     };
     let mut table = ee_sim::world::game_hooks::test_shared().graphics.next_table();
-    let graphic = push_loaded(&mut table, graphic, loaded);
+    graphic.fields.mMediaIndex = 1;
+    let media: Box<dyn ee_sim::geom::graphic_store::RowMedia> = GraphicMedia::with_loaded(loaded);
+    let graphic = table.push_with_media(graphic, attack_geometry(default_point), Some(media));
     let plane = LoadedGraphic { mModel: h(0x7400), ..Default::default() };
     let effect_object = push_loaded(&mut table, Default::default(), plane);
     owner.update(|w| w.install_graphics(table));

@@ -198,7 +198,11 @@ mod tests {
         let model = CemModel {
             counts: Some(Counts { frame: 1, tag_point: 1, ..Default::default() }),
             tag_point_names: vec![b"attack".to_vec()],
-            frames: vec![CemFrame { tag_points: vec![Ge3DPoint::new(1., 0., 2.)], ..Default::default() }],
+            frames: vec![CemFrame {
+                tag_points: vec![Ge3DPoint::new(1., 0., 2.)],
+                transform: GeTransformation::IDENTITY,
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let geometry = GraphicGeometry::from_model(&ModelInfo::from_cem(&model, &[]));
