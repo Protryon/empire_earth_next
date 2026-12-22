@@ -9,16 +9,25 @@ use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use ee_base::math::hull::trunc_long;
-use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::math::um::{floor, um_arctan2};
+use ee_base::string_ids::{
+    IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, IDS_GAME_NAME_IS_INVALID, IDS_PLAYER_NAME_IS_INVALID,
+};
+use ee_net::msgid::NESlot;
+use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
+use ee_sim::ids::{PlayerHandle, UnitHandle};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::tech_tree_ids::EETechTreeTechID;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitFamily, EEUnitKindFlag, EEUnitTypeID};
+use ee_sim::World;
+
+use crate::commands::game_actions_host::*;
 
 /// Commands dispatched on the UI thread. The discriminants are retained for
 /// replaying the reference action traces. New commands use the variants directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionKind {
-    /// Unbound host calls in the reference traces have no associated action.
-    #[cfg(test)]
-    Unbound = 0,
     Boot = 2,
     Build = 3,
     Calamity = 4,
@@ -114,7 +123,7 @@ pub struct GaState {
 #[derive(Debug)]
 pub struct EeScreensGaFields {
     state: GaState,
-    pub(crate) selection_tail: Vec<usize>,
+    pub(crate) selection_tail: Vec<MessageRef>,
     pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
 }
 
@@ -139,6 +148,19 @@ impl core::ops::DerefMut for EeScreensGaFields {
 }
 
 impl GaState {
+    /// The kind's members that do not start at zero.
+    pub fn set_defaults(&mut self) {
+        match self.mKind {
+            ActionKind::Calamity => {
+                self.mTechnology = EETechTreeTechID::kTechNone as i32;
+                self.mValid = 1;
+            }
+            // no technology chosen
+            ActionKind::Build => self.mTechnology = EETechTreeTechID::kTechNone as i32,
+            ActionKind::Scroll => self.mAccelerate = true,
+            _ => {}
+        }
+    }
     /// The C++ constructor's value-initialised record (every member zero, `mKind` set).
     pub fn zeroed(kind: ActionKind) -> Self {
         Self {
@@ -182,404 +204,49 @@ impl GaState {
     }
 }
 
-/// One member of a record message (`EEMRecordValue`): an integer, a float or a point.
+/// One member of a record message (`EEMRecordValue`).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EeScreensGaValue {
-    /// `EE_SCREENS_GA_VALUE_*`.
-    pub kind: u32,
-    pub i: i64,
-    pub f: [f32; 2],
+pub enum ActionValue {
+    Int(i64),
+    Float(f32),
+    Point([f32; 2]),
 }
 
-pub const EE_SCREENS_GA_VALUE_INT: u32 = 0;
-pub const EE_SCREENS_GA_VALUE_FLOAT: u32 = 1;
-pub const EE_SCREENS_GA_VALUE_POINT: u32 = 2;
-
-fn vi(v: i64) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_INT, i: v, f: [0.0; 2] }
+impl From<bool> for ActionValue {
+    fn from(v: bool) -> Self {
+        Self::Int(v.into())
+    }
 }
-fn vb(v: bool) -> EeScreensGaValue {
-    vi(v as i64)
+impl From<i32> for ActionValue {
+    fn from(v: i32) -> Self {
+        Self::Int(v.into())
+    }
 }
-fn vf(v: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_FLOAT, i: 0, f: [v, 0.0] }
+impl From<u32> for ActionValue {
+    fn from(v: u32) -> Self {
+        Self::Int(v.into())
+    }
 }
-fn vp(x: f32, y: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_POINT, i: 0, f: [x, y] }
+impl From<f32> for ActionValue {
+    fn from(v: f32) -> Self {
+        Self::Float(v)
+    }
+}
+impl From<[f32; 2]> for ActionValue {
+    fn from(v: [f32; 2]) -> Self {
+        Self::Point(v)
+    }
 }
 
-// ---- the host's ops (EE_SCREENS_GA_OP_*): `p` an object, `i` and `f` in and out ----
-/// `PostAction(this)`.
-pub const EE_SCREENS_GA_OP_POST: u32 = 1;
-/// `gCommunications->ProcessLocalUserInput(p, kSlotNone)`.
-pub const EE_SCREENS_GA_OP_SEND: u32 = 2;
-/// The message `p` dereferenced.
-pub const EE_SCREENS_GA_OP_MESSAGE_RELEASE: u32 = 3;
-/// A selection message (`EENewSelectUnits`) over the rectangle `p` (`GERectangle*`): i0 its type (0x4e select,
-/// 0x4f add, 0x50 add and remove), i1 the unit type; answers the message.
-#[cfg(test)]
-pub const EE_SCREENS_GA_OP_SELECT_UNITS: u32 = 4;
-/// The historical lasso trace records the class count before selecting.
-#[cfg(test)]
-pub const EE_SCREENS_GA_OP_CLASS_COUNT: u32 = 5;
-/// The current player's saved group 0x15 reset (`mSavedGroups.Reset(0x15, 1)`).
-pub const EE_SCREENS_GA_OP_SAVED_GROUP_RESET: u32 = 6;
-/// The mouse's position into f0, f1.
-pub const EE_SCREENS_GA_OP_MOUSE: u32 = 7;
-/// Whether the mouse is frozen.
-pub const EE_SCREENS_GA_OP_MOUSE_FROZEN: u32 = 8;
-/// `gUnitPicker.PickUnit((f0, f1), i0)`: the unit (referenced) or 0.
-pub const EE_SCREENS_GA_OP_PICK: u32 = 9;
-/// The unit `p` referenced / dereferenced.
-pub const EE_SCREENS_GA_OP_UNIT_REFERENCE: u32 = 10;
-pub const EE_SCREENS_GA_OP_UNIT_RELEASE: u32 = 11;
-/// A unit's member (i0 `EE_SCREENS_GA_U_*`; i1 set: `p` is an `EEComplexUnit*`, else an `EEUnit*`).
-pub const EE_SCREENS_GA_OP_UNIT: u32 = 12;
-/// A unit's class's member (`p` an `EEUnit*` or, with i1, an `EEComplexUnit*`; i0 `EE_SCREENS_GA_C_*`).
-pub const EE_SCREENS_GA_OP_CLASS: u32 = 13;
-/// The current player's selected group (i0 `EE_SCREENS_GA_G_*`, i1 and `p` the arguments).
-pub const EE_SCREENS_GA_OP_GROUP: u32 = 14;
-/// The current player (i0 `EE_SCREENS_GA_P_*`, i1 the argument).
-pub const EE_SCREENS_GA_OP_PLAYER: u32 = 15;
-/// `EEGetFirstSelectedUnit(i0)`: i0 in and out (an `EEComplexUnit*`).
-pub const EE_SCREENS_GA_OP_FIRST_SELECTED: u32 = 16;
-/// `EEPointUnitOrTileXY((f0, f1), i1, i2, i3, i0)`: the tile, x and y in and out.
-pub const EE_SCREENS_GA_OP_POINT_TILE: u32 = 17;
-/// A tile's (`p`, an `EETile*`) member (i0 `EE_SCREENS_GA_T_*`, i1 the index).
-pub const EE_SCREENS_GA_OP_TILE: u32 = 18;
-/// `p->CanGather(i0, tile x, tile y, false, false)` (`p` an `EEComplexUnit*`, i0 an `EEUnit*`).
-pub const EE_SCREENS_GA_OP_CAN_GATHER: u32 = 19;
-/// `EEGetFarmDropSites(p)` (an `EEComplexUnit*`): the count; i0 the first one's id.
-pub const EE_SCREENS_GA_OP_FARM_DROP_SITES: u32 = 20;
-/// `EECanHeal(p, i0)` (two `EEComplexUnit*`).
-pub const EE_SCREENS_GA_OP_CAN_HEAL: u32 = 21;
-/// The map (i0 `EE_SCREENS_GA_M_*`).
-pub const EE_SCREENS_GA_OP_MAP: u32 = 22;
-/// The click's confirmation effect: on `p` (or none) at (f0, f1, f2), graphic effect i0, the player i1's.
-pub const EE_SCREENS_GA_OP_EFFECT: u32 = 23;
-/// `gWorld.GetUnit(i0)`.
-pub const EE_SCREENS_GA_OP_WORLD_UNIT: u32 = 24;
-/// The technologies (i0 `EE_SCREENS_GA_K_*`).
-pub const EE_SCREENS_GA_OP_TECH: u32 = 25;
-/// The calamities (i0 `EE_SCREENS_GA_A_*`).
-pub const EE_SCREENS_GA_OP_CALAMITY: u32 = 26;
-/// The edge scroll (i0 `EE_SCREENS_GA_S_*`).
-pub const EE_SCREENS_GA_OP_SCROLL: u32 = 29;
-/// The screens, the lobby and the network (i0 `EE_SCREENS_GA_N_*`, i1.. the arguments).
-pub const EE_SCREENS_GA_OP_NET: u32 = 30;
-/// The scenario editor and the saved games (i0 `EE_SCREENS_GA_E_*`, i1.. the arguments).
-pub const EE_SCREENS_GA_OP_EDITOR: u32 = 31;
-/// -> the action itself (its `EEAction*`: the editor's selection posts it).
-pub const EE_SCREENS_GA_OP_ACTION: u32 = 32;
-
-// a unit's members
-pub const EE_SCREENS_GA_U_ID: i64 = 0;
-pub const EE_SCREENS_GA_U_PLAYER_ID: i64 = 1;
-pub const EE_SCREENS_GA_U_PLAYER: i64 = 2;
-pub const EE_SCREENS_GA_U_COMPLEX: i64 = 3;
-pub const EE_SCREENS_GA_U_TILE_NODE: i64 = 4;
-pub const EE_SCREENS_GA_U_TILE_X: i64 = 5;
-pub const EE_SCREENS_GA_U_TILE_Y: i64 = 6;
-pub const EE_SCREENS_GA_U_HIT_POINTS: i64 = 7;
-pub const EE_SCREENS_GA_U_MAX_HIT_POINTS: i64 = 8;
-pub const EE_SCREENS_GA_U_RESOURCE_TYPE: i64 = 9;
-pub const EE_SCREENS_GA_U_RESOURCE_AMOUNT: i64 = 10;
-/// `EEHerd::IsAnimalOnMap` of its complex unit.
-pub const EE_SCREENS_GA_U_ANIMAL_ON_MAP: i64 = 11;
-/// Its complex unit's `GetIsDisabled`, `IsProtected`, `mIsBuilt`.
-pub const EE_SCREENS_GA_U_DISABLED: i64 = 12;
-pub const EE_SCREENS_GA_U_PROTECTED: i64 = 13;
-pub const EE_SCREENS_GA_U_BUILT: i64 = 14;
-/// `EEIsSeenBy(unit, the current player, true)`, `EEIsFootprintVisibleTo(unit, the current player)`.
-pub const EE_SCREENS_GA_U_SEEN: i64 = 15;
-pub const EE_SCREENS_GA_U_FOOTPRINT_VISIBLE: i64 = 16;
-/// Its tile (`GetRTSTile`).
-pub const EE_SCREENS_GA_U_TILE: i64 = 17;
-/// Its complex unit's location's x and y (f0, f1).
-pub const EE_SCREENS_GA_U_LOCATION: i64 = 18;
-/// `GetClass()` (the pointer, compared).
-pub const EE_SCREENS_GA_U_CLASS_PTR: i64 = 19;
-/// A complex unit's container (`mContainer`).
-pub const EE_SCREENS_GA_U_CONTAINER: i64 = 20;
-/// Its tile's height (`mTile->mHeight`, f0).
-pub const EE_SCREENS_GA_U_TILE_HEIGHT: i64 = 21;
-/// The improvement's level of its stats (i1 the improvement).
-pub const EE_SCREENS_GA_U_IMPROVEMENT_LEVEL: i64 = 22;
-/// `EEUnitHandleID(unit)`.
-pub const EE_SCREENS_GA_U_HANDLE: i64 = 23;
-/// `EEUnitHandleResolve(i1)` (the unit or 0).
-pub const EE_SCREENS_GA_U_RESOLVE: i64 = 24;
-/// Its complex unit's location's `GetPosition` (f0, f1, f2).
-pub const EE_SCREENS_GA_U_POSITION: i64 = 25;
-
-// a unit class's members
-pub const EE_SCREENS_GA_C_TYPE: i64 = 0;
-pub const EE_SCREENS_GA_C_CATEGORY: i64 = 1;
-pub const EE_SCREENS_GA_C_FAMILY: i64 = 2;
-pub const EE_SCREENS_GA_C_ANIMAL_ID: i64 = 3;
-pub const EE_SCREENS_GA_C_AIR_TRAFFIC: i64 = 4;
-pub const EE_SCREENS_GA_C_CAN_RALLY: i64 = 5;
-pub const EE_SCREENS_GA_C_TOWER: i64 = 6;
-pub const EE_SCREENS_GA_C_TREE: i64 = 7;
-pub const EE_SCREENS_GA_C_LAND_BUILDING: i64 = 8;
-pub const EE_SCREENS_GA_C_DROP_SITE: i64 = 9;
-pub const EE_SCREENS_GA_C_TRANSPORT: i64 = 10;
-pub const EE_SCREENS_GA_C_AIR_BASE: i64 = 11;
-pub const EE_SCREENS_GA_C_MEDIC: i64 = 12;
-/// `EEUUGetIsUnitClassTargetable(NULL, class)`.
-pub const EE_SCREENS_GA_C_TARGETABLE: i64 = 13;
-
-// the selected group's (and the active group's) members
-pub const EE_SCREENS_GA_G_COUNT: i64 = 0;
-pub const EE_SCREENS_GA_G_KIND_FLAGS: i64 = 1;
-pub const EE_SCREENS_GA_G_COUNT_KIND: i64 = 2;
-pub const EE_SCREENS_GA_G_UNIT: i64 = 3;
-pub const EE_SCREENS_GA_G_TYPE_COUNT: i64 = 4;
-pub const EE_SCREENS_GA_G_FIND_CATEGORY: i64 = 5;
-pub const EE_SCREENS_GA_G_FIND_FLAGS: i64 = 6;
-pub const EE_SCREENS_GA_G_CONTAINS: i64 = 7;
-/// `GetFlags().mFlags[kAITileForest]`.
-pub const EE_SCREENS_GA_G_FOREST: i64 = 8;
-/// The bounds' centre (f0, f1).
-pub const EE_SCREENS_GA_G_CENTER: i64 = 9;
-/// `GetFirstUnit()->GetUnitID()`.
-pub const EE_SCREENS_GA_G_FIRST_ID: i64 = 10;
-/// The active group's count and unit i1.
-pub const EE_SCREENS_GA_G_ACTIVE_COUNT: i64 = 11;
-pub const EE_SCREENS_GA_G_ACTIVE_UNIT: i64 = 12;
-
-// the current player's
-pub const EE_SCREENS_GA_P_PTR: i64 = 0;
-pub const EE_SCREENS_GA_P_ID: i64 = 1;
-pub const EE_SCREENS_GA_P_ENEMY: i64 = 2;
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer]->mPlayerID`.
-pub const EE_SCREENS_GA_P_CURRENT_ID: i64 = 3;
-/// `mEvents.GetNextEvent()`: whether there is one; its source in i0, i1.
-pub const EE_SCREENS_GA_P_NEXT_EVENT: i64 = 4;
-
-// a tile's
-pub const EE_SCREENS_GA_T_DOPPEL_COUNT: i64 = 0;
-pub const EE_SCREENS_GA_T_DOPPEL_PLAYER: i64 = 1;
-pub const EE_SCREENS_GA_T_DOPPEL_UNIT: i64 = 2;
-/// `IsVisibleTo(the current player)`.
-pub const EE_SCREENS_GA_T_VISIBLE: i64 = 3;
-/// The unit of its i1-th unit node (0 past the last).
-pub const EE_SCREENS_GA_T_UNIT_AT: i64 = 4;
-
-// the map's
-/// `mTerrainMesh.GetIsValidTile((unsigned long)i1, (unsigned long)i2)`.
-pub const EE_SCREENS_GA_M_VALID_TILE: i64 = 0;
-/// `mTerrainMesh.GetMeshZ(f0, f1)` into f0.
-pub const EE_SCREENS_GA_M_MESH_Z: i64 = 1;
-/// `GetTile(i1, i2)` exists; its height into f0.
-pub const EE_SCREENS_GA_M_TILE: i64 = 2;
-/// `GetClosestTile((f0, f1, 0))` into i0, i1.
-pub const EE_SCREENS_GA_M_CLOSEST: i64 = 3;
-/// The mesh's left, right, front, back plane (i1 0..3) into f0..f5 (point, normal).
-pub const EE_SCREENS_GA_M_PLANE: i64 = 4;
-/// `gWorld.mMap` is set.
-pub const EE_SCREENS_GA_M_EXISTS: i64 = 5;
-
-// the technologies'
-/// `CanProduce(i1, 0x20, 1, true, 3, NULL)` of the current player.
-pub const EE_SCREENS_GA_K_CAN_PRODUCE: i64 = 0;
-/// The tile size of technology i1's unit class (-1: no class).
-pub const EE_SCREENS_GA_K_TILE_SIZE: i64 = 1;
-/// The current player's technology i1's node contains unit type i2.
-pub const EE_SCREENS_GA_K_NODE_CONTAINS: i64 = 2;
-
-// the calamities' (`p` the class)
-/// `ScreenToWorld((f0, f1))` through a copy of the world's transformation, into f0..f2.
-pub const EE_SCREENS_GA_A_WORLD_POINT: i64 = 0;
-/// `GetDefaultTarget((f0, f1, f2), i1, i2, i3)` (the point written back).
-pub const EE_SCREENS_GA_A_DEFAULT_TARGET: i64 = 1;
-/// `EEOrderAtCursor((f0, f1), i1)`.
-pub const EE_SCREENS_GA_A_ORDER_AT_CURSOR: i64 = 2;
-/// `CanCastAt(i1, (f0, f1, f2), i2, i3, i4, i5)` (the point written back).
-pub const EE_SCREENS_GA_A_CAN_CAST: i64 = 3;
-
-// the edge scroll's
-/// The side scroll speed setting into f0.
-pub const EE_SCREENS_GA_S_SPEED: i64 = 0;
-/// `mEdges`' left, top, right, bottom into f0..f3.
-pub const EE_SCREENS_GA_S_EDGES: i64 = 1;
-pub const EE_SCREENS_GA_S_POLL_RUNNING: i64 = 2;
-pub const EE_SCREENS_GA_S_POLL: i64 = 3;
-pub const EE_SCREENS_GA_S_POLL_START: i64 = 4;
-pub const EE_SCREENS_GA_S_POLL_STOP: i64 = 5;
-
-// the screens', the lobby's and the network's
-/// `gWonNet` (if any): the game list cleared, the room rejoined.
-pub const EE_SCREENS_GA_N_LOBBY_REJOIN: i64 = 4;
-/// `gUIManager->Pop()`.
-pub const EE_SCREENS_GA_N_POP: i64 = 5;
-/// The string i1 shown in a message box (i2 set: closing it restarts the client).
-pub const EE_SCREENS_GA_N_SHOW_STRING: i64 = 6;
-pub const EE_SCREENS_GA_N_IS_SERVER: i64 = 7;
-/// The server boots `mPlayer` (`mB0D`, `mIsExiting`).
-pub const EE_SCREENS_GA_N_BOOT_PLAYER: i64 = 8;
-pub const EE_SCREENS_GA_N_CTS_PROCESSED: i64 = 9;
-pub const EE_SCREENS_GA_N_USER_PAUSED: i64 = 10;
-/// The server paused (i1 set) or unpaused, the UI told, `mUserPaused` set to it.
-pub const EE_SCREENS_GA_N_USER_PAUSE: i64 = 11;
-/// `gWonNet`'s firewall flag.
-pub const EE_SCREENS_GA_N_FIREWALL: i64 = 12;
-/// `EEIsValidName(mPlayerName)` (i1 0) or `EEIsValidName(mGameName)`.
-pub const EE_SCREENS_GA_N_VALID_NAME: i64 = 13;
-/// `gCommunications` is set.
-pub const EE_SCREENS_GA_N_COMMS: i64 = 14;
-/// `gCommunications` deleted (if any).
-pub const EE_SCREENS_GA_N_DELETE_COMMS: i64 = 15;
-/// A new client started (i1 set: through the `dynamic_cast`, as after a server).
-pub const EE_SCREENS_GA_N_NEW_CLIENT: i64 = 16;
-/// A new server for `mGameName` started (i1: published to WON).
-pub const EE_SCREENS_GA_N_NEW_SERVER: i64 = 17;
-pub const EE_SCREENS_GA_N_PUBLISHED: i64 = 18;
-/// `gPlayerName` = `mPlayerName`, the host game name setting = `mGameName`.
-pub const EE_SCREENS_GA_N_REMEMBER_HOST: i64 = 19;
-/// The game options reset from the last ones, multiplayer, no cheats (under their lock).
-pub const EE_SCREENS_GA_N_OPTIONS: i64 = 20;
-/// `SearchForGame(false)`, then `Connect(mGameName, "EEService", "")`: its answer.
-pub const EE_SCREENS_GA_N_CONNECT_ADDRESS: i64 = 21;
-/// The connection request (i1 the firewall flag) made, started (i2 set) and given as local input.
-pub const EE_SCREENS_GA_N_REQUEST: i64 = 22;
-/// `gPlayerName` = `mPlayerName` (i1 0) or the Sierra user id setting.
-pub const EE_SCREENS_GA_N_SET_NAME: i64 = 24;
-pub const EE_SCREENS_GA_N_DETECTED_COUNT: i64 = 25;
-/// `GetDetectedGame(i1, ...)`'s answer; the address, service and name kept.
-pub const EE_SCREENS_GA_N_DETECTED: i64 = 26;
-/// The kept service is "EEService" and the kept name `mGameName`.
-pub const EE_SCREENS_GA_N_DETECTED_MATCH: i64 = 27;
-/// `Connect` to the kept game: its answer.
-pub const EE_SCREENS_GA_N_CONNECT_DETECTED: i64 = 28;
-/// The migration: `gPhysics->RunOwedTicks()`, the client migrating.
-pub const EE_SCREENS_GA_N_MIGRATE_BEGIN: i64 = 29;
-pub const EE_SCREENS_GA_N_HAS_LEFT: i64 = 30;
-pub const EE_SCREENS_GA_N_NUM_PLAYERS: i64 = 31;
-/// Player i1's slot, firewall flag, human flag, is the current player (i0..i3).
-pub const EE_SCREENS_GA_N_PLAYER: i64 = 32;
-pub const EE_SCREENS_GA_N_LOADING_SAVED: i64 = 33;
-/// Every player's active group cleared, the current player's selection copied into its active group, the fast
-/// selection reset.
-pub const EE_SCREENS_GA_N_CLEAR_SELECTIONS: i64 = 34;
-/// Player i1's slot set to i2.
-pub const EE_SCREENS_GA_N_SET_SLOT: i64 = 35;
-/// Player i1's name kept as the dropped host's (i2 0) or the new host's (its address too).
-pub const EE_SCREENS_GA_N_KEEP_NAME: i64 = 36;
-/// Promoted: the chat lines, the new server (the ticks kept), its slots and selection id.
-pub const EE_SCREENS_GA_N_PROMOTE: i64 = 37;
-/// The new server's wait: i1 other players (0: timed out at once).
-pub const EE_SCREENS_GA_N_RECONNECT_WAIT: i64 = 38;
-/// Not promoted: the sleep, the chat lines, `SearchForGame(false)`, `Connect` to the new host: its answer.
-pub const EE_SCREENS_GA_N_RECONNECT: i64 = 39;
-/// The reconnection request sent (the tick, the player).
-pub const EE_SCREENS_GA_N_RECONNECT_REQUEST: i64 = 40;
-/// `gLagStatus = 0`.
-pub const EE_SCREENS_GA_N_LAG_CLEAR: i64 = 41;
-
-// the scenario editor's and the saved games'
-/// `gUserInterface->UpdateJITManufacturing()`.
-pub const EE_SCREENS_GA_E_JIT: i64 = 0;
-/// The improvement applied to the unit `p` (an `EEUnit*`; i1 set: lowered), its unit tab and help refreshed.
-pub const EE_SCREENS_GA_E_APPLY_IMPROVEMENT: i64 = 1;
-/// The button sound i1 (1 or 2).
-pub const EE_SCREENS_GA_E_SOUND: i64 = 2;
-/// Player list entry i1's civilization file applied, its start epoch posted (406).
-pub const EE_SCREENS_GA_E_RESET_APPLY: i64 = 3;
-pub const EE_SCREENS_GA_E_RESET_COUNT: i64 = 4;
-/// The load thread's 403 and 407 posts for entry i1.
-pub const EE_SCREENS_GA_E_RESET_POST403: i64 = 5;
-pub const EE_SCREENS_GA_E_RESET_POST407: i64 = 6;
-/// `SaveGame(mFileName, now, mFlag, mDescription)`.
-pub const EE_SCREENS_GA_E_SAVE: i64 = 7;
-/// `gUserInterface->CloseForm(NULL)`.
-pub const EE_SCREENS_GA_E_CLOSE_FORM: i64 = 8;
-/// The load/save error message box.
-pub const EE_SCREENS_GA_E_SAVE_ERROR: i64 = 9;
-/// `gCommunications->GetIsGamePaused()`.
-pub const EE_SCREENS_GA_E_PAUSED: i64 = 10;
-/// The master and music volumes into f0, f1, both set to 0.
-pub const EE_SCREENS_GA_E_MUTE: i64 = 11;
-/// The server paused (i1 set) or unpaused and the UI told.
-pub const EE_SCREENS_GA_E_SERVER_PAUSE: i64 = 12;
-/// The quick load of `EEQuickSave<mName>` (its error box).
-pub const EE_SCREENS_GA_E_QUICK_LOAD: i64 = 13;
-/// The quick save into a new memory file (kept in mFile; its file name kept).
-pub const EE_SCREENS_GA_E_QUICK_SAVE: i64 = 14;
-/// The memory file mFile written to disk under the kept name.
-pub const EE_SCREENS_GA_E_QUICK_WRITE: i64 = 15;
-/// The volumes (f0, f1) restored, the physics' owed ticks cleared.
-pub const EE_SCREENS_GA_E_UNMUTE: i64 = 16;
-/// The editor's current tab resumed.
-pub const EE_SCREENS_GA_E_RESUME_GROUP: i64 = 17;
-// (18 was the memory file's delete: `GaEditorCall::DeleteFile`)
-/// The trigger tab's object screen's `UpdateSelection`.
-pub const EE_SCREENS_GA_E_OBJECT_SELECTION: i64 = 19;
-/// The editor form's `SetLoadText(mText)`.
-pub const EE_SCREENS_GA_E_LOAD_TEXT: i64 = 20;
-
-// ---- the original's constants (static_assert-ed in the host) ----
-pub const EE_SCREENS_GA_MSG_SELECT_UNIT: u32 = 0x48;
-pub const EE_SCREENS_GA_MSG_ADD_UNIT: u32 = 0x49;
-pub const EE_SCREENS_GA_MSG_UNSELECT_ALL: u32 = 0x4b;
-pub const EE_SCREENS_GA_MSG_ATTACK: u32 = 0x4c;
-pub const EE_SCREENS_GA_MSG_PATH_TO: u32 = 0x4d;
-pub const EE_SCREENS_GA_MSG_SELECT_UNITS: u32 = 0x4e;
-pub const EE_SCREENS_GA_MSG_ADD_UNITS: u32 = 0x4f;
-pub const EE_SCREENS_GA_MSG_ADD_REMOVE_UNITS: u32 = 0x50;
-pub const EE_SCREENS_GA_MSG_GATHER: u32 = 0x51;
-pub const EE_SCREENS_GA_MSG_BUILD_UNIT: u32 = 0x56;
-pub const EE_SCREENS_GA_MSG_REPAIR: u32 = 0x57;
-pub const EE_SCREENS_GA_MSG_BUILD_WALL: u32 = 0x59;
-pub const EE_SCREENS_GA_MSG_DROPOFF: u32 = 0x61;
-pub const EE_SCREENS_GA_MSG_RALLY: u32 = 0x66;
-pub const EE_SCREENS_GA_MSG_LOAD_TRANSPORT: u32 = 0x67;
-pub const EE_SCREENS_GA_MSG_PATROL_GROUP: u32 = 0x74;
-pub const EE_SCREENS_GA_MSG_CAST_CALAMITY: u32 = 0x75;
-pub const EE_SCREENS_GA_MSG_ALWAYS_ADD_UNIT: u32 = 0x76;
-pub const EE_SCREENS_GA_MSG_IMPROVE: u32 = 0x77;
-pub const EE_SCREENS_GA_MSG_BUILD_GATE: u32 = 0x86;
-pub const EE_SCREENS_GA_MSG_REMOVE_IMPROVEMENT: u32 = 0x8b;
-pub const EE_SCREENS_GA_MSG_SMART_FARMERS: u32 = 0x8f;
-pub const EE_SCREENS_GA_MSG_RETURN_TO_BASE: u32 = 0x90;
-pub const EE_SCREENS_GA_MSG_HEAL: u32 = 0x92;
-
-pub const EE_SCREENS_GA_TYPE_TOWN_CENTER: i64 = 0x23;
-pub const EE_SCREENS_GA_TYPE_DOCK: i64 = 0x24;
-pub const EE_SCREENS_GA_TYPE_CAPITOL: i64 = 0x29;
-pub const EE_SCREENS_GA_TYPE_FARM: i64 = 0x2a;
-pub const EE_SCREENS_GA_TYPE_SETTLEMENT: i64 = 0x2b;
-pub const EE_SCREENS_GA_TYPE_GRANARY: i64 = 0x34;
-pub const EE_SCREENS_GA_TYPE_NAVY_YARD: i64 = 0x41;
-pub const EE_SCREENS_GA_TYPE_AIRPORT: i64 = 0x42;
-pub const EE_SCREENS_GA_TYPE_CAMERA_OBJECT: i64 = 0x167;
-pub const EE_SCREENS_GA_TYPE_PATH_POINT: i64 = 0xdf;
-pub const EE_SCREENS_GA_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
-pub const EE_SCREENS_GA_TYPE_CP_MISSILE_BASE: i64 = 0x2ed;
-pub const EE_SCREENS_GA_CATEGORY_LAND_CITIZEN: i64 = 6;
-pub const EE_SCREENS_GA_CATEGORY_NAVAL_BUILDING: i64 = 0x15;
-pub const EE_SCREENS_GA_CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-pub const EE_SCREENS_GA_CATEGORY_SPACE_BUILDING: i64 = 0x20;
-pub const EE_SCREENS_GA_FAMILY_FISH: i64 = 0x12;
-pub const EE_SCREENS_GA_KIND_CITIZEN: u32 = 1;
-pub const EE_SCREENS_GA_KIND_BUILDING: u32 = 0x10;
-pub const EE_SCREENS_GA_KIND_NAVAL_CITIZEN: u32 = 0x40;
-pub const EE_SCREENS_GA_KIND_HELICOPTER_TRANSPORT: u32 = 0x80;
-pub const EE_SCREENS_GA_KIND_LAND_TRANSPORT: u32 = 0x100;
-pub const EE_SCREENS_GA_KIND_NAVAL_TRANSPORT: u32 = 0x200;
-pub const EE_SCREENS_GA_KIND_FORTRESS: u32 = 0x4000;
-pub const EE_SCREENS_GA_KIND_SPACE_TRANSPORT: u32 = 0x10000;
-pub const EE_SCREENS_GA_EFFECT_CLICK_UNIT: i64 = 0xd3;
-pub const EE_SCREENS_GA_EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
-pub const EE_SCREENS_GA_TECH_CONQUISTADORS_SPELL: i32 = 7020;
-pub const EE_SCREENS_GA_TECH_NONE: i32 = 100000;
-pub const EE_SCREENS_GA_SLOT_SERVER: i64 = 0xfe;
-pub const EE_SCREENS_GA_SLOT_NONE: i64 = 0xff;
 /// The animals' id (a hunted animal).
-const ANIMAL_ID_HUNTED: i64 = 1000;
+const ANIMAL_ID_HUNTED: i32 = 1000;
 /// The key modifiers (`kModifierShift`, `kModifierControl`).
-const SHIFT: u32 = 1;
-const CONTROL: u32 = 2;
+const SHIFT: u32 = ee_base::lle_enums::ModifierState::Shift as u32;
+const CONTROL: u32 = ee_base::lle_enums::ModifierState::Control as u32;
+/// A unit off the map has no tile, and its event no place.
+const NO_TILE: i32 = -10000;
+/// The service a game of ours answers for.
+const SERVICE: &[u8] = b"EEService";
 
 /// Camera and minimap changes are applied to the dispatch session, even
 /// when the UI has switched to a different screen since posting.
@@ -588,75 +255,10 @@ pub enum ViewCommand {
     SetLocation([f32; 3]),
     PreserveZoom,
     MarkChanged,
-    Follow(NonZeroUsize),
+    Follow(UnitHandle),
     Scroll { dx: f32, dy: f32 },
     StopFollowing,
     RefreshMinimap,
-}
-
-/// The host (`ee_screenscpp_ga`, `action_record`).
-pub trait GaHost {
-    fn change_view(&mut self, command: ViewCommand, world: &mut ee_sim::World);
-    fn camera_zoom(&mut self, world: &mut ee_sim::World) -> f32;
-    fn minimap_point(&mut self, action: &mut EeScreensGaFields, world: &mut ee_sim::World) -> (f32, f32);
-
-    /// The lasso rectangle is copied into a new selection message.
-    fn select_units(
-        &mut self,
-        r: &mut EeScreensGaFields,
-        rect: ee_base::math::types::GeRectangle,
-        ty: i32,
-        kind: u8,
-        sim_world: &mut ee_sim::World,
-    ) -> usize;
-
-    /// One op on the action `r` (`EE_SCREENS_GA_OP_*`): `p` an object, `i` and `f` its arguments and answers.
-    fn op(
-        &mut self,
-        op: u32,
-        r: &mut EeScreensGaFields,
-        p: usize,
-        i: &mut [i64; 8],
-        f: &mut [f32; 8],
-        sim_world: &mut ee_sim::World,
-    ) -> i64;
-    /// A record message (`new EEMRecord(kind, {values})`).
-    fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize;
-    /// The editor kinds' calls into the editor's actions (`editor_actions.rs`, `editor_whole.rs`, over their own
-    /// hosts): the answer of [`GaEditorCall::PaintSetArea`], else 0. (The round-1 golden reaches none.)
-    fn editor_call(&mut self, call: GaEditorCall, _sim_world: &mut ee_sim::World) -> i64 {
-        let _ = call;
-        0
-    }
-}
-
-/// An editor kind's call into the editor's actions (`GaHost::editor_call`).
-#[derive(Debug, Clone, PartialEq)]
-pub enum GaEditorCall {
-    /// `apply_click` of the message (an `EEMessage*`; released by it).
-    Click(usize),
-    /// Return the selection message to the action which owns it.
-    ClickExecute {
-        rotating: bool,
-    },
-    /// `apply_lasso` of the message (an `EEMSelectUnits*`) over its rectangle.
-    Lasso(usize),
-    /// `lasso_in_rectangle` for the action (an `EEAction*`) over the screen rectangle.
-    LassoInRectangle {
-        action: usize,
-        rectangle: ee_base::math::types::GeRectangle,
-    },
-    /// The paint's run, its area (left, top, right, bottom: 1 when queued) and its release.
-    PaintRun(crate::editor::editor_actions::PaintRef),
-    PaintSetArea(crate::editor::editor_actions::PaintRef, [i32; 4]),
-    PaintFree(crate::editor::editor_actions::PaintRef),
-    /// The whole action's run and its release.
-    WholeRun(crate::editor::editor_whole::SewActionRef),
-    /// The UI thread's undo (true) or redo of its lists' last action.
-    UndoRedo(bool),
-    WholeFree(crate::editor::editor_whole::SewActionRef),
-    /// The quick save's memory file deleted.
-    DeleteFile(ee_base::fs::FileHandle),
 }
 
 /// The editor's click kinds.
@@ -674,1090 +276,916 @@ fn is_editor_lasso(kind: ActionKind) -> bool {
     kind == ActionKind::EditorLasso || kind == ActionKind::TriggerLasso
 }
 
+/// A right click: the world point, whether it may move the group, and how.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Click {
+    pub at: [f32; 2],
+    /// Without it the click only orders a target.
+    pub moves: bool,
+    pub modifiers: u32,
+    pub rotating: bool,
+    pub facing: f32,
+    /// A forced move, whatever is under the mouse.
+    pub force: bool,
+}
+
+impl Click {
+    fn shift(&self) -> bool {
+        self.modifiers & SHIFT != 0
+    }
+    fn control(&self) -> bool {
+        self.modifiers & CONTROL != 0
+    }
+}
+
+/// The selected group as the click found it.
+#[derive(Clone, Copy)]
+struct Group {
+    size: usize,
+    kinds: u32,
+}
+
+impl Group {
+    fn has(&self, kind: EEUnitKindFlag) -> bool {
+        self.kinds & kind as u32 != 0
+    }
+}
+
+/// What a click onto a unit comes to.
+enum Order {
+    Send(MessageRef),
+    /// A plain move to the clicked point.
+    Move,
+    Nothing,
+}
+
 /// An action's record and the host.
-pub struct Ga<'a, H: GaHost> {
+pub struct Ga<'a, H> {
     r: &'a mut EeScreensGaFields,
     h: &'a mut H,
 }
 
-impl<'a, H: GaHost> Ga<'a, H> {
+impl<'a, H> Ga<'a, H> {
     pub fn new(r: &'a mut EeScreensGaFields, h: &'a mut H) -> Self {
         Ga { r, h }
     }
     fn get(&self) -> GaState {
         self.r.state.clone()
     }
-    fn set(&mut self, f: impl FnOnce(&mut EeScreensGaFields)) {
-        f(self.r)
-    }
-    fn call(
-        &mut self,
-        op: u32,
-        p: usize,
-        args: &[i64],
-        fl: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> (i64, [i64; 8], [f32; 8]) {
-        let mut i = [0i64; 8];
-        let mut f = [0f32; 8];
-        i[..args.len()].copy_from_slice(args);
-        f[..fl.len()].copy_from_slice(fl);
-        let ret = self.h.op(op, self.r, p, &mut i, &mut f, sim_world);
-        (ret, i, f)
-    }
-    fn op(&mut self, op: u32, p: usize, args: &[i64], sim_world: &mut ee_sim::World) -> i64 {
-        self.call(op, p, args, &[], sim_world).0
-    }
-    fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize {
-        self.h.record(kind, values)
-    }
+}
 
-    // ---- typed reads ----
-    fn unit(&mut self, unit: usize, field: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_UNIT, unit, &[field, 0], sim_world)
-    }
-    fn cplx(&mut self, unit: usize, field: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_UNIT, unit, &[field, 1], sim_world)
-    }
-    fn class(&mut self, unit: usize, field: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_CLASS, unit, &[field, 0], sim_world)
-    }
-    fn cplx_class(&mut self, unit: usize, field: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_CLASS, unit, &[field, 1], sim_world)
-    }
-    fn group(&mut self, field: i64, arg: i64, p: usize, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_GROUP, p, &[field, arg], sim_world)
-    }
-    fn player(&mut self, field: i64, arg: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_PLAYER, 0, &[field, arg], sim_world)
-    }
-    fn tile(&mut self, tile: usize, field: i64, arg: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_TILE, tile, &[field, arg], sim_world)
-    }
-    fn net(&mut self, field: i64, args: &[i64], sim_world: &mut ee_sim::World) -> i64 {
-        let mut a = [field, 0, 0, 0];
-        a[1..1 + args.len()].copy_from_slice(args);
-        self.op(EE_SCREENS_GA_OP_NET, 0, &a, sim_world)
-    }
-    fn editor(&mut self, field: i64, p: usize, arg: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.op(EE_SCREENS_GA_OP_EDITOR, p, &[field, arg], sim_world)
-    }
-    fn scroll(&mut self, field: i64, sim_world: &mut ee_sim::World) -> (i64, [f32; 8]) {
-        let (ret, _, f) = self.call(EE_SCREENS_GA_OP_SCROLL, 0, &[field], &[], sim_world);
-        (ret, f)
-    }
-    fn release(&mut self, unit: usize, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_GA_OP_UNIT_RELEASE, unit, &[], sim_world);
-    }
-    fn reference(&mut self, unit: usize, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_GA_OP_UNIT_REFERENCE, unit, &[], sim_world);
-    }
-    fn post(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_GA_OP_POST, 0, &[], sim_world);
-    }
-    fn send(&mut self, message: usize, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_GA_OP_SEND, message, &[], sim_world);
-    }
-    fn mouse(&mut self, sim_world: &mut ee_sim::World) -> (f32, f32) {
-        let (_, _, f) = self.call(EE_SCREENS_GA_OP_MOUSE, 0, &[], &[], sim_world);
-        (f[0], f[1])
-    }
-    fn pick(&mut self, point: (f32, f32), flag: bool, sim_world: &mut ee_sim::World) -> usize {
-        self.call(EE_SCREENS_GA_OP_PICK, 0, &[flag as i64], &[point.0, point.1], sim_world).0 as usize
-    }
-    fn world_unit(&mut self, id: i64, sim_world: &mut ee_sim::World) -> usize {
-        self.op(EE_SCREENS_GA_OP_WORLD_UNIT, 0, &[id], sim_world) as usize
-    }
-    /// `EEGetFirstSelectedUnit(ioUnit)`: whether there is one; `selected` in and out.
-    fn first_selected(&mut self, selected: &mut usize, sim_world: &mut ee_sim::World) -> bool {
-        let (ret, i, _) = self.call(EE_SCREENS_GA_OP_FIRST_SELECTED, 0, &[*selected as i64], &[], sim_world);
-        *selected = i[0] as usize;
-        ret != 0
-    }
-    /// `EEPointUnitOrTileXY`: the tile, x and y in and out.
-    fn point_tile(
-        &mut self,
-        point: (f32, f32),
-        tile: &mut usize,
-        x: &mut i64,
-        y: &mut i64,
-        allow: bool,
-        sim_world: &mut ee_sim::World,
-    ) -> bool {
-        let (ret, i, _) = self.call(
-            EE_SCREENS_GA_OP_POINT_TILE,
-            0,
-            &[allow as i64, *tile as i64, *x, *y],
-            &[point.0, point.1],
-            sim_world,
-        );
-        *tile = i[1] as usize;
-        *x = i[2];
-        *y = i[3];
-        ret != 0
-    }
-    fn map(
-        &mut self,
-        field: i64,
-        args: &[i64],
-        fl: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> (i64, [i64; 8], [f32; 8]) {
-        let mut a = [field, 0, 0];
-        a[1..1 + args.len()].copy_from_slice(args);
-        self.call(EE_SCREENS_GA_OP_MAP, 0, &a, fl, sim_world)
-    }
-    fn valid_tile(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
-        // (unsigned long)(long)x
-        self.map(EE_SCREENS_GA_M_VALID_TILE, &[trunc_long(x) as i64, trunc_long(y) as i64], &[], sim_world).0 != 0
-    }
-    fn mesh_z(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) -> f32 {
-        self.map(EE_SCREENS_GA_M_MESH_Z, &[], &[x, y], sim_world).2[0]
-    }
-    /// The map's tile (x, y): its height, `None` off the map.
-    fn map_tile(&mut self, x: i64, y: i64, sim_world: &mut ee_sim::World) -> Option<f32> {
-        let (ret, _, f) = self.map(EE_SCREENS_GA_M_TILE, &[x, y], &[], sim_world);
-        (ret != 0).then_some(f[0])
-    }
-    fn closest_tile(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) -> (i64, i64) {
-        let (_, i, _) = self.map(EE_SCREENS_GA_M_CLOSEST, &[], &[x, y], sim_world);
-        (i[0], i[1])
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn path_to(
-        &mut self,
-        facing: f32,
-        x: f32,
-        y: f32,
-        control: bool,
-        rotating: bool,
-        shift: bool,
-        force: bool,
-    ) -> usize {
-        self.record(
-            EE_SCREENS_GA_MSG_PATH_TO,
-            &[vf(facing), vf(x), vf(y), vb(!control), vb(rotating), vb(shift), vb(force)],
-        )
-    }
-    fn camera_to(&mut self, p: [f32; 3], sim_world: &mut ee_sim::World) {
-        self.h.change_view(ViewCommand::SetLocation(p), sim_world);
-    }
+/// `EEMPathTo`: the group sent to a point.
+#[derive(Clone, Copy)]
+struct PathTo {
+    facing: f32,
+    at: [f32; 2],
+    control: bool,
+    rotating: bool,
+    shift: bool,
+    force: bool,
+}
 
-    // ---- the kinds' constructors, destructor and runs ----
-
-    /// The constructor's members (after the record's value-initialisation).
-    pub fn init(&mut self) {
-        match self.get().mKind {
-            ActionKind::Calamity => self.set(|r| {
-                r.mTechnology = EE_SCREENS_GA_TECH_NONE;
-                r.mValid = 1;
-            }),
-            // (EEUIFMainGame.cpp's out-of-line constructor 0x666572: no technology chosen)
-            ActionKind::Build => self.set(|r| r.mTechnology = EE_SCREENS_GA_TECH_NONE),
-            ActionKind::Scroll => self.set(|r| r.mAccelerate = true),
-            _ => {}
+impl PathTo {
+    /// The click's move, unforced and to another place.
+    fn from_click(click: &Click, at: [f32; 2]) -> Self {
+        Self {
+            facing: click.facing,
+            at,
+            control: click.control(),
+            rotating: click.rotating,
+            shift: click.shift(),
+            force: false,
         }
     }
+}
 
+// ---- the kinds' destructor and runs ----
+
+impl<H: GaHost> Ga<'_, H> {
     /// The destructor: the message not sent released, the improvement's unit released, the quick save's file deleted.
-    pub fn free(&mut self, sim_world: &mut ee_sim::World) {
-        let r = self.get();
-        if let Some(message) = r.mMessage {
-            self.op(EE_SCREENS_GA_OP_MESSAGE_RELEASE, message.get(), &[], sim_world);
+    pub fn free(&mut self, world: &mut World) {
+        if let Some(message) = self.r.mMessage {
+            self.h.release_message(message);
         }
         for message in std::mem::take(&mut self.r.selection_tail) {
-            self.op(EE_SCREENS_GA_OP_MESSAGE_RELEASE, message, &[], sim_world);
+            self.h.release_message(message);
         }
-        if r.mKind == ActionKind::Upgrade {
-            let unit = self.upgrade_unit(sim_world);
-            self.release(unit, sim_world);
+        if self.r.mKind == ActionKind::Upgrade {
+            if let Some(unit) = self.h.held_unit(self.r.mUnit, world) {
+                self.h.release(unit, world);
+            }
         }
-        if let Some(file) = r.mFile {
-            self.h.editor_call(GaEditorCall::DeleteFile(file), sim_world);
-            self.set(|r| r.mFile = None);
+        if let Some(file) = self.r.mFile.take() {
+            self.h.delete_file(file);
         }
         if let Some(paint) = self.r.mPaint.take() {
-            self.h.editor_call(GaEditorCall::PaintFree(paint), sim_world);
+            self.h.free_paint(&paint);
         }
         if let Some(action) = self.r.mAction.take() {
-            self.h.editor_call(GaEditorCall::WholeFree(action), sim_world);
+            self.h.free_whole(&action, world);
         }
     }
 
     /// `Virtual4`: the kind's run.
-    pub fn run(&mut self, sim_world: &mut ee_sim::World) {
-        match self.get().mKind {
-            ActionKind::Boot => self.boot(sim_world),
+    pub fn run(&mut self, world: &mut World) {
+        match self.r.mKind {
+            ActionKind::Boot => self.boot(world),
             ActionKind::Build | ActionKind::Lasso | ActionKind::Calamity => {
-                if let Some(message) = self.get().mMessage {
-                    self.send(message.get(), sim_world);
-                    self.set(|r| r.mMessage = None);
+                if let Some(message) = self.r.mMessage.take() {
+                    self.h.send(message);
                     for next in std::mem::take(&mut self.r.selection_tail) {
-                        self.send(next, sim_world);
+                        self.h.send(next);
                     }
                 }
             }
             ActionKind::MouseClick => {
-                let Some(message) = self.get().mMessage else { return };
-                self.op(EE_SCREENS_GA_OP_SAVED_GROUP_RESET, 0, &[], sim_world);
-                self.send(message.get(), sim_world);
-                self.set(|r| r.mMessage = None);
+                let Some(message) = self.r.mMessage.take() else { return };
+                self.h.reset_saved_group(world);
+                self.h.send(message);
             }
-            ActionKind::CenterCamera => self.center_camera(sim_world),
-            ActionKind::Join => self.join(sim_world),
-            ActionKind::MiniMap => match self.get().mMode {
-                0 => self.mini_map_center(None, sim_world),
-                1 => self.mini_map_send(None, sim_world),
+            ActionKind::CenterCamera => self.center_camera(world),
+            ActionKind::Join => self.join(world),
+            ActionKind::MiniMap => match self.r.mMode {
+                0 => self.mini_map_center(None, world),
+                1 => self.mini_map_send(None, world),
                 _ => {}
             },
-            ActionKind::PlayerEvent => self.player_event(sim_world),
+            ActionKind::PlayerEvent => self.player_event(world),
             ActionKind::RemovePlayer => {
-                if self.net(EE_SCREENS_GA_N_IS_SERVER, &[], sim_world) != 0 {
-                    self.net(EE_SCREENS_GA_N_BOOT_PLAYER, &[], sim_world);
+                if self.h.is_server() {
+                    self.h.boot_player(self.r.mPlayer, self.r.mB0D, self.r.mIsExiting);
                 }
             }
-            ActionKind::ResetPlayers => self.reset_players(sim_world),
+            ActionKind::ResetPlayers => self.reset_players(world),
             ActionKind::SaveGame => {
-                if self.editor(EE_SCREENS_GA_E_SAVE, 0, 0, sim_world) == 0 {
-                    self.editor(EE_SCREENS_GA_E_CLOSE_FORM, 0, 0, sim_world);
+                let r = &*self.r;
+                let save = GameSave { file: &r.data.file_name, description: &r.data.description, quiet: r.mFlag };
+                if self.h.save_game(save, world) {
+                    self.h.close_form();
                 } else {
-                    self.editor(EE_SCREENS_GA_E_SAVE_ERROR, 0, 0, sim_world);
+                    self.h.show_save_error();
                 }
             }
-            ActionKind::Scroll => self.scroll_run(sim_world),
-            ActionKind::Migration => self.migrate(sim_world),
-            ActionKind::Upgrade => self.upgrade(sim_world),
-            ActionKind::Pause => self.pause(sim_world),
-            ActionKind::Quick | ActionKind::EditorQuick => self.quick(sim_world),
+            ActionKind::Scroll => self.scroll_run(world),
+            ActionKind::Migration => self.migrate(world),
+            ActionKind::Upgrade => self.upgrade(world),
+            ActionKind::Pause => self.pause(world),
+            ActionKind::Quick | ActionKind::EditorQuick => self.quick(world),
             kind @ (ActionKind::EditorClick
             | ActionKind::TriggerClick
             | ActionKind::EditorLasso
-            | ActionKind::TriggerLasso) => self.editor_selection(kind, sim_world),
-            ActionKind::LoadText => {
-                self.editor(EE_SCREENS_GA_E_LOAD_TEXT, 0, 0, sim_world);
-            }
+            | ActionKind::TriggerLasso) => self.editor_selection(kind, world),
+            ActionKind::LoadText => self.h.set_load_text(&self.r.data.text),
             ActionKind::EditorPaint => {
-                if let Some(paint) = self.get().mPaint {
-                    self.h.editor_call(GaEditorCall::PaintRun(paint), sim_world);
+                if let Some(paint) = self.r.mPaint.clone() {
+                    self.h.run_paint(&paint, world);
                 }
             }
             ActionKind::EditorWhole => {
-                if let Some(action) = self.get().mAction {
-                    self.h.editor_call(GaEditorCall::WholeRun(action), sim_world);
+                if let Some(action) = self.r.mAction.clone() {
+                    self.h.run_whole(&action, world);
                 }
             }
-            kind @ (ActionKind::EditorUndo | ActionKind::EditorRedo) => {
-                self.h.editor_call(GaEditorCall::UndoRedo(kind == ActionKind::EditorUndo), sim_world);
-            }
-            #[cfg(test)]
-            ActionKind::Unbound => {}
+            ActionKind::EditorUndo => self.h.undo(world),
+            ActionKind::EditorRedo => self.h.redo(world),
         }
     }
 
+    /// `Execute`: a right click's order for the selected group, or the editor's: a selected unit under the mouse
+    /// toggled off, empty ground clears the selection.
+    pub fn click_execute(&mut self, click: Click, world: &mut World) {
+        if !is_editor_click(self.r.mKind) {
+            return self.order_click(click, world);
+        }
+        if let Some(message) = self.h.deselect_at_mouse(click.rotating, world) {
+            self.post_message(message);
+        }
+    }
+}
+
+impl<H: EditorHost> Ga<'_, H> {
     /// The editor's click and lasso (`EESEAMouseClick`, `EESEALasso` and the trigger tab's `EESETSA*`): the queued
     /// message applied to the editor's selection and dropped; the trigger tab's then refresh its object screen (with
     /// or without a message).
-    fn editor_selection(&mut self, kind: ActionKind, sim_world: &mut ee_sim::World) {
-        if let Some(message) = self.get().mMessage {
-            let message = message.get();
-            let call = if is_editor_click(kind) { GaEditorCall::Click(message) } else { GaEditorCall::Lasso(message) };
-            self.h.editor_call(call, sim_world);
-            self.set(|r| r.mMessage = None);
+    fn editor_selection(&mut self, kind: ActionKind, world: &mut World) {
+        if let Some(message) = self.r.mMessage.take() {
+            if is_editor_click(kind) {
+                self.h.editor_click(message, world);
+            } else {
+                self.h.editor_lasso(message, world);
+            }
         }
         if kind == ActionKind::TriggerClick || kind == ActionKind::TriggerLasso {
-            self.editor(EE_SCREENS_GA_E_OBJECT_SELECTION, 0, 0, sim_world);
+            self.h.update_object_selection(world);
         }
     }
 
     /// The lasso's `SelectInRectangle` (a `GERectangle*`): the editor's deselects the selected units in it and posts
     /// itself; the game's does nothing.
-    pub fn select_in_rectangle(&mut self, rectangle: ee_base::math::types::GeRectangle, sim_world: &mut ee_sim::World) {
-        if is_editor_lasso(self.get().mKind) {
-            let action = self.op(EE_SCREENS_GA_OP_ACTION, 0, &[], sim_world) as usize;
-            self.h.editor_call(GaEditorCall::LassoInRectangle { action, rectangle }, sim_world);
+    pub fn select_in_rectangle(&mut self, rectangle: GeRectangle, world: &mut World) {
+        if is_editor_lasso(self.r.mKind) {
+            self.h.deselect_in(rectangle, self.r.data.owner, world);
         }
     }
 
     /// The paint's `SetArea`: whether it queued the area (no paint record: no).
-    pub fn paint_set_area(&mut self, area: [i32; 4], sim_world: &mut ee_sim::World) -> bool {
-        self.get()
-            .mPaint
-            .is_some_and(|paint| self.h.editor_call(GaEditorCall::PaintSetArea(paint, area), sim_world) != 0)
+    pub fn paint_set_area(&mut self, area: [i32; 4], world: &mut World) -> bool {
+        self.r.mPaint.clone().is_some_and(|paint| self.h.paint_area(&paint, area, world))
     }
 
-    /// `EEABootClientFromCanceledGame`: back to the WON room, the form left, the reason shown.
-    fn boot(&mut self, sim_world: &mut ee_sim::World) {
-        self.net(EE_SCREENS_GA_N_LOBBY_REJOIN, &[], sim_world);
-        let r = self.get();
-        if !r.mNoPop {
-            self.net(EE_SCREENS_GA_N_POP, &[], sim_world);
+    /// `EEAResetAllPlayerInfo`: each listed player's civilization reloaded and its epochs loaded, then the refresh
+    /// requests, then the epochs again.
+    fn reset_players(&mut self, world: &mut World) {
+        let players = self.r.data.players.clone();
+        for &player in &players {
+            self.h.apply_civilization(player, world);
         }
-        if r.mStringID != 0 {
-            self.net(EE_SCREENS_GA_N_SHOW_STRING, &[r.mStringID as i64, 0], sim_world);
+        for &player in &players {
+            self.h.reload_technologies(player, world);
+        }
+        for &player in &players {
+            self.h.unload_epochs(player, world);
+        }
+    }
+}
+
+impl<H: SessionHost> Ga<'_, H> {
+    /// `EEABootClientFromCanceledGame`: the form left, the reason shown.
+    fn boot(&mut self, world: &mut World) {
+        if !self.r.mNoPop {
+            self.h.leave_screen(world);
+        }
+        if self.r.mStringID != 0 {
+            self.h.show_string(self.r.mStringID as u32, false);
         }
     }
 
     /// `EEAUserPauseGame`: the server's user pause toggled once physics has processed a command turn.
-    fn pause(&mut self, sim_world: &mut ee_sim::World) {
-        if self.net(EE_SCREENS_GA_N_CTS_PROCESSED, &[], sim_world) <= 0
-            || self.net(EE_SCREENS_GA_N_IS_SERVER, &[], sim_world) == 0
-        {
+    fn pause(&mut self, world: &mut World) {
+        if !self.h.turns_processed() || !self.h.is_server() {
             return;
         }
-        let paused = self.net(EE_SCREENS_GA_N_USER_PAUSED, &[], sim_world) != 0;
-        self.net(EE_SCREENS_GA_N_USER_PAUSE, &[!paused as i64], sim_world);
+        let paused = self.h.user_paused(world);
+        self.h.set_user_paused(!paused, world);
     }
+}
 
-    /// `EEAResetAllPlayerInfo`: each listed player's civilization reloaded and its epoch posted, then the refresh
-    /// requests, then the epochs again.
-    fn reset_players(&mut self, sim_world: &mut ee_sim::World) {
-        for which in [EE_SCREENS_GA_E_RESET_APPLY, EE_SCREENS_GA_E_RESET_POST403, EE_SCREENS_GA_E_RESET_POST407] {
-            let mut k = 0;
-            while k < self.editor(EE_SCREENS_GA_E_RESET_COUNT, 0, 0, sim_world) {
-                self.editor(which, 0, k, sim_world);
-                k += 1;
-            }
-        }
+// ---- the selection: the left click (EEAMouseClick) and the box (EEALasso) ----
+
+impl<H: SelectHost> Ga<'_, H> {
+    /// The message kept for the run, and the action posted.
+    fn post_message(&mut self, message: MessageRef) {
+        self.r.mMessage = Some(message);
+        self.h.post(self.r.data.owner);
     }
-
-    // ---- the mouse click (EEAMouseClick) ----
 
     /// `SelectAtMouse`: select, add or toggle the unit under the mouse, or unselect all on a plain click on nothing.
-    pub fn select_at_mouse(&mut self, modifiers: u32, sim_world: &mut ee_sim::World) {
-        let at = self.mouse(sim_world);
-        let unit = self.pick(at, false, sim_world);
-        let message;
-        if unit != 0 {
-            let id = self.unit(unit, EE_SCREENS_GA_U_ID, sim_world);
+    pub fn select_at_mouse(&mut self, modifiers: u32, world: &mut World) {
+        let at = self.h.mouse();
+        let message = if let Some(unit) = self.h.pick(at, false, world) {
+            let id = self.h.unit_id(unit, world);
             let kind = if modifiers & SHIFT != 0 {
-                EE_SCREENS_GA_MSG_ALWAYS_ADD_UNIT
+                EEMessageID::kMessageAlwaysAddUnitToSelectedGroup
             } else if modifiers & CONTROL != 0 {
-                EE_SCREENS_GA_MSG_ADD_UNIT
+                EEMessageID::kMessageAddUnitToSelectedGroup
             } else {
-                EE_SCREENS_GA_MSG_SELECT_UNIT
+                EEMessageID::kMessageSelectUnit
             };
-            message = self.record(kind, &[vi(id)]);
-            self.release(unit, sim_world);
+            let message = self.h.record(kind, &[id.into()]);
+            self.h.release(unit, world);
+            message
         } else {
             if modifiers != 0 {
                 return;
             }
-            message = self.record(EE_SCREENS_GA_MSG_UNSELECT_ALL, &[]);
-        }
-        if message != 0 {
-            self.set(|r| r.mMessage = NonZeroUsize::new(message));
-            self.post(sim_world);
-        }
-    }
-
-    /// The target under the mouse as the player sees it: a unit it cannot see now is replaced by the player's last
-    /// doppelganger on its tile (kept when it is the unit's own), dropped when there is none or its footprint is
-    /// hidden. The tile the unit stands on is kept in `tile` when its footprint is visible.
-    fn seen_target(
-        &mut self,
-        mut target: usize,
-        player: usize,
-        tile: &mut usize,
-        sim_world: &mut ee_sim::World,
-    ) -> usize {
-        if target == 0 {
-            return 0;
-        }
-        let hidden_animal = self.unit(target, EE_SCREENS_GA_U_PLAYER_ID, sim_world) == 0
-            && self.unit(target, EE_SCREENS_GA_U_COMPLEX, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_ANIMAL_ON_MAP, sim_world) != 0;
-        if hidden_animal || self.unit(target, EE_SCREENS_GA_U_SEEN, sim_world) != 0 {
-            return target;
-        }
-        if self.unit(target, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE, sim_world) != 0 && {
-            *tile = self.unit(target, EE_SCREENS_GA_U_TILE, sim_world) as usize;
-            *tile != 0
-        } {
-            let mut last: Option<usize> = None;
-            let mut found = false;
-            let count = self.tile(*tile, EE_SCREENS_GA_T_DOPPEL_COUNT, 0, sim_world);
-            for j in 0..count {
-                if self.tile(*tile, EE_SCREENS_GA_T_DOPPEL_PLAYER, j, sim_world) as usize != player {
-                    continue;
-                }
-                let unit = self.tile(*tile, EE_SCREENS_GA_T_DOPPEL_UNIT, j, sim_world) as usize;
-                last = Some(unit);
-                if unit == target {
-                    found = true;
-                    break;
-                }
-            }
-            if !found {
-                self.release(target, sim_world);
-                target = match last {
-                    Some(unit) => {
-                        if unit != 0 {
-                            self.reference(unit, sim_world);
-                        }
-                        unit
-                    }
-                    None => 0,
-                };
-            }
-        } else {
-            self.release(target, sim_world);
-            target = 0;
-        }
-        target
-    }
-
-    /// The unit's location for a move onto it: its complex unit's, else its tile's centre.
-    fn unit_spot(&mut self, unit: usize, sim_world: &mut ee_sim::World) -> (f32, f32) {
-        if self.unit(unit, EE_SCREENS_GA_U_COMPLEX, sim_world) != 0 {
-            let (_, _, f) = self.call(EE_SCREENS_GA_OP_UNIT, unit, &[EE_SCREENS_GA_U_LOCATION, 0], &[], sim_world);
-            (f[0], f[1])
-        } else {
-            self.tile_center(unit, sim_world)
-        }
-    }
-    fn tile_center(&mut self, unit: usize, sim_world: &mut ee_sim::World) -> (f32, f32) {
-        let x = self.unit(unit, EE_SCREENS_GA_U_TILE_X, sim_world) as f32 + 0.5;
-        let y = self.unit(unit, EE_SCREENS_GA_U_TILE_Y, sim_world) as f32 + 0.5;
-        (x, y)
-    }
-
-    /// `CreateLoadTransportMessage`: the group's transport of the clicked kind loads the group, or into the clicked
-    /// transport of its class; 0 when nothing fits.
-    fn load_transport(&mut self, kind: u32, target_id: u32, sim_world: &mut ee_sim::World) -> usize {
-        let category = match kind {
-            0x80 => 0x11,
-            0x100 => 0x10,
-            0x200 => 0x12,
-            0x4000 => 0x1d,
-            0x10000 => 0x21,
-            _ => 0x23,
+            self.h.record(EEMessageID::kMessageUnselectAllUnits, &[])
         };
-        let transport = self.group(EE_SCREENS_GA_G_FIND_CATEGORY, category, 0, sim_world) as usize;
-        if transport == 0 {
-            return 0;
-        }
-        let transport_id = self.cplx(transport, EE_SCREENS_GA_U_ID, sim_world) as u32;
-        if transport_id == target_id && self.cplx(transport, EE_SCREENS_GA_U_BUILT, sim_world) != 0 {
-            if self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world) > 1 {
-                return self.record(EE_SCREENS_GA_MSG_LOAD_TRANSPORT, &[vi(transport_id as i64), vi(-1), vi(0)]);
-            }
-            return 0;
-        }
-        let target = self.world_unit(target_id as i64, sim_world);
-        if target != 0
-            && self.unit(target, EE_SCREENS_GA_U_CLASS_PTR, sim_world)
-                == self.cplx(transport, EE_SCREENS_GA_U_CLASS_PTR, sim_world)
-            && self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world) > 1
-            && self.unit(target, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_BUILT, sim_world) != 0
-        {
-            self.record(EE_SCREENS_GA_MSG_LOAD_TRANSPORT, &[vi(target_id as i64), vi(-1), vi(0)])
-        } else if self.cplx(transport, EE_SCREENS_GA_U_BUILT, sim_world) != 0 {
-            self.record(EE_SCREENS_GA_MSG_LOAD_TRANSPORT, &[vi(transport_id as i64), vi(target_id as i64), vi(0)])
-        } else {
-            0
-        }
+        self.post_message(message);
     }
-
-    /// `Execute`: the order for a right click at a world point for the selected group (a rally point, a move, an
-    /// attack, a gather, a repair, a load...), the click's confirmation effect, and the action posted with it.
-    #[allow(clippy::too_many_arguments)]
-    pub fn click_execute(
-        &mut self,
-        x: f32,
-        y: f32,
-        mv: bool,
-        modifiers: u32,
-        rotating: bool,
-        facing: f32,
-        force: bool,
-        sim_world: &mut ee_sim::World,
-    ) {
-        if is_editor_click(self.get().mKind) {
-            // the editor's: a selected unit under the mouse toggled off, empty ground clears the selection
-            let message = self.h.editor_call(GaEditorCall::ClickExecute { rotating }, sim_world) as usize;
-            if message != 0 {
-                self.set(|r| r.mMessage = NonZeroUsize::new(message));
-                self.post(sim_world);
-            }
-            return;
-        }
-        let player = self.player(EE_SCREENS_GA_P_PTR, 0, sim_world) as usize;
-        let kind_flags = self.group(EE_SCREENS_GA_G_KIND_FLAGS, 0, 0, sim_world) as u32;
-        let count = self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world);
-        let shift = modifiers & SHIFT != 0;
-        let control = modifiers & CONTROL != 0;
-        let citizens_flag = kind_flags & EE_SCREENS_GA_KIND_CITIZEN != 0;
-        let point = self.mouse(sim_world);
-        let mut selected: usize = 0;
-        let mut tile: usize = 0;
-        let mut message: usize = 0;
-        let mut target: usize = 0;
-        let mut tile_x: i64 = 0;
-        let mut tile_y: i64 = 0;
-        let mut move_to = false;
-        if count <= 0 {
-            return;
-        }
-        if !force {
-            if self.group(EE_SCREENS_GA_G_COUNT_KIND, 2, 0, sim_world) == count
-                && kind_flags & EE_SCREENS_GA_KIND_BUILDING != 0
-            {
-                // buildings: a rally point (onto the target as seen), town halls picking citizens too
-                let mut town_halls = true;
-                let mut k = 0;
-                while k < self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world) && town_halls {
-                    let unit = self.group(EE_SCREENS_GA_G_UNIT, k, 0, sim_world) as usize;
-                    let ty = if unit != 0 { self.cplx_class(unit, EE_SCREENS_GA_C_TYPE, sim_world) } else { 0 };
-                    town_halls = ty == EE_SCREENS_GA_TYPE_SETTLEMENT
-                        || ty == EE_SCREENS_GA_TYPE_CAPITOL
-                        || ty == EE_SCREENS_GA_TYPE_TOWN_CENTER;
-                    k += 1;
-                }
-                target = self.pick(point, citizens_flag || town_halls, sim_world);
-                target = self.seen_target(target, player, &mut tile, sim_world);
-                let allow = self.group(EE_SCREENS_GA_G_TYPE_COUNT, EE_SCREENS_GA_TYPE_DOCK, 0, sim_world) > 0;
-                if self.point_tile(point, &mut tile, &mut tile_x, &mut tile_y, allow, sim_world)
-                    && self.first_selected(&mut selected, sim_world)
-                    && self.cplx_class(selected, EE_SCREENS_GA_C_CAN_RALLY, sim_world) != 0
-                {
-                    let rally_unit = self.cplx(selected, EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
-                    let target_id = if target != 0 { self.unit(target, EE_SCREENS_GA_U_ID, sim_world) } else { -1 };
-                    let rally_id = self.cplx(rally_unit, EE_SCREENS_GA_U_ID, sim_world);
-                    let rally =
-                        self.record(EE_SCREENS_GA_MSG_RALLY, &[vp(x, y), vi(target_id), vi(rally_id), vb(shift)]);
-                    self.send(rally, sim_world);
-                }
-            } else {
-                let first = self.group(EE_SCREENS_GA_G_UNIT, 0, 0, sim_world) as usize;
-                let can_drop = first != 0
-                    && (self.cplx_class(first, EE_SCREENS_GA_C_TOWER, sim_world) != 0
-                        || self.cplx_class(first, EE_SCREENS_GA_C_TYPE, sim_world)
-                            == EE_SCREENS_GA_TYPE_CP_MISSILE_BASE);
-                target = self.pick(point, citizens_flag, sim_world);
-                target = self.seen_target(target, player, &mut tile, sim_world);
-                if target == 0
-                    && citizens_flag
-                    && mv
-                    && self.point_tile(point, &mut tile, &mut tile_x, &mut tile_y, false, sim_world)
-                    && tile != 0
-                    && self.tile(tile, EE_SCREENS_GA_T_VISIBLE, 0, sim_world) != 0
-                {
-                    // citizens moving onto a tile: its first tree
-                    let mut k = 0;
-                    loop {
-                        let unit = self.tile(tile, EE_SCREENS_GA_T_UNIT_AT, k, sim_world) as usize;
-                        if unit == 0 {
-                            break;
-                        }
-                        k += 1;
-                        if self.class(unit, EE_SCREENS_GA_C_TREE, sim_world) == 0 {
-                            continue;
-                        }
-                        target = unit;
-                        self.reference(target, sim_world);
-                        break;
-                    }
-                }
-                if target != 0
-                    && self.class(target, EE_SCREENS_GA_C_TREE, sim_world) != 0
-                    && !citizens_flag
-                    && self.group(EE_SCREENS_GA_G_FOREST, 0, 0, sim_world) != 0
-                {
-                    self.release(target, sim_world);
-                    target = 0;
-                }
-                if target != 0
-                    && !(self.unit(target, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0
-                        && self.unit(target, EE_SCREENS_GA_U_DISABLED, sim_world) != 0
-                        && self.unit(target, EE_SCREENS_GA_U_PROTECTED, sim_world) == 0)
-                {
-                    if self.class(target, EE_SCREENS_GA_C_TARGETABLE, sim_world) != 0 {
-                        let (m, to) = self.order_on(
-                            target,
-                            player,
-                            x,
-                            y,
-                            mv,
-                            shift,
-                            control,
-                            rotating,
-                            facing,
-                            count,
-                            kind_flags,
-                            can_drop,
-                            &mut selected,
-                            sim_world,
-                        );
-                        message = m;
-                        move_to = to;
-                    }
-                } else if mv {
-                    move_to = true;
-                }
-            }
-            if move_to {
-                message = self.path_to(facing, x, y, control, rotating, shift, false);
-            }
-        } else if mv {
-            message = self.path_to(facing, x, y, control, rotating, shift, force);
-        }
-        let effect = if target != 0
-            && (self.unit(target, EE_SCREENS_GA_U_HIT_POINTS, sim_world) > 0
-                || (self.unit(target, EE_SCREENS_GA_U_RESOURCE_AMOUNT, sim_world) != 0
-                    && self.class(target, EE_SCREENS_GA_C_CATEGORY, sim_world) != EE_SCREENS_GA_CATEGORY_LAND_CITIZEN
-                    && self.class(target, EE_SCREENS_GA_C_CATEGORY, sim_world) != EE_SCREENS_GA_CATEGORY_NAVAL_CITIZEN))
-        {
-            EE_SCREENS_GA_EFFECT_CLICK_UNIT
-        } else {
-            EE_SCREENS_GA_EFFECT_CLICK_NO_UNIT
-        };
-        let mut z = if self.valid_tile(x, y, sim_world) { self.mesh_z(x, y, sim_world) } else { 0.0 };
-        if z < 0.0 {
-            z = 0.0;
-        }
-        let player_id = self.player(EE_SCREENS_GA_P_ID, 0, sim_world);
-        self.call(EE_SCREENS_GA_OP_EFFECT, target, &[effect, player_id], &[x, y, z], sim_world);
-        if target != 0 {
-            self.release(target, sim_world);
-        }
-        if message != 0 {
-            self.set(|r| r.mMessage = NonZeroUsize::new(message));
-            self.post(sim_world);
-        }
-    }
-
-    /// The order onto a targetable unit (`Execute`'s middle): the message, and whether it is a plain move instead.
-    #[allow(clippy::too_many_arguments)]
-    fn order_on(
-        &mut self,
-        target: usize,
-        player: usize,
-        x: f32,
-        y: f32,
-        mv: bool,
-        shift: bool,
-        control: bool,
-        rotating: bool,
-        facing: f32,
-        count: i64,
-        kind_flags: u32,
-        can_drop: bool,
-        selected: &mut usize,
-        sim_world: &mut ee_sim::World,
-    ) -> (usize, bool) {
-        let citizens_flag = kind_flags & EE_SCREENS_GA_KIND_CITIZEN != 0;
-        let owner = self.unit(target, EE_SCREENS_GA_U_PLAYER, sim_world) as usize;
-        let target_id = self.unit(target, EE_SCREENS_GA_U_ID, sim_world);
-        let worker = self.group(EE_SCREENS_GA_G_FIND_FLAGS, EE_SCREENS_GA_KIND_CITIZEN as i64, 0, sim_world) as usize;
-        let naval_worker =
-            self.group(EE_SCREENS_GA_G_FIND_FLAGS, EE_SCREENS_GA_KIND_NAVAL_CITIZEN as i64, 0, sim_world) as usize;
-        let gathers = (worker != 0 && self.op(EE_SCREENS_GA_OP_CAN_GATHER, worker, &[target as i64], sim_world) != 0)
-            || (naval_worker != 0
-                && self.op(EE_SCREENS_GA_OP_CAN_GATHER, naval_worker, &[target as i64], sim_world) != 0);
-        let damaged = |g: &mut Self, sim_world: &mut ee_sim::World| {
-            g.unit(target, EE_SCREENS_GA_U_HIT_POINTS, sim_world)
-                < g.unit(target, EE_SCREENS_GA_U_MAX_HIT_POINTS, sim_world)
-        };
-        if gathers {
-            if owner != player {
-                return (self.record(EE_SCREENS_GA_MSG_GATHER, &[vi(target_id), vb(shift)]), false);
-            }
-            if citizens_flag
-                && self.class(target, EE_SCREENS_GA_C_LAND_BUILDING, sim_world) != 0
-                && damaged(self, sim_world)
-            {
-                return (self.record(EE_SCREENS_GA_MSG_REPAIR, &[vi(target_id), vb(shift)]), false);
-            }
-            if self.class(target, EE_SCREENS_GA_C_LAND_BUILDING, sim_world) != 0 {
-                let mut farmers = (0, 0);
-                if self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world) > 1
-                    && self.class(target, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_FARM
-                {
-                    let farm = self.unit(target, EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
-                    let (n, i, _) = self.call(EE_SCREENS_GA_OP_FARM_DROP_SITES, farm, &[], &[], sim_world);
-                    farmers = (n, i[0]);
-                }
-                if farmers.0 == 1 {
-                    return (self.record(EE_SCREENS_GA_MSG_SMART_FARMERS, &[vi(farmers.1), vb(shift)]), false);
-                }
-                return (self.record(EE_SCREENS_GA_MSG_GATHER, &[vi(target_id), vb(shift)]), false);
-            }
-            return (0, false);
-        }
-        let owner_id = self.unit(target, EE_SCREENS_GA_U_PLAYER_ID, sim_world);
-        if owner != player && self.player(EE_SCREENS_GA_P_ENEMY, owner_id, sim_world) != 0 {
-            let hunted = self.class(target, EE_SCREENS_GA_C_ANIMAL_ID, sim_world) == ANIMAL_ID_HUNTED;
-            if self.unit(target, EE_SCREENS_GA_U_RESOURCE_TYPE, sim_world) != 0
-                && owner_id == 0
-                && self.unit(target, EE_SCREENS_GA_U_RESOURCE_AMOUNT, sim_world) > 0
-                && (!can_drop || self.class(target, EE_SCREENS_GA_C_ANIMAL_ID, sim_world) == ANIMAL_ID_HUNTED)
-            {
-                if !citizens_flag && hunted {
-                    if self.first_selected(selected, sim_world) {
-                        let ty = self.cplx_class(*selected, EE_SCREENS_GA_C_TYPE, sim_world);
-                        let category = self.cplx_class(*selected, EE_SCREENS_GA_C_CATEGORY, sim_world);
-                        if ty == EE_SCREENS_GA_TYPE_AIRPORT
-                            || ((category == EE_SCREENS_GA_CATEGORY_NAVAL_BUILDING
-                                || category == EE_SCREENS_GA_CATEGORY_SPACE_BUILDING)
-                                && self.cplx_class(*selected, EE_SCREENS_GA_C_AIR_TRAFFIC, sim_world) != 0
-                                && self.class(target, EE_SCREENS_GA_C_FAMILY, sim_world) != EE_SCREENS_GA_FAMILY_FISH)
-                        {
-                            let selected_id = self.cplx(*selected, EE_SCREENS_GA_U_ID, sim_world);
-                            let rally = [vp(x, y), vi(target_id), vi(selected_id), vb(shift)];
-                            return (self.record(EE_SCREENS_GA_MSG_RALLY, &rally), false);
-                        }
-                        return (self.path_to(facing, x, y, control, rotating, shift, false), false);
-                    }
-                    return (0, false);
-                }
-                return (self.record(EE_SCREENS_GA_MSG_GATHER, &[vi(target_id), vb(shift)]), false);
-            }
-            if self.unit(target, EE_SCREENS_GA_U_HIT_POINTS, sim_world) > 0 {
-                return (self.record(EE_SCREENS_GA_MSG_ATTACK, &[vi(target_id), vb(shift), vb(false)]), false);
-            }
-            return (self.path_to(facing, x, y, control, rotating, shift, false), false);
-        }
-        if self.first_selected(selected, sim_world)
-            && *selected != 0
-            && self.cplx_class(*selected, EE_SCREENS_GA_C_MEDIC, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_HIT_POINTS, sim_world) > 0
-            && self.cplx(*selected, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0
-            && {
-                let healer = self.cplx(*selected, EE_SCREENS_GA_U_COMPLEX, sim_world);
-                let patient = self.unit(target, EE_SCREENS_GA_U_COMPLEX, sim_world);
-                self.op(EE_SCREENS_GA_OP_CAN_HEAL, healer as usize, &[patient], sim_world) != 0
-            }
-        {
-            return (self.record(EE_SCREENS_GA_MSG_HEAL, &[vi(target_id)]), false);
-        }
-        if owner != player {
-            let (lx, ly) = self.unit_spot(target, sim_world);
-            return (self.path_to(facing, lx, ly, control, rotating, shift, false), false);
-        }
-        // the player's own unit
-        if citizens_flag
-            && self.class(target, EE_SCREENS_GA_C_LAND_BUILDING, sim_world) != 0
-            && damaged(self, sim_world)
-        {
-            return (self.record(EE_SCREENS_GA_MSG_REPAIR, &[vi(target_id), vb(shift)]), false);
-        }
-        let ty = self.class(target, EE_SCREENS_GA_C_TYPE, sim_world);
-        if self.class(target, EE_SCREENS_GA_C_DROP_SITE, sim_world) != 0
-            || ((ty == EE_SCREENS_GA_TYPE_DOCK
-                || self.class(target, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_NAVY_YARD)
-                && self.group(EE_SCREENS_GA_G_COUNT_KIND, 3, 0, sim_world) < count)
-        {
-            let ty = self.class(target, EE_SCREENS_GA_C_TYPE, sim_world);
-            if ty != EE_SCREENS_GA_TYPE_GRANARY_IMPROVED
-                && self.class(target, EE_SCREENS_GA_C_TYPE, sim_world) != EE_SCREENS_GA_TYPE_GRANARY
-            {
-                return (self.record(EE_SCREENS_GA_MSG_DROPOFF, &[vi(target_id)]), false);
-            }
-            return (self.record(EE_SCREENS_GA_MSG_SMART_FARMERS, &[vi(target_id), vb(shift)]), false);
-        }
-        let all = |k: u32| kind_flags & k == k;
-        let load = if all(EE_SCREENS_GA_KIND_HELICOPTER_TRANSPORT) {
-            0x80
-        } else if all(EE_SCREENS_GA_KIND_LAND_TRANSPORT) {
-            0x100
-        } else if all(EE_SCREENS_GA_KIND_NAVAL_TRANSPORT) {
-            0x200
-        } else if all(EE_SCREENS_GA_KIND_SPACE_TRANSPORT) {
-            0x10000
-        } else if all(EE_SCREENS_GA_KIND_FORTRESS) {
-            0x4000
-        } else {
-            0
-        };
-        if load != 0 {
-            return (self.load_transport(load, target_id as u32, sim_world), false);
-        }
-        if self.class(target, EE_SCREENS_GA_C_TRANSPORT, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0
-            && self.unit(target, EE_SCREENS_GA_U_BUILT, sim_world) != 0
-        {
-            return (self.record(EE_SCREENS_GA_MSG_LOAD_TRANSPORT, &[vi(target_id), vi(-1), vi(0)]), false);
-        }
-        if self.class(target, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_PATH_POINT {
-            return (0, true);
-        }
-        if self.class(target, EE_SCREENS_GA_C_AIR_BASE, sim_world) != 0 {
-            return (self.record(EE_SCREENS_GA_MSG_RETURN_TO_BASE, &[vi(target_id), vb(shift)]), false);
-        }
-        let complex = self.unit(target, EE_SCREENS_GA_U_COMPLEX, sim_world);
-        if self.group(EE_SCREENS_GA_G_CONTAINS, 0, complex as usize, sim_world) != 0 && mv {
-            return (0, true);
-        }
-        let (mut lx, mut ly) = self.unit_spot(target, sim_world);
-        if !self.valid_tile(lx, ly, sim_world) {
-            (lx, ly) = self.tile_center(target, sim_world);
-        }
-        (self.path_to(facing, lx, ly, control, rotating, shift, false), false)
-    }
-
-    // ---- the box selection (EEALasso) ----
 
     /// `SelectUnits`: the selection message for a lasso over `rect` (flags 0 select, Control add and remove, Shift
     /// add; a known unit type selects that type, the path point type the patrol group) and the action posted.
     pub fn lasso_select(
         &mut self,
-        rect: ee_base::math::types::GeRectangle,
+        rect: GeRectangle,
         flags: i32,
         unit_type: Option<u32>,
         patrol_group: i32,
-        sim_world: &mut ee_sim::World,
+        world: &mut World,
     ) {
-        let message = if unit_type == Some(EE_SCREENS_GA_TYPE_PATH_POINT as u32) {
-            self.record(EE_SCREENS_GA_MSG_PATROL_GROUP, &[vi(patrol_group as i64)])
+        self.r.mMessage = if unit_type == Some(EEUnitTypeID::kUnitTypePathPoint as u32) {
+            Some(self.h.record(EEMessageID::kMessageSelectPatrolGroup, &[patrol_group.into()]))
         } else {
-            let ty = unit_type.unwrap_or_default();
-            let kind = if flags == 0 {
-                EE_SCREENS_GA_MSG_SELECT_UNITS
-            } else if flags as u32 & CONTROL != 0 {
-                EE_SCREENS_GA_MSG_ADD_REMOVE_UNITS
+            let kind = if flags as u32 & CONTROL != 0 {
+                EEMessageID::kMessageAddAndRemoveUnitsFromSelectedGroup
             } else if flags as u32 & SHIFT != 0 {
-                EE_SCREENS_GA_MSG_ADD_UNITS
+                EEMessageID::kMessageAddUnitsToSelectedGroup
             } else {
-                EE_SCREENS_GA_MSG_SELECT_UNITS
+                EEMessageID::kMessageSelectUnits
             };
-            self.h.select_units(self.r, rect, ty as i32, kind as u8, sim_world)
+            self.h.select_units(self.r, rect, unit_type.unwrap_or_default() as i32, kind, world)
         };
-        self.set(|r| r.mMessage = NonZeroUsize::new(message));
-        self.post(sim_world);
+        self.h.post(self.r.data.owner);
+    }
+}
+
+// ---- the orders: the right click (EEAMouseClick) ----
+
+impl<H: OrderHost> Ga<'_, H> {
+    fn path_to(&mut self, to: PathTo) -> MessageRef {
+        self.h.record(
+            EEMessageID::kMessagePathTo,
+            &[
+                to.facing.into(),
+                to.at[0].into(),
+                to.at[1].into(),
+                (!to.control).into(),
+                to.rotating.into(),
+                to.shift.into(),
+                to.force.into(),
+            ],
+        )
     }
 
-    // ---- the build (EEABuild) ----
+    fn is_type(&mut self, unit: UnitHandle, unit_type: EEUnitTypeID, world: &World) -> bool {
+        self.h.unit_type(unit, world) == unit_type as i64
+    }
+    fn is_category(&mut self, unit: UnitHandle, category: EEUnitCategory, world: &World) -> bool {
+        self.h.category(unit, world) == category as i64
+    }
 
-    /// `Build`: the selected building placed at a point (centred for its tile size) and the action posted.
-    pub fn build(&mut self, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-        let tech = self.get().mTechnology as i64;
-        if self.op(EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_CAN_PRODUCE, tech], sim_world) == 0 {
+    /// The target under the mouse as the player sees it: a unit it cannot see now is replaced by the unit the player
+    /// remembers last on its tile (kept when it is the unit itself), dropped when there is none or its footprint is
+    /// hidden.
+    fn seen_target(
+        &mut self,
+        target: Option<UnitHandle>,
+        player: Option<PlayerHandle>,
+        world: &mut World,
+    ) -> Option<UnitHandle> {
+        let target = target?;
+        let hidden_animal = self.h.unit_player_id(target, world) == 0
+            && self.h.complex_unit(target, world).is_some()
+            && self.h.is_animal_on_map(target, world);
+        if hidden_animal || self.h.is_seen(target, world) {
+            return Some(target);
+        }
+        let tile = if self.h.footprint_visible(target, world) { self.h.unit_tile(target, world) } else { None };
+        let Some(tile) = tile else {
+            self.h.release(target, world);
+            return None;
+        };
+        let mut last = None;
+        for j in 0..self.h.remembered_count(tile, world) {
+            if self.h.remembered_by(tile, j, world) != player {
+                continue;
+            }
+            last = self.h.remembered_unit(tile, j, world);
+            if last == Some(target) {
+                return Some(target);
+            }
+        }
+        self.h.release(target, world);
+        if let Some(unit) = last {
+            self.h.reference(unit, world);
+        }
+        last
+    }
+
+    /// The unit's location for a move onto it: its complex unit's, else its tile's centre.
+    fn unit_spot(&mut self, unit: UnitHandle, world: &World) -> [f32; 2] {
+        if self.h.complex_unit(unit, world).is_some() {
+            self.h.location(unit, world)
+        } else {
+            self.tile_center(unit, world)
+        }
+    }
+    fn tile_center(&mut self, unit: UnitHandle, world: &World) -> [f32; 2] {
+        let x = self.h.unit_tile_x(unit, world) as f32 + 0.5;
+        let y = self.h.unit_tile_y(unit, world) as f32 + 0.5;
+        [x, y]
+    }
+
+    /// `CreateLoadTransportMessage`: the group's transport of the category loads the group, or into the clicked
+    /// transport of its class; `None` when nothing fits.
+    fn load_transport(&mut self, category: EEUnitCategory, target_id: u32, world: &World) -> Option<MessageRef> {
+        let load = |g: &mut Self, transport: u32, into: ActionValue| {
+            Some(g.h.record(EEMessageID::kMessageLoadTransport, &[transport.into(), into, 0.into()]))
+        };
+        let transport = self.h.group_first_of(category, world)?;
+        let transport_id = self.h.unit_id(transport, world);
+        if transport_id == target_id && self.h.is_complex_built(transport, world) {
+            if self.h.group_size(world) > 1 {
+                return load(self, transport_id, (-1).into());
+            }
+            return None;
+        }
+        if let Some(target) = self.h.world_unit(target_id as i32, world) {
+            if self.h.class(target, world) == self.h.class(transport, world)
+                && self.h.group_size(world) > 1
+                && self.h.on_tile(target, world)
+                && self.h.is_built(target, world)
+            {
+                return load(self, target_id, (-1).into());
+            }
+        }
+        if self.h.is_complex_built(transport, world) {
+            load(self, transport_id, target_id.into())
+        } else {
+            None
+        }
+    }
+
+    /// The order for a right click at a world point for the selected group (a rally point, a move, an attack, a
+    /// gather, a repair, a load...), the click's confirmation effect, and the action posted with it.
+    fn order_click(&mut self, click: Click, world: &mut World) {
+        let player = self.h.player(world);
+        let kinds = self.h.group_kinds(world);
+        let group = Group { size: self.h.group_size(world), kinds };
+        let screen = self.h.mouse();
+        if group.size == 0 {
             return;
         }
-        let size = self.op(EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, tech], sim_world);
+        let mut target = None;
+        let order = if click.force {
+            if click.moves {
+                Order::Send(self.path_to(PathTo { force: true, ..PathTo::from_click(&click, click.at) }))
+            } else {
+                Order::Nothing
+            }
+        } else if self.h.group_count_of(EEUnitCategory::kUnitCategoryBuilding, world) == group.size
+            && group.has(EEUnitKindFlag::kUnitKindBuilding)
+        {
+            target = self.rally_click(&click, group, player, screen, world);
+            Order::Nothing
+        } else {
+            let first = self.h.group_unit(0, world);
+            let can_drop = first.is_some_and(|first| {
+                self.h.is_tower(first, world) || self.is_type(first, EEUnitTypeID::kUnitTypeCpMissileBase, world)
+            });
+            target = self.order_target(&click, group, player, screen, world);
+            match target {
+                Some(unit)
+                    if !(self.h.on_tile(unit, world)
+                        && self.h.is_disabled(unit, world)
+                        && !self.h.is_protected(unit, world)) =>
+                {
+                    if self.h.is_targetable(unit, world) {
+                        self.order_on(unit, player, &click, group, can_drop, world)
+                    } else {
+                        Order::Nothing
+                    }
+                }
+                _ if click.moves => Order::Move,
+                _ => Order::Nothing,
+            }
+        };
+        let message = match order {
+            Order::Send(message) => Some(message),
+            Order::Move => Some(self.path_to(PathTo::from_click(&click, click.at))),
+            Order::Nothing => None,
+        };
+        let on_unit = target.is_some_and(|unit| {
+            self.h.hit_points(unit, world) > 0
+                || (self.h.resource_amount(unit, world) != 0
+                    && !self.is_category(unit, EEUnitCategory::kUnitCategoryLandCitizen, world)
+                    && !self.is_category(unit, EEUnitCategory::kUnitCategoryNavalCitizen, world))
+        });
+        let effect = if on_unit {
+            EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickUnit
+        } else {
+            EEGraphicEffectID::kGraphicEffectCommandConfirmationMouseClickNoUnit
+        };
+        let [x, y] = click.at;
+        let on_map = self.h.valid_tile([trunc_long(x), trunc_long(y)], world);
+        let mut z = if on_map { self.h.mesh_z([x, y], world) } else { 0.0 };
+        if z < 0.0 {
+            z = 0.0;
+        }
+        let player_id = self.h.player_id(world);
+        self.h.click_effect(target, [x, y, z], effect, player_id, world);
+        if let Some(target) = target {
+            self.h.release(target, world);
+        }
+        if let Some(message) = message {
+            self.post_message(message);
+        }
+    }
+
+    /// A click for a group of buildings: their rally point sent (onto the target as seen), town halls picking
+    /// citizens too. The target.
+    fn rally_click(
+        &mut self,
+        click: &Click,
+        group: Group,
+        player: Option<PlayerHandle>,
+        screen: [f32; 2],
+        world: &mut World,
+    ) -> Option<UnitHandle> {
+        const TOWN_HALLS: [EEUnitTypeID; 3] =
+            [EEUnitTypeID::kUnitTypeSettlement, EEUnitTypeID::kUnitTypeCapitol, EEUnitTypeID::kUnitTypeTownCenter];
+        let mut town_halls = true;
+        let mut k = 0;
+        while k < self.h.group_size(world) && town_halls {
+            let unit = self.h.group_unit(k, world);
+            let unit_type = unit.map_or(0, |unit| self.h.unit_type(unit, world));
+            town_halls = TOWN_HALLS.iter().any(|&hall| hall as i64 == unit_type);
+            k += 1;
+        }
+        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let picked = self.h.pick(screen, citizens || town_halls, world);
+        let target = self.seen_target(picked, player, world);
+        let docks = self.h.group_type_count(EEUnitTypeID::kUnitTypeDock as i64, world) > 0;
+        if self.h.point_tile(screen, docks, world).hit {
+            if let Some(selected) = self.h.first_selected(world) {
+                if self.h.can_rally(selected, world) {
+                    let rally_unit = self.h.complex_unit(selected, world);
+                    let target_id = target.map_or(ActionValue::Int(-1), |unit| self.h.unit_id(unit, world).into());
+                    let rally_id = rally_unit.map_or(0, |unit| self.h.unit_id(unit, world));
+                    let rally = self.h.record(
+                        EEMessageID::kMessageSetRallyGoal,
+                        &[click.at.into(), target_id, rally_id.into(), click.shift().into()],
+                    );
+                    self.h.send(rally);
+                }
+            }
+        }
+        target
+    }
+
+    /// The unit a click orders the group onto: the one seen under the mouse, for citizens moving onto a tile its
+    /// first tree; no tree for a group that walks through the forest.
+    fn order_target(
+        &mut self,
+        click: &Click,
+        group: Group,
+        player: Option<PlayerHandle>,
+        screen: [f32; 2],
+        world: &mut World,
+    ) -> Option<UnitHandle> {
+        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let picked = self.h.pick(screen, citizens, world);
+        let mut target = self.seen_target(picked, player, world);
+        if target.is_none() && citizens && click.moves {
+            let pointed = self.h.point_tile(screen, false, world);
+            if let Some(tile) = pointed.tile.filter(|_| pointed.hit) {
+                if self.h.tile_visible(tile, world) {
+                    let mut k = 0;
+                    while let Some(unit) = self.h.tile_unit(tile, k, world) {
+                        k += 1;
+                        if self.h.is_tree(unit, world) {
+                            self.h.reference(unit, world);
+                            target = Some(unit);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let unit = target?;
+        if self.h.is_tree(unit, world) && !citizens && self.h.group_enters_forest(world) {
+            self.h.release(unit, world);
+            return None;
+        }
+        Some(unit)
+    }
+
+    /// The order onto a targetable unit (`Execute`'s middle).
+    fn order_on(
+        &mut self,
+        target: UnitHandle,
+        player: Option<PlayerHandle>,
+        click: &Click,
+        group: Group,
+        can_drop: bool,
+        world: &mut World,
+    ) -> Order {
+        let citizens = group.has(EEUnitKindFlag::kUnitKindCitizen);
+        let shift = ActionValue::from(click.shift());
+        let owner = self.h.unit_player(target, world);
+        let id = self.h.unit_id(target, world);
+        let target_id = ActionValue::from(id);
+        let worker = self.h.group_first_with(EEUnitKindFlag::kUnitKindCitizen, world);
+        let naval_worker = self.h.group_first_with(EEUnitKindFlag::kUnitKindNavalCitizen, world);
+        let gathers = worker.is_some_and(|worker| self.h.can_gather(worker, target, world))
+            || naval_worker.is_some_and(|worker| self.h.can_gather(worker, target, world));
+        if gathers {
+            if owner != player {
+                return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+            }
+            if self.needs_repair(target, citizens, world) {
+                return self.order(EEMessageID::kMessageRepairUnit, &[target_id, shift]);
+            }
+            if !self.h.is_land_building(target, world) {
+                return Order::Nothing;
+            }
+            if self.h.group_size(world) > 1 && self.is_type(target, EEUnitTypeID::kUnitTypeFarm, world) {
+                let farm = self.h.complex_unit(target, world);
+                if let Some(site) = self.h.only_drop_site(farm, world) {
+                    return self.order(EEMessageID::kMessageSmartFarmers, &[site.into(), shift]);
+                }
+            }
+            return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+        }
+        let owner_id = self.h.unit_player_id(target, world);
+        if owner != player && self.h.is_enemy(owner_id, world) {
+            return self.order_on_enemy(target, owner_id, target_id, click, citizens, can_drop, world);
+        }
+        if let Some(healer) = self.h.first_selected(world) {
+            if self.h.is_medic(healer, world)
+                && self.h.hit_points(target, world) > 0
+                && self.h.on_tile(healer, world)
+                && self.h.on_tile(target, world)
+            {
+                let healer = self.h.complex_unit(healer, world);
+                let patient = self.h.complex_unit(target, world);
+                if self.h.can_heal(healer, patient, world) {
+                    return self.order(EEMessageID::kMessageHealUnit, &[target_id]);
+                }
+            }
+        }
+        if owner != player {
+            let at = self.unit_spot(target, world);
+            return Order::Send(self.path_to(PathTo::from_click(click, at)));
+        }
+        // the player's own unit
+        if self.needs_repair(target, citizens, world) {
+            return self.order(EEMessageID::kMessageRepairUnit, &[target_id, shift]);
+        }
+        let unit_type = self.h.unit_type(target, world);
+        if self.h.is_drop_site(target, world)
+            || ((unit_type == EEUnitTypeID::kUnitTypeDock as i64
+                || self.is_type(target, EEUnitTypeID::kUnitTypeNavyYard, world))
+                && self.h.group_count_of(EEUnitCategory::kUnitCategoryAirplane, world) < group.size)
+        {
+            if !self.is_type(target, EEUnitTypeID::kUnitTypeGranaryImproved, world)
+                && !self.is_type(target, EEUnitTypeID::kUnitTypeGranary, world)
+            {
+                return self.order(EEMessageID::kMessageDropoffResource, &[target_id]);
+            }
+            return self.order(EEMessageID::kMessageSmartFarmers, &[target_id, shift]);
+        }
+        const TRANSPORTS: [(EEUnitKindFlag, EEUnitCategory); 5] = [
+            (EEUnitKindFlag::kUnitKindHelicopterTransport, EEUnitCategory::kUnitCategoryHelicopterTransport),
+            (EEUnitKindFlag::kUnitKindLandTransport, EEUnitCategory::kUnitCategoryLandTransport),
+            (EEUnitKindFlag::kUnitKindNavalTransport, EEUnitCategory::kUnitCategoryNavalTransport),
+            (EEUnitKindFlag::kUnitKindSpaceTransport, EEUnitCategory::kUnitCategorySpaceTransport),
+            (EEUnitKindFlag::kUnitKindFortress, EEUnitCategory::kUnitCategoryFortress),
+        ];
+        if let Some(&(_, category)) = TRANSPORTS.iter().find(|(kind, _)| group.has(*kind)) {
+            return self.load_transport(category, id, world).map_or(Order::Nothing, Order::Send);
+        }
+        if self.h.is_transport(target, world) && self.h.on_tile(target, world) && self.h.is_built(target, world) {
+            return self.order(EEMessageID::kMessageLoadTransport, &[target_id, (-1).into(), 0.into()]);
+        }
+        if self.is_type(target, EEUnitTypeID::kUnitTypePathPoint, world) {
+            return Order::Move;
+        }
+        if self.h.is_air_base(target, world) {
+            return self.order(EEMessageID::kMessageReturnToBase, &[target_id, shift]);
+        }
+        let complex = self.h.complex_unit(target, world);
+        if self.h.group_contains(complex, world) && click.moves {
+            return Order::Move;
+        }
+        let mut at = self.unit_spot(target, world);
+        if !self.h.valid_tile(at.map(trunc_long), world) {
+            at = self.tile_center(target, world);
+        }
+        Order::Send(self.path_to(PathTo::from_click(click, at)))
+    }
+
+    fn order(&mut self, kind: EEMessageID, values: &[ActionValue]) -> Order {
+        Order::Send(self.h.record(kind, values))
+    }
+
+    /// A damaged land building for citizens.
+    fn needs_repair(&mut self, unit: UnitHandle, citizens: bool, world: &World) -> bool {
+        citizens
+            && self.h.is_land_building(unit, world)
+            && self.h.hit_points(unit, world) < self.h.max_hit_points(unit, world)
+    }
+
+    /// The order onto an enemy's unit: an animal of the wild gathered or hunted, anything alive attacked.
+    #[allow(clippy::too_many_arguments)]
+    fn order_on_enemy(
+        &mut self,
+        target: UnitHandle,
+        owner_id: u32,
+        target_id: ActionValue,
+        click: &Click,
+        citizens: bool,
+        can_drop: bool,
+        world: &mut World,
+    ) -> Order {
+        let shift = ActionValue::from(click.shift());
+        let hunted = self.h.animal_id(target, world) == ANIMAL_ID_HUNTED;
+        if self.h.has_resource(target, world)
+            && owner_id == 0
+            && self.h.resource_amount(target, world) > 0
+            && (!can_drop || self.h.animal_id(target, world) == ANIMAL_ID_HUNTED)
+        {
+            if citizens || !hunted {
+                return self.order(EEMessageID::kMessageGatherResource, &[target_id, shift]);
+            }
+            let Some(selected) = self.h.first_selected(world) else { return Order::Nothing };
+            let unit_type = self.h.unit_type(selected, world);
+            let category = self.h.category(selected, world);
+            if unit_type == EEUnitTypeID::kUnitTypeAirport as i64
+                || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as i64
+                    || category == EEUnitCategory::kUnitCategorySpaceBuilding as i64)
+                    && self.h.has_air_traffic(selected, world)
+                    && self.h.family(target, world) != EEUnitFamily::kUnitFamilyFish as i64)
+            {
+                let selected_id = self.h.unit_id(selected, world);
+                let rally = [click.at.into(), target_id, selected_id.into(), shift];
+                return self.order(EEMessageID::kMessageSetRallyGoal, &rally);
+            }
+        } else if self.h.hit_points(target, world) > 0 {
+            return self.order(EEMessageID::kMessageAttackUnit, &[target_id, shift, false.into()]);
+        }
+        Order::Send(self.path_to(PathTo::from_click(click, click.at)))
+    }
+}
+
+// ---- the build (EEABuild) and the calamity (EEACalamity) ----
+
+impl<H: CalamityHost> Ga<'_, H> {
+    /// `Build`: the selected building placed at a point (centred for its tile size) and the action posted.
+    pub fn build(&mut self, x: f32, y: f32, world: &mut World) {
+        let tech = self.r.mTechnology;
+        if !self.h.can_produce(tech, world) {
+            return;
+        }
+        let size = self.h.tile_size(tech, world).unwrap_or(-1);
         let mut offset = 0.0f32;
         if size > 1 {
             offset = if size & 1 != 0 { size as f32 * 0.5 - 0.5 } else { size as f32 * 0.5 };
         }
-        let queued = self.get().mIsQueued as i64;
-        let message = self.record(EE_SCREENS_GA_MSG_BUILD_UNIT, &[vp(x - offset, y - offset), vi(tech), vi(queued)]);
-        self.set(|r| r.mMessage = NonZeroUsize::new(message));
-        self.post(sim_world);
+        let queued = ActionValue::Int(self.r.mIsQueued.into());
+        let values = [[x - offset, y - offset].into(), tech.into(), queued];
+        let message = self.h.record(EEMessageID::kMessageBuildUnit, &values);
+        self.post_message(message);
     }
 
     /// `BuildGate`: a gate at a point and wall side, if the player can build it.
-    pub fn build_gate(&mut self, x: f32, y: f32, side: i32, sim_world: &mut ee_sim::World) {
-        let tech = self.get().mTechnology as i64;
-        if self.op(EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_CAN_PRODUCE, tech], sim_world) != 0 {
-            let player = self.player(EE_SCREENS_GA_P_CURRENT_ID, 0, sim_world);
-            let values = [vp(x, y), vi(tech), vi(side as i64), vi(player)];
-            let message = self.record(EE_SCREENS_GA_MSG_BUILD_GATE, &values);
-            self.set(|r| r.mMessage = NonZeroUsize::new(message));
-            self.post(sim_world);
+    pub fn build_gate(&mut self, x: f32, y: f32, side: i32, world: &mut World) {
+        let tech = self.r.mTechnology;
+        if self.h.can_produce(tech, world) {
+            let player = self.h.player_id(world);
+            let values = [[x, y].into(), tech.into(), side.into(), player.into()];
+            let message = self.h.record(EEMessageID::kMessageBuildGate, &values);
+            self.post_message(message);
         }
     }
 
     /// `BuildWall`: a wall between two points, if the player can build it.
-    pub fn build_wall(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, sim_world: &mut ee_sim::World) {
-        let tech = self.get().mTechnology as i64;
-        if self.op(EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_CAN_PRODUCE, tech], sim_world) != 0 {
-            let player = self.player(EE_SCREENS_GA_P_CURRENT_ID, 0, sim_world);
-            let values = [vp(x0, y0), vp(x1, y1), vi(tech), vi(player)];
-            let message = self.record(EE_SCREENS_GA_MSG_BUILD_WALL, &values);
-            self.set(|r| r.mMessage = NonZeroUsize::new(message));
-            self.post(sim_world);
+    pub fn build_wall(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, world: &mut World) {
+        let tech = self.r.mTechnology;
+        if self.h.can_produce(tech, world) {
+            let player = self.h.player_id(world);
+            let values = [[x0, y0].into(), [x1, y1].into(), tech.into(), player.into()];
+            let message = self.h.record(EEMessageID::kMessageBuildWall, &values);
+            self.post_message(message);
         }
     }
 
-    // ---- the calamity (EEACalamity) ----
-
     /// The point under the screen point `at`: (on a unit, the world point); `mX`, `mY` the tile.
-    fn calamity_point(&mut self, at: (f32, f32), sim_world: &mut ee_sim::World) -> (bool, [f32; 3]) {
-        let r = self.get();
-        let (mut tile, mut x, mut y) = (0usize, r.mX as i64, r.mY as i64);
-        let on_unit = self.point_tile(at, &mut tile, &mut x, &mut y, true, sim_world);
-        self.set(|r| {
-            r.mX = x as i32;
-            r.mY = y as i32;
-        });
-        let class = self.get().mCalamityClass.map_or(0, NonZeroUsize::get);
-        let (_, _, f) =
-            self.call(EE_SCREENS_GA_OP_CALAMITY, class, &[EE_SCREENS_GA_A_WORLD_POINT], &[at.0, at.1], sim_world);
-        (on_unit, [f[0], f[1], f[2]])
-    }
-    /// `GetDefaultTarget`: the target's id (the point is the class's to change: written back).
-    fn default_target(&mut self, point: &mut [f32; 3], on_unit: bool, sim_world: &mut ee_sim::World) -> i64 {
-        let r = self.get();
-        let args = [EE_SCREENS_GA_A_DEFAULT_TARGET, r.mX as i64, r.mY as i64, on_unit as i64];
-        let (id, _, f) = self.call(
-            EE_SCREENS_GA_OP_CALAMITY,
-            r.mCalamityClass.map_or(0, NonZeroUsize::get),
-            &args,
-            &point[..],
-            sim_world,
-        );
-        point.copy_from_slice(&f[..3]);
-        id
+    fn calamity_point(&mut self, at: [f32; 2], world: &World) -> (bool, [f32; 3]) {
+        let pointed = self.h.point_tile(at, true, world);
+        [self.r.mX, self.r.mY] = pointed.at;
+        (pointed.hit, self.h.world_point(at, world))
     }
     /// The unit's tile, else the record's.
-    fn tile_or_record(&mut self, unit: usize, sim_world: &mut ee_sim::World) -> (i64, i64) {
-        if unit != 0 {
-            (self.unit(unit, EE_SCREENS_GA_U_TILE_X, sim_world), self.unit(unit, EE_SCREENS_GA_U_TILE_Y, sim_world))
-        } else {
-            let r = self.get();
-            (r.mX as i64, r.mY as i64)
+    fn tile_or_record(&mut self, unit: Option<UnitHandle>, world: &World) -> [i32; 2] {
+        match unit {
+            Some(unit) => [self.h.unit_tile_x(unit, world), self.h.unit_tile_y(unit, world)],
+            None => [self.r.mX, self.r.mY],
         }
     }
 
     /// `Cast`: the cast message at a screen point (the Conquistador spell at its caster), the order at the cursor
     /// shown, the action posted.
-    pub fn cast(&mut self, at: (f32, f32), sim_world: &mut ee_sim::World) {
-        let tech = self.get().mTechnology;
-        let unit;
-        let (x, y);
-        if tech == EE_SCREENS_GA_TECH_CONQUISTADORS_SPELL {
-            unit = self.world_unit(self.get().mCasterID as i64, sim_world);
-            (x, y) = self.tile_or_record(unit, sim_world);
+    pub fn cast(&mut self, at: [f32; 2], world: &mut World) {
+        let tech = self.r.mTechnology;
+        let at_caster = tech == EETechTreeTechID::kTechConquistadorsSpell as i32;
+        let id = if at_caster {
+            self.r.mCasterID
         } else {
-            let (on_unit, mut point) = self.calamity_point(at, sim_world);
-            let target = self.default_target(&mut point, on_unit, sim_world);
-            self.set(|r| r.mTargetID = target as i32);
-            unit = self.world_unit(target, sim_world);
-            (x, y) = self.tile_or_record(unit, sim_world);
+            self.calamity_point(at, world);
+            self.r.mTargetID = self.h.default_target(self.r.mCalamityClass, world);
+            self.r.mTargetID
+        };
+        let unit = self.h.world_unit(id, world);
+        let [x, y] = self.tile_or_record(unit, world);
+        let values = [self.r.mCasterID.into(), self.r.mTargetID.into(), x.into(), y.into(), tech.into()];
+        let message = self.h.record(EEMessageID::kMessageCastCalamity, &values);
+        if !at_caster {
+            self.h.show_order(at, unit, world);
         }
-        let r = self.get();
-        let values = [vi(r.mCasterID as i64), vi(r.mTargetID as i64), vi(x), vi(y), vi(tech as i64)];
-        let message = self.record(EE_SCREENS_GA_MSG_CAST_CALAMITY, &values);
-        self.set(|r| r.mMessage = NonZeroUsize::new(message));
-        if tech != EE_SCREENS_GA_TECH_CONQUISTADORS_SPELL {
-            self.call(
-                EE_SCREENS_GA_OP_CALAMITY,
-                0,
-                &[EE_SCREENS_GA_A_ORDER_AT_CURSOR, unit as i64],
-                &[at.0, at.1],
-                sim_world,
-            );
-        }
-        self.post(sim_world);
+        self.post_message(message);
     }
 
     /// `Check`: whether the active group's casters can cast at a screen point (`mValid`, answered); the target tile.
-    pub fn check(&mut self, at: (f32, f32), sim_world: &mut ee_sim::World) -> i32 {
-        let caster = self.world_unit(self.get().mCasterID as i64, sim_world);
-        self.set(|r| r.mValid = 1);
-        if caster != 0 && self.unit(caster, EE_SCREENS_GA_U_COMPLEX, sim_world) != 0 {
-            let (on_unit, mut point) = self.calamity_point(at, sim_world);
-            let id = self.default_target(&mut point, on_unit, sim_world);
-            let mut target = self.world_unit(id, sim_world);
-            if target == 0 {
-                target = self.pick(at, false, sim_world);
-                if target != 0 {
-                    self.release(target, sim_world);
-                }
-            }
-            let (x, y) = self.tile_or_record(target, sim_world);
-            let count = self.group(EE_SCREENS_GA_G_ACTIVE_COUNT, 0, 0, sim_world);
-            let tech = self.get().mTechnology as i64;
-            let mut k = 0;
-            while k < count && self.get().mValid != 0 {
-                let unit = self.group(EE_SCREENS_GA_G_ACTIVE_UNIT, k, 0, sim_world) as usize;
-                let ty = self.cplx_class(unit, EE_SCREENS_GA_C_TYPE, sim_world);
-                if self.op(EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_NODE_CONTAINS, tech, ty], sim_world) != 0 {
-                    let class = self.get().mCalamityClass.map_or(0, NonZeroUsize::get);
-                    let args = [EE_SCREENS_GA_A_CAN_CAST, unit as i64, x, y, on_unit as i64, target as i64];
-                    // (the point is the class's to change: written back)
-                    let (valid, _, f) = self.call(EE_SCREENS_GA_OP_CALAMITY, class, &args, &point, sim_world);
-                    point.copy_from_slice(&f[..3]);
-                    self.set(|r| r.mValid = valid as i32);
-                }
-                k += 1;
+    pub fn check(&mut self, at: [f32; 2], world: &mut World) -> i32 {
+        let caster = self.h.world_unit(self.r.mCasterID, world);
+        self.r.mValid = 1;
+        if caster.and_then(|caster| self.h.complex_unit(caster, world)).is_none() {
+            return 1;
+        }
+        let (on_unit, point) = self.calamity_point(at, world);
+        let id = self.h.default_target(self.r.mCalamityClass, world);
+        let mut target = self.h.world_unit(id, world);
+        if target.is_none() {
+            target = self.h.pick(at, false, world);
+            if let Some(target) = target {
+                self.h.release(target, world);
             }
         }
-        self.get().mValid
+        let tile = self.tile_or_record(target, world);
+        for k in 0..self.h.active_group_size(world) {
+            if self.r.mValid == 0 {
+                break;
+            }
+            let Some(caster) = self.h.active_group_unit(k, world) else { continue };
+            let unit_type = self.h.unit_type(caster, world);
+            if self.h.technology_has_type(self.r.mTechnology, unit_type, world) {
+                let cast = CastAt { caster, tile, on_unit, target, point };
+                self.r.mValid = self.h.can_cast(self.r.mCalamityClass, &cast, world);
+            }
+        }
+        self.r.mValid
+    }
+}
+
+// ---- the camera (EEACenterCamera, EEAPlayerEvent), the mini map (EEAMiniMap) and the edge scroll (EEAScroll) ----
+
+impl<H: ViewHost> Ga<'_, H> {
+    /// The camera moved there at the zoom it has.
+    fn camera_jump(&mut self, to: [f32; 3], world: &mut World) {
+        self.h.change_view(ViewCommand::SetLocation(to), world);
+        self.h.change_view(ViewCommand::PreserveZoom, world);
+        self.h.change_view(ViewCommand::MarkChanged, world);
     }
 
-    // ---- the camera (EEACenterCamera, EEAPlayerEvent) ----
-
     /// `EEACenterCamera::Virtual4`: the camera on the location, or following the camera object.
-    fn center_camera(&mut self, sim_world: &mut ee_sim::World) {
-        let r = self.get();
-        if r.mUnitID == -1 {
-            self.camera_to(r.mLocation, sim_world);
-            self.h.change_view(ViewCommand::PreserveZoom, sim_world);
-            self.h.change_view(ViewCommand::MarkChanged, sim_world);
-        } else {
-            let Some(unit) = NonZeroUsize::new(self.world_unit(r.mUnitID as i64, sim_world)) else { return };
-            if self.unit(unit.get(), EE_SCREENS_GA_U_TILE_NODE, sim_world) != 0 && {
-                let complex = self.unit(unit.get(), EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
-                self.cplx_class(complex, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_CAMERA_OBJECT
-            } {
-                self.h.change_view(ViewCommand::Follow(unit), sim_world);
+    fn center_camera(&mut self, world: &mut World) {
+        if self.r.mUnitID == -1 {
+            return self.camera_jump(self.r.mLocation, world);
+        }
+        let Some(unit) = self.h.world_unit(self.r.mUnitID, world) else { return };
+        if self.h.on_tile(unit, world) {
+            if let Some(complex) = self.h.complex_unit(unit, world) {
+                if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+                    self.h.change_view(ViewCommand::Follow(unit), world);
+                }
             }
         }
     }
 
     /// `SetLocation`: a map tile's centre as the target, the action posted (nothing off the map).
-    pub fn set_location(&mut self, x: i32, y: i32, sim_world: &mut ee_sim::World) {
-        let Some(height) = self.map_tile(x as i64, y as i64, sim_world) else {
+    pub fn set_location(&mut self, x: i32, y: i32, world: &mut World) {
+        let Some(height) = self.h.tile_height([x, y], world) else {
             return;
         };
-        self.set(|r| {
-            r.mUnitID = -1;
-            r.mLocation = [x as f32 + 0.5, y as f32 + 0.5, height];
-        });
-        self.post(sim_world);
+        self.r.mUnitID = -1;
+        self.r.mLocation = [x as f32 + 0.5, y as f32 + 0.5, height];
+        self.h.post(self.r.data.owner);
     }
 
     /// `SetUnit`: a camera object followed by id, any other unit's outermost container's position, a unit without
     /// a complex unit its tile's centre; the action posted.
-    pub fn set_unit(&mut self, unit: usize, sim_world: &mut ee_sim::World) {
-        if unit == 0 {
-            return;
-        }
-        let mut complex = self.unit(unit, EE_SCREENS_GA_U_COMPLEX, sim_world) as usize;
-        if complex != 0 {
-            if self.cplx_class(complex, EE_SCREENS_GA_C_TYPE, sim_world) == EE_SCREENS_GA_TYPE_CAMERA_OBJECT {
-                let id = self.cplx(complex, EE_SCREENS_GA_U_ID, sim_world);
-                self.set(|r| r.mUnitID = id as i32);
+    pub fn set_unit(&mut self, unit: UnitHandle, world: &mut World) {
+        if let Some(mut complex) = self.h.complex_unit(unit, world) {
+            if self.is_type(complex, EEUnitTypeID::kUnitTypeCameraObject, world) {
+                self.r.mUnitID = self.h.unit_id(complex, world) as i32;
             } else {
-                self.set(|r| r.mUnitID = -1);
-                loop {
-                    let container = self.cplx(complex, EE_SCREENS_GA_U_CONTAINER, sim_world) as usize;
-                    if container == 0 {
-                        break;
-                    }
+                self.r.mUnitID = -1;
+                while let Some(container) = self.h.container(complex, world) {
                     complex = container;
                 }
-                let (_, _, f) =
-                    self.call(EE_SCREENS_GA_OP_UNIT, complex, &[EE_SCREENS_GA_U_POSITION, 1], &[], sim_world);
-                self.set(|r| r.mLocation = [f[0], f[1], f[2]]);
+                self.r.mLocation = self.h.position(complex, world);
             }
         } else {
-            let (x, y) = self.tile_center(unit, sim_world);
-            let (_, _, f) = self.call(EE_SCREENS_GA_OP_UNIT, unit, &[EE_SCREENS_GA_U_TILE_HEIGHT, 0], &[], sim_world);
-            self.set(|r| r.mLocation = [x, y, f[0]]);
+            let [x, y] = self.tile_center(unit, world);
+            self.r.mLocation = [x, y, self.h.unit_tile_height(unit, world)];
         }
-        self.post(sim_world);
+        self.h.post(self.r.data.owner);
     }
 
     /// `EEAPlayerEvent::Virtual4`: the camera to the next player event's source tile.
-    fn player_event(&mut self, sim_world: &mut ee_sim::World) {
-        let (has, i, _) = self.call(EE_SCREENS_GA_OP_PLAYER, 0, &[EE_SCREENS_GA_P_NEXT_EVENT], &[], sim_world);
-        if has == 0 || i[0] == -10000 || i[1] == -10000 {
+    fn player_event(&mut self, world: &mut World) {
+        let Some([x, y]) = self.h.next_event(world) else { return };
+        if x == NO_TILE || y == NO_TILE {
             return;
         }
-        let x = i[0] as f32 + 0.5;
-        let y = i[1] as f32 + 0.5;
-        let z = self.mesh_z(x, y, sim_world);
-        self.h.change_view(ViewCommand::MarkChanged, sim_world);
-        self.camera_to([x, y, z], sim_world);
-        self.h.change_view(ViewCommand::RefreshMinimap, sim_world);
-        self.h.change_view(ViewCommand::StopFollowing, sim_world);
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let z = self.h.mesh_z([x, y], world);
+        self.h.change_view(ViewCommand::MarkChanged, world);
+        self.h.change_view(ViewCommand::SetLocation([x, y, z]), world);
+        self.h.change_view(ViewCommand::RefreshMinimap, world);
+        self.h.change_view(ViewCommand::StopFollowing, world);
     }
-
-    // ---- the mini map (EEAMiniMap) ----
 
     /// Execute a HUD click under the same locks as other queued game actions. The point comes
     /// from the event itself, so these paths never query an EEAMiniMap object's point.
@@ -1765,7 +1193,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
         h: &mut H,
         action: crate::commands::queue::MinimapAction,
         matrix: [f32; 6],
-        sim_world: &mut ee_sim::World,
+        world: &mut World,
     ) {
         use crate::commands::queue::MinimapAction;
         let mut fields = EeScreensGaFields::zeroed(ActionKind::MiniMap);
@@ -1777,59 +1205,49 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 (point, true)
             }
         };
-        let [x, y] = crate::hud::mini_map::apply(&matrix, [point.x, point.y]);
+        let at = crate::hud::mini_map::apply(&matrix, [point.x, point.y]);
         let mut ga = Ga::new(&mut fields, h);
         if order {
-            ga.mini_map_send(Some((x, y)), sim_world);
+            ga.mini_map_send(Some(at), world);
         } else {
-            ga.mini_map_center(Some((x, y)), sim_world);
+            ga.mini_map_center(Some(at), world);
         }
     }
 
     /// `SendGroup`: the selected group sent (or its buildings' rally point set) to the clicked mini map point.
-    fn mini_map_send(&mut self, point: Option<(f32, f32)>, sim_world: &mut ee_sim::World) {
-        let modifiers = self.get().mModifiers;
-        let queue = modifiers & SHIFT != 0;
-        let run = (modifiers >> 1) & 1 != 0;
-        let (_, _, c) = self.call(EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[], sim_world);
-        let (lx, ly) = point.unwrap_or_else(|| self.h.minimap_point(self.r, sim_world));
-        let mut x = trunc_long(lx) as i64;
-        let mut y = trunc_long(ly) as i64;
-        if self.map_tile(x, y, sim_world).is_none() {
-            (x, y) = self.closest_tile(lx, ly, sim_world);
+    fn mini_map_send(&mut self, point: Option<[f32; 2]>, world: &mut World) {
+        let shift = self.r.mModifiers & SHIFT != 0;
+        let control = self.r.mModifiers & CONTROL != 0;
+        let center = self.h.group_center(world);
+        let [lx, ly] = point.unwrap_or_else(|| self.h.minimap_point(self.r, world));
+        let mut tile = [trunc_long(lx), trunc_long(ly)];
+        if self.h.tile_height(tile, world).is_none() {
+            tile = self.h.closest_tile([lx, ly], world);
         }
-        let angle = um_arctan2(-(lx - c[0]), ly - c[1]);
-        let buildings = self.group(EE_SCREENS_GA_G_COUNT_KIND, 2, 0, sim_world);
-        let (tx, ty) = (x as f32 + 0.5, y as f32 + 0.5);
-        let message = if buildings == self.group(EE_SCREENS_GA_G_COUNT, 0, 0, sim_world)
-            && self.group(EE_SCREENS_GA_G_KIND_FLAGS, 0, 0, sim_world) as u32 & EE_SCREENS_GA_KIND_BUILDING != 0
+        let facing = um_arctan2(-(lx - center[0]), ly - center[1]);
+        let buildings = self.h.group_count_of(EEUnitCategory::kUnitCategoryBuilding, world);
+        let at = tile.map(|v| v as f32 + 0.5);
+        let message = if buildings == self.h.group_size(world)
+            && self.h.group_kinds(world) & EEUnitKindFlag::kUnitKindBuilding as u32 != 0
         {
-            let first = self.group(EE_SCREENS_GA_G_FIRST_ID, 0, 0, sim_world);
-            self.record(EE_SCREENS_GA_MSG_RALLY, &[vp(tx, ty), vi(-1), vi(first), vb(queue)])
+            let first = self.h.group_first_id(world);
+            self.h.record(EEMessageID::kMessageSetRallyGoal, &[at.into(), (-1).into(), first.into(), shift.into()])
         } else {
-            self.path_to(angle, tx, ty, run, true, queue, false)
+            self.path_to(PathTo { facing, at, control, rotating: true, shift, force: false })
         };
-        self.send(message, sim_world);
+        self.h.send(message);
     }
 
     /// `CenterCamera`: the camera on the clicked mini map point, a point off the map clamped to the nearest tile and
     /// into the mesh's side planes.
-    fn mini_map_center(&mut self, point: Option<(f32, f32)>, sim_world: &mut ee_sim::World) {
-        let (mut lx, mut ly) = point.unwrap_or_else(|| self.h.minimap_point(self.r, sim_world));
-        let y = floor(ly) as i64;
-        let x = floor(lx) as i64;
-        if self.map_tile(x, y, sim_world).is_none() {
-            let (tx, ty) = self.closest_tile(lx, ly, sim_world);
-            lx = tx as f32;
-            ly = ty as f32;
+    fn mini_map_center(&mut self, point: Option<[f32; 2]>, world: &mut World) {
+        let mut at = point.unwrap_or_else(|| self.h.minimap_point(self.r, world));
+        if self.h.tile_height(at.map(floor), world).is_none() {
+            at = self.h.closest_tile(at, world).map(|v| v as f32);
         }
-        let z = self.mesh_z(lx, ly, sim_world);
-        let mut target = Ge3DPoint { x: lx + 0.5, y: ly + 0.5, z };
-        if self.map(EE_SCREENS_GA_M_EXISTS, &[], &[], sim_world).0 != 0 {
-            let mut plane = |g: &mut Self, k: i64| {
-                let (_, _, f) = g.map(EE_SCREENS_GA_M_PLANE, &[k], &[], sim_world);
-                Ge3DPlane { point: Ge3DPoint { x: f[0], y: f[1], z: f[2] }, normal: GeVector::new(f[3], f[4], f[5]) }
-            };
+        let z = self.h.mesh_z(at, world);
+        let mut target = Ge3DPoint { x: at[0] + 0.5, y: at[1] + 0.5, z };
+        if self.h.has_map(world) {
             let clamp = |target: &mut Ge3DPoint, plane: &Ge3DPlane| {
                 if !plane.is_point_on_or_below(*target) {
                     return false;
@@ -1840,27 +1258,22 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 }
                 true
             };
-            let (left, right, front, back) = (plane(self, 0), plane(self, 1), plane(self, 2), plane(self, 3));
-            if !clamp(&mut target, &left) {
-                clamp(&mut target, &right);
-            }
+            let [front, back, left, right] = self.h.side_planes(world);
             if !clamp(&mut target, &front) {
                 clamp(&mut target, &back);
             }
+            if !clamp(&mut target, &left) {
+                clamp(&mut target, &right);
+            }
         }
-        self.camera_to([target.x, target.y, target.z], sim_world);
-        self.h.change_view(ViewCommand::PreserveZoom, sim_world);
-        self.h.change_view(ViewCommand::MarkChanged, sim_world);
+        self.camera_jump([target.x, target.y, target.z], world);
     }
 
-    // ---- the edge scroll (EEAScroll) ----
-
     /// `Virtual4`: the camera scrolled toward the active edges, accelerating up to the side scroll speed.
-    fn scroll_run(&mut self, sim_world: &mut ee_sim::World) {
-        let (_, f) = self.scroll(EE_SCREENS_GA_S_SPEED, sim_world);
-        let max = f[0] + 0.5;
+    fn scroll_run(&mut self, world: &mut World) {
+        let max = self.h.scroll_speed() + 0.5;
         let min = SCROLL_MINIMUM_SPEED_FACTOR * max;
-        let zoom = self.h.camera_zoom(sim_world);
+        let zoom = self.h.camera_zoom();
         let r = self.get();
         let elapsed = r.mElapsed as f32;
         let scale = (zoom + 0.5) * elapsed * SCROLL_SCALE_FACTOR;
@@ -1910,263 +1323,235 @@ impl<'a, H: GaHost> Ga<'a, H> {
         SCROLL_VELOCITY_X.store(vx.to_bits(), Relaxed);
         SCROLL_VELOCITY_Y.store(vy.to_bits(), Relaxed);
         if dx != 0.0 || dy != 0.0 {
-            self.h.change_view(ViewCommand::Scroll { dx, dy }, sim_world);
+            self.h.change_view(ViewCommand::Scroll { dx, dy }, world);
         }
     }
 
     /// `Update`: which edges the mouse touches (none while it is frozen) and the poll's elapsed time; the action
     /// posted while scrolling, the poll stopped and the velocity zeroed when not; whether any edge scrolls.
-    pub fn scroll_update(&mut self, at: (f32, f32), sim_world: &mut ee_sim::World) -> bool {
+    pub fn scroll_update(&mut self, at: [f32; 2]) -> bool {
         let mut scrolling = false;
-        let mut elapsed: i64 = 1;
-        if self.scroll(EE_SCREENS_GA_S_POLL_RUNNING, sim_world).0 != 0 {
-            elapsed = self.scroll(EE_SCREENS_GA_S_POLL, sim_world).0;
+        let mut elapsed = 1;
+        if self.h.scroll_timer_running(self.r) {
+            elapsed = self.h.scroll_timer_poll(self.r);
         }
-        if self.op(EE_SCREENS_GA_OP_MOUSE_FROZEN, 0, &[], sim_world) == 0 {
-            let (_, e) = self.scroll(EE_SCREENS_GA_S_EDGES, sim_world);
-            let left = at.0 <= e[0];
-            let up = at.1 <= e[1];
-            let right = at.0 >= e[2];
-            let down = at.1 >= e[3];
-            scrolling = left || up || right || down;
-            self.set(|r| {
-                r.mScrollLeft = left;
-                r.mScrollUp = up;
-                r.mScrollRight = right;
-                r.mScrollDown = down;
-            });
+        if !self.h.mouse_frozen() {
+            let edges = self.h.scroll_edges(self.r);
+            let r = &mut *self.r;
+            r.mScrollLeft = at[0] <= edges.left;
+            r.mScrollUp = at[1] <= edges.top;
+            r.mScrollRight = at[0] >= edges.right;
+            r.mScrollDown = at[1] >= edges.bottom;
+            scrolling = r.mScrollLeft || r.mScrollUp || r.mScrollRight || r.mScrollDown;
         }
         if scrolling {
             if elapsed > 0 {
-                self.set(|r| r.mElapsed = elapsed as u32);
-                self.post(sim_world);
+                self.r.mElapsed = elapsed;
+                self.h.post(self.r.data.owner);
             }
-            if self.scroll(EE_SCREENS_GA_S_POLL_RUNNING, sim_world).0 == 0 {
-                self.scroll(EE_SCREENS_GA_S_POLL_START, sim_world);
+            if !self.h.scroll_timer_running(self.r) {
+                self.h.scroll_timer_start(self.r);
             }
-        } else if self.scroll(EE_SCREENS_GA_S_POLL_RUNNING, sim_world).0 != 0 {
-            self.scroll(EE_SCREENS_GA_S_POLL_STOP, sim_world);
+        } else if self.h.scroll_timer_running(self.r) {
+            self.h.scroll_timer_stop(self.r);
             SCROLL_VELOCITY_Y.store(0f32.to_bits(), Relaxed);
             SCROLL_VELOCITY_X.store(0f32.to_bits(), Relaxed);
         }
         scrolling
     }
+}
 
-    // ---- the improvement (EEAUpgradeImprovement) ----
+// ---- the improvement (EEAUpgradeImprovement), the quick save and load (EEAQuickSaveLoad, EESEAQuickSaveLoad) ----
 
+impl<H: GaHost> Ga<'_, H> {
     /// The constructor's: the unit referenced and held by id, the action posted.
-    pub fn upgrade_begin(&mut self, unit: usize, sim_world: &mut ee_sim::World) {
-        self.reference(unit, sim_world);
-        let id = self.unit(unit, EE_SCREENS_GA_U_HANDLE, sim_world);
-        self.set(|r| r.mUnit = id as u32);
-        self.post(sim_world);
-    }
-
-    fn upgrade_unit(&mut self, sim_world: &mut ee_sim::World) -> usize {
-        let id = self.get().mUnit as i64;
-        self.op(EE_SCREENS_GA_OP_UNIT, 0, &[EE_SCREENS_GA_U_RESOLVE, 0, id], sim_world) as usize
+    pub fn upgrade_begin(&mut self, unit: UnitHandle, world: &mut World) {
+        self.h.reference(unit, world);
+        self.r.mUnit = self.h.unit_hold_id(unit, world);
+        self.h.post(self.r.data.owner);
     }
 
     /// `Virtual4`: raised or lowered by message in a game; in the scenario editor applied directly (a level above 1
     /// to lower, with the buttons' sounds) and its unit tab refreshed.
-    fn upgrade(&mut self, sim_world: &mut ee_sim::World) {
+    fn upgrade(&mut self, world: &mut World) {
         let r = self.get();
-        let unit = self.upgrade_unit(sim_world);
+        let unit = self.h.held_unit(r.mUnit, world);
         if r.mIsInGame {
-            let id = self.unit(unit, EE_SCREENS_GA_U_ID, sim_world);
-            let kind = if r.mRaise { EE_SCREENS_GA_MSG_IMPROVE } else { EE_SCREENS_GA_MSG_REMOVE_IMPROVEMENT };
-            let message = self.record(kind, &[vi(id), vi(r.mImprovement as i64)]);
-            self.send(message, sim_world);
+            let id = unit.map_or(0, |unit| self.h.unit_id(unit, world));
+            let kind = if r.mRaise { EEMessageID::kMessageImproveUnit } else { EEMessageID::kMessageRemoveImprovement };
+            let message = self.h.record(kind, &[id.into(), r.mImprovement.into()]);
+            self.h.send(message);
         } else if r.mRaise {
-            self.editor(EE_SCREENS_GA_E_APPLY_IMPROVEMENT, unit, 0, sim_world);
-        } else if self.op(
-            EE_SCREENS_GA_OP_UNIT,
-            unit,
-            &[EE_SCREENS_GA_U_IMPROVEMENT_LEVEL, 0, r.mImprovement as i64],
-            sim_world,
-        ) > 1
-        {
-            self.editor(EE_SCREENS_GA_E_APPLY_IMPROVEMENT, unit, 1, sim_world);
-            self.editor(EE_SCREENS_GA_E_SOUND, 0, 1, sim_world);
+            self.h.improve(unit.expect("the improvement holds its unit"), r.mImprovement, false, world);
         } else {
-            self.editor(EE_SCREENS_GA_E_SOUND, 0, 2, sim_world);
+            match unit.filter(|&unit| self.h.improvement_level(unit, r.mImprovement, world) > 1) {
+                Some(unit) => {
+                    self.h.improve(unit, r.mImprovement, true, world);
+                    self.h.button_sound(EESoundID::kSoundButton1);
+                }
+                None => self.h.button_sound(EESoundID::kSoundButton2),
+            }
         }
-        self.editor(EE_SCREENS_GA_E_JIT, 0, 0, sim_world);
+        self.h.update_manufacturing();
     }
-
-    // ---- the quick save/load (EEAQuickSaveLoad, EESEAQuickSaveLoad) ----
 
     /// `Virtual4`: the quick load or save with the sound muted and a hosted game paused (the editor's then resumes
     /// its current tab).
-    fn quick(&mut self, sim_world: &mut ee_sim::World) {
-        let paused = self.editor(EE_SCREENS_GA_E_PAUSED, 0, 0, sim_world) != 0;
-        self.editor(EE_SCREENS_GA_E_JIT, 0, 0, sim_world);
-        let (_, _, volumes) = self.call(EE_SCREENS_GA_OP_EDITOR, 0, &[EE_SCREENS_GA_E_MUTE], &[], sim_world);
-        if !paused && self.net(EE_SCREENS_GA_N_IS_SERVER, &[], sim_world) != 0 {
-            self.editor(EE_SCREENS_GA_E_SERVER_PAUSE, 0, 1, sim_world);
+    fn quick(&mut self, world: &mut World) {
+        let paused = self.h.game_paused();
+        self.h.update_manufacturing();
+        let volumes = self.h.mute();
+        if !paused && self.h.is_server() {
+            self.h.pause_server(true);
         }
-        if self.get().mIsLoad {
-            self.editor(EE_SCREENS_GA_E_QUICK_LOAD, 0, 0, sim_world);
+        let file = crate::gamecpp::persist_text::quick_save_name(&self.r.data.name);
+        if self.r.mIsLoad {
+            self.h.quick_load(&file, world);
         } else {
-            if let Some(old) = self.get().mFile {
-                self.h.editor_call(GaEditorCall::DeleteFile(old), sim_world);
-                self.set(|r| r.mFile = None);
+            if let Some(old) = self.r.mFile.take() {
+                self.h.delete_file(old);
             }
-            // The host keeps the new memory file in mFile, and the write takes it from there.
-            self.editor(EE_SCREENS_GA_E_QUICK_SAVE, 0, 0, sim_world);
-            if self.get().mWriteToFile {
-                self.editor(EE_SCREENS_GA_E_QUICK_WRITE, 0, 0, sim_world);
+            self.r.mFile = self.h.quick_save(&file, world);
+            if let Some(saved) = self.r.mFile.filter(|_| self.r.mWriteToFile) {
+                self.h.write_quick_save(saved, &file);
             }
         }
-        if !paused && self.net(EE_SCREENS_GA_N_IS_SERVER, &[], sim_world) != 0 {
-            self.editor(EE_SCREENS_GA_E_SERVER_PAUSE, 0, 0, sim_world);
+        if !paused && self.h.is_server() {
+            self.h.pause_server(false);
         }
-        self.call(EE_SCREENS_GA_OP_EDITOR, 0, &[EE_SCREENS_GA_E_UNMUTE], &[volumes[0], volumes[1]], sim_world);
-        if self.get().mKind == ActionKind::EditorQuick {
-            self.editor(EE_SCREENS_GA_E_RESUME_GROUP, 0, 0, sim_world);
+        self.h.unmute(volumes);
+        if self.r.mKind == ActionKind::EditorQuick {
+            self.h.resume_tab(world);
         }
     }
+}
 
-    // ---- the multiplayer join or host (EEAJoinOrHostAGame) ----
+// ---- the multiplayer join or host (EEAJoinOrHostAGame), the host migration (EEAServerMigration) ----
 
-    /// The connection request started and given as local input, the lobby's client event set.
-    fn client_request(&mut self, firewall: i64, sim_world: &mut ee_sim::World) {
-        self.net(EE_SCREENS_GA_N_REQUEST, &[firewall, 1], sim_world);
-    }
-
+impl<H: SessionHost> Ga<'_, H> {
     /// `Virtual4`: the client or server started for the mode, connected or listening, any error shown.
-    fn join(&mut self, sim_world: &mut ee_sim::World) {
-        let firewall = self.net(EE_SCREENS_GA_N_FIREWALL, &[], sim_world);
-        if self.net(EE_SCREENS_GA_N_VALID_NAME, &[0], sim_world) == 0 {
-            self.net(EE_SCREENS_GA_N_SHOW_STRING, &[EE_SCREENS_GA_IDS_PLAYER_NAME_IS_INVALID, 0], sim_world);
+    fn join(&mut self, world: &mut World) {
+        let player = self.r.data.player_name.clone();
+        let game = self.r.data.game_name.clone();
+        if !self.h.valid_name(SessionName::Player, &player) {
+            self.h.show_string(IDS_PLAYER_NAME_IS_INVALID, false);
             return;
         }
-        let mode = self.get().mJoinMode;
+        let mode = self.r.mJoinMode;
         if mode != 0 && mode != 4 {
-            if self.net(EE_SCREENS_GA_N_COMMS, &[], sim_world) == 0 {
-                self.net(EE_SCREENS_GA_N_NEW_CLIENT, &[0], sim_world);
-            } else if self.net(EE_SCREENS_GA_N_IS_SERVER, &[], sim_world) != 0 {
-                self.net(EE_SCREENS_GA_N_DELETE_COMMS, &[], sim_world);
-                self.net(EE_SCREENS_GA_N_NEW_CLIENT, &[1], sim_world);
+            if !self.h.has_session() {
+                self.h.start_client();
+            } else if self.h.is_server() {
+                self.h.close_session();
+                self.h.start_client();
             }
         } else {
-            self.net(EE_SCREENS_GA_N_DELETE_COMMS, &[], sim_world);
-            if self.net(EE_SCREENS_GA_N_VALID_NAME, &[1], sim_world) != 0 {
-                self.net(EE_SCREENS_GA_N_NEW_SERVER, &[(mode != 4) as i64], sim_world);
-                if self.net(EE_SCREENS_GA_N_PUBLISHED, &[], sim_world) == 0 {
-                    self.net(EE_SCREENS_GA_N_SHOW_STRING, &[EE_SCREENS_GA_IDS_GAME_NAME_EXISTS, 1], sim_world);
-                    self.net(EE_SCREENS_GA_N_DELETE_COMMS, &[], sim_world);
-                    self.net(EE_SCREENS_GA_N_LOBBY_REJOIN, &[], sim_world);
+            self.h.close_session();
+            if self.h.valid_name(SessionName::Game, &game) {
+                self.h.start_server(&game, mode != 4);
+                if !self.h.is_published() {
+                    self.h.show_string(IDS_GAME_NAME_ALREADY_EXISTS_ON_SUBNET, true);
+                    self.h.close_session();
                 } else if mode != 4 {
-                    self.net(EE_SCREENS_GA_N_REMEMBER_HOST, &[], sim_world);
+                    self.h.remember_host(&player, &game);
                 }
             } else {
-                self.net(EE_SCREENS_GA_N_SHOW_STRING, &[EE_SCREENS_GA_IDS_GAME_NAME_IS_INVALID, 1], sim_world);
+                self.h.show_string(IDS_GAME_NAME_IS_INVALID, true);
             }
         }
-        if self.net(EE_SCREENS_GA_N_COMMS, &[], sim_world) == 0 {
+        if !self.h.has_session() {
             return;
         }
-        self.net(EE_SCREENS_GA_N_OPTIONS, &[], sim_world);
+        self.h.reset_options(world);
         match mode {
             2 | 3 => {
-                if self.net(EE_SCREENS_GA_N_CONNECT_ADDRESS, &[], sim_world) == 0 {
-                    self.client_request(firewall, sim_world);
-                    self.net(EE_SCREENS_GA_N_SET_NAME, &[(mode == 3) as i64], sim_world);
+                if self.h.connect(&game) {
+                    self.h.request_connection(&player, true);
+                    self.h.remember_player(&player, mode == 3);
                 }
             }
             1 => {
-                let count = self.net(EE_SCREENS_GA_N_DETECTED_COUNT, &[], sim_world);
-                for k in 0..count {
-                    if self.net(EE_SCREENS_GA_N_DETECTED, &[k], sim_world) != 0 {
-                        break;
-                    }
-                    if self.net(EE_SCREENS_GA_N_DETECTED_MATCH, &[], sim_world) != 0 {
-                        if self.net(EE_SCREENS_GA_N_CONNECT_DETECTED, &[], sim_world) == 0 {
-                            self.client_request(firewall, sim_world);
-                            self.net(EE_SCREENS_GA_N_SET_NAME, &[0], sim_world);
+                for k in 0..self.h.detected_count() {
+                    let Some(found) = self.h.detected_game(k) else { break };
+                    if found.service == SERVICE && found.address == game {
+                        if self.h.connect_detected(&found) {
+                            self.h.request_connection(&player, true);
+                            self.h.remember_player(&player, false);
                         }
                         break;
                     }
                 }
             }
-            0 | 4 => {
-                self.net(EE_SCREENS_GA_N_REQUEST, &[firewall, 0], sim_world);
-            }
+            0 | 4 => self.h.request_connection(&player, false),
             _ => {}
         }
     }
 
-    // ---- the host migration (EEAServerMigration) ----
-
     /// `Virtual4`: after the server dropped, the first human who can host (not behind a firewall, unless no other
     /// human can) becomes the server; the current player restarts as the server or reconnects to the new one.
-    fn migrate(&mut self, sim_world: &mut ee_sim::World) {
-        self.net(EE_SCREENS_GA_N_MIGRATE_BEGIN, &[], sim_world);
-        if self.net(EE_SCREENS_GA_N_HAS_LEFT, &[], sim_world) == 0 {
-            let player = |g: &mut Self, k: i64, sim_world: &mut ee_sim::World| {
-                let (_, i, _) = g.call(EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PLAYER, k], &[], sim_world);
-                (i[0], i[1] != 0, i[2] != 0, i[3] != 0)
-            };
+    fn migrate(&mut self, world: &mut World) {
+        const SERVER: u8 = NESlot::kSlotServer as u8;
+        const NONE: u8 = NESlot::kSlotNone as u8;
+        let mut old_host = Vec::new();
+        let mut new_host = NewHost::default();
+        self.h.begin_migration();
+        if !self.h.has_left_game() {
             let mut human_available = false;
             let mut k = 1;
-            while k < self.net(EE_SCREENS_GA_N_NUM_PLAYERS, &[], sim_world) {
-                let (slot, firewall, human, _) = player(self, k, sim_world);
-                if slot != EE_SCREENS_GA_SLOT_SERVER && !firewall && human && slot != EE_SCREENS_GA_SLOT_NONE {
-                    human_available = true;
-                    break;
-                }
+            while !human_available && k < self.h.player_count(world) {
+                let p = self.h.migration_player(k, world);
+                human_available = p.human && !p.behind_firewall && p.slot != SERVER && p.slot != NONE;
                 k += 1;
             }
-            if self.net(EE_SCREENS_GA_N_LOADING_SAVED, &[], sim_world) == 0 {
-                self.net(EE_SCREENS_GA_N_CLEAR_SELECTIONS, &[], sim_world);
+            if !self.h.loading_saved_game(world) {
+                self.h.clear_selections(world);
             }
-            let mut count: i64 = 0;
+            let mut count: u32 = 0;
             let mut found = false;
             let mut is_host = false;
-            let mut k = 1;
-            while k < self.net(EE_SCREENS_GA_N_NUM_PLAYERS, &[], sim_world) {
-                let (slot, firewall, human, current) = player(self, k, sim_world);
-                if human {
-                    if slot == EE_SCREENS_GA_SLOT_SERVER {
-                        self.net(EE_SCREENS_GA_N_SET_SLOT, &[k, EE_SCREENS_GA_SLOT_NONE], sim_world);
-                        self.net(EE_SCREENS_GA_N_KEEP_NAME, &[k, 0], sim_world);
-                    } else if current {
-                        if !found && (!firewall || !human_available) {
-                            is_host = true;
-                            found = true;
-                            self.net(EE_SCREENS_GA_N_SET_SLOT, &[k, EE_SCREENS_GA_SLOT_SERVER], sim_world);
-                        }
-                        count += 1;
-                    } else if slot != EE_SCREENS_GA_SLOT_NONE {
-                        if !found && (!firewall || !human_available) {
-                            is_host = false;
-                            found = true;
-                            self.net(EE_SCREENS_GA_N_KEEP_NAME, &[k, 1], sim_world);
-                            self.net(EE_SCREENS_GA_N_SET_SLOT, &[k, EE_SCREENS_GA_SLOT_SERVER], sim_world);
-                        } else {
-                            self.net(EE_SCREENS_GA_N_SET_SLOT, &[k, EE_SCREENS_GA_SLOT_NONE], sim_world);
-                        }
-                        count += 1;
-                    }
-                }
+            let mut k = 0;
+            loop {
                 k += 1;
+                if k >= self.h.player_count(world) {
+                    break;
+                }
+                let p = self.h.migration_player(k, world);
+                if !p.human {
+                    continue;
+                }
+                let hosts = !found && (!p.behind_firewall || !human_available);
+                if p.slot == SERVER {
+                    self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                    old_host = self.h.player_name(k, world);
+                } else if p.current {
+                    if hosts {
+                        is_host = true;
+                        found = true;
+                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                    }
+                    count += 1;
+                } else if p.slot != NONE {
+                    if hosts {
+                        is_host = false;
+                        found = true;
+                        new_host = self.h.new_host(k, world);
+                        self.h.set_player_slot(k, NESlot::kSlotServer, world);
+                    } else {
+                        self.h.set_player_slot(k, NESlot::kSlotNone, world);
+                    }
+                    count += 1;
+                }
             }
             if is_host {
-                self.net(EE_SCREENS_GA_N_PROMOTE, &[], sim_world);
-                self.net(EE_SCREENS_GA_N_RECONNECT_WAIT, &[count - 1], sim_world);
-            } else if self.net(EE_SCREENS_GA_N_RECONNECT, &[], sim_world) == 0 {
-                self.net(EE_SCREENS_GA_N_RECONNECT_REQUEST, &[], sim_world);
+                self.h.become_host(&old_host, world);
+                self.h.wait_for_players(count - 1, world);
+            } else if self.h.reconnect(&old_host, &new_host) {
+                self.h.request_reconnection(world);
             }
         }
-        self.net(EE_SCREENS_GA_N_LAG_CLEAR, &[], sim_world);
+        self.h.clear_lag(world);
     }
 }
-
-/// The string ids the join shows (`ee/EEStringIDs.h`; checked by the host).
-pub const EE_SCREENS_GA_IDS_PLAYER_NAME_IS_INVALID: i64 = 10004;
-pub const EE_SCREENS_GA_IDS_GAME_NAME_IS_INVALID: i64 = 10005;
-pub const EE_SCREENS_GA_IDS_GAME_NAME_EXISTS: i64 = 10010;
 
 /// `EEAScroll`'s constants (0x439070, 0x43906c, 0x439074).
 const SCROLL_MINIMUM_SPEED_FACTOR: f32 = 0.1;

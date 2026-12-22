@@ -10,9 +10,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::commands::game_actions::{
-    EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_INT, EE_SCREENS_GA_VALUE_POINT,
-};
+use crate::commands::game_actions::ActionValue;
 use crate::hud::icon_bar::Order;
 use crate::hud::main_form::EeScreensMainFormIo;
 use crate::hud::main_game::*;
@@ -70,39 +68,39 @@ const MSG_COMPUTER_AI: u8 = 0xaf;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Msg {
     pub kind: u8,
-    pub values: Vec<EeScreensGaValue>,
+    pub values: Vec<ActionValue>,
 }
 
-fn msg(kind: u8, values: &[EeScreensGaValue]) -> Option<Msg> {
+fn msg(kind: u8, values: &[ActionValue]) -> Option<Msg> {
     Some(Msg { kind, values: values.to_vec() })
 }
 
 /// An integer member (`long long`).
-pub(crate) fn int(v: i64) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_INT, i: v, f: [0.0; 2] }
+pub(crate) fn int(v: i64) -> ActionValue {
+    ActionValue::Int(v)
 }
 
 /// `(long)v`: the low bits as a C `long` (32 bits on Windows).
-pub(crate) fn long(v: i64) -> EeScreensGaValue {
+pub(crate) fn long(v: i64) -> ActionValue {
     int(v as i32 as i64)
 }
 
 /// `(unsigned char)v`.
-pub(crate) fn byte(v: i64) -> EeScreensGaValue {
+pub(crate) fn byte(v: i64) -> ActionValue {
     int(v as u8 as i64)
 }
 
 /// `v != 0`.
-pub(crate) fn flag(v: i64) -> EeScreensGaValue {
+pub(crate) fn flag(v: i64) -> ActionValue {
     int((v != 0) as i64)
 }
 
-fn float(v: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_FLOAT, i: 0, f: [v, 0.0] }
+fn float(v: f32) -> ActionValue {
+    ActionValue::Float(v)
 }
 
-fn point(x: f32, y: f32) -> EeScreensGaValue {
-    EeScreensGaValue { kind: EE_SCREENS_GA_VALUE_POINT, i: 0, f: [x, y] }
+fn point(x: f32, y: f32) -> ActionValue {
+    ActionValue::Point([x, y])
 }
 
 /// Construct the record from the shortcut's typed action. Group numbers
