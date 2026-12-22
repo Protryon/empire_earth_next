@@ -255,7 +255,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, 
 
 /// Waits for the graphics thread to pause after asking it to.
 fn pause_graphics() {
-    super::globals::graphics_post_pause();
+    super::gfx_resume_pause(false);
     let mut started = crate::rts::graphics::is_paused();
     while !started {
         ee_base::plat_core::time::sleep(1);
@@ -279,26 +279,6 @@ pub fn configure_thread_precision() {
     }
     if fp::rounding() != 0 {
         fp::set_rounding(0);
-    }
-}
-
-/// EELoadNetworkSettings: the five campaign checksums from string resources 0x32..0x34, 0x37, 0x36 (a missing
-/// string keeps the value).
-pub fn apply_network_settings() {
-    let s = super::OwnedPtr::new(super::str_new(), super::str_free);
-    for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
-        if super::wstr::resource(s.0, id as i32 as i64) == KESE_OK {
-            let text = super::wstr::bytes(s.0);
-            let value = startup_strtoul(&text) as i32;
-            use super::globals as g;
-            match k {
-                0 => g::set!(gAOCRomanChecksum, value),
-                1 => g::set!(gAOCPacificChecksum, value),
-                2 => g::set!(gAOCAsianChecksum, value),
-                3 => g::set!(gEEDemoChecksum, value),
-                _ => g::set!(gEELearningChecksum, value),
-            }
-        }
     }
 }
 

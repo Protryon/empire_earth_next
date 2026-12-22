@@ -274,7 +274,7 @@ fn load_main_screen(
     sim_world: &mut ee_sim::World,
 ) {
     if get_byte(m, 1) != 0 {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
         loop {
             if !crate::rts::graphics::is_paused() {
                 break;
@@ -282,7 +282,7 @@ fn load_main_screen(
             ee_base::plat_core::time::sleep(1);
         }
     } else {
-        super::globals::graphics_post_pause();
+        super::gfx_resume_pause(false);
         let mut started = crate::rts::graphics::is_paused();
         while !started {
             ee_base::plat_core::time::sleep(1);

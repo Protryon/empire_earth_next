@@ -638,7 +638,7 @@ impl SessHost for session_objs::Frame {
         ee_net::net::ffi_protocol::pr_status(protocol);
     }
     fn resume_graphics(&mut self) {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
         while crate::rts::graphics::is_paused() {
             ee_base::plat_core::time::sleep(1);
         }

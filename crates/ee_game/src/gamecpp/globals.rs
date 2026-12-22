@@ -154,25 +154,10 @@ macro_rules! ee_globals {
 
 ee_globals! {
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    val gAOCRomanChecksum: i32 = 1 => "?gAOCRomanChecksum@@3JA";
-    val gAOCPacificChecksum: i32 = 1 => "?gAOCPacificChecksum@@3JA";
-    val gAOCAsianChecksum: i32 = 1 => "?gAOCAsianChecksum@@3JA";
-    val gEEDemoChecksum: i32 = 1 => "?gEEDemoChecksum@@3JA";
-    val gEELearningChecksum: i32 = 1 => "?gEELearningChecksum@@3JA";
     val gBinaryChecksum: u32 = 0 => "?gBinaryChecksum@@3IA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
     val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
-}
-
-/// `gGraphics->PostResume()` (rts graphics.rs; its FFI is absent from a test binary).
-pub(crate) fn graphics_post_resume() {
-    super::gfx_resume_pause(true);
-}
-
-/// `gGraphics->PostPause()`.
-pub(crate) fn graphics_post_pause() {
-    super::gfx_resume_pause(false);
 }
 
 /// A global's value, read atomically.
@@ -229,8 +214,6 @@ mod tests {
     #[test]
     fn initial_values() {
         // the original's .data values (EELoadNetworkSettings' defaults, the space heights); the rest zero
-        assert_eq!(get!(gAOCRomanChecksum), 1);
-        assert_eq!(get!(gEELearningChecksum), 1);
         assert_eq!(get!(gBinaryChecksum), 0);
         assert!(!crate::sim_world::shared().camera.free());
         assert!(!crate::sim_world::shared().camera.following());
@@ -238,7 +221,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 9);
+        assert_eq!(NAMES.len(), 4);
         for retired in [
             "gDataPath",
             "gPhysics",

@@ -536,7 +536,6 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             if sim {
                 sim_preferences();
             }
-            super::startup::apply_network_settings();
             world.command(super::startup::update_data_paths);
             // the original tests the constant 1 here
             if !sim {

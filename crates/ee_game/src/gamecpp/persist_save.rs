@@ -297,7 +297,7 @@ pub fn load_file(
         PS_NOT_LOADED
     };
     if resume {
-        super::globals::graphics_post_resume();
+        super::gfx_resume_pause(true);
     }
     r as i32
 }

@@ -183,7 +183,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_PAUSE_POST => {
-            crate::gamecpp::globals::graphics_post_pause();
+            crate::gamecpp::gfx_resume_pause(false);
             0
         }
         EE_SCREENS_SEAX_PLAYER => player_at(&sim_world.shared, i(0) as usize) as isize,
