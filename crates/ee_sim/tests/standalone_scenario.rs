@@ -1247,7 +1247,7 @@ fn saved_startup_arms_empty_managers_and_replays_only_pending_effects_once() {
 #[test]
 fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     use ee_sim::world::{
-        game_hooks::{Access, GameWorld, OutputBatch, OutputSink},
+        game_hooks::{Access, GameWorld, LocalHost},
         outputs::Output,
     };
 
@@ -1258,16 +1258,16 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world))
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut ee_sim::World) {
-            let [Output::ScenarioWeather(change)] = batch.records() else { panic!("expected one weather change") };
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut ee_sim::World) {
+            let [Output::ScenarioWeather(change)] = &batch[..] else { panic!("expected one weather change") };
             assert!(!change.enabled);
             {
                 assert_eq!(world.storms.enabled_manager(), None);

@@ -1982,7 +1982,8 @@ const STATUS_BAD_VALUE: u32 = 8;
 fn print(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, text: &CStr) {
     use crate::world::game_hooks::Access;
     let sampled = match owner.access(std::panic::Location::caller()) {
-        Access::Connected { store, .. } | Access::Standalone(store) => sample(store, me),
+        Access::Connected(host) => sample(host, me),
+        Access::Standalone(store) => sample(store, me),
         Access::StandaloneVm(weak) => {
             let Some(store) = weak.upgrade() else { return };
             sample(store.as_ref(), me)

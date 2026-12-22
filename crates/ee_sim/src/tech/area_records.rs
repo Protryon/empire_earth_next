@@ -1383,7 +1383,7 @@ mod tests {
     fn silent_areas_release_together_after_any_queued_observer_sees_the_first_owner() {
         use crate::world::{
             effects::EffectHandle,
-            game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+            game_hooks::{Access, LocalHost, WorldStore},
         };
         use std::sync::atomic::{AtomicUsize, Ordering};
         struct Probe {
@@ -1396,15 +1396,15 @@ mod tests {
         impl GameWorld for Probe {
             fn access(&self, _: &'static Location<'static>) -> Access<'_> {
                 self.edits.fetch_add(1, Ordering::SeqCst);
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Probe {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Probe {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                assert_eq!(batch.into_records().len(), 1);
+            fn deliver_in(&self, batch: Vec<crate::world::outputs::Output>, sim_world: &mut crate::World) {
+                assert_eq!(batch.len(), 1);
                 self.callbacks.fetch_add(1, Ordering::SeqCst);
                 {
                     let w = &mut *sim_world;

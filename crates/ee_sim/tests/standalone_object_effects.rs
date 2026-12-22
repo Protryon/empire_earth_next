@@ -2532,17 +2532,17 @@ impl<'a> Graphics<'a> {
 
 impl ee_sim::world::game_hooks::GameWorld for Graphics<'_> {
     fn access(&self, _: &'static std::panic::Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
-        ee_sim::world::game_hooks::Access::Connected { store: self.store, sink: self }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
 }
 
-impl ee_sim::world::game_hooks::OutputSink for Graphics<'_> {
-    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
-        self.store.update(|world| self.deliver_in(batch, world))
+impl ee_sim::world::game_hooks::LocalHost for Graphics<'_> {
+    fn store(&self) -> &ee_sim::world::game_hooks::WorldStore {
+        self.store
     }
-    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
+    fn deliver_in(&self, batch: Vec<ee_sim::world::outputs::Output>, world: &mut ee_sim::World) {
         use ee_sim::world::outputs::{Output, ScenarioGraphic::*};
-        for output in batch.into_records() {
+        for output in batch {
             let Output::ScenarioGraphic(request) = output else { panic!("unexpected output") };
             use ee_sim::world::graphic_effects::GraphicEffectId;
             let index = |id: GraphicEffectId| self.store.shared().graphic_effects.index_of(id.handle());

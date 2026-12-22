@@ -775,22 +775,23 @@ impl WorldCell {
         else {
             return self.update_fixture(caller, f);
         };
+        let edit = |world: &mut World| {
+            self.camera.refresh(&mut world.camera);
+            let result = f(world);
+            crate::gamecpp::game_actions_cpp_host::finish_releases(world);
+            self.minimap.note(world);
+            self.status.note(world);
+            debug_assert!(
+                self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
+                "the roster changed without its mask at {caller}"
+            );
+            result
+        };
         let (result, batch) = crate::gamecpp::net::before_local_delivery(|| {
-            store.commit_at(caller, |world| {
-                self.camera.refresh(&mut world.camera);
-                let result = f(world);
-                crate::gamecpp::game_actions_cpp_host::finish_releases(world);
-                self.minimap.note(world);
-                self.status.note(world);
-                debug_assert!(
-                    self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
-                    "the roster changed without its mask at {caller}"
-                );
-                result
-            })
+            store.commit_at(caller, edit, |outputs| self.transport_for(outputs))
         });
-        if let Some(batch) = batch {
-            ee_sim::world::game_hooks::OutputSink::deliver(self, batch);
+        if let Some((outputs, transport)) = batch {
+            self.dispatch_outputs(PendingOutputs { outputs, transport });
         }
         result
     }
@@ -1059,14 +1060,25 @@ impl WorldCell {
     }
 }
 
-impl ee_sim::world::game_hooks::OutputSink for WorldCell {
-    fn deliver_in(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>, world: &mut ee_sim::World) {
-        let transport = self.transport_for(batch.records());
-        self.dispatch_in(PendingOutputs { outputs: batch.into_records(), transport }, world);
+impl ee_sim::world::game_hooks::Host for WorldCell {
+    fn session(&self) -> &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
+        #[cfg(not(test))]
+        return &self.shared;
+        #[cfg(test)]
+        self.shared.as_ref().expect("installed world")
     }
-    fn deliver(&self, batch: ee_sim::world::game_hooks::OutputBatch<'_>) {
-        let transport = self.transport_for(batch.records());
-        self.dispatch_outputs(PendingOutputs { outputs: batch.into_records(), transport });
+    fn read(&self, caller: &'static Location<'static>, read: &mut dyn FnMut(&World)) {
+        self.tick_store().read_at(caller, read);
+    }
+    fn present(&self, outputs: Vec<ee_sim::world::outputs::Output>, world: &mut World) {
+        if let Some(outputs) = self.tick_store().ready_outputs(outputs) {
+            self.dispatch_in(PendingOutputs { transport: self.transport_for(&outputs), outputs }, world);
+        }
+    }
+    fn present_waiting(&self, world: &mut World) {
+        if let Some(outputs) = self.tick_store().waiting_outputs() {
+            self.dispatch_in(PendingOutputs { transport: self.transport_for(&outputs), outputs }, world);
+        }
     }
 }
 
@@ -1074,9 +1086,9 @@ impl ee_sim::world::game_hooks::TickHost for WorldCell {
     /// The World alone. [`Self::update`] also refreshes the camera and finishes releases, which would move work between
     /// the stages of a tick.
     fn commit(&self, caller: &'static Location<'static>, edit: &mut dyn FnMut(&mut World)) {
-        use ee_sim::world::game_hooks::OutputSink;
-        if let ((), Some(batch)) = self.tick_store().commit_at(caller, edit) {
-            self.deliver(batch);
+        let ((), batch) = self.tick_store().commit_at(caller, edit, |outputs| self.transport_for(outputs));
+        if let Some((outputs, transport)) = batch {
+            self.dispatch_outputs(PendingOutputs { outputs, transport });
         }
     }
 }
@@ -1085,7 +1097,7 @@ impl ee_sim::world::game_hooks::TickHost for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        ee_sim::world::game_hooks::Access::Connected { store: &self.world, sink: self }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
 }
 
@@ -1093,8 +1105,10 @@ impl ee_sim::world::game_hooks::GameWorld for WorldCell {
 impl ee_sim::world::game_hooks::GameWorld for WorldCell {
     fn access(&self, caller: &'static Location<'static>) -> ee_sim::world::game_hooks::Access<'_> {
         self.check_access(caller);
-        let Some(store) = &self.world else { return ee_sim::world::game_hooks::Access::Fixture };
-        ee_sim::world::game_hooks::Access::Connected { store, sink: self }
+        if self.world.is_none() {
+            return ee_sim::world::game_hooks::Access::Fixture;
+        }
+        ee_sim::world::game_hooks::Access::Connected(self)
     }
     fn read(&self, caller: &'static Location<'static>, f: &mut dyn FnMut(&World)) {
         self.inspect(caller, f);

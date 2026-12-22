@@ -697,7 +697,7 @@ fn deadline_shares_the_last_edit_until_expiration_opens_a_rain_slot() {
 
 #[test]
 fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_clock() {
-    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, LocalHost, WorldStore};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
         store: WorldStore,
@@ -705,12 +705,15 @@ fn paused_weather_draws_before_pending_outputs_are_delivered_and_resamples_the_c
     }
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            assert_eq!(batch.into_records().len(), 1);
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<crate::world::outputs::Output>) {
+            assert_eq!(batch.len(), 1);
             self.deliveries.fetch_add(1, Ordering::Relaxed);
         }
     }

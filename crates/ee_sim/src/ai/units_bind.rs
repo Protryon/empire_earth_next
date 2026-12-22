@@ -110,13 +110,7 @@ impl<'a, C: Copy> CommandState<'a, C> {
         use crate::world::game_hooks::Access;
         let at = std::panic::Location::caller();
         match self.state().owner.access(at) {
-            Access::Connected { store, sink } => {
-                let (result, batch) = store.commit_at(at, run);
-                if let Some(batch) = batch {
-                    sink.deliver(batch);
-                }
-                result
-            }
+            Access::Connected(host) => (host as &dyn crate::world::game_hooks::TickHost).edit_at(at, run),
             Access::ScriptCommand(command) => command.store().write_at(at, run),
             Access::Standalone(store) => store.write_at(at, run),
             Access::StandaloneVm(_) => unreachable!("command requires a live script token"),
@@ -130,7 +124,8 @@ impl<'a, C: Copy> CommandState<'a, C> {
         use crate::world::game_hooks::Access;
         let at = std::panic::Location::caller();
         match self.state().owner.access(at) {
-            Access::Connected { store, .. } | Access::Standalone(store) => store.read_at(at, read),
+            Access::Connected(host) => host.inspect(at, read),
+            Access::Standalone(store) => store.read_at(at, read),
             Access::ScriptCommand(command) => command.store().read_at(at, read),
             Access::StandaloneVm(_) => unreachable!("query requires a live script token"),
             #[cfg(feature = "test-world")]

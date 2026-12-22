@@ -10,7 +10,7 @@ use ee_sim::ids::PlayerId;
 use ee_sim::units::physics_tick::CivNotice;
 use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 use ee_sim::world::effects::EffectHandle;
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore};
+use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost, TickHost, WorldStore};
 use ee_sim::world::Player;
 use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
@@ -478,12 +478,15 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
     }
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else { continue };
                 self.store.update(|world| match unit_id.raw() {
                     // PathUpdate opens the first edit. Queue another notice
@@ -601,12 +604,15 @@ fn final_delivery_precedes_tick_completion() {
     struct Connected(WorldStore);
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if let ee_sim::world::outputs::Output::ProposeReplant { .. } = output {
                     set_fixture_clock(&self.0, |saved| {
                         assert_eq!(saved.mNumTicksDone, 0);
@@ -1019,12 +1025,15 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
     struct Connected(WorldStore);
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output {
                     self.0.update(|world| {
                         let saved = world.saved_physics();
@@ -1067,12 +1076,15 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
     struct Replacing(WorldStore);
     impl GameWorld for Replacing {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Replacing {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Replacing {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
                     self.0.update(|world| {
                         *world = World::new();
@@ -1195,11 +1207,7 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
     impl Host {
         /// The game's edit: what it queued is delivered before it returns.
         fn edit<R>(&self, edit: impl FnOnce(&mut World) -> R) -> R {
-            let (result, batch) = self.store.commit_at(std::panic::Location::caller(), edit);
-            if let Some(batch) = batch {
-                self.deliver(batch);
-            }
-            result
+            (self as &dyn TickHost).edit(edit)
         }
         fn note(&self, what: &str) {
             let line = self.store.inspect(|world| {
@@ -1218,12 +1226,15 @@ fn a_connected_tick_delivers_its_outputs_in_order() {
     }
     impl GameWorld for Host {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Host {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Host {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<ee_sim::world::outputs::Output>) {
+            for output in batch {
                 let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else {
                     self.note("other");
                     continue;

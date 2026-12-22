@@ -31,7 +31,7 @@ use ee_sim::units::tick_driver::{offline, CivilizationInputs, TickDriver, Weathe
 use ee_sim::units::{player, script, world_save::OrderSection};
 use ee_sim::world::effect_store::EffectStore;
 use ee_sim::world::effects::{EffectHandle, EffectPlace};
-use ee_sim::world::game_hooks::{Access, GameWorld, OutputBatch, OutputSink, TickHost, WorldStore};
+use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost, TickHost, WorldStore};
 use ee_sim::world::graphic_effects::EffectRow;
 use ee_sim::world::outputs::Output;
 use ee_sim::world::preload::PreloadPost;
@@ -235,22 +235,23 @@ pub(super) struct Connected<'a>(pub(super) &'a dyn GameWorld);
 
 impl TickHost for Connected<'_> {
     fn commit(&self, caller: &'static std::panic::Location<'static>, edit: &mut dyn FnMut(&mut World)) {
-        let Access::Connected { store, sink } = self.0.access(caller) else { panic!("expected a connected session") };
-        if let ((), Some(batch)) = store.commit_at(caller, edit) {
-            sink.deliver(batch);
-        }
+        let Access::Connected(host) = self.0.access(caller) else { panic!("expected a connected session") };
+        host.commit(caller, edit);
     }
 }
 
 impl GameWorld for Driver {
     fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-        Access::Connected { store: &self.store, sink: self }
+        Access::Connected(self)
     }
 }
 
-impl OutputSink for Driver {
-    fn deliver(&self, batch: OutputBatch<'_>) {
-        let records = batch.into_records();
+impl LocalHost for Driver {
+    fn store(&self) -> &WorldStore {
+        &self.store
+    }
+    fn deliver(&self, batch: Vec<Output>) {
+        let records = batch;
         self.delivered.lock().unwrap().extend(records);
     }
 }

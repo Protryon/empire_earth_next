@@ -547,7 +547,8 @@ impl ClassSnapshot {
             (s.graphic_effects.clone(), s.graphics.clone(), s.sounds.clone())
         };
         let (effects, graphics, sounds) = match owner.access(std::panic::Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => catalogs(&store.shared()),
+            Access::Standalone(store) => catalogs(&store.shared()),
+            Access::Connected(host) => catalogs(host.session()),
             Access::ScriptCommand(command) => catalogs(command.resources()),
             Access::StandaloneVm(weak) => catalogs(&weak.upgrade().expect("closed Lua session").shared()),
             #[cfg(any(test, feature = "test-world"))]
