@@ -133,6 +133,18 @@ impl UnitAddress for SavedComplex {
 
 pub trait UnitAddress: Copy {
     fn handle(self, world: &crate::World) -> u64;
+    /// The unit at `handle`, which is this address's own.
+    fn id(self, world: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
+        world.units().id_of_handle(handle)
+    }
+}
+impl UnitAddress for super::rec::UnitRef {
+    fn handle(self, _: &crate::World) -> u64 {
+        self.handle
+    }
+    fn id(self, world: &crate::World, _: u64) -> Option<crate::ids::UnitId> {
+        self.id_in(world.units())
+    }
 }
 impl UnitAddress for u64 {
     fn handle(self, _: &crate::World) -> u64 {
@@ -153,7 +165,7 @@ impl UnitQueries {
 impl<U: UnitAddress> UnitQueries<U> {
     pub(crate) fn resolve<'w>(&self, world: &'w crate::World) -> Target<'w> {
         let handle = self.unit.handle(world);
-        Target { world, handle, unit: world.units().id_of_handle(handle), dispatch: self.class }
+        Target { world, handle, unit: self.unit.id(world, handle), dispatch: self.class }
     }
 
     pub(crate) fn inspect_target_for<R>(

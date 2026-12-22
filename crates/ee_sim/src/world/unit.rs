@@ -97,6 +97,37 @@ impl From<UnitId> for UnitKey {
     }
 }
 
+/// A unit resolved once and carried through the phases of its update. The handle names it to code that still takes
+/// handles. The id finds its entry without a search and stops finding it when that unit is removed, so it may cross
+/// a callback. A bare handle converts to a reference that is searched for at each use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitRef {
+    pub handle: u64,
+    pub id: Option<UnitId>,
+}
+
+impl From<u64> for UnitRef {
+    fn from(handle: u64) -> Self {
+        Self { handle, id: None }
+    }
+}
+
+impl From<UnitRef> for UnitKey {
+    fn from(unit: UnitRef) -> Self {
+        unit.id.map_or(Self::Handle(unit.handle), Self::Id)
+    }
+}
+
+impl UnitRef {
+    pub(crate) fn id_in(self, units: &Units) -> Option<UnitId> {
+        self.id.or_else(|| units.id_of_handle(self.handle))
+    }
+
+    pub(crate) fn get_in(self, units: &Units) -> Option<&Unit> {
+        units.get(self.id_in(units)?)
+    }
+}
+
 impl From<SavedUnitId> for UnitKey {
     fn from(id: SavedUnitId) -> Self {
         Self::SavedOrLegacy(id)

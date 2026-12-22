@@ -7,6 +7,7 @@ use crate::units::eu_more::record::UnitEdit;
 use crate::units::script::{self, Trigger};
 use crate::units::step::UnitStep;
 use crate::units::store::EeUnitRecord;
+use crate::units::rec::UnitRef;
 use crate::units::uck_kinds::{ActionChange, ClassUpdate};
 use std::ops::ControlFlow::{self, Break, Continue};
 
@@ -178,8 +179,9 @@ impl UnitStep<'_> {
             .map_or(0, |c| c.as_handle())
     }
     fn change_command(&mut self, action: u64) -> ActionChange {
-        UnitEdit::Command(action).apply_in(self.world, self.handle);
-        ActionChange::for_unit(self.world, self.handle)
+        let unit = self.unit();
+        UnitEdit::Command(action).apply_in(self.world, unit);
+        ActionChange::for_unit(self.world, unit)
     }
 }
 
@@ -327,9 +329,10 @@ impl AiStep {
     pub(super) fn tick(
         &mut self,
         world: &mut crate::World,
-        unit: u64,
+        unit: impl Into<UnitRef>,
         answer: Option<Answer>,
     ) -> ControlFlow<Option<ClassUpdate>, Effect> {
+        let unit = unit.into();
         match self.advance(UnitStep::for_tick(world, unit), answer) {
             Some(effect) => Continue(effect),
             None => Break(ClassUpdate::for_unit(world, unit)),
@@ -404,7 +407,7 @@ impl AiStep {
                     if check_idle {
                         self.phase = Phase::CheckIdle;
                     }
-                    return Some(Effect::Changed(ActionChange::for_unit(step.world, step.handle)));
+                    return Some(Effect::Changed(ActionChange::for_unit(step.world, step.unit())));
                 }
                 Phase::AfterCamouflage(action) => {
                     self.phase = Phase::CheckIdle;
@@ -413,7 +416,7 @@ impl AiStep {
                 Phase::CheckIdle => {
                     let state = step.read_ai(Some(self.id), 0).unit.state;
                     if state.command as u32 == EEUnitActionID::kActionIdle as u32 {
-                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(350)).apply_in(step.world, step.handle);
+                        UnitEdit::NextTriggerTime(self.before[2].wrapping_add(350)).apply_in(step.world, step.unit());
                     }
                 }
                 Phase::Finish => {

@@ -13,6 +13,7 @@
 //! the C++ order; no random draw.
 
 pub(crate) use super::cu_records::FinalRelease;
+use super::rec::UnitRef;
 use crate::units::store::EeUnitRecord;
 
 /// `UpdateReloadTimer` / `UpdateTargetSearchTimer`: a timer above 0 counted down by the tick, not below 0; `None`
@@ -213,15 +214,24 @@ pub(crate) struct UnitStep<'w> {
 }
 
 impl<'w> UnitStep<'w> {
-    pub(super) fn new(world: &'w mut crate::World, handle: u64, capture: bool) -> Self {
-        let key = world.units().id_of_handle(handle);
-        let id = key.and_then(|id| world.units().get(id)).map_or(0, |u| u.rts.mUnitID);
-        Self { world, handle, key, id, capture }
+    pub(super) fn new(world: &'w mut crate::World, unit: impl Into<UnitRef>, capture: bool) -> Self {
+        let unit = unit.into();
+        let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
+        let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
+        let key = row.map(|(key, _)| key);
+        Self { world, handle: unit.handle, key, id, capture }
     }
 
-    pub(crate) fn for_tick(world: &'w mut crate::World, handle: u64) -> Self {
+    /// The step of a unit named by its handle, or resolved earlier in its update. A resolved unit that has gone
+    /// since keeps its handle and has no key.
+    pub(crate) fn for_tick(world: &'w mut crate::World, unit: impl Into<UnitRef>) -> Self {
         let capture = world.shared.recording.active();
-        Self::new(world, handle, capture)
+        Self::new(world, unit, capture)
+    }
+
+    /// This step's unit for a later phase, or for a query under the same borrow.
+    pub(crate) fn unit(&self) -> UnitRef {
+        UnitRef { handle: self.handle, id: self.key }
     }
 
     pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {

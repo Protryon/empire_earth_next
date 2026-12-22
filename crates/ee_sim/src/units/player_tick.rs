@@ -494,6 +494,7 @@ mod sweep {
     use crate::app::capture::Recording;
     use crate::units::{
         ai, notes,
+        rec::UnitRef,
         tick::{UnitSweep, UnitTurn},
         uck_kinds,
         update::Read,
@@ -504,7 +505,7 @@ mod sweep {
 
     struct ActiveAi {
         id: u32,
-        unit: u64,
+        unit: UnitRef,
         step: ai::AiStep,
     }
 
@@ -520,7 +521,7 @@ mod sweep {
     enum Work {
         Begin,
         Player(PlayerTick, u64, PlayerAction),
-        Unit(u32, u64, UnitTurn),
+        Unit(u32, UnitRef, UnitTurn),
         Effect(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
         Sequence(u32, Sequence, ClassAction),
@@ -580,8 +581,7 @@ mod sweep {
                 }
                 Resume::NextUnit => {}
             }
-            let Some((id, address, turn)) = sweep.units.next(world) else { return };
-            let unit = address as u64;
+            let Some((id, unit, turn)) = sweep.units.next(world) else { return };
             // A pending player notification can replace this registration.
             // Keep the sampled handle across delivery in that case. Otherwise
             // begin AI while the world that resolved this slot is still borrowed.
@@ -610,7 +610,7 @@ mod sweep {
                 Work::Player(tick, player, action) => Resume::Player(tick.run_action(owner, player, action, sim_world)),
                 Work::Unit(id, unit, turn) => {
                     if let Some(trace) = &self.trace {
-                        trace.set_unit(if unit == 0 { 0 } else { id });
+                        trace.set_unit(if unit.handle == 0 { 0 } else { id });
                     }
                     match turn {
                         UnitTurn::Ai => Resume::Ai(ActiveAi { id, unit, step: ai::AiStep::new() }, None),
@@ -618,7 +618,7 @@ mod sweep {
                     }
                 }
                 Work::Effect(active, effect) => {
-                    let answer = effect.deliver(owner, active.unit, sim_world);
+                    let answer = effect.deliver(owner, active.unit.handle, sim_world);
                     Resume::Ai(active, answer)
                 }
                 Work::Class(id, class) => self.start_class(owner, id, class, sim_world)?,

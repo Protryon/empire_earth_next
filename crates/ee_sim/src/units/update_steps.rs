@@ -9,6 +9,7 @@ use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::game::update_effects;
 
+use super::rec::UnitRef;
 use super::unit_queries::UnitQueries;
 use super::update::{Action, Completion, MiningTick, Read, TickData, UpdateSequence, UpdateSteps};
 use super::update_views::{UnitStore, UpdateTrace};
@@ -27,7 +28,7 @@ pub(super) struct Sequence {
 pub(super) type ClassAction = Action<super::goal_obj::GoalCall>;
 
 impl Sequence {
-    fn queries(&self) -> UnitQueries {
+    fn queries(&self) -> UnitQueries<UnitRef> {
         UnitQueries { unit: self.target.unit, class: self.class }
     }
 
@@ -47,7 +48,7 @@ impl Sequence {
             LiveUpdate { owner, queries: self.queries(), capture: self.capture.as_deref(), conversion_due: false };
         let next = action.run(self.kind, self.target.frame, &mut effects, sim_world);
         if effects.conversion_due {
-            people::convert_due(owner, self.class, self.target.unit, sim_world);
+            people::convert_due(owner, self.class, self.target.unit.handle, sim_world);
         }
         next
     }
@@ -55,14 +56,14 @@ impl Sequence {
 
 struct LiveUpdate<'a> {
     owner: &'a dyn crate::world::game_hooks::GameWorld,
-    queries: UnitQueries,
+    queries: UnitQueries<UnitRef>,
     capture: Option<&'a crate::app::capture::Recording>,
     conversion_due: bool,
 }
 
 struct LiveTick<'w> {
     world: &'w mut crate::World,
-    queries: UnitQueries,
+    queries: UnitQueries<UnitRef>,
     capture: Option<&'w crate::app::capture::Recording>,
     id: u32,
 }
@@ -88,6 +89,10 @@ impl LiveTick<'_> {
     }
 }
 impl LiveUpdate<'_> {
+    fn by_handle(&self) -> UnitQueries {
+        UnitQueries { unit: self.queries.unit.handle, class: self.queries.class }
+    }
+
     fn note(&self, op: i32, a: i64, b: i64) {
         if let Some(owner) = self.capture {
             owner.unit_notes().update(op, a, b);
@@ -138,7 +143,7 @@ impl TickData for LiveTick<'_> {
             .is_some_and(|u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
     }
     fn record(&self) -> Option<crate::units::store::EeUnitRecord> {
-        self.world.update_record(self.id, self.queries.unit)
+        self.world.update_record(self.id, self.queries.unit.handle)
     }
     fn recorded_stats(&self, handle: u64) -> Option<crate::units::stats::EeUnitStatsRecord> {
         crate::units::stats::stats_of(self.world, handle)
@@ -265,7 +270,7 @@ impl TickData for LiveTick<'_> {
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);
-        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit);
+        let player = crate::units::player_units::Roster::OwnerOf(self.queries.unit.handle);
         crate::units::player_stats::series(player, 7).raise_in(self.world, 1);
     }
     fn mine_resource_type(&self) -> i32 {
@@ -283,7 +288,7 @@ impl TickData for LiveTick<'_> {
     fn combat_timers(&mut self) {
         self.timer_note(26);
         self.timer_note(27);
-        people::combat_timers(self.world, self.queries.unit);
+        people::combat_timers(self.world, self.queries.unit.handle);
     }
     fn clear_conversion_start(&mut self) {
         UnitStore::ConversionStart(0).commit_update(self.world, self.queries.unit, UpdateTrace { code: 44, value: 0 });
@@ -328,15 +333,15 @@ impl TickData for LiveTick<'_> {
     }
     fn rotting(&mut self) -> i32 {
         self.timer_note(34);
-        people::rotting_time(self.world, self.queries.unit)
+        people::rotting_time(self.world, self.queries.unit.handle)
     }
     fn heal_search_timer(&mut self) {
         self.timer_note(35);
-        people::heal_search(self.world, self.queries.unit);
+        people::heal_search(self.world, self.queries.unit.handle);
     }
     fn resources_rotting(&mut self) {
         self.timer_note(47);
-        people::resources_rotting(self.world, self.queries.unit);
+        people::resources_rotting(self.world, self.queries.unit.handle);
     }
     fn set_open_fraction(&mut self, fraction: f32) {
         UnitStore::Gate(fraction).commit_update(
@@ -349,7 +354,7 @@ impl TickData for LiveTick<'_> {
         if let Some(owner) = self.capture {
             owner.unit_notes().update(52, i64::from(opacity.to_bits()), 0);
         }
-        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit);
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(self.world.units_mut(), self.queries.unit.handle);
     }
 }
 
@@ -357,14 +362,14 @@ impl UpdateSteps for LiveUpdate<'_> {
     type Heal = super::goal_obj::GoalCall;
     fn goal_queues(&mut self, sim_world: &mut crate::World) {
         self.note(51, 0, 0);
-        crate::units::goals::tick(self.owner, &self.queries, sim_world);
+        crate::units::goals::tick(self.owner, &self.by_handle(), sim_world);
     }
     fn hide_conversion_effects(&mut self, sim_world: &mut crate::World) {
         self.note(46, 0, 0);
         people::hide_effects(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -372,53 +377,53 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(45, 0, 0);
         crate::units::cu_world::release_conversion_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn start_production(&mut self, sim_world: &mut crate::World) {
         crate::units::cu_body::start_production(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn goal_work(&mut self, heal: Self::Heal, sim_world: &mut crate::World) {
-        heal.invoke_in(self.owner, (self.queries.unit, 0), sim_world);
+        heal.invoke_in(self.owner, (self.queries.unit.handle, 0), sim_world);
     }
     fn refresh_sound(&mut self, sim_world: &mut crate::World) {
         self.note(30, 0, 0);
         crate::units::uc_body::refresh_sound(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn turrets(&mut self, sim_world: &mut crate::World) {
         self.note(22, 0, 0);
-        crate::units::uc_body::game::Game::for_owner(self.owner).update_turrets(self.queries.unit, sim_world);
+        crate::units::uc_body::game::Game::for_owner(self.owner).update_turrets(self.queries.unit.handle, sim_world);
     }
 
     fn physics_step(&mut self, sim_world: &mut crate::World) {
         self.note(21, 0, 0);
-        crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit, sim_world);
+        crate::units::pm::step_of_class_in(self.owner, self.queries.class, self.queries.unit.handle, sim_world);
     }
     fn wheels(&mut self, sim_world: &mut crate::World) {
         self.note(23, 0, 0);
-        update_wheels(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit, sim_world);
+        update_wheels(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit.handle, sim_world);
     }
     fn orbitals(&mut self, sim_world: &mut crate::World) {
         self.note(24, 0, 0);
-        update_orbitals(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit, sim_world);
+        update_orbitals(&mut crate::units::uc_body::game::Game::for_owner(self.owner), self.queries.unit.handle, sim_world);
     }
     fn effects(&mut self, sim_world: &mut crate::World) {
         self.note(25, 0, 0);
-        update_effects(self.owner, self.queries.class, self.queries.unit, sim_world);
+        update_effects(self.owner, self.queries.class, self.queries.unit.handle, sim_world);
     }
     fn update_citizen(&mut self, sim_world: &mut crate::World) {
         self.note(42, 0, 0);
-        people::citizen(self.owner, self.queries.unit, sim_world);
+        people::citizen(self.owner, self.queries.unit.handle, sim_world);
     }
     fn update_conversion(&mut self) {
         self.note(43, 0, 0);
@@ -430,7 +435,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::cls_status_host::ee_units_st_camouflage_in(
             self.owner,
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -439,7 +444,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         animate(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         )
     }
@@ -449,7 +454,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         fire_on_attack_frame(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             steps,
             frame,
             sim_world,
@@ -460,7 +465,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         regenerate(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -469,7 +474,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_animal(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -478,7 +483,7 @@ impl UpdateSteps for LiveUpdate<'_> {
         crate::units::uc_body::update_building(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
@@ -487,20 +492,20 @@ impl UpdateSteps for LiveUpdate<'_> {
         update_resource_unit(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }
     fn next_flight_state(&mut self, sim_world: &crate::World) -> u32 {
         self.note(49, 0, 0);
-        crate::units::ucn_noted::next_flight_state(self.owner, self.queries, sim_world)
+        crate::units::ucn_noted::next_flight_state(self.owner, self.by_handle(), sim_world)
     }
     fn update_armed(&mut self, sim_world: &mut crate::World) {
         self.note(54, 0, 0);
         ucb_release::update_armed(
             &mut crate::units::uc_body::game::Game::for_owner(self.owner),
             self.queries.class,
-            self.queries.unit,
+            self.queries.unit.handle,
             sim_world,
         );
     }

@@ -1,6 +1,7 @@
 //! World-backed class operations and atomic edits to unit fields.
 
 use crate::units::actions::*;
+use crate::units::rec::UnitRef;
 
 use crate::world::view::UnitView;
 
@@ -69,13 +70,13 @@ pub(super) struct UpdateTrace {
 }
 
 impl UnitStore {
-    pub(super) fn commit_update(self, world: &mut crate::World, unit: u64, trace: UpdateTrace) {
+    pub(super) fn commit_update(self, world: &mut crate::World, unit: impl Into<UnitRef>, trace: UpdateTrace) {
         let note = world.shared.recording.active().then_some((trace.code, trace.value, 0));
-        PendingStore::Ready(self).commit_in(world, unit, 0, note);
+        PendingStore::Ready(self).commit_in(world, unit.into(), 0, note);
     }
 
-    pub(super) fn apply_in(self, world: &mut crate::World, unit: u64) -> bool {
-        let Some(id) = world.units().id_of_handle(unit) else { return false };
+    pub(super) fn apply_in(self, world: &mut crate::World, unit: impl Into<UnitRef>) -> bool {
+        let Some(id) = unit.into().id_in(world.units()) else { return false };
         let Some(entry) = world.units_mut().get_mut(id) else { return false };
         if entry.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return false;
@@ -163,7 +164,7 @@ impl PendingStore {
     /// An action can make several consecutive writes. Resolve each store against the
     /// previous one's result and issue its note immediately before changing the unit.
     pub(super) fn commit_action(self, step: &mut super::step::UnitStep<'_>, class: u64, note: (i32, i64, i64)) {
-        self.commit_in(step.world, step.handle, class, step.capture.then_some(note));
+        self.commit_in(step.world, step.unit(), class, step.capture.then_some(note));
     }
 
     #[cfg(test)]
@@ -177,7 +178,7 @@ impl PendingStore {
         owner.update(|world| self.commit_action(&mut super::step::UnitStep::for_tick(world, unit), class_handle, note));
     }
 
-    fn commit_in(self, world: &mut crate::World, unit: u64, class: u64, note: Option<(i32, i64, i64)>) {
+    fn commit_in(self, world: &mut crate::World, unit: UnitRef, class: u64, note: Option<(i32, i64, i64)>) {
         let edit = self.resolve(world, unit, class);
         // An attempted store was recorded even if an earlier callback removed
         // its unit or class. Avoid reacquiring World just for that fallback.
@@ -194,10 +195,10 @@ impl PendingStore {
         }
     }
 
-    fn resolve(self, world: &crate::World, unit: u64, class: u64) -> Option<UnitStore> {
+    fn resolve(self, world: &crate::World, unit: UnitRef, class: u64) -> Option<UnitStore> {
         let host = || crate::world::ClassView::from_world_handle(world, class);
         let stats = || {
-            let u = UnitView::from_world_handle(world, unit)?;
+            let u = UnitView::from_world_id(world, unit.id_in(world.units())?)?;
             if !u.is_complex() {
                 return None;
             }

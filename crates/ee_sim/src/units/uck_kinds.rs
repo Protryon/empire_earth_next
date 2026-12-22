@@ -1,5 +1,5 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
-use crate::units::{actions::ActionSequence, kinds::*, update::UpdateSequence};
+use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Action {
@@ -25,7 +25,8 @@ impl ActionChange {
         Self::for_unit(world, crate::units::rec::complex_handle_in(world, part))
     }
 
-    pub(crate) fn for_unit(world: &crate::World, unit: u64) -> Self {
+    pub(crate) fn for_unit(world: &crate::World, unit: impl Into<UnitRef>) -> Self {
+        let unit = unit.into();
         Self::read(super::unit_queries::UnitQueries { unit, class: 0 }.resolve(world).current_class())
     }
 
@@ -191,10 +192,12 @@ pub(super) struct ClassUpdate {
 }
 
 impl ClassUpdate {
-    pub(super) fn for_unit(world: &mut crate::World, handle: u64) -> Option<Self> {
-        let unit = world.units().get_by_handle(handle)?;
+    pub(super) fn for_unit(world: &mut crate::World, unit: impl Into<UnitRef>) -> Option<Self> {
+        let id = unit.into().id_in(world.units())?;
+        let unit = world.units().get(id)?;
         let class = world.class(unit.unit.mUnitClass?)?;
-        let step = Self::read(world, unit, class);
+        let mut step = Self::read(world, unit, class);
+        step.target.unit.id = Some(id);
         if step.update == Update::Bomb {
             if let Some(blink) = super::ucs_shots::BombBlink::read(world, unit, class) {
                 blink.apply(world);
@@ -468,7 +471,7 @@ pub mod game {
         update: ClassUpdate,
         sim_world: &mut crate::World,
     ) -> Option<crate::units::update_steps::Sequence> {
-        let unit = update.target.unit;
+        let unit = update.target.unit.handle;
         let class = update.class;
         match update.update {
             Update::Sequence(kind) => {
