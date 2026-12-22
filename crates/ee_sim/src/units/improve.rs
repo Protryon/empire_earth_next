@@ -270,7 +270,7 @@ pub fn ee_units_improve_cost(improvement: i32) -> i32 {
 
 /// `kUnitCategoryBomb`, `kUnitTypeX04RomanLegionnaire` (ee/EEUnitClassIDs.h)
 const CATEGORY_BOMB: u64 = 0xb;
-const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u64 = 0x2dc;
+const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u64 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u64;
 
 /// A `bool` member's value.
 fn flag(b: &bool) -> bool {

@@ -24,16 +24,16 @@ const CATEGORY_BOMB: i32 = 0xb;
 const CATEGORY_MISSILE: i32 = 0xc;
 const CATEGORY_TORPEDO: i32 = 0x14;
 const CATEGORY_GATE: u32 = 0x19;
-const TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
-const TYPE_BALLOON_OBSERVATION: u32 = 0x5a;
-const TYPE_HURRICANE: u32 = 0xb6;
-const TYPE_WAYPOINT: u32 = 0x104;
-const TYPE_TANK_OBSTACLE: u32 = 0x148;
-const TYPE_VOLCANO: u32 = 0x16e;
-const TYPE_X11_PROPHET: u32 = 0x1db;
-const TYPE_FLARE2: u32 = 0x1dd;
-const TYPE_BALLOON_HOT_AIR: u32 = 0x1ff;
-const TYPE_ANTI_MATTER_STORM: u32 = 0x294;
+const TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+const TYPE_BALLOON_OBSERVATION: u32 = ee_data::known::unit::A_BALLOON10_OBSERVATION_BALLOON as u32;
+const TYPE_HURRICANE: u32 = ee_data::known::unit::HURRICANE as u32;
+const TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
+const TYPE_TANK_OBSTACLE: u32 = ee_data::known::unit::B_TANK_OBSTACLE as u32;
+const TYPE_VOLCANO: u32 = ee_data::known::unit::VOLCANO as u32;
+const TYPE_X11_PROPHET: u32 = ee_data::known::unit::X11_HAUPTMANN_DURER_PROPHET as u32;
+const TYPE_FLARE2: u32 = ee_data::known::unit::X_FLARE_2 as u32;
+const TYPE_BALLOON_HOT_AIR: u32 = ee_data::known::unit::A_BALLOON09_HOT_AIR_BALLOON as u32;
+const TYPE_ANTI_MATTER_STORM: u32 = ee_data::known::unit::ANTI_MATTER_STORM as u32;
 /// the anti-air ammunition (`mAmmoType` 0x3c): its targets by the damage table
 pub(crate) const AMMO_ANTI_AIR: i32 = 0x3c;
 

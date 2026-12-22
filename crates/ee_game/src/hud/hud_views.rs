@@ -38,8 +38,8 @@ const CATEGORY_LAND_CITIZEN: u64 = 6;
 const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 pub(crate) const CATEGORY_GATE: u64 = 0x19;
 /// `kUnitTypeAirport`, `kUnitTypeMarketCP`.
-const TYPE_AIRPORT: u64 = 0x42;
-const TYPE_MARKET_CP: u64 = 0x321;
+const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
+const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 /// `kTechEpochAtomicWW2` (ee/EETechTreeTechID.h).
 const EPOCH_ATOMIC_WW2: i64 = 10;
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.

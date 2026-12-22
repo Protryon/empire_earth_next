@@ -22,8 +22,8 @@ use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD, CP_RESO
 /// cbindgen:ignore
 pub(crate) mod names {
     pub(crate) const CP_RESOURCE_STONE: i32 = 4;
-    pub(crate) const CP_TYPE_FORAGE: i32 = 0x37;
-    pub(crate) const CP_TYPE_FISH: i32 = 0x13b;
+    pub(crate) const CP_TYPE_FORAGE: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
+    pub(crate) const CP_TYPE_FISH: i32 = ee_data::known::unit::RES_FISH;
     pub(crate) const CP_AI_KIND_NONE: i32 = 0;
     pub(crate) const CP_TECH_NONE: i32 = 100000;
     pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
@@ -45,8 +45,25 @@ pub(crate) mod names {
     pub(crate) const CP_EPOCH_DIGITAL: i32 = 12;
     pub(crate) const CP_EPOCH_SPACE: i32 = 14;
     /// the obsolete unit types the retire cheat kills
-    pub(crate) const CP_RETIRED_TYPES: [i32; 17] =
-        [0xb, 0xe, 0x10, 0x11, 0x19, 0x36, 0x40, 0x60, 0x69, 0x6b, 0x8b, 0x8e, 0x90, 0x135, 0x137, 0x138, 0x170];
+    pub(crate) const CP_RETIRED_TYPES: [i32; 17] = [
+        ee_data::known::unit::ARCH06_CAVALRY_ARCHER,
+        ee_data::known::unit::GUN_SPEAR04_STONE_THROWER,
+        ee_data::known::unit::ARCH05_CROSS_BOW,
+        ee_data::known::unit::ARCH06_LONG_BOW,
+        ee_data::known::unit::INF04_PHALANX,
+        ee_data::known::unit::B_ARCHERY_RANGE,
+        ee_data::known::unit::B_STABLE,
+        ee_data::known::unit::INF05_PILUM,
+        ee_data::known::unit::GUN_SIEGE06_TREBUCHET,
+        ee_data::known::unit::GUN_SIEGE09_SERPENTINE_CANNON,
+        ee_data::known::unit::CAV06_KNIGHT,
+        ee_data::known::unit::GUN_CANNON09_BRONZE_CANNON,
+        ee_data::known::unit::GUN_SPEAR06_BALISTAE,
+        ee_data::known::unit::S09_ROYAL_GALLEON,
+        ee_data::known::unit::CAV07_CARABINEERS_GUN,
+        ee_data::known::unit::CAV09_IMPERIAL_CUIRASSIER_SWORD,
+        ee_data::known::unit::INF08_HALBERDIER,
+    ];
 }
 pub(crate) use names::*;
 

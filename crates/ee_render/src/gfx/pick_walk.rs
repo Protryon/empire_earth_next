@@ -310,8 +310,8 @@ const CATEGORY_PROJECTILE: u32 = 9;
 const CATEGORY_BOMB: u32 = 0xb;
 const CATEGORY_MISSILE: u32 = 0xc;
 const CATEGORY_TORPEDO: u32 = 0x14;
-const TYPE_CITIZEN: u32 = 0x20;
-const TYPE_FEMALE_CITIZEN: u32 = 0x1e0;
+const TYPE_CITIZEN: u32 = ee_data::known::unit::CITIZEN as u32;
+const TYPE_FEMALE_CITIZEN: u32 = ee_data::known::unit::FEMALE_CITIZEN as u32;
 
 /// Projectiles, bombs and missiles but the ICBM (and with `torpedoes` the torpedoes) are never selected.
 fn is_shot(u: &EeGfxPickBoxUnit, torpedoes: bool) -> bool {

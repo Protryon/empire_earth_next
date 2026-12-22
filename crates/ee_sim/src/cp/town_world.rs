@@ -34,7 +34,7 @@ fn patrol_in(w: &crate::World, town: u64, player: u64) -> Option<crate::ids::Pat
         let Some(tile) = map.tile(point.x as i64, point.y as i64) else { continue };
         for &handle in tile.units() {
             let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { continue };
-            if u.class_in(w).is_some_and(|c| c.unit_type() == 0xdf)
+            if u.class_in(w).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::PATHPOINT)
                 && u.player_in(w).map_or(0, |p| p.handle()) == player
             {
                 if let Some(group) = u.complex_unit_in(w).and_then(|c| c.patrol_group_id()) {

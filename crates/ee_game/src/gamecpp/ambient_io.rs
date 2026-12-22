@@ -63,9 +63,9 @@ fn sample_id(object: P) -> u32 {
 
 // ee/EEUnitClassIDs.h, ee/EEUnitGoal.h, ee/EETechTreeTechID.h, ee/EEResourceType.h
 const CATEGORY_LAND_CITIZEN: u32 = 6;
-const TYPE_FARM: u32 = 0x2a;
-const TYPE_RES_GOAT: u32 = 0x146;
-const TYPE_RES_EAGLE: u32 = 0x147;
+const TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+const TYPE_RES_GOAT: u32 = ee_data::known::unit::RES_GOAT as u32;
+const TYPE_RES_EAGLE: u32 = ee_data::known::unit::RES_EAGLE as u32;
 const FAMILY_BOMBER: u32 = 0x14;
 const GOAL_ATTACK_UNIT: i64 = 2;
 const EPOCH_STONE: i32 = 1;

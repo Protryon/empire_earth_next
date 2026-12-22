@@ -499,7 +499,7 @@ fn remove_point(world: &mut crate::World, group: u64, unit: u64) -> bool {
 
 /// `kUnitTypePathPoint`
 #[cfg(not(test))]
-const UNIT_TYPE_PATH_POINT: u16 = 0xdf;
+const UNIT_TYPE_PATH_POINT: u16 = ee_data::known::unit::PATHPOINT as u16;
 
 fn tile_of(world: &crate::World, handle: u64) -> (i64, i64) {
     world.units().get_by_handle(handle).map_or((0, 0), |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))

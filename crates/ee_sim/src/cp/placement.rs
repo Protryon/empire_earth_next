@@ -8,6 +8,7 @@
 //! operations, `UMFloatToLong` as [`float_to_long`], the shuffles' draws through the C++ generator and the sorts with
 //! ties through the C++ `std::sort` ([`sort_by_key`]).
 
+use ee_data::known::unit;
 use std::collections::BTreeSet;
 
 use ee_base::random::float_to_long;
@@ -22,50 +23,52 @@ use super::resource_center as rc;
 // header: their bare names would clash)
 /// cbindgen:ignore
 pub(crate) mod names {
-    pub(crate) const CP_TYPE_CITIZEN: i32 = 0x20;
-    pub(crate) const CP_TYPE_BARRACKS: i32 = 0x22;
-    pub(crate) const CP_TYPE_TOWN_CENTER: i32 = 0x23;
-    pub(crate) const CP_TYPE_DOCK: i32 = 0x24;
-    pub(crate) const CP_TYPE_HOUSE: i32 = 0x25;
-    pub(crate) const CP_TYPE_TEMPLE: i32 = 0x27;
-    pub(crate) const CP_TYPE_CAPITOL: i32 = 0x29;
-    pub(crate) const CP_TYPE_FARM: i32 = 0x2a;
-    pub(crate) const CP_TYPE_SETTLEMENT: i32 = 0x2b;
-    pub(crate) const CP_TYPE_GUARD_TOWER_PALEO: i32 = 0x2f;
-    pub(crate) const CP_TYPE_GRANARY: i32 = 0x34;
-    pub(crate) const CP_TYPE_ARCHERY_RANGE: i32 = 0x36;
-    pub(crate) const CP_TYPE_FORAGE_BUSH: i32 = 0x37;
-    pub(crate) const CP_TYPE_UNIVERSITY: i32 = 0x3c;
-    pub(crate) const CP_TYPE_HOSPITAL: i32 = 0x3e;
-    pub(crate) const CP_TYPE_SIEGE_FACTORY: i32 = 0x3f;
-    pub(crate) const CP_TYPE_STABLE: i32 = 0x40;
-    pub(crate) const CP_TYPE_NAVY_YARD: i32 = 0x41;
-    pub(crate) const CP_TYPE_AIRPORT: i32 = 0x42;
-    pub(crate) const CP_TYPE_MISSILE_BASE: i32 = 0x43;
-    pub(crate) const CP_TYPE_TANK_FACTORY: i32 = 0x44;
-    pub(crate) const CP_TYPE_CYBER_FACTORY: i32 = 0x45;
-    pub(crate) const CP_TYPE_FISHING_BOAT_STONE: i32 = 0x6c;
-    pub(crate) const CP_TYPE_AA_GUN_88MM: i32 = 0x91;
-    pub(crate) const CP_TYPE_AA_MISSILE_TOWER: i32 = 0x93;
-    pub(crate) const CP_TYPE_PATH_POINT: i32 = 0xdf;
-    pub(crate) const CP_TYPE_AIRPORT_RUNWAY: i32 = 0xf0;
-    pub(crate) const CP_TYPE_TANK_OBSTACLE: i32 = 0x148;
-    pub(crate) const CP_TYPE_GUARD_TOWER_COPPER: i32 = 0x1cd;
-    pub(crate) const CP_TYPE_GUARD_TOWER_BRONZE: i32 = 0x1ce;
-    pub(crate) const CP_TYPE_GUARD_TOWER_MIDDLE: i32 = 0x1cf;
-    pub(crate) const CP_TYPE_GUARD_TOWER_IMPERIAL: i32 = 0x1d0;
-    pub(crate) const CP_TYPE_GUARD_TOWER_WW1: i32 = 0x1d1;
-    pub(crate) const CP_TYPE_GUARD_TOWER_DIGITAL: i32 = 0x1d2;
-    pub(crate) const CP_TYPE_CYBER_LABORATORY: i32 = 0x24a;
-    pub(crate) const CP_TYPE_SPACE_DOCK: i32 = 0x2d8;
-    pub(crate) const CP_TYPE_CP_MISSILE_BASE: i32 = 0x2ed;
-    pub(crate) const CP_TYPE_PRIEST_TOWER: i32 = 0x2f0;
-    pub(crate) const CP_TYPE_SPACE_TRANSPORT: i32 = 0x2f4;
-    pub(crate) const CP_TYPE_GUARD_TOWER_SPACE: i32 = 0x2fd;
-    pub(crate) const CP_TYPE_AA_SPACE: i32 = 0x300;
-    pub(crate) const CP_TYPE_SPACE_TURRET: i32 = 0x302;
-    pub(crate) const CP_TYPE_ORBITAL_STATION: i32 = 0x31f;
-    pub(crate) const CP_TYPE_ROBOTIC_FARM: i32 = 0x33a;
+    pub(crate) const CP_TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
+    pub(crate) const CP_TYPE_BARRACKS: i32 = ee_data::known::unit::B_BARRACKS;
+    pub(crate) const CP_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+    pub(crate) const CP_TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
+    pub(crate) const CP_TYPE_HOUSE: i32 = ee_data::known::unit::B_HOUSE;
+    pub(crate) const CP_TYPE_TEMPLE: i32 = ee_data::known::unit::B_TEMPLE;
+    pub(crate) const CP_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+    pub(crate) const CP_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
+    pub(crate) const CP_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+    pub(crate) const CP_TYPE_GUARD_TOWER_PALEO: i32 = ee_data::known::unit::B_GUARD_TOWER_PALEO;
+    pub(crate) const CP_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+    pub(crate) const CP_TYPE_ARCHERY_RANGE: i32 = ee_data::known::unit::B_ARCHERY_RANGE;
+    pub(crate) const CP_TYPE_FORAGE_BUSH: i32 = ee_data::known::unit::RES_FORAGE_BUSH;
+    pub(crate) const CP_TYPE_UNIVERSITY: i32 = ee_data::known::unit::B_UNIVERSITY;
+    pub(crate) const CP_TYPE_HOSPITAL: i32 = ee_data::known::unit::B_HOSPITAL;
+    pub(crate) const CP_TYPE_SIEGE_FACTORY: i32 = ee_data::known::unit::B_SIEGE_FACTORY;
+    pub(crate) const CP_TYPE_STABLE: i32 = ee_data::known::unit::B_STABLE;
+    pub(crate) const CP_TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;
+    pub(crate) const CP_TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+    pub(crate) const CP_TYPE_MISSILE_BASE: i32 = ee_data::known::unit::X_MISSILE_BASE;
+    pub(crate) const CP_TYPE_TANK_FACTORY: i32 = ee_data::known::unit::B_TANK_FACTORY;
+    pub(crate) const CP_TYPE_CYBER_FACTORY: i32 = ee_data::known::unit::B_CYBER_FACTORY;
+    pub(crate) const CP_TYPE_FISHING_BOAT_BRONZE: i32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE;
+    pub(crate) const CP_TYPE_FISHING_BOAT_MODERN: i32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN;
+    pub(crate) const CP_TYPE_FISHING_BOAT_STONE: i32 = ee_data::known::unit::S02_FISHING_BOAT_STONE;
+    pub(crate) const CP_TYPE_AA_GUN_88MM: i32 = ee_data::known::unit::B_AA10_GUN_88MM;
+    pub(crate) const CP_TYPE_AA_MISSILE_TOWER: i32 = ee_data::known::unit::B_AA13_MISSILE_TOWER;
+    pub(crate) const CP_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
+    pub(crate) const CP_TYPE_AIRPORT_RUNWAY: i32 = ee_data::known::unit::B_AIRPORT_RUNWAY;
+    pub(crate) const CP_TYPE_TANK_OBSTACLE: i32 = ee_data::known::unit::B_TANK_OBSTACLE;
+    pub(crate) const CP_TYPE_GUARD_TOWER_COPPER: i32 = ee_data::known::unit::B_GUARD_TOWER_COPPER;
+    pub(crate) const CP_TYPE_GUARD_TOWER_BRONZE: i32 = ee_data::known::unit::B_GUARD_TOWER_BRONZE;
+    pub(crate) const CP_TYPE_GUARD_TOWER_MIDDLE: i32 = ee_data::known::unit::B_GUARD_TOWER_MIDDLE;
+    pub(crate) const CP_TYPE_GUARD_TOWER_IMPERIAL: i32 = ee_data::known::unit::B_GUARD_TOWER_IMPERIAL;
+    pub(crate) const CP_TYPE_GUARD_TOWER_WW1: i32 = ee_data::known::unit::B_GUARD_TOWER_WW1;
+    pub(crate) const CP_TYPE_GUARD_TOWER_DIGITAL: i32 = ee_data::known::unit::B_GUARD_TOWER_DIGITAL;
+    pub(crate) const CP_TYPE_CYBER_LABORATORY: i32 = ee_data::known::unit::B_CYBER_LABORATORY;
+    pub(crate) const CP_TYPE_SPACE_DOCK: i32 = ee_data::known::unit::B_SPACE_DOCK;
+    pub(crate) const CP_TYPE_CP_MISSILE_BASE: i32 = ee_data::known::unit::CP_MISSILE_BASE;
+    pub(crate) const CP_TYPE_PRIEST_TOWER: i32 = ee_data::known::unit::B_PRIEST_TOWER;
+    pub(crate) const CP_TYPE_SPACE_TRANSPORT: i32 = ee_data::known::unit::SP15_SPACE_TRANSPORT;
+    pub(crate) const CP_TYPE_GUARD_TOWER_SPACE: i32 = ee_data::known::unit::B_GUARD_TOWER_SPACE;
+    pub(crate) const CP_TYPE_AA_SPACE: i32 = ee_data::known::unit::B_AA15_MISSILE_TOWER;
+    pub(crate) const CP_TYPE_SPACE_TURRET: i32 = ee_data::known::unit::B_SPACE_TURRET;
+    pub(crate) const CP_TYPE_ORBITAL_STATION: i32 = ee_data::known::unit::W_ORBITAL_SPACE_STATION;
+    pub(crate) const CP_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 
     pub(crate) const CP_CATEGORY_LAND_CITIZEN: i32 = 6;
     pub(crate) const CP_CATEGORY_PROJECTILE: i32 = 9;
@@ -128,13 +131,13 @@ pub fn fishing_boat_class(epoch: i32) -> i32 {
         if epoch > 2 {
             if epoch > 8 {
                 if epoch <= 14 {
-                    return 0xd3;
+                    return CP_TYPE_FISHING_BOAT_MODERN;
                 }
                 return 0;
             }
-            return 0x6d;
+            return CP_TYPE_FISHING_BOAT_BRONZE;
         }
-        return 0x6c;
+        return CP_TYPE_FISHING_BOAT_STONE;
     }
     0
 }
@@ -142,14 +145,14 @@ pub fn fishing_boat_class(epoch: i32) -> i32 {
 /// `EECPGateClass`
 pub fn gate_class(epoch: i32) -> i32 {
     match epoch {
-        0 | 1 => 0x2e,
-        2 => 0x1d9,
-        3 | 4 => 0x1c6,
-        5 | 6 => 0x1bc,
-        7 | 8 => 0x1bb,
-        9..=11 => 0x1ba,
-        12 | 13 => 0x126,
-        14 => 0x2ff,
+        0 | 1 => 0x2e, // no row of the data: nothing is built
+        2 => unit::B_GATE_COPPER,
+        3 | 4 => unit::B_GATE_BRONZE,
+        5 | 6 => unit::B_GATE_MIDDLE,
+        7 | 8 => unit::B_GATE_IMPERIAL,
+        9..=11 => unit::B_GATE_WW1,
+        12 | 13 => unit::B_GATE_DIGITAL,
+        14 => unit::B_GATE_SPACE,
         _ => 0,
     }
 }
@@ -157,14 +160,14 @@ pub fn gate_class(epoch: i32) -> i32 {
 /// `EECPTowerClass`
 pub fn tower_class(epoch: i32) -> i32 {
     match epoch {
-        0 | 1 => 0x2f,
-        2 => 0x1cd,
-        3 | 4 => 0x1ce,
-        5 | 6 => 0x1cf,
-        7 | 8 => 0x1d0,
-        9..=11 => 0x1d1,
-        12 | 13 => 0x1d2,
-        14 => 0x2fd,
+        0 | 1 => unit::B_GUARD_TOWER_PALEO,
+        2 => unit::B_GUARD_TOWER_COPPER,
+        3 | 4 => unit::B_GUARD_TOWER_BRONZE,
+        5 | 6 => unit::B_GUARD_TOWER_MIDDLE,
+        7 | 8 => unit::B_GUARD_TOWER_IMPERIAL,
+        9..=11 => unit::B_GUARD_TOWER_WW1,
+        12 | 13 => unit::B_GUARD_TOWER_DIGITAL,
+        14 => unit::B_GUARD_TOWER_SPACE,
         _ => 0,
     }
 }
@@ -172,20 +175,24 @@ pub fn tower_class(epoch: i32) -> i32 {
 /// `EECPWallClass`
 pub fn wall_class(epoch: i32) -> i32 {
     match epoch {
-        2 => 0x1d3,
-        3 | 4 => 0x1d4,
-        5 | 6 => 0x1d5,
-        7 | 8 => 0x1d6,
-        9..=11 => 0x1d7,
-        12 | 13 => 0x1d8,
-        14 => 0x2fe,
+        2 => unit::B_WALL_COPPER,
+        3 | 4 => unit::B_WALL_BRONZE,
+        5 | 6 => unit::B_WALL_MIDDLE,
+        7 | 8 => unit::B_WALL_IMPERIAL,
+        9..=11 => unit::B_WALL_WW1,
+        12 | 13 => unit::B_WALL_DIGITAL,
+        14 => unit::B_WALL_SPACE,
         _ => 0,
     }
 }
 
 /// `EECPIsSiteClass`: the dock, navy yard, space dock and the two space classes are built on a shore or space site.
 pub fn is_site_class(class: i32) -> bool {
-    class == 0x24 || class == 0x41 || class == 0x2d8 || class == 0x302 || class == 0x31f
+    class == unit::B_DOCK
+        || class == unit::B_NAVY_YARD
+        || class == unit::B_SPACE_DOCK
+        || class == unit::B_SPACE_TURRET
+        || class == unit::W_ORBITAL_SPACE_STATION
 }
 
 fn is_anti_air(class: i32) -> bool {

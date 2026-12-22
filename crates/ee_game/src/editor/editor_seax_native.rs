@@ -23,7 +23,7 @@ mod sys {
 }
 
 /// `kUnitTypePathPoint`, `kUnitCategoryResource` (rust/sim/unit_ids.h)
-const PATH_POINT: u32 = 223;
+const PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
 const CATEGORY_RESOURCE: u32 = 1;
 
 static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::new((Vec::new(), [0.0; 3]));

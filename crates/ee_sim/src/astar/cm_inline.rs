@@ -178,7 +178,7 @@ pub(crate) enum ContinentChoice {
 impl ContinentChoice {
     pub(crate) fn read(world: &crate::World, u: &crate::world::UnitView<'_>) -> Option<Self> {
         const MOVEMENT_AIR: u8 = 1;
-        const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = 0x2f6;
+        const UNIT_TYPE_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
         let manager = crate::units::rec::order_terrain(world)?;
         let class = u.class_in(world);
         let domains = class.as_ref().map_or(0, |c| c.domains());

@@ -254,8 +254,8 @@ const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
 const MOVEMENT_AIR: u8 = 1;
 /// `kMovementSea | kMovementSpace` (`kMovementLand` is 2)
 const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
-const UNIT_TYPE_RADIO_MAN: u32 = 0x2ef;
-const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
+const UNIT_TYPE_RADIO_MAN: u32 = ee_data::known::unit::INF10_RADIO_MAN as u32;
+const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = ee_data::known::unit::SP15_SPACE_CARRIER as u32;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,

@@ -15,6 +15,7 @@ use std::io::Write;
 use ee_data::content::{text_extension, Content};
 use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
+use ee_data::text::Failure;
 
 use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
@@ -259,7 +260,11 @@ pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Resul
         m.extend_from_slice(b": not a db table with a text form");
         return failed(&m, sim_world);
     };
-    let compiled = with_content(&directory, |c| c.compile(t));
+    let compiled = with_content(&directory, |c| {
+        let bytes = c.compile(t)?;
+        ee_data::known::check(t.name, &*c.ids(t.name)?).map_err(|e| Failure::new(e.into_bytes()))?;
+        Ok::<_, Failure>(bytes)
+    });
     let data = match compiled {
         Ok(bytes) => bytes,
         Err(err) => {

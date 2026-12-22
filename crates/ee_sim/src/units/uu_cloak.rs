@@ -10,9 +10,9 @@ use crate::astar::cm_query::PathRegion;
 const TERRAIN_SPACE: i64 = 12;
 const ACTION_UNIT_ROTTING: i64 = 6002;
 const MOVEMENT_AIR: i64 = 1;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// the opacity range of a cloaked unit seen by an enemy (the original's dynamic initializer subtracts the two)
 const CLOAKED_FULL_OPACITY: f32 = 1.0;
 const CLOAKED_OPACITY: f32 = 0.6;

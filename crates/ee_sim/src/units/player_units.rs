@@ -211,24 +211,24 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
 /// `kUnitTypeTeleporter`, `kUnitTypeTownCenter`, `kUnitTypeCapitol`, `kUnitTypeHouse`
-const TYPE_TELEPORTER: u32 = 0x313;
-pub(super) const TYPE_TOWN_CENTER: u32 = 0x23;
-pub(super) const TYPE_CAPITOL: u32 = 0x29;
-const TYPE_HOUSE: u32 = 0x25;
+const TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
+pub(super) const TYPE_TOWN_CENTER: u32 = ee_data::known::unit::B_TOWN_CENTER as u32;
+pub(super) const TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
+const TYPE_HOUSE: u32 = ee_data::known::unit::B_HOUSE as u32;
 /// `kUnitCategoryGate`, `kUnitCategoryFortress`
 const CATEGORY_GATE: u32 = 0x19;
 pub(super) const CATEGORY_FORTRESS: i32 = 0x1d;
 /// `kTechSettlement`, `kTechTownCenter`, `kTechCapitol`, `kTechNone`
-const TECH_SETTLEMENT: i64 = 1028;
-const TECH_TOWN_CENTER: i64 = 1025;
-const TECH_CAPITOL: i64 = 1053;
+const TECH_SETTLEMENT: i64 = ee_data::known::tech::B_SETTLEMENT as i64;
+const TECH_TOWN_CENTER: i64 = ee_data::known::tech::B_TOWN_CENTER as i64;
+const TECH_CAPITOL: i64 = ee_data::known::tech::B_CAPITOL as i64;
 const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
 pub(super) const POWER_EXPLORATION: i32 = 0x2c;
 pub(super) const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
-const TYPE_CITIZEN: i64 = 0x20;
-const TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
+const TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
+const TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
 /// a tech node's kind: a wonder
 pub(super) const NODE_KIND_WONDER: i32 = 4;
 /// a tile x off the map

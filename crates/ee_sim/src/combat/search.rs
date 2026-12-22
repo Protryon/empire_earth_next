@@ -24,7 +24,7 @@ pub const EE_COMBAT_SEARCH_TRACE_IGNORED: i32 = 4;
 pub const EE_COMBAT_SEARCH_TRACE_PREFERRED: i32 = 5;
 
 /// `kUnitType14AntiMissileBattery`: always scored as a still target.
-pub const EE_COMBAT_ANTI_MISSILE_BATTERY: i32 = 0x2e5;
+pub const EE_COMBAT_ANTI_MISSILE_BATTERY: i32 = ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
 
 /// A unit region's coordinates.
 type Region = (i32, i32);

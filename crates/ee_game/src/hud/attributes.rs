@@ -130,7 +130,12 @@ const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const CATEGORY_AIR_ANIMAL: u32 = 0x1c;
 /// The flaming archers and the royal cuirassier (their power on the fourth bar).
-const FLAMING_TYPES: [u32; 4] = [0x2d6, 0x2d9, 0x2dd, 0xec];
+const FLAMING_TYPES: [u32; 4] = [
+    ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as u32,
+    ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as u32,
+    ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as u32,
+    ee_data::known::unit::CAV07_ROYAL_CUIRASSIER_SWORD as u32,
+];
 
 fn group(start: i32, entries: &[(u32, bool, u32, i32)], armor: bool) -> EeScreensHudIcons {
     let mut out = EeScreensHudIcons::default();

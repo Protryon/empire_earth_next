@@ -195,8 +195,8 @@ fn valid_source(map: &crate::world::Map, source: super::placement::PlacementSour
 fn installed_resource(world: &crate::World, class: &crate::world::UnitClass, f: &EeScenarioObjectFields) -> bool {
     use crate::game_ids::EEResourceType::{kResourceFood, kResourceGold, kResourceStone};
     const RESOURCE_FAMILY: u32 = 1;
-    const STONE_MINE: u32 = 38;
-    const GOLD_MINE: u32 = 50;
+    const STONE_MINE: u32 = ee_data::known::unit::RES_STONE_MINE as u32;
+    const GOLD_MINE: u32 = ee_data::known::unit::RES_GOLD_MINE as u32;
     let c = &class.fields;
     let kind = match c.mUnitType {
         STONE_MINE => kResourceStone,
@@ -457,8 +457,8 @@ fn installed_building(
         EEUnitMovementFlag::kMovementLand,
         EEUnitTypeID::*,
     };
-    const TEMPLE_OF_ZEUS: u32 = 245;
-    const IWO_JIMA_HILLTOP: u32 = 830;
+    const TEMPLE_OF_ZEUS: u32 = ee_data::known::unit::W_TEMPLE_OF_ZEUS as u32;
+    const IWO_JIMA_HILLTOP: u32 = ee_data::known::unit::IWO_JIMA_HILLTOP as u32;
     let c = &class.fields;
     if !crate::astar::cm_unit::supports_blocking_buildings(world) {
         return false;

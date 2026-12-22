@@ -108,11 +108,9 @@ impl MarkerOrder {
                 continue;
             }
             // Aircraft and space carriers and airports choose the newest nonempty queue.
-            let scan = unit
-                .unit
-                .mUnitClass
-                .and_then(|id| world.class(id))
-                .is_some_and(|c| matches!(c.fields.mAIKind, 0x0f | 0x27) || c.fields.mUnitType == 0x42);
+            let scan = unit.unit.mUnitClass.and_then(|id| world.class(id)).is_some_and(|c| {
+                matches!(c.fields.mAIKind, 0x0f | 0x27) || c.fields.mUnitType == ee_data::known::unit::B_AIRPORT as u32
+            });
             if !scan {
                 selection.index = queue as u32;
             }

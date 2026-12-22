@@ -136,9 +136,9 @@ impl Default for EeAiUnitsTuning {
 
 const RESOURCE_NAMES: [&CStr; 5] = [c"food", c"wood", c"stone", c"gold", c"iron"];
 const RESOURCE_GOLD: i32 = 5;
-const TYPE_TOWN_CENTER_L: i32 = 0x23;
-const TYPE_CITIZEN: i32 = 0x20;
-const TYPE_CITIZEN_2: i32 = 0x1e0;
+const TYPE_TOWN_CENTER_L: i32 = ee_data::known::unit::B_TOWN_CENTER;
+const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
+const TYPE_CITIZEN_2: i32 = ee_data::known::unit::FEMALE_CITIZEN;
 const CAT_PLANET_SPACESHIP: u64 = 0x22;
 const FAMILY_MINES: u64 = 0x16;
 const MOVE_AIR: u8 = 1;

@@ -52,7 +52,7 @@ const EE_GFX_MARKER_CATEGORY_AIRPLANE: u32 = 3;
 const EE_GFX_MARKER_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
 const EE_GFX_MARKER_CATEGORY_SPACE_BUILDING: u32 = 0x20;
 const EE_GFX_MARKER_CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const EE_GFX_MARKER_TYPE_AIRPORT: u32 = 0x42;
+const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
 /// `kGoalLoadGarrison` 12); any other is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

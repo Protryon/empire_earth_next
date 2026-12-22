@@ -203,7 +203,7 @@ impl crate::units::step::UnitStep<'_> {
     }
 
     pub(super) fn launch_arc(&mut self) -> EeCombatArcIn {
-        const UNIT_TYPE_METEOR: u32 = 0x325;
+        const UNIT_TYPE_METEOR: u32 = ee_data::known::unit::METEOR as u32;
         let time = self.begin_flight();
         let world = &*self.world;
         let Some(u) = self.key.and_then(|id| world.units().get(id)) else { return EeCombatArcIn::default() };

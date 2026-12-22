@@ -22,11 +22,11 @@ const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
-const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = 0x2f0;
-const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = 0x302;
-const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = 0x31f;
-const EE_GFX_FILL_TYPE_WAYPOINT: u64 = 0x104;
-const EE_GFX_FILL_TYPE_PATH_POINT: u64 = 0xdf;
+const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = ee_data::known::unit::B_PRIEST_TOWER as u64;
+const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
+const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
+const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 /// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).

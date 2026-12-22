@@ -13,7 +13,7 @@ use crate::gfx::effects::EeGfxColor;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypePathPoint`.
-const UNIT_TYPE_PATH_POINT: i32 = 0xdf;
+const UNIT_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// The render pools' sizes (units, map objects).
 const UNIT_POOL: u32 = 0x200;
 const OBJECT_POOL: u32 = 0x600;

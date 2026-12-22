@@ -28,10 +28,18 @@ def load():
 
 def _symbols(schema):
     """{symbol: int}: the constants the schema's defaults name, from the C++ headers and the schema's enums."""
-    out = {}
+    out, known, kind = {}, {}, None
+    for line in (ROOT / 'crates/ee_data/src/known.rs').read_text(encoding='utf-8').splitlines():
+        if m := re.fullmatch(r'    (\w+):', line):
+            kind = m[1]
+        elif m := re.fullmatch(r'    (\w+) = (\d+), "\w+";', line):
+            known[kind, m[1]] = int(m[2])
     for header, prefix in HEADERS:
         text = (ROOT / header).read_text(encoding='latin-1')
         out.update({n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)})
+        # a value of the list of known rows (crates/ee_data/src/known.rs) stands as its name
+        out.update({n: known[kind, name] for n, kind, name in
+                    re.findall(r'\b(' + prefix + r'\w*)\s*=\s*ee_data::known::(\w+)::(\w+)', text)})
         out.update({n: int(v, 0) for n, v in re.findall(r'#define\s+(' + prefix + r'\w*)\s+(0x[0-9a-fA-F]+|\d+)', text)})
     for e in schema['enums'].values():
         if 'cpp_prefix' in e:

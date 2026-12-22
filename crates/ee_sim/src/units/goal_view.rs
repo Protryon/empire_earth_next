@@ -6,8 +6,8 @@ use super::{audio::Cue, cu_records::RecordQuery, rec};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
-const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
-const TECH_WALL_SPACE: i32 = 15013;
+const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
+const TECH_WALL_SPACE: i32 = ee_data::known::tech::B_WALL_SPACE;
 const SOUND_WONDER_CLOCK: i64 = 0x3be;
 
 pub(super) fn play_unit_sound(world: &mut crate::World, unit: u64, id: i64) {

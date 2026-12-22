@@ -23,9 +23,9 @@ const TECH_NONE: i64 = 100000;
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
-const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
+const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
-const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
+const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
 #[cfg(not(test))]
 const TECH_EPOCH_COPPER: i64 = 2;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)

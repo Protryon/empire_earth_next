@@ -3,7 +3,9 @@
 /// A gathering improvement for land or naval citizens. The original host
 /// narrowed kind and attribute to 16 bits, but compared the full class id.
 pub(super) fn gathering_improvement(kind: i32, class: i32, attribute: i32) -> bool {
-    kind as u16 == 2 && matches!(class, 0x20 | 0x1e0) && matches!(attribute as u16, 0x1a..=0x1d | 0x1f..=0x21)
+    kind as u16 == 2
+        && [ee_data::known::unit::CITIZEN, ee_data::known::unit::FEMALE_CITIZEN].contains(&class)
+        && matches!(attribute as u16, 0x1a..=0x1d | 0x1f..=0x21)
 }
 
 #[cfg(test)]

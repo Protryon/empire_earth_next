@@ -33,9 +33,9 @@ pub mod k {
     pub const TR_CATEGORY_NAVAL_TRANSPORT: u32 = 0x12;
     pub const TR_CATEGORY_FORTRESS: u32 = 0x1d;
     pub const TR_CATEGORY_SPACE_TRANSPORT: u32 = 0x21;
-    pub const TR_TYPE_SIEGE_TOWER: u32 = 0x67;
-    pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = 0x134;
-    pub const TR_TYPE_TELEPORTER: u32 = 0x313;
+    pub const TR_TYPE_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE04_TOWER as u32;
+    pub const TR_TYPE_HEAVY_SIEGE_TOWER: u32 = ee_data::known::unit::SIEGE06_HEAVY_TOWER as u32;
+    pub const TR_TYPE_TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
     pub const TR_TERRAIN_DEEP_WATER: i32 = 1;
     pub const TR_TERRAIN_CLIFF: i32 = 9;
     pub const TR_TERRAIN_SHALLOW_WATER: i32 = 10;

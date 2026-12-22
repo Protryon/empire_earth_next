@@ -260,8 +260,8 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
 }
 
 fn can_recover(world: &World, p: PlayerView<'_>) -> bool {
-    const TOWN_CENTER: u64 = 0x23;
-    const CAPITOL: u64 = 0x29;
+    const TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
+    const CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
     const NAVAL_CITIZEN: u64 = 0x16;
     // The economy trace precedes the roster walk even when a soldier survives.
     let train = can_train(world, p);

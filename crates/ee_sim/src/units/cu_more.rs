@@ -199,7 +199,7 @@ impl super::step::UnitStep<'_> {
     /// placements also run for units being placed for the first time.
     fn settle_on_ground(self, point: Option<[f32; 3]>) {
         use crate::terrain::ground::{project_in, record_tilt, sample_tilt};
-        const CAMERA_OBJECT: u32 = 0x167;
+        const CAMERA_OBJECT: u32 = ee_data::known::unit::X_CAMERA_OBJECT as u32;
         let Some((record, class)) = super::rec::unit_and_class_in(self.world, self.handle) else {
             return;
         };

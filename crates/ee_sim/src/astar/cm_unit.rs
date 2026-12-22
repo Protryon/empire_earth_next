@@ -12,7 +12,7 @@ pub const MOVEMENT_SEA: u8 = 4;
 pub const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
 /// `kUnitCategoryPlanetSpaceship`, `kUnitTypeAirport`
 pub const CATEGORY_PLANET_SPACESHIP: u64 = 0x22;
-pub const TYPE_AIRPORT: u64 = 0x42;
+pub const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 /// the space terrain (`CanMoveOnTerrain(unit, 0xc)`)
 pub const TERRAIN_SPACE: i32 = 0xc;
 

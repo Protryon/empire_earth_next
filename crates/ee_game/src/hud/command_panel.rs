@@ -23,7 +23,7 @@ pub const EE_SCREENS_BUTTON_PRODUCE: u32 = 5;
 pub const EE_SCREENS_BUTTON_POWER: u32 = 6;
 
 /// The teleporter (`kUnitTypeTeleporter`): its unload costs power.
-const TELEPORTER: u32 = 0x313;
+const TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 
 /// The test a command button's availability takes.
 pub fn command_test(button: u32) -> u32 {

@@ -44,12 +44,12 @@ pub const SWEEP_TAG: u32 = 0x4347_5355;
 pub const SWEEP_NO_UNIT: i32 = 0x7e00_0001;
 
 const NONE: i32 = -1;
-const UNIT_TYPE_FARM: u64 = 0x2a;
-const UNIT_TYPE_GRANARY: u64 = 0x34;
-const UNIT_TYPE_NAVY_YARD: u64 = 0x41;
-const UNIT_TYPE_AIRPORT: u64 = 0x42;
-const UNIT_TYPE_PATH_POINT: u64 = 0xdf;
-const UNIT_TYPE_GRANARY_IMPROVED: u64 = 0x2ba;
+const UNIT_TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
+const UNIT_TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
+const UNIT_TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
+const UNIT_TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
+const UNIT_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
+const UNIT_TYPE_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
 /// Build Unit's technology no tree has a node of
 const NO_TECHNOLOGY: i32 = 0x7e00;
 /// Hack A New Unit's class past the table
@@ -615,9 +615,9 @@ fn run_body(
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldView};
 
 const AI_KIND_HERO: u64 = 0x1b;
-const UNIT_TYPE_HOUSE: u64 = 0x25;
-const UNIT_TYPE_CAPITOL: u64 = 0x29;
-const TECH_TELEPORT: i64 = 1916;
+const UNIT_TYPE_HOUSE: u64 = ee_data::known::unit::B_HOUSE as u64;
+const UNIT_TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
+const TECH_TELEPORT: i64 = ee_data::known::tech::TELEPORT as i64;
 const CALAMITY_GROUP_CAST: i32 = 0x12;
 
 fn land_building(c: &ClassView<'_>) -> bool {

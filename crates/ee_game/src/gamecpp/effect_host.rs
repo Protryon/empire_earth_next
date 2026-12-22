@@ -78,8 +78,8 @@ const FX_TERRAIN_SHALLOW_WATER: i64 = 10;
 /// `kUnitCategoryGate`.
 const FX_CATEGORY_GATE: u32 = 0x19;
 /// `kUnitTypeWallSpace`, `kUnitTypeGateSpace`.
-const FX_TYPE_WALL_SPACE: u32 = 0x2fe;
-const FX_TYPE_GATE_SPACE: u32 = 0x2ff;
+const FX_TYPE_WALL_SPACE: u32 = ee_data::known::unit::B_WALL_SPACE as u32;
+const FX_TYPE_GATE_SPACE: u32 = ee_data::known::unit::B_GATE_SPACE as u32;
 /// `kGoalLocation`, `kGoalUnloadTransport`.
 const FX_GOAL_LOCATION: i64 = 1;
 const FX_GOAL_UNLOAD_TRANSPORT: i64 = 8;
