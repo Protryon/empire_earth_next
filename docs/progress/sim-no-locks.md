@@ -50,7 +50,7 @@ Ordered by what to take next. "Threads" is who really touches it.
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
 | `ee_base::random::RandomStream` (`SharedWorld::random`) | the gameplay random state and its trace. The mutex is in `ee_base`; the check counts it with the types `ee_sim` takes from lower crates (`LOWER` in `sim_locks.py`). Every gameplay draw takes it | simulation only | the generator as a field of `World`, draws through `&mut World`. About 140 sites, many in `units/`. The trace becomes an output |
-| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | simulation | `Notes` and the open utility call in the World, the utility digest on the capture's writer. The callers are all over `units/`, so after the unit lanes |
+| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | simulation | `Notes` and the open utility call in the World, the utility digest on the capture's writer. The callers are all over `units/` |
 | `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
@@ -66,9 +66,8 @@ needs a real trade-off is reported first):
 
 ## The world records and the clock
 
-These go with the `WorldStore`, after the lanes that edit `ai/lua_host.rs`, `ai/next_*.rs` and `units/` are merged. A
-retained `WorldPublication` reads the records with no World at hand (`publication.read().view()`), in 42 files of
-which many are theirs.
+These go with the `WorldStore`. A retained `WorldPublication` reads the records with no World at hand
+(`publication.read().view()`), in 42 files.
 
 - The records become plain fields of the World. The accessors in `ee_game::gamecpp::global_objects`
   (`with_world_rts`, `with_world_fields` and their `_mut` forms) take the World instead of its `SharedWorld`: about 130
@@ -113,6 +112,9 @@ acceptable.
   `MMPX` (the terrain) is therefore recorded after the first tick instead of during the load, and once instead of
   twice.
 - The battle flags are written as before, and nothing reads them. They could go.
+- The click transformation (`Published::pixel_to_map`) is no part of a snapshot. The interface writes it when it lays
+  the minimap out, and it outlives the installed map: a click queued before a map change uses the last layout. It has
+  its own small mutex, held only for the copy.
 
 ## WorldStore
 
@@ -127,3 +129,24 @@ acceptable.
    `lend`, `update`, `inspect`, for a whole tick, and around the delivery of outputs.
 4. `OutputBatch` loses its guard, `borrowed_on_current_thread` asks the host's mutex, and `GameWorld` drops `Sync`.
    About 15 test fixtures build `Access::Connected` by hand and change with it.
+
+## Checks of the second round (2026-12-22)
+
+On the merge with `183c9ea6aa`:
+
+- the Rust gate (`rust_build.py gate`), `resurrect_check.py`, `sim_locks.py`, and the `sim_globals.py` and
+  `unsafe_census.py` ratchets pass. The standalone replay in that gate gives round one's trace and checksum.
+
+Before that merge, on the minimap's own tree:
+
+- the oracle on seeds 2-3 is identical, checksums included. The effects capture is identical. The oracle capture
+  differs only in `MMPX`, once instead of twice, and in the order of records between threads.
+
+On `4bebbaf3e0`, before the camera, the effect tables and the minimap:
+
+- the save and load matrix passes, 12 of 12.
+
+Not run on the merge: the oracle, the save and load matrix, the cost comparison, `tools/gates.sh`, a windowed tour and
+an editor session. The minimap's display needs the last two.
+
+Not measured: how often a real game publishes a snapshot.
