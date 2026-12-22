@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(header.of(&owner).lobby_options().get().mDifficulty, 7);
         owner.shared.begin_shutdown();
         assert_eq!(header.of(&owner).game_options().get().mDifficulty, 1);
-        assert_eq!(header.of(&other).num_players(), 0);
+        assert_eq!(other.published().unwrap().of(&other).num_players(), 0);
     }
 
     #[test]

@@ -528,8 +528,10 @@ fn pending_path_output_precedes_area_rebuild_and_can_retire_the_session() {
         let (paths, _) = owner.store.update(|sim_world| storms.advance_storms(sim_world));
         owner.store.update(|world| world.request_replant(1));
         assert!(paths.after_weather_connected(&physics::Connected(&owner)).area_due);
-        assert_eq!(owner.store.inspect(|world| world.saved_physics()).mAreaEffectsClock, 300.);
         owner.store.inspect(|world| {
+            // The old World's interval is consumed before the replacement, whose own clock stays as it came.
+            let elapsed = if replace { 0. } else { 300. };
+            assert_eq!(world.saved_physics().mAreaEffectsClock, elapsed);
             assert_eq!(!world.active_area_effects.is_empty(), replace);
         });
     }
@@ -1128,12 +1130,14 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
             world.set_physics_rate(2, 1.);
             world.admit_live_batch(1);
         });
+        let retired = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let old = retired.clone();
         store.update(|world| {
             world.observe_draws(move |_, world| {
                 let mut saved = world.saved_physics();
                 assert_eq!((saved.mGameTime, saved.mTicksToProcess), (500, 1));
                 if replace {
-                    *world = World::new();
+                    *old.lock().unwrap() = Some(std::mem::replace(world, World::new()));
                     world.admit_live_batch(7);
                 } else {
                     saved.mCivTimerRuns = enabled;
@@ -1149,7 +1153,8 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
         if replace {
             assert!(tick.is_none());
             assert_eq!((saved.mGameTime, saved.mTicksToProcess), (0, 7));
-            assert_eq!(store.inspect(|world| world.saved_physics()).mTicksToProcess, 1);
+            let retired = retired.lock().unwrap().take().expect("the replaced World");
+            assert_eq!(retired.saved_physics().mTicksToProcess, 1);
         } else {
             let tick = tick.unwrap();
             assert_eq!(tick.clock_ms(), 500.);

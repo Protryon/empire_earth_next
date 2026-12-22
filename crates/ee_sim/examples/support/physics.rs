@@ -731,7 +731,7 @@ impl Driver {
             processed: self.processed,
             collision: world.collision_settings,
             period: world.collision_period(),
-            clock: self.store.inspect(|world| world.saved_physics()),
+            clock: world.saved_physics(),
             civ,
             weather,
             time_of_day: self.time_of_day,

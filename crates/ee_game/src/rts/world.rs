@@ -610,7 +610,10 @@ mod tests {
     fn a_record_edit_cannot_change_the_roster_behind_the_mask() {
         let cell = crate::sim_world::WorldCell::isolated();
         let edit = std::panic::AssertUnwindSafe(|| {
-            cell.update(std::panic::Location::caller(), |world| world.rts_record.mNumPlayers = 3)
+            cell.update(std::panic::Location::caller(), |world| {
+                world.rts_record.mPlayers[0] = 5;
+                world.rts_record.mNumPlayers = 1;
+            })
         });
         assert!(std::panic::catch_unwind(edit).is_err());
     }
