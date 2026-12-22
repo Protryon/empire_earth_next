@@ -1382,7 +1382,7 @@ impl Session {
     }
 
     fn cast_disaster(&self) {
-        self.store.shared().random.set_seed(123);
+        self.store.update(|world| world.restore_gameplay_seed(123));
         let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -1398,7 +1398,7 @@ impl Session {
             assert_eq!(db.is_active(kind), active);
             assert_eq!(db.active_count(), usize::from(active));
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
-            assert_eq!(world.shared.random.seed(), expected.seed);
+            assert_eq!(world.gameplay_seed(), expected.seed);
         });
     }
 }
@@ -1525,7 +1525,7 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
     live.advance_casts(5.);
     let bytes = save(&live);
     let (replay, _) = hurricane_fixture(false);
-    replay.store.shared().random.set_seed(live.store.shared().random.seed());
+    replay.store.update(|world| world.restore_gameplay_seed(live.store.inspect(|world| world.gameplay_seed())));
     let saved = CalamityCheckpoint::decode(&bytes).unwrap();
     replay.store.update(|world| saved.restore(world)).unwrap();
     assert_eq!(save(&replay), bytes);
@@ -1577,7 +1577,7 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
                 assert_eq!(world.units().holders(session.ids[0]), Some(1 + u32::from(active)));
                 let storm = world.units().get(key).unwrap();
                 assert_eq!(storm.unit.mHitPoints, if active { 70 } else { 0 });
-                (world.unit_count(), world.units().holders(key), world.shared.random.seed())
+                (world.unit_count(), world.units().holders(key), world.gameplay_seed())
             })
         });
         assert_eq!(state[0], state[1]);

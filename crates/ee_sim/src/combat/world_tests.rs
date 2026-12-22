@@ -636,7 +636,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
     world.reload_range = Some((0.9, 1.1));
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let id = crate::ids::ClassId::new(1);
     let class = world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
     let mut shooter = Box::new(crate::world::Unit::new(true));
@@ -656,7 +656,7 @@ fn shot_preparation_resolves_the_post_animation_class_and_defers_random_draws() 
     };
     assert_eq!((frame, current, tags), (4, Some(class), 0));
     assert!(draw.is_some());
-    assert_eq!(world.shared.random.seed(), seed);
+    assert_eq!(world.gameplay_seed(), seed);
     world.unit_classes_mut().get_mut(id).unwrap().fields.mUnitType = W_TYPE_CP_MISSILE_BASE;
     let (_, ShotStart::Stored { class: current }) =
         (ShotTrigger::Direct { class: Some(class) }).prepare(&mut UnitStep::retained(&mut world, key))
@@ -683,46 +683,41 @@ fn high_shot_rechecks_mode_after_the_draw_and_uses_the_committed_timer() {
     shooter.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
     let (key, unit) = world.units_mut().insert(shooter, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    let random = world.shared.random.clone();
-    random.set_seed(1);
-    let session = Arc::new(TestOwner(Mutex::new(world)));
-    random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
-        stream.set_trace(None);
-        {
-            let w = &mut *_sim_world;
-            let shooter = w.units_mut().get_mut(key).unwrap();
-            assert_eq!(shooter.complex.mReloadTimer, 0);
-            shooter.complex.mIsFiringHigh = true;
-        }
+    world.restore_gameplay_seed(1);
+    world.observe_draws(move |_, w| {
+        w.ignore_draws();
+        let shooter = w.units_mut().get_mut(key).unwrap();
+        assert_eq!(shooter.complex.mReloadTimer, 0);
+        shooter.complex.mIsFiringHigh = true;
     });
+    let session = Arc::new(TestOwner(Mutex::new(world)));
     let owner: &dyn GameWorld = session.as_ref();
     let shot = || owner.update(|sim_world| ShotTrigger::Direct { class: Some(class) }.timing(owner, unit, sim_world));
     assert_eq!(shot(), (0, Some(ShotLaunch { class: Some(class), tags: Some(0) })));
-    assert_eq!(random.seed(), 1_210_316_419);
+    let seed = || owner.inspect(|w| w.gameplay_seed());
+    assert_eq!(seed(), 1_210_316_419);
     let timer = || owner.inspect(|w| w.units().get(key).unwrap().complex.mReloadTimer);
     assert_eq!(timer(), 1502);
     // A running timer skips the ordinary draw but still receives the high-shot multiplier.
     let _ = shot();
     assert_eq!(timer(), 2253);
-    let seed = random.seed();
+    let before = seed();
     owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mIsFiringHigh = false);
     let _ = shot();
     assert_eq!(timer(), 2253);
-    assert_eq!(random.seed(), seed);
+    assert_eq!(seed(), before);
 
     // A new arena can reuse the exact key sampled by the shooter. Its
     // timer and launch must be independent of the retired stream.
-    owner.update(|w| w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0);
-    random.set_trace_in(move |stream, _, _sim_world: &mut crate::World| {
-        stream.set_trace(None);
-        {
-            let w = &mut *_sim_world;
+    owner.update(|w| {
+        w.units_mut().get_mut(key).unwrap().complex.mReloadTimer = 0;
+        w.observe_draws(move |_, w| {
             *w = crate::World::new();
             let mut replacement = Box::new(crate::world::Unit::new(true));
             replacement.complex.mReloadTimer = 47;
             let (next, _) = w.units_mut().insert(replacement, false);
             assert_eq!(next, key);
-        }
+        });
     });
     assert_eq!(shot(), (0, None));
     assert_eq!(timer(), 47);

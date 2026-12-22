@@ -365,9 +365,14 @@ struct ActiveTrigger {
 impl Schedule {
     /// Start after publishing any preceding trigger. A capture callback can
     /// change the random seed or cinematic state before this evaluation.
-    pub(super) fn start_trigger(&mut self, trigger: Trigger, scene: super::world_views::ScenarioContext<'_>) {
+    pub(super) fn start_trigger(
+        &mut self,
+        trigger: Trigger,
+        scene: super::world_views::ScenarioContext<'_>,
+        world: &crate::World,
+    ) {
         let Trigger { id, time, before, input } = trigger;
-        let capture = before.map(|before| TriggerCapture { id, before, time, seed: scene.seed() });
+        let capture = before.map(|before| TriggerCapture { id, before, time, seed: scene.seed(world) });
         self.pending = Some(ActiveTrigger { id, check: TriggerCheck::new(input, time, scene.cinematic()), capture });
     }
 
@@ -793,7 +798,12 @@ impl<'w> EeScenarioRoundHost<'w> {
                 outcome.commit(world.scenario_mut(), id, manager);
                 // Format SMTE before the next slot can mark or erase a timer.
                 record = capture.map(|capture| {
-                    capture.record(world.scenario(), self.scene.manager(), self.scene.cinematic(), self.scene.seed())
+                    capture.record(
+                        world.scenario(),
+                        self.scene.manager(),
+                        self.scene.cinematic(),
+                        self.scene.seed(world),
+                    )
                 });
             }
             let work = schedule.cursor.resume(
@@ -813,7 +823,7 @@ impl<'w> EeScenarioRoundHost<'w> {
             }
             match work {
                 Work::Trigger(selected) => {
-                    schedule.start_trigger(selected, self.scene);
+                    schedule.start_trigger(selected, self.scene, world);
                 }
                 // Trigger edits have no external calls. A preceding record or
                 // output must be published before choosing the current manager.
@@ -1233,7 +1243,7 @@ mod tests {
             schedule.cursor.resume(world, Roster::Published(view), manager, 100., 1., true)
         });
         let Work::Trigger(selected) = selected else { panic!("trigger") };
-        schedule.start_trigger(selected, scene);
+        owner.inspect(|world| schedule.start_trigger(selected, scene, world));
         let host = EeScenarioRoundHost::new(manager, Some(2), scene);
         let (work, record) = owner.update(|world| host.resume(world, &mut schedule));
         assert!(record.is_none());

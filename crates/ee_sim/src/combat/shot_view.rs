@@ -891,19 +891,15 @@ mod tests {
             let owner: Arc<dyn GameWorld + Send> =
                 if installed { Arc::new(WorldStore::new(cell.0.into_inner().unwrap())) } else { Arc::new(cell) };
             let world: &dyn GameWorld = owner.as_ref();
-            let random = world.update(|w| {
+            let key = ids.shot_id;
+            world.update(|w| {
                 // Slot zero is the fallback fire set. Empty sets match every target.
                 let mut row = [0; std::mem::size_of::<DbUnitSet>()];
                 row[std::mem::offset_of!(DbUnitSet, mID)] = 1;
                 load_record_in(w, &row);
                 assert!(Shot::can_ignite(w, ids.shot_handle));
-                w.shared.random.clone()
-            });
-
-            let key = ids.shot_id;
-            random.set_seed(27);
-            random.set_trace_in(move |_, _, w: &mut crate::World| {
-                w.units_mut().get_mut(key).unwrap().complex.mGoalState = None;
+                w.restore_gameplay_seed(27);
+                w.observe_draws(move |_, w| w.units_mut().get_mut(key).unwrap().complex.mGoalState = None);
             });
             let shot = Shot {
                 owner: world,
@@ -912,9 +908,8 @@ mod tests {
                 class: Some(ids.class_handle),
             };
             let result = shot.owner.update(|sim_world| shot.settle_projectile(sim_world));
-            random.set_trace(None);
             assert_eq!(result, -1);
-            assert_eq!(random.seed(), ee_base::random::URandom::new(27).next_in_series());
+            assert_eq!(world.inspect(|w| w.gameplay_seed()), ee_base::random::URandom::new(27).next_in_series());
         }
     }
 

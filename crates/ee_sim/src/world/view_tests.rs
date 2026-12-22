@@ -1116,7 +1116,7 @@ fn a_script_command_draws_on_its_world_without_tick_authority() {
     let shared = store.shared();
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(owner.update(|world| owner.draw_after_delivery(&shared, world)), Some(expected.generate()));
-    assert_eq!(shared.random.seed(), expected.seed);
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
     owner.update(|w| w.set_ai_seed(73));
     assert_eq!(owner.inspect(|w| w.ai_game_seed), 73);
     drop(store);

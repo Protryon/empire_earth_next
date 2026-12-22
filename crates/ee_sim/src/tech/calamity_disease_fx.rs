@@ -108,8 +108,7 @@ impl Scatter {
 
     #[cfg(test)]
     pub(super) fn release(&mut self, owner: &dyn GameWorld) {
-        let random = owner.inspect(|world| world.shared.random.clone());
-        while let Some(beam) = self.next_beam(&random) {
+        while let Some(beam) = owner.update(|world| self.next_beam(world)) {
             owner.update(|world| beam.emit(world));
         }
     }
@@ -123,10 +122,10 @@ pub(super) struct Beam {
 }
 
 impl Scatter {
-    /// Draw outside the world borrow, even when the spell has no graphic.
-    pub(super) fn next_beam(&mut self, random: &ee_base::random::RandomStream) -> Option<Beam> {
+    /// Draws even when the spell has no graphic.
+    pub(super) fn next_beam(&mut self, world: &mut World) -> Option<Beam> {
         for tile in self.tiles.by_ref() {
-            let point = tile.map(|v| v as f32 + (random.generate() - 0.5) + 0.5);
+            let point = tile.map(|v| v as f32 + (world.draw() - 0.5) + 0.5);
             if self.graphic_effect != 0 {
                 return Some(Beam { tile, point, from: self.from, graphic_effect: self.graphic_effect });
             }
@@ -283,7 +282,7 @@ mod tests {
                 if let Output::Effect { request: EffectRequest { place: EffectPlace::Between { .. }, .. }, .. } =
                     &output
                 {
-                    self.store.shared().random.generate();
+                    sim_world.draw();
                     {
                         let world = &mut *sim_world;
                         {
@@ -384,14 +383,13 @@ mod tests {
     }
 
     #[test]
-    fn scatter_observer_sees_empty_helper_without_world_borrow() {
+    fn scatter_observer_sees_empty_helper() {
         let sim_world = &mut crate::World::new();
         use crate::world::{
             game_hooks::{GameSession, TestOwner},
             view_tests::FakeWorld,
             WorldView,
         };
-        use std::sync::Arc;
         let mut header = FakeWorld::default();
         let mut world = World::new();
         let mut map = Box::new(Map::new(1.));
@@ -402,16 +400,13 @@ mod tests {
         map.set_grid_slot(3, 4, Some(slot));
         header.rts.mMap = world.install_map(map) as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        let random = world.shared.random.clone();
-        let owner = Arc::new(TestOwner(Mutex::new(world)));
-        let probe = owner.clone();
-        random.set_seed(82);
-        random.set_trace(Some(Arc::new(move |_, _| {
-            let world = probe.0.try_lock().expect("release before scatter");
+        world.restore_gameplay_seed(82);
+        world.observe_draws(move |_, world| {
             let helper = world.contagions.helpers().next().unwrap();
             assert!(helper.units.is_empty());
             assert_eq!(helper.calamity, 1);
-        })));
+        });
+        let owner = TestOwner(Mutex::new(world));
         let class = ClassSnapshot {
             kind: kind::LEPROSY,
             radius_tiles: 1,
@@ -420,14 +415,13 @@ mod tests {
         };
         let mut links = CalamityHead::empty().links;
         links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
-        let mut step = UnitSpell::fixture(owner.as_ref(), &class, links);
+        let mut step = UnitSpell::fixture(&owner, &class, links);
         assert!(super::super::calamity_disease::start(&mut step, sim_world));
-        random.set_trace(None);
-        let expected = ee_base::random::RandomStream::default();
+        let mut expected = ee_base::random::RandomStream::default();
         expected.set_seed(82);
         expected.generate();
         expected.generate();
-        assert_eq!(random.seed(), expected.seed());
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed());
         assert!(owner.0.lock().unwrap().contagions.helper(step.fields.mIntPlaceHolder1).is_some());
     }
 
@@ -500,11 +494,11 @@ mod tests {
         let from = Ge3DPoint::new(3., 4., 5.);
         links.mTargetLocation = from;
         let step = UnitSpell::fixture(&scene, &class, links);
-        let random = ee_base::random::RandomStream::default();
+        let mut random = ee_base::random::RandomStream::default();
         random.set_seed(82);
-        scene.store.shared().random.set_seed(82);
+        scene.store.update(|world| world.restore_gameplay_seed(82));
         leprosy(&step);
-        let expected = |tx: f32, height| {
+        let mut expected = |tx: f32, height| {
             let x = tx + (random.generate() - 0.5) + 0.5;
             let y = 4. + (random.generate() - 0.5) + 0.5;
             random.generate();
@@ -512,14 +506,14 @@ mod tests {
             Output::Effect { request: EffectRequest { graphic_effect: 19, place }, reserved: None }
         };
         assert_eq!(*scene.outputs.lock().unwrap(), [expected(2., 3.25), expected(3., 6.5)]);
-        assert_eq!(scene.store.shared().random.seed(), random.seed());
+        assert_eq!(scene.store.inspect(|world| world.gameplay_seed()), random.seed());
 
         let silent = ClassSnapshot { effects: [0; 4], ..class };
         leprosy(&UnitSpell::fixture(&scene, &silent, links));
         for _ in 0..4 {
             random.generate();
         }
-        assert_eq!(scene.store.shared().random.seed(), random.seed());
+        assert_eq!(scene.store.inspect(|world| world.gameplay_seed()), random.seed());
         assert_eq!(scene.outputs.lock().unwrap().len(), 2);
     }
 

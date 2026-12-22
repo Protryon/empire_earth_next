@@ -39,7 +39,6 @@ impl Selection for AreaSite {
 pub struct EeCpPlaceCtx {
     /// Placement and trace work can continue after the controller borrow ends.
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
-    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -55,7 +54,6 @@ use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::se
 struct Game<'a> {
     world: &'a mut crate::World,
     ctx: &'a EeCpPlaceCtx,
-    random: &'a ee_base::random::RandomStream,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
     /// The centres under construction, by the key each will be listed under.
     pending_centers: Vec<(crate::ids::CenterHandle, lists::CpCenter)>,
@@ -495,7 +493,7 @@ impl PlaceHost for Game<'_> {
         AssessSite { player: crate::ai::CpHandle(self.ctx.player), tile, strict_class, access }.apply_in(self.world)
     }
     fn random(&mut self, max: i32) -> i32 {
-        self.random.generate_int(0, max)
+        self.world.draw_int(0, max)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
@@ -644,7 +642,7 @@ impl Game<'_> {
 
 /// Searches and nested centre callbacks use the same player and world.
 fn game_in<'a>(world: &'a mut crate::World, ctx: &'a EeCpPlaceCtx) -> Game<'a> {
-    Game { world, ctx, random: &ctx.random, scopes: Vec::new(), pending_centers: Vec::new() }
+    Game { world, ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
 /// Build replacement site lists without retaining a player borrow during
@@ -717,12 +715,7 @@ impl SiteSearch {
 
 /// Record the request, run the candidate search, and digest the resulting
 /// centres before returning to Lua. No game callbacks interrupt placement.
-pub(crate) fn search_site(
-    world: &mut crate::World,
-    me: u64,
-    request: pl::SiteRequest<'_>,
-    random: Option<&ee_base::random::RandomStream>,
-) -> EeCpPlaceResult {
+pub(crate) fn search_site(world: &mut crate::World, me: u64, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
     const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
     let player = world.player_by_handle(me).expect("registered player");
     let mut ctx = super::player_game::controller(world, player).expect("computer player");
@@ -743,9 +736,6 @@ pub(crate) fn search_site(
     }
     let found = search.map_or(EeCpPlaceResult::MISSING, |s| {
         let mut game = game_in(world, &ctx);
-        if let Some(random) = random {
-            game.random = random;
-        }
         pl::next_place_search(&mut game, &s.placement.rust, request, &s.area)
     });
     if let Some(mut note) = scope {

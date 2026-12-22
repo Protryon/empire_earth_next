@@ -55,8 +55,7 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
             UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }.validate(world, player, player, rules)
         })
     };
-    let random = session.shared().random.clone();
-    random.set_seed(123);
+    session.update(|world| world.restore_gameplay_seed(123));
     assert_eq!(validate().ok(), Some(0));
     session.inspect(|world| {
         let civ = &world.player(seat).unwrap().civilization;
@@ -70,15 +69,15 @@ fn server_validates_without_spending_and_finishes_denial_after_chat() {
             .finish(sim_world)
     });
     let refusal = validate().unwrap_err();
-    assert_eq!(random.seed(), 123);
+    assert_eq!(session.inspect(|world| world.gameplay_seed()), 123);
     // Reentrant delivery can rename a player and draw from the stream.
     session.update(|world| world.player_mut(seat).unwrap().names.mName.assign_bytes(b"renamed"));
-    random.generate_int(1, 5);
+    session.update(|world| world.draw_int(1, 5));
     assert_eq!(refusal.requester, b"remote");
     assert_eq!(refusal.local, b"remote");
     session.update(|sim_world| refusal.finish(&session, sim_world));
     let mut expected = ee_base::random::URandom::new(123);
     expected.generate_int(1, 5);
     expected.generate_int(0, 1);
-    assert_eq!(random.seed(), expected.seed);
+    assert_eq!(session.inspect(|world| world.gameplay_seed()), expected.seed);
 }

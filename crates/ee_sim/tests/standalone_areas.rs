@@ -359,10 +359,10 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         assert_eq!(initial.active.len(), 3);
         let mut file = encode(&live.store);
         let mut replay = Match::new(radius, None);
-        let shared = replay.store.shared();
         let saved = live.store.shared().clock.saved();
         replay.store.update(|world| world.install_legacy_physics(saved));
-        shared.random.set_seed(live.store.shared().random.seed());
+        let seed = live.store.inspect(|world| world.gameplay_seed());
+        replay.store.update(|world| world.restore_gameplay_seed(seed));
         file.state_mut().rewind();
         assert_eq!(
             FileHandle::lend_memory(&mut file, |file| load_areas(&mut FileFieldIo(file), replay.store.as_ref())),
@@ -388,7 +388,10 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
             assert_eq!(game.interval(16), EeAreaEffectRunning::default());
             assert_eq!(game.store.inspect(|w| w.units().holders(game.generator)), Some(1));
         }
-        assert_eq!(shared.random.seed(), live.store.shared().random.seed());
+        assert_eq!(
+            replay.store.inspect(|world| world.gameplay_seed()),
+            live.store.inspect(|world| world.gameplay_seed())
+        );
     }
 }
 
@@ -404,7 +407,7 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
     let mut missing = Match::new(2., None);
     let mut queued = Match::new(2., Some(EffectRow { fields: Default::default(), object: 0, linked: [0; 3] }));
     for game in [&mut missing, &mut queued] {
-        game.store.shared().random.set_seed(17);
+        game.store.update(|world| world.restore_gameplay_seed(17));
         game.round.victory.cinematic = false;
         game.store.update(|world| {
             // Unlike set four, this set requires a surface region query.
@@ -430,7 +433,10 @@ fn local_healing_with_installed_terrain_does_not_wait_for_graphics() {
         game.retire();
     }
     assert_eq!(queued.interval(22), missing.interval(22));
-    assert_eq!(queued.store.shared().random.seed(), missing.store.shared().random.seed());
+    assert_eq!(
+        queued.store.inspect(|world| world.gameplay_seed()),
+        missing.store.inspect(|world| world.gameplay_seed())
+    );
 
     // Graphics are requested per generated link before strongest-effect selection.
     // The renderer can remain disconnected through both intervals and retirement.
