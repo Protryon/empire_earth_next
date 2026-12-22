@@ -16,7 +16,7 @@ pub(super) struct Centers(Vec<CpCenter>);
 
 impl Centers {
     pub(super) fn capture(cp: &crate::world::player::ComputerPlayer) -> Self {
-        Self(cp.fields.mLists.iter().flat_map(|l| l.centers.iter().map(|c| (**c).clone())).collect())
+        Self(cp.fields.mLists.iter().flat_map(|l| l.centers.iter().cloned()).collect())
     }
 
     pub(super) fn empty(&self) -> bool {
@@ -95,6 +95,6 @@ impl Centers {
     }
 
     pub(super) fn install(self, lists: &mut crate::cp::lists::EeCpLists) {
-        lists.centers.extend(self.0.into_iter().map(Box::new));
+        lists.centers.extend(self.0);
     }
 }

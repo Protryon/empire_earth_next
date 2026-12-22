@@ -57,7 +57,7 @@ pub struct EeCpDangerZone {
 /// The resource centres in list order, each under the key it got when it was made or listed.
 #[derive(Debug, Default)]
 pub struct Centers {
-    records: Vec<Box<CpCenter>>,
+    records: Vec<CpCenter>,
     /// The records' keys, in the same order.
     keys: Vec<CenterHandle>,
     issuer: KeyIssuer<CenterHandle>,
@@ -70,19 +70,19 @@ impl Centers {
     }
 
     /// Lists a centre under its reserved key at the end or the front.
-    pub(super) fn list(&mut self, key: CenterHandle, center: Box<CpCenter>, front: bool) {
+    pub(super) fn list(&mut self, key: CenterHandle, center: CpCenter, front: bool) {
         let at = if front { 0 } else { self.records.len() };
         self.records.insert(at, center);
         self.keys.insert(at, key);
     }
 
-    pub fn push(&mut self, center: Box<CpCenter>) {
+    pub fn push(&mut self, center: CpCenter) {
         let key = self.reserve();
         self.list(key, center, false);
     }
 
     /// Removes and returns every centre.
-    pub fn take(&mut self) -> Vec<Box<CpCenter>> {
+    pub fn take(&mut self) -> Vec<CpCenter> {
         self.keys.clear();
         std::mem::take(&mut self.records)
     }
@@ -103,7 +103,7 @@ impl Centers {
 }
 
 impl std::ops::Deref for Centers {
-    type Target = [Box<CpCenter>];
+    type Target = [CpCenter];
 
     fn deref(&self) -> &Self::Target {
         &self.records
@@ -116,16 +116,16 @@ impl std::ops::DerefMut for Centers {
     }
 }
 
-impl Extend<Box<CpCenter>> for Centers {
-    fn extend<I: IntoIterator<Item = Box<CpCenter>>>(&mut self, centers: I) {
+impl Extend<CpCenter> for Centers {
+    fn extend<I: IntoIterator<Item = CpCenter>>(&mut self, centers: I) {
         for center in centers {
             self.push(center);
         }
     }
 }
 
-impl FromIterator<Box<CpCenter>> for Centers {
-    fn from_iter<I: IntoIterator<Item = Box<CpCenter>>>(centers: I) -> Self {
+impl FromIterator<CpCenter> for Centers {
+    fn from_iter<I: IntoIterator<Item = CpCenter>>(centers: I) -> Self {
         let mut list = Self::default();
         list.extend(centers);
         list
@@ -133,8 +133,8 @@ impl FromIterator<Box<CpCenter>> for Centers {
 }
 
 impl IntoIterator for Centers {
-    type Item = Box<CpCenter>;
-    type IntoIter = std::vec::IntoIter<Box<CpCenter>>;
+    type Item = CpCenter;
+    type IntoIter = std::vec::IntoIter<CpCenter>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.records.into_iter()
@@ -142,8 +142,8 @@ impl IntoIterator for Centers {
 }
 
 impl<'a> IntoIterator for &'a Centers {
-    type Item = &'a Box<CpCenter>;
-    type IntoIter = std::slice::Iter<'a, Box<CpCenter>>;
+    type Item = &'a CpCenter;
+    type IntoIter = std::slice::Iter<'a, CpCenter>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.records.iter()
@@ -190,13 +190,13 @@ fn with_center<H: PlaceHost + ?Sized, R>(h: &mut H, c: u64, f: impl FnOnce(&mut 
 }
 
 /// A new centre, not listed (`new EECPResourceCenter`); [`EeCpLists::list_center`] takes it.
-pub fn new_center() -> Box<CpCenter> {
-    Box::default()
+pub fn new_center() -> CpCenter {
+    CpCenter::default()
 }
 
 impl EeCpLists {
     /// Lists a centre made by [`new_center`] at the end or the front.
-    pub fn list_center(&mut self, c: Box<CpCenter>, front: bool) {
+    pub fn list_center(&mut self, c: CpCenter, front: bool) {
         let key = self.centers.reserve();
         self.centers.list(key, c, front);
     }
@@ -218,7 +218,7 @@ impl EeCpLists {
 
     /// The owned centre with handle `c`, to change it.
     pub fn center_mut(&mut self, c: u64) -> Option<&mut CpCenter> {
-        self.centers.index_of(c).map(|i| self.centers.records[i].as_mut())
+        self.centers.index_of(c).map(|i| &mut self.centers.records[i])
     }
 }
 
@@ -274,7 +274,7 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `EECPResourceCenter(player, unit)`: a new centre (not listed) holding the unit if any.
-pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
+pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> CpCenter {
     let mut c = new_center();
     if unit != 0 {
         let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
@@ -362,7 +362,7 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
 
 /// Read a centre before listing it. A short read still contributes the
 /// partial centre and its capture words.
-pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, Box<CpCenter>) {
+pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, CpCenter) {
     let mut c = new_center();
     word(major);
     word(minor);

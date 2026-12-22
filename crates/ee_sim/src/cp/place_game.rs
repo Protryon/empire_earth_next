@@ -58,7 +58,7 @@ struct Game<'a> {
     random: &'a ee_base::random::RandomStream,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
     /// The centres under construction, by the key each will be listed under.
-    pending_centers: Vec<(crate::ids::CenterHandle, Box<lists::CpCenter>)>,
+    pending_centers: Vec<(crate::ids::CenterHandle, lists::CpCenter)>,
 }
 
 /// A region lookup is valid only during the matching world read.
@@ -369,7 +369,7 @@ impl PlaceHost for Game<'_> {
                     .pending_centers
                     .iter()
                     .find(|(key, _)| key.raw_u64() == center)
-                    .map(|(_, c)| c.as_ref())
+                    .map(|(_, c)| c)
                     .or_else(|| player.computer()?.fields.lists().center(center))
                     .expect("live resource centre");
                 center_tile(world, record, self.capture().then_some(self.ctx.session.recording.as_ref()))

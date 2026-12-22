@@ -81,7 +81,7 @@ fn save_of(f: &EeCpFields, h: &mut Host, minor: u32, time: u32, sim_world: &mut 
 /// A record with lists: `centers` centres and the history.
 fn with_lists(mut f: EeCpFields, centers: usize, history: &[(u32, i32)]) -> EeCpFields {
     let l = crate::cp::lists::EeCpLists {
-        centers: (0..centers).map(|_| Box::default()).collect(),
+        centers: (0..centers).map(|_| crate::cp::lists::new_center()).collect(),
         history: history.iter().map(|&(a, b)| (a as u32, b as i32)).collect(),
         ..Default::default()
     };

@@ -280,8 +280,8 @@ pub(crate) enum RetirePlayer {
     Delete,
     Kills(Vec<u32>),
     Centers {
-        remaining: std::vec::IntoIter<Box<crate::cp::lists::CpCenter>>,
-        current: Option<Box<crate::cp::lists::CpCenter>>,
+        remaining: std::vec::IntoIter<crate::cp::lists::CpCenter>,
+        current: Option<crate::cp::lists::CpCenter>,
         index: usize,
     },
     Detach(Retirement),

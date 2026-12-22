@@ -4337,8 +4337,8 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     source.update(|w| w.units_mut().release_holder(key).unwrap());
     source.update(|sim_world| update_active_units(source.as_ref(), sim_world));
     let centers = vec![
-        Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
-        Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
+        CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true },
+        CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false },
     ];
     let references = source.update(|w| {
         w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.extend(centers.iter().cloned());
