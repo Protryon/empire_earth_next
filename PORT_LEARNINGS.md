@@ -48737,3 +48737,7 @@ first, its stack walk can fault again before ASan can resolve the original acces
   now, in the played game and in the loaded one.
 - `EE_AI_RELOAD=1` makes one game do a load's worth of forgetting at every turn, which finds such state without having
   to save at the right moment.
+- A load killed a volcano that had broken out on a cliff, and the town around it came out different. The computer
+  player's load removes units on cliff tiles, because loads once changed tiles to cliffs under the units. Since 0.283 a
+  save holds the tiles' types, so a unit on a cliff stood there in the saved game too. When a cause is fixed, look for
+  the repairs made for it.
