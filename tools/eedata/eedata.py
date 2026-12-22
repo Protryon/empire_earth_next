@@ -10,7 +10,8 @@
   python -I tools/eedata/eedata.py cppgen [--check]                 regenerate the dbworld constants (Rust)
   python -I tools/eedata/eedata.py rustgen [--check]                regenerate the table specs (Rust)
   python -I tools/eedata/eedata.py rulesgen [--check]               regenerate the rules code (Rust)
-  python -I tools/eedata/eedata.py extra TEXTDIR OUT [--units N] [--effects] [--epoch] [--options] [--rules-demo] [--civ]
+  python -I tools/eedata/eedata.py extra TEXTDIR OUT [--units N] [--effects] [--epoch] [--front-epoch]
+                                    [--options] [--rules-demo] [--civ]
                                     a scratch copy of the text tables with content past the original caps (the cap
                                     tests: extra.py)
   python -I tools/eedata/eedata.py doc epochs TEXTDIR [OUT.md]   a readable table of epochs.yaml (docgen.py)
@@ -69,6 +70,7 @@ def main():
     p.add_argument('--units', type=int, default=0)
     p.add_argument('--effects', action='store_true')
     p.add_argument('--epoch', action='store_true')
+    p.add_argument('--front-epoch', action='store_true')
     p.add_argument('--options', action='store_true')
     p.add_argument('--rules-demo', action='store_true')
     p.add_argument('--civ', action='store_true')

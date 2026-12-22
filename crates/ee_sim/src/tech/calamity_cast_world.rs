@@ -114,7 +114,7 @@ impl<'a> Cast<'a> {
             player_index,
             player_id: owner.map_or(0, |p| p.raw_id() as usize),
             sees_all: owner.is_some_and(|p| p.rts.mSeesAll),
-            radio_man: unit.is_some_and(|u| unit_type(w, u) == 0x2ef),
+            radio_man: unit.is_some_and(|u| unit_type(w, u) as i32 == ee_data::known::unit::INF10_RADIO_MAN),
             hit_points: unit.map_or(0, |u| u.unit.mHitPoints),
             power: unit
                 .and_then(|u| u.unit.mComplexUnit)
@@ -206,8 +206,11 @@ impl CastQueries for Cast<'_> {
                 out.value = out.id as i32;
             }
             Op::NearStorm => {
-                out.ok = rec::unit_in(self.world, self.near[c.index as usize])
-                    .is_some_and(|u| u.unit.mHitPoints > 0 && matches!(unit_type(self.world, u), 0xb6 | 0x294));
+                out.ok = rec::unit_in(self.world, self.near[c.index as usize]).is_some_and(|u| {
+                    u.unit.mHitPoints > 0
+                        && [ee_data::known::unit::HURRICANE, ee_data::known::unit::ANTI_MATTER_STORM]
+                            .contains(&(unit_type(self.world, u) as i32))
+                });
             }
             Op::TileSize => out.value = self.tile_size,
             Op::EdgeTile => {

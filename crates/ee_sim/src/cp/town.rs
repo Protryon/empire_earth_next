@@ -420,6 +420,6 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 }
 
 /// `kUnitTypeAirport`, `kUnitTypeDock`, `kUnitTypeNavyYard` (ee/EEUnitClassIDs.h).
-const TYPE_AIRPORT: i32 = 0x42;
-const TYPE_DOCK: i32 = 0x24;
-const TYPE_NAVY_YARD: i32 = 0x41;
+const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
+const TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;

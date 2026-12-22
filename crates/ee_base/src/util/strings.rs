@@ -179,8 +179,17 @@ pub fn save_language(index: usize) -> bool {
     languages().get(index).is_some_and(|l| config::save_restart_preference(b"language", l.tag.as_bytes()))
 }
 
+/// The strings the mods gave a text, in front of the catalog's.
+static ADDED: OnceLock<BTreeMap<u16, String>> = OnceLock::new();
+
+/// Set once, when the mods have run.
+pub fn add_strings(strings: BTreeMap<u16, String>) {
+    let _ = ADDED.set(strings);
+}
+
 pub fn resource_string(id: u16) -> Option<&'static str> {
-    catalog().strings.get(&id).map(String::as_str)
+    let added = ADDED.get().and_then(|strings| strings.get(&id));
+    added.or_else(|| catalog().strings.get(&id)).map(String::as_str)
 }
 
 pub fn resource_strings_language() -> u16 {

@@ -49,11 +49,11 @@ pub enum Command {
 }
 
 // ee/EEUnitClassIDs.h
-const TYPE_AIRPORT: i64 = 0x42;
-const TYPE_DOCK: i64 = 0x24;
-const TYPE_NAVY_YARD: i64 = 0x41;
-const TYPE_CARRIER: i64 = 0x7e;
-const TYPE_SPACE_CARRIER: i64 = 0x2f3;
+const TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+const TYPE_CARRIER: i64 = ee_data::known::unit::S11_ENTERPRISE_AIRCRAFT_CARRIER as i64;
+const TYPE_SPACE_CARRIER: i64 = ee_data::known::unit::SP15_SPACE_CARRIER as i64;
 const CATEGORY_PROJECTILE: u64 = 9;
 const CATEGORY_BOMB: u64 = 0xb;
 const CATEGORY_MISSILE: u64 = 0xc;

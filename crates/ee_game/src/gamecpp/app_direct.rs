@@ -79,15 +79,9 @@ pub(crate) fn mesh_reference_tile(sim_world: &mut ee_sim::World, x: i32, y: i32,
     }
 }
 
-/// Append the texture manager and model cache reports to the same stream.
-pub(crate) fn dump_textures_and_models(owner: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) {
-    file.with(|dump| {
-        let file = dump.spec_mut();
-        if let Some(manager) = super::texture_manager::current() {
-            manager.dump(file);
-        }
-        file.write_stream(&owner.graphics().media().models.dump_text());
-    });
+/// Append the model cache's report to the dump.
+pub(crate) fn dump_models(owner: &crate::sim_world::WorldCell, file: ee_base::fs::FileHandle) {
+    file.with(|dump| dump.spec_mut().write_stream(&owner.graphics().media().models.dump_text()));
 }
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
@@ -152,11 +146,6 @@ fn stale_speed_input_cannot_take_a_replacement_workers_rate() {
     worker.rts.mTicksPerSecond.set(16);
     assert_eq!(receiver_rate(&old.shared, &worker), None);
     assert_eq!(receiver_rate(&worker.shared, &worker), Some(16));
-}
-
-/// Retain the current data path for subsequent texture lookups.
-pub(crate) fn managers_set_path() {
-    super::texture_manager::set_data_path();
 }
 
 /// An `EESoundObject`'s `GetSampleID()`.

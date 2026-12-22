@@ -256,14 +256,10 @@ mod imp {
             AppCmd::RastActivateScreen(graphics, full, format) => {
                 let window = made_game_window();
                 let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
-                let Some(manager) = crate::gamecpp::texture_manager::current() else {
-                    return ee_base::fs::Error::NotFound.code() as i64;
-                };
-                let manager = manager.shell();
                 graphics.with_gx(|gx| {
                     rast_on(sid).with_pair(|base, dx7| {
                         let (width, height) = super::super::published_window_size().expect("the game window");
-                        dx7.activate_screen(gx, base, sid, manager, window, width, height, mode, full, format)
+                        dx7.activate_screen(gx, base, sid, window, width, height, mode, full, format)
                     })
                 }) as i64
             }

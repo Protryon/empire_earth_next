@@ -3,6 +3,7 @@
 -- reserve and the personality's rules the classic checks before it pays). require("classic_lua.units").
 --
 -- Memory (memory.um): req[epoch + 1] = {{class = name, n = count}, ...}; waiting[class] = count.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -15,7 +16,7 @@ function M.state(memory)
     local um = memory.um
     if um == nil then
         um = {req = {}, waiting = {}, enabled = false}
-        for e = 1, 15 do
+        for e = 1, memory.t.epoch_count do
             um.req[e] = {}
         end
         memory.um = um
@@ -32,7 +33,7 @@ local sTree = {epoch = -1}
 function M.tree(view)
     if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
         local before = ai.used()
-        local byClass, byId, list = {}, {}, ai.techs{epoch = 14}
+        local byClass, byId, list = {}, {}, ai.techs{epoch = view.epoch_count - 1}
         for _, t in ipairs(list) do
             byId[t.id] = t
             if t.makes ~= nil and byClass[t.makes] == nil then
@@ -118,7 +119,7 @@ function M.military(view, memory, requests)
         + #ai.units{category = "air"}
     if requests then
         local um = M.state(memory)
-        for e = 1, 15 do
+        for e = 1, #um.req do
             for _, q in ipairs(um.req[e]) do
                 if M.is_military_class(q.class) then
                     n = n + q.n
@@ -165,7 +166,7 @@ end
 -- IsRequested: any epoch's list holds the class
 function M.is_requested(memory, class)
     local um = M.state(memory)
-    for e = 1, 15 do
+    for e = 1, #um.req do
         for _, q in ipairs(um.req[e]) do
             if q.class == class then
                 return true
@@ -342,13 +343,13 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     if memory.spears then
         -- Bank food for Stone earlier, then grow while saving for Copper.
         local opening = require("classic_lua.spears")
-        if view.epoch == 0 then
+        if view.era == ERA.prehistoric then
             threshold = opening.free_workers(view, memory)
-        elseif view.epoch == 1 then
+        elseif view.era == ERA.stone then
             if opening.save_wood(view, memory, class) then return false end
             if opening.first_boats(view, class) then return true end
             threshold = 75
-        elseif view.epoch == 2 and opening.save_materials(view, memory, class, cost, n) then
+        elseif view.era == ERA.copper and opening.save_materials(view, memory, class, cost, n) then
             return false
         end
     end
@@ -361,11 +362,11 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
     if (memory.t.island or memory.t.planets)
-        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.epoch)) then
+        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.era)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near
-    local cap = view.epoch <= 0 and (memory.t.personality.prehistoric_army or 0) or 0
+    local cap = view.era <= ERA.prehistoric and (memory.t.personality.prehistoric_army or 0) or 0
     if cap > 0 and class ~= nil and M.is_military_class(class) and count_soldiers(view) >= cap
         and not M.army_threat(view, memory) then
         return false
@@ -389,7 +390,7 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
         -- If the iron crew leaves while saving for Copper, keep paying
         -- for immediate defenders and workers. Only use the surplus to
         -- prepay a line of recruits. Spearmen need both food and iron.
-        local hold = memory.spears and view.epoch == 1 and share == 1000
+        local hold = memory.spears and view.era == ERA.stone and share == 1000
             and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
             and (citizen or class and R.class_of(class).category == "soldier")
         if hold then
@@ -403,7 +404,7 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
                     -- Report the first check per step that can dip into Bronze
                     -- savings. Only the command receipt proves a purchase.
-                    if view.epoch == 2 and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+                    if view.era == ERA.copper and not citizen and share == 1000 and memory.civ and memory.civ.advancing
                         and (r == "iron" or r == "gold") then
                         R.memo("reserve_release", function()
                             local spent = draws_on(view.stock, cost, n, reserved, share)
@@ -543,7 +544,7 @@ end
 function M.cancel_request(memory, class, n)
     local um = M.state(memory)
     local left = n
-    for e = 1, 15 do
+    for e = 1, #um.req do
         local list = um.req[e]
         local k = 1
         while left > 0 and k <= #list do
@@ -581,7 +582,7 @@ end
 
 function M.has_later_requests(view, memory)
     local um = M.state(memory)
-    for e = view.epoch + 2, 15 do
+    for e = view.epoch + 2, #um.req do
         if #um.req[e] > 0 then
             return true
         end

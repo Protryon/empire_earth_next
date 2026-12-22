@@ -31,9 +31,9 @@ pub struct EeUnitsPlayerKind {
     pub mKind: EeUnitsPlayerKindTag,
 }
 
-/// Player `p`'s kind (`Plain` for none).
-pub fn kind_of(world: &crate::World, p: u64) -> EeUnitsPlayerKindTag {
-    crate::units::player::with_player_in(world, p, |pl| pl.kind.mKind).unwrap_or(EeUnitsPlayerKindTag::Plain)
+/// `player`'s kind (`Plain` for none).
+pub fn kind_of(world: &crate::World, player: impl crate::ids::PlayerKey) -> EeUnitsPlayerKindTag {
+    world.player_by_handle(player).map_or(EeUnitsPlayerKindTag::Plain, |pl| pl.kind.mKind)
 }
 
 /// An event can follow a unit's present owner, a slot during a swap walk,

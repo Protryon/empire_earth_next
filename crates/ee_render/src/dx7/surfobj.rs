@@ -97,14 +97,8 @@ impl DxObjects for GameObjects {
         surface.allocated_size()
     }
     fn surface_logical(&self, surface: SurfaceShell) -> LogicalMetrics {
-        let (width, height, shift) = surface.logical_members();
-        LogicalMetrics {
-            logical_width: width,
-            logical_height: height,
-            pixel_width: 0,
-            pixel_height: 0,
-            logical_shift: shift,
-        }
+        let _ = surface; // nothing sets a logical size: a surface is as big as its pixels
+        LogicalMetrics::default()
     }
     fn push_attached(&self, parent: SurfaceShell, child: SurfaceShell) {
         parent.surface().attached.push(child);
@@ -214,44 +208,6 @@ fn pixels_read_and_write_little_endian_inside_the_image() {
     write_pixel::<2>(image, 3, 0xffff); // outside: dropped
     write_pixel::<4>(image, u64::MAX, 0xffff_ffff);
     assert_eq!(bytes, [0x11, 0x22, 0xef, 0xbe, 0x55, 0x66]);
-}
-
-/// Copy a locked 32-bit image without including row padding or assuming alignment.
-fn packed_pixels(bytes: &[u8], pitch: usize, size: [u32; 2]) -> Option<Vec<u32>> {
-    let [width, height] = size.map(|v| v as usize);
-    let row = width.checked_mul(4)?;
-    if row == 0 || height == 0 || pitch < row {
-        return None;
-    }
-    let length = (height - 1).checked_mul(pitch)?.checked_add(row)?;
-    let data = bytes.get(..length)?;
-    let mut out = Vec::with_capacity(width.checked_mul(height)?);
-    for line in data.chunks(pitch) {
-        out.extend(line[..row].as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes));
-    }
-    Some(out)
-}
-
-#[test]
-fn pixels_skip_padding_and_reject_short_or_overflowing_rows() {
-    let bytes = [1, 0, 0, 0, 99, 2, 0, 0, 0];
-    assert_eq!(packed_pixels(&bytes, 5, [1, 2]), Some(vec![1, 2]));
-    assert_eq!(packed_pixels(&bytes[..8], 5, [1, 2]), None);
-    assert_eq!(packed_pixels(&bytes, 3, [1, 2]), None);
-    assert_eq!(packed_pixels(&bytes, usize::MAX, [1, 2]), None);
-}
-
-#[cfg(not(test))]
-impl EeDx7Surface {
-    /// Snapshot the current lock. The caller can drop the lock before processing pixels.
-    pub fn locked_pixels32(&self, gx: &mut crate::dx7::gx::SystemGx<'_>) -> Option<Vec<u32>> {
-        if !self.locked || self.desc.mPixelDepth != 32 {
-            return None;
-        }
-        let copy =
-            |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
-        gx.with_surface_bytes(self.surface(), copy)
-    }
 }
 
 impl<D: DxObjects> EeDx7Surface<D> {

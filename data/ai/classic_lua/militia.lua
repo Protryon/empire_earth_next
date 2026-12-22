@@ -3,6 +3,7 @@
 -- militia_towers) or, against a human's raid, the danger zone the gatherers leave; the zones' flight every step.
 -- The engine's own reflexes skip the units a script holds (all of this seat's citizens), so the port runs them.
 -- require("classic_lua.militia").
+local ERA = require("lib.era")
 local R = require("classic_lua.resource")
 
 local M = {}
@@ -40,7 +41,7 @@ end
 local function retreat(memory, ids, x, y, time, source, notice)
     local rm = R.state(memory)
     local gold, iron = 0, 0
-    if memory.cp and memory.cp.epoch == 2 then
+    if memory.cp and memory.cp.era == ERA.copper then
         gold, iron = #rm.lists.gold, #rm.lists.iron
     end
     R.add_idle_batch(rm, ids)
@@ -74,7 +75,7 @@ local function add_zone(memory, x, y, time, source, local_only)
 end
 
 local function remote_raid(memory, victim)
-    return memory.cp and memory.cp.epoch >= 2 and memory.town_x and memory.town_x >= 0
+    return memory.cp and memory.cp.era >= ERA.copper and memory.town_x and memory.town_x >= 0
         and not near(victim, memory.town_x, memory.town_y, 2 * HOME_RANGE)
 end
 
@@ -82,7 +83,7 @@ end
 -- workers into the fighting or draw them out to an isolated outpost.
 local function shelter(memory, tower, victim, raiders)
     if not tower or near(tower, victim.x, victim.y, 3) or remote_raid(memory, tower) then return false end
-    if memory.cp and memory.cp.epoch >= 2 then
+    if memory.cp and memory.cp.era >= ERA.copper then
         for _, r in ipairs(raiders) do
             if near(r, tower.x, tower.y, FLEE_RANGE) then return false end
         end
@@ -160,7 +161,7 @@ local function exposed_workers(citizens, victim, raiders)
 end
 
 local function targeted_retreat(memory)
-    return memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
+    return memory.cp and memory.cp.era >= ERA.copper and not memory.t.deathmatch
 end
 
 -- Compare the average positions of the workers actually going and the
@@ -230,7 +231,7 @@ local function militia(memory, victim, attacker_player, time)
     -- From Copper onward, leave large raids to the army. A tower's hit
     -- points cannot absorb the damage being dealt to field workers.
     local remote = remote_raid(memory, victim)
-    local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
+    local army_only = memory.cp and memory.cp.era >= ERA.copper and #raiders > MAX_RAIDERS
     -- A lone warship can bombard the shore. Citizens sent to fight
     -- it bunch up at the water's edge. Keep them out of the attack
     -- and out of the strength estimate, even with a tower in range.
@@ -299,7 +300,7 @@ local function militia(memory, victim, attacker_player, time)
         local nhp, nat = 0, 0
         -- Use the nearest sufficient force. The same trimmed roster
         -- receives orders and the 20-second group lock below.
-        if memory.cp and memory.cp.epoch >= 2 and #soldiers > 2 then
+        if memory.cp and memory.cp.era >= ERA.copper and #soldiers > 2 then
             nearest_first(soldiers, x, y)
             local defenders, health, damage = {}, 0, 0
             for _, s in ipairs(soldiers) do

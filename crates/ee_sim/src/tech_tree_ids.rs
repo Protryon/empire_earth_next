@@ -38,75 +38,75 @@ pub enum EETechTreeTechID {
     /// dbtechtree.dat epoch 14 record 'Epoch Space' (id +0x68 = 14); its mNameID 9300 'Epoch -Space' (Language.rc); epoch title 30159 'Space Age'
     kTechEpochSpace = 14,
     /// dbtechtree.dat id 1022 (record +0x68; epoch 0) name 'zzzHurricane'
-    kTechHurricane = 1022,
+    kTechHurricane = ee_data::known::tech::ZZZHURRICANE as isize,
     /// dbtechtree.dat id 1025 (record +0x68; epoch 0) name 'b  Town Center'
-    kTechTownCenter = 1025,
+    kTechTownCenter = ee_data::known::tech::B_TOWN_CENTER as isize,
     /// dbtechtree.dat id 1028 (record +0x68; epoch 0) name 'b  Settlement'
-    kTechSettlement = 1028,
+    kTechSettlement = ee_data::known::tech::B_SETTLEMENT as isize,
     /// dbtechtree.dat id 1053 (record +0x68; epoch 0) name 'b Capitol'
-    kTechCapitol = 1053,
+    kTechCapitol = ee_data::known::tech::B_CAPITOL as isize,
     /// dbtechtree.dat id 1074 (record +0x68; epoch 0) name 'Citizen'
-    kTechCitizen = 1074,
+    kTechCitizen = ee_data::known::tech::CITIZEN as isize,
     /// dbtechtree.dat id 1089 (record +0x68; epoch 0) name 'Meteor Storm'
-    kTechMeteorStorm = 1089,
+    kTechMeteorStorm = ee_data::known::tech::METEOR_STORM as isize,
     /// dbtechtree.dat id 1916 (record +0x68; epoch 0) name 'Teleport'
-    kTechTeleport = 1916,
+    kTechTeleport = ee_data::known::tech::TELEPORT as isize,
     /// dbtechtree.dat id 1920 (record +0x68; epoch 0) name 'Conscription Spell'
-    kTechConscriptionSpell = 1920,
+    kTechConscriptionSpell = ee_data::known::tech::CONSCRIPTION_SPELL as isize,
     /// dbtechtree.dat id 2023 (record +0x68; epoch 1) name 'b  Dock'
-    kTechDock = 2023,
+    kTechDock = ee_data::known::tech::B_DOCK as isize,
     /// dbtechtree.dat id 3047 (record +0x68; epoch 2) name 'w Lighthouse of Alexandria'
-    kTechLighthouseOfAlexandria = 3047,
+    kTechLighthouseOfAlexandria = ee_data::known::tech::W_LIGHTHOUSE_OF_ALEXANDRIA as isize,
     /// dbtechtree.dat id 3059 (record +0x68; epoch 2) name 'Simple Bowman(Flaming)  Research'
-    kTechSimpleBowmanFlamingResearch = 3059,
+    kTechSimpleBowmanFlamingResearch = ee_data::known::tech::SIMPLE_BOWMAN_FLAMING_RESEARCH as isize,
     /// dbtechtree.dat id 3060 (record +0x68; epoch 2) name 'Simple Bowman Research'
-    kTechSimpleBowmanResearch = 3060,
+    kTechSimpleBowmanResearch = ee_data::known::tech::SIMPLE_BOWMAN_RESEARCH as isize,
     /// dbtechtree.dat id 4080 (record +0x68; epoch 3) name 'ShortSword Upgrade(Crusaders)'
-    kTechShortSwordUpgradeCrusaders = 4080,
+    kTechShortSwordUpgradeCrusaders = ee_data::known::tech::SHORTSWORD_UPGRADE_CRUSADERS as isize,
     /// dbtechtree.dat id 4081 (record +0x68; epoch 3) name 'ShortSword Upgrade'
-    kTechShortSwordUpgrade = 4081,
+    kTechShortSwordUpgrade = ee_data::known::tech::SHORTSWORD_UPGRADE as isize,
     /// dbtechtree.dat id 5080 (record +0x68; epoch 4) name 'Composite Bow Upgrade'
-    kTechCompositeBowUpgrade = 5080,
+    kTechCompositeBowUpgrade = ee_data::known::tech::COMPOSITE_BOW_UPGRADE as isize,
     /// dbtechtree.dat id 5081 (record +0x68; epoch 4) name 'Composite Bow (Flaming) Upgrade'
-    kTechCompositeBowFlamingUpgrade = 5081,
+    kTechCompositeBowFlamingUpgrade = ee_data::known::tech::COMPOSITE_BOW_FLAMING_UPGRADE as isize,
     /// dbtechtree.dat id 6078 (record +0x68; epoch 5) name 'Long Bow (Flaming)  Upgrade'
-    kTechLongBowFlamingUpgrade = 6078,
+    kTechLongBowFlamingUpgrade = ee_data::known::tech::LONG_BOW_FLAMING_UPGRADE as isize,
     /// dbtechtree.dat id 6079 (record +0x68; epoch 5) name 'LongSword Upgrade (Crusaders)'
-    kTechLongSwordUpgradeCrusaders = 6079,
+    kTechLongSwordUpgradeCrusaders = ee_data::known::tech::LONGSWORD_UPGRADE_CRUSADERS as isize,
     /// dbtechtree.dat id 6080 (record +0x68; epoch 5) name 'Long Bow Upgrade'
-    kTechLongBowUpgrade = 6080,
+    kTechLongBowUpgrade = ee_data::known::tech::LONG_BOW_UPGRADE as isize,
     /// dbtechtree.dat id 6081 (record +0x68; epoch 5) name 'LongSword Upgrade'
-    kTechLongSwordUpgrade = 6081,
+    kTechLongSwordUpgrade = ee_data::known::tech::LONGSWORD_UPGRADE as isize,
     /// dbtechtree.dat id 6087 (record +0x68; epoch 5) name 'Knight Upgrade'
-    kTechKnightUpgrade = 6087,
+    kTechKnightUpgrade = ee_data::known::tech::KNIGHT_UPGRADE as isize,
     /// dbtechtree.dat id 6094 (record +0x68; epoch 5) name 'Knight Upgrade (Crusaders)'
-    kTechKnightUpgradeCrusaders = 6094,
+    kTechKnightUpgradeCrusaders = ee_data::known::tech::KNIGHT_UPGRADE_CRUSADERS as isize,
     /// dbtechtree.dat id 7020 (record +0x68; epoch 6) name 'Conquistadors Spell'
-    kTechConquistadorsSpell = 7020,
+    kTechConquistadorsSpell = ee_data::known::tech::CONQUISTADORS_SPELL as isize,
     /// dbtechtree.dat id 10007 (record +0x68; epoch 9) name 'b  Navy Yard'
-    kTechNavyYard = 10007,
+    kTechNavyYard = ee_data::known::tech::B_NAVY_YARD as isize,
     /// dbtechtree.dat id 10008 (record +0x68; epoch 9) name 'b  Airport'
-    kTechAirport = 10008,
+    kTechAirport = ee_data::known::tech::B_AIRPORT as isize,
     /// dbtechtree.dat id 13012 (record +0x68; epoch 12) name 'Inf13 - Sentinel'
-    kTechInf13Sentinel = 13012,
+    kTechInf13Sentinel = ee_data::known::tech::INF13_SENTINEL as isize,
     /// dbtechtree.dat id 14101 (record +0x68; epoch 13) name 'Inf14 - Guardian'
-    kTechInf14Guardian = 14101,
+    kTechInf14Guardian = ee_data::known::tech::INF14_GUARDIAN as isize,
     /// dbtechtree.dat id 15000 (record +0x68; epoch 14) name 'b Space Dock'
-    kTechSpaceDock = 15000,
+    kTechSpaceDock = ee_data::known::tech::B_SPACE_DOCK as isize,
     /// dbtechtree.dat id 15009 (record +0x68; epoch 14) name 'b Space Turret'
-    kTechSpaceTurret = 15009,
+    kTechSpaceTurret = ee_data::known::tech::B_SPACE_TURRET as isize,
     /// dbtechtree.dat id 15013 (record +0x68; epoch 14) name 'b Wall - Space'
-    kTechWallSpace = 15013,
+    kTechWallSpace = ee_data::known::tech::B_WALL_SPACE as isize,
     /// dbtechtree.dat id 15014 (record +0x68; epoch 14) name 'b Gate - Space'
-    kTechGateSpace = 15014,
+    kTechGateSpace = ee_data::known::tech::B_GATE_SPACE as isize,
     /// dbtechtree.dat id 15020 (record +0x68; epoch 14) name 'w Future Research Sentinel'
-    kTechFutureResearchSentinel = 15020,
+    kTechFutureResearchSentinel = ee_data::known::tech::W_FUTURE_RESEARCH_SENTINEL as isize,
     /// dbtechtree.dat id 15027 (record +0x68; epoch 14) name 'Inf15 - Watchman'
-    kTechInf15Watchman = 15027,
+    kTechInf15Watchman = ee_data::known::tech::INF15_WATCHMAN as isize,
     /// dbtechtree.dat id 15029 (record +0x68; epoch 14) name 'w Orbital Space Station'
-    kTechOrbitalSpaceStation = 15029,
+    kTechOrbitalSpaceStation = ee_data::known::tech::W_ORBITAL_SPACE_STATION as isize,
     /// dbtechtree.dat id 15036 (record +0x68; epoch 14) name 'Robotic Farm Upgrade'
-    kTechRoboticFarmUpgrade = 15036,
+    kTechRoboticFarmUpgrade = ee_data::known::tech::ROBOTIC_FARM_UPGRADE as isize,
     /// the 'no technology' id: setrilo ai_build.h/ai_research.h '100000 without a class'; EETechTreeUnitClassInfo, EEComplexUnit::mCurrentResearch, EEUGBuildRepair default to it; EETechTree::SumCosts 0x5cc5db walks ids below it (provisional name)
     kTechNone = 100000,
 }

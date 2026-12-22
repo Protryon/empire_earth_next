@@ -299,7 +299,7 @@ pub enum SiteSafety {
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub has_gaia: bool,
-    pub epoch: i32,
+    pub era: Option<ee_data::era::Era>,
     pub drop_off_distance: i32,
     pub tower_spacing: f32,
     pub center: Option<Tile>,

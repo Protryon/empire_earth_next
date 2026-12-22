@@ -54,10 +54,10 @@ pub enum Obstruction {
 }
 
 // the original's constants (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, ee/EEUnitGoal.h)
-const W_TYPE_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
-const W_TYPE_SP15_CAPITAL_SHIP: u32 = 0x2da;
-const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = 0x33c;
-const W_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
+const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
+const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
+const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
 pub(super) const W_CATEGORY_LAND_CITIZEN: u32 = 6;
 const W_MOVEMENT_LAND_OR_SEA: u32 = 6;
 

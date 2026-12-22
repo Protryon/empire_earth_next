@@ -61,9 +61,9 @@ const TRIGGER_GOAL_IS_WAITING_AREA: i64 = 5019;
 const TRIGGER_CANNOT_PATH_TO_TARGET: i64 = 8011;
 
 const RESOURCE_WOOD: i32 = 3;
-const UNIT_TYPE_FARM: i32 = 0x2a;
-const UNIT_TYPE_GRANARY: i32 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
+const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
+const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
 const FAMILY_ANIMAL: i32 = 0x11;
 const FAMILY_FISH: i32 = 0x12;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
