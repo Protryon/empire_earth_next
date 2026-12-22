@@ -15,12 +15,14 @@
 //! through the host.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use ee_base::fs;
+use ee_net_tcp::plugin::ProtocolError;
 
-use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK};
+use crate::net::handles::NetError;
+use crate::net::msgmgr::{Host as ManagerCalls, MsgMgr, BLOCK, NONE32};
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use crate::net::tune::{f32_to_u32, Field as TuField, Tune, TuneHost};
@@ -94,7 +96,7 @@ const TICK_PACKET: u32 = 0x240;
 
 /// The server's calls out besides the queues' (`QHost`): the engine, the protocol and its server, the messages, the
 /// message manager's calls that reach the C++ and the C++ class's virtual members.
-pub trait ServerHost: QHost {
+pub trait ServerHost: QHost + Send + Sync + 'static {
     /// `TSEvent::WaitAny`
     fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts, pings, and RTT measurement.
@@ -118,25 +120,21 @@ pub trait ServerHost: QHost {
     /// The message manager's calls out that leave the server (NESynchronousServer::MessageManagerHost's)
     fn manager(&self) -> &dyn ManagerHost<File = Self::File>;
 
-    /// `NEProtocol::GetCount()`
-    fn protocol_count(&self) -> u32;
-    /// `NEProtocol::GetProtocol(0, out)`
-    fn protocol_get(&self, out: &mut usize) -> i32;
-    /// `Publish("EEService", mName, 2, input, xfer input, xfer accept, out, allow, announce, adapter)` (the name, the
-    /// announcement and the adapter are the C++ constructor's)
-    fn publish(&self, protocol: usize, events: [&Self::Event; 3], server: &mut usize, allow: bool) -> i32;
+    /// Opens the game to its clients: a packet, a transfer's bytes and a transfer's connection set the events. The
+    /// host keeps the published server, which the calls below act on. Without one they do nothing or answer [`ProtocolError::Unavailable`].
+    fn publish(&self, events: [&Self::Event; 3]) -> Result<(), ProtocolError>;
     /// `AllowNewConnections(server, allow)`
-    fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool);
-    /// `AcceptForXfer(server, connection)` (the connection a local the original never read)
-    fn accept_for_xfer(&self, protocol: usize, server: usize);
+    fn allow_new_connections(&self, allow: bool);
+    /// `AcceptForXfer(server, connection)`: a client's file transfer connection taken.
+    fn accept_for_xfer(&self);
     /// `SearchForGame(UString("Anything"), UString("EEService"), start)`
-    fn search_for_game(&self, protocol: usize, start: bool) -> i32;
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError>;
     /// `NEServer::SendTo(slot, data, size)`
-    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32;
-    /// `NEServer::ReceiveFrom(size, buffer, size out, index out)`
-    fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32;
+    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError>;
+    /// `NEServer::ReceiveFrom(size, buffer, size out, index out)`: the packet's size and its client's number
+    fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError>;
     /// `NEServer::Close()`
-    fn server_close(&self, server: usize);
+    fn server_close(&self);
 
     fn msg_type(&self, m: Msg) -> u8;
     /// `SetForSpecificSlot` (false) or `SetOriginatingSlot` (true)
@@ -149,9 +147,9 @@ pub trait ServerHost: QHost {
     /// a new engine message of a type (`new NEMRecord(type, values)`): its fixed members in record order
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg;
     /// `NEMCommunicationsTickResponse::GetPlayerInput(i, out)`
-    fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32;
+    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg>;
     /// `NEMCommunicationsTick::AddPlayerInput(input)`
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32;
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool;
     /// `SetSendToAllAndWaitMessageID(id)`
     fn msg_set_s2aw_id(&self, m: Msg, id: u32);
     /// `ExportMessage`: exported bytes of `m`
@@ -193,7 +191,7 @@ pub trait ManagerHost {
     /// `GetOriginatingSlot()`
     fn msg_slot(&self, m: Msg) -> u8;
     /// The message exported and sent to `slot` by the protocol server's `SendTo`: its result
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32;
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError>;
     /// `GetCurrentCommunicationsTick()`
     fn msg_tick(&self, m: Msg) -> u32;
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
@@ -221,7 +219,7 @@ pub trait ManagerHost {
 }
 
 /// A weak pointer back to the server for the objects it owns (it frees them first)
-pub struct Back<H: ServerHost + 'static> {
+pub struct Back<H: ServerHost> {
     srv: Weak<Server<H>>,
 }
 
@@ -249,7 +247,7 @@ impl<H: ServerHost> ManagerCalls for Back<H> {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.s().host.manager().msg_slot(m)
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
         self.s().host.manager().msg_send_to(slot, m)
     }
     fn msg_tick(&self, m: Msg) -> u32 {
@@ -451,10 +449,17 @@ impl<H: ServerHost> QHost for Back<H> {
     fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.s().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, _kind: u32, obj: usize) -> Option<H::Thread> {
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<H::Thread> {
         let s = self.s();
-        let h = s.self_handle.load(SeqCst);
-        s.host.thread_new(THREAD_SV_PLAYBACK, if h != 0 { h } else { obj })
+        // the recorder calls its server through a weak reference: the thread keeps the server until its body has ended
+        let server = Arc::clone(&s);
+        s.host.thread_new(
+            THREAD_SV_PLAYBACK,
+            Box::new(move || {
+                body();
+                drop(server);
+            }),
+        )
     }
     fn thread_name(&self, t: &H::Thread, name: &str) {
         self.s().host.thread_name(t, name)
@@ -477,9 +482,12 @@ impl<H: ServerHost> QHost for Back<H> {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.s().host.msg_from_bytes(data)
     }
-    fn deliver(&self, _kind: u32, m: Msg) -> i32 {
+    fn deliver(&self, _from: Delivery, m: Msg) {
         self.s().record_playback_callback(m);
-        0
+    }
+    /// The server has no lag simulator: only its recorder calls it.
+    fn send(&self, _m: Msg) -> Result<(), NetError> {
+        unreachable!("the server's recorder sends nothing")
     }
     fn file_create(&self, f: H::File) -> fs::Result<()> {
         self.s().host.file_create(f)
@@ -499,8 +507,8 @@ impl<H: ServerHost> QHost for Back<H> {
     fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.s().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
-        self.s().host.file_read_u32(f, value)
+    fn file_read_u32(&self, f: H::File) -> fs::Result<u32> {
+        self.s().host.file_read_u32(f)
     }
     fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
         self.s().host.file_read(f, buf)
@@ -596,7 +604,6 @@ pub struct ServerArgs {
     pub send_interval_decrement: u32,
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
-    pub allow_new_connections: bool,
 }
 
 /// The checksums of each tick: (checksum, slot) in a `std::multimap`'s order (by checksum, equal ones as they came)
@@ -678,11 +685,10 @@ impl PlayerInputs {
     }
 }
 
-pub struct Server<H: ServerHost + 'static> {
+pub struct Server<H: ServerHost> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
     pub comms: Arc<Comms>,
-    self_handle: AtomicUsize,
     mm: OnceLock<MsgMgr<Back<H>>>,
     tune: OnceLock<Tune<Back<H>>>,
     rec: OnceLock<RecPlay<Back<H>>>,
@@ -696,8 +702,6 @@ pub struct Server<H: ServerHost + 'static> {
     pause_lock: ReentrantMutex<()>,
     sct_lock: Arc<ReentrantMutex<()>>,
     send_to_slot: Mutex<BTreeMap<u8, u8>>,
-    protocol: AtomicUsize,
-    server: AtomicUsize,
     main_thread: ThreadSlot<H::Thread>,
     send_thread: ThreadSlot<H::Thread>,
     xfer_thread: ThreadSlot<H::Thread>,
@@ -737,13 +741,12 @@ pub struct Server<H: ServerHost + 'static> {
 }
 
 impl<H: ServerHost> Server<H> {
-    /// The constructor: protocol 0, the fields, the message manager with the server's own slot, the tuning, four
+    /// The constructor: the fields, the message manager with the server's own slot, the tuning, four
     /// events and Publish ("EEService"); published, the threads' events and the recorder passing.
     pub fn new(host: H, comms: Arc<Comms>, a: ServerArgs) -> Arc<Self> {
         let s = Arc::new(Server {
             host,
             comms,
-            self_handle: AtomicUsize::new(0),
             mm: OnceLock::new(),
             tune: OnceLock::new(),
             rec: OnceLock::new(),
@@ -756,8 +759,6 @@ impl<H: ServerHost> Server<H> {
             pause_lock: ReentrantMutex::new(()),
             sct_lock: Arc::default(),
             send_to_slot: Mutex::new(BTreeMap::new()),
-            protocol: AtomicUsize::new(0),
-            server: AtomicUsize::new(0),
             main_thread: ThreadSlot::new(),
             send_thread: ThreadSlot::new(),
             xfer_thread: ThreadSlot::new(),
@@ -797,11 +798,6 @@ impl<H: ServerHost> Server<H> {
             ping: AtomicBool::new(false),
             processing_s2aw: AtomicBool::new(false),
         });
-        s.verify(s.host.protocol_count() > 0, 138);
-        let mut protocol = 0;
-        let r = s.host.protocol_get(&mut protocol);
-        s.protocol.store(protocol, SeqCst);
-        s.verify(r == ERROR_OK, 140);
         s.verify((a.max_players as u32) < 0xff + 1, 149);
         let me = Arc::downgrade(&s);
         let mm = MsgMgr::new(Back { srv: me.clone() });
@@ -813,11 +809,8 @@ impl<H: ServerHost> Server<H> {
         for e in EVENTS_BEFORE_PUBLISH {
             s.new_event(e);
         }
-        let mut server = 0;
         let events = [s.ev(EV_INPUT_AVAILABLE), s.ev(EV_XFER_INPUT_AVAILABLE), s.ev(EV_XFER_ACCEPT)];
-        let r = s.host.publish(protocol, events, &mut server, a.allow_new_connections);
-        s.server.store(server, SeqCst);
-        if r != ERROR_OK {
+        if s.host.publish(events).is_err() {
             return s;
         }
         s.game_was_published.store(true, SeqCst);
@@ -854,7 +847,7 @@ impl<H: ServerHost> Server<H> {
         }
         self.mm().release();
         if published {
-            self.host.server_close(self.server.load(SeqCst));
+            self.host.server_close();
         }
     }
 
@@ -947,15 +940,8 @@ impl<H: ServerHost> Server<H> {
             SvGet::LowestReconnectCt => self.lowest_reconnect_ct.load(SeqCst),
             SvGet::WaitForReconnectsTime => self.wait_for_reconnects_time.load(SeqCst),
             SvGet::Ping => self.ping.load(SeqCst) as u32,
-            SvGet::Protocol => self.protocol.load(SeqCst) as u32,
             SvGet::TempOutOfSynchPTs => self.temp_oos_pts.load(SeqCst) as u32,
         }
-    }
-    pub fn protocol(&self) -> usize {
-        self.protocol.load(SeqCst)
-    }
-    pub fn server(&self) -> usize {
-        self.server.load(SeqCst)
     }
     pub fn set_field(&self, f: SvSet, v: u32) {
         match f {
@@ -976,7 +962,7 @@ impl<H: ServerHost> Server<H> {
         if !allow {
             self.game_state.store(STATE_CLOSED, SeqCst);
         }
-        self.host.allow_new_connections(self.protocol(), self.server(), allow);
+        self.host.allow_new_connections(allow);
     }
     pub fn clear_send_to_slot_array(&self) {
         self.slots().clear();
@@ -1042,31 +1028,18 @@ impl<H: ServerHost> Server<H> {
         self.tune().boot_all_laggers(number)
     }
 
-    pub fn set_handle(&self, h: usize) {
-        self.self_handle.store(h, SeqCst);
-    }
-
-    pub fn playback_thread(&self) -> u32 {
-        self.rec().map_or(0, |r| r.playback_thread())
-    }
-
     /// BroadcastMessage: the message to every present player's slot; the first send error stops it and is answered
-    pub fn broadcast_message(&self, m: Msg) -> i32 {
+    pub fn broadcast_message(&self, m: Msg) -> Result<(), ProtocolError> {
         let mut data = self.host.msg_export_bytes(m);
-        let mut result = ERROR_OK;
-        let mut i: u8 = 0;
-        while i < self.max_players.load(SeqCst) {
-            if self.host.is_player_present(i) {
-                let slot = self.host.player_send_to_slot(i);
-                if slot != SLOT_NONE {
-                    result = self.host.server_send_to(self.server(), slot, &mut data);
-                    if result != ERROR_OK {
-                        break;
-                    }
-                }
+        let result = (0..self.max_players.load(SeqCst)).try_for_each(|player| {
+            if !self.host.is_player_present(player) {
+                return Ok(());
             }
-            i = i.wrapping_add(1);
-        }
+            match self.host.player_send_to_slot(player) {
+                SLOT_NONE => Ok(()),
+                slot => self.host.server_send_to(slot, &mut data),
+            }
+        });
         self.host.bytes_free();
         result
     }
@@ -1151,8 +1124,7 @@ impl<H: ServerHost> Server<H> {
     fn process_communications_tick_response(&self, m: Msg) {
         let mut i = 0;
         while i < self.host.msg_get(m, TICK_RESPONSE_INPUTS) {
-            let mut input = 0;
-            if self.host.msg_tick_response_input(m, i, &mut input) == ERROR_OK {
+            if let Some(input) = self.host.msg_tick_response_input(m, i) {
                 self.host.msg_reference(input);
                 self.record(input);
             }
@@ -1168,7 +1140,7 @@ impl<H: ServerHost> Server<H> {
 
     /// ProcessLocalUserInput: the server's player's input, unless paused in a multiplayer game (or not to be sent), to
     /// the recorder
-    pub fn process_local_user_input(&self, m: Msg, player: u8) -> i32 {
+    pub fn process_local_user_input(&self, m: Msg, player: u8) {
         let send = (!self.multiplayer()
             || self.comms.get(BaseField::IsGamePaused) == 0
             || self.host.msg_flag(m, MsgFlag::CanSendWhilePaused))
@@ -1181,7 +1153,6 @@ impl<H: ServerHost> Server<H> {
         } else {
             self.host.msg_dereference(m);
         }
-        ERROR_OK
     }
 
     /// ProcessLocalUserInput2 (the recorder's callback for the server's own input): queued for the next tick, unless
@@ -1232,12 +1203,8 @@ impl<H: ServerHost> Server<H> {
     /// ProcessPendingPlayerInputs: one client packet read, its message to the recorder with the client's slot
     fn process_pending_player_inputs(&self) {
         let mut buf = [0u8; PACKET_SIZE];
-        let mut size = 0;
-        let mut index = 0;
-        if self.host.server_receive_from(self.server(), &mut buf, &mut size, &mut index) != ERROR_OK {
-            return;
-        }
-        let m = buf.get(..size as usize).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
+        let Ok((size, index)) = self.host.server_receive_from(&mut buf) else { return };
+        let m = buf.get(..size).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
         if m != 0 {
             self.host.msg_set_slot(m, true, index as u8);
             self.record(m);
@@ -1264,7 +1231,7 @@ impl<H: ServerHost> Server<H> {
                 });
             }
             MSG_CLIENT_DISCONNECTION_NOTIFICATION => {
-                // Disconnect can also unregister a slot under the tick lock.
+                // Tick delivery enters the world under this lock: the same order here.
                 let _tick = self.sct_lock.lock();
                 self.host.process_system_message(m);
             }
@@ -1298,7 +1265,8 @@ impl<H: ServerHost> Server<H> {
                     // the error, the new send-to slot, the tick
                     let values = [0, self.msg_slot(m) as u32, self.current_ct.load(SeqCst)];
                     let response = self.host.msg_new(MSG_CLIENT_RECONNECTION_REQUEST_RESPONSE, &values);
-                    self.mm().send_to(response, slot, true);
+                    // (one that could not be sent is dropped)
+                    let _ = self.mm().send_to(response, slot, true);
                     self.host.process_system_message(m);
                     self.host.msg_dereference(m);
                     let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
@@ -1365,8 +1333,8 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
-    pub fn search_for_game(&self, start: bool) -> i32 {
-        self.host.search_for_game(self.protocol(), start)
+    pub fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        self.host.search_for_game(start)
     }
 
     /// SendCommunicationsTick: the next tick to every client with the inputs queued since the last (a keep-alive
@@ -1446,7 +1414,7 @@ impl<H: ServerHost> Server<H> {
         }
         self.host.msg_set_slot(tick, true, SLOT_SERVER);
         let id = self.mm().send(tick, true);
-        self.last_ct_message_id.store(id, SeqCst);
+        self.last_ct_message_id.store(id.unwrap_or(NONE32), SeqCst);
         self.current_ct.fetch_add(1, SeqCst);
         self.host.msg_dereference(tick);
         self.remove_oos_players();
@@ -1488,10 +1456,10 @@ impl<H: ServerHost> Server<H> {
         self.send_communications_tick(false, false);
     }
 
-    pub fn send_message_to(&self, slot: u8, m: Msg, guaranteed: bool) -> u32 {
+    pub fn send_message_to(&self, slot: u8, m: Msg, guaranteed: bool) -> Result<u32, NetError> {
         self.mm().send_to(m, slot, guaranteed)
     }
-    pub fn send_message_to_all(&self, m: Msg, guaranteed: bool) -> u32 {
+    pub fn send_message_to_all(&self, m: Msg, guaranteed: bool) -> Option<u32> {
         self.mm().send(m, guaranteed)
     }
 
@@ -1500,10 +1468,9 @@ impl<H: ServerHost> Server<H> {
     /// The queue's own lock is enough to append. The send thread holds `s2aw_lock` for a whole tick, in which it can
     /// wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from the UI
     /// does, must not wait for it here. The tick takes only the queue's first entry, so an append cannot disturb it.
-    pub fn send_to_all_and_wait(&self, m: Msg, timeout: u32, retries: u32) -> i32 {
+    pub fn send_to_all_and_wait(&self, m: Msg, timeout: u32, retries: u32) {
         self.host.msg_reference(m);
         self.with_s2aw(|q| q.push(S2aw { m: QueuedMessage::Referenced(m), timeout, retries }));
-        ERROR_OK
     }
 
     /// Transfer the original reference. The producer must never decrement a
@@ -1514,16 +1481,23 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// StartThreads: the main, send and transfer threads of a published server, started and named
-    pub fn start_threads(&self, me: usize) {
+    pub fn start_threads(self: &Arc<Self>) {
         if !self.game_was_published.load(SeqCst) {
             return;
         }
-        for (kind, slot, line) in [
-            (THREAD_SV_MAIN, &self.main_thread, 1584),
-            (THREAD_SV_SEND, &self.send_thread, 1585),
-            (THREAD_SV_XFER, &self.xfer_thread, 1586),
+        let body = |run: fn(&Self), waited_for: [usize; 2]| {
+            let (me, lost) = (Arc::clone(self), Arc::clone(self));
+            thread_body(move || run(&me), move || waited_for.into_iter().for_each(|e| lost.signal(e)))
+        };
+        let main = [EV_MAIN_STARTED, EV_MAIN_FINISHED];
+        let send = [EV_SEND_STARTED, EV_SEND_FINISHED];
+        let xfer = [EV_XFER_STARTED, EV_XFER_FINISHED];
+        for (kind, run, waited_for, slot, line) in [
+            (THREAD_SV_MAIN, Self::main_thread as fn(&Self), main, &self.main_thread, 1584),
+            (THREAD_SV_SEND, Self::send_thread, send, &self.send_thread, 1585),
+            (THREAD_SV_XFER, Self::xfer_thread, xfer, &self.xfer_thread, 1586),
         ] {
-            let t = self.host.thread_new(kind, me);
+            let t = self.host.thread_new(kind, body(run, waited_for));
             self.verify(t.is_some(), line);
             slot.put(t);
         }
@@ -1572,7 +1546,7 @@ impl<H: ServerHost> Server<H> {
     /// The main thread ("CommMain"): the game started, paused, unpaused and stopped; the clients' packets read; a
     /// send-to-all-and-wait's answers awaited (the send interval 3 s meanwhile in a multiplayer game; resent at each
     /// timeout, the laggers booted after the retries); reconnecting clients awaited (20 s, cut to 3 s once all came)
-    pub fn main_thread(&self) -> u32 {
+    pub fn main_thread(&self) {
         let mut saved_send_interval = WAIT_INFINITE;
         let mut exit = false;
         let mut deadline: u32 = 0;
@@ -1671,7 +1645,7 @@ impl<H: ServerHost> Server<H> {
                 WaitAny::Set(7) => self.host.event_clear(events[7]),
                 WaitAny::Set(8) => {
                     self.host.event_clear(events[8]);
-                    self.host.accept_for_xfer(self.protocol(), self.server());
+                    self.host.accept_for_xfer();
                 }
                 WaitAny::Set(9) => {
                     self.host.event_clear(events[9]);
@@ -1733,12 +1707,11 @@ impl<H: ServerHost> Server<H> {
             }
         }
         self.signal(EV_MAIN_FINISHED);
-        0
     }
 
     /// The send thread ("CommSend"): a tick every send interval (50 ms early, the lateness carried to the next),
     /// with a checksum from tick 40 on; a forced tick at once; a new interval from the change event
-    pub fn send_thread(&self) -> u32 {
+    pub fn send_thread(&self) {
         let wait = |interval: u32| -> i32 {
             // (long arithmetic: 32 bits, as on Windows)
             if interval == WAIT_INFINITE {
@@ -1773,7 +1746,7 @@ impl<H: ServerHost> Server<H> {
                 WaitAny::Set(1) => {
                     self.host.event_clear(events[1]);
                     self.signal(EV_SEND_FINISHED);
-                    return 0;
+                    return;
                 }
                 WaitAny::Set(2) => {
                     self.host.event_clear(events[2]);
@@ -1811,7 +1784,7 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// The transfer thread ("CommXfer"): the queued transfers pumped every 500 ms until none remain
-    pub fn xfer_thread(&self) -> u32 {
+    pub fn xfer_thread(&self) {
         let mut exit = false;
         let mut waiting = false;
         let mut timeout = WAIT_INFINITE;
@@ -1843,7 +1816,6 @@ impl<H: ServerHost> Server<H> {
             }
         }
         self.signal(EV_XFER_FINISHED);
-        0
     }
 
     /// The checksums' state (the tests): "tick:checksum/slot,...;..." then the out-of-sync slots
@@ -1913,7 +1885,7 @@ mod owned_message_tests {
                 RELEASES.fetch_add(1, SeqCst);
             })
         };
-        let closed = crate::net::ffi_server::ServerId::from_raw(usize::MAX).unwrap();
+        let closed = crate::net::ffi_server::ServerHandle::closed();
         // the closed server refuses it, and the refused message is released
         assert_eq!(closed.enqueue_owned(message(), 15000, 12), Err(crate::net::NetError::Gone));
         assert_eq!(RELEASES.load(SeqCst), 1);

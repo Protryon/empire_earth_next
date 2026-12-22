@@ -13,7 +13,7 @@ use ee_sim::ai::units_save::{self, EeAiUnitsEvent, EeAiUnitsMark, EeAiUnitsRemem
 use ee_sim::astar::graph::{GraphKind, GraphStorage};
 use ee_sim::astar::pm::{FileOut, Item, RunningState};
 use ee_sim::astar::storage::{Storage, StorageKind};
-use ee_sim::ids::{PlayerId, SavedUnitId};
+use ee_sim::ids::{AreaHandle, PlayerId, SavedUnitId};
 use ee_sim::netmsg::classes::TYPES;
 use ee_sim::netmsg::codec::Input;
 use ee_sim::netmsg::engine::{EE_NETMSG_NE_XFER_MESSAGE, ENGINE_TYPES};
@@ -457,7 +457,7 @@ pub fn graph_storage() -> Vec<Vec<u8>> {
         .map(|kind| {
             let mut storage = GraphStorage::new(kind);
             for i in 0..5 {
-                storage.new_node(i, i + 1, 9, i + 2);
+                storage.new_node(i, i + 1, AreaHandle::from_raw(9), i + 2);
             }
             storage.to_bytes()
         })

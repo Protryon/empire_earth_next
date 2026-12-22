@@ -15,7 +15,7 @@ use crate::world::UnitView;
 pub(super) struct GiveTribute {
     pub from: CpHandle,
     pub sender: i32,
-    pub to: u64,
+    pub to: crate::ids::PlayerHandle,
     pub receiver: Option<CpHandle>,
     pub amounts: [i32; 5],
 }
@@ -29,8 +29,8 @@ impl crate::units::player::PlayerMutation for GiveTribute {
             }
             let resource = RESOURCE_FOOD as i32 + k as i32;
             let transfer = crate::units::player_stats::Tribute { resource, amount };
-            crate::units::player_kind::take_resource_in(world, self.from.0, resource, amount);
-            transfer.transfer_in(world, self.from.0, self.to);
+            crate::units::player_kind::take_resource_in(world, self.from.0.raw_u64(), resource, amount);
+            transfer.transfer_in(world, self.from.0.raw_u64(), self.to.raw_u64());
             if let Some(receiver) = self.receiver {
                 crate::ai::next_game::record_tribute(world, receiver, self.sender, amount);
             }
@@ -71,20 +71,20 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     class
 }
 
-/// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): count live armed units
-/// belonging to other players in the regions around the tile (one tile on small island and planet maps). Exclude
-/// idle searchers. Return the enemy influence directly when it is zero or less.
-pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_>, x: i32, y: i32) -> i32 {
-    let published = g.t.view();
-    let (map, table, size) = if let Some(view) = published {
-        let Some((map, table)) = view.in_arena(world).map().zip(world.live_influence.as_ref()) else { return 0 };
+/// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): whether a live armed unit of
+/// another player is in the regions around the tile (one tile on small island and planet maps), idle searchers aside.
+/// Without enemy influence there is none to look for.
+pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_>, x: i32, y: i32) -> bool {
+    let (map, table, size) = if let Some(header) = g.t.header() {
+        let view = header.of(world);
+        let Some((map, table)) = view.in_arena(world).map().zip(world.live_influence.as_ref()) else { return false };
         (map, table, table.region_size())
     } else {
         if crate::cp::influence::EeCpInfluence::ensure_installed(world).is_none() {
-            return 0;
+            return false;
         }
-        let Some(map) = world.map() else { return 0 };
-        let Some(table) = map.standalone_influence.as_deref() else { return 0 };
+        let Some(map) = world.map() else { return false };
+        let Some(table) = map.standalone_influence.as_deref() else { return false };
         (crate::world::MapView::from_map(map), table, table.region_size())
     };
     let flags: u32 = map.as_map().fields.mMapCharacteristics;
@@ -99,26 +99,18 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = match published {
+    let count = match g.t.view_in(world) {
         Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),
     };
-    if count <= 0 {
-        return count;
-    }
-    let Some(units_table) = map.unit_regions_ref() else {
-        return 0;
-    };
-    let units = units_table.collect(left, top, right, bottom);
-    units
-        .into_iter()
-        .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
-        .filter(|v| {
-            let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_handle.0);
+    let Some(units) = map.unit_regions_ref().filter(|_| count > 0) else { return false };
+    units.under([left, top, right, bottom]).any(|handle| {
+        UnitView::from_world_handle(world, handle as u64).is_some_and(|v| {
+            let theirs = v.player_in(world).is_none_or(|q| q.key() != g.me_handle.0);
             let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
             theirs && active_threat(v.hit_points(), attack, v.complex_fields().mTargetSearchTimer)
         })
-        .count() as i32
+    })
 }
 
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event

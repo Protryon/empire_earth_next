@@ -1,7 +1,7 @@
-//! Inputs for one simulation. Loading code captures these between database
-//! phases. Gameplay reads owned rows, never the loader's mutable tables.
-//! A behavior or upgrade is linked by its slot plus one, media and buttons by the key their table issued. Zero is no
+//! The db tables and rules a game was loaded with. The loading code fills one set and publishes it; a simulation
+//! holds the set it was given and never sees a later change. A behavior or upgrade is linked by its slot plus one, media and buttons by the key their table issued. Zero is no
 //! row.
+
 use super::*;
 use crate::db_tables::Button;
 use crate::rules::{RuleNumber, Rules};
@@ -14,6 +14,8 @@ pub struct SimulationData {
     pub rules: Rules,
     pub world_entries: Vec<EeDataWorldEntry>,
     pub variants: Vec<EeDataGameVariantFields>,
+    pub starting_resources: Vec<EeDataStartingResourcesFields>,
+    pub terrain_types: Vec<EeDataTerrainTypeFields>,
     pub cp_behaviors: [EeDataCpBehavior; EE_DATA_CP_BEHAVIORS],
     pub targeting: Option<[i32; 30]>,
     pub hit_factors: [[f32; 6]; 6],
@@ -23,6 +25,8 @@ pub struct SimulationData {
     pub upgrades: Vec<Option<(usize, EeDataUpgradeFields)>>,
     pub media: Vec<usize>,
     pub buttons: Vec<Option<ButtonRef>>,
+    /// What the running mods say of civilizations.
+    pub civilizations: std::sync::Arc<crate::traits::CivilizationMods>,
 }
 
 impl Default for SimulationData {
@@ -31,6 +35,8 @@ impl Default for SimulationData {
             rules: Rules::default(),
             world_entries: Vec::new(),
             variants: Vec::new(),
+            starting_resources: Vec::new(),
+            terrain_types: Vec::new(),
             cp_behaviors: [EeDataCpBehavior::default(); EE_DATA_CP_BEHAVIORS],
             targeting: None,
             hit_factors: [[0.; 6]; 6],
@@ -40,6 +46,7 @@ impl Default for SimulationData {
             upgrades: Vec::new(),
             media: Vec::new(),
             buttons: Vec::new(),
+            civilizations: Default::default(),
         }
     }
 }
@@ -72,28 +79,43 @@ fn compiled_rows(bytes: &[u8], width: usize) -> Option<std::slice::ChunksExact<'
     (rows.remainder().is_empty() && rows.len() == u32::from_le_bytes(*count) as usize).then_some(rows)
 }
 
+/// Rows with the link each slot has: its position plus one. A slot without a row keeps none.
+pub fn linked<T>(rows: impl IntoIterator<Item = Option<T>>) -> Vec<Option<(usize, T)>> {
+    rows.into_iter().enumerate().map(|(slot, row)| Some((slot + 1, row?))).collect()
+}
+
+/// The to-hit table from its records: None unless there are six.
+pub fn hit_factors(records: &[DbToHit]) -> Option<[[f32; 6]; 6]> {
+    let records: &[DbToHit; 6] = records.try_into().ok()?;
+    Some(records.each_ref().map(to_hit_factors))
+}
+
+/// The computer players' targeting weights from their records, row by row: None unless there are three.
+pub fn targeting_weights(records: &[DbAiTargeting]) -> Option<[i32; 30]> {
+    let records: &[DbAiTargeting; 3] = records.try_into().ok()?;
+    let mut weights = [0; 30];
+    for (dest, record) in weights.as_chunks_mut::<10>().0.iter_mut().zip(records) {
+        *dest = ai_targeting_row(record);
+    }
+    Some(weights)
+}
+
 impl SimulationData {
     /// Weapon damage uses every row of dbweapontohit. Reject a partial
     /// matrix before replacing any factors in this session.
     pub fn install_hit_factors(&mut self, bytes: &[u8]) -> Result<(), InputError> {
-        let mut rows = compiled_rows(bytes, std::mem::size_of::<DbToHit>())
-            .filter(|rows| rows.len() == self.hit_factors.len())
-            .ok_or(InputError::Table("dbweapontohit"))?;
-        self.hit_factors =
-            std::array::from_fn(|_| to_hit_factors(&DbToHit::from_bytes(rows.next().expect("validated weapon row"))));
+        let refused = InputError::Table("dbweapontohit");
+        let rows = compiled_rows(bytes, DbToHit::SIZE).ok_or(refused.clone())?;
+        self.hit_factors = hit_factors(&rows.map(DbToHit::from_bytes).collect::<Vec<_>>()).ok_or(refused)?;
         Ok(())
     }
 
     /// Target searches use the same three scoring rows as the loading host.
     /// Validate the complete compiled table before replacing any weights.
     pub fn install_targeting(&mut self, bytes: &[u8]) -> Result<(), InputError> {
-        let rows = compiled_rows(bytes, std::mem::size_of::<DbAiTargeting>())
-            .filter(|rows| rows.len() == 3)
-            .ok_or(InputError::Table("dbaiunittargeting"))?;
-        let mut weights = [0; 30];
-        for (dest, row) in weights.as_chunks_mut::<10>().0.iter_mut().zip(rows) {
-            *dest = ai_targeting_row(&DbAiTargeting::from_bytes(row));
-        }
+        let refused = InputError::Table("dbaiunittargeting");
+        let rows = compiled_rows(bytes, DbAiTargeting::SIZE).ok_or(refused.clone())?;
+        let weights = targeting_weights(&rows.map(DbAiTargeting::from_bytes).collect::<Vec<_>>()).ok_or(refused)?;
         self.targeting = Some(weights);
         Ok(())
     }
@@ -111,14 +133,8 @@ impl SimulationData {
             compiled_rows(unit_behavior, DbUnitBehavior::SIZE).ok_or(InputError::Table("dbunitbehavior"))?;
         let upgrades = compiled_rows(upgrades, DbUpgrade::SIZE).ok_or(InputError::Table("dbupgrade"))?;
         let animals = compiled_rows(animals, DbAnimal::SIZE).ok_or(InputError::Table("dbanimals"))?;
-        self.behaviors = behaviors
-            .enumerate()
-            .map(|(slot, bytes)| unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes)).map(|row| (slot + 1, row)))
-            .collect();
-        self.upgrades = upgrades
-            .enumerate()
-            .map(|(slot, bytes)| upgrade_fields(&DbUpgrade::from_bytes(bytes)).map(|row| (slot + 1, row)))
-            .collect();
+        self.behaviors = linked(behaviors.map(|bytes| unit_behavior_fields(&DbUnitBehavior::from_bytes(bytes))));
+        self.upgrades = linked(upgrades.map(|bytes| upgrade_fields(&DbUpgrade::from_bytes(bytes))));
         self.animals = animals.map(|bytes| (animal_fields(&DbAnimal::from_bytes(bytes)).0, 0)).collect();
         Ok(())
     }
@@ -147,70 +163,12 @@ impl SimulationData {
         let options = crate::rules::game_options_from_bytes(options).map_err(InputError::GameOptions)?;
         let mut table = [EeDataCpBehavior::default(); EE_DATA_CP_BEHAVIORS];
         for row in rows {
-            let bytes: [u8; EeDataCpBehavior::SIZE] = row.try_into().expect("validated CP behavior record");
-            cp_behavior_store(&mut table, &bytes.into_record());
+            let bytes = row.try_into().expect("validated CP behavior record");
+            cp_behavior_store(&mut table, &EeDataCpBehavior::from_bytes(bytes));
         }
         self.rules.game_options = options;
         self.cp_behaviors = table;
         Ok(())
-    }
-
-    /// Called by the loading host, between table writes and outside World
-    /// borrows. Keep sparse slots and the keys the class links use.
-    pub fn capture() -> Self {
-        let rules = crate::ffi::game_rules().clone();
-        let world_entries = WORLD.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let cp_behaviors = *cp_behaviors();
-        let targeting = ai_targeting_table();
-        let hit_factors = *WEAPON_TO_HIT_FACTORS.read().unwrap_or_else(|e| e.into_inner());
-        let media = crate::db_tables::media().snapshot();
-        let buttons = crate::db_tables::buttons().simulation_rows();
-        let animals = crate::db_tables::animals().simulation_rows();
-        let lists = tables();
-        let variants = lists[EeDataList::GameVariants as usize]
-            .iter()
-            .map(|row| {
-                let Some(Entry::GameVariant(fields)) = row.as_deref() else { unreachable!("game variants are dense") };
-                *fields
-            })
-            .collect();
-        let colors = lists[EeDataList::Colors as usize]
-            .iter()
-            .map(|row| match row.as_deref() {
-                Some(Entry::Color(fields)) => Some(*fields),
-                _ => None,
-            })
-            .collect();
-        let behaviors = lists[EeDataList::UnitBehaviors as usize]
-            .iter()
-            .enumerate()
-            .map(|(slot, row)| match row.as_deref() {
-                Some(Entry::UnitBehavior(fields)) => Some((slot + 1, *fields)),
-                _ => None,
-            })
-            .collect();
-        let upgrades = lists[EeDataList::Upgrades as usize]
-            .iter()
-            .enumerate()
-            .map(|(slot, row)| match row.as_deref() {
-                Some(Entry::Upgrade(fields)) => Some((slot + 1, *fields)),
-                _ => None,
-            })
-            .collect();
-        Self {
-            rules,
-            world_entries,
-            variants,
-            cp_behaviors,
-            targeting,
-            hit_factors,
-            colors,
-            animals,
-            behaviors,
-            upgrades,
-            media,
-            buttons,
-        }
     }
 
     pub fn entry(&self, id: u32) -> EeDataWorldEntry {
@@ -227,6 +185,21 @@ impl SimulationData {
     }
     pub fn cp_behavior(&self, index: usize) -> EeDataCpBehavior {
         self.cp_behaviors[index]
+    }
+    pub fn starting_resources(&self, index: usize) -> Option<EeDataStartingResourcesFields> {
+        self.starting_resources.get(index).copied()
+    }
+    pub fn terrain_type(&self, index: usize) -> Option<EeDataTerrainTypeFields> {
+        self.terrain_types.get(index).copied()
+    }
+    /// Colour `which` (0 the main, 1 the second, 2 the dark shade, 3 the fourth) of player colour `index`; white past
+    /// the table or for a row not loaded.
+    pub fn player_color(&self, index: usize, which: u32) -> [f32; 3] {
+        self.colors.get(index).and_then(Option::as_ref).map_or([1.; 3], |c| c.colors[(which as usize).min(3)])
+    }
+    /// The first player colour whose main colour is this one, else 0.
+    pub fn find_player_color(&self, main: [f32; 3]) -> usize {
+        self.colors.iter().position(|row| row.as_ref().is_some_and(|c| c.colors[0] == main)).unwrap_or(0)
     }
     pub fn minimap_color(&self, index: usize, unit: bool) -> [f32; 3] {
         self.colors.get(index).and_then(Option::as_ref).map_or([1.; 3], |c| c.colors[if unit { 1 } else { 2 }])
@@ -285,6 +258,28 @@ impl SimulationData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_colours_read_white_without_a_row() {
+        let mut r = DbColor::zeroed();
+        (r.mColorRed, r.mColorGreen, r.mColor2Red) = (0.5, 0.25, 1.0);
+        let data = SimulationData { colors: vec![None, Some(player_colors(&r))], ..Default::default() };
+        assert_eq!(data.player_color(1, 2), [0.6, 0.0, 0.0]);
+        assert_eq!(data.player_color(0, 0), [1.0; 3], "a row not loaded reads white");
+        assert_eq!(data.player_color(5, 0), [1.0; 3], "past the table reads white");
+        assert_eq!(data.find_player_color([0.5, 0.25, 0.0]), 1);
+        assert_eq!(data.find_player_color([0.5, 0.25, 0.1]), 0);
+        assert_eq!(DbColor::SIZE, 168);
+    }
+
+    #[test]
+    fn a_linked_slot_keeps_its_place_and_a_missing_row_reads_as_none() {
+        assert_eq!(linked([Some('a'), None, Some('b')]), [Some((1, 'a')), None, Some((3, 'b'))]);
+        let data = SimulationData::default();
+        assert_eq!(data.starting_resources(usize::MAX), None);
+        assert_eq!(data.entry(5), EeDataWorldEntry::default());
+        assert_eq!((EeDataWorldEntry::SIZE, DbUpgrade::SIZE), (28, 240));
+    }
 
     #[test]
     fn targeting_rows_keep_load_order_and_reject_partial_updates() {
@@ -369,7 +364,10 @@ mod tests {
         assert_eq!(data.upgrade_by_addr(data.upgrade_handle(0)).unwrap().mFactors[1].mOffset, 1.25);
         assert_eq!(data.upgrade_handle(1), 0);
         assert_eq!(data.animal_fields(data.animal_handle(0)).unwrap().mMinBirthInterval, 3000);
-        assert_eq!(data.find_animal_id(77), Some(1));
+        assert_eq!(data.find_animal_id(77), Some(1), "the last row of a kind");
+        assert_eq!(data.find_animal_id(9), None);
+        assert_eq!((data.animal_handle(-1), data.animal_handle(2)), (0, 0));
+        assert_eq!((data.animal_fields(0), data.animal_fields(u64::MAX)), (None, None));
         assert_eq!(data.animal_media(data.animal_handle(1)), Some(0));
 
         // Reject a bad header, a truncated record or a trailing byte before
@@ -437,10 +435,7 @@ difficulties:
         let scale = crate::world_constants::EEWorldConstant::kWorldDifficultyDamageScale as usize;
         data.world_entries.resize(scale + 1, EeDataWorldEntry::default());
         data.world_entries[scale].mFloatValue2 = 0.75;
-        crate::rules::add_override(b"gameoptions.custom.ai_level=0").unwrap();
-        let result = data.install_computer_inputs(&behaviors, options);
-        crate::rules::clear_overrides();
-        result.unwrap();
+        data.install_computer_inputs(&behaviors, options).unwrap();
         assert_eq!(data.cp_behavior(0), EeDataCpBehavior::default());
         assert_eq!(data.cp_behavior(5).mFloatValue, 2.);
         assert!(data.cp_behavior(5).mIsSettable);

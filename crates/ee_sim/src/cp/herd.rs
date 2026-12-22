@@ -10,6 +10,7 @@
 // the original's tests read as it wrote them (`!(a < b)` is not `a >= b` for a NaN)
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::field_reassign_with_default)]
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 use ee_base::math::types::Ge3DPoint;
@@ -266,7 +267,7 @@ impl EeHerdFields {
 
     /// Shared by the mutable herd and the read-only candidate scan.
     pub(super) fn has_room_for(&self, u: &EeHerdUnit) -> bool {
-        self.mPlayer == u.player
+        PlayerHandle::from_u64(self.mPlayer) == u.player
             && self.mAnimalID == u.animal_id as u32
             && (self.mLists.units.len() as u64) < (self.mMaxUnits as i64 as u64)
     }
@@ -380,6 +381,7 @@ impl Default for EeHerdFields {
 }
 
 /// A herd and its area share one entry in the world’s area table.
+#[derive(Debug)]
 pub struct EeCpHerdObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub herd: EeHerdFields,
@@ -410,7 +412,7 @@ pub struct EeHerdUnit {
     pub herd: u64,
     pub herd_animal: Option<u64>,
     /// `mPlayer`
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     pub last_attacker: u64,
     /// `mStats->mModel` (its `EEMedia`)
     pub model: u64,
@@ -808,12 +810,12 @@ impl<'h, H: HerdHost + ?Sized> Herd<'h, H> {
     }
 
     /// The constructor's body (`EEHerd(player, animal, id)` after `Clear`).
-    pub fn construct(&mut self, player: u64, animal_index: i32, id: u16, sim_world: &mut crate::World) {
+    pub fn construct(&mut self, player: PlayerHandle, animal_index: i32, id: u16, sim_world: &mut crate::World) {
         self.f().mLeader = NO_UNIT;
         self.f().mPathRequest = 0;
         self.f().mTarget = NO_UNIT;
         self.clear(sim_world);
-        self.f().mPlayer = player;
+        self.f().mPlayer = player.raw_u64();
         self.f().mID = id;
         self.f().mAnimalID = animal_index as u32;
         let animal = self.h.animal(animal_index);

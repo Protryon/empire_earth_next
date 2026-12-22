@@ -6,6 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
+use crate::ids::{AreaHandle, PlayerHandle};
 use crate::units::uu_tiles;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
@@ -83,7 +84,7 @@ pub struct EeCpUnitInfo {
     pub previous_part: u64,
     pub next_part: u64,
     /// `mPlayer` (the owner's `EEPlayer*`)
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
 }
 
 /// Only construction falls back to the target land mass when the
@@ -381,7 +382,7 @@ pub trait PlaceHost {
     /// `mPlayerID`
     fn player_id(&mut self) -> u32;
     /// the player's `EEPlayer*`
-    fn player_handle(&mut self) -> u64;
+    fn player_handle(&mut self) -> PlayerHandle;
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: i32) -> Building;
     /// Own wonders, in player-list order.
@@ -398,7 +399,7 @@ pub trait PlaceHost {
         runway(airport, |handle| self.unit(handle))
     }
     /// Town continents ordered by distance from the starting tile.
-    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)>;
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(Option<AreaHandle>, Tile)>) -> Option<(Tile, Vec<Tile>)>;
     /// `mResourceCenters` (0 for a null entry)
     fn centers(&mut self) -> Vec<u64>;
 
@@ -438,7 +439,7 @@ pub trait PlaceHost {
     /// gameplay, so resolve the matching tiles again on each iteration.
     fn next_open_choke(
         &mut self,
-        chokes: &mut CandidateAreas<u64>,
+        chokes: &mut CandidateAreas<Option<AreaHandle>>,
         class: i32,
         units: &mut Vec<u64>,
     ) -> Option<Vec<Tile>>;

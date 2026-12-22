@@ -19,7 +19,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{TechDataId, TechNodeId, TechTreeId};
+use crate::ids::{PlayerHandle, TechDataId, TechNodeId, TechTreeId};
 use crate::tech::store;
 use crate::tech::tree::{
     self, EeTechEpochCounter, EeTechMakeObsolete, EeTechNode, EeTechTreeState, EeTechUnlockAction,
@@ -206,7 +206,7 @@ impl TechRefresh {
         #[cfg(not(test))]
         if self == Self::Prerequisite {
             let player = crate::tech::tree_objects::tree_owner_in(world, tree);
-            crate::units::player_stats::series(player, 0x16).raise_in(world, 1);
+            crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0x16).raise_in(world, 1);
         }
         world.update_tech_interface(tree, self == Self::CurrentEpoch);
     }
@@ -319,6 +319,8 @@ pub trait TechHost: TreeRecords {
         sim_world: &mut crate::World,
     ) -> i32;
     fn set_prerequisite(&mut self, n: TechNodeId, id: i32, sim_world: &mut crate::World);
+    /// What the player's civilization looks like in the epoch it has reached (`traits`).
+    fn show_epoch(&mut self, _epoch: i32, _sim_world: &mut crate::World) {}
     fn add_sol(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn update_availability(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn walk_begin(&mut self);
@@ -1074,6 +1076,7 @@ pub(super) fn apply_research<H: TechHost + ?Sized>(
     h.update_tree(|f| f.mCurrentEpoch = id, sim_world);
     tree_obsolete_outdated(h, t, sim_world);
     h.finish_research(id, None, sim_world);
+    h.show_epoch(id, sim_world);
     tree::RESULT_RESEARCHED
 }
 
@@ -1311,7 +1314,8 @@ impl TreeChecksum {
 impl store::TechStore {
     /// Visit node records in epoch/map order, then the epochs themselves.
     /// The file uses the IDs recorded on the nodes, not their map keys.
-    fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
+    /// The ids of a tree's technologies, then of its epochs.
+    pub(crate) fn tree_ids(&self, tree: TechTreeId) -> impl Iterator<Item = i32> + '_ {
         let epochs = self.tree_fields(tree).epochs();
         let nodes = epochs.iter().filter_map(move |&e| self.lists(e)).flat_map(|l| l.nodes.values());
         nodes.chain(epochs).map(move |&record| self.node_data(record).expect("loaded technology").fields.mID)
@@ -2054,8 +2058,8 @@ fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> 
 
 /// This lookup uses only players in the active table. A staged player
 /// is not an eligible recipient of scenario technology effects.
-pub fn active_tree(world: &crate::World, player: u64) -> Option<TechTreeId> {
-    let slot = world.player_id_of_addr(player as usize)?;
+pub fn active_tree(world: &crate::World, player: impl crate::ids::PlayerKey) -> Option<TechTreeId> {
+    let slot = world.player_id_of_addr(player)?;
     world.player(slot)?.objects.mTechnologies
 }
 
@@ -2142,10 +2146,7 @@ impl<'a> TreeMutation<'a> {
     /// changes. Other players can finish the update in this borrow.
     #[cfg(not(test))]
     fn research_recipient(&mut self, id: i32) -> Option<crate::cp::player_game::EpochReached> {
-        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id);
-        if player == 0 {
-            return None;
-        }
+        let player = crate::tech::tree_objects::tree_owner_in(self.world, self.id)?;
         if let Some(event) = crate::cp::player_game::EpochReached::begin(self.world, player, id) {
             return Some(event);
         }
@@ -2154,8 +2155,8 @@ impl<'a> TreeMutation<'a> {
     }
 
     #[cfg(not(test))]
-    fn record_research(&mut self, player: u64) {
-        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
+    fn record_research(&mut self, player: PlayerHandle) {
+        crate::units::player_stats::series(player.raw_u64(), 0x13).raise_in(self.world, 1);
     }
 
     fn record_progress(self, change: EpochProgress) {
@@ -2166,7 +2167,7 @@ impl<'a> TreeMutation<'a> {
             let world = self.world;
             // A published roster slot alone cannot receive a staged tree's statistics.
             let player = crate::tech::tree_objects::attached_player_in(world, self.id);
-            let series = crate::units::player_stats::series(player, 0xc);
+            let series = crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),
@@ -2184,7 +2185,7 @@ impl<'a> TreeMutation<'a> {
             return None;
         }
         let player = crate::tech::tree_objects::tree_owner_in(world, self.id);
-        Some(UpgradeRequest::slot(player, class as u32 as usize, Request::Unload))
+        Some(UpgradeRequest::slot(PlayerHandle::opt_u64(player), class as u32 as usize, Request::Unload))
     }
 }
 
@@ -2328,6 +2329,12 @@ impl TechHost for TreeWalk<'_> {
         #[cfg(test)]
         let _ = pending;
         result
+    }
+    #[cfg(not(test))]
+    fn show_epoch(&mut self, epoch: i32, sim_world: &mut crate::World) {
+        if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, self.t.0) {
+            crate::tech::traits::show_epoch(self.owner, player, epoch, sim_world);
+        }
     }
     fn refresh(&mut self, change: TechRefresh, sim_world: &mut crate::World) {
         self.commit_node(|_| ((), NodeNotice::Refresh(change)), sim_world);
@@ -2591,6 +2598,12 @@ impl TreeWalk<'_> {
     }
     pub fn apply_saved_state(mut self, apply_obsoleted: bool, apply_research: bool, sim_world: &mut crate::World) {
         let t = self.t;
+        #[cfg(not(test))]
+        {
+            if let Some(player) = crate::tech::tree_objects::attached_player_in(sim_world, t.0) {
+                crate::tech::traits::restore(self.owner, player, sim_world);
+            }
+        }
         tree_apply_saved_state(&mut self, t, apply_obsoleted, apply_research, sim_world);
     }
     #[cfg(not(test))]

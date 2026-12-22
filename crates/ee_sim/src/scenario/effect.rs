@@ -304,7 +304,7 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world
         let mut exists = |h: &mut H| h.read(ScenarioRead::PlayerExists(p), sim_world) != 0;
         match e.mPlayerAction {
             1 => {
-                if h.current_player() == p {
+                if h.current_player(sim_world) == p {
                     script_camera(h, e, sim_world);
                 }
             }
@@ -334,12 +334,12 @@ fn player_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world
                 }
             }
             7 => {
-                if p == h.current_player() {
+                if p == h.current_player(sim_world) {
                     h.fade_screen(true, sim_world);
                 }
             }
             8 => {
-                if h.in_cinematic() && p == h.current_player() {
+                if h.in_cinematic(sim_world) && p == h.current_player(sim_world) {
                     h.fade_screen(false, sim_world);
                 }
             }
@@ -397,7 +397,7 @@ fn media_effect<H: EffectHost>(
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
             for &p in &list {
-                if p == h.current_player() {
+                if p == h.current_player(sim_world) {
                     h.deliver_message(MessageTarget::Dialogue { cinematic }, sim_world);
                 } else {
                     h.display_empty(sim_world);
@@ -408,7 +408,7 @@ fn media_effect<H: EffectHost>(
             h.expand_message(message, sim_world);
             let list = players(h, *recipients, sim_world);
             for &p in &list {
-                if p != h.current_player() {
+                if p != h.current_player(sim_world) {
                     continue;
                 }
                 if *log {
@@ -433,7 +433,7 @@ fn cinematic_speed(e: &EeScenarioEffectFields) -> f32 {
 fn game_effect<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, sim_world: &mut crate::World) {
     match e.mGameAction {
         0 => {
-            h.set_time_of_day(daylight_hour(e));
+            h.set_time_of_day(daylight_hour(e), sim_world);
         }
         1 => {
             h.set_time_of_day_running(e.mCycleTime > 0, sim_world);

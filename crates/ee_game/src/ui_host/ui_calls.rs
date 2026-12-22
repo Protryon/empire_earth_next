@@ -1,41 +1,30 @@
 //! The UI thread's calls (`User Interface Thread/EEUserInterface.cpp`) in Rust (UI lane round 7): the members
 //! `ChangeRasterizer`, `ResizeGameScreen`, `PauseGraphics` and
-//! `UpdateInterface` (their C++ bodies forward here), and the multi-statement cases of the UI object's hosts
-//! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`, `ee_screenscpp_ui_event`), over the
-//! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
+//! `UpdateInterface`, and what the UI object's hosts share, over the one-statement shims of [`Cpp`] (`game_cpp.rs`).
 
-use std::sync::Mutex;
-
-use crate::ui_host::game_calls::string;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
-use crate::ui_runtime::ui_game::*;
-use crate::ui_runtime::ui_thread::{
-    EE_SCREENS_UI_EV_CENTER_MOUSE, EE_SCREENS_UI_EV_FULL_SCREEN, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_KEYBOARD,
-    EE_SCREENS_UI_EV_LOBBY_OPEN, EE_SCREENS_UI_EV_LOBBY_SHOWN, EE_SCREENS_UI_EV_LOBBY_SHUTDOWN,
-    EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_EV_MINIMIZE, EE_SCREENS_UI_EV_MOUSE, EE_SCREENS_UI_EV_MUSIC_VOLUME,
-    EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, EE_SCREENS_UI_EV_SET_MASTER_VOLUME,
-    EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD,
-    EE_SCREENS_UI_GLOBAL_MOUSE, EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE,
-    EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_QUICK_LOAD,
-    EE_SCREENS_UI_OP_UNLOCK,
-};
-
-// the strings and forms (ee/EEStringIDs.h, ee/EEUIManager.h)
-/// cbindgen:ignore
-const STRING_ENGLISH: u32 = 6;
-/// cbindgen:ignore
-const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
-/// cbindgen:ignore
-const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
-const FORM_CIV_BUILDER: u32 = 7;
-/// The civilization builder's menu music while the builder runs (`EE_SCREENS_UG_OP_CB_MUSIC`'s static).
-static BUILDER_MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+use crate::ui_host::game_cpp::Cpp;
 
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
 pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
     c.gfx_post_pause();
     while !c.gfx_paused() {
         c.sleep(1);
+    }
+}
+
+/// The first frame invalidated before the graphics resume.
+pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {
+    c.request_redraw();
+    c.gfx_post_resume();
+}
+
+/// The FPU's 53 bits of precision and its rounding to nearest, put back when something changed them.
+pub(crate) fn restore_fpu<C: Cpp + ?Sized>(c: &mut C) {
+    if !c.fpu_precision_is_53() {
+        c.fpu_set_precision_53();
+    }
+    if c.fpu_rounding_mode() != 0 {
+        c.fpu_round_to_nearest();
     }
 }
 
@@ -106,334 +95,10 @@ pub(crate) fn update_interface<C: Cpp + ?Sized>(
     process(c, sim_world);
 }
 
-/// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).
-fn message<C: Cpp + ?Sized>(c: &mut C, id: u32) {
-    let s = string(id);
-    c.display_message(Text::of(&s), true);
-}
-
 /// A new client for the communications (its threads started).
-fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
+pub(crate) fn new_client<C: Cpp + ?Sized>(c: &mut C, world_cell: &'static crate::sim_world::WorldCell) {
     c.new_client(world_cell);
     c.client_start_threads();
-}
-
-/// `ee_screenscpp_ui_game`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_game<C: Cpp + ?Sized>(
-    c: &mut C,
-    op: u32,
-    a: i64,
-    b: i64,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> Option<i64> {
-    Some(match op {
-        EE_SCREENS_UG_OP_GRAPHICS => {
-            if a != 0 {
-                pause_graphics(c);
-            } else {
-                c.ui_resume_graphics();
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_WORLD_LOCK => {
-            if a != 0 {
-                c.world_write_lock();
-            } else {
-                c.world_write_unlock();
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_OPTIONS_LOCK => {
-            if a != 0 {
-                c.options_write_lock(sim_world);
-            } else {
-                c.options_write_unlock(sim_world);
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_PLAYER => {
-            let p = a as u32;
-            match b {
-                EE_SCREENS_UG_PLAYER_HERDS => {
-                    c.player_register_herds(p, sim_world, world_cell);
-                    c.player_assign_herds(p, sim_world, world_cell);
-                }
-                EE_SCREENS_UG_PLAYER_TOWNS => {
-                    c.player_register_towns(p, sim_world, world_cell);
-                    c.player_assign_towns(p, sim_world, world_cell);
-                }
-                _ => return None,
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_MINI_MAP => {
-            c.mini_map_redraw(sim_world);
-            0
-        }
-        EE_SCREENS_UG_OP_GAME_VIEW => {
-            c.set_game_view(0.0, 35.0, 1600.0, 1085.0);
-            0
-        }
-        EE_SCREENS_UG_OP_AMBIENT => {
-            c.ambient_enable_from_settings();
-            c.ambient_restart();
-            0
-        }
-        EE_SCREENS_UG_OP_SCENARIO_OPTIONS => {
-            let mut extension = Vec::new();
-            c.scenario_extension(Out::of(&mut extension));
-            let name = [&b"ScenDefault"[..], &extension].concat();
-            c.select_default_scenario(Text::of(&name), sim_world);
-            0
-        }
-        EE_SCREENS_UG_OP_NEW_SERVER => {
-            c.delete_communications();
-            c.new_local_server(world_cell);
-            c.server_start_threads();
-            0
-        }
-        EE_SCREENS_UG_OP_SERVER_LOAD => {
-            c.server_allow_new_players(false);
-            c.server_set_load_responses(false);
-            c.server_set_load_state(true);
-            c.server_set_game_state(2);
-            c.server_set_humans(1);
-            c.server_set_multiplayer(false);
-            0
-        }
-        EE_SCREENS_UG_OP_INVALID_SAVE => {
-            message(c, STRING_SAVE_GAME_ISNT_VALID);
-            0
-        }
-        EE_SCREENS_UG_OP_LOAD_ERROR => {
-            message(c, STRING_THERE_WAS_ERROR_TRYING_TO_LOAD);
-            0
-        }
-        EE_SCREENS_UG_OP_INPUT_RESUME => {
-            c.mouse_resume();
-            c.keyboard_resume();
-            0
-        }
-        EE_SCREENS_UG_OP_LOCALE => {
-            // port (decision D6): game text is UTF-8, so the C runtime's character classes stay the "C" locale's
-            let locale = string(STRING_ENGLISH);
-            c.set_locale_all(Text::of(&locale));
-            0
-        }
-        EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT => {
-            // the UI's render object to the graphics thread
-            c.gfx_push_ui_render_object();
-            0
-        }
-        EE_SCREENS_UG_OP_GRAPHICS_START => {
-            c.request_redraw();
-            c.gfx_post_resume();
-            0
-        }
-        EE_SCREENS_UG_OP_FPU => {
-            if a == 0 {
-                c.fpu_set_precision_53();
-                return Some(0);
-            }
-            if !c.fpu_precision_is_53() {
-                c.fpu_set_precision_53();
-            }
-            if c.fpu_rounding_mode() != 0 {
-                c.fpu_round_to_nearest();
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_RELEASE_SCENE => {
-            let resume = !c.gfx_paused();
-            if resume {
-                pause_graphics(c);
-            }
-            c.gfx_wait_50a();
-            c.gfx_release_scene(sim_world, world_cell);
-            if resume {
-                c.gfx_post_resume();
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_PHYSICS_INIT => {
-            if a == 0 {
-                c.physics_post_init(world_cell);
-            } else {
-                c.physics_init(sim_world, world_cell);
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_NEW_CLIENT => {
-            if c.communications() != 0 {
-                c.delete_communications();
-                new_client(c, world_cell);
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_BOOT_CLIENT => {
-            let action = c.boot_client_new(a as i32);
-            c.post_action(action, sim_world);
-            c.action_dereference(action, sim_world);
-            0
-        }
-        EE_SCREENS_UG_OP_EDITOR_PAUSES => {
-            let server = c.server_dynamic();
-            c.server_pause(server);
-            c.music_pause();
-            c.ambient_stop_sounds();
-            c.ambient_pause();
-            c.chat_log_clear();
-            0
-        }
-        EE_SCREENS_UG_OP_CB_MUSIC => {
-            // (the UI thread's: the menus' music kept across the builder's run)
-            let mut music = BUILDER_MUSIC.lock().unwrap_or_else(|e| e.into_inner());
-            if a == 0 {
-                music.clear();
-                c.form_music(FORM_CIV_BUILDER, Out::of(&mut music));
-            } else if a == 1 {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(b""));
-            } else {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(&music));
-            }
-            0
-        }
-        EE_SCREENS_UG_OP_CIV_CHOOSE => {
-            c.civ_builder_button_blinking(false, sim_world);
-            c.cbh_set_civ_chosen(true, sim_world);
-            c.cbh_set_civ_locked(true, sim_world);
-            // the form is model-backed (civ_choice.rs): its screen pushed, its open event run
-            c.civ_choice_push(sim_world);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// `ee_screenscpp_ui_message`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(
-    c: &mut C,
-    op: u32,
-    a: i64,
-    sim_world: &mut ee_sim::World,
-    world_cell: &'static crate::sim_world::WorldCell,
-) -> Option<i64> {
-    Some(match op {
-        // (the copy lock, 0, is hud_views.rs')
-        EE_SCREENS_UI_OP_LOCK => {
-            if a == 1 {
-                c.world_read_lock();
-            } else {
-                c.world_write_lock();
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_UNLOCK => {
-            if a == 1 {
-                c.world_read_unlock();
-            } else {
-                c.world_write_unlock();
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_QUICK_LOAD => {
-            // The editor owns the shared quick-save file. Loading reads from
-            // disk and must not change the flags of an already queued save.
-            let load = c.new_editor_quick_load();
-            c.post_action(load, sim_world);
-            c.action_dereference(load, sim_world);
-            c.action_dereference(a as usize, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_DIALOG_LOG => {
-            c.chat_log_dialog(a as usize);
-            0
-        }
-        EE_SCREENS_UI_OP_HOST_GONE => {
-            c.set_quit_flag();
-            let action = c.boot_client_host_gone_new();
-            c.post_action(action, sim_world);
-            c.action_dereference(action, sim_world);
-            c.client_disconnect();
-            if c.communications() != 0 {
-                c.delete_communications();
-            }
-            new_client(c, world_cell);
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// `ee_screenscpp_ui_event`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i64> {
-    Some(match op {
-        EE_SCREENS_UI_EV_MUSIC_VOLUME => {
-            let v = if c.conductor() != 0 { c.conductor_volume() } else { 0.0 };
-            v.to_bits() as i64
-        }
-        EE_SCREENS_UI_EV_MASTER_VOLUME => {
-            let v = if c.sound_manager().is_some() { c.master_volume() } else { 0.0 };
-            v.to_bits() as i64
-        }
-        EE_SCREENS_UI_EV_KEYBOARD => {
-            if a != 0 {
-                c.keyboard_resume();
-            } else {
-                c.keyboard_suspend();
-            }
-            0
-        }
-        EE_SCREENS_UI_EV_MOUSE => {
-            if a != 0 {
-                c.mouse_resume();
-            } else {
-                c.mouse_suspend();
-            }
-            0
-        }
-        // the one-call ops (the C++ host's switch until UI lane round 16)
-        EE_SCREENS_UI_EV_HAS => {
-            (match a {
-                EE_SCREENS_UI_GLOBAL_CONDUCTOR => c.conductor() != 0,
-                EE_SCREENS_UI_GLOBAL_SOUND => c.sound_manager().is_some(),
-                EE_SCREENS_UI_GLOBAL_KEYBOARD => c.ui_has_keyboard(),
-                EE_SCREENS_UI_GLOBAL_MOUSE => c.ui_has_mouse(),
-                EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE => c.ui_has_window_and_mouse(),
-                _ => c.ui_has_window(),
-            }) as i64
-        }
-        EE_SCREENS_UI_EV_LOBBY_SHOWN => c.lobby_shown() as i64,
-        EE_SCREENS_UI_EV_LOBBY_OPEN => c.ui_lobby_open() as i64,
-        EE_SCREENS_UI_EV_LOBBY_SHUTDOWN => {
-            c.ui_lobby_shutdown();
-            0
-        }
-        EE_SCREENS_UI_EV_SET_MUSIC_VOLUME => {
-            c.ui_set_music_volume(f32::from_bits(a as u32));
-            0
-        }
-        EE_SCREENS_UI_EV_SET_MASTER_VOLUME => {
-            c.ui_set_master_volume(f32::from_bits(a as u32));
-            0
-        }
-        EE_SCREENS_UI_EV_MUTE => {
-            c.ui_mute(a != 0);
-            0
-        }
-        EE_SCREENS_UI_EV_CENTER_MOUSE => {
-            c.ui_center_mouse();
-            0
-        }
-        EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND => c.ui_mute_in_background() as i64,
-        EE_SCREENS_UI_EV_FULL_SCREEN => c.ui_full_screen() as i64,
-        EE_SCREENS_UI_EV_MINIMIZE => {
-            c.ui_minimize();
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// Pair both acquisitions even when a host call unwinds. The UI thread can

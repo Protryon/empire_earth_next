@@ -1046,6 +1046,18 @@ impl From<u64> for PlayerLookup {
     }
 }
 
+impl From<crate::ids::PlayerHandle> for PlayerLookup {
+    fn from(handle: crate::ids::PlayerHandle) -> Self {
+        Self::Handle(handle.raw_u64())
+    }
+}
+
+impl From<Option<crate::ids::PlayerHandle>> for PlayerLookup {
+    fn from(handle: Option<crate::ids::PlayerHandle>) -> Self {
+        Self::Handle(crate::ids::PlayerHandle::opt_u64(handle))
+    }
+}
+
 impl PlayerLookup {
     fn missing(self) -> bool {
         matches!(self, Self::Handle(0) | Self::SlotOf(0))
@@ -1116,9 +1128,8 @@ fn with_player_view<R>(
 ) -> Option<R> {
     let participant = world.player_by_handle(player)?;
     let records =
-        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(participant)))
-            .read();
-    Some(read(records.view()))
+        crate::world::view::WorldPublication::for_player(Some(crate::world::PlayerView::from_player(participant)));
+    Some(read(records.view_in(world)))
 }
 
 pub(super) struct CurrentPlayer;
@@ -1206,8 +1217,8 @@ impl UnitGrant {
         let tree = BoundTree::resolve(world, id)?;
         let action = match *self {
             Self::Begin => {
-                let tech =
-                    source.unit().and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mTechnology);
+                let class = source.unit().and_then(|u| world.class(u.unit.mUnitClass?));
+                let tech = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
                 let restore =
                     world.tech().tree_get(id, tech).is_some_and(|node| !world.tech().fields(node).mIsAvailable);
                 *self = Self::Enabled { tech, restore };

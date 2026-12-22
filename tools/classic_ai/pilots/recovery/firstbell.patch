@@ -1,0 +1,68 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -208,5 +208,5 @@
+         return (a * n - cx) * dx + (b * n - cy) * dy > 0
+     end
+-    if leaving(hx, hy) and ai.reach(x, y, hx, hy) then return end
++    if hx and leaving(hx, hy) and ai.reach(x, y, hx, hy) then return end
+     local checked = 0
+     for _, id in ipairs(ai.units{category = "building", built = true, near = {x, y, DEFEND_RANGE}}) do
+@@ -897,8 +897,58 @@
+ end
+
++-- An approaching group can reach a field before anyone reports
++-- damage. Pull only the workers already close to its leading soldier.
++local function watch_fields(view, memory)
++    local now = view.time
++    if not targeted_retreat(memory) or not memory.t.personality.militia_towers
++            or not memory.t.personality.militia or not view.town_x or view.town_x < 0
++            or now % 4000 >= 1000 or require("lib.groups").over_share(400) then return end
++    local mi = memory.militia or {}
++    if now - (mi.last or 0) < MILITIA_MS or now - (mi.bell or 0) < 8000 then return end
++    local seen = ai.seen{category = "soldier", enemy = true, armed = true,
++        near = {view.town_x, view.town_y, 24}, limit = 16}
++    if #seen < 3 then return end
++    local raid = soldiers_of(seen)
++    local leader = raid[1]
++    if not leader or #raid < 3 then return end
++    local x, y = leader.x, leader.y
++    local radius = math.max(5, 2 + (leader.range or 0) / 100)
++    local residents = ai.units{category = "citizen", action = "gather",
++        near = {x, y, math.ceil(radius)}, limit = 8}
++    if #residents == 0 then return end
++    local raiders = {}
++    for _, r in ipairs(raid) do
++        if r.player == leader.player and near(r, x, y, 8) then raiders[#raiders + 1] = r end
++    end
++    if #raiders < 3 or #ai.units{category = "soldier", near = {x, y, 8}, limit = #raiders} >= #raiders then
++        return
++    end
++    local workers, ids = {}, {}
++    for _, id in ipairs(residents) do
++        local u = ai.unit(id)
++        if u and not u.inside and (u.hp or 0) > 0 and near(u, x, y, radius)
++                and not remote_raid(memory, u) and ai.can_hurt(leader.type, u.type)
++                and now - (mi.retreat and mi.retreat[id] or 0) >= RECALL_MS then
++            workers[#workers + 1], ids[#ids + 1] = u, id
++        end
++    end
++    if #ids == 0 then return end
++    local tower = spare_tower(memory, workers, raiders, workers[1])
++    if tower then
++        print(string.format("classic_lua militia.warning enemy=%d x=%d y=%d first=%d n=%d tower=%d to=%d,%d",
++            leader.id, x, y, ids[1], #ids, tower.id, tower.x, tower.y))
++        memory.militia = mi
++        mi.bell = now
++        print(string.format("classic_lua militia run citizens=%d soldiers=0 raiders=%d tower=1 early=1",
++            #ids, #raiders))
++        retreat(memory, ids, tower.x, tower.y, now, "militia")
++    end
++end
++
+ -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+ -- raids use the original eight tiles. Local recalls use four.
+ function M.flee(view, memory)
+     end_pursuit(view, memory)
++    watch_fields(view, memory)
+     local rm = R.state(memory)
+     -- Apply the same tower memory to existing work orders. A safe destination

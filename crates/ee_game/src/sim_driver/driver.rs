@@ -473,7 +473,7 @@ impl Driver {
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
     fn take_sample(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Sample {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
@@ -570,7 +570,7 @@ impl Driver {
 
     /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
     pub fn tick_dump(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let ms = p.game_ms;
         if self.assert_finite() {
             static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -608,7 +608,7 @@ impl Driver {
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
-        let physics = self.game.physics(owner);
+        let physics = self.game.physics(owner, sim_world);
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
@@ -819,7 +819,7 @@ impl Driver {
             }
         }
         // the end of the run (tools/harness/ai_game.py's rules)
-        if self.game.physics(owner).game_over {
+        if self.game.physics(owner, sim_world).game_over {
             self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
             return;
         }
@@ -882,7 +882,7 @@ impl Driver {
                 let class = self.game.top_form_class();
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
-            sleep_ms(50);
+            sleep_ms(5);
         }
     }
 
@@ -923,7 +923,6 @@ impl Driver {
             self.wait_for(&format!("{label} to stick"), 20.0, || {
                 self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
-            sleep_ms(200); // the lobby's update round trip through the local server
         }
         lock(&self.chosen).push(Chosen {
             control,
@@ -950,10 +949,11 @@ impl Driver {
         let n = options.computers;
         let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
-            // each combo there and filled: the slots' lines come with the local server's first lobby update
-            (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k)) && [177, 179, 207].iter().all(|&c| filled(c))
+            // set up by the local server's updates, each combo there and filled
+            self.game.lobby_ready()
+                && (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k))
+                && [177, 179, 207].iter().all(|&c| filled(c))
         });
-        sleep_ms(1500); // the local server's readiness and queued lobby updates (the harness waits 3 s)
         let mut choice = |name: &str| {
             let k = self.game.engine_choice(name);
             if k >= 0 {
@@ -983,7 +983,6 @@ impl Driver {
         for (control, value) in &list {
             self.select(*control, value, &format!("control {control}"), session_cell);
         }
-        sleep_ms(1000);
         let chosen = lock(&self.chosen).clone();
         for c in &chosen {
             if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == c.index) {
@@ -1068,10 +1067,10 @@ impl Driver {
         self.wait_form(FORM_LOBBY, 120.0);
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
-            self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
+            self.game.lobby_ready()
+                && self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
-        sleep_ms(1500);
         if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
             self.fail("--scenario: no game type box on the lobby");
         }
@@ -1180,11 +1179,11 @@ impl Driver {
                 self.note(&format!("UI form {top}"));
             }
             last = top;
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             if top == FORM_GAME && p.present && p.timer_running {
                 self.game.set_run(true);
             }
-            self.game.editor_up(&session_cell.shared())
+            self.game.editor_up(session_cell)
         });
         self.game.set_run(false);
         sleep_ms(2000); // the editor's own posted work before the script's first step
@@ -1318,8 +1317,7 @@ impl Driver {
     fn switches(&self) -> EeSimDriverSwitches {
         let o = self.opt();
         EeSimDriverSwitches {
-            seed_set: i32::from(o.load_save.is_empty()),
-            seed: o.seed as u32,
+            seed: o.load_save.is_empty().then_some(o.seed as u32),
             port_offset: if o.port_offset >= 0 { o.port_offset as i32 } else { -1 },
             scenario_dialogs: !o.scenario.is_empty() || !o.campaign.is_empty(),
         }
@@ -1376,13 +1374,17 @@ impl Driver {
             if !failure.is_empty() {
                 self.fail(&format!("load failed: {failure}"));
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             self.game.top_form() == FORM_GAME
                 && p.present
                 && p.timer_running
                 && self.world_ready(session_cell, loaded, expected)
         });
-        sleep_ms(500);
+        if loaded {
+            sleep_ms(500);
+        } else {
+            self.wait_for("the loading's threads", 60.0, || self.game.loading_settled(session_cell));
+        }
         let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
             let w = scope.view();
@@ -1410,7 +1412,7 @@ impl Driver {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1474,7 +1476,7 @@ impl Driver {
         }
         self.game.set_run(false);
         sleep_ms(50);
-        if self.game.physics(session_cell).present {
+        if self.game.physics_seen(session_cell).present {
             // the final state (the physics thread has stopped between two communications ticks)
             let s = session_cell.command(|sim_world| self.take_sample(session_cell, sim_world));
             let mut run = lock(&self.run);
@@ -1539,16 +1541,9 @@ impl Driver {
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
         });
-        // (the menu settled: the form on top for 300 ms; a click into a form still opening was lost)
-        let mut since = Instant::now();
-        let mut top = self.game.top_form();
+        // (what leaving posted to the interface handled; a click into a form still opening was lost)
         self.wait_for("the single player menu to settle", 30.0, || {
-            let now = self.game.top_form();
-            if now != top {
-                top = now;
-                since = Instant::now();
-            }
-            (top == FORM_SINGLE || top == FORM_MAIN) && since.elapsed() > Duration::from_millis(300)
+            self.game.interface_idle() && matches!(self.game.top_form(), FORM_SINGLE | FORM_MAIN)
         });
     }
 

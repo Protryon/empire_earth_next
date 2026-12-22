@@ -6,7 +6,7 @@ use core::num::NonZeroUsize;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge2DPoint, Ge3DPlane, Ge3DPoint, GeRectangle};
 use ee_base::string_ids::{IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, IDS_HOST_IS_GONE};
-use ee_base::time::{current_time, SystemClock};
+use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
@@ -62,12 +62,12 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
+        CameraIoHost::new(sim_world, self.action_owner(), &self.action_owner().camera)
     }
 }
 
 fn minimap_matrix(owner: &crate::sim_world::WorldCell) -> [f32; 6] {
-    let m = owner.minimap.pixel_to_map().m;
+    let m = owner.minimap.layout().pixel_to_map.m;
     [m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]]
 }
 
@@ -175,7 +175,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(&world.shared) as u64;
-        let time = records::PhysicsStatus::sample(&world.shared.clock).game_ms as u32;
+        let time = records::PhysicsStatus::of(world).game_ms as u32;
         crate::gamecpp::world_stats::record_context(world).saved_group_reset(world, player, time);
     }
     fn click_effect(
@@ -555,16 +555,16 @@ impl ViewHost for CommandContext<'_> {
         action.data.edges
     }
     fn scroll_timer_running(&mut self, action: &EeScreensGaFields) -> bool {
-        action.data.poll.running
+        action.data.poll.is_running()
     }
     fn scroll_timer_poll(&mut self, action: &mut EeScreensGaFields) -> u32 {
-        action.data.poll.poll(&ee_base::time::TIME, &SystemClock)
+        action.data.poll.poll()
     }
     fn scroll_timer_start(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.start(&SystemClock);
+        action.data.poll.start();
     }
     fn scroll_timer_stop(&mut self, action: &mut EeScreensGaFields) {
-        action.data.poll.running = false;
+        action.data.poll.stop();
     }
 }
 
@@ -580,7 +580,7 @@ fn connect_to(address: &[u8]) -> bool {
     // (the search's status is not reported)
     if let Some(server) = session.server {
         server.search_for_game(false).ok();
-    } else if let Some(client) = session.client {
+    } else if let Some(client) = &session.client {
         client.search_for_game(false).ok();
     }
     let address = address.split(|&b| b == 0).next().unwrap_or_default();
@@ -628,7 +628,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     }
     fn start_migrated_server(&mut self, state: ClientState) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        session_objs::server_new(b"Migrated Server", adapter, state.turns, state.tick, false, false, self.owner);
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: false, adapter });
+        session_objs::server_new(b"Migrated Server", network, state.turns, state.tick, self.owner);
         start_server_threads();
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
@@ -654,10 +655,10 @@ impl SessionHost for CommandContext<'_> {
     }
     fn show_string(&mut self, id: u32, restart_client: bool) {
         use crate::menu::dialog::request::{Answer, Request};
-        use crate::menu::dialog::EE_SCREENS_DIALOG_MESSAGE;
+        use crate::menu::dialog::Display;
         let text = resource_string(id.into()).unwrap_or_default().to_vec();
         let close = restart_client.then(|| Answer::RestartClient(self.owner.expect("restart session")));
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::new(text, [close, None]), true);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: true }, Request::new(text, [close, None]));
     }
     fn is_server(&mut self) -> bool {
         net::global().is_server()
@@ -693,7 +694,8 @@ impl SessionHost for CommandContext<'_> {
     }
     fn start_server(&mut self, name: &[u8], publish: bool) {
         let adapter = global_objects::with_settings(|settings| settings.mNetworkAdapter as u32);
-        session_objs::server_new(name, adapter, 0, 0, false, publish, self.action_owner());
+        let network = Some(ee_net::net::ffi_server::NetworkGame { announce: publish, adapter });
+        session_objs::server_new(name, network, 0, 0, self.action_owner());
         start_server_threads();
     }
     fn is_published(&mut self) -> bool {
@@ -735,8 +737,8 @@ impl SessionHost for CommandContext<'_> {
         net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0) as u32
     }
     fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
-        let (name, service, address) = net::global().client?.detected_game(index).ok()?;
-        Some(DetectedGame { name, service, address })
+        let game = net::global().client?.detected_game(index).ok()?;
+        Some(DetectedGame { name: game.name, service: game.host, address: game.address })
     }
     fn connect_detected(&mut self, game: &DetectedGame) -> bool {
         net::global().client.is_some_and(|client| client.connect_text(&game.name, &game.service, &game.address).is_ok())
@@ -807,7 +809,7 @@ impl SessionHost for CommandContext<'_> {
     fn request_reconnection(&mut self, world: &World) {
         let session = net::global();
         session.set(EeNetCommsField::LastTickReceived, -2i32 as u32);
-        if let Some(client) = session.client {
+        if let Some(client) = &session.client {
             client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
         }
         let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));

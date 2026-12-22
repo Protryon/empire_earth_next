@@ -1,0 +1,9 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4576,5 +4576,5 @@
+     for i, id in ipairs(g.units) do
+         local hp, mx = col.hp[i], col.hp_max[i]
+-        if hp and mx and hp > 0 and hp * 10 < mx * 9 and not G.committed[id]
++        if hp and mx and hp > 0 and hp * 2 <= mx and not G.committed[id]
+                 and not G.committed[col.id[i]] and not booked[col.id[i]]
+                 and (not patient or hp * patient.hp_max < patient.hp * mx) then

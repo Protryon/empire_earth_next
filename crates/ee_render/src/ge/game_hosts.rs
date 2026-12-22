@@ -25,7 +25,7 @@ fn new_window(
 /// `GEWindow` allocation).
 #[cfg(not(test))]
 pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> Option<OwnedWindow> {
-    let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+    let sim = ee_base::plat_core::sim::SIM_MODE.get();
     crate::dx7::scrobj::create_platform_window(sim, x, y, width, height, title, style, new_window, dx7_window_error)
         .map(|window| OwnedWindow(crate::ge::cppobj::WindowShell::new(*window)))
 }
@@ -34,7 +34,7 @@ pub fn create_game_window(x: f32, y: f32, width: u32, height: u32, title: &str, 
 /// owned by its caller (dropping it deletes it); none when the platform refuses.
 #[cfg(not(test))]
 pub fn create_probe_window() -> Option<Box<crate::ge::smallobj::GameWindow>> {
-    let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+    let sim = ee_base::plat_core::sim::SIM_MODE.get();
     crate::dx7::scrobj::create_platform_window(sim, 0.0, 0.0, 16, 16, "", 2, new_window, dx7_window_error)
 }
 

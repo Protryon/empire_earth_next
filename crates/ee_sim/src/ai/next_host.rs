@@ -3,6 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::ids::PlayerHandle;
 use crate::units::goals::CombatOrder;
 
 use crate::astar::cm::EeAStarCmTable;
@@ -11,10 +12,10 @@ use crate::cp::player_world as pw;
 /// `kActionPrepareToMove`
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 
-pub(super) fn area_hull(world: &crate::World, player: u64, tile: [i32; 2]) -> Option<(i32, i32)> {
+pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
         &mut crate::units::player_rest::game::Towns(world),
-        player,
+        player.raw_u64(),
         tile[0],
         tile[1],
         true,
@@ -30,7 +31,7 @@ pub(super) fn area_hull(world: &crate::World, player: u64, tile: [i32; 2]) -> Op
 /// while later resource searches look the saved IDs up as indices.
 pub(super) struct Forests<'w> {
     world: &'w crate::World,
-    handles: &'w [u64],
+    handles: &'w [Option<crate::ids::AreaHandle>],
 }
 
 impl<'w> Forests<'w> {
@@ -45,16 +46,13 @@ impl<'w> Forests<'w> {
     }
 
     pub(super) fn id(&self, index: usize) -> Option<u16> {
-        let handle = *self.handles.get(index)?;
-        if handle == 0 {
-            return None;
-        }
+        let handle = (*self.handles.get(index)?)?;
         let id = crate::astar::objects::inspect_forest_in(self.world, handle, |f| f.id as i32)?;
         (id >= 0).then_some(id as u16)
     }
 
     pub(super) fn point(&self, index: u16, x: i32, y: i32, hull: bool) -> (i32, i32) {
-        let h = self.handles.get(index as usize).copied().unwrap_or(0);
+        let h = self.handles.get(index as usize).copied().flatten();
         let Some(area) = crate::astar::objects::area_ref_in(self.world.areas(), self.world.towns(), h) else {
             return (0, 0);
         };
@@ -130,11 +128,7 @@ pub(super) fn areas_line(w: &crate::World) -> Vec<u8> {
         areas.len(),
     );
     for a in areas.iter() {
-        let kind = if a.area != 0 {
-            crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1)
-        } else {
-            -1
-        };
+        let kind = crate::astar::objects::inspect_area_in(w, a.area, |r, _| r.area_type as i64).unwrap_or(-1);
         l.push_str(&format!(" {}/{}", a.serial as u32, kind));
     }
     l.push('\n');

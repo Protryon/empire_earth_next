@@ -2,7 +2,7 @@
 //! host record survives the call, and a publication carries no arena access.
 
 use super::{EeAppOptionsFields, EeRtsWorldFields, EeWorldFields};
-use crate::world::game_hooks::SharedWorld;
+use crate::world::game_hooks::{ScenarioHeader, SharedWorld};
 
 use parking_lot::RwLock;
 use std::sync::{Arc, Weak};
@@ -85,18 +85,21 @@ impl WorldRecords {
         self.standalone_header().write().lobby = options;
     }
 
-    pub(super) fn project(&self, change: crate::world::game_hooks::ScenarioHeader) {
-        use crate::world::game_hooks::ScenarioHeader;
-        let mut header = self.standalone_header().write();
-        match change {
-            ScenarioHeader::Cinematic(enabled) => header.fields.mInCinematic = enabled,
-            ScenarioHeader::SavedSpeed(speed) => header.fields.mSavedGameSpeed = speed,
-            ScenarioHeader::Speed(speed) => header.rts.mGameSpeed = speed,
-            ScenarioHeader::Daylight(hour) => {
-                let (sun, moon) = crate::scenario::player_effects::daylight(hour);
-                header.fields.mTimeOfDay = hour;
-                header.fields.mSunDirection = sun;
-                header.fields.mMoonDirection = moon;
+    fn project(&self, change: ScenarioHeader) {
+        match &self.source {
+            Source::Host { session, .. } => {
+                let Some(session) = session.upgrade() else { return };
+                match change {
+                    ScenarioHeader::Speed(speed) => session.rts_record.write().mGameSpeed = speed,
+                    change => change.set_field(&mut session.world_record.write()),
+                }
+            }
+            Source::Standalone(records) => {
+                let header = &mut *records.write();
+                match change {
+                    ScenarioHeader::Speed(speed) => header.rts.mGameSpeed = speed,
+                    change => change.set_field(&mut header.fields),
+                }
             }
         }
     }
@@ -131,6 +134,55 @@ impl WorldRecords {
             }
             Source::Standalone(records) => owned(&records.read()),
         }
+    }
+}
+
+impl ScenarioHeader {
+    fn set_field(self, fields: &mut EeWorldFields) {
+        match self {
+            Self::Cinematic(enabled) => fields.mInCinematic = enabled,
+            Self::SavedSpeed(speed) => fields.mSavedGameSpeed = speed,
+            Self::Speed(_) => unreachable!("the game speed is a field of the RTS record"),
+            Self::Daylight(hour) => {
+                let (sun, moon) = crate::scenario::player_effects::daylight(hour);
+                fields.mTimeOfDay = hour;
+                fields.mSunDirection = sun;
+                fields.mMoonDirection = moon;
+            }
+        }
+    }
+}
+
+impl crate::World {
+    /// Whether a game has published its header. A standalone match can run without one.
+    pub fn published(&self) -> Option<Header> {
+        self.published_rts.as_ref().map(Header::new)
+    }
+
+    /// A scenario's change to the header, visible to its next instruction.
+    pub(crate) fn project_header(&mut self, change: ScenarioHeader) {
+        self.published_rts.as_ref().expect("a scenario requires a published header").records.project(change);
+    }
+}
+
+/// Says that the World of an operation has a published header, across the operation's edits. It holds no record:
+/// [`Header::of`] reads the World as it is now.
+#[derive(Clone, Copy, Debug)]
+pub struct Header {
+    session: usize,
+}
+
+impl Header {
+    pub(super) fn new(published: &super::PublishedWorld) -> Self {
+        Self { session: published.clock.session() }
+    }
+
+    /// The current records of `world`, which must be the World of the session this header came from.
+    #[track_caller]
+    pub fn of(self, world: &crate::World) -> super::WorldView<'_> {
+        let published = world.published_rts.as_ref().expect("the World has no published header");
+        debug_assert_eq!(self.session, published.clock.session(), "a header of another session");
+        super::WorldView::at(published)
     }
 }
 
@@ -290,6 +342,27 @@ mod tests {
         assert_eq!(xyz(fields.mSunDirection), xyz(sun));
         assert_eq!(xyz(fields.mMoonDirection), xyz(moon));
         assert!(!HeaderRef::Published(&other).fields().mInCinematic);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_header_refuses_the_world_of_another_session() {
+        let publish = |world: &mut crate::World| {
+            let records = WorldRecords::standalone(
+                Default::default(),
+                Default::default(),
+                Default::default(),
+                Default::default(),
+            );
+            world.published_rts = Some(PublishedWorld::new(records, &world.shared));
+            world.published().unwrap()
+        };
+        let mut old = crate::World::new();
+        let header = publish(&mut old);
+        assert_eq!(header.of(&old).num_players(), 0);
+        let mut new = crate::World::new();
+        publish(&mut new);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| header.of(&new).num_players())).is_err());
     }
 
     #[test]

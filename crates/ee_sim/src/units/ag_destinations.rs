@@ -564,8 +564,8 @@ mod tests {
             grid.height = 12;
             grid.sub_sector_ids = Some(vec![1; 144].into());
             let tables = &mut grid.tables_mut().tables;
-            tables[Table::PathSubSectors as usize] = vec![0, sub];
-            tables[Table::PathAreas as usize] = vec![0, area];
+            tables[Table::PathSubSectors as usize] = vec![None, Some(sub)];
+            tables[Table::PathAreas as usize] = vec![None, Some(area)];
             // Exchanging 0 and 2 creates a new intersection with 1.
             let mut cascade = slots;
             for ((slot, (x, y)), (tx, ty)) in

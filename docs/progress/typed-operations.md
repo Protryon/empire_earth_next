@@ -19,7 +19,7 @@ Two rounds: December 21, 2026, on `rust-ops1` from `5ddfb5eebf` (the civilizatio
 
 - The live hosts used to answer an operation by composing a second list of numbered statements. Those layers are deleted, not renamed.
 - Golden files are unchanged. Where a golden test records the numeric event stream, the test's own host translates each call into the old numbers (`scenario_editor/captured.rs`, `editor_form/tests.rs`).
-- The world trace (`ui_host/sgvw.rs`) writes the same numbers and arguments as before. `editor_world::traced` and the `Traced` trait turn a typed call and its result into them.
+- The world trace (`ui_host/sgvw.rs`) wrote the same numbers and arguments as before. `editor_world::traced` and the `Traced` trait turn a typed call and its result into them. Since the [sixth round](#sixth-round-the-menus-and-what-the-screens-read) it writes names for the screens' reads.
 - Tests that only pinned the order of numbered statements inside a deleted layer went with it. The decisions they covered moved into plain functions with their own tests: placement permissions, wall preview tiles, drag edges, technology filters.
 
 ## Behaviour
@@ -156,7 +156,7 @@ Behaviour is meant to be the same in every case.
 December 22, on `rust-ops3`. `MainGameHost` (`hud/main_game.rs`) has a method for each thing an event reads or does. `MainGameActions` is part of it. `RallyTimer`, `SpeedEntry`, `QuickSave`, `Behavior` and `MainGameMessage` replace the numbers in its arguments.
 
 - The live host (`main_game_ffi.rs`) calls the HUD model, the form's record and the messages directly. The main game's cases in `hud_direct`, `hud_sends::screens`, `ui_direct`, `ui_objects_ffi`, `game_texts` and `texts_calls` are gone, and so is `ui_direct::screens`.
-- The reads of the shared view keep their numbers (`Form::view`), as the menus and the world trace use them too.
+- The reads of the shared view kept their numbers (`Form::view`) until the [sixth round](#sixth-round-the-menus-and-what-the-screens-read).
 - The event codes stay: controls and hot keys of every screen carry them.
 - `golden_main_game.txt` is unchanged. `main_game/replay.rs` turns the typed calls back into its numbers, also for the camera and lag tests.
 - Two calls did nothing and are gone: the form's own refresh, and the open event hung on the options menu, which runs its open event itself. The golden test skips their lines (`refreshform`, `openevent 28`).
@@ -168,3 +168,74 @@ The count of numbered operations (the `grep` under [Counts](#counts)) went from 
 - The gate (`rust_build.py gate`) and the unsafe ratchet against `2e1867c3c2` pass on both.
 - Third round, on `5e2c0ed906`: the oracle's seeds 2 and 3 give the same decisions and the same checksums at all 3,086 ticks as a build without this work. How many of these actions an AI game uses was not measured.
 - Not run: the game builds, `gates.sh`, save and load, and any live game. The HUD's hot keys, the behaviour and formation menus, quick save and load, and Escape need a live look.
+
+## Fifth round: the UI thread
+
+December 22, on `rust-ops2`. The numbered hosts of the window's events, the UI manager and the mini map are gone.
+
+| Now | What |
+| --- | --- |
+| `WindowHost` (`ui_runtime/window_events.rs`) | what a window event asks: typed questions and answers. It needs no World |
+| `ManagerHost`, `EditorHost` (`ui_runtime/ui_manager.rs`) | a method for each operation of the UI manager |
+| `hud/mini_map.rs` | only the HUD's own events. The numbered mouse questions served the replay alone |
+
+- The recorded traces are unchanged. Their numbers are in the replays: `window_events/tests.rs`, `ui_manager/legacy.rs` and `mini_map/tests.rs`.
+- Two window operations were never asked, and are gone: the sleep (16) and the translated key (25).
+- Four messages of the UI thread had no sender, and are gone: 0x402, 0x431, 0x440 and 0x441.
+- The debug sound panel's test had never run: its file was left out of test builds. It runs now.
+
+### Two fixes
+
+- **Screenshots.** F9 and the cinematic screenshot hung the game for good. The UI thread waited for the picture with the World held, and the graphics thread needs the World to draw it. The wait is now an arm of `ui_game::dispatch_queued`, with the World released. Only posting the picture, without a wait, is no way out: the next command can pause the graphics thread with the World held, while the picture still waits for the World.
+- **Mini map flare.** A flare on the mini map landed at the clicked tile only at 800 x 600. At 1024 x 768 it was 1.28 times too far from the map's corner. The original has the same mistake.
+
+### Seen in a live game, not looked into
+
+- In the gate mode the units and buildings under the pointer have a green tint.
+- Under the software Vulkan driver (lavapipe) the picture froze twice while the game went on. In both stack dumps all of the driver's threads but one wait in `pthread_barrier_wait` for the last one, which is still running generated shader code. A run with `graphics.texture_filtering=1` did not freeze. That the filtering is the cause is not proven. The dumps are on the machine that ran it: `.dev/worktree/rust-ops2/build/live/run1/hang_threads.txt` and `stall2_threads.txt`.
+
+### Counts
+
+The game's `EE_*` number constants in `menu`, `hud`, `ui_runtime`, `commands`, `input` and `lobby` (`git grep -hE 'const EE_[A-Z0-9_]+: *(u32|i32)'`) went from 1,292 to 1,256. The `#[test]` lines of `ee_game` went from 2,448 to 2,452.
+
+## Sixth round: the menus and what the screens read
+
+December 22, on `rust-ops2`. No live host in `menu`, `hud`, `ui_runtime` or `input` takes an operation number any more.
+
+| Now | What |
+| --- | --- |
+| A typed host for each of the options menu, the diplomacy form, the post-game summary, the load and save screens, the campaign and scenario intro screens, the chat, the message box and the campaign editor | what each menu screen asks of the game |
+| Named methods on the `ui_game` and thread message hosts | game starts, session messages and waits of the UI thread |
+| `ui_host/game_view.rs` | what every screen reads of the game: one function for each question, called directly. The menus' numbered `Form` calls (`menu/toolkit.rs`) and `game_view_calls.rs` are gone |
+| `ButtonTest`, `ButtonIcon`, `PanelAction` (`hud/command_panel.rs`) | the command panel's button kinds and what a click does |
+| `EeScreensHotKeyUnit` | the hot keys' facts about a unit are `bool`, `f32` and `Option`, not integers |
+| `cu_direct::point_at`, `selection_center`, `ground` | ground picks answer an `Option`. The static that held the last pick is gone; the gesture keeps its last target itself |
+
+- The recorded traces are unchanged, except that `tools/sgvw/*.txt` now name the screens' reads. A script renamed them; the values were not touched.
+- The old numbers are left only in test modules: `replay.rs`, `reference.rs`, `legacy.rs` and `golden.rs`.
+- Numbers that are data stay: event codes, control, string and sound ids, key codes, pointer ids and the codes of posted messages.
+
+### Tests that went
+
+`ee_game` has fewer `#[test]` lines than before. Three groups went, each with the code it tested:
+
+- the message box's old form host, which only its tests used;
+- the menus' numbered `Form` (`toolkit_tests.rs`), whose two tests of real decisions moved to `iced_ui/mod_tests.rs`;
+- numbered adapters that only tests called, in the unit selection, the command panel and the texts.
+
+The reads of the game got tests of their own (`game_view_tests.rs`, `game_view_golden.rs`).
+
+### Screenshots without the interface
+
+Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it.
+
+### Statics
+
+- The form states of the menus, the settings, the load and save screens, the options menu, the scenario screens and the camera's grab scroll were process-wide locks. Every caller was traced to the UI thread, so they are thread locals now, borrowed for one read or write.
+- The mini map's edges belong to its layout (`rts::minimap::Layout`), with the transformation of the same layout. They had a static of their own and were read one edge at a time, by number.
+
+`python3 -I tools/port/game_statics.py`, locks: `menu` from 9 to 4, `input` from 4 to 3, `hud` from 1 to 0.
+
+### Counts
+
+The `EE_*` constants, counted as in the fifth round: from 1,256 to 890.

@@ -456,12 +456,6 @@ pub fn file_time(time: std::time::SystemTime) -> u64 {
     FILETIME_1970 + (since_1970.as_nanos() / 100) as u64
 }
 
-/// A file's size and last write time (a `FILETIME`, 0 when the system has none), from the open file.
-pub fn size_and_write_time(path: &[u8]) -> io::Result<(u64, u64)> {
-    let meta = open(path, false)?.metadata()?;
-    Ok((meta.len(), meta.modified().map_or(0, file_time)))
-}
-
 // ------------------------------------------------------------------------------------------- directory search
 
 /// One entry of a directory search.
@@ -553,7 +547,7 @@ fn posix_find(pattern: &[u8]) -> io::Result<Vec<FindEntry>> {
     let wild = name.iter().any(|&c| c == b'*' || c == b'?');
     let mut entries = Vec::new();
     let mut push = |entry_name: &[u8], full_path: &Path| {
-        let matched = if wild { wildcard_match(name, entry_name) } else { compare_no_case(name, entry_name) == 0 };
+        let matched = if wild { wildcard_match(name, entry_name) } else { name.eq_ignore_ascii_case(entry_name) };
         if !matched || entry_name.len() >= MAX_PATH {
             return;
         }
@@ -567,7 +561,7 @@ fn posix_find(pattern: &[u8]) -> io::Result<Vec<FindEntry>> {
     for item in read_dir.flatten() {
         push(item.file_name().as_encoded_bytes(), &item.path());
     }
-    entries.sort_by(|a, b| compare_no_case(&a.name, &b.name).cmp(&0).then_with(|| a.name.cmp(&b.name)));
+    entries.sort_by(|a, b| compare_no_case(&a.name, &b.name).then_with(|| a.name.cmp(&b.name)));
     if entries.is_empty() {
         return Err(not_found());
     }

@@ -11,6 +11,7 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere: the casts of the favourites are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 use ee_base::random::float_to_long;
@@ -71,7 +72,7 @@ pub const EE_CP_FAVORITE_SPACE: i32 = 3;
 pub enum PopulationPolicy {
     KeepCap,
     OwnLimit(i32),
-    Humans { own: i32, players: Vec<u64> },
+    Humans { own: i32, players: Vec<PlayerHandle> },
 }
 
 impl PopulationPolicy {
@@ -80,7 +81,7 @@ impl PopulationPolicy {
         own: i32,
         deathmatch: bool,
         rival_has_wonders: impl FnOnce() -> bool,
-        humans: impl FnOnce() -> Vec<u64>,
+        humans: impl FnOnce() -> Vec<PlayerHandle>,
     ) -> Self {
         if fields.mIgnoreOthers {
             Self::KeepCap
@@ -121,7 +122,7 @@ pub(super) fn population_cap(
     policy: PopulationPolicy,
     fields: &EeCpFields,
     [other_weight, own_weight]: [f32; 2],
-    mut population: impl FnMut(u64) -> i32,
+    mut population: impl FnMut(PlayerHandle) -> i32,
     band: impl FnOnce() -> bool,
 ) -> Option<i32> {
     let (own, players) = match policy {
@@ -357,7 +358,7 @@ pub(super) fn apply_favorite(fields: &mut EeCpFields, domain: i32, selected: Opt
 /// Random draws precede this commit. Sample the current epoch for history,
 /// even if the screener found no replacement for the existing favourite.
 pub(super) struct FavoriteChoice {
-    pub player: u64,
+    pub player: PlayerHandle,
     pub domain: i32,
     pub selected: Option<u32>,
 }
@@ -436,35 +437,42 @@ pub fn civilizations(era: Option<Era>, waterless: bool, space: bool) -> Vec<usiz
     out
 }
 
-/// Resolve only built-in computer choices, never an arbitrary file name.
-pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
-    CP_CIVILIZATIONS
-        .iter()
-        .map(|file| file.trim_end_matches('\0'))
-        .find(|file| file.eq_ignore_ascii_case(name))
-        .map(str::as_bytes)
+/// The file name of a civilization that a computer player takes: one of the game's, or one a mod added.
+pub type CivilizationFile = std::borrow::Cow<'static, [u8]>;
+
+/// Resolve only built-in and added computer choices, never an arbitrary file name.
+pub fn named_civilization(name: &str, mods: &ee_data::traits::CivilizationMods) -> Option<CivilizationFile> {
+    let own = CP_CIVILIZATIONS.iter().map(|file| file.trim_end_matches('\0'));
+    let added = || mods.declared.iter().find(|c| c.file.eq_ignore_ascii_case(name));
+    let mut own = own.filter(|file| file.eq_ignore_ascii_case(name)).map(|file| file.as_bytes().into());
+    own.next().or_else(|| Some(added()?.file.clone().into_bytes().into()))
 }
 
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
 pub fn choose_civilization(
     world: &mut crate::World,
-    era: Option<Era>,
+    epoch: i32,
     waterless: bool,
     space: bool,
-) -> Option<&'static [u8]> {
-    let list = civilizations(era, waterless, space);
-    if list.is_empty() {
+) -> Option<CivilizationFile> {
+    let list = civilizations(world.tech().era(epoch), waterless, space);
+    let mods = world.data().civilizations.clone();
+    let count = list.len() + mods.for_computers(epoch).count();
+    if count == 0 {
         return None;
     }
-    let index = world.draw_int(0, list.len() as i32 - 1);
-    let bytes = CP_CIVILIZATIONS[list[index as usize]].as_bytes();
-    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
+    let index = world.draw_int(0, count as i32 - 1) as usize;
+    if let Some(&own) = list.get(index) {
+        return Some(CP_CIVILIZATIONS[own].trim_end_matches('\0').as_bytes().into());
+    }
+    let added = mods.for_computers(epoch).nth(index - list.len());
+    added.map(|file| file.as_bytes().to_vec().into())
 }
 
 /// Select every living, obsolete target after the final favorite choice.
 /// A kill can change the roster, so the caller receives an owned list and
 /// executes the kills in reverse order after releasing the world.
-pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -> Vec<u64> {
+pub(super) fn retirement_targets(world: &crate::World, player: PlayerHandle, seat: u32) -> Vec<u64> {
     let Some(player) = world.player_by_handle(player) else { return Vec::new() };
     let (count, difficulty) = match crate::world::WorldView::from_world(world) {
         None if world.native_restore => return Vec::new(),
@@ -483,21 +491,22 @@ pub(super) fn retirement_targets(world: &crate::World, player: u64, seat: u32) -
     let humans = super::place_world::human_players_in(world, count);
     let candidates = crate::world::PlayerView::from_player(player).units_in(world).filter_map(|u| {
         let complex = u.complex_unit_in(world)?;
-        let tree = complex.player_in(world)?.player().objects.mTechnologies?;
+        let owner = complex.player_in(world)?.player();
+        let tree = owner.objects.mTechnologies?;
         let class = complex.class_in(world)?;
-        let node = world.tech().tree_get(tree, class.unit_class().fields.mTechnology)?;
+        let node = world.tech().tree_get(tree, world.technology_of(Some(owner), class.unit_class()))?;
         (world.tech().is_obsolete(node) && complex.hit_points() > 0)
             .then(|| (complex.handle(), class.unit_type() as i32))
     });
     unseen_retirements(&humans, candidates, |unit, viewer| {
-        crate::combat::leaves::seen_by_in(world, unit, Some(viewer), true)
+        crate::combat::leaves::seen_by_in(world, unit, Some(viewer.raw_u64()), true)
     })
 }
 
 pub(super) fn unseen_retirements(
-    humans: &[u64],
+    humans: &[PlayerHandle],
     candidates: impl Iterator<Item = (u64, i32)>,
-    mut seen: impl FnMut(u64, u64) -> bool,
+    mut seen: impl FnMut(u64, PlayerHandle) -> bool,
 ) -> Vec<u64> {
     if humans.is_empty() {
         return Vec::new();

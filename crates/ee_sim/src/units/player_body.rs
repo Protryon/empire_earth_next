@@ -850,7 +850,7 @@ impl RepairRecords for crate::World {
 #[must_use]
 pub struct RosterRepair {
     version: (u32, u32),
-    deferred: Option<Vec<(u64, i32)>>,
+    deferred: Option<Vec<(crate::ids::PlayerHandle, i32)>>,
 }
 
 impl RosterRepair {
@@ -1217,8 +1217,8 @@ pub(super) trait MapRules {
 impl MapRules for crate::World {
     fn is_local(&mut self, player: u64) -> bool {
         let participant = self.player_by_handle(player).map(crate::world::PlayerView::from_player);
-        let publication = crate::world::view::WorldPublication::for_player(participant).read();
-        publication.view().and_then(|view| view.current_player_handle()) == Some(player)
+        let publication = crate::world::view::WorldPublication::for_player(participant);
+        publication.view_in(self).and_then(|view| view.current_player_handle()) == Some(player)
     }
     fn restrict_docks(&mut self, player: u64, dock: Dock) -> bool {
         let forbidden = super::rec::order_map(self).is_some_and(|map| match dock {
@@ -1818,7 +1818,8 @@ pub mod game {
 
         pub fn advance(&mut self, world: &mut crate::World) -> RepairStep<'_, 'a> {
             if matches!(self.links.phase, LinkPhase::Units(0)) {
-                self.computer = crate::cp::player_game::computer_context(world, self.links.player);
+                self.computer = crate::ids::PlayerHandle::from_u64(self.links.player)
+                    .and_then(|player| crate::cp::player_game::computer_context(world, player));
                 if let Some(ctx) = &mut self.computer {
                     ctx.capture = ctx.session.recording.active();
                 }
@@ -1993,10 +1994,11 @@ pub mod game {
             FinishReset { handle: player, target: ResetTarget::Controller(kind), bind_tree: named }.finish(world);
             let mut warnings = crate::ai::personality::Warnings::default();
             if kind == NewKind::Computer {
+                let seat = crate::ids::PlayerHandle::from_u64(player).expect("registered player");
                 if let Some(level) = difficulty {
-                    crate::cp::player_game::construct_at_difficulty(world, player, &mut warnings, level);
+                    crate::cp::player_game::construct_at_difficulty(world, seat, &mut warnings, level);
                 } else {
-                    crate::cp::player_game::construct_in(world, player, &mut warnings);
+                    crate::cp::player_game::construct_in(world, seat, &mut warnings);
                 }
             }
             Break(Constructed { player, warnings })
@@ -2074,7 +2076,9 @@ pub mod game {
                     self.phase = Phase::Resources(cursor, assets);
                     next.map_or(Callback::Areas, Callback::Asset)
                 }
-                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
+                Phase::Scripts(scripts) => match crate::ids::PlayerHandle::from_u64(self.player)
+                    .and_then(|player| scripts.advance(world, crate::ai::CpHandle(player)))
+                {
                     None => return Break(None),
                     Some(Continue(pause)) => Callback::Script(pause),
                     Some(Break(released)) => Callback::Released(Box::new(released)),
@@ -2501,9 +2505,9 @@ mod selection_transaction_tests {
             }
         }
 
-        const TOWN_A: u64 = 0x7200;
-        const TOWN_B: u64 = 0x7201;
-        const HERD: u64 = 0x8200;
+        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7200);
+        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7201);
+        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::fixture(0x8200);
 
         struct OwnerSplit<'a> {
             owner: &'a dyn GameWorld,
@@ -2532,8 +2536,8 @@ mod selection_transaction_tests {
                 });
             }
             fn create(&mut self, player: u64, id: i32) -> u64 {
-                self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Create(player).run_in(
+                crate::ids::TownHandle::opt_u64(self.owner.update(|sim_world| {
+                    AreaEdit::<EeTownFields>::Create(crate::ids::PlayerHandle::from_u64(player)).run_in(
                         self.owner,
                         |h, t, _, _sim_world| {
                             t.mTownID = id;
@@ -2541,14 +2545,18 @@ mod selection_transaction_tests {
                         },
                         sim_world,
                     )
-                })
+                }))
             }
             fn restore_area(&mut self, _: u64, bytes: &[u8]) -> bool {
                 !bytes.is_empty()
             }
             fn delete(&mut self, town: u64) {
                 self.owner.update(|sim_world| {
-                    AreaEdit::<EeTownFields>::Delete(town).run_in(self.owner, |_, _, _, _sim_world| (), sim_world);
+                    AreaEdit::<EeTownFields>::Delete(crate::ids::TownHandle::from_u64(town)).run_in(
+                        self.owner,
+                        |_, _, _, _sim_world| (),
+                        sim_world,
+                    );
                 });
             }
             fn register_area(&mut self, _: u64) {}
@@ -2601,8 +2609,8 @@ mod selection_transaction_tests {
                 pl.rts.mPlayerID = 1;
                 pl.objects.mTechnologies = Some(tree);
                 pl.lists = Some(Box::default());
-                pl.lists.as_mut().unwrap()[PlayerList::Towns] = vec![TOWN_A, TOWN_B];
-                pl.lists.as_mut().unwrap()[PlayerList::Herds] = vec![HERD];
+                pl.lists.as_mut().unwrap()[PlayerList::Towns] = vec![TOWN_A.raw_u64(), TOWN_B.raw_u64()];
+                pl.lists.as_mut().unwrap()[PlayerList::Herds] = vec![HERD.raw_u64()];
                 let handle = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
@@ -2627,12 +2635,12 @@ mod selection_transaction_tests {
 
         // Re-entrant AreaEdit + tech allow/obsolete + TownSplit staging/reorder in `first` never leak into `second`.
         owner1.update(|sim_world| {
-            AreaEdit::<EeHerdFields>::TimedUpdate(HERD).run_in(
+            AreaEdit::<EeHerdFields>::TimedUpdate(Some(HERD)).run_in(
                 crate::units::group_host::GroupWorld::world_owner(&groups1),
                 |_, outer, _, sim_world| {
                     outer.mBirthTimer = 1234;
                     // Re-entry during AreaEdit callback succeeds cleanly because the arena borrow was released.
-                    AreaEdit::<EeTownFields>::Update(TOWN_A).run_in(
+                    AreaEdit::<EeTownFields>::Update(Some(TOWN_A)).run_in(
                         crate::units::group_host::GroupWorld::world_owner(&groups1),
                         |_, town, _, _sim_world| town.mValue = 55,
                         sim_world,
@@ -2695,7 +2703,7 @@ mod selection_transaction_tests {
                 w.tech().fields(node2).mIsAllowed,
                 w.player_by_handle(p2).unwrap().lists.as_ref().unwrap()[PlayerList::Towns].clone(),
             )),
-            (80, 0, 7, true, vec![TOWN_A, TOWN_B])
+            (80, 0, 7, true, vec![TOWN_A.raw_u64(), TOWN_B.raw_u64()])
         );
     }
 }
@@ -2746,7 +2754,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Repatrol].push(member);
     let pid = crate::ids::PlayerId::new(1).unwrap();
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].push(town);
+    owner.lists.as_mut().unwrap()[PlayerList::Towns].push(town.raw_u64());
     world.set_player(pid, owner);
     let player = world.player_handle(pid);
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(pid);

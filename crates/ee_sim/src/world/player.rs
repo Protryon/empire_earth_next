@@ -22,7 +22,7 @@ pub struct ComputerPlayer {
     pub objects: EeCpObjects,
     /// Lobby choice consumed on the first AI turn. Saves already carry
     /// the resulting civilization and purchased upgrades.
-    pub starting_civilization: Option<&'static [u8]>,
+    pub starting_civilization: Option<crate::cp::events::CivilizationFile>,
 }
 
 impl ComputerPlayer {

@@ -54,6 +54,6 @@ pub use unit::{Unit, UnitEntry, UnitLife, UnitPhysicalModel, Units};
 pub use unit_class::{UnitClass, UnitClassTable};
 pub use unit_class_upgrade::UnitClassUpgrade;
 pub use view::{
-    ArenaView, ClassView, GroupView, MapView, PlayerView, Record, RecordRead, StatsView, TileView, UnitView, WorldRead,
-    WorldView,
+    ArenaView, ClassView, GroupView, Header, MapView, PlayerView, Record, RecordRead, StatsView, TileView, UnitView,
+    WorldRead, WorldView,
 };

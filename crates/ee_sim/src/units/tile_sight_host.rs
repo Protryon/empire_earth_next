@@ -10,7 +10,7 @@ use crate::units::rec::MapSource;
 use crate::units::sight::{Footprint, Recipients};
 use crate::units::tile_sight::{self, Change, MapPass, Sweep, SweepView};
 use crate::world::game_hooks::GameWorld;
-use crate::world::{PlayerView, WorldRead};
+use crate::world::{view::Header, PlayerView, WorldRead};
 
 pub(crate) struct OwnedGame<'t> {
     pub(crate) owner: &'t dyn GameWorld,
@@ -19,13 +19,13 @@ pub(crate) struct OwnedGame<'t> {
 
 impl OwnedGame<'_> {
     fn notify_minimap(&self, x: i32, y: i32, on: bool, world: &mut crate::World) {
-        if self.token.view().is_some_and(|v| v.in_arena(world).map().is_some()) {
+        if self.token.view_in(world).is_some_and(|v| v.in_arena(world).map().is_some()) {
             world.minimap.count_cell([x, y], on);
         }
     }
 
     fn scope_map(&self) -> MapSource {
-        if self.token.view().is_some() {
+        if self.token.header().is_some() {
             MapSource::Published
         } else {
             MapSource::Active(0)
@@ -51,7 +51,7 @@ impl OwnedGame<'_> {
     ) {
         let mut batch = VisibilityBatch { pending: edits.next(), edits, viewer };
         while batch.pending.is_some() {
-            match batch.commit_in(self.owner, self.token.view(), sim_world) {
+            match batch.commit_in(self.owner, self.token.header(), sim_world) {
                 Some(Notification::Show { images, .. }) => {
                     images.apply(&mut dm_body::game::Game::for_owner(self.owner), sim_world)
                 }
@@ -113,9 +113,9 @@ struct VisibilityBatch<I> {
     viewer: Option<SweepView>,
 }
 
-impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::WorldView<'a>>> for &mut VisibilityBatch<I> {
+impl<I: Iterator<Item = Visibility>> RecordUpdate<Option<Header>> for &mut VisibilityBatch<I> {
     type Output = Option<Notification>;
-    fn apply(self, world: &mut crate::World, view: Option<crate::world::WorldView<'a>>) -> Self::Output {
+    fn apply(self, world: &mut crate::World, header: Option<Header>) -> Self::Output {
         // Recheck admission only when returning from an image callback.
         let mut installed = None;
         while let Some(edit) = &mut self.pending {
@@ -124,7 +124,7 @@ impl<'a, I: Iterator<Item = Visibility>> RecordUpdate<Option<crate::world::World
             {
                 return None;
             }
-            let event = edit.advance(world, view, self.viewer.as_mut());
+            let event = edit.advance(world, header, self.viewer.as_mut());
             if matches!(
                 event,
                 None | Some(Notification::Show { resume: false, .. } | Notification::Hide { resume: false, .. })
@@ -158,7 +158,7 @@ impl Visibility {
     fn advance(
         &mut self,
         world: &mut crate::World,
-        view: Option<crate::world::WorldView<'_>>,
+        header: Option<Header>,
         viewer: Option<&mut SweepView>,
     ) -> Option<Notification> {
         // Resolve each tile once. A doppelganger callback can replace
@@ -179,9 +179,9 @@ impl Visibility {
             return None;
         }
         let Self::Tile(change) = self else { unreachable!("resolved visibility edit") };
-        let display = viewer.is_some_and(|v| v.visible(world, view));
+        let display = viewer.is_some_and(|v| v.visible(world, header));
         while !change.done() {
-            let Some((tile, player)) = change.advance(world, view) else { break };
+            let Some((tile, player)) = change.advance(world, header) else { break };
             let resume = display || !change.done();
             if change.on {
                 let [x, y] = change.at;
@@ -264,7 +264,7 @@ pub(super) fn tile(g: &mut OwnedGame<'_>, on: bool, tile: u64, player: u64, sim_
     let token = g.token;
     Scope::tile(sight, player, tile, [-1, -1]).run(
         token,
-        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
         |sim_world| {
             g.single(Visibility::Tile(Change::count_only(on, tile, player)), sim_world);
@@ -290,7 +290,7 @@ pub(super) fn player_change(
     let token = g.token;
     Scope::tile(sight, player, tile, if add { at } else { [-1, -1] }).run(
         token,
-        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
         |sim_world| {
             g.single(Visibility::Tile(Change::player(add, shared, player, Some(tile), at)), sim_world);
@@ -321,7 +321,7 @@ pub(super) fn circle(
     let token = g.token;
     Scope::circle(sight, player, [x0, y0, x1, y1, radius]).run(
         token,
-        map_recording(token.view().map(|v| v.in_arena(sim_world))).as_deref(),
+        map_recording(token.view_in(sim_world).map(|v| v.in_arena(sim_world))).as_deref(),
         sim_world,
         |sim_world| {
             let old = [x0, y0];
@@ -346,25 +346,24 @@ pub(super) fn circle(
 
 /// A whole-map pass has no callbacks. Resolve the player's publication,
 /// walk the terrain and record its final visibility in the same edit.
-impl<'a> RecordUpdate<Option<crate::world::WorldView<'a>>> for MapPass {
+impl RecordUpdate<Option<Header>> for MapPass {
     type Output = ();
-    fn apply(self, world: &mut crate::World, save_view: Option<crate::world::WorldView<'a>>) {
+    fn apply(self, world: &mut crate::World, saved: Option<Header>) {
         let (player, kind) = match self {
             Self::Fog(player) => (player, Sight::FogSeen),
             Self::Explore(player) => (player, Sight::ExploreUnseen),
-            Self::PrepareSave => return self.run(world, save_view),
+            Self::PrepareSave => return self.run(world, saved),
         };
         let seat = world.player_by_handle(player).map(PlayerView::from_player);
-        let token = crate::world::view::WorldPublication::for_player(seat).read();
-        let view = token.view();
-        self.run(world, view);
-        crate::app::sight_capture::record_pass(world, view, kind, player);
+        let header = crate::world::view::WorldPublication::for_player(seat).header();
+        self.run(world, header);
+        crate::app::sight_capture::record_pass(world, header.map(|header| header.of(world)), kind, player);
     }
 }
 
 /// Clear the explored flags for every player on the save map.
 pub fn prepare_save_in(owner: &dyn GameWorld, token: &WorldRead, sim_world: &mut crate::World) {
-    MapPass::PrepareSave.commit_in(owner, token.view(), sim_world)
+    MapPass::PrepareSave.commit_in(owner, token.header(), sim_world)
 }
 
 pub fn fog_seen_in(owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
@@ -438,7 +437,8 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
     ) -> Option<(u64, [i32; 2])> {
         {
             let world = sim_world;
-            WaterSearch { scan, source: &mut self.source, view: self.game.token.view() }.read(world, self.player)
+            WaterSearch { scan, source: &mut self.source, view: self.game.token.view_in(world) }
+                .read(world, self.player)
         }
     }
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World) {
@@ -462,7 +462,7 @@ pub fn sight_near_in(
         owner,
         player,
         |game, sim_world| {
-            let rec = map_recording(game.token.view().map(|v| v.in_arena(sim_world)));
+            let rec = map_recording(game.token.view_in(sim_world).map(|v| v.in_arena(sim_world)));
             Scope::near(player, [x, y], radius, shared, add).run(game.token, rec.as_deref(), sim_world, |sim_world| {
                 let mut near = Nearby { game, source: MapSource::Active(0), player };
                 crate::app::map::sight(&mut near, x, y, radius, shared, add, sim_world);

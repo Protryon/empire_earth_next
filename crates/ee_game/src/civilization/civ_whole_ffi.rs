@@ -80,11 +80,16 @@ pub(crate) fn apply_civilization_file(
     let mut io = Ffi;
     let result = match crate::civilization::civ_load::resolve(&mut io, &files, name) {
         Ok(choice) => {
-            let purchase =
-                choice.begin(owner, player as u64, Some(crate::civilization::allow_custom(sim_world)), sim_world);
+            let purchase = choice.begin(
+                owner,
+                ee_sim::ids::PlayerHandle::from_raw(player),
+                Some(crate::civilization::allow_custom(sim_world)),
+                sim_world,
+            );
             if let Some(capture) = purchase.capture() {
                 crate::civilization::civ_capture::manager(&mut io, capture);
             }
+            let purchase = if io.civf_in_scenario_editor() { purchase.without_traits() } else { purchase };
             purchase.finish(sim_world);
             0
         }

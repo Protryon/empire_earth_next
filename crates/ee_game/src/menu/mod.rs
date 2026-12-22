@@ -14,11 +14,10 @@ pub mod chat_log;
 pub(crate) mod chat_log_ffi;
 pub mod custom_campaign;
 pub mod debug_sound;
+pub(crate) mod debug_sound_calls;
 #[cfg(not(test))]
 pub(crate) mod debug_sound_ffi;
 pub mod dialog;
-#[cfg(test)]
-pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod dialog_inputs_ffi;
 pub mod diplomacy;
@@ -51,14 +50,9 @@ pub mod settings_form;
 pub(crate) mod settings_form_ffi;
 pub mod settings_model;
 pub(crate) mod shell_calls;
-#[cfg(test)]
-pub mod shells;
-#[cfg(test)]
-pub mod shells_dialog;
 pub mod shells_saved;
 pub mod single_player;
 pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
 pub(crate) mod splash_ffi;
-pub(crate) mod toolkit;

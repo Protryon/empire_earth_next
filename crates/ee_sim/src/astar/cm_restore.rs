@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
+use crate::ids::{AreaRef, HerdHandle, TownHandle};
 use crate::world::{PlayerView, WorldView};
 
 fn debug(text: &str) {
@@ -26,7 +27,7 @@ fn players(world: &crate::World) -> Vec<(usize, PlayerView<'_>)> {
 struct OwnedArea {
     player: i64,
     kind: usize,
-    handle: u64,
+    area: Option<AreaRef>,
     id: i64,
 }
 
@@ -36,14 +37,14 @@ fn owned(world: &crate::World) -> Vec<OwnedArea> {
     for (p, v) in players(world) {
         let player = p as i64;
         for i in 0..v.towns_len() {
-            let handle = v.town_handle(i);
-            let id = world.towns().get(handle).map_or(-1, |obj| i64::from(obj.town.mTownID));
-            out.push(OwnedArea { player, kind: 0, handle, id });
+            let town = TownHandle::from_u64(v.town_handle(i));
+            let id = world.towns().get(town).map_or(-1, |obj| i64::from(obj.town.mTownID));
+            out.push(OwnedArea { player, kind: 0, area: town.map(AreaRef::Town), id });
         }
         for i in 0..v.herds_len() {
-            let handle = v.herd_handle(i);
-            let id = world.areas().herd_fields(handle).map_or(0, |herd| i64::from(herd.mID));
-            out.push(OwnedArea { player, kind: 1, handle, id });
+            let herd = HerdHandle::from_u64(v.herd_handle(i));
+            let id = world.areas().herd_fields(herd).map_or(0, |herd| i64::from(herd.mID));
+            out.push(OwnedArea { player, kind: 1, area: herd.map(AreaRef::Herd), id });
         }
     }
     out
@@ -51,10 +52,10 @@ fn owned(world: &crate::World) -> Vec<OwnedArea> {
 
 /// On save, the first player mentioning an area owns its serial. A town
 /// and a herd with the same index remain distinct by their owner tags.
-pub(super) fn add_owners(world: &crate::World, owners: &mut BTreeMap<u64, (i32, i32, i32)>) {
+pub(super) fn add_owners(world: &crate::World, owners: &mut BTreeMap<AreaRef, (i32, i32, i32)>) {
     for a in owned(world) {
-        if a.handle != 0 {
-            owners.entry(a.handle).or_insert((7 + a.kind as i32, a.id as i32, a.player as i32));
+        if let Some(area) = a.area {
+            owners.entry(area).or_insert((7 + a.kind as i32, a.id as i32, a.player as i32));
         }
     }
 }
@@ -70,16 +71,14 @@ fn register_areas(world: &mut crate::World, r: &mut EeAStarCmRecord, info: &cm_i
     }
     let mut unmatched: u32 = 0;
     let areas = owned(world);
-    for area in areas {
-        if area.handle == 0 {
-            continue;
-        }
-        let serial = saved[area.kind].remove(&(area.player, area.id));
+    for OwnedArea { player, kind, area, id } in areas {
+        let Some(area) = area else { continue };
+        let serial = saved[kind].remove(&(player, id));
         if serial.is_none() {
             unmatched += 1;
         }
-        if let Some(registered) = crate::astar::objects::restore_serial(world, area.handle, serial) {
-            r.tables_mut().add_area(registered, area.handle);
+        if let Some(registered) = crate::astar::objects::restore_serial(world, area, serial) {
+            r.tables_mut().add_area(registered, area);
         }
     }
     (unmatched, saved[0].len(), saved[1].len())
@@ -121,16 +120,16 @@ impl EeAStarCmRecord {
         use crate::units::player_lists::PlayerList;
 
         let Some(view) = WorldView::from_world(world) else { return };
-        let mut handles = Vec::new();
+        let mut areas: Vec<AreaRef> = Vec::new();
         for player in view.published_players() {
-            for list in [PlayerList::Herds, PlayerList::Towns] {
-                handles.extend(player.list(list).iter().rev().copied().filter(|&handle| handle != 0));
-            }
+            let handles = |list| player.list(list).iter().rev().copied();
+            areas.extend(handles(PlayerList::Herds).filter_map(HerdHandle::from_u64).map(AreaRef::Herd));
+            areas.extend(handles(PlayerList::Towns).filter_map(TownHandle::from_u64).map(AreaRef::Town));
         }
-        for handle in handles {
+        for area in areas {
             let serial = self.next_area_serial();
-            crate::astar::objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
-            self.tables_mut().add_area(serial, handle);
+            crate::astar::objects::restore_serial(world, area, Some(serial)).expect("live town or herd");
+            self.tables_mut().add_area(serial, area);
         }
     }
 

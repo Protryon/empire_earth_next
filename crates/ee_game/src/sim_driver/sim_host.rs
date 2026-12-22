@@ -78,6 +78,32 @@ pub fn combo_lines(index: i32) -> Option<(Vec<String>, i32)> {
     })
 }
 
+/// The lobby on top has had its last update from the host's joining (`LobbyControls::updated`). The local server
+/// drops the echoes of the host's own changes, so from here on only the picks change it, each at once.
+pub fn lobby_ready() -> bool {
+    let _lock = UiLock::hold();
+    crate::iced_ui::nav_top_form() == Some(FORM_LOBBY) && crate::iced_ui::with_lobby(|m| m.updated)
+}
+
+/// Twice through the interface's queue: the second time takes what handling the first posted.
+pub fn interface_idle() -> bool {
+    use crate::ui_runtime::ui_objects::wait_for_queue;
+    wait_for_queue(10_000) && wait_for_queue(10_000)
+}
+
+/// The server runs the game, the tick that started it is over, and the pre-loader and the interface have handled
+/// what the loading posted to them. Before this, a late input of theirs would reach a tick that depends on the
+/// threads' timing.
+pub fn loading_settled(owner: &crate::sim_world::WorldCell) -> bool {
+    use ee_net::net::{ffi_server::EeNetSvGet, server::STATE_RUNNING};
+    let net = gc::net::global();
+    if net.sv_get(EeNetSvGet::GameState) != u32::from(STATE_RUNNING) {
+        return false;
+    }
+    let tick_over = net.server.as_ref().and_then(|s| s.with_communications_tick(|| ())).is_some();
+    tick_over && crate::preload::ee_preload_wait_for_queue(&owner.preload) == 0 && interface_idle()
+}
+
 /// Pick a line through the same model action as the rendered lobby.
 pub fn combo_select(index: i32, line: u32, sim_world: &mut ee_sim::World) -> bool {
     let _lock = UiLock::hold();
@@ -126,10 +152,9 @@ pub fn control_with_event(form: u32, code: u32, sim_world: &mut ee_sim::World) -
     crate::iced_ui::nav_event_control(form, code, sim_world).map_or(-1, |control| control as i32)
 }
 
-pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
+pub(super) fn physics(owner: &crate::sim_world::WorldCell, status: gc::records::PhysicsStatus) -> EeSimDriverPhysics {
     let Some(physics) = owner.try_physics() else { return Default::default() };
     let worker = physics.worker();
-    let status = gc::records::PhysicsStatus::sample(&worker.shared.clock);
     EeSimDriverPhysics {
         present: true,
         timer_running: worker.rts.timer_running(),
@@ -140,10 +165,10 @@ pub fn physics(owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics {
 }
 
 /// The scenario editor on top with a map.
-pub fn editor_up(shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
+pub fn editor_up(owner: &crate::sim_world::WorldCell) -> bool {
     let _lock = UiLock::hold();
     crate::iced_ui::fixture_navigation().last() == Some(&crate::iced_ui::FORM_SCENARIO_EDITOR)
-        && crate::gamecpp::records::world_rts(shared).mMap != 0
+        && owner.status.latest().has_map
 }
 
 /// Buy the same upgrades as a local player before the first AI turn.
@@ -156,7 +181,7 @@ pub fn prepare_local_ai(
     use ee_sim::tech::civ_file::{self, Civilization, RequestRules, UpgradeRequest};
     use ee_sim::tech::civ_session::GrantRules;
     let id = ee_sim::ids::PlayerId::from_index(view.current_player_index() as usize).ok_or("invalid local seat")?;
-    let player = view.current_player_handle().ok_or("missing local seat")?;
+    let player = view.current_player_key().ok_or("missing local seat")?;
     let seat = world.player_by_handle(player).ok_or("missing local player")?;
     if seat.computer().is_none() {
         return Err("local seat has no AI controller".into());
@@ -188,7 +213,7 @@ pub fn prepare_local_ai(
             lobby_custom: custom,
         };
         UpgradeRequest { name: &choice.name, upgrades: &choice.upgrades }
-            .validate(world, player, player, rules)
+            .validate(world, Some(player), Some(player), rules)
             .map_err(|_| {
                 format!("local civilization refused with {} points available", seat.civilization.mAvailablePoints)
             })?;
@@ -206,8 +231,8 @@ pub fn prepare_local_ai(
         ));
     }
     if !options.opponent_civ.is_empty() {
-        let file =
-            ee_sim::cp::events::named_civilization(&options.opponent_civ).ok_or("unknown opponent civilization")?;
+        let file = ee_sim::cp::events::named_civilization(&options.opponent_civ, &world.data().civilizations)
+            .ok_or_else(|| format!("unknown premade opponent civilization '{}'", options.opponent_civ))?;
         let opponent = (1..view.num_players() as usize)
             .filter(|&i| i != id.index())
             .find_map(|i| view.player_handle(i))
@@ -311,9 +336,8 @@ pub(crate) fn configure_defeat_guard(
 /// recorder).
 pub fn set_switches(owner: &crate::sim_world::WorldCell, s: &EeSimDriverSwitches) {
     use ee_base::plat_core::sim as plat;
-    plat::SIM_MODE.set(1);
-    plat::SIM_SEED_SET.set(s.seed_set); // a loaded game: the file's seed, as the game loads it
-    plat::SIM_SEED.set(s.seed);
+    plat::SIM_MODE.set(true);
+    plat::set_sim_seed(s.seed); // a loaded game: the file's seed, as the game loads it
     owner.ui.dialogs_answered.store(s.scenario_dialogs, std::sync::atomic::Ordering::Release);
     // kPlatSimAnyPort (-1): every port the protocol binds 0
     plat::SIM_PORT_OFFSET.set(if s.port_offset >= 0 { s.port_offset } else { -1 });
@@ -327,7 +351,7 @@ pub(super) const WORLD_TRADE_RATE_FOOD_WOOD: u32 = 92;
 
 /// `gWorldTable`'s row `id`.
 fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id)
+    crate::gamecpp::database::data().entry(id)
 }
 
 /// The player's first living building (0: none).
@@ -422,12 +446,12 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
 
 /// A rules override (EE-SIM --set; was EERulesAddOverride): Ok, else the problem.
 pub fn rules_add(text: &str) -> Result<(), String> {
-    ee_data::rules::add_override(text.as_bytes()).map_err(|e| e.to_string())
+    crate::gamecpp::database::add_override(text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// The overrides that changed nothing, each with the reason (was EERulesOverrideProblems).
 pub fn rules_problems() -> Vec<String> {
-    ee_data::rules::override_problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
+    crate::gamecpp::database::overrides().problems().iter().map(|p| String::from_utf8_lossy(p).into_owned()).collect()
 }
 
 /// The world's map and lock-ready flag (`gWorld.mMap`, [`crate::sim_world::is_lock_ready`]; `0` and `false` before the
@@ -475,11 +499,6 @@ fn capture_only_list(recording: &cap::Recording, tags: &[i64]) {
     recording.only(&list);
 }
 
-/// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
-fn rules() -> std::sync::RwLockReadGuard<'static, ee_data::rules::Rules> {
-    ee_data::ffi::game_rules()
-}
-
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -492,7 +511,7 @@ fn combat_capture_sweep(
         recording: &shared.recording,
         tick_ms: clock.mTickTimeMs as i32,
         tick_seconds: clock.mTickSeconds,
-        regeneration_interval: rules().combat.regeneration_interval,
+        regeneration_interval: crate::gamecpp::database::data().rules.combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
     };
     super::combat_sweep::ee_sim_driver_combat_sweep(owner, &sweep, view, sim_world);

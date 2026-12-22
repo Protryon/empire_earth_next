@@ -378,10 +378,16 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
     });
 
-    let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
-    let town_b = second.update(|sim_world| new_town_in(&second, player_b, 1, sim_world));
-    let herd_a = first.update(|sim_world| new_herd_in(&first, player_a, (3, 1), sim_world));
-    let herd_b = second.update(|sim_world| new_herd_in(&second, player_b, (4, 1), sim_world));
+    let town_a = first
+        .update(|sim_world| new_town_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), 1, sim_world));
+    let town_b = second
+        .update(|sim_world| new_town_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), 1, sim_world));
+    let herd_a = first.update(|sim_world| {
+        new_herd_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), (3, 1), sim_world)
+    });
+    let herd_b = second.update(|sim_world| {
+        new_herd_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), (4, 1), sim_world)
+    });
     assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
     assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
     first.update(|sim_world| delete_town_in(&first, town_a, sim_world));
@@ -652,7 +658,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
 #[test]
 fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_lock() {
     use ee_sim::world::effects::EffectHandle;
-    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, LocalHost};
     use ee_sim::world::outputs::Output;
     use std::sync::Mutex;
 
@@ -664,14 +670,17 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            assert_eq!(batch.records().len(), 1);
-            let records = batch.into_records();
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            assert_eq!(batch.len(), 1);
+            let records = batch;
             let [Output::DestroyEffect(EffectHandle(id))] = records.as_slice() else { panic!("unexpected batch") };
             let owner: &dyn GameWorld = self;
             let tick = support_session::inspect(owner, World::tick_count);
@@ -697,7 +706,7 @@ fn connected_store_commits_before_delivery_and_can_reenter_without_holding_the_l
 
 #[test]
 fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stores() {
-    use ee_sim::world::game_hooks::{Access, OutputBatch, OutputSink};
+    use ee_sim::world::game_hooks::{Access, LocalHost};
     use ee_sim::world::outputs::Output;
     use std::sync::Mutex;
 
@@ -709,13 +718,16 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 
     impl GameWorld for Connected {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Connected {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.events.lock().unwrap().extend(batch.into_records());
+    impl LocalHost for Connected {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            self.events.lock().unwrap().extend(batch);
         }
     }
 
@@ -887,15 +899,15 @@ fn connected_replant_commits_only_after_the_read_only_admission() {
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> game_hooks::Access<'_> {
             self.acquisitions.fetch_add(1, Ordering::Relaxed);
-            game_hooks::Access::Connected { store: &self.store, sink: self }
+            game_hooks::Access::Connected(self)
         }
     }
-    impl game_hooks::OutputSink for Session {
-        fn deliver(&self, batch: game_hooks::OutputBatch<'_>) {
-            self.store.update(|w| self.deliver_in(batch, w))
+    impl game_hooks::LocalHost for Session {
+        fn store(&self) -> &game_hooks::WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: game_hooks::OutputBatch<'_>, world: &mut World) {
-            assert!(matches!(batch.records(), [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
+        fn deliver_in(&self, batch: Vec<Output>, world: &mut World) {
+            assert!(matches!(&batch[..], [Output::ProposeReplant { .. }, Output::ProposeReplant { .. }]));
             self.delivered_at.store(self.acquisitions.load(Ordering::Relaxed), Ordering::Relaxed);
             // The decision has released its records before the callback.
             assert!(world.take_outputs().is_none());

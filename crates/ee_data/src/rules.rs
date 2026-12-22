@@ -14,8 +14,6 @@ use crate::node::{Kind, Node};
 use crate::spec::table;
 use crate::text::{self, node_bool, node_float, node_int, node_scalar, parse_yaml, Res};
 use std::os::raw::c_int;
-#[cfg(not(test))]
-use std::sync::Mutex;
 
 /// A number that is a constant or one of dbworld's values (`EERuleNumber`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,12 +49,8 @@ impl RuleNumber {
     pub fn world(row: i32, value: i32) -> RuleNumber {
         RuleNumber { world_row: row, world_value: value, ..RuleNumber::default() }
     }
-    /// `EERuleFloat` (ee/EERulesWorld.h): the constant, or the loaded dbworld value (an L value as the original's
-    /// float reads of GetLongValue converted it).
-    pub fn as_float(&self) -> f32 {
-        self.resolve_float(crate::tables::world_entry_or_default)
-    }
-
+    /// The constant, or its dbworld value, which `get` reads (an L value as the original's float reads of
+    /// GetLongValue converted it).
     pub(crate) fn resolve_float(&self, get: impl FnOnce(u32) -> crate::tables::EeDataWorldEntry) -> f32 {
         if self.world_row < 0 {
             return self.float;
@@ -1079,71 +1073,59 @@ impl<'a> Json<'a> {
 // ------------------------------------------------------------------------------------- the test overrides
 
 /// TEST ONLY (EE-SIM.exe --set): a rules document's value changed as the document is read.
+#[derive(Clone)]
 struct RuleOverride {
     doc: Vec<u8>,
     path: Vec<Vec<u8>>,
     value: Vec<u8>,
-    problem: Vec<u8>,
-    applied: bool,
+    /// Why it changed nothing so far (None: it did).
+    problem: Option<Vec<u8>>,
 }
 
-// The list is process-wide: EE-SIM adds the overrides on its main thread, the loader applies them on its own.
-#[cfg(not(test))]
-static OVERRIDES: Mutex<Vec<RuleOverride>> = Mutex::new(Vec::new());
+/// The values EE-SIM's `--set` puts into the rules documents as they are read, and what became of each.
+#[derive(Clone, Default)]
+pub struct Overrides(Vec<RuleOverride>);
 
-#[cfg(not(test))]
-fn with_overrides<R>(f: impl FnOnce(&mut Vec<RuleOverride>) -> R) -> R {
-    f(&mut OVERRIDES.lock().expect("the override list"))
-}
-
-// In unit tests each test thread has its own list: libtest runs tests in parallel, and an override one test added
-// (overrides_apply_and_report's combat.damage.minimum=8) was applied to another test's documents (the gate's broken
-// combat.yaml then loaded without its error).
-#[cfg(test)]
-thread_local! {
-    static OVERRIDES: std::cell::RefCell<Vec<RuleOverride>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[cfg(test)]
-fn with_overrides<R>(f: impl FnOnce(&mut Vec<RuleOverride>) -> R) -> R {
-    OVERRIDES.with(|o| f(&mut o.borrow_mut()))
-}
-
-/// "doc.key.key=value"; the reason when the spec is malformed.
-pub fn add_override(spec: &[u8]) -> Res<()> {
-    let eq = spec.iter().position(|&c| c == b'=');
-    let eq = match eq {
-        Some(e) if e != 0 => e,
-        _ => fail!("'", spec, "': expected doc.key...=value"),
-    };
-    let value = spec[eq + 1..].to_vec();
-    let parts: Vec<Vec<u8>> = spec[..eq].split(|&c| c == b'.').map(<[u8]>::to_vec).collect();
-    if parts.iter().any(Vec::is_empty) {
-        fail!("'", spec, "': an empty key");
+impl Overrides {
+    /// "doc.key.key=value"; the reason when the spec is malformed.
+    pub fn add(&mut self, spec: &[u8]) -> Res<()> {
+        let eq = match spec.iter().position(|&c| c == b'=') {
+            Some(eq) if eq != 0 => eq,
+            _ => fail!("'", spec, "': expected doc.key...=value"),
+        };
+        let mut parts = spec[..eq].split(|&c| c == b'.').map(<[u8]>::to_vec);
+        let doc = parts.next().unwrap_or_default();
+        let path: Vec<_> = parts.collect();
+        if doc.is_empty() || path.iter().any(Vec::is_empty) {
+            fail!("'", spec, "': an empty key");
+        }
+        if path.is_empty() {
+            fail!("'", spec, "': expected doc.key...=value");
+        }
+        self.0.push(RuleOverride {
+            doc,
+            path,
+            value: spec[eq + 1..].to_vec(),
+            problem: Some(b"its document was not read".to_vec()),
+        });
+        Ok(())
     }
-    if parts.len() < 2 {
-        fail!("'", spec, "': expected doc.key...=value");
+
+    /// The overrides that changed nothing (document not read, key absent), each with the reason.
+    pub fn problems(&self) -> Vec<Vec<u8>> {
+        self.0.iter().filter_map(|o| Some(msg!(&o.doc, ": ", o.problem.as_ref()?))).collect()
     }
-    with_overrides(|o| {
-        o.push(RuleOverride {
-            doc: parts[0].clone(),
-            path: parts[1..].to_vec(),
-            value,
-            problem: b"its document was not read".to_vec(),
-            applied: false,
-        })
-    });
-    Ok(())
-}
 
-/// The overrides that changed nothing (document not read, key absent), each with the reason.
-pub fn override_problems() -> Vec<Vec<u8>> {
-    with_overrides(|o| o.iter().filter(|o| !o.applied).map(|o| msg!(&o.doc, ": ", &o.problem)).collect())
-}
-
-#[cfg(test)]
-pub fn clear_overrides() {
-    with_overrides(Vec::clear);
+    /// Applies the overrides of this document, as it is read.
+    pub(crate) fn apply(&mut self, name: &str, doc: &mut Node) {
+        for o in self.0.iter_mut().filter(|o| o.doc == name.as_bytes()) {
+            match o.apply(doc) {
+                Ok(()) => o.problem = None,
+                // (a document read twice: an override that worked once is no problem)
+                Err(reason) => o.problem = o.problem.is_some().then_some(reason),
+            }
+        }
+    }
 }
 
 /// a map's child by key, or a list's (or a map's list child's) entry by id
@@ -1176,54 +1158,29 @@ fn override_step<'a>(node: &'a mut Node, key: &[u8]) -> Option<&'a mut Node> {
     None
 }
 
-/// Applies the overrides of this document, as it is read.
-pub fn apply_overrides(name: &str, doc: &mut Node) {
-    with_overrides(|overrides| apply_overrides_from(overrides, name, doc));
-}
-
-fn apply_overrides_from(overrides: &mut [RuleOverride], name: &str, doc: &mut Node) {
-    for o in overrides.iter_mut() {
-        if o.doc != name.as_bytes() {
-            continue;
+impl RuleOverride {
+    /// Sets the value in its document; the reason when it cannot.
+    fn apply(&self, doc: &mut Node) -> Result<(), Vec<u8>> {
+        let mut place = self.doc.clone();
+        let mut node = doc;
+        for key in &self.path {
+            place.push(b'.');
+            place.extend_from_slice(key);
+            node = override_step(node, key).ok_or_else(|| msg!(&place, ": not in the document"))?;
         }
-        let mut where_ = o.doc.clone();
-        let mut node: Option<&mut Node> = Some(doc);
-        for k in &o.path {
-            where_.push(b'.');
-            where_.extend_from_slice(k);
-            node = node.and_then(|n| override_step(n, k));
-            if node.is_none() {
-                break;
-            }
-        }
-        let Some(n) = node else {
-            o.problem = msg!(&where_, ": not in the document");
-            continue;
-        };
-        if n.kind == Kind::List && o.value.first() == Some(&b'[') {
+        if node.kind == Kind::List && self.value.first() == Some(&b'[') {
             // a list value ("[a, b]", "[]") replaces a list (e.g. a difficulty's ai_cheats)
-            let parsed = parse_yaml(&msg!("value: ", &o.value, "\n"));
-            let replacement = match &parsed {
-                Ok(p) => p.find(b"value").filter(|v| v.kind == Kind::List).cloned(),
-                Err(_) => None,
-            };
-            let Some(v) = replacement else {
-                o.problem = msg!(&where_, ": not a list: ", &o.value);
-                continue;
-            };
-            *n = v;
-            o.applied = true;
-            o.problem.clear();
-            continue;
+            let parsed = parse_yaml(&msg!("value: ", &self.value, "\n")).ok();
+            let list = parsed.as_ref().and_then(|p| p.find(b"value")).filter(|v| v.kind == Kind::List);
+            *node = list.cloned().ok_or_else(|| msg!(&place, ": not a list: ", &self.value))?;
+            return Ok(());
         }
-        if n.kind != Kind::Scalar {
-            o.problem = msg!(&where_, ": not a single value");
-            continue;
+        if node.kind != Kind::Scalar {
+            return Err(msg!(&place, ": not a single value"));
         }
-        n.text = o.value.clone().into();
-        n.quoted = false;
-        o.applied = true;
-        o.problem.clear();
+        node.text = self.value.clone().into();
+        node.quoted = false;
+        Ok(())
     }
 }
 
@@ -1520,30 +1477,24 @@ mod tests {
 
     #[test]
     fn overrides_apply_and_report() {
-        clear_overrides();
-        assert_eq!(add_override(b"combat").unwrap_err().text, b"'combat': expected doc.key...=value".to_vec());
-        assert_eq!(add_override(b"combat.=1").unwrap_err().text, b"'combat.=1': an empty key".to_vec());
-        add_override(b"combat.damage.minimum=8").unwrap();
-        add_override(b"combat.damage.nosuch=8").unwrap();
-        add_override(b"gameoptions.easy.ai_cheats=[cost]").unwrap();
         let mut c = content(&[
             ("combat", "damage:\n  minimum: 1\n".to_string()),
             ("gameoptions", "difficulties:\n  - id: easy\n    ai_level: 1\n    ai_cheats: [retire]\n".to_string()),
         ]);
+        let overrides = &mut c.overrides;
+        assert_eq!(overrides.add(b"combat").unwrap_err().text, b"'combat': expected doc.key...=value".to_vec());
+        assert_eq!(overrides.add(b"combat.=1").unwrap_err().text, b"'combat.=1': an empty key".to_vec());
+        overrides.add(b"combat.damage.minimum=8").unwrap();
+        overrides.add(b"combat.damage.nosuch=8").unwrap();
+        overrides.add(b"gameoptions.easy.ai_cheats=[cost]").unwrap();
+        overrides.add(b"epochs.1=2").unwrap();
         let mut r = Rules::default();
         r.load(&mut c).unwrap();
         assert_eq!(r.combat.minimum_damage, 8);
         assert_eq!(r.game_options.difficulties[0].ai_cheats, 1);
-        assert_eq!(override_problems(), vec![b"combat: combat.damage.nosuch: not in the document".to_vec()]);
-        clear_overrides();
-    }
-
-    #[test]
-    fn another_test_threads_overrides_are_not_applied() {
-        std::thread::spawn(|| add_override(b"combat.damage.minimum=8").unwrap()).join().unwrap();
-        let mut c = content(&[("combat", "damage:\n  minimum: 1\n".to_string())]);
-        let mut r = Rules::default();
-        r.load(&mut c).unwrap();
-        assert_eq!(r.combat.minimum_damage, 1);
+        assert_eq!(
+            c.overrides.problems(),
+            [&b"combat: combat.damage.nosuch: not in the document"[..], b"epochs: its document was not read"]
+        );
     }
 }

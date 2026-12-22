@@ -17,7 +17,7 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
-use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitId};
+use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitHandleKey, UnitId};
 use crate::records::EeAreaEffectList;
 use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -165,11 +165,18 @@ impl UnitKey {
 /// place of a GE model: its centre, its radius and its box (one frame; its internal transform is the identity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelVolumes {
-    /// The generated ground and crops used by physical intersection tests.
-    pub collision_model: CollisionModelId,
     pub center: Ge3DPoint,
     pub radius: f32,
     pub bbox: GeBoundingBox,
+}
+
+/// A farm's generated field in place of a loaded model.
+#[derive(Clone, Debug)]
+pub struct BuiltModel {
+    pub volumes: ModelVolumes,
+    /// None once the farm ended ([`crate::geom::farm::FarmGeometry::end`]): the volumes stay, the triangles go. The
+    /// simulation decides when, so this is no weak reference: the picker may hold the mesh for longer.
+    pub mesh: Option<std::sync::Arc<crate::geom::farm::FieldMesh>>,
 }
 
 /// `GEPhysicalModel` embedded in a complex unit (`location`, `model`, `collision_model`, `scale`, `frame`).
@@ -180,9 +187,9 @@ pub struct UnitPhysicalModel {
     pub collision_model: CollisionModelId,
     pub scale: f32,
     pub frame: u32,
-    /// a built model's bounding volumes instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model
-    /// (or none) clears it
-    pub built_volumes: Option<ModelVolumes>,
+    /// a built model instead of `model` (then 0): the farm's ground (`SetScaledModel`); setting a GE model (or none)
+    /// clears it
+    pub built: Option<BuiltModel>,
 }
 
 impl Default for UnitPhysicalModel {
@@ -200,8 +207,13 @@ impl UnitPhysicalModel {
             collision_model: CollisionModelId::NULL,
             scale: 1.0,
             frame: 0,
-            built_volumes: None,
+            built: None,
         }
+    }
+
+    /// The built model's bounding volumes.
+    pub fn built_volumes(&self) -> Option<ModelVolumes> {
+        self.built.as_ref().map(|built| built.volumes)
     }
 }
 
@@ -277,6 +289,12 @@ pub struct Unit {
 }
 
 impl Unit {
+    /// The unit's handle, once an arena has taken it in.
+    #[inline]
+    pub(super) fn key(&self) -> Option<UnitHandle> {
+        self.key
+    }
+
     /// Creates a fresh default-initialized `Unit` with `reference_count = 1` and identity physical model.
     pub fn new(is_complex_alloc: bool) -> Self {
         let complex = EeUnitsComplexUnitFields {
@@ -827,10 +845,23 @@ impl Units {
         Some(entry)
     }
 
-    /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
+    /// [`Self::insert`] for tests of code that names units by their typed handles.
+    #[cfg(test)]
+    pub(crate) fn insert_unit(&mut self, unit: Box<Unit>, pooled: bool) -> (UnitId, UnitHandle) {
+        let (id, _) = self.insert(unit, pooled);
+        (id, self.key_of(id).expect("just inserted"))
+    }
+
+    /// Looks up the [`UnitId`] of a unit handle.
     #[inline]
-    pub fn id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        self.by_handle.get(handle).copied()
+    pub fn id_of_handle(&self, handle: impl UnitHandleKey) -> Option<UnitId> {
+        self.by_handle.get(handle.key()?.raw_u64()).copied()
+    }
+
+    /// The handle of `id`'s unit, while the arena holds it.
+    #[inline]
+    pub fn key_of(&self, id: UnitId) -> Option<UnitHandle> {
+        self.arena.get(id)?.unit.key
     }
 
     /// Returns the transitional `u64` unit handle for `id`, if present.
@@ -850,23 +881,23 @@ impl Units {
         self.get(self.chain_first?)
     }
 
-    /// Looks up a unit by transitional `u64` handle.
+    /// Looks up a unit by its handle.
     #[inline]
-    pub fn get_by_handle(&self, handle: u64) -> Option<&Unit> {
+    pub fn get_by_handle(&self, handle: impl UnitHandleKey) -> Option<&Unit> {
         let id = self.id_of_handle(handle)?;
         self.get(id)
     }
 
-    /// Mutably looks up a unit by transitional `u64` handle.
+    /// Mutably looks up a unit by its handle.
     #[inline]
-    pub fn get_by_handle_mut(&mut self, handle: u64) -> Option<&mut Unit> {
+    pub fn get_by_handle_mut(&mut self, handle: impl UnitHandleKey) -> Option<&mut Unit> {
         let id = self.id_of_handle(handle)?;
         self.get_mut(id)
     }
 
-    /// Returns disjoint mutable references to two distinct units by transitional `u64` handle.
+    /// Returns disjoint mutable references to two distinct units by handle.
     #[inline]
-    pub fn get2_by_handle_mut(&mut self, handles: [u64; 2]) -> Option<(&mut Unit, &mut Unit)> {
+    pub fn get2_by_handle_mut(&mut self, handles: [impl UnitHandleKey; 2]) -> Option<(&mut Unit, &mut Unit)> {
         let id_a = self.id_of_handle(handles[0])?;
         let id_b = self.id_of_handle(handles[1])?;
         let (ea, eb) = self.arena.get2_mut(id_a, id_b)?;

@@ -75,16 +75,19 @@ impl SumCostsView for Prices<'_> {
     }
 
     fn class_technology(&mut self, class: i32) -> i32 {
-        u16::try_from(class)
-            .ok()
-            .and_then(|index| self.world.class(crate::ids::ClassId::new(index)))
-            .map_or(TECH_NONE, |class| class.fields.mTechnology)
+        u16::try_from(class).ok().and_then(|index| self.world.class(crate::ids::ClassId::new(index))).map_or(
+            TECH_NONE,
+            |class| {
+                let player = crate::tech::tree_objects::attached_player_in(self.world, self.tree);
+                self.world.technology_of(self.world.player_by_handle(player), class)
+            },
+        )
     }
 }
 
 /// The recursive visits all stay inside sum_costs. Only its outer call
 /// emits TSUM, after the individual prices have emitted their TCST rows.
-fn sum_record(world: &World, tree: TechTreeId, id: i32, class: i32) -> [i32; 7] {
+pub(super) fn sum_record(world: &World, tree: TechTreeId, id: i32, class: i32) -> [i32; 7] {
     let mut costs = [0; 7];
     let mut r = Bytes::default();
     r.i32(world.tech().tree_fields(tree).mPlayerIndex.into()).i32(id.into()).i32(class.into());
@@ -110,7 +113,7 @@ pub struct Sweep {
 }
 
 impl Sweep {
-    pub fn prepare(world: &World, player: usize, slot: i32) -> Option<(Self, TreeChecksum)> {
+    pub fn prepare(world: &World, player: impl crate::ids::PlayerKey, slot: i32) -> Option<(Self, TreeChecksum)> {
         let tree = world.player(world.player_id_of_addr(player)?)?.objects.mTechnologies?;
         let s = world.tech();
         let fields = s.tree_fields(tree);

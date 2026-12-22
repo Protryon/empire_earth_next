@@ -1,7 +1,7 @@
 //! Editor paint gestures. The terrain and elevation tabs own their strokes. The game view
 //! supplies map picks and the action queue retains each posted change for undo.
 use crate::editor::editor_elevation::ElevationTool;
-use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
+use crate::ui_host::game_cpp::{Cpp, EditorKey, EeScreensShimLongOut as OutL};
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
@@ -148,7 +148,7 @@ fn level(
             ElevationTool::CliffPaths => return 0,
         };
         floor_char(tile_height(c, grab.tile, sim_world).unwrap_or_default() * scale + 0.00001)
-    } else if c.sh_key_load(2) == 0 && c.sh_key_value() > 0 {
+    } else if c.sh_key_down(EditorKey::Level) {
         floor_char(sample(c, at, sim_world).1 / (half() * 0.5) + 0.00001)
     } else {
         selected.1

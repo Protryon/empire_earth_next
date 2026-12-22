@@ -589,6 +589,14 @@ function M.request(view, memory, class, n)
     end
 end
 
+-- Release the unpaid portion exactly once. Started units are paid by
+-- income and have already left the waiting count.
+local function unrequest(memory, um, q, n)
+    if n <= 0 then return end
+    R.remove_costs(memory, M.ledger_cost(q.class), n)
+    um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - n)
+end
+
 -- CancelRequest: up to n of a class's unstarted requests dropped (the earliest epochs' first); their costs leave the
 -- needs. Returns how many
 function M.cancel_request(memory, class, n)
@@ -603,8 +611,7 @@ function M.cancel_request(memory, class, n)
                 local take = math.min(left, q.n)
                 q.n = q.n - take
                 left = left - take
-                R.remove_costs(memory, M.ledger_cost(class), take)
-                um.waiting[class] = math.max(0, (um.waiting[class] or 0) - take)
+                unrequest(memory, um, q, take)
                 if q.n <= 0 then
                     table.remove(list, k)
                     k = k - 1
@@ -624,6 +631,7 @@ function M.drop_obsolete(view, memory, epoch)
         for k = #list, 1, -1 do
             local t = M.class_tech(view, list[k].class)
             if t ~= nil and t.obsolete_epoch < epoch then
+                unrequest(memory, um, list[k], list[k].n)
                 table.remove(list, k)
             end
         end
@@ -738,6 +746,7 @@ function M.update(view, memory)
             local hold = (q.class == C.citizen or q.class == C.female_citizen) and civ ~= nil and civ.garrison ~= nil
                 and view.time < (civ.garrison_t or 0) + 30000
             if t == nil or t.obsolete or q.n == 0 then
+                unrequest(memory, um, q, q.n)
                 table.remove(list, k)
             elseif hold then
                 k = k + 1

@@ -38,7 +38,7 @@ impl GraphStorage {
     /// loader will find the same objects).
     pub fn objects_match(&self, object_of: &mut dyn FnMut(i32) -> Obj) -> bool {
         let free = self.free_nodes();
-        self.nodes.iter().zip(free).all(|(n, f)| f || n.object == 0 || object_of(n.index) == n.object)
+        self.nodes.iter().zip(free).all(|(n, f)| f || n.object.is_none() || object_of(n.index) == n.object)
     }
 
     /// The storage as bytes (the module's format).
@@ -51,7 +51,7 @@ impl GraphStorage {
         for (n, &f) in self.nodes.iter().zip(&free) {
             w.push(if f {
                 OBJ_FREE
-            } else if n.object == 0 {
+            } else if n.object.is_none() {
                 OBJ_NONE
             } else {
                 OBJ_LIVE
@@ -88,7 +88,7 @@ impl GraphStorage {
         w
     }
 
-    /// A storage of `kind` from `to_bytes`' bytes, each live node's object from `object_of` (its index; 0: none,
+    /// A storage of `kind` from `to_bytes`' bytes, each live node's object from `object_of` (its index; none
     /// which refuses the bytes); `None` for any other bytes (see the module's comment).
     pub fn from_bytes(kind: GraphKind, data: &[u8], object_of: &mut dyn FnMut(i32) -> Obj) -> Option<GraphStorage> {
         let mut r = NativeFields(data);
@@ -100,7 +100,7 @@ impl GraphStorage {
         for _ in 0..count {
             let [tag] = r.take()?;
             let mut n = GraphNode {
-                object: 0,
+                object: None,
                 parent: r.i32()?,
                 next: r.i32()?,
                 prev: r.i32()?,
@@ -114,10 +114,7 @@ impl GraphStorage {
             match tag {
                 OBJ_NONE | OBJ_FREE => {}
                 OBJ_LIVE => {
-                    n.object = object_of(n.index);
-                    if n.object == 0 {
-                        return None;
-                    }
+                    n.object = Some(object_of(n.index)?);
                 }
                 _ => return None,
             }
@@ -191,9 +188,9 @@ mod tests {
         s.init_begin(6);
         s.prepare_arrays(6);
         s.init_end();
-        let a = s.new_node(4, 5, 0x1003, 3);
-        let b = s.new_node(6, 5, 0x1005, 5);
-        let c = s.new_node(1, 1, 0x1001, 1);
+        let a = s.new_node(4, 5, object_of(3), 3);
+        let b = s.new_node(6, 5, object_of(5), 5);
+        let c = s.new_node(1, 1, object_of(1), 1);
         s.release_node(c);
         s.nodes[b as usize].parent = a;
         s.nodes[b as usize].cost = 17;
@@ -205,7 +202,7 @@ mod tests {
     }
 
     fn object_of(index: i32) -> Obj {
-        0x1000 + index as usize
+        crate::ids::AreaHandle::from_raw(0x1000 + index as usize)
     }
 
     #[test]
@@ -216,7 +213,7 @@ mod tests {
         // the live nodes' objects come back from their index; the free node's is dropped
         assert_eq!(t.nodes[0], s.nodes[0]);
         assert_eq!(t.nodes[1], s.nodes[1]);
-        assert_eq!(t.nodes[2].object, 0);
+        assert_eq!(t.nodes[2].object, None);
         assert_eq!(t.flags, s.flags);
         assert_eq!(t.node_map, s.node_map);
         assert_eq!(t.closed_table, s.closed_table);
@@ -231,7 +228,7 @@ mod tests {
         let mut a = s.clone();
         let mut b = GraphStorage::from_bytes(GraphKind::Hashed, &s.to_bytes(), &mut object_of).unwrap();
         // the next node either takes comes off the same free list with the same arena index
-        assert_eq!(a.new_node(2, 2, 7, 2), b.new_node(2, 2, 7, 2));
+        assert_eq!(a.new_node(2, 2, object_of(2), 2), b.new_node(2, 2, object_of(2), 2));
         assert_eq!(a.view(0), b.view(0));
         a.reset_nodes();
         b.reset_nodes();
@@ -242,9 +239,9 @@ mod tests {
     fn objects_match_checks_the_live_nodes_only() {
         let s = filled();
         assert!(s.objects_match(&mut object_of));
-        assert!(!s.objects_match(&mut |i| 0x2000 + i as usize));
+        assert!(!s.objects_match(&mut |i| object_of(0x1000 + i)));
         // the free node's stale object is not checked
-        assert!(s.objects_match(&mut |i| if i == 1 { 0 } else { object_of(i) }));
+        assert!(s.objects_match(&mut |i| if i == 1 { None } else { object_of(i) }));
     }
 
     #[test]
@@ -269,7 +266,7 @@ mod tests {
         tag[12] = 7; // the first node's object tag
         assert!(load(&tag).is_none(), "tag");
         assert!(
-            GraphStorage::from_bytes(GraphKind::Hashed, &b, &mut |_| 0).is_none(),
+            GraphStorage::from_bytes(GraphKind::Hashed, &b, &mut |_| None).is_none(),
             "an object the loader cannot find"
         );
     }

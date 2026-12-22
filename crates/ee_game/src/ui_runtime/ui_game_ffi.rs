@@ -1,213 +1,132 @@
-//! Game starts and the UI loop run against the original queue owner.
+//! The UI loop against the original queue owner, and the game starts' calls that need the session's owner.
 
-use crate::ui_runtime::ui_game;
-use crate::ui_runtime::ui_thread::UiHost;
+use std::sync::atomic::Ordering;
 
-pub(super) struct GameHost<'a>(pub(super) &'a crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields);
+use crate::sim_world::{ReleasedWorld, WorldCell};
+use crate::ui_host::game_cpp::{Cpp, Ffi};
+use crate::ui_host::tk_direct;
+use crate::ui_runtime::ui_game::{lag_status, publish_lag_status, run, LoopHost};
+use crate::ui_runtime::ui_game_calls::GameHost;
+use crate::ui_runtime::ui_objects::{self, EeScreensUserInterfaceFields, UI};
+use ee_base::ts::Posted;
+use ee_sim::World;
 
-impl ui_game::GameLoader for GameHost<'_> {
-    fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        self.0.owner.preload.load_game(skip_media, clear_world);
-    }
-    fn file_op(&mut self, op: u32, file: ee_base::fs::FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
-        crate::ui_runtime::ui_game_calls::file_op(&mut crate::ui_host::game_cpp::Ffi, op, file, b, sim_world)
-    }
+/// `gContinentManager.Clear(map)`.
+pub(crate) fn continents_clear(world: &mut World, owner: &'static WorldCell) {
+    let map = crate::gamecpp::records::world_rts(&world.shared).mMap;
+    crate::gamecpp::app_direct::continents_clear(owner, map, world);
+}
+/// `gContinentManager.BuildRegions(map)`.
+pub(crate) fn continents_build(world: &mut World, owner: &'static WorldCell) {
+    let map = crate::gamecpp::records::world_rts(&world.shared).mMap;
+    crate::gamecpp::app_direct::continents_build_regions(owner, map, world);
+}
+pub(crate) fn land_continents(world: &mut World, owner: &'static WorldCell) {
+    crate::gamecpp::world::update_land_continents(owner, world);
+}
+pub(crate) fn max_players(world: &mut World, owner: &'static WorldCell) {
+    crate::ui_host::cpp_direct::ug_max_players(owner, world);
+}
+pub(crate) fn world_clear(world: &mut World, owner: &'static WorldCell) {
+    crate::gamecpp::world::clear_g_world(owner, world);
+}
+pub(crate) fn state_clear(world: &mut World, owner: &'static WorldCell) {
+    crate::gamecpp::sim_calls::game_state_clear(owner, world);
+}
+pub(crate) fn wait_for_preload(owner: &WorldCell) {
+    crate::preload::ee_preload_wait_for_queue(&owner.preload);
+}
+pub(crate) fn unload_media(owner: &WorldCell) {
+    crate::gamecpp::startup::unload_media(&owner.graphics());
+}
+pub(crate) fn edit_civilization(world: &mut World, owner: &'static WorldCell) {
+    let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
+    crate::civilization::civ_whole::edit_civilization(host, &owner.camera, world);
+}
+pub(crate) fn create_civilization(civ: usize, reload: bool, world: &mut World, owner: &'static WorldCell) {
+    let host = &mut crate::civilization::civ_whole_ffi::Host::for_owner(owner);
+    crate::civilization::civ_whole::create_civilization(host, &owner.camera, civ, reload, world);
 }
 
-impl ui_game::CivilizationBuilder for GameHost<'_> {
-    fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
-        crate::civilization::civ_whole::edit_civilization(
-            &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
-            &self.0.owner.camera,
-            sim_world,
-        );
+impl LoopHost for GameHost<'_, Ffi> {
+    fn resume_input(&mut self) {
+        self.c.mouse_resume();
+        self.c.keyboard_resume();
     }
-    fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
-        crate::civilization::civ_whole::create_civilization(
-            &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
-            &self.0.owner.camera,
-            civ,
-            reload,
-            sim_world,
-        );
+    fn set_locale(&mut self) {
+        // port (decision D6): game text is UTF-8, so the C runtime's character classes stay the "C" locale's
+        const IDS_ENGLISH: u32 = 6;
+        let locale = crate::ui_host::game_calls::string(IDS_ENGLISH);
+        self.c.set_locale_all(crate::ui_host::game_cpp::EeScreensShimText::of(&locale));
     }
-}
+    fn create_render_object(&mut self) -> bool {
+        self.c.gfx_push_ui_render_object();
+        true
+    }
+    fn start_graphics(&mut self) {
+        crate::ui_host::ui_calls::start_graphics(self.c);
+    }
+    fn set_fpu_precision(&mut self) {
+        tk_direct::fpu_set_precision_53();
+    }
+    fn restore_fpu(&mut self) {
+        crate::ui_host::ui_calls::restore_fpu(self.c);
+    }
+    fn time(&mut self) -> u32 {
+        ee_base::time::current_time() as u32
+    }
+    fn quitting(&mut self) -> bool {
+        UI.matching(self.ui).is_none_or(|ui| ui.mIsQuitting.load(Ordering::Acquire))
+    }
+    fn updating(&mut self) -> bool {
+        UI.matching(self.ui).is_some_and(|ui| ui.mIsUpdating.load(Ordering::Acquire) != 0)
+    }
+    fn headless(&mut self) -> bool {
+        self.c.ug_sim_run()
+    }
+    fn lock_queue(&mut self) {
+        with_queue(self.ui, |queue| queue.enter());
+    }
+    fn unlock_queue(&mut self) {
+        with_queue(self.ui, |queue| queue.leave());
+    }
+    fn receive(&mut self) -> Option<Posted> {
+        self.ui.mThread.as_ref()?.receive(&ee_base::ts::SCHEDULER).ok()
+    }
 
-impl ui_game::UiQueue for GameHost<'_> {
-    fn queue_op(&mut self, op: ui_game::QueueOp, a: i64) -> i64 {
-        use crate::ui_host::tk_direct as fp;
-        match op {
-            ui_game::QueueOp::Fpu => {
-                if a == 0 || !fp::fpu_precision_is_53() {
-                    fp::fpu_set_precision_53();
-                }
-                if a != 0 && fp::fpu_rounding_mode() != 0 {
-                    fp::fpu_round_to_nearest();
-                }
-                0
-            }
-            ui_game::QueueOp::SimRun => crate::ui_host::ui15a_direct::ug_sim_run() as i64,
-            _ => crate::ui_runtime::ui_objects_ffi::queue_op(self.0, op as u32, a).expect("queue operation"),
-        }
+    fn begin_message(&mut self) {
+        self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
-    fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
-        crate::gamecpp::with_world_read_lock(|| {
-            crate::gamecpp::camera_host::update(self.0.owner, &self.0.session, seconds, sim_world)
-        });
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
+        crate::ui_runtime::ui_message_calls::take_capture(self.c, capture, plain);
     }
-
+    fn dispatch(&mut self, message: Posted, world: &mut World) {
+        crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.ui, message, world);
+    }
+    fn update_interface(&mut self, world: &mut World) {
+        self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());
+        crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.ui.owner, &self.ui.session, world);
+    }
     fn free_camera(&mut self) -> bool {
-        self.0.session.camera.free()
+        self.ui.session.camera.free()
     }
-
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
-        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
-        crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session, sim_world);
-    }
-
-    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: ee_base::ts::Posted) {
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
-
-        // These messages join workers. The last physics tick, incoming
-        // network messages and queued media loads all need the world writer.
-        let editor = match message.message {
-            0x410 => true,
-            0x412 => false,
-            // The editor loads its scenario over a test game. The sender already posted the physics' stop. Each tick,
-            // the last one and the ones still owed, takes the world for itself.
-            0x411 if message.first != 0 => {
-                while Ffi.ug_timer_running(owner) {
-                    Ffi.sleep(1);
-                }
-                self.0.owner.physics().run_owed_ticks();
-                return owner.command(|world| self.dispatch(message, world));
-            }
-            _ => return owner.command(|world| self.dispatch(message, world)),
-        };
-        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
-        let c = &mut Ffi;
-        let lost = !editor && c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading();
-        crate::ui_host::ui_calls::pause_graphics(c);
-        if editor {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-        }
-        c.ug_physics_post(ui_game::PHYSICS_STOP as u64, owner);
-        while c.ug_timer_running(owner) {
-            c.sleep(1);
-        }
-        if !editor {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-        }
-        if c.communications() != 0 {
-            c.delete_communications();
-            c.new_client(self.0.owner);
-            c.client_start_threads();
-        }
-        // Drain between edits. Releasing only the writer inside a live
-        // world borrow lets another writer block on the borrowed store.
-        let exit = owner.command(|world| {
-            let exit = if editor { ui_game::MapExit::Editor } else { ui_game::MapExit::game(self, lost, world) };
-            exit.release(self, world)
+    fn update_camera(&mut self, seconds: f32, world: &mut World) {
+        crate::gamecpp::with_world_read_lock(|| {
+            crate::gamecpp::camera_host::update(self.ui.owner, &self.ui.session, seconds, world)
         });
-        crate::preload::ee_preload_wait_for_queue(&self.0.owner.preload);
-        owner.command(|world| {
-            self.op(ui_game::EE_SCREENS_UG_OP_WORLD_LOCK, 1, 0, 0, world);
-            exit.finish(self, world);
-        });
-    }
-
-    fn dispatch(&mut self, message: ee_base::ts::Posted, sim_world: &mut ee_sim::World) {
-        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
-        crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.0, message, sim_world);
-    }
-
-    fn receive(&mut self) -> Option<ee_base::ts::Posted> {
-        self.0.mThread.as_ref()?.receive(&ee_base::ts::SCHEDULER).ok()
     }
 }
 
-impl UiHost for GameHost<'_> {
-    fn op(&mut self, op: u32, a: i64, b: i64, _c: i64, sim_world: &mut ee_sim::World) -> i64 {
-        if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_TOWN_GROUPS {
-            if let Some(slot) = ee_sim::ids::PlayerId::new(a as u8) {
-                let player = {
-                    let w = &*sim_world;
-                    w.player_handle(slot)
-                };
-                ee_sim::units::player_kind::refresh_town_groups_in(self.0.owner, player, sim_world);
-            }
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_CENTRES {
-            if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world) {
-                ee_sim::cp::player_game::refresh_resource_centers_in(self.0.owner, cp, sim_world);
-            }
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_UNLOAD_MEDIA {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_WAIT_PRELOAD {
-            crate::preload::ee_preload_wait_for_queue(&self.0.owner.preload);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_MAX_PLAYERS {
-            crate::ui_host::cpp_direct::ug_max_players(self.0.owner, sim_world);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_APPLY_ENGINES {
-            crate::ui_host::cpp_direct::ug_apply_engines(self.0.owner, self.0.seed(), sim_world);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_COLLECT_COMPUTERS {
-            ee_sim::ai::next_game::schedule::collect_computer_players(sim_world);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_CONTINENTS {
-            crate::gamecpp::app_direct::continents_clear(
-                self.0.owner,
-                crate::gamecpp::records::world_rts(&sim_world.shared).mMap,
-                sim_world,
-            );
-            crate::gamecpp::app_direct::continents_build_regions(
-                self.0.owner,
-                crate::gamecpp::records::world_rts(&sim_world.shared).mMap,
-                sim_world,
-            );
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_LAND_CONTINENTS {
-            crate::gamecpp::world::update_land_continents(self.0.owner, sim_world);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_WORLD_CLEAR {
-            crate::gamecpp::world::clear_g_world(self.0.owner, sim_world);
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_STATE_CLEAR {
-            crate::gamecpp::sim_calls::game_state_clear(self.0.owner, sim_world);
-            return 0;
-        }
-        if let Some(r) = crate::ui_runtime::ui_objects_ffi::ui_game(self.0, op, a, sim_world) {
-            return r;
-        }
-        if let Some(r) = crate::hud::hud_views::ui_game(op, a, b, sim_world) {
-            return r;
-        }
-        if let Some(r) =
-            crate::ui_host::ui_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
-        {
-            return r;
-        }
-        crate::ui_runtime::ui_game_calls::ui_game(&mut crate::ui_host::game_cpp::Ffi, op, a, b, sim_world, self.0.owner)
+fn with_queue(ui: &EeScreensUserInterfaceFields, run: impl FnOnce(&ee_base::ts::ReentrantMutex)) {
+    if let Some(thread) = UI.matching(ui).as_ref().and_then(|ui| ui.mThread.as_ref()) {
+        run(thread.message_lock());
     }
 }
 
 /// `EEUserInterface::Run` on the live UI object: the UI thread's loop until it quits.
 pub fn ee_screens_ui_run() -> i64 {
-    let Some(owner) = crate::ui_runtime::ui_objects::ui() else { return 0 };
-    ui_game::run(&mut GameHost(&owner), owner.owner)
+    let Some(ui) = ui_objects::ui() else { return 0 };
+    run(&mut GameHost { c: &mut Ffi, ui: &ui }, ui.owner)
 }
 
 /// Refresh the active game's waiting status under the UI frame lock.
@@ -217,7 +136,7 @@ pub fn ee_screens_ui_show_lag_status(player: u32, lagging: bool, sim_world: &mut
     let main_game =
         current.is_some() && current == crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
     let lobby = !main_game && crate::iced_ui::nav_top_form() == Some(crate::iced_ui::FORM_RANDOM_MAP);
-    let status = ui_game::lag_status(main_game, lobby, player, lagging);
+    let status = lag_status(main_game, lobby, player, lagging);
     let mut host = crate::menu::menus_ffi::Form::model();
-    ui_game::publish_lag_status(&mut host, status, sim_world);
+    publish_lag_status(&mut host, status, sim_world);
 }

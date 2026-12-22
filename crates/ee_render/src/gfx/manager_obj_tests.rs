@@ -63,7 +63,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42, ..Default::default() });
     let manager =
         EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
-    assert!(manager.session().collision.shares_storage(&world.shared.collision));
+    assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
     // Constructors can sample during staging. Each sample is a copy.
     let sample = manager.session().clock.effect_tick().unwrap();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 56, ..Default::default() });

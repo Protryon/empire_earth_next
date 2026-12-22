@@ -867,7 +867,9 @@ impl Construction for crate::World {
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         #[cfg(not(test))]
-        crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        }
         #[cfg(test)]
         let _ = (player, node, fraction);
     }
@@ -879,8 +881,8 @@ impl Construction for crate::World {
         {
             let slot = super::rec::unit_in(self, target).and_then(|u| u.rts.mPlayer);
             let player = super::rec::player_handle_in(self, slot);
-            let technology =
-                super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTechnology);
+            let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
+            let technology = technology.map_or(0, |c| self.technology_of(self.player_by_handle(player), c));
             super::player_kind::can_produce_in(
                 self,
                 player,
@@ -1393,6 +1395,23 @@ impl SiteCheck {
             }
         })
     }
+}
+
+/// The triggers that ask about the building site. The others are the base goal's.
+pub(super) fn is_site_trigger(event: i64) -> bool {
+    matches!(
+        event,
+        TRIGGER_BUILDING_REPAIRED
+            | TRIGGER_REPAIR_SITE_IN_RANGE
+            | TRIGGER_REPAIR_IS_SPECIAL_UNIT
+            | TRIGGER_BUILD_SITE_CLEAR
+            | TRIGGER_BUILD_SITE_VALID
+            | TRIGGER_BUILDING_DESTROYED
+            | TRIGGER_BUILDING_NOT_PAID_FOR
+            | TRIGGER_GOAL_IS_BUILD
+            | TRIGGER_CANNOT_AFFORD_REPAIR
+            | TRIGGER_BUILD_SITE_VISIBLE
+    )
 }
 
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.

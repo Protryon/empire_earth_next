@@ -129,7 +129,9 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.mTechnologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology))
                 .map_or(0, crate::ids::TechNodeId::to_raw);
-            crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            }
         },
         sim_world,
     );
@@ -352,10 +354,10 @@ impl ModelTarget {
 pub fn place_farm(
     owner: &dyn crate::world::game_hooks::GameWorld,
     unit: u64,
-    volumes: Option<crate::world::unit::ModelVolumes>,
+    built: Option<crate::world::unit::BuiltModel>,
     sim_world: &mut crate::World,
 ) {
-    ModelSource::Farm.place(owner, unit, ModelChange::Farm(volumes), sim_world);
+    ModelSource::Farm.place(owner, unit, ModelChange::Farm(built), sim_world);
 }
 
 /// Placement reads the player's upgrade for the class's actual unit type.

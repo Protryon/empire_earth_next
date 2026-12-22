@@ -11,6 +11,7 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_queries::{self, CmArea};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
+use crate::ids::{AreaHandle, AreaRef, UnitHandle};
 
 /// Area effects and calamities use the non-space path region.
 pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
@@ -20,49 +21,41 @@ pub fn non_space_region(world: &crate::World, x: i32, y: i32) -> i32 {
         .map_or(0, |cm| i32::from(cm.region_id_in(world, TilePoint { x, y }, PathRegion::Surface)))
 }
 
-pub fn unit_non_space_region(world: &crate::World, unit: u64) -> i32 {
+pub fn unit_non_space_region(world: &crate::World, unit: Option<UnitHandle>) -> i32 {
     let (_, x, y) = cm_queries::unit_facts_in(world, unit);
     non_space_region(world, x, y)
 }
 
 impl EeAStarCmRecord {
-    /// The continent of id `id` (`GetContinentAt`'s second half): 0 for id 0 or past the table.
-    pub fn continent_of_id(&self, id: u16) -> u64 {
-        if id == 0 {
-            0
-        } else {
-            self.table_at(EeAStarCmTable::Continents, id as usize)
-        }
+    /// The continent of id `id` (`GetContinentAt`'s second half): none for id 0 or past the table.
+    pub fn continent_of_id(&self, id: u16) -> Option<AreaHandle> {
+        (id != 0).then(|| self.table_at(EeAStarCmTable::Continents, id as usize)).flatten()
     }
 
-    /// The path sector at tile (x, y) (`GetPathSector(tile)`): 0 off the map.
-    pub fn sector_at(&self, x: i32, y: i32) -> u64 {
-        self.sector_index(x, y).map_or(0, |i| self.table_at(EeAStarCmTable::PathSectors, i))
+    /// The path sector at tile (x, y) (`GetPathSector(tile)`): none off the map.
+    pub fn sector_at(&self, x: i32, y: i32) -> Option<AreaHandle> {
+        self.table_at(EeAStarCmTable::PathSectors, self.sector_index(x, y)?)
     }
 
-    /// The sub sector of id `id` (`GetPathSubSectorAt`'s second half): 0 for id 0.
-    pub fn sub_sector_of_id(&self, id: u16) -> u64 {
-        if id == 0 {
-            0
-        } else {
-            self.table_at(EeAStarCmTable::PathSubSectors, id as usize)
-        }
+    /// The sub sector of id `id` (`GetPathSubSectorAt`'s second half): none for id 0.
+    pub fn sub_sector_of_id(&self, id: u16) -> Option<AreaHandle> {
+        (id != 0).then(|| self.table_at(EeAStarCmTable::PathSubSectors, id as usize)).flatten()
     }
 
     /// Region at the unit's tile with its CNTQ record.
-    pub fn unit_region_id_in(&self, world: &crate::World, unit: u64, kind: PathRegion) -> u16 {
+    pub fn unit_region_id_in(&self, world: &crate::World, unit: Option<UnitHandle>, kind: PathRegion) -> u16 {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
         self.region_id_in(world, TilePoint { x, y }, kind)
     }
 
     /// The area lookups by a unit (`GetChokePointAt`, `GetForestAt`, `GetPathAreaAt` of a unit) at its tile.
-    pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: u64) -> u64 {
+    pub fn unit_area_at_in(&self, world: &crate::World, kind: CmArea, unit: Option<UnitHandle>) -> Option<AreaHandle> {
         let (_, x, y) = cm_queries::unit_facts_in(world, unit);
         self.area_at_in(world, kind, TilePoint { x, y })
     }
 
-    /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile (0 if none).
-    pub(crate) fn sub_sector_at_in(&self, world: &crate::World, p: TilePoint) -> u64 {
+    /// `GetPathSubSectorAt(x, y)`: the sub sector at the tile.
+    pub(crate) fn sub_sector_at_in(&self, world: &crate::World, p: TilePoint) -> Option<AreaHandle> {
         self.sub_sector_of_id(self.sub_sector_id_at_in(world, p))
     }
 
@@ -81,24 +74,19 @@ impl EeAStarCmRecord {
         if let Some(id) = self.grid_continent_id(p.x, p.y) {
             return id;
         }
-        let Some(sector) =
-            self.sector_index(p.x, p.y).map(|i| self.table_at(EeAStarCmTable::PathSectors, i)).filter(|&s| s != 0)
-        else {
-            return 0;
-        };
-        let Some(sector) = world.areas().sector(sector) else { return 0 };
+        let Some(sector) = world.areas().sector(self.sector_at(p.x, p.y)) else { return 0 };
         let h = sector
             .lists
             .neighbors
             .iter()
             .rev()
+            .flatten()
             .copied()
-            .find(|&h| h != 0 && super::area_ops::area_contains_in(world, h, p, capture))
-            .unwrap_or_default();
+            .find(|&h| super::area_ops::area_contains_in(world, h, p, capture));
         world.areas().continent(h).map_or(0, |c| c.rec.id)
     }
 
-    pub(crate) fn continent_at_in(&self, world: &crate::World, p: TilePoint) -> u64 {
+    pub(crate) fn continent_at_in(&self, world: &crate::World, p: TilePoint) -> Option<AreaHandle> {
         self.continent_of_id(self.continent_id_at_in(world, p))
     }
 
@@ -110,12 +98,7 @@ impl EeAStarCmRecord {
             let at = self.width.wrapping_mul(p.x as u32).wrapping_add(p.y as u32) as usize;
             return g.get(at).copied().unwrap_or(0);
         }
-        let Some(s) =
-            self.sector_index(p.x, p.y).map(|i| self.table_at(EeAStarCmTable::PathSectors, i)).filter(|&s| s != 0)
-        else {
-            return 0;
-        };
-        let Some(sec) = world.areas().sector(s) else { return 0 };
+        let Some(sec) = world.areas().sector(self.sector_at(p.x, p.y)) else { return 0 };
         sec.lists
             .sub_sectors
             .iter()
@@ -128,13 +111,14 @@ use super::area_geom::EeHullRect;
 #[cfg(test)]
 use super::cm_passes::RegionOwner;
 use super::hull::EeHullPoint;
+use super::objects::AreaKey;
 use crate::cp::herd::EeHerdPoint;
 use ee_base::random::RandomStream;
 use std::ops::ControlFlow;
 
 /// Sparse runs must outlive the borrow because the random stream's observer
 /// can delete or change the source area on the first draw.
-fn tile_set(world: &crate::World, area: u64) -> Option<ee_base::sparse::set::SparseArray> {
+fn tile_set(world: &crate::World, area: impl AreaKey) -> Option<ee_base::sparse::set::SparseArray> {
     let tiles = &super::objects::area_ref_in(world.areas(), world.towns(), area)?.tiles.set;
     (tiles.size() > 0).then(|| tiles.clone())
 }
@@ -144,7 +128,7 @@ fn tile_set(world: &crate::World, area: u64) -> Option<ee_base::sparse::set::Spa
 pub(crate) struct ContinentSample(Option<ee_base::sparse::set::SparseArray>);
 
 impl ContinentSample {
-    pub(crate) fn read(world: &crate::World, area: u64) -> Self {
+    pub(crate) fn read(world: &crate::World, area: impl AreaKey) -> Self {
         Self(tile_set(world, area))
     }
 
@@ -160,7 +144,7 @@ impl ContinentSample {
 #[cfg(test)]
 pub(crate) fn continent_point_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    area: u64,
+    area: impl AreaKey,
     sim_world: &mut crate::World,
 ) -> EeHerdPoint {
     let (sample, session) = (ContinentSample::read(sim_world, area), sim_world.shared.clone());
@@ -172,7 +156,7 @@ pub(crate) fn continent_point_in(
 /// continent first, so its random observer may change the tiles we later read.
 pub(crate) enum ContinentChoice {
     Ground(ContinentSample),
-    Air(Vec<u64>),
+    Air(Vec<AreaHandle>),
 }
 
 impl ContinentChoice {
@@ -196,7 +180,7 @@ impl ContinentChoice {
         if ground {
             let (x, y) = u.tile_xy();
             let area = manager.continent_at_in(world, TilePoint { x: x as i32, y: y as i32 });
-            return (area != 0).then(|| Self::Ground(ContinentSample::read(world, area)));
+            return area.map(|area| Self::Ground(ContinentSample::read(world, area)));
         }
         let candidates = super::cm_query::matching_continents_in(world, manager, super::cm_query::CATEGORY_NONE);
         Some(Self::Air(candidates))
@@ -218,10 +202,7 @@ impl ContinentChoice {
                     return None;
                 }
                 let draw = owner.draw_for_reselection(session, sim_world)?;
-                let area = super::cm_query::random_of(&candidates, || draw);
-                if area == 0 {
-                    return None;
-                }
+                let area = super::cm_query::random_of(&candidates, || draw)?;
                 let (sample, current) =
                     SelectedContinent(area).read_for(owner, |w, sample| (sample, w.shared.clone()), sim_world)?;
                 sample.draw(|| owner.draw_after_delivery(&current, sim_world))
@@ -230,7 +211,7 @@ impl ContinentChoice {
     }
 }
 
-pub(crate) struct SelectedContinent(u64);
+pub(crate) struct SelectedContinent(AreaHandle);
 
 impl crate::cp::Selection for SelectedContinent {
     type Matched<'w> = ContinentSample;
@@ -244,7 +225,7 @@ impl crate::cp::Selection for SelectedContinent {
 #[cfg(test)]
 fn explore_continent_point_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &mut crate::World,
 ) -> Option<(i32, i32)> {
     let (choice, session) = {
@@ -273,7 +254,7 @@ enum AreaRead {
 }
 
 enum AreaDraw {
-    Candidates(Vec<u64>, super::cm_capture::Query),
+    Candidates(Vec<AreaRef>, super::cm_capture::Query),
     Recorded(super::cm_capture::Query),
     Horizontal(EeHullRect, u8),
     Vertical { bounds: EeHullRect, x: i32, remaining: u8 },
@@ -282,8 +263,12 @@ enum AreaDraw {
     Chosen(EeHullPoint),
 }
 
-fn hull_bounds(world: &crate::World, area: u64) -> EeHullRect {
+fn hull_bounds(world: &crate::World, area: impl AreaKey) -> EeHullRect {
     super::objects::area_ref_in(world.areas(), world.towns(), area).map(|a| a.area.hull_bounds).unwrap_or_default()
+}
+
+fn continents((list, query): (Vec<AreaHandle>, super::cm_capture::Query)) -> (Vec<AreaRef>, super::cm_capture::Query) {
+    (list.into_iter().map(Into::into).collect(), query)
 }
 
 fn coordinate(draw: f32, lo: i32, hi: i32) -> i32 {
@@ -296,22 +281,21 @@ impl AreaRead {
     fn resolve(
         self,
         world: &crate::World,
-        area: u64,
+        area: Option<AreaRef>,
         terrain: Option<&EeAStarCmRecord>,
     ) -> (AreaDraw, Option<crate::app::capture_record::Record>) {
-        use super::objects::AreaKind;
         let mut record = None;
         let draw = match self {
             Self::Choose(region) => {
                 let cm = terrain.or(world.continent_record.as_deref()).expect("registered continent manager");
                 let (candidates, mut query) = match region {
-                    TerrainRegion::MapEdge => cm.random_continent_in(world, 5),
-                    TerrainRegion::Cliff => cm.random_continent_in(world, 3),
+                    TerrainRegion::MapEdge => continents(cm.random_continent_in(world, 5)),
+                    TerrainRegion::Cliff => continents(cm.random_continent_in(world, 3)),
                     TerrainRegion::Hill => cm.random_area_in(world, 7, 0),
                 };
                 if candidates.is_empty() {
                     // No draw or observer can intervene before recording the miss.
-                    query.area_in(world, 0);
+                    query.area_in(world, None);
                     AreaDraw::Recorded(query)
                 } else {
                     AreaDraw::Candidates(candidates, query)
@@ -322,15 +306,16 @@ impl AreaRead {
                 AreaDraw::Recorded(query)
             }
             Self::Start => {
-                let kind =
-                    world.areas().area_kind_of(area).or_else(|| world.towns().contains(area).then_some(AreaKind::Town));
-                if matches!(kind, Some(AreaKind::Herd | AreaKind::Town)) && world.map().is_some() {
-                    AreaDraw::Horizontal(hull_bounds(world, area), 16)
-                } else {
-                    AreaDraw::Sparse {
-                        set: tile_set(world, area),
-                        rectangle: kind == Some(AreaKind::Cm(EeAStarCmTable::RectangleAreas)),
+                let live = super::objects::area_ref_in(world.areas(), world.towns(), area).and(area);
+                match live {
+                    Some(AreaRef::Herd(_) | AreaRef::Town(_)) if world.map().is_some() => {
+                        AreaDraw::Horizontal(hull_bounds(world, area), 16)
                     }
+                    _ => AreaDraw::Sparse {
+                        set: tile_set(world, area),
+                        rectangle: world.areas().table_of(live.and_then(AreaRef::pathing))
+                            == Some(EeAStarCmTable::RectangleAreas),
+                    },
                 }
             }
             Self::Vertical { x, remaining } => AreaDraw::Vertical { bounds: hull_bounds(world, area), x, remaining },
@@ -366,26 +351,26 @@ impl AreaRead {
 /// One read of live area data. The caller can start it alongside the
 /// decision to sample, then supply fresh borrows only after draws or output.
 pub struct AreaSample {
-    area: u64,
+    area: Option<AreaRef>,
     next: AreaRead,
 }
 
 /// Owned terrain data for the next draw, including any pending hull note.
 #[must_use]
 pub struct PointDraw {
-    area: u64,
+    area: Option<AreaRef>,
     starts_point: bool,
     draw: AreaDraw,
     record: Option<crate::app::capture_record::Record>,
 }
 
 impl AreaSample {
-    pub fn at(area: u64) -> Self {
+    pub fn at(area: Option<AreaRef>) -> Self {
         Self { area, next: AreaRead::Start }
     }
 
     pub fn terrain(region: TerrainRegion) -> Self {
-        Self { area: 0, next: AreaRead::Choose(region) }
+        Self { area: None, next: AreaRead::Choose(region) }
     }
 
     pub fn read(self, world: &crate::World) -> PointDraw {
@@ -423,7 +408,7 @@ impl PointDraw {
             // Empty runs return the default point with no draw. A rectangle
             // still has a map lookup and a possible shuffle to perform.
             AreaDraw::Sparse { set: None, rectangle: false } => Some(AreaResult::Hit([0, 0])),
-            AreaDraw::Recorded(query) if self.area == 0 && !query.on() => Some(AreaResult::Miss),
+            AreaDraw::Recorded(query) if self.area.is_none() && !query.on() => Some(AreaResult::Miss),
             _ => None,
         }
     }
@@ -452,7 +437,7 @@ impl PointDraw {
                 area = super::cm_query::random_of(&candidates, || choice);
                 if query.on() {
                     AreaRead::Record(query)
-                } else if area == 0 {
+                } else if area.is_none() {
                     return Some(Break(None));
                 } else {
                     AreaRead::Start
@@ -461,7 +446,7 @@ impl PointDraw {
             AreaDraw::Recorded(query) => {
                 // CNTQ can mutate the chosen area's sparse set too.
                 drop(query);
-                if area == 0 {
+                if area.is_none() {
                     return Some(Break(None));
                 }
                 AreaRead::Start
@@ -511,15 +496,15 @@ pub(super) fn sample_for_test(
 }
 
 #[cfg(test)]
-fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: u64) -> EeHerdPoint {
-    sample_for_test(owner, AreaSample::at(area)).unwrap()
+fn sample_point(owner: &dyn crate::world::game_hooks::GameWorld, area: impl Into<AreaRef>) -> EeHerdPoint {
+    sample_for_test(owner, AreaSample::at(Some(area.into()))).unwrap()
 }
 
 /// Resolve the map and area together. Only a failed first pick needs the
 /// whole point list, in reverse BuildPointList order for the shuffle.
 pub(super) fn rect_candidates(
     world: &crate::World,
-    area: u64,
+    area: impl AreaKey,
     first: crate::astar::hull::EeHullPoint,
 ) -> Vec<TilePoint> {
     let mut points = Vec::new();
@@ -570,7 +555,7 @@ mod tests {
             map.set_grid_slot(x, 1, Some(idx));
         }
         world.install_map(map);
-        let (_, h) = world.towns_mut().alloc_town(0);
+        let (_, h) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
         world.towns_mut().get_mut(h).unwrap().area.tiles.set.create(&[p(1, 1), p(2, 1), p(3, 1), p(4, 1)]);
         let candidates = rect_candidates(&world, h, crate::astar::hull::EeHullPoint::new(3, 1));
         assert_eq!(candidates, [p(1, 1), p(2, 1), p(4, 1)]);
@@ -614,7 +599,7 @@ mod tests {
             let (idx, _) = map.take_next_tile(0.0).unwrap();
             map.set_grid_slot(2, 3, Some(idx));
             world.install_map(map);
-            let (_, h) = world.towns_mut().alloc_town(0);
+            let (_, h) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
             world.towns_mut().get_mut(h).unwrap().area.area.set_hull(&[EeHullPoint::new(2, 1)]);
             h
         });
@@ -692,7 +677,7 @@ mod tests {
             let (idx, _) = map.take_next_tile(0.0).unwrap();
             map.set_grid_slot(0, 0, Some(idx));
             world.install_map(map);
-            let (_, town) = world.towns_mut().alloc_town(0);
+            let (_, town) = world.towns_mut().alloc_town(None::<crate::ids::PlayerHandle>);
             world.towns_mut().get_mut(town).unwrap().area.area.set_hull(&[EeHullPoint::new(0, 0)]);
             (town, world.shared.recording.clone())
         });
@@ -707,10 +692,10 @@ mod tests {
         use crate::astar::objects;
         let owner = crate::world::game_hooks::TestOwner::default();
         let town = (&owner as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| objects::new_town_storage(&owner, 0, sim_world));
+            .update(|sim_world| objects::new_town_storage(&owner, None, sim_world));
         let herd = (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| objects::new_herd(&owner, 9, sim_world));
-        for h in [town, herd] {
+        for h in [AreaRef::Town(town), AreaRef::Herd(herd)] {
             RegionOwner(&owner).0.update(|w| {
                 objects::with_area_in(w, h, |_, tiles| tiles.set.create(&[TilePoint { x: 6, y: 11 }])).unwrap();
             });
@@ -760,22 +745,22 @@ mod tests {
         let r = record();
         let world = crate::World::new();
         assert_eq!(r.continent_id_at_in(&world, TilePoint { x: 3, y: 4 }), 0);
-        assert_eq!(r.continent_at_in(&world, TilePoint { x: -1, y: 4 }), 0);
-        assert_eq!(r.sector_at(0, 0), 0);
+        assert_eq!(r.continent_at_in(&world, TilePoint { x: -1, y: 4 }), None);
+        assert_eq!(r.sector_at(0, 0), None);
         let point = TilePoint { x: 0, y: 0 };
         assert_eq!(r.sub_sector_id_at_in(&world, point), 0);
-        assert_eq!(r.sub_sector_at_in(&world, point), 0);
+        assert_eq!(r.sub_sector_at_in(&world, point), None);
     }
 
     #[test]
     fn ids_of_a_table_entry() {
         let mut r = record();
-        r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, 0);
-        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = 0x50;
-        assert_eq!(r.continent_of_id(2), 0x50);
-        assert_eq!(r.continent_of_id(0), 0);
-        assert_eq!(r.continent_of_id(7), 0);
-        assert_eq!(r.sub_sector_of_id(0), 0);
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize].resize(3, None);
+        r.tables_mut().tables[EeAStarCmTable::Continents as usize][2] = AreaHandle::from_raw(0x50);
+        assert_eq!(r.continent_of_id(2), AreaHandle::from_raw(0x50));
+        assert_eq!(r.continent_of_id(0), None);
+        assert_eq!(r.continent_of_id(7), None);
+        assert_eq!(r.sub_sector_of_id(0), None);
     }
 
     #[test]
@@ -793,8 +778,8 @@ mod tests {
                 f(&mut self.0.try_lock().expect("no outstanding world borrow"));
             }
         }
-        const H1: u64 = 0xc101;
-        const H2: u64 = 0xc102;
+        const H1: AreaHandle = AreaHandle::fixture(0xc101);
+        const H2: AreaHandle = AreaHandle::fixture(0xc102);
         let make_continent = |id: u16, tile: TilePoint| {
             let mut obj = Box::<crate::astar::objects::EeAStarContinentObj>::default();
             obj.rec.id = id;
@@ -814,7 +799,7 @@ mod tests {
                     let rec = crate::astar::world_view::install_manager(w);
                     rec.width = 16;
                     rec.height = 16;
-                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, H1, H2];
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(H1), Some(H2)];
                 }
                 let cid = crate::ids::ClassId::new(0);
                 let mut cls = crate::world::UnitClass::new();
@@ -824,7 +809,7 @@ mod tests {
                 let mut u = Box::new(crate::world::Unit::new(true));
                 u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                 u.unit.mUnitClass = Some(cid);
-                w.units_mut().insert(u, true).1
+                w.units_mut().insert_unit(u, true).1
             });
             (cell, unit)
         };

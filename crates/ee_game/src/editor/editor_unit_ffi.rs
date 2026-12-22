@@ -8,7 +8,7 @@ use crate::editor::editor_whole::{SewActionRef, SewGate, SewKind, SewWall};
 use crate::editor::editor_world::{class_at, class_filters, traced, traced_at};
 use crate::gamecpp::ghost_preview::PlacementOwner;
 use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
-use crate::ui_host::game_cpp::{Cpp as _, Ffi};
+use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use ee_base::math::types::Ge2DPoint;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
@@ -22,11 +22,10 @@ pub(crate) fn rotate(form: usize, input: RotationInput, sim_world: &mut ee_sim::
 }
 
 fn rotation_keys(form: usize, sim_world: &mut ee_sim::World) {
-    for (key, direction) in [(0, -1), (1, 1)] {
-        Ffi.sh_key_load(key);
-        if Ffi.sh_key_just_pressed() {
+    for (key, direction) in [(EditorKey::TurnLeft, -1), (EditorKey::TurnRight, 1)] {
+        if Ffi.sh_key_just_pressed(key) {
             rotate(form, RotationInput::Press(direction), sim_world);
-        } else if Ffi.sh_key_just_unpressed() {
+        } else if Ffi.sh_key_just_unpressed(key) {
             rotate(form, RotationInput::Release(direction), sim_world);
         }
     }
@@ -496,7 +495,7 @@ impl UnitHost for Host<'_> {
         &mut self,
         at: ee_base::math::types::Ge2DPoint,
         height: f32,
-    ) -> (ee_base::math::types::Ge3DPoint, f32) {
+    ) -> (Option<ee_base::math::types::Ge3DPoint>, f32) {
         (
             crate::input::cu_direct::ground(&self.owner.camera.frame, at, height),
             crate::ui_host::obj_direct::window_size(false) as f32,

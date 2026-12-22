@@ -1,243 +1,163 @@
-//! `SEConductor` whole in Rust: music score playback on the music engine (`crate::dmusic`). A conductor is a
-//! [`ConductorId`]; handles are not reused, so a destroyed conductor's handle names no conductor and its calls answer
-//! `None` or [`ConductorError::Invalid`]. One [`Conductors`] owner holds them. The performance renders into the
-//! mixer's output: the mixer's device thread calls [`render`], reading the performance atomically without locking.
+//! `SEConductor`: music score playback on the music engine (`crate::dmusic`). Every mixer owns one. The game names it
+//! by a [`ConductorId`]; mixer handles are not reused, so a destroyed conductor's handle names no conductor and its
+//! calls answer `None` or [`ConductorError::Invalid`]. The performance renders into the mixer's output: the music
+//! source the mixer's device thread calls holds the performance itself.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
-pub use crate::sound::conductor::{result_code, ConductorError, ConductorId};
-use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Score, Timing};
-use crate::sound::mixerobj::MixerId;
-use crate::sound::objects;
+use parking_lot::Mutex;
+
+use crate::mixer::{MixerPlugin, MusicSource};
+pub use crate::sound::conductor::{result_code, ConductorError, ConductorId, Embellishment};
+use crate::sound::conductor::{Conductor, ConductorFields, Host, Timing};
+use crate::sound::engine::engine;
+use crate::sound::objects::Score;
 use crate::sound::sys;
 
 /// `MAX_PATH`: the resolver's path buffer.
 const MAX_PATH: usize = 260;
 
-struct Inner {
-    table: Conductor,
-    fields: ConductorFields,
-    mixer: Option<MixerId>,
-    loader: Option<sys::LoaderId>,
+/// The folder the score files are read from (without its trailing separator). The loader reads it at every load.
+type Folder = Arc<Mutex<Vec<u8>>>;
+
+/// One conductor.
+pub(crate) struct SoundConductor {
+    playback: sys::Lock<Playback>,
+    /// The scalar members as the last call left them: read without waiting for a call that loads a score.
+    fields: Mutex<ConductorFields>,
+    folder: Folder,
 }
 
-/// One conductor's state.
-struct SoundConductor {
-    lock: sys::Section,
-    performance: AtomicUsize,
-    /// The folder the score files are read from (without its trailing separator).
-    folder: Mutex<Vec<u8>>,
-    inner: Mutex<Inner>,
+struct Playback {
+    table: Conductor<Score>,
+    engine: MusicEngine,
 }
 
-/// The conductors' owner: every conductor made and not yet destroyed.
-pub(crate) struct Conductors {
-    /// the last handle given out (handles are never reused)
-    last: usize,
-    entries: Vec<(ConductorId, Arc<SoundConductor>)>,
+/// The conductor's side of the decisions: the music engine and the mixer it plays into.
+pub(super) struct MusicEngine {
+    mixer: Arc<dyn MixerPlugin>,
+    folder: Folder,
+    /// None while stopped.
+    running: Option<Running>,
 }
 
-impl Conductors {
-    const fn new() -> Self {
-        Conductors { last: 0, entries: Vec::new() }
-    }
-
-    fn insert(&mut self, c: SoundConductor) -> ConductorId {
-        self.last = self.last.checked_add(1).expect("ee_sound: conductor handles exhausted");
-        let id = ConductorId::from_raw(self.last).expect("a handle past 0");
-        self.entries.push((id, Arc::new(c)));
-        id
-    }
-
-    fn get(&self, c: ConductorId) -> Option<Arc<SoundConductor>> {
-        self.entries.iter().find(|e| e.0 == c).map(|e| Arc::clone(&e.1))
-    }
-
-    fn remove(&mut self, c: ConductorId) {
-        self.entries.retain(|e| e.0 != c);
-    }
+struct Running {
+    loader: sys::Loader,
+    performance: sys::Performance,
 }
 
-static CONDUCTORS: Mutex<Conductors> = Mutex::new(Conductors::new());
+impl Host for MusicEngine {
+    type Score = Score;
 
-/// The conductors, locked only for a lookup or an update: never across a call into a conductor.
-fn conductors() -> MutexGuard<'static, Conductors> {
-    CONDUCTORS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn lookup(c: ConductorId) -> Option<Arc<SoundConductor>> {
-    conductors().get(c)
-}
-
-/// The conductor's side of the decisions: dmusic, the scores, the mixer.
-struct Dm<'a> {
-    id: ConductorId,
-    c: &'a SoundConductor,
-    mixer: Option<MixerId>,
-    loader: Option<sys::LoaderId>,
-}
-
-impl SoundConductor {
-    /// The performance (none before the conductor starts and after it stops).
-    fn performance(&self) -> Option<sys::PerformanceId> {
-        sys::PerformanceId::from_raw(self.performance.load(Ordering::SeqCst))
-    }
-}
-
-impl Host for Dm<'_> {
     fn output_rate(&mut self) -> u32 {
-        self.mixer.and_then(MixerId::output_rate).unwrap_or(0)
+        self.mixer.output_rate()
     }
     fn start(&mut self, rate: u32) -> bool {
-        let Ok(loader) = sys::dm_loader_create(sys::DM_LOADER_DOWNLOAD) else {
+        let folder = Arc::clone(&self.folder);
+        let Some(loader) = sys::Loader::new(Box::new(move |file: &str| resolve(&folder, file))) else {
             return false;
         };
-        let me = self.id;
-        let resolver = Box::new(move |file: &str| resolve(me, file));
-        let performance = sys::dm_loader_add_resolver(loader, resolver).and_then(|()| sys::dm_performance_create(rate));
-        if let Ok(performance) = performance {
-            self.loader = Some(loader);
-            self.c.performance.store(performance.raw(), Ordering::SeqCst);
-            return true;
-        }
-        sys::dm_loader_release(Some(loader));
-        false
+        let Some(performance) = sys::Performance::new(rate) else {
+            loader.release();
+            return false;
+        };
+        self.running = Some(Running { loader, performance });
+        true
     }
     fn release(&mut self) {
-        sys::dm_performance_release(self.c.performance());
-        sys::dm_loader_release(self.loader);
-        self.c.performance.store(0, Ordering::SeqCst);
-        self.loader = None;
+        if let Some(running) = self.running.take() {
+            running.performance.release();
+            running.loader.release();
+        }
     }
     fn set_music_source(&mut self, on: bool) {
-        let Some(mixer) = self.mixer else {
-            return;
-        };
-        // A deleted mixer has no device thread left to feed: nothing to do.
-        let _ = if on {
-            mixer.set_music_source(Some(render), self.id.raw())
-        } else {
-            // the device thread no longer renders after this returns
-            mixer.set_music_source(None, 0)
-        };
+        let performance = self.running.as_ref().filter(|_| on).map(|r| r.performance.clone());
+        // the device's thread is out of the source before when this returns
+        self.mixer.set_music_source(performance.map(|p| -> MusicSource { Box::new(move |frames| p.render(frames)) }));
     }
     fn load(&mut self, name: &[u8]) -> Option<Score> {
-        let name = String::from_utf8_lossy(name);
-        let segment = sys::dm_loader_get_segment(self.loader?, &name).ok()?;
-        Some(objects::score_new(segment, false))
+        self.running.as_ref()?.loader.segment(&String::from_utf8_lossy(name)).map(Score::new)
     }
     fn delete(&mut self, s: Score) {
         s.delete()
     }
-    fn is_secondary(&self, s: Score) -> bool {
-        s.is_secondary().unwrap_or(false)
+    /// The game makes no secondary scores (stingers).
+    fn is_secondary(&self, _: &Score) -> bool {
+        false
     }
-    fn play(&mut self, s: Option<Score>, timing: Timing) -> bool {
-        let segment = s.and_then(Score::segment);
-        sys::dm_performance_play_segment(self.c.performance(), segment, timing as i32).is_ok()
+    fn play(&mut self, s: Option<&Score>, timing: Timing) -> bool {
+        self.with_performance(|p| p.play_segment(s.map(Score::segment), timing as i32)).unwrap_or(false)
     }
-    fn play_transition(&mut self, s: Score, pattern: Embellishment) -> bool {
-        sys::dm_performance_play_transition(self.c.performance(), s.segment(), pattern as i32, sys::DM_TIMING_MEASURE)
-            .is_ok()
+    fn play_transition(&mut self, s: &Score, pattern: Embellishment) -> bool {
+        self.with_performance(|p| p.play_transition(s.segment(), pattern as i32, sys::DM_TIMING_MEASURE))
+            .unwrap_or(false)
     }
     fn set_performance_volume(&mut self, amplitude: f32) {
-        sys::dm_performance_set_volume(self.c.performance(), amplitude);
+        self.with_performance(|p| p.set_volume(amplitude));
     }
     fn set_groove_level(&mut self, level: u8) {
-        sys::dm_performance_set_groove_level(self.c.performance(), level);
+        self.with_performance(|p| p.set_groove_level(level));
     }
     fn stop_all(&mut self, lookahead_ms: u32) {
-        sys::dm_performance_stop(self.c.performance(), lookahead_ms);
+        self.with_performance(|p| p.stop(lookahead_ms));
     }
     fn set_reverb(&mut self, enabled: bool, gain: f32, mix: f32, time: f32, hf_ratio: f32) {
-        sys::dm_performance_set_reverb(self.c.performance(), enabled, gain, mix, time, hf_ratio);
+        self.with_performance(|p| p.set_reverb(enabled, gain, mix, time, hf_ratio));
+    }
+}
+
+impl MusicEngine {
+    fn with_performance<R>(&self, f: impl FnOnce(&sys::Performance) -> R) -> Option<R> {
+        self.running.as_ref().map(|r| f(&r.performance))
     }
 }
 
 impl SoundConductor {
+    /// Volume 1, reverb on, stopped, no scores.
+    pub(crate) fn new(mixer: Arc<dyn MixerPlugin>) -> Self {
+        let folder = Folder::default();
+        let engine = MusicEngine { mixer, folder: Arc::clone(&folder), running: None };
+        SoundConductor {
+            playback: sys::Lock::new(Playback { table: Conductor::default(), engine }),
+            fields: Mutex::default(),
+            folder,
+        }
+    }
+
     /// Runs `f` under the lock with the decisions' view.
-    fn with<R>(&self, id: ConductorId, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> R {
-        let _guard = self.lock.lock();
-        let (mut table, mut fields, mixer, loader) = {
-            let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            (std::mem::take(&mut i.table), i.fields, i.mixer, i.loader)
-        };
-        let mut dm = Dm { id, c: self, mixer, loader };
-        let r = f(&mut table, &mut dm, &mut fields);
-        let mut i = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        i.table = table;
-        i.fields = fields;
-        i.loader = dm.loader;
+    fn with<R>(&self, f: impl FnOnce(&mut Conductor<Score>, &mut MusicEngine, &mut ConductorFields) -> R) -> R {
+        let mut playback = self.playback.lock();
+        let Playback { table, engine } = &mut *playback;
+        let mut fields = self.fields();
+        let r = f(table, engine, &mut fields);
+        *self.fields.lock() = fields;
         r
     }
 
     fn fields(&self) -> ConductorFields {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).fields
+        *self.fields.lock()
     }
-}
 
-/// The constructor: its lock, volume 1, reverb on, stopped, no scores.
-pub(crate) fn create() -> ConductorId {
-    let lock = sys::Section::default();
-    conductors().insert(SoundConductor {
-        lock,
-        performance: AtomicUsize::new(0),
-        folder: Mutex::new(Vec::new()),
-        inner: Mutex::new(Inner { table: Conductor::new(), fields: ConductorFields::new(), mixer: None, loader: None }),
-    })
-}
-
-pub(crate) fn set_mixer(c: ConductorId, m: MixerId) {
-    if let Some(cond) = lookup(c) {
-        cond.inner.lock().unwrap_or_else(|e| e.into_inner()).mixer = Some(m);
-    }
-}
-
-/// The destructor: stopped first if running (a stopped conductor holds no score), then the lock.
-pub(crate) fn destroy(c: ConductorId) {
-    let Some(cond) = lookup(c) else {
-        return;
-    };
-    if cond.fields().state == 1 {
-        cond.with(c, |t, h, f| t.uninitialize(h, f));
-    }
-    #[cfg(test)]
-    cond.lock.record_destroy();
-    conductors().remove(c);
-}
-
-/// The mixer's device thread: the next stereo frames of music (interleaved float); `context` is the conductor's raw
-/// handle.
-fn render(context: usize, frames: &mut [f32]) {
-    let Some(c) = ConductorId::from_raw(context).and_then(lookup) else {
-        return;
-    };
-    if let Some(p) = c.performance() {
-        let _ = sys::dm_performance_render_pcm(p, frames);
+    /// The mixer goes: the music stops (a stopped conductor holds no score).
+    pub(crate) fn shut_down(&self) {
+        if self.fields().running {
+            self.with(|t, h, f| t.uninitialize(h, f));
+        }
+        #[cfg(test)]
+        self.playback.record_destroy();
     }
 }
 
 /// The music engine's loader: a score file from the music folder, or `GENERAL_MIDI` for a missing `gm.sf2`.
-fn resolve(conductor: ConductorId, file: &str) -> Option<Vec<u8>> {
-    let c = lookup(conductor)?;
-    let folder = c.folder.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let file_bytes = file.as_bytes();
-    let mut path = Vec::with_capacity(MAX_PATH);
-    if !folder.is_empty() {
-        path.extend_from_slice(&folder);
+fn resolve(folder: &Mutex<Vec<u8>>, file: &str) -> Option<Vec<u8>> {
+    let mut path = folder.lock().clone();
+    if !path.is_empty() {
         path.push(b'\\');
     }
-    path.extend_from_slice(file_bytes);
+    path.extend_from_slice(file.as_bytes());
     path.truncate(MAX_PATH - 1);
     path.push(0);
-    if let Some(data) = sys::read_plat_file(&path) {
-        return Some(data);
-    }
-    if file_bytes.eq_ignore_ascii_case(b"gm.sf2") {
-        return Some(sys::general_midi_set().to_vec());
-    }
-    None
+    sys::read_plat_file(&path).or_else(|| file.eq_ignore_ascii_case("gm.sf2").then(|| sys::general_midi_set().to_vec()))
 }
 
 /// The name without its last character (the trailing separator; a whole UTF-8 character).
@@ -253,44 +173,48 @@ fn without_last_character(name: &[u8]) -> Vec<u8> {
 }
 
 impl ConductorId {
+    fn get(self) -> Option<Arc<SoundConductor>> {
+        engine().mixers.lock().conductor(self)
+    }
+
     /// Runs a decision on the live conductor; `None` for a destroyed one.
-    fn run<R>(self, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> R) -> Option<R> {
-        lookup(self).map(|c| c.with(self, f))
+    pub(super) fn run<R>(
+        self,
+        f: impl FnOnce(&mut Conductor<Score>, &mut MusicEngine, &mut ConductorFields) -> R,
+    ) -> Option<R> {
+        self.get().map(|c| c.with(f))
     }
 
     /// Runs a decision that answers a status on the live conductor; [`ConductorError::Invalid`] for a destroyed one.
     fn status(
         self,
-        f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields) -> Result<(), ConductorError>,
+        f: impl FnOnce(&mut Conductor<Score>, &mut MusicEngine, &mut ConductorFields) -> Result<(), ConductorError>,
     ) -> Result<(), ConductorError> {
         self.run(f).unwrap_or(Err(ConductorError::Invalid))
     }
 
     /// Runs a decision that cannot fail on the live conductor; [`ConductorError::Invalid`] for a destroyed one.
-    fn apply(self, f: impl FnOnce(&mut Conductor, &mut Dm, &mut ConductorFields)) -> Result<(), ConductorError> {
+    fn apply(
+        self,
+        f: impl FnOnce(&mut Conductor<Score>, &mut MusicEngine, &mut ConductorFields),
+    ) -> Result<(), ConductorError> {
         self.run(f).ok_or(ConductorError::Invalid)
     }
 
     /// `GetCurrentlyPlayingScore`: None when destroyed, stopped or playing nothing.
     pub fn playing(self) -> Option<i32> {
-        self.run(|_, _, f| Conductor::currently_playing(f)).flatten()
+        self.run(|_, _, f| f.playing).flatten()
     }
 
     /// `GetScore`: None when destroyed, or the id has no loaded score.
     pub fn score(self, id: i32) -> Option<Score> {
-        self.run(|t, _, _| t.score(id)).flatten()
-    }
-
-    /// `GetScoreID`: None when destroyed, or no entry holds the score.
-    pub fn score_id(self, score: Score) -> Option<i32> {
-        self.run(|t, _, _| t.score_id(score)).flatten()
+        self.run(|t, _, _| t.score(id).cloned()).flatten()
     }
 
     /// `LoadScore(name, outID)`: the score's id. A name already loaded counts one more load; while stopped only the
     /// name is kept (the start loads it).
     pub fn load_score(self, name: &[u8]) -> Result<i32, ConductorError> {
-        let id = self.run(|t, h, f| t.load_score(h, f, name, false)).unwrap_or(Err(ConductorError::Invalid))?;
-        Ok(id.expect("a first load always names its id"))
+        self.run(|t, h, f| t.load_score(h, f, name)).unwrap_or(Err(ConductorError::Invalid))
     }
 
     /// `Play`: now.
@@ -305,12 +229,12 @@ impl ConductorId {
 
     /// `SetChannelGroupCount`: [`ConductorError::Busy`] while running.
     pub fn set_channel_group_count(self, count: u32) -> Result<(), ConductorError> {
-        self.status(|_, _, f| Conductor::set_channel_group_count(f, count))
+        self.status(|_, _, f| f.set_channel_group_count(count))
     }
 
-    /// `SetConductorState`: 0 stops, any other value that differs starts (see [`Conductor::set_state`]).
-    pub fn set_state(self, state: u32) -> Result<(), ConductorError> {
-        self.status(|t, h, f| t.set_state(h, f, state))
+    /// `SetConductorState`: starts or stops it when that changes something.
+    pub fn set_running(self, running: bool) -> Result<(), ConductorError> {
+        self.status(|t, h, f| t.set_running(h, f, running))
     }
 
     /// `SetIntensity`.
@@ -320,20 +244,17 @@ impl ConductorId {
 
     /// `SetMusicFolder`: the name without its last character (the trailing separator).
     pub fn set_music_folder(self, folder: &[u8]) -> Result<(), ConductorError> {
-        let cond = lookup(self).ok_or(ConductorError::Invalid)?;
-        let v = without_last_character(folder);
-        let _guard = cond.lock.lock();
-        *cond.folder.lock().unwrap_or_else(|e| e.into_inner()) = v;
-        Ok(())
+        let folder = without_last_character(folder);
+        self.apply(|_, engine, _| *engine.folder.lock() = folder)
     }
 
     /// `GetMusicFolder` (without the trailing separator).
     pub fn music_folder(self) -> Option<Vec<u8>> {
-        lookup(self).map(|c| c.folder.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        self.get().map(|c| c.folder.lock().clone())
     }
 
-    /// `SetReverb`: on (1) or off, in the style last set; while stopped only the state is kept.
-    pub fn set_reverb(self, reverb: u32) -> Result<(), ConductorError> {
+    /// `SetReverb`: on or off, in the style last set; while stopped only the state is kept.
+    pub fn set_reverb(self, reverb: bool) -> Result<(), ConductorError> {
         self.apply(|_, h, f| Conductor::set_reverb(h, f, reverb))
     }
 
@@ -352,9 +273,9 @@ impl ConductorId {
         self.apply(|_, h, f| Conductor::stop(h, f))
     }
 
-    /// `TransitionTo(id, command, flags)` (the flags are not used by dmusic).
-    pub fn transition_to(self, id: i32, command: u32) -> Result<(), ConductorError> {
-        self.status(|t, h, f| t.transition_to(h, f, id, command))
+    /// `TransitionTo`: the pattern into the score at the next measure.
+    pub fn transition_to(self, id: i32, pattern: Embellishment) -> Result<(), ConductorError> {
+        self.status(|t, h, f| t.transition_to(h, f, id, pattern))
     }
 
     /// `UnloadScore`: [`ConductorError::Busy`] while it plays (the caller may retry), [`ConductorError::NotFound`]
@@ -365,7 +286,7 @@ impl ConductorId {
 
     /// The scalar members the game reads (no lock, as the original's inline getters); None when destroyed.
     pub fn fields(self) -> Option<ConductorFields> {
-        lookup(self).map(|c| c.fields())
+        self.get().map(|c| c.fields())
     }
 }
 
@@ -381,38 +302,6 @@ mod tests {
         assert_eq!(without_last_character("\u{1f600}".as_bytes()), b"");
     }
 
-    fn conductor() -> SoundConductor {
-        SoundConductor {
-            lock: crate::sound::sys::Section::default(),
-            performance: AtomicUsize::new(0),
-            folder: Mutex::new(b"x".to_vec()),
-            inner: Mutex::new(Inner {
-                table: Conductor::new(),
-                fields: ConductorFields::new(),
-                mixer: None,
-                loader: None,
-            }),
-        }
-    }
-
-    #[test]
-    fn a_removed_conductor_is_gone_and_its_handle_is_not_reused() {
-        let mut t = Conductors::new();
-        let a = t.insert(conductor());
-        let b = t.insert(conductor());
-        assert!(t.get(a).is_some() && t.get(b).is_some());
-        t.remove(a);
-        assert!(t.get(a).is_none());
-        assert_eq!(t.get(b).map(|c| c.fields().state), Some(0));
-        let c = t.insert(conductor());
-        assert_ne!(c, a);
-        assert!(t.get(a).is_none());
-        // removing again, or a conductor never made: nothing
-        t.remove(a);
-        t.remove(ConductorId::from_raw(99).unwrap());
-        assert_eq!(t.entries.len(), 2);
-    }
-
     #[test]
     fn an_invalid_handle_answers_none_or_invalid() {
         // never made in this process: the global table cannot hold it
@@ -420,10 +309,9 @@ mod tests {
         assert_eq!(c.fields(), None);
         assert_eq!(c.music_folder(), None);
         assert_eq!(c.playing(), None);
-        assert_eq!(c.score(0), None);
-        assert_eq!(c.score_id(Score(1)), None);
+        assert!(c.score(0).is_none());
         assert_eq!(c.set_volume(0.5), Err(ConductorError::Invalid));
-        assert_eq!(c.set_state(1), Err(ConductorError::Invalid));
+        assert_eq!(c.set_running(true), Err(ConductorError::Invalid));
         assert_eq!(c.set_music_folder(b"y\\"), Err(ConductorError::Invalid));
         assert_eq!(c.load_score(b"a.sgt"), Err(ConductorError::Invalid));
         assert_eq!(result_code(c.unload_score(0)), 9);

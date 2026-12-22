@@ -1,6 +1,6 @@
 //! The game's Windows-form paths on the native file system, and the data root. Windows: the paths are native
-//! already. POSIX: `resolve` and `game_form` below, on the same logic as the C++ they replace (volumes,
-//! case-insensitive lookup, dots and trailing blanks trimmed as Win32 does).
+//! already. POSIX: `resolve` and `game_form` below, on the same logic as the C++ they replace (every volume is the
+//! root directory, case-insensitive lookup, dots and trailing blanks trimmed as Win32 does).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,35 +36,6 @@ pub(crate) trait NativeFs {
     fn find_no_case(&self, directory: &[u8], name: &[u8]) -> Option<Vec<u8>>;
     /// The current directory.
     fn current_directory(&self) -> io::Result<Vec<u8>>;
-}
-
-/// The volume roots: for each letter a native directory, empty for "/".
-#[cfg(any(unix, test))]
-pub(crate) struct Volumes([Vec<u8>; 26]);
-
-#[cfg(any(unix, test))]
-impl Volumes {
-    pub(crate) const fn new() -> Self {
-        Self([const { Vec::new() }; 26])
-    }
-
-    fn index(volume: u8) -> usize {
-        (volume.to_ascii_uppercase() - b'A') as usize
-    }
-
-    fn root(&self, volume: u8) -> Vec<u8> {
-        let root = &self.0[Self::index(volume)];
-        if root.is_empty() {
-            b"/".to_vec()
-        } else {
-            root.clone()
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set(&mut self, volume: u8, root: &[u8]) {
-        self.0[Self::index(volume)] = root.to_vec();
-    }
 }
 
 #[cfg(any(unix, test))]
@@ -103,7 +74,7 @@ fn split_into(text: &[u8], components: &mut Vec<Vec<u8>>) {
 
 /// The native path of a game path, the missing tail kept as written.
 #[cfg(any(unix, test))]
-pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> io::Result<Vec<u8>> {
+pub(crate) fn resolve(input: &[u8], fs: &impl NativeFs) -> io::Result<Vec<u8>> {
     if input.is_empty() {
         return Err(errors::not_found());
     }
@@ -112,23 +83,15 @@ pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> io
     }
     let mut components = Vec::new();
     let mut rest = input;
-    let base;
     if input.len() >= 2 && input[0].is_ascii_alphabetic() && input[1] == b':' {
-        base = volumes.root(input[0]);
-        rest = &input[2..];
+        rest = &input[2..]; // every volume is the whole file system
     } else if input.len() >= 2 && is_separator(input[0]) && is_separator(input[1]) {
         return Err(errors::not_found()); // UNC paths have no native meaning here
-    } else if input[0] == b'/' {
-        base = b"/".to_vec();
-    } else if input[0] == b'\\' {
-        base = volumes.root(b'C');
-    } else {
-        let current = fs.current_directory()?;
-        base = b"/".to_vec();
-        split_into(&current, &mut components);
+    } else if !is_separator(input[0]) {
+        split_into(&fs.current_directory()?, &mut components);
     }
     split_into(rest, &mut components);
-    let mut current = base;
+    let mut current = b"/".to_vec();
     let mut missing = false;
     for component in &components {
         let candidate = join(&current, component);
@@ -144,48 +107,15 @@ pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> io
     Ok(current)
 }
 
-/// The game form of a native absolute path: the volume whose root is the longest prefix, C: first among equals
-/// (`PlatPathFromNative`).
+/// The game form of a native absolute path, on volume C: (`PlatPathFromNative`).
 #[cfg(any(unix, test))]
-pub(crate) fn game_form(native: &[u8], volumes: &Volumes) -> io::Result<Vec<u8>> {
+pub(crate) fn game_form(native: &[u8]) -> io::Result<Vec<u8>> {
     if native.first() != Some(&b'/') {
         return Err(errors::not_absolute());
     }
-    let mut best: Option<(u8, usize)> = None;
-    for i in 0..26u8 {
-        let volume = (i + 2) % 26; // C, D, ..., Z, A, B
-        let mut root = volumes.root(b'A' + volume);
-        if root.len() > 1 && root.last() == Some(&b'/') {
-            root.pop();
-        }
-        let is_root = root == b"/";
-        let matches = is_root
-            || native == root.as_slice()
-            || (native.starts_with(&root) && native.get(root.len()) == Some(&b'/'));
-        let length = if is_root { 0 } else { root.len() };
-        if matches && best.is_none_or(|(_, longest)| length > longest) {
-            best = Some((volume, length));
-        }
-    }
-    let Some((volume, length)) = best else {
-        return Err(errors::not_found());
-    };
-    let mut out = vec![b'A' + volume, b':'];
-    let rest = &native[length..];
-    if rest.first() != Some(&b'/') {
-        out.push(b'\\');
-    }
-    out.extend(rest.iter().map(|&c| if c == b'/' { b'\\' } else { c }));
+    let mut out = b"C:".to_vec();
+    out.extend(native.iter().map(|&c| if c == b'/' { b'\\' } else { c }));
     Ok(out)
-}
-
-/// The volume roots a game path resolves against.
-#[cfg(unix)]
-static VOLUMES: std::sync::Mutex<Volumes> = std::sync::Mutex::new(Volumes::new());
-
-#[cfg(unix)]
-fn volumes() -> std::sync::MutexGuard<'static, Volumes> {
-    VOLUMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(unix)]
@@ -232,7 +162,7 @@ pub fn native_path(game: &[u8]) -> io::Result<PathBuf> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
-        let native = resolve(game, &volumes(), &RealFs)?;
+        let native = resolve(game, &RealFs)?;
         Ok(PathBuf::from(std::ffi::OsString::from_vec(native)))
     }
     #[cfg(windows)]
@@ -249,7 +179,7 @@ pub fn game_path(native: &Path) -> io::Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
-        game_form(native.as_os_str().as_bytes(), &volumes())
+        game_form(native.as_os_str().as_bytes())
     }
     #[cfg(windows)]
     {
@@ -259,20 +189,6 @@ pub fn game_path(native: &Path) -> io::Result<Vec<u8>> {
         }
         Ok(text.into_owned().into_bytes())
     }
-}
-
-/// Maps volume `volume`'s root to the native directory `root` (empty: "/").
-#[cfg(all(unix, test))]
-pub(crate) fn set_volume_root(volume: u8, root: &[u8]) -> io::Result<()> {
-    if !volume.is_ascii_alphabetic() || (!root.is_empty() && root[0] != b'/') {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad volume or root"));
-    }
-    let mut end = root.len();
-    while end > 1 && root[end - 1] == b'/' {
-        end -= 1;
-    }
-    volumes().set(volume, &root[..end]);
-    Ok(())
 }
 
 /// The executable's directory (macOS: an app bundle's `Contents/Resources` when it exists).
@@ -394,7 +310,7 @@ mod tests {
     }
 
     fn resolved(input: &[u8], fs: &FakeFs) -> Vec<u8> {
-        resolve(input, &Volumes::new(), fs).unwrap()
+        resolve(input, fs).unwrap()
     }
 
     #[test]
@@ -432,45 +348,35 @@ mod tests {
     }
 
     #[test]
-    fn leading_separator_is_the_c_volume() {
-        let mut volumes = Volumes::new();
-        volumes.set(b'C', b"/games");
+    fn a_leading_separator_and_every_volume_are_the_root() {
         let fs = fake(&[b"/games", b"/games/ee"]);
-        assert_eq!(resolve(b"\\EE\\f", &volumes, &fs).unwrap(), b"/games/ee/f");
-        assert_eq!(resolve(b"Z:\\x", &volumes, &fs).unwrap(), b"/x"); // other letters: "/" by default
+        assert_eq!(resolve(b"\\GAMES\\EE\\f", &fs).unwrap(), b"/games/ee/f");
+        assert_eq!(resolve(b"Z:\\x", &fs).unwrap(), b"/x");
     }
 
     #[test]
     fn resolve_errors() {
         let fs = fake(&[]);
-        let kind = |input: &[u8], fs: &FakeFs| resolve(input, &Volumes::new(), fs).unwrap_err().kind();
+        let kind = |input: &[u8], fs: &FakeFs| resolve(input, fs).unwrap_err().kind();
         assert_eq!(kind(b"", &fs), io::ErrorKind::NotFound);
         assert_eq!(kind(b"\\\\server\\share", &fs), io::ErrorKind::NotFound);
         assert_eq!(kind(b"//x", &fs), io::ErrorKind::NotFound);
         assert_eq!(kind(&[b'a'; 260], &fs), io::ErrorKind::InvalidInput);
         let failing = FakeFs { entries: BTreeSet::new(), current: Err(13) };
-        let error = resolve(b"rel", &Volumes::new(), &failing).unwrap_err();
+        let error = resolve(b"rel", &failing).unwrap_err();
         assert_eq!(error.raw_os_error(), Some(13));
     }
 
     #[test]
-    fn game_form_picks_the_longest_volume_root() {
-        let mut volumes = Volumes::new();
-        assert_eq!(game_form(b"/home/u/ee", &volumes).unwrap(), b"C:\\home\\u\\ee");
-        volumes.set(b'Q', b"/tmp/q");
-        assert_eq!(game_form(b"/tmp/q/f.txt", &volumes).unwrap(), b"Q:\\f.txt");
-        assert_eq!(game_form(b"/tmp/q", &volumes).unwrap(), b"Q:\\");
-        // a directory that only starts with the root's name is not inside it
-        assert_eq!(game_form(b"/tmp/qx/f", &volumes).unwrap(), b"C:\\tmp\\qx\\f");
-        // equal roots: C: first
-        volumes.set(b'D', b"/tmp/q");
-        assert_eq!(game_form(b"/tmp/q/g", &volumes).unwrap(), b"D:\\g");
+    fn a_native_path_is_on_the_c_volume() {
+        assert_eq!(game_form(b"/home/u/ee").unwrap(), b"C:\\home\\u\\ee");
+        assert_eq!(game_form(b"/").unwrap(), b"C:\\");
     }
 
     #[test]
     fn game_form_rejects_relative_paths() {
-        assert_eq!(game_form(b"", &Volumes::new()).unwrap_err().kind(), io::ErrorKind::InvalidInput);
-        assert_eq!(game_form(b"rel/x", &Volumes::new()).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(game_form(b"").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(game_form(b"rel/x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 
     #[cfg(windows)]
@@ -506,21 +412,17 @@ mod tests {
         use super::*;
 
         #[test]
-        fn volumes_on_the_real_file_system() {
-            let _guard = crate::plat_core::test_globals();
+        fn paths_on_the_real_file_system() {
             let dir = crate::plat_core::test_dir("volumes");
-            let root = dir.to_str().unwrap().as_bytes();
             std::fs::create_dir(dir.join("Data")).unwrap();
             let expected = dir.join("Data").join("new");
-            set_volume_root(b'q', root).unwrap();
             // a case-insensitive file system (macOS's default) finds DATA as spelled; a case-sensitive one gets the
             // folder's own spelling
             let spelled = if dir.join("DATA").is_dir() { dir.join("DATA").join("new") } else { expected.clone() };
-            assert_eq!(native_path(b"Q:\\DATA\\new").unwrap(), spelled);
-            assert_eq!(game_path(&expected).unwrap(), b"Q:\\Data\\new");
+            let game = game_path(&dir).unwrap();
+            assert_eq!(native_path(&[&game, &b"\\DATA\\new"[..]].concat()).unwrap(), spelled);
+            assert_eq!(game_path(&expected).unwrap(), [&game, &b"\\Data\\new"[..]].concat());
             assert_eq!(native_path(b"").unwrap_err().kind(), io::ErrorKind::NotFound);
-            set_volume_root(b'q', b"").unwrap();
-            assert!(set_volume_root(b'1', root).is_err());
             crate::plat_core::test_remove_dir(dir);
         }
     }

@@ -56,16 +56,16 @@ struct Roster {
 
 /// A new players chunk: for saving, the world's players (`source`), else for loading (three slots, local
 /// player 0).
-pub(super) fn new_players(source: Option<&'static crate::sim_world::WorldCell>) -> P {
+pub(super) fn new_players(source: Option<(&'static crate::sim_world::WorldCell, &ee_sim::World)>) -> P {
     let p = super::persistent::register(SaveChunk::Players(PlayerChunk {
         roster: std::sync::Mutex::new(Roster {
             players: Vec::new(),
             fields: EePPlayerHelperFields { mLocalPlayerIndex: 0, mMaxPlayers: 3, mIsForLoading: true, mLoaded: false },
         }),
-        source,
+        source: source.map(|(owner, _)| owner),
     }));
-    if let Some(owner) = source {
-        pph_from_world(p, &owner.shared());
+    if let Some((_, sim_world)) = source {
+        pph_from_world(p, sim_world);
     }
     p
 }
@@ -98,7 +98,8 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
 }
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
-fn pph_from_world(helper: P, shared: &ee_sim::world::game_hooks::SharedWorld) {
+fn pph_from_world(helper: P, sim_world: &ee_sim::World) {
+    let shared = &sim_world.shared;
     let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::player_at(shared, i)).filter(|&pl| pl != 0).collect();
     let (current, max) = (
         crate::gamecpp::records::world_fields(shared).mCurrentPlayer,
@@ -802,7 +803,7 @@ pub(super) fn pmh_load(
         let comms = super::net::global();
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else if let Some(client) = comms.client {
+        } else if let Some(client) = &comms.client {
             client.set_current_physics_tick(v[2] as u32).ok();
         }
     }
@@ -826,7 +827,7 @@ pub(super) fn pmh_save(
     v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
     // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
     v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
-    if let Some(server) = comms.server {
+    if let Some(server) = &comms.server {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
@@ -835,7 +836,7 @@ pub(super) fn pmh_save(
     } else {
         v[1] = comms.current_ct() as u32;
         // (no live client: the tick a game starts at)
-        v[2] = comms.client.and_then(|c| c.current_physics_tick()).unwrap_or(0);
+        v[2] = comms.client.as_ref().and_then(|c| c.current_physics_tick()).unwrap_or(0);
     }
     let Some(worker) = worker else { return ee_base::fs::Error::Failed.code() };
     let mut r = physics::physics_save(worker.worker(), file.0, sim_world) as i64;

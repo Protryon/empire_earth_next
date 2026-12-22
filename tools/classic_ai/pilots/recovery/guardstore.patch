@@ -1,0 +1,62 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -404,4 +404,47 @@
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++-- If an exposed repair cannot go ahead, let a free pair of local
++-- soldiers remove a small land raid. Do not send an army to an outpost.
++local function relief(view, memory, b, a)
++    if a.category ~= "soldier" or b.type ~= C.settlement or not b.built then return false end
++    local enemies = ai.seen{enemy = true, armed = true, category = "soldier", near = {b.x, b.y, 10}, limit = 4}
++    if #enemies == 0 or #enemies > 3 then return false end
++    local tx, ty = R.town(view)
++    if not tx or tx < 0 then return false end
++    local radius = R.d2(tx, ty, b.x, b.y) <= 24 * 24 and 24 or 12
++    local free = ai.units{category = "soldier", near = {b.x, b.y, radius}}
++    if #free < 2 then return false end
++    local reserved = {}
++    if memory.army then
++        for _, g in ipairs(require("lib.groups").all(memory.army)) do
++            if g.mission == 2 or g.mission == 3 or g.task == "attack" or g.manual then
++                for _, id in ipairs(g.units) do reserved[id] = true end
++            end
++        end
++    end
++    local mi = memory.militia or {}
++    local ids = {}
++    for _, id in ipairs(free) do
++        local u = R.unit(id)
++        if not reserved[id] and u and not u.inside and (u.action == "idle" or u.action == "move")
++                and (u.hp or 0) > 0 and (u.attack or 0) > 0 and ai.can_hurt(u.type, a.type)
++                and (not mi.fight or (mi.fight[id] or 0) <= view.time)
++                and ai.reach(u.x, u.y, a.x, a.y) then
++            ids[#ids + 1] = id
++            if #ids == 2 then break end
++        end
++    end
++    if #ids < 2 then return false end
++    local code, _, n = ai.attack(ids, a.id)
++    if code == "ok" and n == 2 then
++        memory.militia = mi
++        mi.fight = mi.fight or {}
++        for _, id in ipairs(ids) do mi.fight[id] = view.time + 12000 end
++        print(string.format("classic_lua repair.pair site=%d attacker=%d guards=%d,%d", b.id, a.id, ids[1], ids[2]))
++        return true
++    end
++    return false
++end
++
+ local function repair_buildings(view, memory)
+     local damaged = {}
+@@ -423,4 +466,5 @@
+         end
+     end
++    local sent = false
+     for _, b in ipairs(damaged) do
+         if #workers == 0 then
+@@ -440,4 +484,5 @@
+                     .. " attacker=%d enemy=%s from=%d,%d", best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0,
+                     b.hp, a.id, a.type, best.x, best.y))
++                if not sent then sent = relief(view, memory, b, a) end
+             else
+                 table.remove(workers, bk)
