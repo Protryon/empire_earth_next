@@ -1,0 +1,161 @@
+-- From the repository root, exercise the real damage event and boat assignment paths.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local R = require("classic_lua.resource")
+local T = require("classic_lua.tune")
+local militia = require("classic_lua.militia")
+local econ = require("classic_lua.econ")
+
+local assign
+for i = 1, math.huge do
+    local name, value = debug.getupvalue(econ.update, i)
+    assert(name, "missing economy assignment pass")
+    if name == "assign_gatherers" then assign = value; break end
+end
+
+local boat, ship, tower, units, orders, sent, memory, water, ready, can_hurt, used, status
+local function reset()
+    boat = {id=1, category="boat", player=2, held="lua", x=20, y=5, speed=70, action="move"}
+    ship = {id=2, category="ship", player=3, type="frigate", x=23, y=5, range=500}
+    tower = {id=3, category="building", player=2, x=10, y=4, range=600, attack=5}
+    units, orders, sent = {[1]=boat,[2]=ship,[3]=tower}, {}, {}
+    ready, can_hurt, used, status = {3}, true, 0, "ok"
+    water = function(x, y) return y >= 5 and 1 or 0 end
+    memory = {cp={epoch=4,era=ERA.stone}, me=2, allies={}, t={personality={naval_flee=true}}}
+    R.begin_step{time=0}
+end
+ai = {
+    keys = function(t)
+        local ids = {}
+        for id in pairs(t) do ids[#ids + 1] = id end
+        table.sort(ids)
+        return ids
+    end,
+    unit = function(id) return units[id] end,
+    units = function(q)
+        if q.type then
+            assert(q.type == T.tower_class(memory.cp.era) and q.built)
+            assert(q.near[1] == boat.x and q.near[2] == boat.y and q.near[3] == 30)
+            return ready
+        end
+        return {1}
+    end,
+    used = function() return used, 1000 end,
+    can_hurt = function(class, enemy)
+        assert(class == T.tower_class(memory.cp.era) and enemy == ship.type)
+        return can_hurt
+    end,
+    tile = function(x,y) return {sea=water(x,y)} end,
+    move = function(ids, x, y, opts)
+        assert(#ids == 1 and ids[1] == boat.id and opts.forced)
+        orders[#orders + 1] = {x=x,y=y}
+        return status
+    end,
+    get = function(ids)
+        assert(#ids == 1 and ids[1] == boat.id)
+        return {action={boat.action}, category={"boat"}, x={boat.x}, y={boat.y},
+                target={}, gathers={}, inside={}, waiting={}}
+    end,
+}
+R.refresh_lists = function(m)
+    local ids = units[1] and {1} or {}
+    R.state(m).lists.idle = ids
+    return ids
+end
+R.nearest_dock = function(b) return {id=9} end
+R.find_fish = function(m, dock) return {id=10} end
+R.send_to_gather = function(m, id, target)
+    assert(id == 1 and target.id == 10)
+    sent[#sent + 1] = id
+end
+
+local function hit(t)
+    militia.on_events(memory, {{kind="attacked", unit=1, attacker=2}}, t or 1000)
+end
+local function step(t)
+    assign({time=t, era=memory.cp.era}, memory)
+end
+
+reset()
+hit()
+assert(#orders == 1 and memory.boat_escape[1].tower == 3)
+local move = orders[1]
+assert(water(move.x,move.y) == 1 and R.d2(move.x,move.y,tower.x,tower.y) <= 36)
+assert(move.x < boat.x and #memory.rm.danger == 1)
+hit(6000)
+step(11000)
+assert(#orders == 1 and #sent == 0, "do not interrupt a boat already retreating")
+boat.x, boat.y = move.x, move.y
+step(21000)
+assert(not memory.boat_escape and #sent == 1, "resume fishing under cover")
+
+reset()
+hit()
+step(45999)
+assert(memory.boat_escape and #sent == 0)
+step(46000)
+assert(not memory.boat_escape and #sent == 1, "release a stalled boat")
+for _,id in ipairs({1,3}) do
+    reset()
+    hit()
+    units[id] = nil
+    step(11000)
+    assert(not memory.boat_escape and #sent == (id == 3 and 1 or 0))
+end
+
+reset()
+hit()
+tower.player = 3
+step(11000)
+assert(not memory.boat_escape and #sent == 1, "a captured tower offers no shelter")
+
+reset()
+status = "busy"
+hit()
+assert(not memory.boat_escape and #orders == 1)
+status = "ok"
+hit(4999)
+assert(#orders == 1)
+hit(5000)
+assert(memory.boat_escape and #orders == 2, "retry on the next naval response")
+reset()
+units[4] = {id=4, x=10, y=4, range=600, attack=5}
+ready = {4, 3}
+hit()
+assert(memory.boat_escape[1].tower == 3, "stable choice for equidistant towers")
+
+local function stays(reason, change)
+    reset()
+    change()
+    hit()
+    assert(not memory.boat_escape and #orders == 0, reason)
+end
+stays("prehistory", function() memory.cp.era = ERA.prehistoric end)
+stays("disabled", function() memory.t.personality.naval_flee = false end)
+for _, map in ipairs({"island","planets","deathmatch"}) do
+    reset()
+    memory.t[map] = true
+    hit()
+    assert(#orders == 1, "a fishing boat can still reach a tower on " .. map)
+end
+stays("ally", function() memory.allies[ship.player] = true end)
+stays("neutral", function() ship.player = 0 end)
+stays("not our boat", function() boat.player = 4 end)
+stays("not a warship", function() ship.category = "boat" end)
+stays("not held", function() boat.held = nil end)
+stays("inside", function() boat.inside = 12 end)
+stays("no finished tower", function() ready = {} end)
+stays("no damage", function() can_hurt = false end)
+stays("inactive tower", function() tower.attack = 0 end)
+stays("equal range", function() tower.range = ship.range end)
+stays("enemy outranges tower", function() tower.range = ship.range - 100 end)
+stays("too far", function() boat.speed = 10 end)
+stays("budget", function() used = 351 end)
+stays("different sea", function() water = function(x,y) return x < 16 and 2 or 1 end end)
+stays("cape across route", function() water = function(x,y) return x == 16 and 0 or 1 end end)
+stays("unsafe firing line", function()
+    -- Only the edge facing the attacker has water. The ship could
+    -- stop outside the guard tower's range and keep shooting.
+    water = function(x,y) return x >= 13 and 1 or 0 end
+end)
+print("Classic boat withdrawal and fishing checks passed")
