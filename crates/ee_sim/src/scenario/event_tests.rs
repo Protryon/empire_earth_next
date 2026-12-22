@@ -260,9 +260,7 @@ impl EventRoster for Fake {
         self.group_first != 0 && self.group_class == Some(target.class)
     }
     fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
-        (self.unit_state(unit).class == Some(class)
-            && self.upgrade_slot == Some(upgrade)
-            && self.upgrade.mMediaCount != 0)
+        (self.unit_state(unit).class == Some(class) && self.upgrade_slot == Some(upgrade))
             .then_some(AnimationProgress { unit, state: 0, frame: 0 })
     }
 }
@@ -727,12 +725,11 @@ fn event_targets_sample_current_units_between_capture_steps() {
 }
 
 #[test]
-fn model_progress_comes_from_the_same_class_and_loaded_upgrade() {
+fn model_progress_comes_from_the_same_class_and_a_live_upgrade() {
     let mut world = crate::World::new();
     let class_id = crate::ids::ClassId::new(3);
     let class = world.unit_classes_mut().insert(class_id, crate::world::UnitClass::new());
-    let mut upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
-    upgrade.fields.mMediaCount = 1;
+    let upgrade = crate::world::UnitClassUpgrade::new(Some(class_id));
     let upgrade = StatsHandle::from_u64(world.register_upgrade(upgrade)).unwrap();
     let mut u = Box::new(crate::world::Unit::new(true));
     u.unit.mUnitClass = Some(class_id);
@@ -744,15 +741,14 @@ fn model_progress_comes_from_the_same_class_and_loaded_upgrade() {
     world.units_mut().get_mut(key).unwrap().physical_model.frame = 36;
     assert_eq!((first.unit, first.state, first.frame), (unit, 4, 35));
     assert_eq!(world.model_progress(unit, class, upgrade).unwrap().frame, 36);
-    world.upgrade_mut(upgrade.raw_u64()).unwrap().fields.mMediaCount = 0;
+    world.remove_upgrade(upgrade.raw_u64());
     assert!(world.model_progress(unit, class, upgrade).is_none());
 }
 
 #[test]
-fn model_walk_refreshes_live_links_and_media_after_each_swap() {
+fn model_walk_refreshes_live_links_and_the_upgrade_after_each_swap() {
     let mut records = Fake::new();
     records.group_class = Some(CLASS);
-    records.upgrade.mMediaCount = 1;
     records.units.insert(10, (10, false, 20));
     records.units.insert(20, (10, true, 30));
     records.units.insert(30, (10, true, 0));
@@ -762,7 +758,7 @@ fn model_walk_refreshes_live_links_and_media_after_each_swap() {
     assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(21));
     records.units.get_mut(&20).unwrap().2 = 40;
     assert_eq!(walk.next_model(&records, CLASS, upgrade).map(|p| p.unit), Some(41));
-    records.upgrade.mMediaCount = 0;
+    records.upgrade_slot = None;
     assert_eq!(walk.next_model(&records, CLASS, upgrade), None);
 }
 

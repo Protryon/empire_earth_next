@@ -492,8 +492,8 @@ impl EventRoster for crate::World {
         (index < p.pending_units_len()).then(|| p.pending_unit_handle(index))
     }
     fn model_progress(&self, unit: u64, class: UnitClassHandle, upgrade: StatsHandle) -> Option<AnimationProgress> {
-        let progress = AnimationProgress::read(self, unit, Some(class))?;
-        (self.upgrade(upgrade.raw_u64())?.fields.mMediaCount as u32 > 0).then_some(progress)
+        self.upgrade(upgrade.raw_u64())?;
+        AnimationProgress::read(self, unit, Some(class))
     }
     fn group_starts_with(&self, target: GroupClass, index: usize) -> bool {
         self.player_by_handle(target.player)
@@ -564,7 +564,7 @@ impl RosterWalk {
     }
 
     /// A graphic callback can change the current unit's next link, the
-    /// class of another unit, or the upgrade's media count.
+    /// class of another unit, or retire the upgrade.
     fn next_model(
         &mut self,
         records: &impl EventRoster,
