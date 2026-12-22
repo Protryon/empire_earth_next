@@ -7,20 +7,6 @@ pub const EE_SCREENS_SS_OPEN: u32 = 0x1701;
 /// Recorded lock transition in the legacy screen replay.
 #[cfg(test)]
 pub const EE_SCREENS_GAME_SS_LOCK: u32 = 0x300;
-/// -> `gCommunications->GetNumHumanPlayers()`.
-pub const EE_SCREENS_GAME_SS_HUMANS: u32 = 0x301;
-/// (slot) -> the lobby slot's type in bits 0..7, 1 << 8 when it is the local player's.
-pub const EE_SCREENS_GAME_SS_PLAYER: u32 = 0x302;
-/// (index) `gUserInterface->mLocalPlayer = index`.
-pub const EE_SCREENS_GAME_SS_LOCAL: u32 = 0x303;
-/// (bar, slot) `SetStatusBarColor(EEGetPlayerColor(the slot's colour))`.
-pub const EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR: u32 = 0x304;
-/// Texts in: the decrypted registered-to line, the decrypted copyright line, the registered name (`gU530BC8`), a lobby
-/// slot's name.
-pub const EE_SCREENS_TEXT_SS_TITLE: u32 = 0x92;
-pub const EE_SCREENS_TEXT_SS_COPYRIGHT: u32 = 0x93;
-pub const EE_SCREENS_TEXT_SS_SUFFIX: u32 = 0x94;
-pub const EE_SCREENS_TEXT_SS_NAME: u32 = 0x95;
 
 const SS_REGISTERED_TO: u32 = 0;
 const SS_COPYRIGHT: u32 = 1;
@@ -32,7 +18,7 @@ pub enum SplashText {
     SlotName(u32),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotKind {
     Human,
     Observer,
@@ -49,6 +35,7 @@ impl From<u8> for SlotKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplashSlot {
     pub kind: SlotKind,
     pub local: bool,

@@ -414,7 +414,8 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        crate::gamecpp::session_objs::server_new(b"TestGame", 0, 0, 0, false, false, world_cell);
+        let network = ee_net::net::ffi_server::NetworkGame { announce: false, adapter: 0 };
+        crate::gamecpp::session_objs::server_new(b"TestGame", Some(network), 0, 0, world_cell);
         write_options(
             || {
                 fill_options(&plan.options, sim_world);
@@ -423,7 +424,7 @@ pub(crate) mod session {
             sim_world,
         );
         let net = crate::gamecpp::net::global();
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.start_threads().ok();
         }
         if net.sv_get(EeNetSvGet::GameWasPublished) == 0 {
@@ -490,7 +491,7 @@ pub(crate) mod session {
         let lock = options_lock(sim_world);
         lock.read_lock();
         let net = crate::gamecpp::net::global();
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
         }
         net.sv_set(EeNetSvSet::GameState, 2);
@@ -501,11 +502,11 @@ pub(crate) mod session {
             })
             .count() as u8;
         net.sv_set(EeNetSvSet::Ping, 0);
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.reset_xfer().ok();
         }
         crate::editor::es_direct::server_set_load_state(true);
-        if let Some(server) = net.server {
+        if let Some(server) = &net.server {
             server.allow_new_players(false).ok();
         }
         crate::native_runtime::seed_ui_random_from_clock();
@@ -517,16 +518,6 @@ pub(crate) mod session {
         crate::gamecpp::preferences::set_last_lobby_options(sim_world);
         lock.read_unlock();
     }
-}
-
-/// `EEGetLocalAddress`: the protocol's local address on `adapter` (a `UWideString` of the lobby's, alive for the
-/// process).
-pub(crate) fn local_address(protocol: usize, adapter: u32) -> usize {
-    static ADDRESS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let address = *ADDRESS.get_or_init(crate::gamecpp::str_new);
-    let local = ee_net::net::ffi_protocol::pr_local_address(protocol, adapter);
-    crate::gamecpp::wstr::assign(address, &local);
-    address
 }
 
 #[cfg(test)]

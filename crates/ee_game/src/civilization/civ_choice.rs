@@ -45,6 +45,7 @@ pub const EE_SCREENS_GAME_PDCS_PAUSE: u32 = 0x2c0;
 #[cfg(test)]
 pub const EE_SCREENS_GAME_PDCS_REQUEST: u32 = 0x2c8;
 /// The game's text op that loads a civilization file for the form (`ui_host/game_texts.rs`).
+#[cfg(test)]
 pub const EE_SCREENS_TEXT_PDCS_LOAD: u32 = 0x86;
 
 const PDCS_IDS_FILE_COULDNT_BE_OPENED: u32 = 7152;

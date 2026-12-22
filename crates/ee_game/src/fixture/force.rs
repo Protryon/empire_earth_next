@@ -15,6 +15,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::menu::dialog::Display;
+
 /// `chatobserver`: the chat input opens as an observer's.
 static CHAT_OBSERVER: AtomicBool = AtomicBool::new(false);
 
@@ -31,57 +33,28 @@ pub fn chat_observer_forced() -> bool {
 /// The forced box's message (the same in both runs).
 pub const DIALOG_TEXT: &[u8] = b"Fixture dialog: the same message in both runs.";
 
-/// The message box kinds the command forces (`EE_SCREENS_DIALOG_*`, the command's number).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForcedDialog {
-    Message,
-    Question,
-    YesNoCancel,
-    Password,
-    Cancel,
-}
-
-impl TryFrom<u64> for ForcedDialog {
-    type Error = ();
-
-    fn try_from(number: u64) -> Result<Self, ()> {
-        use crate::menu::dialog as d;
-        Ok(match u32::try_from(number).map_err(|_| ())? {
-            d::EE_SCREENS_DIALOG_MESSAGE => ForcedDialog::Message,
-            d::EE_SCREENS_DIALOG_QUESTION => ForcedDialog::Question,
-            d::EE_SCREENS_DIALOG_YES_NO_CANCEL => ForcedDialog::YesNoCancel,
-            d::EE_SCREENS_DIALOG_PASSWORD => ForcedDialog::Password,
-            d::EE_SCREENS_DIALOG_CANCEL => ForcedDialog::Cancel,
-            _ => return Err(()),
-        })
-    }
-}
-
-impl ForcedDialog {
-    /// The display mode for the modal request.
-    fn screens_kind(self) -> u32 {
-        use crate::menu::dialog as d;
-        match self {
-            ForcedDialog::Message => d::EE_SCREENS_DIALOG_MESSAGE,
-            ForcedDialog::Question => d::EE_SCREENS_DIALOG_QUESTION,
-            ForcedDialog::YesNoCancel => d::EE_SCREENS_DIALOG_YES_NO_CANCEL,
-            ForcedDialog::Password => d::EE_SCREENS_DIALOG_PASSWORD,
-            ForcedDialog::Cancel => d::EE_SCREENS_DIALOG_CANCEL,
-        }
-    }
+/// The message box the command forces by its number: 0 a message with OK, 1 yes or no, 2 yes, no or cancel, 3 a
+/// password, 4 cancel only.
+pub fn forced_dialog(number: u64) -> Option<Display> {
+    Some(match number {
+        0 => Display::Message { show_ok: true },
+        1 => Display::Question,
+        2 => Display::YesNoCancel,
+        3 => Display::Prompt { masked: true },
+        4 => Display::Cancel,
+        _ => return None,
+    })
 }
 
 /// `dialog`: the message box `forced` over the top form.
-pub fn dialog(forced: ForcedDialog) {
-    #[cfg(not(test))]
-    crate::menu::dialog_inputs_ffi::show(
-        forced.screens_kind(),
-        crate::menu::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]),
-        true,
-    );
-    #[cfg(test)]
-    let _ = forced.screens_kind();
+#[cfg(not(test))]
+pub fn dialog(forced: Display) {
+    let request = crate::menu::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]);
+    crate::menu::dialog_inputs_ffi::show(forced, request);
 }
+
+#[cfg(test)]
+pub fn dialog(_forced: Display) {}
 
 /// The message box's ui-state line, read from the foremost modal model: `modal_dialog mode <message|question|yes_no_cancel|password|cancel>`.
 pub fn modal_dialog_line(mode: crate::iced_ui::modal_dialog::DialogMode) -> String {
@@ -110,12 +83,17 @@ mod tests {
 
     #[test]
     fn only_the_five_kinds_are_forced() {
-        for number in 0..=4u64 {
-            let forced = ForcedDialog::try_from(number).expect("a kind");
-            assert_eq!(u64::from(forced.screens_kind()), number);
-            dialog(forced);
+        let forced = [
+            DialogMode::Message { show_ok: true },
+            DialogMode::Question,
+            DialogMode::YesNoCancel,
+            DialogMode::Password,
+            DialogMode::Cancel,
+        ];
+        for (number, mode) in (0..).zip(forced) {
+            assert_eq!(forced_dialog(number).expect("a kind").mode(), mode);
         }
-        assert!(ForcedDialog::try_from(5).is_err());
+        assert!(forced_dialog(5).is_none());
     }
 
     #[test]

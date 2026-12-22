@@ -29,10 +29,8 @@ impl<C: Cpp> DebugSoundHost for Host<C> {
             c.sc_dsu_has_sound()
         };
         if let Some(g) = begun {
-            // Preserve the historical world-read trace for debug sound lookup (0x2ba).
-            let kind = slider as u32 + 1;
             let answer = u32::from(selected) + u32::from(found);
-            sgvw::record(g, &format!("C 698 {kind} 0 0 0 -> {answer}"));
+            sgvw::record(g, &format!("C debug_sound {slider:?} -> {answer}"));
         }
         found
     }

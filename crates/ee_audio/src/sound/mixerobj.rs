@@ -110,7 +110,7 @@ impl Host for Objects {
         engine().mixers.lock().active = m;
     }
     fn stop_music(&mut self, m: MixerId) -> bool {
-        m.conductor().is_some_and(|c| c.set_state(0).is_ok())
+        m.conductor().is_some_and(|c| c.set_running(false).is_ok())
     }
     fn activate(&mut self, m: MixerId) -> bool {
         m.plugin().is_some_and(|p| p.activate().is_ok())

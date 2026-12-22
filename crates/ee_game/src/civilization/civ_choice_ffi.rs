@@ -1,13 +1,10 @@
 //! The civilization choice screen's events use its own model and the game's calls. A posted
 //! civilization load can arrive while another screen is on top.
 
-use crate::civilization::civ_choice::{
-    self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN, EE_SCREENS_TEXT_PDCS_LOAD,
-};
+use crate::civilization::civ_choice::{self, ChoiceCalls, CivChoiceGame, FormHost, EE_SCREENS_PDCS_OPEN};
 use crate::civilization::civ_whole_ffi::Host;
-use crate::menu::menus::EE_SCREENS_TEXT_MESSAGE;
-use crate::ui_host::game_cpp::Ffi;
-use crate::ui_host::{game_calls, game_texts, texts_calls};
+use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
+use crate::ui_host::{game_calls, game_texts};
 
 /// Form 35 (`kFormPredefinedCiv`).
 const FORM_CIV_CHOICE: u32 = 35;
@@ -68,21 +65,7 @@ impl ChoiceCalls<Host> for Ffi {
         Some(entry.mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8).collect())
     }
     fn load(&mut self, file: &[u8], sim_world: &mut ee_sim::World) -> Result<(), u32> {
-        let result = game_texts::put(
-            self,
-            0,
-            EE_SCREENS_TEXT_PDCS_LOAD,
-            0,
-            file,
-            sim_world,
-            crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner,
-        )
-        .expect("civilization load");
-        if result == 0 {
-            Ok(())
-        } else {
-            Err(result)
-        }
+        game_texts::load_civilization(self, file, sim_world)
     }
     fn request(&mut self, sim_world: &mut ee_sim::World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
@@ -104,7 +87,7 @@ impl ChoiceCalls<Host> for Ffi {
             crate::iced_ui::nav_pop(sim_world);
         }
     }
-    fn message(&mut self, text: &[u8], sim_world: &mut ee_sim::World) {
-        texts_calls::put(self, 0, EE_SCREENS_TEXT_MESSAGE, 1, text, sim_world);
+    fn message(&mut self, text: &[u8], _: &mut ee_sim::World) {
+        self.tp_message(EeScreensShimText::of(text), true);
     }
 }
