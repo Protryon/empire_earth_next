@@ -69,7 +69,7 @@ impl NativeComputer {
                 world.units_mut().add_holder(key);
             }
         }
-        world.player_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers = centers;
+        world.player_mut(player).unwrap().computer_mut().unwrap().fields.lists_mut().centers.extend(centers);
         Ok(())
     }
 }

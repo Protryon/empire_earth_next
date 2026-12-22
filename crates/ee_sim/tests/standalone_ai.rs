@@ -4333,7 +4333,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
     ];
     let references = source.update(|w| {
-        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.clone_from(&centers);
+        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.extend(centers.iter().cloned());
         for _ in 0..3 {
             w.units_mut().add_holder(key).unwrap();
         }
@@ -4356,7 +4356,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let _resumed = opponent::Opponent::install(&restored, Some(&ai)).unwrap();
     ai.restore(&restored, None).unwrap();
     restored.inspect(|w| {
-        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers, centers);
+        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers[..], centers);
         assert_eq!(w.units().holders(other), Some(references));
     });
     source.update(|w| w.computer_player_mut(computer).unwrap().fields.lists_mut().centers[1].units.push(193));

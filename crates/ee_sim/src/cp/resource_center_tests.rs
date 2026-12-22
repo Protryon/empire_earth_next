@@ -160,11 +160,11 @@ fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main
     world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
     let f = &mut owner.computer_mut().unwrap().fields;
     f.mLists = Some(Box::default());
-    f.lists_mut().centers = vec![
+    f.lists_mut().centers.extend([
         Box::new(CpCenter { units: vec![resource, 999, resource], main: building, active: true }),
         Box::new(CpCenter { units: vec![], main: 999, active: true }),
         Box::new(CpCenter { units: vec![999], ..Default::default() }),
-    ];
+    ]);
     world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     record.rts.mNumPlayers = 2;
