@@ -914,7 +914,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
 fn player_view_validates_staged_slots_before_install() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    world.stage_player(slot, 1);
+    world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
     world.stage_player(slot, addr as usize);

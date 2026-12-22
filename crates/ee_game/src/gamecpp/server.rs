@@ -5,6 +5,7 @@
 use crate::app::game_options::EeAppOptionsPlayerFields;
 use ee_base::fs::FileHandle;
 
+use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::session::*;
 
 use super::server_direct as sd;
@@ -311,9 +312,9 @@ impl SessHost for session_objs::Frame {
             sd::mbs_equal(a, b)
         }
     }
-    fn player_name_matches(&self, name: &[u8], player: u64, sim_world: &ee_sim::World) -> bool {
+    fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        sd::mbs_iequal(name, &super::player_name(player as P, sim_world))
+        sd::mbs_iequal(name, &super::player_name(player.raw(), sim_world))
     }
     fn record_name(&self, message: u64) -> Vec<u8> {
         super::mrecord::string(message as P).to_vec()
@@ -454,39 +455,40 @@ impl SessHost for session_objs::Frame {
         session_objs::take_connection_request(self.comms, m as P, sim_world);
     }
 
-    fn player(&mut self, index: usize) -> u64 {
-        crate::gamecpp::records::player_at(&self.owner().expect("live session owner").shared(), index) as u64
+    fn player(&mut self, index: usize) -> Option<PlayerHandle> {
+        let shared = self.owner().expect("live session owner").shared();
+        PlayerHandle::from_raw(crate::gamecpp::records::player_at(&shared, index))
     }
-    fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> u64 {
-        super::message::player_by_slot(slot, sim_world) as u64
+    fn player_by_slot(&mut self, slot: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(super::message::player_by_slot(slot, sim_world))
     }
-    fn human(&mut self, player: u64, sim_world: &ee_sim::World) -> bool {
+    fn human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        crate::gamecpp::records::player_is_human(player as P, sim_world)
+        crate::gamecpp::records::player_is_human(player, sim_world)
     }
-    fn player_slot(&mut self, player: u64, sim_world: &ee_sim::World) -> u8 {
-        super::records::player_rts(player as P, sim_world).mSlot
+    fn player_slot(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u8 {
+        super::records::player_rts(player, sim_world).mSlot
     }
-    fn has_human(&mut self, player: u64, sim_world: &ee_sim::World) -> bool {
-        !super::records::with_player(player as P, |p| p.objects.mHumanPlayer, sim_world).is_null()
+    fn has_human(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> bool {
+        !super::records::with_player(player, |p| p.objects.mHumanPlayer, sim_world).is_null()
     }
-    fn player_id(&mut self, player: u64, sim_world: &ee_sim::World) -> u32 {
-        super::records::player_rts(player as P, sim_world).mPlayerID
+    fn player_id(&mut self, player: PlayerHandle, sim_world: &ee_sim::World) -> u32 {
+        super::records::player_rts(player, sim_world).mPlayerID
     }
-    fn set_slot(&mut self, player: u64, slot: u8, sim_world: &mut ee_sim::World) {
+    fn set_slot(&mut self, player: PlayerHandle, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(player as P, |p| p.rts.mSlot = slot, sim_world);
+        super::records::with_player_mut(player, |p| p.rts.mSlot = slot, sim_world);
     }
-    fn set_firewall(&mut self, player: u64, behind: bool, sim_world: &mut ee_sim::World) {
+    fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(player as P, |p| p.fields.mBehindFirewall = behind, sim_world);
+        super::records::with_player_mut(player, |p| p.fields.mBehindFirewall = behind, sim_world);
     }
-    fn set_player_name(&mut self, player: u64, m: u64, sim_world: &mut ee_sim::World) {
+    fn set_player_name(&mut self, player: PlayerHandle, m: u64, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
         // the player's own text (a `WideText`, not a `UWideString` handle: writing it as one broke its buffer, freed
         // with the world after a network game)
         let bytes = super::mrecord::string(m as P);
-        super::records::with_player_mut(player as P, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
+        super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
     }
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
         let _world = super::WorldReadGuard::acquire();
@@ -673,11 +675,15 @@ impl SessHost for session_objs::Frame {
     fn display(&mut self, text: i64, cancel: bool, flag: bool) {
         display(text, cancel, flag);
     }
-    fn chat_player(&mut self, text_id: i64, player: u64, sim_world: &ee_sim::World) {
+    fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &ee_sim::World) {
         // Format the lobby line using the player's name.
         let (text, format, name) = (WStr::new(), WStr::new(), WStr::new());
         wstr::resource(format.0, text_id);
-        sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&super::player_name(player as P, sim_world))]);
+        sd::sprintf(
+            text.0,
+            &wstr::bytes(format.0),
+            &[Arg::Text(&super::player_name(PlayerHandle::opt_raw(player), sim_world))],
+        );
         wstr::resource(name.0, SS_IDS_MSG_GAME);
         wstr::add_chat_game_line(text.0, name.0);
     }

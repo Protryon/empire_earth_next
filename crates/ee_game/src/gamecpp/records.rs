@@ -3,6 +3,7 @@
 //! Copy facts out before callbacks can replace an object or switch sessions.
 
 use ee_sim::app::options_fields::EeAppOptionsFields;
+use ee_sim::ids::PlayerKey;
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit::Unit;
@@ -29,63 +30,59 @@ pub fn edit_world_options<R>(w: P, f: impl FnOnce(&mut EeAppOptionsFields) -> R)
 
 // ---- Players: borrowed from the game's `World`, which owns every `Player` (placed or not yet placed)
 
-/// Read player `pl` (its transitional handle) under a shared borrow of the game's `World`. `None` for 0 or a handle
-/// no live player has. Copy what is needed out: the borrow ends with `read`, and `read` must not call back into the
+/// Read player `pl` under a shared borrow of the game's `World`. `None` without a handle or for
+/// one no live player has. Copy what is needed out: the borrow ends with `read`, and `read` must not call back into the
 /// game (a nested `World` access on this thread panics).
 #[track_caller]
-pub(crate) fn try_with_player<R>(pl: P, read: impl FnOnce(&Player) -> R, sim_world: &ee_sim::World) -> Option<R> {
-    if pl == 0 {
-        return None;
-    }
-    {
-        let world = sim_world;
-        world.player_by_handle(pl as u64).map(read)
-    }
+pub(crate) fn try_with_player<R>(
+    pl: impl PlayerKey,
+    read: impl FnOnce(&Player) -> R,
+    sim_world: &ee_sim::World,
+) -> Option<R> {
+    sim_world.player_by_handle(pl).map(read)
 }
 
 /// Edit player `pl` under the game `World`'s exclusive borrow: [`try_with_player`]'s rules, one writer at a time.
 #[track_caller]
 pub(crate) fn try_with_player_mut<R>(
-    pl: P,
+    pl: impl PlayerKey,
     edit: impl FnOnce(&mut Player) -> R,
     sim_world: &mut ee_sim::World,
 ) -> Option<R> {
-    if pl == 0 {
-        return None;
-    }
-    {
-        let world = &mut *sim_world;
-        world.player_by_handle_mut(pl as u64).map(edit)
-    }
+    sim_world.player_by_handle_mut(pl).map(edit)
 }
 
 /// [`try_with_player`] for a player the caller knows is live (panics otherwise: the C++ dereferenced it).
 #[track_caller]
-pub(crate) fn with_player<R>(pl: P, read: impl FnOnce(&Player) -> R, sim_world: &ee_sim::World) -> R {
+pub(crate) fn with_player<R>(pl: impl PlayerKey, read: impl FnOnce(&Player) -> R, sim_world: &ee_sim::World) -> R {
     try_with_player(pl, read, sim_world).expect("live player")
 }
 
 /// [`try_with_player_mut`] for a player the caller knows is live.
 #[track_caller]
-pub(crate) fn with_player_mut<R>(pl: P, edit: impl FnOnce(&mut Player) -> R, sim_world: &mut ee_sim::World) -> R {
+pub(crate) fn with_player_mut<R>(
+    pl: impl PlayerKey,
+    edit: impl FnOnce(&mut Player) -> R,
+    sim_world: &mut ee_sim::World,
+) -> R {
     try_with_player_mut(pl, edit, sim_world).expect("live player")
 }
 
 /// A copy of player `pl`'s `RTSPlayer` record.
 #[track_caller]
-pub(crate) fn player_rts(pl: P, sim_world: &ee_sim::World) -> EeUnitsRtsPlayerFields {
+pub(crate) fn player_rts(pl: impl PlayerKey, sim_world: &ee_sim::World) -> EeUnitsRtsPlayerFields {
     with_player(pl, |p| p.rts, sim_world)
 }
 
 /// A copy of player `pl`'s saved numbers.
 #[track_caller]
-pub(crate) fn player_saved(pl: P, sim_world: &ee_sim::World) -> EeUnitsPlayerSaved {
+pub(crate) fn player_saved(pl: impl PlayerKey, sim_world: &ee_sim::World) -> EeUnitsPlayerSaved {
     with_player(pl, |p| p.saved, sim_world)
 }
 
 /// `player->GetPlayerID()`.
 #[track_caller]
-pub(crate) fn player_id(pl: P, sim_world: &ee_sim::World) -> u32 {
+pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> u32 {
     with_player(pl, |p| p.rts.mPlayerID, sim_world)
 }
 
@@ -520,8 +517,8 @@ pub fn unit_tile_next(u: P, sim_world: &ee_sim::World) -> P {
 }
 
 /// `player->IsHuman()` (its kind tag)
-pub fn player_is_human(p: P, sim_world: &ee_sim::World) -> bool {
-    ee_sim::units::player_kind::kind_of(sim_world, p as u64) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
+pub fn player_is_human(p: impl PlayerKey, sim_world: &ee_sim::World) -> bool {
+    ee_sim::units::player_kind::kind_of(sim_world, p) == ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human
 }
 
 /// `EEUnitClass::IsSidePart(gate)`: the gate's last part with one before it, or its middle part (second to last
@@ -675,7 +672,7 @@ mod tests {
             assert_eq!(with_player(pl, |p| p.fields.mShareBonus, sim_world), 7);
             assert_eq!(player_rts(pl, sim_world).mPlayerID, 3);
             // no player: None, not a dangling record
-            assert_eq!(try_with_player(0, |p| p.rts.mPlayerID, sim_world), None);
+            assert_eq!(try_with_player(None, |p| p.rts.mPlayerID, sim_world), None);
             assert_eq!(try_with_player_mut(pl + 8, |p| p.rts.mPlayerID, sim_world), None);
             // a second borrow nested inside a writer (e.g. a callback) panics instead of aliasing the `&mut Player`
         });

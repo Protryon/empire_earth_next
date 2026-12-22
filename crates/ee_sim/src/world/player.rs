@@ -129,6 +129,12 @@ impl Player {
         PlayerHandle::opt_u64(self.key)
     }
 
+    /// The handle the player got when a world took it in. No later player in its slot has the same.
+    #[inline]
+    pub fn handle(&self) -> PlayerHandle {
+        self.key.expect("a player has no handle before a world takes it in")
+    }
+
     /// Raw `mPlayerID` value.
     #[allow(clippy::unnecessary_cast)]
     pub fn raw_id(&self) -> u32 {

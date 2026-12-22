@@ -7,6 +7,7 @@
 //! brings its own name and version and cannot overwrite a nested call's slots.
 
 use crate::app::options_fields::EeAppOptionsPlayerFields;
+use crate::ids::PlayerHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
 /// Session synchronization points. Pausing ping is paired with restarting it.
@@ -195,7 +196,7 @@ pub trait SessHost {
     fn load_slot(&self, slot: usize) -> LobbyPlayer;
     fn store_slot(&mut self, slot: usize, player: &LobbyPlayer);
     fn same_name(&self, a: &[u8], b: &[u8], ignore_case: bool) -> bool;
-    fn player_name_matches(&self, name: &[u8], player: u64, sim_world: &crate::World) -> bool;
+    fn player_name_matches(&self, name: &[u8], player: PlayerHandle, sim_world: &crate::World) -> bool;
     fn record_name(&self, message: u64) -> Vec<u8>;
     fn send_player(&mut self, player: &LobbyPlayer, slot: u8, from_server: bool);
     fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields, sim_world: &mut crate::World);
@@ -233,15 +234,15 @@ pub trait SessHost {
 
     // Player lookups and world updates
 
-    fn player(&mut self, index: usize) -> u64;
-    fn player_by_slot(&mut self, slot: i64, sim_world: &crate::World) -> u64;
-    fn human(&mut self, player: u64, sim_world: &crate::World) -> bool;
-    fn player_slot(&mut self, player: u64, sim_world: &crate::World) -> u8;
-    fn has_human(&mut self, player: u64, sim_world: &crate::World) -> bool;
-    fn player_id(&mut self, player: u64, sim_world: &crate::World) -> u32;
-    fn set_slot(&mut self, player: u64, slot: u8, sim_world: &mut crate::World);
-    fn set_firewall(&mut self, player: u64, behind: bool, sim_world: &mut crate::World);
-    fn set_player_name(&mut self, player: u64, m: u64, world: &mut crate::World);
+    fn player(&mut self, index: usize) -> Option<PlayerHandle>;
+    fn player_by_slot(&mut self, slot: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
+    fn human(&mut self, player: PlayerHandle, sim_world: &crate::World) -> bool;
+    fn player_slot(&mut self, player: PlayerHandle, sim_world: &crate::World) -> u8;
+    fn has_human(&mut self, player: PlayerHandle, sim_world: &crate::World) -> bool;
+    fn player_id(&mut self, player: PlayerHandle, sim_world: &crate::World) -> u32;
+    fn set_slot(&mut self, player: PlayerHandle, slot: u8, sim_world: &mut crate::World);
+    fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut crate::World);
+    fn set_player_name(&mut self, player: PlayerHandle, m: u64, world: &mut crate::World);
     fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut crate::World);
     fn remove_player(&mut self, index: u32, sim_world: &mut crate::World);
     fn execute_selection(&mut self, m: u64, sim_world: &mut crate::World);
@@ -282,7 +283,7 @@ pub trait SessHost {
     fn post_migration(&mut self, sim_world: &mut crate::World);
     fn post_pause(&mut self);
     fn display(&mut self, text: i64, cancel: bool, flag: bool);
-    fn chat_player(&mut self, text_id: i64, player: u64, sim_world: &crate::World);
+    fn chat_player(&mut self, text_id: i64, player: Option<PlayerHandle>, sim_world: &crate::World);
     fn chat_text(&mut self, text_id: i64);
     fn close_form(&mut self);
     fn open_form(&mut self, id: i64, sim_world: &mut crate::World);
@@ -992,13 +993,11 @@ fn start_game<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut 
 fn drop_slotless<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &mut crate::World) {
     let mut k = 1u32;
     while k < s.h.world_players() {
-        let p = s.h.player(k as usize);
-        if !s.h.human(p, sim_world) || s.h.player_slot(p, sim_world) != SLOT_NONE {
-            k += 1;
-            continue;
+        let player = s.h.player(k as usize);
+        if player.is_some_and(|p| s.h.human(p, sim_world) && s.h.player_slot(p, sim_world) == SLOT_NONE) {
+            s.h.chat_player(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, player, sim_world);
+            s.h.remove_player(k, sim_world);
         }
-        s.h.chat_player(IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME, p, sim_world);
-        s.h.remove_player(k, sim_world);
         k += 1;
     }
 }
@@ -1015,8 +1014,7 @@ pub fn client_start_game<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &m
 fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
     let r = s.record(m);
     let world_write = s.h.acquire(Lock::WriteWorld);
-    let p = s.h.player(r.u8(1) as usize);
-    if p != 0 {
+    if let Some(p) = s.h.player(r.u8(1) as usize) {
         s.h.set_slot(p, r.u8(2), sim_world);
         if s.h.human(p, sim_world) {
             s.h.set_player_name(p, m, sim_world);
@@ -1213,8 +1211,8 @@ pub fn reconnect_wait_timed_out<H: SessHost + ?Sized>(s: &mut Session<H>, sim_wo
     s.h.set_lowest_cts(ct.wrapping_sub(1));
     let mut i = 1u32;
     while i < s.h.world_players() {
-        let p = s.h.player(i as usize);
-        if s.h.has_human(p, sim_world) {
+        let player = s.h.player(i as usize);
+        if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             let id = s.h.player_id(p, sim_world);
             let slot = s.h.player_slot(p, sim_world);
             let m = s.h.new_record(MSG_MIGRATION_SLOT_INFO, &[i64::from(id), i64::from(slot)]);
@@ -1245,8 +1243,7 @@ pub fn report_laggers<H: SessHost + ?Sized>(h: &mut H, slots: &[u8], flag: bool,
     if s.h.mp_session() {
         if s.h.form_is_current(FORM_MAIN_GAME) {
             for &slot in slots {
-                let p = s.h.player_by_slot(slot as i64, sim_world);
-                if p != 0 {
+                if let Some(p) = s.h.player_by_slot(slot as i64, sim_world) {
                     let id = s.h.player_id(p, sim_world);
                     mask |= lag_bit(i64::from(id));
                 }
@@ -1275,8 +1272,8 @@ pub fn send_slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, sim_world: &crat
     s.h.load_protocol();
     let mut i = 1u32;
     while i < s.h.world_players() {
-        let p = s.h.player(i as usize);
-        if s.h.has_human(p, sim_world) {
+        let player = s.h.player(i as usize);
+        if let Some(p) = player.filter(|&p| s.h.has_human(p, sim_world)) {
             for j in 0..16i64 {
                 s.player = s.h.load_slot(j as usize);
                 if !s.h.player_name_matches(&s.player.name, p, sim_world) {
@@ -1620,7 +1617,7 @@ mod tests {
                 a == b
             }
         }
-        fn player_name_matches(&self, _: &[u8], _: u64, _sim_world: &crate::World) -> bool {
+        fn player_name_matches(&self, _: &[u8], _: PlayerHandle, _sim_world: &crate::World) -> bool {
             false
         }
         fn record_name(&self, _: u64) -> Vec<u8> {
@@ -1694,31 +1691,27 @@ mod tests {
         fn local_input(&mut self, _: u64, _: u8) {}
         fn take_request(&mut self, _: u64, _sim_world: &crate::World) {}
 
-        fn player(&mut self, _: usize) -> u64 {
-            0
+        fn player(&mut self, _: usize) -> Option<PlayerHandle> {
+            None
         }
-        fn player_by_slot(&mut self, slot: i64, _sim_world: &crate::World) -> u64 {
-            if self.playing {
-                slot as u64 + 10
-            } else {
-                0
-            }
+        fn player_by_slot(&mut self, slot: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
+            self.playing.then(|| PlayerHandle::fixture(slot as usize + 10))
         }
-        fn human(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+        fn human(&mut self, _: PlayerHandle, _sim_world: &crate::World) -> bool {
             false
         }
-        fn player_slot(&mut self, _: u64, _sim_world: &crate::World) -> u8 {
+        fn player_slot(&mut self, _: PlayerHandle, _sim_world: &crate::World) -> u8 {
             0
         }
-        fn has_human(&mut self, _: u64, _sim_world: &crate::World) -> bool {
+        fn has_human(&mut self, _: PlayerHandle, _sim_world: &crate::World) -> bool {
             false
         }
-        fn player_id(&mut self, player: u64, _sim_world: &crate::World) -> u32 {
-            player as u32 - 10
+        fn player_id(&mut self, player: PlayerHandle, _sim_world: &crate::World) -> u32 {
+            player.raw() as u32 - 10
         }
-        fn set_slot(&mut self, _: u64, _: u8, _sim_world: &mut crate::World) {}
-        fn set_firewall(&mut self, _: u64, _: bool, _sim_world: &mut crate::World) {}
-        fn set_player_name(&mut self, _: u64, _: u64, _: &mut crate::World) {}
+        fn set_slot(&mut self, _: PlayerHandle, _: u8, _sim_world: &mut crate::World) {}
+        fn set_firewall(&mut self, _: PlayerHandle, _: bool, _sim_world: &mut crate::World) {}
+        fn set_player_name(&mut self, _: PlayerHandle, _: u64, _: &mut crate::World) {}
         fn reconnect(&mut self, _: usize, _: u8, _sim_world: &mut crate::World) {}
         fn remove_player(&mut self, _: u32, _sim_world: &mut crate::World) {}
         fn execute_selection(&mut self, m: u64, _sim_world: &mut crate::World) {
@@ -1765,7 +1758,7 @@ mod tests {
         fn post_migration(&mut self, _sim_world: &mut crate::World) {}
         fn post_pause(&mut self) {}
         fn display(&mut self, _: i64, _: bool, _: bool) {}
-        fn chat_player(&mut self, _: i64, _: u64, _sim_world: &crate::World) {}
+        fn chat_player(&mut self, _: i64, _: Option<PlayerHandle>, _sim_world: &crate::World) {}
         fn chat_text(&mut self, _: i64) {}
         fn close_form(&mut self) {}
         fn open_form(&mut self, _: i64, _sim_world: &mut crate::World) {}
