@@ -364,7 +364,7 @@ fn rule(host: &mut impl LobbyHost, rule_id: u32, arg: u32, sim_world: &mut ee_si
 fn player_rgb(color_index: u32) -> [u8; 3] {
     #[cfg(not(test))]
     {
-        let rgb = ee_data::tables::player_color(color_index as usize, 0);
+        let rgb = crate::gamecpp::database::data().player_color(color_index as usize, 0);
         [
             (rgb[0].clamp(0.0, 1.0) * 255.0).round() as u8,
             (rgb[1].clamp(0.0, 1.0) * 255.0).round() as u8,

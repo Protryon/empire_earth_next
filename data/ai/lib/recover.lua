@@ -222,13 +222,15 @@ function M.step(view, mem, sites)
                 S.tried[op.site] = true
             end
             S.op, S.urgent = nil, nil
-        elseif g ~= nil and now - (op.ordered or 0) >= M.ORDER_MS then
-            op.ordered = now
-            local target = units[1] or towers[1]
-            if target ~= nil then
-                ai.attack(g.units, target)
-            else
-                ai.move(g.units, op.x, op.y)
+        elseif g ~= nil then
+            if now - (op.ordered or 0) >= M.ORDER_MS then
+                op.ordered = now
+                local target = units[1] or towers[1]
+                if target ~= nil then
+                    ai.attack(g.units, target)
+                else
+                    ai.move(g.units, op.x, op.y)
+                end
             end
             for _, id in ipairs(g.units) do
                 G.committed[id] = true

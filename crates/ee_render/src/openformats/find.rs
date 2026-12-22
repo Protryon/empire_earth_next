@@ -8,8 +8,10 @@ use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
 use ee_base::png::{png_to_picture, png_to_texture, Failure, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
-use ee_sim::geom::graphic::GraphicGeometry;
+use ee_sim::geom::catalog::{CatalogBuilder, ModelCatalog};
+use ee_sim::geom::graphic::{GraphicGeometry, ModelKey};
 use ee_sim::geom::model_info::ModelInfo;
+use ee_sim::geom::model_library::ModelTree;
 use ee_sim::geom::model_store::{CemModel, SharedFrames};
 use std::sync::Mutex;
 
@@ -109,7 +111,12 @@ impl ModelSource {
             .map_err(|f| FindError::Invalid { file, problem: f.0 })
     }
 
-    fn geometry(self, host: &impl OpenFormatHost, shared: &[(u32, i32)]) -> Option<GraphicGeometry> {
+    fn geometry(
+        self,
+        host: &impl OpenFormatHost,
+        shared: &[(u32, i32)],
+        keep: impl FnOnce(&CemModel),
+    ) -> Option<GraphicGeometry> {
         let directory = directory_of(&self.file);
         let mut fetch = |uri: &[u8]| {
             let mut buffer = directory.to_vec();
@@ -118,6 +125,7 @@ impl ModelSource {
         };
         match ee_models::geometry(&self.source, Some(&mut fetch), SharedFrames(shared))? {
             ee_models::Geometry::Model(model) => {
+                keep(&model);
                 Some(GraphicGeometry::from_model(&ModelInfo::from_cem(&model, shared)))
             }
             ee_models::Geometry::Radius(radius) => {
@@ -127,22 +135,43 @@ impl ModelSource {
     }
 }
 
-#[derive(Eq, PartialEq, Ord, PartialOrd)]
-struct ModelKey {
-    name: Vec<u8>,
-    frames: Vec<(u32, i32)>,
-}
-
 /// One graphic table's model geometry. Normal media loads retain their
 /// existing error reporting for invalid files if the game requests them.
 pub struct GraphicDefinitions<H> {
     host: H,
     models: std::collections::BTreeMap<ModelKey, GraphicGeometry>,
+    catalog: Option<CatalogBuilder>,
 }
 
 impl<H: OpenFormatHost> GraphicDefinitions<H> {
     pub fn new(host: H) -> Self {
-        Self { host, models: Default::default() }
+        Self { host, models: Default::default(), catalog: None }
+    }
+
+    /// Keep every decoded model for [`Self::finish_catalog`].
+    pub fn with_catalog(host: H) -> Self {
+        Self { catalog: Some(Default::default()), ..Self::new(host) }
+    }
+
+    /// The geometry of the row at `index` of the graphic table, which joins the catalog.
+    pub fn for_row(
+        &mut self,
+        index: usize,
+        shared: &[u8],
+        parts: [&[u8]; EE_DATA_GRAPHIC_STATES],
+        fields: &ee_data::tables::EeDataGraphicObjectFields,
+    ) -> GraphicGeometry {
+        if let Some(catalog) = &mut self.catalog {
+            catalog.add_row(index, shared, parts, fields);
+        }
+        if fields.mMediaIndex == 0 {
+            return GraphicGeometry::default();
+        }
+        self.for_graphic(shared, parts, fields)
+    }
+
+    pub fn finish_catalog(self) -> ModelCatalog {
+        self.catalog.unwrap_or_default().finish()
     }
 
     fn model(&mut self, name: &[u8], frames: &[(u32, i32)]) -> GraphicGeometry {
@@ -155,7 +184,13 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
         }
         let model = ModelSource::find(&self.host, name)
             .ok()
-            .and_then(|source| source.geometry(&self.host, frames))
+            .and_then(|source| {
+                source.geometry(&self.host, frames, |model| {
+                    if let Some(catalog) = &mut self.catalog {
+                        catalog.add_model(key.clone(), ModelTree::from_cem(model, frames));
+                    }
+                })
+            })
             .unwrap_or_default();
         self.models.insert(key, model.clone());
         model
@@ -260,4 +295,4 @@ fn report_texture_read(path: Option<&Mutex<FsPath>>, name: &[u8]) {
 
 #[cfg(test)]
 #[path = "find_tests.rs"]
-mod tests;
+pub(crate) mod tests;

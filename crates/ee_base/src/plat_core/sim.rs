@@ -1,7 +1,7 @@
 //! The headless simulation's switches: switches the game reads and writes, and
 //! `debug_output`'s handler. TEST ONLY; all off in EE-AOC.exe.
 
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 /// `DebugHandler`: `None` is the default.
@@ -24,27 +24,34 @@ impl Switch {
     }
 }
 
-/// An atomic u32 simulation switch (`get` / `set`).
-pub struct SwitchU32(AtomicU32);
+/// An on/off simulation switch.
+pub struct Flag(AtomicBool);
 
-impl SwitchU32 {
-    pub(crate) const fn new(value: u32) -> Self {
-        Self(AtomicU32::new(value))
-    }
-
-    pub fn get(&self) -> u32 {
+impl Flag {
+    pub fn get(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
 
-    pub fn set(&self, value: u32) {
-        self.0.store(value, Ordering::Relaxed);
+    pub fn set(&self, on: bool) {
+        self.0.store(on, Ordering::Relaxed);
     }
 }
 
-pub static SIM_MODE: Switch = Switch::new(0);
-pub static SIM_RUN: Switch = Switch::new(0);
-pub static SIM_SEED_SET: Switch = Switch::new(0);
-pub static SIM_SEED: SwitchU32 = SwitchU32::new(0);
+/// This process is the headless simulation.
+pub static SIM_MODE: Flag = Flag(AtomicBool::new(false));
+/// The headless simulation's game may tick.
+pub static SIM_RUN: Flag = Flag(AtomicBool::new(false));
+/// The seed every game starts with, in place of its own.
+static SIM_SEED: Mutex<Option<u32>> = Mutex::new(None);
+
+pub fn sim_seed() -> Option<u32> {
+    *SIM_SEED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn set_sim_seed(seed: Option<u32>) {
+    *SIM_SEED.lock().unwrap_or_else(PoisonError::into_inner) = seed;
+}
+
 pub static SIM_PORT_OFFSET: Switch = Switch::new(0);
 
 /// The display EE-SIM's game sees (logical size and pixels): the one the simulation goldens were made with (the
@@ -56,7 +63,7 @@ pub const SIM_DISPLAY_SIZE: (i32, i32) = (1728, 1084);
 
 /// `SIM_DISPLAY_SIZE` in EE-SIM (`SIM_MODE`); None in the game, which asks the real display.
 pub fn sim_display_size() -> Option<(i32, i32)> {
-    (SIM_MODE.get() != 0).then_some(SIM_DISPLAY_SIZE)
+    SIM_MODE.get().then_some(SIM_DISPLAY_SIZE)
 }
 
 static DEBUG_HANDLER: Mutex<DebugHandler> = Mutex::new(None);
@@ -100,26 +107,26 @@ mod tests {
     fn switches_start_off() {
         // under the lock: message.rs's simulation_mode_writes_no_message_box sets SIM_MODE for a moment
         let _guard = test_globals();
-        assert_eq!(SIM_MODE.get(), 0);
-        assert_eq!(SIM_RUN.get(), 0);
-        assert_eq!(SIM_SEED.get(), 0);
+        assert!(!SIM_MODE.get());
+        assert!(!SIM_RUN.get());
+        assert_eq!(sim_seed(), None);
     }
 
     #[test]
     fn the_simulation_has_a_fixed_display() {
         let _guard = test_globals();
         assert_eq!(sim_display_size(), None);
-        SIM_MODE.set(1);
+        SIM_MODE.set(true);
         assert_eq!(sim_display_size(), Some((1728, 1084)));
-        SIM_MODE.set(0);
+        SIM_MODE.set(false);
     }
 
     #[test]
     fn set_is_seen_by_get() {
         let _guard = test_globals();
-        SIM_SEED_SET.set(1);
-        assert_eq!(SIM_SEED_SET.get(), 1);
-        SIM_SEED_SET.set(0);
+        set_sim_seed(Some(7));
+        assert_eq!(sim_seed(), Some(7));
+        set_sim_seed(None);
     }
 
     #[test]

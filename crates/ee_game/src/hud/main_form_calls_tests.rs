@@ -221,18 +221,17 @@ fn the_gate_and_the_wall() {
     let mut f = Fake::default();
     f.answer("mf_find_gate_wall", &[1, 0]).out("mf_find_gate_wall", 3);
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), Some(3));
-    assert_eq!(f.calls(), "mf_tile_x(10)\nmf_tile_y(11)\nmf_find_gate_wall(out)");
+    assert_eq!(f.calls(), "mf_find_gate_wall([10, 11], out)");
     assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), None);
     // the wall's preview: each tile, then the running placement's wall or the form's
     assert_eq!(
         calls(|h, world| h.preview_wall(&[[1, 2], [3, 4]], world)),
-        "mf_tiles_clear()\nmf_tile_x(1)\nmf_tile_y(2)\nmf_tiles_add()\nmf_tile_x(3)\nmf_tile_y(4)\nmf_tiles_add()\n\
-         mf_has_wall(form)\nmf_preview_wall_form(form)"
+        "mf_has_wall(form)\nmf_preview_wall_form(form, [[1, 2], [3, 4]])"
     );
     let mut f = Fake::default();
     f.answer("mf_has_wall", &[1]);
     run(&mut f, |h, world| h.preview_wall(&[], world));
-    assert_eq!(f.calls(), "mf_tiles_clear()\nmf_has_wall(form)\nmf_preview_wall_call(form)");
+    assert_eq!(f.calls(), "mf_has_wall(form)\nmf_preview_wall_call(form, [])");
     assert_eq!(calls(|h, world| h.end_gate(world)), "mf_gate_terminate(form)");
     assert_eq!(calls(|h, world| h.end_wall(world)), "mf_wall_terminate(form)");
 }

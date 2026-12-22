@@ -103,7 +103,8 @@ impl PostGameHost for GameHost {
     fn history(&mut self, sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         let begun = sgvw::begin();
         let level = crate::ui_runtime::uit_direct::sbt_game_resources(sim_world) as i32 as usize;
-        let levels = ee_data::tables::starting_resources(level).map_or([0; 5], |r| r.mAmounts.map(|v| v as u32));
+        let levels =
+            crate::gamecpp::database::data().starting_resources(level).map_or([0; 5], |r| r.mAmounts.map(|v| v as u32));
         let out = post_game_calls::history(&self.archive, levels);
         if let Some(g) = begun {
             sgvw::record(g, &format!("PH {out:?}"));

@@ -3,7 +3,7 @@
 use ee_base::fs::path_obj::FsPath;
 use ee_base::fs::FileHandle;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 pub(crate) struct Handle(AtomicUsize);
@@ -45,18 +45,11 @@ impl<T: Copy + Default> Slot<T> {
     pub(crate) fn set(&self, value: T) {
         *self.lock() = value;
     }
-    pub(crate) fn take(&self) -> T {
-        std::mem::take(&mut *self.lock())
-    }
 }
 /// The unit model sound the debug screen has selected.
 pub(crate) static DEBUG_SOUND: Slot<SoundObjectHandle> = Slot(Mutex::new(SoundObjectHandle::NONE));
-/// The lobby's loaded file, the start check's, the campaign editor's spec and scenario file.
+/// The lobby's loaded file.
 pub(crate) static LOBBY_FILE: FileSlot = FileSlot::new();
-pub(crate) static LL_CHECK: FileSlot = FileSlot::new();
-pub(crate) static CAMPAIGN_EDITOR_SPEC: FileSlot = FileSlot::new();
-pub(crate) static CAMPAIGN_EDITOR_FILE: FileSlot = FileSlot::new();
-pub(crate) static CEM_BYTE: AtomicU8 = AtomicU8::new(0);
 
 // Reset and the picker enumerate synchronously on the UI thread. Keep
 // the paths on that thread with their result lists and drop the copied

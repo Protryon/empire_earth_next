@@ -44,7 +44,7 @@ pub type EeScenarioCapVersion = (u32, u32);
 pub enum CaptureSave {
     Element(ScenarioElementKind, ScenarioElementId),
     Manager(ScenarioManagerId),
-    Groups(u64),
+    Groups(crate::ids::PlayerHandle),
 }
 
 /// One detached sample of scene fields used together by capture records.
@@ -236,8 +236,8 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
         self.save(CaptureSave::Manager(manager));
     }
 
-    fn player(&mut self, player: u64) {
-        let state = capture_player(self.world, player, 0);
+    fn player(&mut self, player: crate::ids::PlayerHandle) {
+        let state = capture_player(self.world, Some(player), 0);
         for v in state.resources {
             self.record.i32(v);
         }
@@ -703,7 +703,7 @@ pub(super) fn effect_tail(
     world: &crate::World,
     lists: &ScenarioLists<'_>,
     effect: &super::fields::EeScenarioEffectFields,
-    players: &[u64],
+    players: &[Option<crate::ids::PlayerHandle>],
 ) {
     effect_units(record, world, lists, effect);
     effect_players(record, world, players);
@@ -711,11 +711,11 @@ pub(super) fn effect_tail(
 }
 
 /// The roster and groups belong to the same generation as the manager tail.
-fn effect_players(r: &mut Record, world: &crate::World, players: &[u64]) {
+fn effect_players(r: &mut Record, world: &crate::World, players: &[Option<crate::ids::PlayerHandle>]) {
     r.u32(players.len() as u32);
     for &player in players {
-        r.u32((player != 0) as u32);
-        if player == 0 {
+        r.u32(b(player.is_some()));
+        if player.is_none() {
             continue;
         }
 

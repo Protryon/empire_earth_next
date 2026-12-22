@@ -1,0 +1,91 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4496,4 +4496,83 @@
+ end
+
++-- Let idle guards near a completed hospital recover between fights.
++-- They remain available for new orders from their group or the militia.
++local function guard_rest(view, memory, a)
++    if view.era < ERA.copper or memory.t.deathmatch or view.time ~= a.pool_t
++            or G.over_share(700) then return end
++    local now = view.time
++    if a.ward then
++        for _, id in ipairs(ai.keys(a.ward)) do
++            local last = a.ward[id]
++            local u, h = ai.unit(id), ai.unit(last.site)
++            local why
++            if not u or (u.hp or 0) <= 0 then
++                why = "lost"
++            elseif not h or (h.hp or 0) <= 0 then
++                why = "site"
++            else
++                if R.d2(u.x, u.y, h.x, h.y) <= 16 then last.near = 1 end
++                if u.hp * 10 >= u.hp_max * 9 then
++                    why = "well"
++                elseif now - last.start >= 120000 then
++                    why = "time"
++                end
++            end
++            if why then
++                print(string.format("classic_lua clinic.end id=%d why=%s near=%d ms=%d hp=%d gain=%d",
++                    id, why, last.near, now - last.start, u and u.hp or 0, u and u.hp - last.hp or 0))
++                a.ward[id] = nil
++            end
++        end
++    end
++    local x, y = view.town_x, view.town_y
++    if x < 0 or view.threat_strength > 0 or a.push_hold then return end
++    local g = G.role(a, "pool")
++    if not g or g.task ~= "defend" or g.state ~= "arrived" or #g.units < 3 then return end
++    local sites = ai.units{type = C.hospital, built = true, near = {x, y, 12}, limit = 4}
++    if #sites == 0 then return end
++    local wards = {}
++    for _, id in ipairs(sites) do
++        local h = ai.unit(id)
++        if h and (h.hp or 0) > 0 and not R.danger_at(memory, h.x, h.y)
++                and #ai.seen{enemy=true, armed=true, near={h.x,h.y,8}, limit=1} == 0 then
++            wards[#wards + 1] = h
++        end
++    end
++    if #wards == 0 then return end
++    local col = ai.get(g.units, {"hp", "hp_max"})
++    local patient, site, dist
++    for i, id in ipairs(g.units) do
++        local hp, mx = col.hp[i], col.hp_max[i]
++        if hp and mx and hp > 0 and hp * 10 < mx * 9 and not G.committed[id]
++                and not (a.ward and a.ward[id])
++                and (not patient or hp * patient.hp_max < patient.hp * mx) then
++            local u = ai.unit(id)
++            if u and not u.inside and u.action == "idle" and (u.speed or 0) > 0
++                    and R.d2(u.x, u.y, x, y) <= 100 then
++                local closest, dd
++                for _, h in ipairs(wards) do
++                    local d = R.d2(u.x, u.y, h.x, h.y)
++                    if not dd or d < dd then closest, dd = h, d end
++                end
++                if dd > 16 and dd <= 14 * 14 and ai.reach(u.x, u.y, closest.x, closest.y)
++                        and not R.tower_risk(memory, u, closest, true) then
++                    local tech, kind = U.class_tech(view, u.type), R.class_of(u.type).ai_kind
++                    if not (tech and tech.obsolete) and kind ~= 0x10 and kind ~= 0x14 then
++                        patient, site, dist = u, closest, dd
++                    end
++                end
++            end
++        end
++    end
++    if not patient then return end
++    if ai.move({patient.id}, site.x, site.y, {forced = false}) == "ok" then
++        a.ward = a.ward or {}
++        a.ward[patient.id] = {site = site.id, start = now, hp = patient.hp, near = 0}
++        print(string.format("classic_lua clinic.visit id=%d cls=%s site=%d x=%d y=%d hp=%d max=%d d=%d",
++            patient.id, patient.type, site.id, site.x, site.y, patient.hp, patient.hp_max, dist))
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4596,3 +4675,4 @@
+             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+     end
++    guard_rest(view, memory, a)
+ end

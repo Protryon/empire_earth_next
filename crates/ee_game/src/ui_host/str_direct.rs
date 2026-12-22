@@ -60,11 +60,7 @@ pub(crate) fn clear(w: usize) {
 
 /// Screen resources are immutable. Preserve the previous text on a missing ID.
 fn resource(id: u16) -> Option<&'static [u8]> {
-    let text = crate::hud::hud_direct::resource_string(i64::from(id));
-    if text.is_none() {
-        ee_base::error::record_native_error(1814);
-    }
-    text.map(until_nul)
+    crate::hud::hud_direct::resource_string(i64::from(id)).map(until_nul)
 }
 
 fn get_string(id: i32, w: usize) -> i32 {
@@ -191,8 +187,14 @@ pub(crate) fn pdcs_name_reset() {
     clear(scratch(S::kScratchPdcsName));
 }
 /// `EEScratch<UWideString>(kScratchLobbyMissing) = ""`.
-pub(crate) fn lobby_missing_clear() {
-    wstr::assign(scratch(S::kScratchLobbyMissing), b"");
+/// The last saved-game check's problems, each ended by a line break.
+pub(crate) fn lobby_missing_set(lines: &[Vec<u8>]) {
+    let mut text = Vec::new();
+    for line in lines {
+        text.extend_from_slice(line);
+        text.push(b'\n');
+    }
+    wstr::assign(scratch(S::kScratchLobbyMissing), &text);
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
@@ -654,7 +656,6 @@ impl PortraitHelp {
             Self::Improvement => IDS_LEFT_RIGHT_CLICK_TO_CANCEL_IMPROVEMENT,
         };
         let Some(format) = crate::hud::hud_direct::resource_string(i64::from(id)) else {
-            ee_base::error::record_native_error(1814);
             return String::new();
         };
         // Improvement names can arrive as NUL-terminated resource bytes.

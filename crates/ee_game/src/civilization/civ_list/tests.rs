@@ -21,7 +21,7 @@ fn list_text_stops_at_nul_and_counts_stray_bytes_as_characters() {
     assert_eq!(prefix(text, 2), b"A\xc3\x89");
     assert_eq!(prefix(text, 8), b"A\xc3\x89\xff");
     assert_eq!(lower(text), b"a\xc3\xa9\xff\0TAIL");
-    assert_eq!(mbs_icmp(text, b"a\xc3\xa9\xff"), 0);
+    assert_eq!(compare_no_case(text, b"a\xc3\xa9\xff"), Ordering::Equal);
 }
 
 #[test]

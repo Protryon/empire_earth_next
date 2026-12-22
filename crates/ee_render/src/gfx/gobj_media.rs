@@ -348,3 +348,7 @@ impl GraphicMedia<'_> {
 #[cfg(test)]
 #[path = "gobj_media_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "catalog_tests.rs"]
+mod catalog_tests;

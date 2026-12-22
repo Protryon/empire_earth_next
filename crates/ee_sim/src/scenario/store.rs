@@ -606,14 +606,14 @@ pub fn dialog_portrait_in(
     world: &crate::World,
     unit_type: u32,
 ) -> Option<crate::world::unit_class_fields::ButtonHandle> {
-    let player = crate::world::WorldView::header_of(world)?.current_player_handle()?;
+    let player = crate::world::WorldView::header_of(world)?.current_player_key()?;
     dialog_portrait_for(world, unit_type, player)
 }
 
 fn dialog_portrait_for(
     world: &crate::World,
     unit_type: u32,
-    player: u64,
+    player: crate::ids::PlayerHandle,
 ) -> Option<crate::world::unit_class_fields::ButtonHandle> {
     let kind = unit_type as usize;
     world.unit_classes().handle_at(kind)?;
@@ -679,7 +679,7 @@ mod tests {
         world.unit_classes_mut().insert(class, UnitClass::new());
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(Some(class)));
         let mut player = Box::new(Player::new());
-        let handle = world.name_player(&mut player);
+        let handle = crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap();
         player.objects.upgrades = vec![upgrade; 3];
         world.set_player(PlayerId::new(1).unwrap(), player);
         let portrait = |world: &crate::World, kind| dialog_portrait_for(world, kind, handle).map(|button| button.raw());

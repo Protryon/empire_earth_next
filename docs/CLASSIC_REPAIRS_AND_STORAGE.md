@@ -315,6 +315,13 @@ simpler maritime exemption again. Five selected cases give very
 little evidence on when diverting soldiers pays.
 
 
+## Following the builders
+
+The [worker and site replay](CLASSIC_FOUNDATIONS.md) identified trees,
+farms and guard towers on tiles away from the building's anchor.
+Checking the whole footprint removed repeat losses on both sets of
+16 maps.
+
 ## Reproduction
 
 Start with the [Bash functions](CLASSIC_BUILDING_PRESSURE.md#reproduction)

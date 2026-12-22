@@ -194,9 +194,6 @@ impl Event {
     pub fn new(manual: bool) -> Self {
         Event { state: Mutex::default(), manual }
     }
-    pub fn is_manual(&self) -> bool {
-        self.manual
-    }
     pub fn is_set(&self) -> bool {
         lock(&self.state).signaled
     }

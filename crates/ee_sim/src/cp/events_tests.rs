@@ -5,10 +5,17 @@ use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
 use super::placement_tests::{era, Fake};
+use crate::ids::PlayerHandle;
 
 impl Fake {
-    fn human_seats(&self) -> Vec<u64> {
-        self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()
+    fn human_seats(&self) -> Vec<PlayerHandle> {
+        self.players
+            .iter()
+            .enumerate()
+            .skip(1)
+            .filter(|(_, p)| p.0)
+            .map(|(i, _)| PlayerHandle::fixture(0x500 + i))
+            .collect()
     }
     fn policy(&self, deathmatch: bool) -> PopulationPolicy {
         PopulationPolicy::resolve(
@@ -75,7 +82,7 @@ fn population_exemption_differs_from_an_empty_roster() {
     assert_eq!(h.policy(false), PopulationPolicy::OwnLimit(100));
     h.rec.mIgnoreOthers = true;
     assert_eq!(h.policy(false), PopulationPolicy::KeepCap);
-    assert_eq!(h.human_seats(), vec![0x501]);
+    assert_eq!(h.human_seats(), vec![PlayerHandle::fixture(0x501)]);
 }
 
 fn work_out_population(h: &mut Fake) {
@@ -83,7 +90,7 @@ fn work_out_population(h: &mut Fake) {
         h.policy(false),
         &h.rec,
         [1.0, 1.0],
-        |player| h.players[(player - 0x500) as usize].1,
+        |player| h.players[player.raw() - 0x500].1,
         || h.cheats & CP_CHEAT_POP_BAND != 0,
     );
     if let Some(cap) = cap {
@@ -95,14 +102,17 @@ fn work_out_population(h: &mut Fake) {
 fn population_counts_all_humans_before_consulting_band_even_when_disabled() {
     let fields = EeCpFields { mPopLimitAdjustmentEasy: 100, ..Default::default() };
     let queries = std::cell::RefCell::new(Vec::new());
-    let policy = PopulationPolicy::Humans { own: 100, players: vec![8, 4, 2] };
+    let policy = PopulationPolicy::Humans {
+        own: 100,
+        players: vec![PlayerHandle::fixture(8), PlayerHandle::fixture(4), PlayerHandle::fixture(2)],
+    };
     assert_eq!(
         population_cap(
             policy,
             &fields,
             [1.0, 1.0],
             |player| {
-                queries.borrow_mut().push(player);
+                queries.borrow_mut().push(player.raw());
                 85
             },
             || {
@@ -333,7 +343,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-    let owner = world.name_player(&mut player);
+    let owner = crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap();
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
@@ -359,8 +369,8 @@ fn retirement_visibility_stops_at_first_viewer_in_roster_order() {
     let retired = CP_RETIRED_TYPES[0];
     let units = [(7, retired), (3, 0), (6, retired), (2, retired)];
     assert_eq!(
-        unseen_retirements(&[9, 4], units.into_iter(), |unit, seat| {
-            queries.push((unit, seat));
+        unseen_retirements(&[PlayerHandle::fixture(9), PlayerHandle::fixture(4)], units.into_iter(), |unit, seat| {
+            queries.push((unit, seat.raw()));
             unit == 6
         }),
         vec![7, 2]
@@ -375,7 +385,7 @@ fn favorite_history_records_the_retained_type_when_no_class_passes() {
     let mut world = crate::World::new();
     let mut p = Box::new(crate::world::Player::new_computer());
     p.computer_mut().unwrap().fields.mLists = Some(Box::default());
-    let player = world.register_unplaced_player(p);
+    let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
     for selected in [Some(23), None] {
         FavoriteChoice { player, domain: EE_CP_FAVORITE_SEA, selected }.apply_in(&mut world);
     }
