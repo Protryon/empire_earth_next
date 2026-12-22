@@ -1183,3 +1183,113 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     assert!(store.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
     assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.gameplay_seed())), before);
 }
+
+/// What a tick delivers, in order, with the World each delivery finds. The three calls that edit the World several
+/// times are the host's own; the edits between them queue notices as the game's do.
+#[test]
+fn a_connected_tick_delivers_its_outputs_in_order() {
+    struct Host {
+        store: WorldStore,
+        trace: std::sync::Mutex<Vec<String>>,
+    }
+    impl Host {
+        /// The game's edit: what it queued is delivered before it returns.
+        fn edit<R>(&self, edit: impl FnOnce(&mut World) -> R) -> R {
+            let (result, batch) = self.store.commit_at(std::panic::Location::caller(), edit);
+            if let Some(batch) = batch {
+                self.deliver(batch);
+            }
+            result
+        }
+        fn note(&self, what: &str) {
+            let line = self.store.inspect(|world| {
+                let saved = world.saved_physics();
+                let areas = world.active_area_effects.items.len();
+                format!(
+                    "{what} time {} area {} areas {areas} done {} seed {}",
+                    saved.mGameTime,
+                    saved.mAreaEffectsClock,
+                    saved.mNumTicksDone,
+                    world.gameplay_seed()
+                )
+            });
+            self.trace.lock().unwrap().push(line);
+        }
+    }
+    impl GameWorld for Host {
+        fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
+            Access::Connected { store: &self.store, sink: self }
+        }
+    }
+    impl OutputSink for Host {
+        fn deliver(&self, batch: OutputBatch<'_>) {
+            for output in batch.into_records() {
+                let ee_sim::world::outputs::Output::ProposeReplant { unit_id } = output else {
+                    self.note("other");
+                    continue;
+                };
+                self.note(&format!("replant {}", unit_id.raw()));
+                // A handler edits the World as well. Its notice comes before the rest of this batch.
+                if unit_id.raw() < 100 {
+                    self.edit(|world| world.request_replant(unit_id.raw() + 100));
+                }
+            }
+        }
+    }
+
+    let host = Host { store: WorldStore::default(), trace: Default::default() };
+    host.store.update(|world| {
+        world.set_standalone_rate(2, 1.);
+        world.restore_gameplay_seed(123);
+        world.storms.install_manager(1);
+        install_active_area(world);
+    });
+    set_fixture_clock(&host.store, |clock| {
+        clock.mTicksToProcess = 1;
+        clock.mAreaEffectsClock = 1800.;
+    });
+    // left by an earlier edit that did not deliver
+    let queue = |ids: [u32; 2]| host.store.update(|world| ids.map(|id| world.request_replant(id)));
+    let tick = TickDriver::begin(&host, 1).unwrap();
+    let weather =
+        host.edit(|world| tick.civilization(CivilizationInputs::default(), world).0.after_civilization(world));
+    queue([1, 2]);
+    let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
+    let (storms, sample) = weather.weather_connected(0.1, 0.25, Some(manager), &host.store, &host);
+    host.note(&format!("weather {:08x}", sample.yaw.to_bits()));
+    let (paths, _) = host.edit(|world| storms.advance_storms(world));
+    queue([3, 4]);
+    let area = paths.after_weather_connected(&host.store, &host);
+    assert!(area.area_due);
+    host.note("after the areas");
+    let (after, capture) = host.edit(|world| area.after_area(world).update_units(None, world));
+    capture.unwrap();
+    let (completion, ai) = host.edit(|world| after.after_effects().after_calamities(world).after_log(false, &0, world));
+    assert!(ai.is_none());
+    queue([5, 6]);
+    completion.finish_connected(23, &host.store, &host);
+    host.note("done");
+    assert!(host.store.update(World::take_outputs).is_none());
+    let trace = host.trace.into_inner().unwrap();
+    // Taken from the tick that locked the store by itself in each of the three calls.
+    assert_eq!(
+        trace,
+        [
+            "replant 1 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 101 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 2 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "replant 102 time 500 area 1800 areas 1 done 0 seed 28854610",
+            "weather 3f28476e time 500 area 1800 areas 1 done 0 seed 1248692941",
+            "replant 3 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 103 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 4 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "replant 104 time 500 area 1800 areas 1 done 0 seed 858830767",
+            "after the areas time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 5 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 105 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 6 time 500 area 300 areas 0 done 0 seed 858830767",
+            "replant 106 time 500 area 300 areas 0 done 0 seed 858830767",
+            "done time 500 area 300 areas 0 done 1 seed 858830767",
+        ]
+    );
+}
