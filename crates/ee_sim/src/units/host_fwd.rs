@@ -129,7 +129,9 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.mTechnologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology))
                 .map_or(0, crate::ids::TechNodeId::to_raw);
-            crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+                crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
+            }
         },
         sim_world,
     );

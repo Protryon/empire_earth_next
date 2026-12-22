@@ -10,14 +10,14 @@ use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
 use crate::astar::cm_query::PathRegion;
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::{cm_queries, objects};
-use crate::ids::AreaHandle;
+use crate::ids::{AreaHandle, PlayerHandle};
 
 /// Keep both continent queries and the connectivity record in their
 /// original order. Missing site origins skip the second continent query.
 pub(super) fn citizen_connected(
     world: &crate::World,
     cm: &EeAStarCmRecord,
-    player: u64,
+    player: PlayerHandle,
     from: Tile,
     target: super::place_host::CitizenTarget,
 ) -> bool {
@@ -34,7 +34,7 @@ pub(super) fn citizen_connected(
         }
     };
     let to = cm.continent_at_in(world, end);
-    let flags = crate::units::player_body::citizen_passability_in(world, player);
+    let flags = crate::units::player_body::citizen_passability_in(world, player.raw_u64());
     cm_queries::are_connected(world, start, to, flags)
 }
 
@@ -154,11 +154,11 @@ pub fn sort_order(keys: &[i64]) -> Vec<u32> {
 }
 
 /// Snapshot only handles. Population and visibility queries can enter the world again.
-pub(super) fn human_players_in(world: &crate::World, count: u32) -> Vec<u64> {
+pub(super) fn human_players_in(world: &crate::World, count: u32) -> Vec<PlayerHandle> {
     world
         .players()
         .filter(|(id, p)| id.index() > 0 && id.index() < count as usize && p.is_human())
-        .map(|(_, p)| p.as_handle())
+        .map(|(_, p)| p.handle())
         .collect()
 }
 
@@ -235,7 +235,7 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
         valid: u8::from(u.valid()),
         has_tile: u8::from(u.tile_in(w).is_some()),
         has_tile_node: u8::from(u.has_tile_node()),
-        player: u.player_in(w).map_or(0, |p| p.handle()),
+        player: u.player_in(w).map(|p| p.key()),
         ..Default::default()
     };
     if let Some(c) = u.class_in(w) {
@@ -268,14 +268,14 @@ pub(super) fn unit_info_in(w: &crate::World, u: crate::world::UnitView<'_>) -> s
 pub(super) fn houses_in_rect(
     world: &crate::World,
     rect: crate::units::uu_reads::TileRect,
-    player: u64,
+    player: PlayerHandle,
     include_built: bool,
     units: &mut Vec<u64>,
 ) {
     let Some(regions) = world.map().and_then(|m| m.unit_regions_ref()) else { return };
     let keep = |handle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
-            u.player_in(world).map_or(0, |p| p.handle()) == player
+            u.player_in(world).is_some_and(|p| p.key() == player)
                 && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
                 && (include_built || !u.is_built())
                 && u.hit_points() > 0
@@ -455,10 +455,22 @@ mod tests {
         cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, AreaHandle::from_raw(11)];
         let tile = [0, 0];
         let missing = [-1, 0];
-        assert!(citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 0 }));
-        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 1 }));
-        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Tile(tile)));
-        assert!(citizen_connected(&w, &cm, 0, tile, CitizenTarget::Tile(tile)));
+        assert!(citizen_connected(
+            &w,
+            &cm,
+            PlayerHandle::fixture(1),
+            missing,
+            CitizenTarget::Site { tile, land_mass: 0 }
+        ));
+        assert!(!citizen_connected(
+            &w,
+            &cm,
+            PlayerHandle::fixture(1),
+            missing,
+            CitizenTarget::Site { tile, land_mass: 1 }
+        ));
+        assert!(!citizen_connected(&w, &cm, PlayerHandle::fixture(1), missing, CitizenTarget::Tile(tile)));
+        assert!(citizen_connected(&w, &cm, PlayerHandle::fixture(1), tile, CitizenTarget::Tile(tile)));
     }
 
     #[test]
@@ -496,8 +508,8 @@ mod tests {
         let mut w = crate::World::new();
         let mut cm = EeAStarCmRecord::new();
         let mut player = Box::new(crate::world::Player::new_computer());
-        let owner_handle = w.name_player(&mut player);
-        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
+        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 1;
         row.area.area.hull_center.x = 2;
@@ -582,7 +594,7 @@ mod tests {
             player.kind.mKind = if slot == 3 { EeUnitsPlayerKindTag::Computer } else { EeUnitsPlayerKindTag::Human };
             world.set_player(PlayerId::new(slot).unwrap(), player);
         }
-        let handle = |slot| world.player_handle(PlayerId::new(slot).unwrap());
+        let handle = |slot| world.player_key(PlayerId::new(slot).unwrap()).unwrap();
         assert_eq!(human_players_in(&world, 5), [handle(2), handle(4)]);
         assert_eq!(human_players_in(&world, 7), [handle(2), handle(4), handle(6)]);
         assert!(human_players_in(&world, 0).is_empty());
@@ -596,7 +608,7 @@ mod tests {
         let mut w = crate::World::new();
         let owner = PlayerId::new(1).unwrap();
         w.set_player(owner, Box::new(Player::new()));
-        let player = w.player_handle(owner);
+        let player = w.player_key(owner).unwrap();
         let class_id = ClassId::new(1);
         let mut class = UnitClass::new();
         class.fields.mUnitType = 0x25;
@@ -634,7 +646,7 @@ mod tests {
         let mut found = Vec::new();
         houses_in_rect(&w, rect, player, false, &mut found);
         assert_eq!(found, [unfinished]);
-        houses_in_rect(&w, rect, 0, true, &mut found);
+        houses_in_rect(&w, rect, PlayerHandle::fixture(0xdead_beef), true, &mut found);
         assert_eq!(found, [unfinished]);
         houses_in_rect(&w, rect, player, true, &mut found);
         assert_eq!(found, [built, unfinished]);
@@ -708,7 +720,9 @@ mod tests {
         fields.mDropOffDistance = 9;
         fields.mTowerSpacing = 0.5;
         let first = layout_in(&world, &player);
-        let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
+        let mut placement = super::super::placement::EeCpPlacementObj::new(
+            crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap(),
+        );
         placement.town = [13, 17];
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
@@ -737,7 +751,7 @@ mod tests {
         w.set_player(slot, Box::new(crate::world::Player::new()));
         let (dock, gaia) = key().select_in(&w).unwrap();
         assert_eq!(dock.fields.mTileSize, 4);
-        assert_eq!(gaia.as_handle(), w.player_handle(slot));
+        assert_eq!(gaia.handle(), w.player_key(slot).unwrap());
         assert!(Grid.select_in(&w).unwrap().map.is_none());
     }
 
@@ -773,9 +787,9 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
-        let owner_handle = w.name_player(&mut player);
-        let town = w.towns_mut().alloc_town(owner_handle).1;
-        let stale = w.towns_mut().alloc_town(owner_handle).1;
+        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
+        let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
+        let stale = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         w.towns_mut().remove_town(stale).unwrap();
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 13;

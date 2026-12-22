@@ -31,7 +31,7 @@ fn edit_town_in<R>(
         |_, (outcome, action), sim_world| {
             match action {
                 PatrolAction::Set { group, player, points } => {
-                    game_set_points(owner, group.to_raw(), &points, player, sim_world)
+                    game_set_points(owner, group.to_raw(), &points, PlayerHandle::opt_u64(player), sim_world)
                 }
                 PatrolAction::Release(group) => game_dereference(owner, group.to_raw(), sim_world),
             }
@@ -88,10 +88,10 @@ pub fn merge_in(owner: &dyn GameWorld, town: u64, other: u64, sim_world: &mut cr
 }
 
 /// `new EETown(player, id)` in `owner`.
-pub fn new_town_in(owner: &dyn GameWorld, player: u64, id: i32, sim_world: &mut crate::World) -> u64 {
+pub fn new_town_in(owner: &dyn GameWorld, player: PlayerHandle, id: i32, sim_world: &mut crate::World) -> u64 {
     let (town, ()) = edit_town_in(
         owner,
-        AreaEdit::Create(PlayerHandle::from_u64(player)),
+        AreaEdit::Create(Some(player)),
         |phase, fields| {
             let mut t = Town::new(phase, fields);
             t.set_town_id(id);

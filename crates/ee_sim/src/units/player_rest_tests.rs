@@ -230,7 +230,7 @@ fn goal_completion_decides_on_the_live_group_before_callbacks() {
     use crate::units::step::UnitStep;
     let slot = crate::ids::PlayerId::new(2).unwrap();
     world.set_player(slot, Box::new(crate::world::Player::new()));
-    let player = world.player_handle(slot);
+    let player = world.player_key(slot).unwrap();
     let group = world.groups_mut().alloc(Default::default());
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(slot);

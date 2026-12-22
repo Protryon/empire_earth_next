@@ -6,7 +6,7 @@
 //! Searches with tied keys use [`PlaceHost::sort_order`] to reproduce the original unstable MSVC
 //! sort permutation, since it determines which equally scored candidate is chosen.
 
-use crate::ids::AreaHandle;
+use crate::ids::{AreaHandle, PlayerHandle};
 use crate::units::uu_tiles;
 
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
@@ -84,7 +84,7 @@ pub struct EeCpUnitInfo {
     pub previous_part: u64,
     pub next_part: u64,
     /// `mPlayer` (the owner's `EEPlayer*`)
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
 }
 
 /// Only construction falls back to the target land mass when the
@@ -382,7 +382,7 @@ pub trait PlaceHost {
     /// `mPlayerID`
     fn player_id(&mut self) -> u32;
     /// the player's `EEPlayer*`
-    fn player_handle(&mut self) -> u64;
+    fn player_handle(&mut self) -> PlayerHandle;
     fn layout(&mut self) -> Layout;
     fn building(&mut self, class: i32) -> Building;
     /// Own wonders, in player-list order.

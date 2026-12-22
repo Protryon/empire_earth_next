@@ -27,7 +27,7 @@ pub(crate) fn town_unit_kind(u: &TownUnit, human: impl FnOnce() -> bool) -> bool
 
 /// Search the hull and its tiles in order. A path point can be a part of
 /// a complex unit. Only the first matching owner's patrol receives a reference.
-fn patrol_in(w: &crate::World, town: u64, player: u64) -> Option<crate::ids::PatrolGroupId> {
+fn patrol_in(w: &crate::World, town: u64, player: Option<PlayerHandle>) -> Option<crate::ids::PatrolGroupId> {
     let map = w.map()?;
     let area = &w.towns().get(town)?.area.area;
     for point in area.hull_points() {
@@ -35,7 +35,7 @@ fn patrol_in(w: &crate::World, town: u64, player: u64) -> Option<crate::ids::Pat
         for &handle in tile.units() {
             let Some(u) = crate::world::UnitView::from_world_handle(w, handle) else { continue };
             if u.class_in(w).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::PATHPOINT)
-                && u.player_in(w).map_or(0, |p| p.handle()) == player
+                && u.player_in(w).map(|p| p.key()) == player
             {
                 if let Some(group) = u.complex_unit_in(w).and_then(|c| c.patrol_group_id()) {
                     return Some(group);
@@ -77,7 +77,7 @@ pub(super) fn unit_in(w: &crate::World, handle: u64) -> Option<super::town::EeTo
         unit_type: class.unit_type() as i32,
         area_x,
         area_y,
-        player: u.player_in(w).map_or(0, |p| p.handle()),
+        player: u.player_in(w).map(|p| p.key()),
     })
 }
 
@@ -127,7 +127,7 @@ pub(crate) fn town_tile(world: &crate::World, unit: u64) -> Option<(i32, i32)> {
 
 use super::town::{EeTownFields, EeTownUnit, Point, TownHost};
 use crate::astar::{continent_grid::TilePoint, hull::EeHullPoint, objects, world_view::search_terrain};
-use crate::ids::PatrolGroupId;
+use crate::ids::{PatrolGroupId, PlayerHandle};
 use crate::units::patrol_group::{RetainRoute, TownPatrol};
 use crate::units::player::PlayerMutation;
 
@@ -135,7 +135,7 @@ use crate::units::player::PlayerMutation;
 /// These operations run before the town counters become visible to the game.
 #[derive(Debug, PartialEq)]
 pub(super) enum PatrolAction {
-    Set { group: PatrolGroupId, player: u64, points: Vec<(i64, i64)> },
+    Set { group: PatrolGroupId, player: Option<PlayerHandle>, points: Vec<(i64, i64)> },
     Release(PatrolGroupId),
 }
 
@@ -143,7 +143,7 @@ pub(super) enum PatrolAction {
 /// the next roster borrow after the path points have been delivered.
 pub struct PatrolPoints {
     group: PatrolGroupId,
-    player: u64,
+    player: Option<PlayerHandle>,
     points: Vec<(i64, i64)>,
 }
 
@@ -170,7 +170,13 @@ impl PatrolPoints {
 
     #[cfg(not(test))]
     pub fn apply(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        crate::units::patrol_group::game_set_points(owner, self.group.to_raw(), &self.points, self.player, sim_world);
+        crate::units::patrol_group::game_set_points(
+            owner,
+            self.group.to_raw(),
+            &self.points,
+            PlayerHandle::opt_u64(self.player),
+            sim_world,
+        );
     }
 }
 
@@ -270,7 +276,7 @@ impl TownHost for TownPhase<'_> {
     }
     fn find_patrol(&mut self, f: &mut EeTownFields) {
         if f.mPatrolGroup.is_none() {
-            let player = f.mPlayer.raw() as u64;
+            let player = PlayerHandle::from_raw(f.mPlayer.raw());
             let town = self.town;
             f.mPatrolGroup = RetainRoute(|world: &crate::World| patrol_in(world, town, player)).apply_in(self.world);
         }
@@ -281,7 +287,7 @@ impl TownHost for TownPhase<'_> {
     fn set_patrol(&mut self, f: &EeTownFields, points: &[Point]) {
         self.patrol = Some(PatrolAction::Set {
             group: f.mPatrolGroup.expect("town patrol"),
-            player: f.mPlayer.raw() as u64,
+            player: PlayerHandle::from_raw(f.mPlayer.raw()),
             points: points.iter().map(|&(x, y)| (i64::from(x), i64::from(y))).collect(),
         });
     }
@@ -316,7 +322,7 @@ mod tests {
         let player = world.register_unplaced_player(player);
         let mut scan = PatrolScan::default();
         let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
-        assert_eq!(route.player, player);
+        assert_eq!(route.player, PlayerHandle::from_u64(player));
         assert_eq!(route.points, [(4, 1), (6, 3)]);
         let live = &mut world.towns_mut().get_mut(towns[1]).unwrap().town;
         assert!(live.mPatrolGroup.is_none());
@@ -383,7 +389,14 @@ mod tests {
                 },
                 |f, action, _sim_world| {
                     let group = f.mPatrolGroup.unwrap();
-                    assert_eq!(action, PatrolAction::Set { group, player, points: vec![(2, 3), (7, 5)] });
+                    assert_eq!(
+                        action,
+                        PatrolAction::Set {
+                            group,
+                            player: PlayerHandle::from_u64(player),
+                            points: vec![(2, 3), (7, 5)]
+                        }
+                    );
                     {
                         let world = &mut *_sim_world;
                         assert!(world.patrol_groups().get(group).unwrap().is_town_patrol());
@@ -458,9 +471,12 @@ mod tests {
         }
         tile.add_unit_raw(0);
         w.install_map(map);
-        assert_eq!(patrol_in(&w, town.raw_u64(), player), Some(PatrolGroupId::from_parts(1, 1)));
-        assert_eq!(patrol_in(&w, town.raw_u64(), 0), None);
-        assert_eq!(patrol_in(&w, 0, player), None);
+        assert_eq!(
+            patrol_in(&w, town.raw_u64(), PlayerHandle::from_u64(player)),
+            Some(PatrolGroupId::from_parts(1, 1))
+        );
+        assert_eq!(patrol_in(&w, town.raw_u64(), None), None);
+        assert_eq!(patrol_in(&w, 0, PlayerHandle::from_u64(player)), None);
     }
 
     #[test]

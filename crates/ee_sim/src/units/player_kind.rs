@@ -11,6 +11,7 @@
 
 #[cfg(not(test))]
 use crate::cp::player_game as cp;
+use crate::ids::PlayerHandle;
 
 /// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
 #[repr(u32)]
@@ -94,7 +95,11 @@ pub fn pay(
     super::player::PlayerEdit::run(
         owner,
         player,
-        |edit| cp::pay_in(edit.world, player, tech, unit_type, fraction),
+        |edit| {
+            if let Some(player) = PlayerHandle::from_u64(player) {
+                cp::pay_in(edit.world, player, tech, unit_type, fraction);
+            }
+        },
         sim_world,
     );
 }
@@ -242,8 +247,8 @@ pub(super) fn can_produce_in(
     wonder_mode: i32,
     reason: Option<&mut ee_base::ustring::ByteText>,
 ) -> bool {
-    if world.player_by_handle(player).is_some_and(|p| p.is_computer()) {
-        cp::can_produce_in(world, player, order, check_cost, wonder_mode, reason)
+    if let Some(computer) = world.player_by_handle(player).filter(|p| p.is_computer()).map(|p| p.handle()) {
+        cp::can_produce_in(world, computer, order, check_cost, wonder_mode, reason)
     } else {
         super::player_econ::game::approved_production(world, player, order, check_cost, wonder_mode, reason).is_some()
     }
@@ -252,7 +257,7 @@ pub(super) fn can_produce_in(
 /// `UnitPlaced(unit)`.
 #[cfg(not(test))]
 pub fn unit_placed(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, unit: u64, sim_world: &mut crate::World) {
-    if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
+    if let Some(cp) = PlayerHandle::from_u64(p).and_then(|p| cp::Cp::controller(owner, p, sim_world)) {
         cp::unit_placed_in(cp, unit, sim_world);
     } else {
         own_unit_placed(owner, p, unit, sim_world);
@@ -294,7 +299,7 @@ fn notify_taken(
     if let Some((cp, ())) = recipient.computer {
         cp::unit_taken_in(cp, unit, swapped, sim_world);
     } else {
-        own_unit_taken(owner, recipient.player, unit, swapped, sim_world);
+        own_unit_taken(owner, PlayerHandle::opt_u64(recipient.player), unit, swapped, sim_world);
     }
 }
 
@@ -329,7 +334,7 @@ pub fn refresh_town_groups_in(
 
 #[cfg(not(test))]
 pub fn clear(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
-    if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
+    if let Some(cp) = PlayerHandle::from_u64(p).and_then(|p| cp::Cp::controller(owner, p, sim_world)) {
         cp::clear_in(cp, sim_world);
     } else {
         own_clear(owner, p, sim_world);

@@ -219,7 +219,11 @@ impl AdaptationGrant {
                 (upgrade, name)
             }
         };
-        (crate::tech::civ_session::PreparedUpgrade::adaptation(world, self.player, upgrade), acquired)
+        (
+            crate::ids::PlayerHandle::from_u64(self.player)
+                .and_then(|player| crate::tech::civ_session::PreparedUpgrade::adaptation(world, player, upgrade)),
+            acquired,
+        )
     }
 
     /// An accepted upgrade runs effects before settlement. A refusal can

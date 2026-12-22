@@ -16,7 +16,7 @@ mod k {
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
     pub(super) const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 }
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use k::*;
 
 /// What the herd's unit filter reads of a unit.
@@ -117,7 +117,9 @@ impl PreySearch {
             .or_else(|| fields.mLists.units.first().and_then(|&id| SavedMember(id).handle_in(world)))
             .unwrap_or(0);
         let mut herds = Vec::new();
-        if let Some(owner) = super::Owner::Installed(fields.mPlayer).select_in(world) {
+        if let Some(owner) =
+            PlayerHandle::from_u64(fields.mPlayer).and_then(|p| super::Owner::Installed(p).select_in(world))
+        {
             let p = crate::world::PlayerView::from_player(owner);
             for i in (0..p.herds_len()).rev() {
                 let handle = p.herd_handle(i);
@@ -373,7 +375,7 @@ fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::h
     r.holder = w.units().handle_of_opt(c.mHolder);
     r.herd = u.herd_handle();
     r.herd_animal = w.areas().herd_fields(r.herd).map(|h| h.mAnimal);
-    r.player = u.player_in(w).map_or(0, |p| p.handle());
+    r.player = u.player_in(w).map(|p| p.key());
     r.last_attacker = w.units().handle_of_opt(c.mLastAttacker);
     r.model = stats.map_or(0, |s| s.model_handle());
     if let Some(k) = u.class_in(w) {
