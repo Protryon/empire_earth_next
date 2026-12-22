@@ -18,7 +18,7 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [sim-models-no-locks.md](sim-models-no-locks.md) | The last locks of `ee_sim`: the models loaded on demand |
 | [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
-| [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor and the HUD: what is done, what remains |
+| [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor, the HUD and the UI thread: what is done, what remains |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
