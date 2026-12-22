@@ -18,13 +18,13 @@ fn open(data: &[u8]) -> MemoryBuffer {
     file
 }
 
-/// The PK01 codec both ways. A declared size is the caller's to bound (`NativeChunks` allows 518 bytes per byte).
+/// The PK01 codec both ways, with the buffer its readers make.
 pub fn compression(data: &[u8]) {
     if compression::is_compressed(data) {
-        let (_, size) = compression::decompressed_size(data);
-        let mut out = vec![0; (size as usize).min(data.len().saturating_mul(518))];
-        let (code, length) = compression::decompress(data, &mut out);
-        assert!(code != compression::CODE_OK || length as usize <= out.len());
+        let Ok(mut out) = compression::output_buffer(data) else { return };
+        if let Ok(length) = compression::decompress(data, &mut out) {
+            assert!(length as usize <= out.len());
+        }
         return;
     }
     // an empty input is refused on the way back (the original's codec)
@@ -34,12 +34,10 @@ pub fn compression(data: &[u8]) {
     }
     let level = [0x400, 0x800, 0x1000][usize::from(level % 3)];
     let mut packed = vec![0; input.len() * 2 + 64];
-    let (code, length) = compression::compress(input, &mut packed, level);
-    assert_eq!(code, compression::CODE_OK, "compress");
+    let length = compression::compress(input, &mut packed, level).expect("a plain input and room for it");
     let packed = &packed[..length as usize];
-    assert_eq!(compression::decompressed_size(packed).1 as usize, input.len());
-    let mut back = vec![0; input.len()];
-    assert_eq!(compression::decompress(packed, &mut back), (compression::CODE_OK, input.len() as u32));
+    let mut back = compression::output_buffer(packed).expect("a size it can expand to");
+    assert_eq!(compression::decompress(packed, &mut back), Ok(input.len() as u32));
     assert!(back == input, "a compressed block");
 }
 

@@ -157,8 +157,7 @@ fn text(out: &mut Vec<u8>, bytes: &[u8]) {
 
 fn packed(input: &[u8], level: u32) -> Vec<u8> {
     let mut out = vec![0; input.len() * 2 + 64];
-    let (code, length) = compression::compress(input, &mut out, level);
-    assert_eq!(code, compression::CODE_OK);
+    let length = compression::compress(input, &mut out, level).expect("a plain input and room for it");
     out.truncate(length as usize);
     out
 }

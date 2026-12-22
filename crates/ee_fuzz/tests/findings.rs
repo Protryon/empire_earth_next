@@ -1,4 +1,5 @@
-//! The open findings of docs/progress/fuzzing.md, one ignored test each; they fail until their parser is fixed:
+//! The findings of docs/progress/fuzzing.md, a test each. The fixed ones are ordinary tests. The open ones are ignored,
+//! and fail until their parser is fixed:
 //!
 //!     cargo test -p ee_fuzz --test findings -- --ignored
 //!
@@ -29,11 +30,12 @@ fn one_input() {
 
 /// Every input of a finding returns, within the allocation allowed.
 fn harmless(id: &str) {
-    let finding = known::KNOWN.iter().find(|k| k.id == id).expect("an open finding");
+    let open = known::KNOWN.iter().map(|k| (k.id, k.targets[0], k.inputs));
+    let mut findings = open.chain(known::FIXED.iter().map(|f| (f.id, f.target, f.inputs)));
+    let (_, target, inputs) = findings.find(|f| f.0 == id).expect("a listed finding");
     let mut report = String::new();
-    let target = finding.targets[0];
     let file = std::env::temp_dir().join(format!("ee_fuzz-{}-{id}", std::process::id()));
-    for input in (finding.inputs)() {
+    for input in inputs() {
         std::fs::write(&file, &input).expect("the input's file");
         let output = Command::new(std::env::current_exe().expect("this program"))
             .args(["one_input", "--exact", "--ignored", "--nocapture"])
@@ -68,19 +70,36 @@ macro_rules! open_findings {
 open_findings! {
     nested_ticks = "nested-ticks",
     undefined_message_type = "undefined-message-type",
-    transfer_stream_closed = "transfer-stream-closed",
     recording_size = "recording-size",
     recording_truncated = "recording-truncated",
-    chunk_declared_size = "chunk-declared-size",
-    archive_declared_size = "archive-declared-size",
     archive_offset_overflow = "archive-offset-overflow",
     civ_name_length = "civ-name-length",
     png_dimensions = "png-dimensions",
     gltf_declared_counts = "gltf-declared-counts",
-    gltf_node_depth = "gltf-node-depth",
-    gltf_index_overflow = "gltf-index-overflow",
+    gltf_cycle_check = "gltf-cycle-check",
     table_row_number = "table-row-number",
     quoted_delete = "quoted-delete",
+}
+
+macro_rules! fixed_findings {
+    ($($test:ident = $id:literal),* $(,)?) => {
+        $(
+            #[test]
+            fn $test() {
+                harmless($id);
+            }
+        )*
+        const KEPT: &[&str] = &[$($id),*];
+    };
+}
+
+fixed_findings! {
+    transfer_stream_closed = "transfer-stream-closed",
+    chunk_declared_size = "chunk-declared-size",
+    archive_declared_size = "archive-declared-size",
+    gltf_node_depth = "gltf-node-depth",
+    gltf_index_overflow = "gltf-index-overflow",
+    gltf_vertex_starts = "gltf-vertex-starts",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.
@@ -97,4 +116,5 @@ fn the_open_findings_are_listed() {
         }
     }
     assert_eq!(TESTED.len(), known::KNOWN.len());
+    assert!(known::FIXED.iter().map(|f| f.id).eq(KEPT.iter().copied()), "a fixed finding has no test");
 }

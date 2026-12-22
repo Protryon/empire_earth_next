@@ -1,9 +1,8 @@
 //! The findings still open (docs/progress/fuzzing.md has each one's place, cause and consequence). The runner steps
-//! past these so that it can report new ones. With the fix of a finding, delete its entry here and turn its test in
-//! `tests/findings.rs` into an ordinary one.
+//! past these so that it can report new ones. With the fix of a finding, move its entry to [`FIXED`] and its test in
+//! `tests/findings.rs` to the fixed ones.
 
 use crate::runner::BASE_ALLOCATION;
-use ee_base::codec::compression;
 use ee_sim::netmsg::ffi::{self, Incoming};
 
 /// How a finding shows.
@@ -39,12 +38,6 @@ pub const KNOWN: &[Known] = &[
         inputs: || vec![b"\0\x2c".to_vec(), b"\0\xc2".to_vec(), tick_of(b"\0\xc2\0\0", 1)],
     },
     Known {
-        id: "transfer-stream-closed",
-        targets: &["client_receive"],
-        shows: Shows::Panic(&[("verify", " 3:1038")]),
-        inputs: || vec![closed_transfer()],
-    },
-    Known {
         id: "recording-size",
         targets: &["recording"],
         shows: Shows::Skip(recording_size),
@@ -56,13 +49,6 @@ pub const KNOWN: &[Known] = &[
         shows: Shows::Panic(&[("verify", " 1:142"), ("verify", " 1:180"), ("verify", " 1:185")]),
         inputs: || vec![Vec::new(), vec![0; 8], b"\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec()],
     },
-    Known {
-        id: "chunk-declared-size",
-        targets: &["chunk"],
-        shows: Shows::Skip(chunk_size),
-        inputs: || vec![[&[0; 12][..], b"\x0d\0\0\0PK01\xff\xff\xff\xff\0\x06\0\0\0"].concat()],
-    },
-    Known { id: "archive-declared-size", targets: &["archive"], shows: Shows::Skip(archive_size), inputs: archives },
     Known {
         id: "archive-offset-overflow",
         targets: &["archive"],
@@ -91,7 +77,6 @@ pub const KNOWN: &[Known] = &[
         inputs: || {
             let one = |from: &str, to: &str| model_with(&[(from, to)]);
             vec![
-                one(r#""vertexStarts":[0]"#, r#""vertexStarts":[50000000]"#),
                 one(r#""lod0Ranges":[[0,"#, r#""lod0Ranges":[[100000000,"#),
                 one(r#"{"bufferView":4,"componentType":5123,"count":3"#, r#"{"componentType":5123,"count":120000000"#),
                 one(r#""buffers":[{"byteLength":"#, r#""buffers":[{"byteLength":900000"#),
@@ -99,19 +84,10 @@ pub const KNOWN: &[Known] = &[
         },
     },
     Known {
-        id: "gltf-node-depth",
+        id: "gltf-cycle-check",
         targets: &["gltf", "glb"],
-        shows: Shows::Skip(node_depth),
-        inputs: || vec![node_chain(20_000)],
-    },
-    Known {
-        id: "gltf-index-overflow",
-        targets: &["gltf", "glb"],
-        shows: Shows::Panic(&[("ee_models/src/document.rs", "with overflow")]),
-        inputs: || {
-            let view = r#"{"buffer":0,"byteOffset":132,"#;
-            vec![model_with(&[(view, r#"{"buffer":0,"byteOffset":18446744073709551615,"#)])]
-        },
+        shows: Shows::Skip(long_chain),
+        inputs: || vec![node_chain(40_000)],
     },
     Known {
         id: "table-row-number",
@@ -124,6 +100,38 @@ pub const KNOWN: &[Known] = &[
         targets: &["numbers"],
         shows: Shows::Panic(&[("data.rs", "quoted text")]),
         inputs: || vec![b"\x7f".to_vec()],
+    },
+];
+
+/// A finding whose reader refuses it now.
+pub struct Fixed {
+    pub id: &'static str,
+    pub target: &'static str,
+    pub inputs: fn() -> Vec<Vec<u8>>,
+}
+
+/// Inputs that must stay harmless (`tests/findings.rs`).
+pub const FIXED: &[Fixed] = &[
+    Fixed { id: "transfer-stream-closed", target: "client_receive", inputs: || vec![closed_transfer()] },
+    Fixed {
+        id: "chunk-declared-size",
+        target: "chunk",
+        inputs: || vec![[&[0; 12][..], b"\x0d\0\0\0PK01\xff\xff\xff\xff\0\x06\0\0\0"].concat()],
+    },
+    Fixed { id: "archive-declared-size", target: "archive", inputs: archives },
+    Fixed { id: "gltf-node-depth", target: "gltf", inputs: || vec![node_chain(2_000)] },
+    Fixed {
+        id: "gltf-index-overflow",
+        target: "gltf",
+        inputs: || {
+            let view = r#"{"buffer":0,"byteOffset":132,"#;
+            vec![model_with(&[(view, r#"{"buffer":0,"byteOffset":18446744073709551615,"#)])]
+        },
+    },
+    Fixed {
+        id: "gltf-vertex-starts",
+        target: "gltf",
+        inputs: || vec![model_with(&[(r#""vertexStarts":[0]"#, r#""vertexStarts":[50000000]"#)])],
     },
 ];
 
@@ -251,15 +259,6 @@ fn recording_size(data: &[u8]) -> bool {
     false
 }
 
-/// A PK01 block that declares more than its bytes can hold (a copy takes a byte or more and gives at most 518).
-fn swollen(block: &[u8]) -> bool {
-    compression::decompressed_size(block).1 as usize > block.len().saturating_mul(518)
-}
-
-fn chunk_size(data: &[u8]) -> bool {
-    data.get(16..).is_some_and(swollen)
-}
-
 fn archives() -> Vec<Vec<u8>> {
     use ee_base::fs::{Archive, FatEntry, MemoryBuffer};
     let file = |fat: &[u8]| {
@@ -298,45 +297,6 @@ fn long_member() -> Vec<u8> {
 /// A length that is allocated before the read finds the file too short; a small one does no harm.
 fn too_long(length: usize) -> bool {
     length > BASE_ALLOCATION / 2
-}
-
-/// Walks the tables as the reader does, up to the first length the file cannot hold.
-fn archive_size(data: &[u8]) -> bool {
-    let walk = || -> Option<bool> {
-        let mut at = 12;
-        // Err: a length past the end, and whether it is a large one
-        let text = |at: &mut usize| -> Result<usize, bool> {
-            let length = word(data, *at).ok_or(false)? as usize;
-            *at += 4;
-            let bytes = data.get(*at..at.saturating_add(length)).ok_or(too_long(length))?;
-            *at += length;
-            Ok(bytes.iter().position(|&b| b == 0).unwrap_or(length))
-        };
-        let size = word(data, at)?;
-        at += 4;
-        let mut position = 0u32;
-        while position < size {
-            let name = match text(&mut at) {
-                Ok(name) => name,
-                Err(large) => return Some(large),
-            };
-            position = position.wrapping_add(name as u32 + 17);
-            let (start, length) = (word(data, at)? as usize, word(data, at + 8)? as usize);
-            at += 12;
-            if data.get(start..start.checked_add(length)?).is_some_and(swollen) {
-                return Some(true);
-            }
-        }
-        let tags = word(data, at)?;
-        at += 4;
-        for _ in 0..tags.saturating_mul(2) {
-            if let Err(large) = text(&mut at) {
-                return Some(large);
-            }
-        }
-        Some(false)
-    };
-    walk().unwrap_or(false)
 }
 
 fn civ_name(data: &[u8]) -> bool {
@@ -393,15 +353,16 @@ fn node_chain(count: usize) -> Vec<u8> {
     [&text[..from], &nodes, &text[to..]].concat().into_bytes()
 }
 
+/// Enough parents for a chain of them to take seconds.
+fn long_chain(data: &[u8]) -> bool {
+    let key = br#""children""#;
+    data.len() > 10_000 * key.len() && data.windows(key.len()).filter(|w| w == key).count() > 10_000
+}
+
 /// A number in the text that is far past the elements the text can hold.
 fn gltf_counts(data: &[u8]) -> bool {
     let number = |d: &[u8]| d.iter().fold(0u64, |n, c| n.saturating_mul(10).saturating_add(u64::from(c - b'0')));
     // past this the reader refuses the number itself, or the arithmetic of the sizes
     let refused = 1 << 40;
     data.split(|b| !b.is_ascii_digit()).map(number).any(|n| (1 << 19..refused).contains(&n))
-}
-
-fn node_depth(data: &[u8]) -> bool {
-    let name = br#""mesh":"#;
-    data.windows(name.len()).filter(|w| w == name).count() > 256
 }

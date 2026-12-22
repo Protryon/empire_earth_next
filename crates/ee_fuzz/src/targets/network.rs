@@ -7,7 +7,8 @@ use ee_net::net::comms::Comms;
 use ee_net::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny};
 use ee_net::net::recplay::RecPlay;
 use ee_net_tcp::cipher::Cipher;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, E_WOULD_BLOCK};
+use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError};
+use ee_net_tcp::plugin::ProtocolError;
 use ee_net_tcp::{Connection, Server, Tcp};
 use ee_sim::netmsg::classes::CLASSES;
 use ee_sim::netmsg::engine::{EE_NETMSG_ENGINE_BASE, ENGINE_CLASSES};
@@ -129,8 +130,8 @@ impl Host for Wire {
     fn cleanup(&self) -> bool {
         true
     }
-    fn last_error(&self) -> u32 {
-        E_WOULD_BLOCK
+    fn last_error(&self) -> Option<SocketError> {
+        Some(SocketError::WouldBlock)
     }
     fn open(&self, _: i32) -> Sock {
         1
@@ -144,9 +145,9 @@ impl Host for Wire {
     fn listen(&self, _: Sock, _: i32) -> bool {
         true
     }
-    fn accept(&self, _: Sock) -> Result<(Sock, SocketAddrV4), u32> {
+    fn accept(&self, _: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
         let mut packets = self.0.lock().unwrap();
-        packets.pop_front().map(|(_, from)| (2, from)).ok_or(E_WOULD_BLOCK)
+        packets.pop_front().map(|(_, from)| (2, from)).ok_or(SocketError::WouldBlock)
     }
     fn connect(&self, _: Sock, _: SocketAddrV4) -> bool {
         true
@@ -160,20 +161,20 @@ impl Host for Wire {
     fn set_broadcast(&self, _: Sock, _: bool) -> bool {
         true
     }
-    fn send(&self, _: Sock, data: &[u8]) -> Result<usize, u32> {
+    fn send(&self, _: Sock, data: &[u8]) -> Result<usize, SocketError> {
         Ok(data.len())
     }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, u32> {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
         self.recv_from(socket, data).map(|(n, _)| n)
     }
-    fn peek(&self, _: Sock, _: &mut [u8]) -> Result<usize, u32> {
-        Err(E_WOULD_BLOCK)
+    fn peek(&self, _: Sock, _: &mut [u8]) -> Result<usize, SocketError> {
+        Err(SocketError::WouldBlock)
     }
-    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> Result<usize, u32> {
+    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> Result<usize, SocketError> {
         Ok(data.len())
     }
-    fn recv_from(&self, _: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), u32> {
-        let (packet, from) = self.0.lock().unwrap().pop_front().ok_or(E_WOULD_BLOCK)?;
+    fn recv_from(&self, _: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
+        let (packet, from) = self.0.lock().unwrap().pop_front().ok_or(SocketError::WouldBlock)?;
         let n = packet.len().min(data.len());
         data[..n].copy_from_slice(&packet[..n]);
         Ok((n, from))
@@ -240,7 +241,7 @@ pub fn tcp_datagrams(data: &[u8]) {
     let tcp = Tcp::new(Wire::new(data));
     while !tcp.host.0.lock().unwrap().is_empty() {
         let code = tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index);
-        if code == ee_net_tcp::plugin::OK {
+        if code.is_ok() {
             assert!(received as usize <= buffer.len());
             assert!(received == 0 || (index as usize) < server.clients.len());
         }
@@ -249,15 +250,15 @@ pub fn tcp_datagrams(data: &[u8]) {
     let tcp = Tcp::new(Wire::new(data));
     while !tcp.host.0.lock().unwrap().is_empty() {
         let mut out = None;
-        tcp.accept_for_xfer(&mut server, &mut out);
+        let _ = tcp.accept_for_xfer(&mut server, &mut out);
     }
     let tcp = Tcp::new(Wire::new(data));
     let connection = Connection { socket: 1, address: host, state: 0 };
     while !tcp.host.0.lock().unwrap().is_empty() {
-        tcp.receive(&connection, &mut buffer, &mut received);
+        let _ = tcp.receive(&connection, &mut buffer, &mut received);
     }
     let tcp = Tcp::new(Wire::new(data));
-    tcp.query_games(b"game");
+    let _ = tcp.query_games(b"game");
     for i in 0..tcp.detected_game_count() {
         assert!(tcp.detected_game(i).is_some());
     }
@@ -403,7 +404,7 @@ impl ClientHost for Engine {
         0
     }
     fn conn_receive(&self, _: usize, _: &mut [u8], _: &mut u32) -> i32 {
-        ee_net_tcp::plugin::WOULD_BLOCK
+        ProtocolError::WouldBlock.code()
     }
     fn conn_send(&self, _: usize, _: &mut [u8]) -> i32 {
         0
@@ -420,9 +421,9 @@ impl ClientHost for Engine {
     fn xfer_receive(&self, buffer: &mut [u8], received: &mut u32) -> i32 {
         // as `Tcp::xfer_receive`: `received` is left alone by a closed socket and by an error
         let mut script = self.script.lock().unwrap();
-        let Some(Some(mut bytes)) = script.pop_front() else { return ee_net_tcp::plugin::NATIVE_ERROR };
+        let Some(Some(mut bytes)) = script.pop_front() else { return ProtocolError::Native.code() };
         if bytes.is_empty() {
-            return ee_net_tcp::plugin::UNAVAILABLE;
+            return ProtocolError::Unavailable.code();
         }
         let n = bytes.len().min(buffer.len());
         buffer[..n].copy_from_slice(&bytes[..n]);

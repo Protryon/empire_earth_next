@@ -1,7 +1,7 @@
 # Fuzzing the readers of untrusted input (H15)
 
 Defensive hardening of our own parsers (`docs/MODERNIZATION_PLAN.md` H15). Lane fuzz1, December 2026, from
-`5ddfb5eebf`.
+`5ddfb5eebf`, then merged with `rust-int1` at `436cd1f4c1`, which has lane safety1's fixes ([base-safety.md](base-safety.md)).
 
 ## What there is
 
@@ -23,9 +23,9 @@ cargo test -p ee_fuzz --test findings -- --ignored                 # the open fi
 cargo +nightly fuzz run png -- -max_len=65536 -timeout=30 -malloc_limit_mb=1024     # Linux
 ```
 
-**A finding is fixed** when its test in `crates/ee_fuzz/tests/findings.rs` passes. Then delete its entry in
-`src/known.rs` (the runner steps past the inputs of the entries there, so an entry left behind hides a regression)
-and make its test an ordinary one.
+**When a finding is fixed**, its test in `crates/ee_fuzz/tests/findings.rs` passes. Then move its entry in
+`src/known.rs` from `KNOWN` to `FIXED` and its test to `fixed_findings!`, which makes it an ordinary test. The runner
+steps past the inputs of `KNOWN`, so an entry left there hides a regression.
 
 ## Open findings
 
@@ -46,46 +46,27 @@ tick, `00 26 00*10 01 00 c2 00 00`.
   `msg_from_bytes`). A client takes datagrams from its host's address. A host takes them from any address that first
   sent four bytes of type 0x22 or 0x37 while new players are allowed (`ee_net_tcp` `receive_from`).
 
-**`transfer-stream-closed`** (`client_receive`). Confirmed against a scripted host. Smallest input: more than half of
-a transfer record, then the connection closes.
-- Where: `ee_net/src/net/client.rs`, the receive thread's `EV_XFER_INCOMING_AVAILABLE` arm (verify 1038).
-- Cause: `xfer_receive`'s result is ignored, and `Tcp::received_code` leaves `received` alone for a closed socket and
-  for an error. The last read's count is added again, until the sum passes the record's size (`verify`) or equals it
-  (a half-filled record is imported).
-- Reach: a host that closes or loses the transfer connection in the middle of a record. The event does fire for a
-  closed peer: `ee_net/tests/tokio_host.rs` waits for exactly that. No malice is needed.
-- Fix: act on the result, or set `received` to 0 before the call.
-
 ### Medium: a damaged or hostile file
 
-**`chunk-declared-size`** (`chunk`). Confirmed. Smallest input: 29 bytes.
-- Where: `ee_base/src/fs/memfile.rs` `decompress`, from `fs/chunk.rs` `load_from_file` (a saved game's sections in the
-  game's own loader).
-- Cause: the PK01 header's size, up to 4 GiB, is allocated before the data is looked at. `NativeChunks` in `ee_sim`
-  has the right rule: at most 518 bytes for each compressed byte.
+**`gltf-declared-counts`** (`gltf`, `glb`). Confirmed, three places, files of about 1.4 KB (a mod's model).
+- `ee_models/src/import.rs`: `EE_model.lod0Ranges` allocates up to 3.2 GB with `vec!`, which ends the process when
+  refused.
+- `ee_models/src/document.rs`: an accessor without a `bufferView` is `count` zeros (`floats`, `index_values`; safety1
+  limits it to 2^28 elements), and `decode_base64` reserves the declared `byteLength` whatever the URI's length. Both
+  reserve with `try_reserve_exact`, so a refusal there is an error.
 
-**`archive-declared-size`** (`archive`). Confirmed. Smallest inputs: 20 bytes (a name), 24 (a tag), 47 (a member).
-- Where: `ee_base/src/fs/archive.rs` `read_ustring`, `read_tag`, `read_member`.
-- Cause: as above, a length or PK01 size of up to 4 GiB allocated first.
-
-**`gltf-declared-counts`** (`gltf`, `glb`). Confirmed, four places, files of about 1.4 KB (a mod's model).
-- `ee_models/src/import.rs`: `EE_model.vertexStarts` makes one 16-byte slot per vertex up to its largest start (up
-  to 2^32, 64 GiB); `EE_model.lod0Ranges` allocates up to 3 GiB with `vec!`, which ends the process when refused.
-- `ee_models/src/document.rs`: an accessor without a `bufferView` is `count` zeros (`floats`, `index_values`), and
-  `decode_base64` reserves the declared `byteLength` whatever the URI's length.
-- These reserve with `try_reserve_exact`, so a refusal there is an error; what follows them allocates plainly.
-
-**`gltf-node-depth`** (`gltf`, `glb`). Confirmed in the dev and release profiles: 20,000 nodes, each the child of the
-one before (590 KB), overflow the 16 MiB stack. 2,000 overflow it in the dev profile only. A thread with a smaller
-stack fails sooner.
-- Where: `ee_models/src/import.rs` `import_model`, which calls itself for each child with a mesh. A depth limit is the fix.
-
-**`table-row-number`** (`db_tables`). Confirmed with 283 bytes: a `dbterrain` row numbered 4,000,000.
-- Where: `ee_data/src/content.rs` `compile`. Unlisted rows are filled up to the largest row number. `row_slots`
-  refuses politely, up to 2^24 rows by design, but the records written after it are not covered: 2^24 records of a
-  few hundred bytes are several GiB.
+**`gltf-cycle-check`** (`gltf`, `glb`). Confirmed: 40,000 nodes, each the child of the one before (1.2 MB), take 4.8 s
+in the release profile, 10,000 take 0.4 s. The time grows with the square of the depth.
+- Where: `ee_models/src/document.rs`, "no cycle through parents": it walks to the root from every node. A deep file
+  that is refused straight after this loop took 10 s, a flat one with as many nodes 2 s (a busy machine, both).
+- The limit of 64 nested models comes later, in the import, so it does not help. Fix: refuse a depth over that limit
+  here, or mark the nodes already walked.
 
 ### Low
+
+**`table-row-number`** (`db_tables`). Confirmed: a `dbterrain` row numbered 4,000,000, 283 bytes, allocates over
+128 MiB. It ended the process before safety1; now it is refused with "bad allocation" when memory runs out.
+- Where: `ee_data/src/content.rs` `compile`. Unlisted rows are filled up to the largest row number, 2^24 by design.
 
 **`png-dimensions`** (`png`). Confirmed: 41 bytes that declare 16384 x 16384 allocate 1 GiB before any pixel is read.
 - Where: `ee_base/src/png.rs` `decode`. The limits are deliberate (2^24 a side, 1 GiB of pixels) but far above any
@@ -109,13 +90,23 @@ over 4 GiB, since every level copies what is inside it. On a 1 MiB stack 3,000 a
 - Where: `ee_data/src/text.rs` `quote_text` writes the character as it is and `parse_yaml` refuses it, so a saved
   civilization with it in its name would not load again. Write it as `\x7f`.
 
-**`archive-offset-overflow`** (`archive`) and **`gltf-index-overflow`** (`gltf`, `glb`). Confirmed, dev profile only
-(overflow checks); the release profile wraps.
-- `ee_base/src/fs/archive.rs` `set_file_offsets`: `offset as i32 + entry.length`.
-- `ee_models/src/document.rs` `read_index_at`: `p + 2` for a view at offset 2^64 - 1. Wrapped, the range is empty or
-  reversed and the reader refuses it.
+**`archive-offset-overflow`** (`archive`). Confirmed, dev profile only (overflow checks); the release profile wraps.
+- Where: `ee_base/src/fs/archive.rs` `set_file_offsets`: `offset as i32 + entry.length`.
 
-## Fixed in this lane (`ee_sim`'s save readers)
+## Fixed
+
+By lane safety1. The fuzzer found these on `5ddfb5eebf` too; their inputs are ordinary tests now.
+
+| Finding | Target | What it was |
+| --- | --- | --- |
+| `transfer-stream-closed` | `client_receive` | A host that closed the transfer connection in the middle of a record ended the client (`verify`, `ee_net/src/net/client.rs`) |
+| `chunk-declared-size` | `chunk` | 29 bytes of a saved game allocated up to 4 GiB (`ee_base/src/fs/memfile.rs`) |
+| `archive-declared-size` | `archive` | 20 to 47 bytes allocated up to 4 GiB (`ee_base/src/fs/archive.rs`) |
+| `gltf-node-depth` | `gltf` | 20,000 nested nodes overflowed the 16 MiB stack (2,000 in the dev profile) |
+| `gltf-index-overflow` | `gltf` | A view at offset 2^64 - 1 panicked in the dev profile |
+| `gltf-vertex-starts` | `gltf` | `EE_model.vertexStarts` made up to 2^32 slots |
+
+By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 
 - A saved map with a NaN, infinite or near-largest f32 height ended the process in `terrain/field.rs`
   (GE3DPoint.h 383, no quantized normal) before the reader's own height check. The load now fails.
@@ -123,14 +114,15 @@ over 4 GiB, since every level copies what is inside it. On a 1 MiB stack 3,000 a
   allocated the declared u32 size first. They now read in 64 KiB pieces. `CFile` has no target of its own; it shares
   the tested function.
 
-## Suspicions (read, not reproduced)
+## Suspicions
 
-- `ee_net_tcp` `receive_from` adds a client for every new address with no limit, and an index past 255 is later
-  narrowed with `index as u8`.
+The first two were read, not reproduced. The YAML ones were seen, but do no harm under the game's conditions.
+
+- One address after another can take all 254 client places of a host (base-safety.md has it too).
 - `ee_sim/src/units/player_save.rs`, the off-map records: a list sized from a count in the file. It keeps the
   original's order (resize, then read) on purpose, so it was not changed.
 - YAML nested about 50 deep (`- - - ...`, 100 bytes) overflows a 1 MiB stack in the dev profile. On the game's 16 MiB
-  it is fine to the reader's own depth limit. It matters only if a small thread reads YAML.
+  it is fine up to the reader's limit of 64 levels. It matters only if a small thread reads YAML.
 - A YAML alias bomb is refused by the crate's node budget, after about 256 MiB of allocations in all.
 
 ## Not covered
