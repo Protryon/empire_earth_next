@@ -86,7 +86,7 @@ impl MarkerOrder {
         use MarkerPlacement::*;
         let mut out = Vec::new();
         let Some(members) = world.groups().get(group) else { return out };
-        if members.formation == 0 || members.units.is_empty() {
+        if members.formation.is_none() || members.units.is_empty() {
             return out;
         }
         let formation = crate::units::group_obj::marker_formation(world, group);

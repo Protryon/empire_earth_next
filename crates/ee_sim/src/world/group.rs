@@ -24,8 +24,8 @@ pub enum GroupKind {
 pub struct Group {
     /// Owning player handle (`EEPlayer*` during transition).
     pub player: Option<crate::ids::PlayerHandle>,
-    /// Referenced formation handle (`EEFormation*`).
-    pub formation: u64,
+    /// The group holds one reference to its formation.
+    pub formation: Option<crate::ids::FormationHandle>,
     /// Or'ed kind flags of the group's units' classes.
     pub kind_flags: i32,
     /// A selection's hot-key group handle (`usize::MAX` / index during load before `RepairPointers`).

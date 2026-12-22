@@ -413,6 +413,8 @@ define_opaque_handle! {
     TownHandle = Town;
     /// A continent-manager area, sector or sub-sector.
     AreaHandle = PathingArea;
+    /// The formation that a group or a herd holds, issued by its world and never twice.
+    FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
 }

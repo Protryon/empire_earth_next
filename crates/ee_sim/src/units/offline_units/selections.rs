@@ -131,17 +131,17 @@ impl Selection {
             } else {
                 keys.iter().position(|&k| k == group.saved_group).ok_or("foreign saved selection")? as u8
             };
-            let shape = if group.formation == 0 {
-                Shape::Missing
-            } else {
-                let (fields, references) =
-                    w.formations.snapshot(group.formation).ok_or("missing selection formation")?;
-                let (first, left) = shapes.entry(group.formation).or_insert((i as u8, references));
-                *left = left.checked_sub(1).ok_or("invalid formation reference count")?;
-                if *first == i as u8 {
-                    Shape::Owned(fields)
-                } else {
-                    Shape::Shared(*first)
+            let shape = match group.formation {
+                None => Shape::Missing,
+                Some(formation) => {
+                    let (fields, references) = w.formations.snapshot(formation).ok_or("missing selection formation")?;
+                    let (first, left) = shapes.entry(formation).or_insert((i as u8, references));
+                    *left = left.checked_sub(1).ok_or("invalid formation reference count")?;
+                    if *first == i as u8 {
+                        Shape::Owned(fields)
+                    } else {
+                        Shape::Shared(*first)
+                    }
                 }
             };
             let mut counts = Counts::new();
@@ -399,7 +399,7 @@ impl Selections {
                         formations::replace_group_in(
                             w,
                             crate::ids::GroupId::from_raw(key).unwrap(),
-                            FormationSource::Shared(0),
+                            FormationSource::Shared(None),
                         );
                     }
                     Shape::Shared(index) => {

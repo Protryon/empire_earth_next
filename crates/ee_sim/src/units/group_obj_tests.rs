@@ -173,7 +173,7 @@ impl GroupRecords for World {
         crate::units::ffi::SelectedMembers::unrecorded(members)
     }
     type Layout<'a> = TestLayout;
-    fn path_layout<'a>(&self, _: u64, units: &'a [UnitHandle]) -> TestLayout {
+    fn path_layout<'a>(&self, _: crate::ids::FormationHandle, units: &'a [UnitHandle]) -> TestLayout {
         TestLayout(units.len(), self.slot_spacing.unwrap_or(1.))
     }
 
@@ -1266,7 +1266,7 @@ fn a_saved_group_without_a_formation_releases_the_default() {
     let restored = w.update_world(|world| {
         assert!(restore.advance(world).is_none());
         let restored = world.player_groups(player.raw_u64(), GroupList::Running)[0];
-        assert_eq!(formation_of_in(world, restored), 0);
+        assert_eq!(formation_of_in(world, restored), None);
         restored
     });
     w.arena.clone().edit(|sim_world| dereference(&mut w, restored, sim_world));

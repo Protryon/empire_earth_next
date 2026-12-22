@@ -18,7 +18,9 @@ use crate::world::state::World;
 use crate::world::ui_posts::UiPost;
 use std::collections::BTreeMap;
 
-use crate::ids::{GoalId, GroupId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey};
+use crate::ids::{
+    FormationHandle, GoalId, GroupId, PlayerHandle, PlayerKey, UnitClassHandle, UnitHandle, UnitHandleKey,
+};
 
 /// A group path request (`EEGroupPathRequest`): the path manager's request (referenced), the ids of the units that
 /// follow it, the units' flags (zero but for a loaded request) and a word (0 but for a loaded request).
@@ -59,9 +61,9 @@ pub fn player_of_in(w: &World, g: GroupId) -> Option<PlayerHandle> {
     w.groups().get(g).and_then(|gr| gr.player)
 }
 
-/// Returns the formation handle of group `g` in `w` (`None` for a missing group).
-pub fn formation_of_in(w: &World, g: GroupId) -> u64 {
-    w.groups().get(g).map_or(0, |gr| gr.formation)
+/// The formation of group `g`. A missing group has none.
+pub fn formation_of_in(w: &World, g: GroupId) -> Option<FormationHandle> {
+    w.groups().get(g)?.formation
 }
 
 pub(super) fn marker_formation(world: &World, group: GroupId) -> i32 {
@@ -288,7 +290,7 @@ pub trait GroupRecords {
     /// Compute accepted positions while the source units still belong to this selection.
     fn fill_members(&self, player: impl PlayerKey, ids: &[u32], slot: i64) -> crate::units::ffi::SelectedMembers;
     type Layout<'a>: PathLayout;
-    fn path_layout<'a>(&self, formation: u64, units: &'a [UnitHandle]) -> Self::Layout<'a>;
+    fn path_layout<'a>(&self, formation: FormationHandle, units: &'a [UnitHandle]) -> Self::Layout<'a>;
     /// Resolve a player-local world ID, preserving the high player byte.
     fn member_by_id(&self, id: u32) -> Option<UnitHandle>;
     /// Look up the exact player's bucket, including when staged during loading.
@@ -984,11 +986,11 @@ pub(super) fn destroy<H: GroupHost>(h: &mut H, clear: ClearGroup, sim_world: &mu
 /// live across those calls, but release a group with no requests immediately.
 enum RetireGroup {
     Drain { group: GroupId, kind: GroupKind },
-    Release { group: GroupId, formation: u64 },
+    Release { group: GroupId, formation: Option<FormationHandle> },
 }
 
 impl PlayerMutation for RetireGroup {
-    type Output = Option<(BTreeMap<i64, PathRequest>, u64)>;
+    type Output = Option<(BTreeMap<i64, PathRequest>, Option<FormationHandle>)>;
 
     fn apply_in(self, world: &mut World) -> Self::Output {
         let (group, formation) = match self {
@@ -2193,7 +2195,7 @@ impl PathDelivery {
                     [sx as i32 as f32 + 0.5, sy as i32 as f32 + 0.5, 0.0]
                 })
                 .collect::<Vec<_>>();
-            let layout = (group.formation != 0).then(|| records.path_layout(group.formation, &units));
+            let layout = group.formation.map(|formation| records.path_layout(formation, &units));
             // Each step's placement record precedes its area queries.
             for point in steps {
                 let mut slots = layout.as_ref().map_or_else(Vec::new, |layout| layout.positions(point));
@@ -2525,12 +2527,8 @@ pub(super) fn load<F: SaveIo + ?Sized>(world: &mut World, g: GroupId, file: &mut
     result
 }
 
-fn saved_formation_kind(world: &World, formation: u64) -> u32 {
-    if formation == 0 {
-        KEEP_FORMATION
-    } else {
-        formations::formation_fields_in(world, formation).mType as u32
-    }
+fn saved_formation_kind(world: &World, formation: Option<FormationHandle>) -> u32 {
+    formation.map_or(KEEP_FORMATION, |formation| formations::formation_fields_in(world, formation).mType as u32)
 }
 
 /// `Save(major, minor, file)` (virtual): the formation kind (8 for none), the unit count and ids; a selection then
@@ -3731,8 +3729,8 @@ impl ActiveSave {
                 (info.id as i32, info.active_group == Some(g))
             })
             .collect();
-        let formation = (gr.formation != 0).then(|| {
-            let f = formations::formation_fields_in(world, gr.formation);
+        let formation = gr.formation.map(|formation| {
+            let f = formations::formation_fields_in(world, formation);
             let mut orientation = [0.0; 16];
             orientation.copy_from_slice(f.mOrientation.as_flattened());
             FormationState { orientation, center: f.mCenter, heading: f.mHeading, b5c: f.mB5C }
@@ -4502,7 +4500,7 @@ fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
         assert_eq!(group.kind, if i < 2 { GroupKind::Selected } else { GroupKind::Saved });
         assert_eq!(group.index, i.saturating_sub(1) as i32);
         assert_eq!(group.references, 1);
-        assert_ne!(group.formation, 0);
+        assert!(group.formation.is_some());
         assert!(seen.insert(group.formation));
     }
 }
@@ -4514,7 +4512,7 @@ pub fn detached(world: &mut World, units: &[UnitHandle]) -> GroupId {
 
 /// Release the arena slot once all group-owned references have been dropped.
 pub fn free_detached(world: &mut World, g: GroupId) {
-    RetireGroup::Release { group: g, formation: 0 }.apply_in(world);
+    RetireGroup::Release { group: g, formation: None }.apply_in(world);
 }
 
 #[test]

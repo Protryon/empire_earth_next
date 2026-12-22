@@ -778,7 +778,7 @@ fn destination(world: &crate::World, [x, y]: [i32; 2], continent: u16) -> Option
 }
 
 struct Circle {
-    handle: u64,
+    handle: Option<crate::ids::FormationHandle>,
     retain: bool,
     members: Vec<u64>,
 }

@@ -343,7 +343,7 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
         let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
         let saved = world.groups().get_raw(key).unwrap();
         assert_eq!(active.saved_group, key);
-        assert_ne!(active.formation, 0);
+        assert!(active.formation.is_some());
         assert_eq!(active.formation, saved.formation);
         assert_eq!(active.units, saved.units);
         assert_eq!(active.units, [world.units().get(second).unwrap().key().unwrap()]);
