@@ -18,7 +18,7 @@ git grep -nP "$P" <commit> -- 'crates/ee_game/src/gamecpp/*.rs' ':!*_tests.rs' |
 git grep -hP '^    (ptr|val) \w+' <commit> -- crates/ee_game/src/gamecpp/globals.rs | wc -l
 ```
 
-A later pass (base `6fbcf56c75`) took `gamecpp` from 69 to 66, `crates/ee_game/src` from 223 to 222 and `crates` from 365 to 364. The volumes to restore after a save or a load are passed from `mute` to `unmute`, and the server's warning sound is loaded and played in one call. `DEBUG_SOUND` in `ui_host/scratch/values.rs` is not new, but the pattern can now see it.
+A later pass (base `6fbcf56c75`) took `gamecpp` from 69 to 66, `crates/ee_game/src` from 223 to 220 and `crates` from 365 to 362. The volumes to restore after a save or a load are passed from `mute` to `unmute`, and the server's warning sound is loaded and played in one call. `DEBUG_SOUND` in `ui_host/scratch/values.rs` is not new, but the pattern can now see it. The UI manager's registry is still a static, but its type name hides it from the pattern.
 
 The pattern also counts locks, id counters and tables whose type name it knows. It misses a static whose type starts on the next line. No new static was added in another crate to take a value: the audio crate's manager and mixer tables gained a field each.
 
