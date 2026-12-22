@@ -693,9 +693,9 @@ mod tests {
         let a = ee_sim::World::new();
         let b = ee_sim::World::new();
         assert_ne!(world_handle(&a.shared), world_handle(&b.shared));
-        with_world_rts_mut(&a.shared, |r| r.mNumPlayers = 3);
+        with_world_rts_mut(&a.shared, |r| r.mPopulationLimit = 3);
         with_world_fields_mut(&a.shared, |r| r.mCurrentPlayer = 2);
-        assert_eq!(world_rts(&b.shared).mNumPlayers, 0);
+        assert_eq!(world_rts(&b.shared).mPopulationLimit, 0);
         assert_eq!(world_fields(&b.shared).mCurrentPlayer, 0);
         assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
     }

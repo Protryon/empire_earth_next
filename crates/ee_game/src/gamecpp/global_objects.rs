@@ -620,13 +620,29 @@ pub fn with_world_rts<R>(
     f(&shared.rts_record.read_recursive())
 }
 
-/// Change the session's `RTSWorld` record (no access to it inside `f`).
+/// Change the session's `RTSWorld` record, but not its player slots (no access to it inside `f`).
 pub fn with_world_rts_mut<R>(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     f: impl FnOnce(&mut ee_sim::records::EeRtsWorldFields) -> R,
 ) -> R {
     let _access = WORLD_RTS.exclusive();
-    f(&mut shared.rts_record.write())
+    let mut record = shared.rts_record.write();
+    #[cfg(debug_assertions)]
+    let before = *record;
+    let result = f(&mut record);
+    #[cfg(debug_assertions)]
+    assert!(crate::rts::roster::same(&before, &record), "the player slots change through edit_world_roster");
+    result
+}
+
+/// Change the session's player slots, and `present` with them.
+pub(crate) fn edit_world_roster<R>(
+    shared: &ee_sim::world::game_hooks::SharedWorld,
+    present: &crate::rts::roster::Present,
+    f: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
+) -> R {
+    let _access = WORLD_RTS.exclusive();
+    present.edit(&mut shared.rts_record.write(), f)
 }
 
 /// Read the session's `EEWorld` record. [`world_fields`] copies it.
@@ -951,7 +967,7 @@ pub(crate) fn delete_game_options(key: usize) {
 pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
 
 #[cfg(not(test))]
-pub(crate) fn init_globals(camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) {
+pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
     for key in [default_settings(), settings_addr()] {
         super::options::init(epochs, key + SET_OPTIONS);
@@ -960,8 +976,8 @@ pub(crate) fn init_globals(camera: &ee_render::camera::GameCamera, sim_world: &m
     let w = world_key(&sim_world.shared);
     super::options::init(epochs, w + offset_of!(WorldM, mGameOptions));
     super::options::init(epochs, w + offset_of!(WorldM, mLobbyOptions));
-    super::camera_io::initialize(camera);
-    crate::rts::world::ffi::construct_direct(w, &sim_world.shared);
+    super::camera_io::initialize(&owner.camera);
+    crate::rts::world::ffi::construct_direct(owner, w, sim_world);
     super::world::init(sim_world);
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);

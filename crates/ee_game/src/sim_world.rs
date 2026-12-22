@@ -169,6 +169,8 @@ pub struct WorldCell {
     pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
     /// What the minimap shows, for graphics and the UI.
     pub(crate) minimap: crate::rts::minimap::Published,
+    /// The slots that hold a player, for the network's threads.
+    pub(crate) present: crate::rts::roster::Present,
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -286,6 +288,7 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -325,6 +328,7 @@ impl WorldCell {
             preload: Default::default(),
             farms: Default::default(),
             minimap: Default::default(),
+            present: Default::default(),
             build: OnceLock::new(),
             cheats: Default::default(),
             game_timer: Default::default(),
@@ -373,6 +377,15 @@ pub fn shared() -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
 }
 
 impl WorldCell {
+    /// Change the player slots of this session's World, and what the network's threads see of them.
+    pub(crate) fn edit_roster<R>(
+        &self,
+        edit: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
+        world: &mut World,
+    ) -> R {
+        crate::gamecpp::global_objects::edit_world_roster(&world.shared, &self.present, edit)
+    }
+
     /// Session identity remains available even during reentrant callbacks.
     #[cfg(not(test))]
     pub(crate) fn shared(&self) -> std::sync::Arc<ee_sim::world::game_hooks::SharedWorld> {
@@ -739,6 +752,10 @@ impl WorldCell {
                 let result = f(world);
                 crate::gamecpp::game_actions_cpp_host::finish_releases(world);
                 self.minimap.note(world);
+                debug_assert!(
+                    self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
+                    "the roster changed without its mask at {caller}"
+                );
                 result
             })
         });

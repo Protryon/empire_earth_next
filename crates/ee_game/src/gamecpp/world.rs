@@ -145,8 +145,8 @@ mod rts {
     }
 
     /// `RTSWorld::SetNumPlayers`.
-    pub fn set_num_players(w: P, n: u32, sim_world: &mut ee_sim::World) {
-        world::set_num_players_direct(w, n, sim_world);
+    pub fn set_num_players(owner: &crate::sim_world::WorldCell, w: P, n: u32, sim_world: &mut ee_sim::World) {
+        world::set_num_players_direct(owner, w, n, sim_world);
     }
 
     /// `EEPlayer::ReleasePendingUnits`.
@@ -164,7 +164,7 @@ mod rts {
     pub fn reset(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
-    pub fn set_num_players(_: P, _: u32, _sim_world: &mut ee_sim::World) {
+    pub fn set_num_players(_: &crate::sim_world::WorldCell, _: P, _: u32, _sim_world: &mut ee_sim::World) {
         panic!("no host in the tests")
     }
     pub fn release_pending(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {
@@ -1403,12 +1403,8 @@ fn refresh_bonuses(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: 
     ee_sim::units::player_units::share_bonus_in(sim_world, false);
 }
 
-pub(crate) fn set_player_count(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
-    count: u32,
-    world: &mut ee_sim::World,
-) {
-    rts::set_num_players(super::records::world_handle(&world.shared), count, world);
+pub(crate) fn set_player_count(owner: &crate::sim_world::WorldCell, count: u32, world: &mut ee_sim::World) {
+    rts::set_num_players(owner, super::records::world_handle(&world.shared), count, world);
     refresh_bonuses(owner, world);
 }
 
