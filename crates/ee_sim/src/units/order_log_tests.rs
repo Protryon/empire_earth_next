@@ -81,6 +81,19 @@ fn research_of_a_unit_is_training_and_not_the_group() {
 }
 
 #[test]
+fn improvement_orders_name_the_stat_and_preserve_the_wire_index() {
+    let mut w = World::default();
+    for (kind, name) in [(11, "range"), (9, "hit_points"), (13, "unknown")] {
+        let m = Fake(vec![i(1, 7), i(2, kind)]);
+        let line = order_line(MSG_IMPROVE_UNIT, &m, &mut w, 5000, 2).unwrap();
+        assert_eq!(
+            line,
+            format!("EE-GAME 5000 p2 order verb=improve target=7:c12:p2@30,40 improvement={kind} stat={name}\n")
+        );
+    }
+}
+
+#[test]
 fn other_messages_are_not_logged() {
     assert!(order_line(0x01, &Fake(vec![]), &mut World::default(), 0, 1).is_none());
 }
