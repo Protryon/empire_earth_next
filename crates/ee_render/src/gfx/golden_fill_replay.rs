@@ -579,13 +579,13 @@ impl FillHost for Host<'_> {
         let stats = self.unit_by_id(unit).stats;
         self.g.stats[stats].name.clone().into_bytes()
     }
-    fn select(&mut self, _out: &EeGfxListUnit) {
+    fn select(&mut self) {
         self.out.selected = true;
     }
-    fn point_at(&mut self, _out: &EeGfxListUnit) {
+    fn point_at(&mut self) {
         self.out.pointed = true;
     }
-    fn label(&mut self, _out: &EeGfxListUnit, player: u64) {
+    fn label(&mut self, player: u64) {
         let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
