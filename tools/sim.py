@@ -50,6 +50,7 @@ def default_exe():
 DEFAULT_EXE = default_exe()
 BUILD_HINT = "python -I tools/build_game.py" if sys.platform == "win32" else "python3 -I tools/build_game.py"
 WRITABLE = {"saved games", "scenarios"}   # Data folders the game writes into: copied, not linked (exe_boot.py)
+CHECKOUT_FOLDERS = {"ai", "db", "lang"}   # Data folders a stage takes from this checkout's data/, not from the tree
 
 
 def data_tree(kind):
@@ -96,7 +97,7 @@ def overlay_hash(tree):
 def stage_tree(tree, d):
     """Stage a data tree into d (once per tree and checkout data): Data's files hard-linked, the written folders, Users
     and the root files copied; then Data/ai, Data/lang and Data/db replaced by this checkout's data/ai, data/lang and data/db (copies), so
-    a run never plays a stale tree's tables or scripts."""
+    a run never plays a stale tree's tables or scripts. When only the checkout's data changed, only those three are replaced."""
     sys.path.insert(0, str(ROOT / "tools"))
     import open_data  # noqa: E402
     for attempt in range(3):
@@ -112,8 +113,22 @@ def stage_tree(tree, d):
 def _stage_tree(tree, d, made):
     marker = d / "sim_stage.json"
     want = dict(tree=str(tree), made=made, checkout=overlay_hash(tree))
-    if marker.exists() and json.loads(marker.read_text()) == want:
+    have = json.loads(marker.read_text()) if marker.exists() else {}
+    if have == want:
         return d
+    marker.unlink(missing_ok=True)   # (an interrupted staging starts over)
+    if dict(have, checkout=want["checkout"]) != want:
+        _link_tree(tree, d)
+    import open_data  # noqa: E402  (overlay_hash put tools/ on the path)
+    open_data.refresh_scripts(d)
+    open_data.refresh_db(d)
+    open_data.refresh_languages(d)
+    marker.write_text(json.dumps(want))
+    return d
+
+
+def _link_tree(tree, d):
+    """a new stage of a tree's own files, without the folders the checkout's data replaces"""
     if d.exists():
         shutil.rmtree(d)
     d.mkdir(parents=True)
@@ -124,26 +139,20 @@ def _stage_tree(tree, d, made):
             shutil.copy(item, d / item.name)
         elif item.name.lower() != "data":
             shutil.copytree(item, d / item.name)
-    for src in (tree / "Data").rglob("*"):
-        rel = src.relative_to(tree / "Data")
-        dst = d / "Data" / rel
-        if src.is_dir():
-            dst.mkdir(parents=True, exist_ok=True)
-            continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if rel.parts[0].lower() in WRITABLE or len(rel.parts) == 1:
-            shutil.copy(src, dst)
-            continue
-        try:
-            os.link(src, dst)
-        except OSError:
-            shutil.copy(src, dst)
-    import open_data  # noqa: E402  (overlay_hash put tools/ on the path)
-    open_data.refresh_scripts(d)
-    open_data.refresh_db(d)
-    open_data.refresh_languages(d)
-    marker.write_text(json.dumps(want))
-    return d
+    (d / "Data").mkdir()
+    for item in (tree / "Data").iterdir():
+        name = item.name.lower()
+        if not item.is_dir():
+            shutil.copy(item, d / "Data" / item.name)
+        elif name not in CHECKOUT_FOLDERS:
+            shutil.copytree(item, d / "Data" / item.name, copy_function=shutil.copy if name in WRITABLE else _link)
+
+
+def _link(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy(src, dst)
 
 
 def prepare(data="open", slot="default", sets=()):
