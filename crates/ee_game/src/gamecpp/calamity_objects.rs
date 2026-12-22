@@ -165,7 +165,7 @@ struct GameClass {
 
 impl GameClass {
     fn load(data: &EeCalamityData, table: &ee_sim::world::graphic_effects::GraphicEffects) -> Self {
-        let handle = crate::gamecpp::global_objects::CLASSES.insert(Default::default());
+        let handle = crate::gamecpp::global_objects::new_calamity_class(Default::default());
         calamity_class_initialize(table, handle, data);
         Self { handle }
     }
@@ -174,7 +174,7 @@ impl GameClass {
 impl Drop for GameClass {
     fn drop(&mut self) {
         release_class_media(self.handle);
-        super::global_objects::CLASSES.remove(self.handle);
+        super::global_objects::delete_calamity_class(self.handle);
     }
 }
 
@@ -242,7 +242,7 @@ pub(super) fn install_test_class(
 ) -> cc::ClassSnapshot {
     let shared = owner.shared();
     let env = &shared.environment;
-    let handle = super::global_objects::CLASSES.insert(fields);
+    let handle = super::global_objects::new_calamity_class(fields);
     let row = GameClass { handle };
     owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
     cc::ClassSnapshot::read(handle as u64, &super::records::calamity_class(handle))
@@ -601,7 +601,7 @@ fn play_at_target(
 fn functor_new(kl: P, kind: u32) -> P {
     let class = crate::gamecpp::records::calamity_class(kl);
     let functor = ContagionFunctor::from_fields(&class, EeContagionFunctorFields::new(&class, kind));
-    super::global_objects::FUNCTORS.insert(functor)
+    super::global_objects::new_contagion_functor(functor)
 }
 
 /// `delete functor` (none when NULL).
@@ -609,7 +609,7 @@ fn functor_delete(fu: P) {
     if fu == 0 {
         return;
     }
-    super::global_objects::FUNCTORS.remove(fu);
+    super::global_objects::delete_contagion_functor(fu);
 }
 
 pub(super) fn cast(c: P, sim_world: &ee_sim::World) -> Cast {
@@ -637,7 +637,7 @@ mod tests {
         let db = &env.calamities;
         let mut class = Box::<EeCalamityClassFields>::default();
         class.mClassEnum = 26;
-        let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
+        let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
         let row = GameClass { handle };
         owner.update(std::panic::Location::caller(), |world| owner.calamity_classes.install(vec![Some(row)], world));
         let c = owner.update(std::panic::Location::caller(), |world| {
@@ -736,7 +736,7 @@ mod tests {
         for kind in [3, 4, 9, 24] {
             let mut class = Box::<EeCalamityClassFields>::default();
             class.mClassEnum = kind;
-            let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
+            let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
             rows.push(Some(GameClass { handle }));
             let mut record = ee_sim::world::heads::CalamityHead::empty();
             record.links.mClass = handle;
@@ -769,7 +769,7 @@ mod tests {
         let db = &env.calamities;
         let mut class = Box::<EeCalamityClassFields>::default();
         class.mClassEnum = 20;
-        let handle = crate::gamecpp::global_objects::CLASSES.insert(*class);
+        let handle = crate::gamecpp::global_objects::new_calamity_class(*class);
         owner.update(std::panic::Location::caller(), |world| {
             owner.calamity_classes.install(vec![Some(GameClass { handle })], world)
         });
@@ -803,7 +803,7 @@ mod tests {
         let install = |owner: &crate::sim_world::WorldCell| {
             let shared = owner.shared();
             let env = &shared.environment;
-            let handle = crate::gamecpp::global_objects::CLASSES.insert(Default::default());
+            let handle = crate::gamecpp::global_objects::new_calamity_class(Default::default());
             let row = GameClass { handle };
             owner.update(std::panic::Location::caller(), |world| {
                 owner.calamity_classes.install(vec![None, Some(row)], world)

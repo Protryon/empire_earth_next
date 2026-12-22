@@ -429,12 +429,12 @@ pub(crate) fn set_volume_startup(spec: FileHandle) {
 
 /// Registers a new empty text.
 pub(crate) fn str_new() -> P {
-    global_objects::WIDE.insert(ee_sim::wide_text::WideText::new())
+    global_objects::new_wide(ee_sim::wide_text::WideText::new())
 }
 
 /// Frees a text registered by `str_new`.
 pub(crate) fn str_free(p: P) {
-    global_objects::WIDE.remove(p);
+    global_objects::delete_wide(p);
 }
 
 /// Loads or unloads a player's class media/buttons.
