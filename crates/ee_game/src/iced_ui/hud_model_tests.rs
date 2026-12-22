@@ -468,7 +468,7 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
 
 #[test]
 fn command_counts_and_keyboard_releases_follow_the_current_selection() {
-    use crate::hud::{main_group::*, status_button::Research};
+    use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
     let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
     for slot in (78..=86).chain(110..=205) {
@@ -476,14 +476,14 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     }
     panel.bind_command(78, CommandTarget::Button(3));
     panel.bind_command(110, unit);
-    assert_eq!(panel.queue_op(78, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
-    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), 42);
+    assert_eq!(panel.command_technology(78), None);
+    assert_eq!(panel.command_technology(110), Some(42));
     for amount in [1, 2] {
-        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
+        panel.add_command_count(110, amount);
     }
     panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 3);
-    panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    panel.reset_command_count(110);
     panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 0);
     assert!(!panel.command_key(110, true));
@@ -491,7 +491,7 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     assert!(!panel.command_key(110, false));
     assert!(!panel.command_key(110, true));
     panel.clear_commands();
-    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    assert_eq!(panel.command_technology(110), None);
     panel.bind_command(110, unit);
     assert!(!panel.command_key(110, false));
 }
@@ -567,24 +567,24 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
 /// copied before a recount cannot put its old count back.
 #[test]
 fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
-    use crate::hud::{main_group::*, status_button::Research};
+    use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
     let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
     panel.bind_command(110, target);
     let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
     let recount = |panel: &mut HudModel, queued: i32| {
-        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        panel.reset_command_count(110);
         if queued > 0 {
-            panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, queued);
+            panel.add_command_count(110, queued);
         }
     };
     recount(&mut panel, 1);
     panel.finish_commands();
     assert_eq!(count(&panel), 1);
     for _ in 0..3 {
-        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        panel.reset_command_count(110);
         assert_eq!(count(&panel), 1, "between the reset and the add");
-        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+        panel.add_command_count(110, 1);
         assert_eq!(count(&panel), 1);
         // the copy's face, taken before the recount, carries a stale count
         let stale = CommandFace { icon_id: Some(9), queue_count: 0, ..Default::default() };
@@ -610,13 +610,13 @@ fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
 
 #[test]
 fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_ready() {
-    use crate::hud::{main_group::*, status_button::Research};
+    use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
     let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
     panel.bind_command(110, target);
     panel.shown.insert(110, true);
     panel.copy_command_sprites(78, 228);
-    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+    panel.add_command_count(110, 1);
     panel.publish_command(110, target, CommandFace { icon_id: Some(7), ..Default::default() });
     panel.finish_commands();
     let check_previous = |panel: &HudModel| {
@@ -639,7 +639,7 @@ fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_rea
     panel.bind_command(110, target);
     panel.shown.insert(110, true);
     panel.copy_command_sprites(78, 233);
-    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 2);
+    panel.add_command_count(110, 2);
     check_previous(&panel);
     panel.publish_command(110, target, CommandFace { icon_id: Some(8), ..Default::default() });
     panel.finish_commands();
@@ -647,7 +647,7 @@ fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_rea
     assert_eq!(frame.command_sprite(78), Some(233));
     assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2 }));
 
-    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+    panel.add_command_count(110, 1);
     panel.bind_command(110, CommandTarget::Button(8));
     panel.finish_commands();
     assert_eq!(panel.draw_snapshot().command(110), Some(CommandFace::default()));

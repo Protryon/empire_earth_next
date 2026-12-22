@@ -27,7 +27,6 @@ use crate::computer_menu::ComputerChoice;
 use crate::hud::attributes::EeScreensHudUnit;
 use crate::hud::icon_bar::IconUnit;
 use crate::hud::main_form::*;
-use crate::hud::main_group::*;
 use crate::hud::status_button::*;
 
 use crate::input::hot_keys::*;
@@ -242,63 +241,108 @@ pub(crate) fn unit_id(handle: i64, sim_world: &ee_sim::World) -> i64 {
     unit(t, handle).map_or(0, |u| u.id() as i64)
 }
 
-/// The main panel group's host (`ee_screenscpp_main_group`): its world reads.
-pub(crate) fn main_group(op: u32, a: i64, b: i64, c: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    let t = &WorldScope::borrowed(sim_world, None);
-    let complex = || unit(t, a).and_then(|u| u.complex_unit());
-    Some(match op {
-        EE_SCREENS_MGR_OP_PLAYER_UNIT => local_unit(t, a as u32, sim_world).map_or(0, |(handle, _)| handle as i64),
-        EE_SCREENS_MGR_OP_IN_CINEMATIC => ScreenWorld::new(t).in_cinematic() as i64,
-        EE_SCREENS_MGR_OP_SELECTED_COUNT => group(t).map_or(0, |g| g.len() as i64),
-        EE_SCREENS_MGR_OP_SELECTED_UNIT => group(t).map_or(0, |g| g.unit_handle(a as usize) as i64),
-        EE_SCREENS_MGR_OP_VIEWED_UNIT => current(t).map_or(0, |p| p.selected_viewed_unit_handle() as i64),
-        EE_SCREENS_MGR_OP_UNIT_HP => unit(t, a).map_or(0, |u| u.hit_points()),
-        EE_SCREENS_MGR_OP_UNIT_ID => unit(t, a).map_or(0, |u| u.id() as i64),
-        EE_SCREENS_MGR_OP_UNIT_KIND => {
-            let local = current_handle(t);
-            crate::gamecpp::records::read_unit_in(
-                crate::gamecpp::records::UnitKey::Handle(a as usize),
-                |world, u| {
-                    let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
-                    let class = u.unit.mUnitClass.and_then(|id| world.class(id));
-                    let citizen = class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN);
-                    let market = class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP);
-                    Some(
-                        (world.units().handle_of_opt(u.unit.mComplexUnit) != 0) as i64
-                            | ((owner == local) as i64) << 1
-                            | (citizen as i64) << 2
-                            | (market as i64) << 3,
-                    )
-                },
-                sim_world,
-            )?
-        }
-        EE_SCREENS_MGR_OP_UNIT_L294 => {
-            unit(t, a).and_then(|u| u.class()).map_or(0, |cl| cl.unit_class().fields.mL294 as i64)
-        }
-        EE_SCREENS_MGR_OP_AIRPORT => complex().is_some_and(|u| unit_type(&u) == TYPE_AIRPORT) as i64,
-        EE_SCREENS_MGR_OP_COMPLEX_LOCAL => complex().is_some_and(|u| is_local(t, &u)) as i64,
-        EE_SCREENS_MGR_OP_COMMAND => complex()
+/// The main panel group's world reads. `unit` is a unit's handle; the complex ones answer for its complex unit.
+pub(crate) mod main_group {
+    use super::*;
+    use crate::hud::main_group::UnitKind;
+    use ee_sim::World;
+
+    fn scope(world: &World) -> WorldScope<'_> {
+        WorldScope::borrowed(world, None)
+    }
+
+    pub(crate) fn player_unit(id: u32, world: &World) -> i64 {
+        local_unit(&scope(world), id, world).map_or(0, |(handle, _)| handle as i64)
+    }
+
+    pub(crate) fn in_cinematic(world: &World) -> bool {
+        ScreenWorld::new(&scope(world)).in_cinematic()
+    }
+
+    pub(crate) fn selected_count(world: &World) -> u32 {
+        group(&scope(world)).map_or(0, |g| g.len() as u32)
+    }
+
+    pub(crate) fn selected_unit(index: u32, world: &World) -> i64 {
+        group(&scope(world)).map_or(0, |g| g.unit_handle(index as usize) as i64)
+    }
+
+    pub(crate) fn viewed_unit(world: &World) -> i64 {
+        current(&scope(world)).map_or(0, |p| p.selected_viewed_unit_handle() as i64)
+    }
+
+    pub(crate) fn unit_hit_points(handle: i64, world: &World) -> i32 {
+        unit(&scope(world), handle).map_or(0, |u| u.hit_points() as i32)
+    }
+
+    pub(crate) fn unit_kind(handle: i64, world: &World) -> UnitKind {
+        let local = current_handle(&scope(world));
+        crate::gamecpp::records::read_unit_in(
+            crate::gamecpp::records::UnitKey::Handle(handle as usize),
+            |world, u| {
+                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let class = u.unit.mUnitClass.and_then(|id| world.class(id));
+                Some(UnitKind {
+                    complex: world.units().handle_of_opt(u.unit.mComplexUnit) != 0,
+                    local: owner == local,
+                    land_citizen: class.is_some_and(|c| c.fields.mCategory as u64 == CATEGORY_LAND_CITIZEN),
+                    market: class.is_some_and(|c| c.fields.mUnitType as u64 == TYPE_MARKET_CP),
+                })
+            },
+            world,
+        )
+        .unwrap_or_default()
+    }
+
+    pub(crate) fn unit_class_value(handle: i64, world: &World) -> i32 {
+        unit(&scope(world), handle).and_then(|u| u.class()).map_or(0, |c| c.unit_class().fields.mL294 as i32)
+    }
+
+    pub(crate) fn on_map_and_local(handle: i64, world: &World) -> bool {
+        let t = &scope(world);
+        unit(t, handle).is_some_and(|u| u.has_tile_node() && is_local(t, &u))
+    }
+
+    pub(crate) fn is_airport(handle: i64, world: &World) -> bool {
+        complex(&scope(world), handle).is_some_and(|u| unit_type(&u) == TYPE_AIRPORT)
+    }
+
+    pub(crate) fn complex_is_local(handle: i64, world: &World) -> bool {
+        let t = &scope(world);
+        complex(t, handle).is_some_and(|u| is_local(t, &u))
+    }
+
+    pub(crate) fn is_worker(handle: i64, world: &World) -> bool {
+        complex(&scope(world), handle)
+            .is_some_and(|u| matches!(category(&u), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN))
+    }
+
+    pub(crate) fn before_ww2(handle: i64, world: &World) -> bool {
+        complex(&scope(world), handle)
+            .and_then(|u| u.player())
+            .and_then(|p| p.player().objects.mTechnologies)
+            .is_some_and(|tree| i64::from(world.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2)
+    }
+
+    pub(crate) fn command(handle: i64, slot: u32, world: &World) -> u32 {
+        complex(&scope(world), handle)
             .and_then(|u| u.class())
-            .map_or(0, |cl| cl.unit_class().fields.mCommands.get(b as usize).map_or(0, |&k| k as i64)),
-        EE_SCREENS_MGR_OP_BEFORE_WW2 => {
-            complex().and_then(|u| u.player()).and_then(|p| p.player().objects.mTechnologies).is_some_and(|tree| {
-                let w = &*sim_world;
-                i64::from(w.tech().tree_fields(tree).mCurrentEpoch) < EPOCH_ATOMIC_WW2
-            }) as i64
-        }
-        EE_SCREENS_MGR_OP_ON_MAP_LOCAL => unit(t, a).is_some_and(|u| u.has_tile_node() && is_local(t, &u)) as i64,
-        EE_SCREENS_MGR_OP_WORKER => complex().is_some_and(|u| {
-            let k = category(&u);
-            k == CATEGORY_LAND_CITIZEN || k == CATEGORY_NAVAL_CITIZEN
-        }) as i64,
-        // the production queue (the citizen's build queue stays the C++'s)
-        EE_SCREENS_MGR_OP_QUEUE_SIZE if b == 0 => complex().map_or(0, |u| u.build_queue_len() as i64),
-        EE_SCREENS_MGR_OP_QUEUE_KEY if b == 0 => {
-            complex().and_then(|u| u.build_queue_technology(c as usize)).unwrap_or(0)
-        }
-        _ => return None,
-    })
+            .and_then(|c| c.unit_class().fields.mCommands.get(slot as usize).map(|&k| k as u32))
+            .unwrap_or(0)
+    }
+
+    /// The production queue's length. A citizen's build queue is another one.
+    pub(crate) fn build_queue_len(handle: i64, world: &World) -> u32 {
+        complex(&scope(world), handle).map_or(0, |u| u.build_queue_len() as u32)
+    }
+
+    pub(crate) fn build_queue_technology(handle: i64, index: u32, world: &World) -> i32 {
+        complex(&scope(world), handle).and_then(|u| u.build_queue_technology(index as usize)).unwrap_or(0) as i32
+    }
+
+    fn complex<'t>(t: &'t WorldScope<'t>, handle: i64) -> Option<UnitView<'t>> {
+        unit(t, handle)?.complex_unit()
+    }
 }
 
 /// The icon bar treats a missing local selection as empty.
@@ -718,23 +762,6 @@ pub(crate) fn main_form_toolkit(form: usize, op: u32, a: i64, b: i64) -> Option<
         }
         _ => return None,
     })
-}
-
-/// Main panel visibility lives in the HUD model.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn main_group_visibility(op: u32, a: i64, b: i64) -> Option<i64> {
-    match op {
-        EE_SCREENS_MGR_OP_SET_MODE => crate::iced_ui::hud_model::record_visible(a as u32, b == 1),
-        EE_SCREENS_MGR_OP_PANELS_OFF => {
-            // the behaviours' (9, background 0x97) and the formations' (8, 0x98) panels closed
-            for (group, bg) in [(9, 0x97), (8, 0x98)] {
-                crate::iced_ui::hud_model::record_group(group, false);
-                crate::iced_ui::hud_model::record_background(bg, false);
-            }
-        }
-        _ => return None,
-    }
-    Some(0)
 }
 
 /// `kFormSplash` (ee/EEUIManager.h).

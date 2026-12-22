@@ -363,8 +363,16 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
     });
 }
 
-pub(crate) fn command_queue(slot: u32, op: u32, amount: i32) -> i64 {
-    super::mailbox::mailbox(|m| m.hud.queue_op(slot, op, amount))
+pub(crate) fn command_technology(slot: u32) -> Option<i32> {
+    super::mailbox::mailbox(|m| m.hud.command_technology(slot))
+}
+
+pub(crate) fn reset_command_count(slot: u32) {
+    super::mailbox::mailbox(|m| m.hud.reset_command_count(slot));
+}
+
+pub(crate) fn add_command_count(slot: u32, count: i32) {
+    super::mailbox::mailbox(|m| m.hud.add_command_count(slot, count));
 }
 
 /// Key releases for a different selection must not invoke its new command.
@@ -590,17 +598,25 @@ impl HudModel {
         }
     }
 
-    fn queue_op(&mut self, slot: u32, op: u32, amount: i32) -> i64 {
-        use crate::hud::main_group::*;
-        let Some(CommandTarget::Research(research)) = self.targets.get(&slot) else {
-            return EE_SCREENS_MGR_COMMAND;
-        };
-        if op == EE_SCREENS_MGR_OP_BUTTON_TECH {
-            return i64::from(research.technology);
+    /// The technology a research button is bound to; `None` for a command.
+    fn command_technology(&self, slot: u32) -> Option<i32> {
+        match self.targets.get(&slot) {
+            Some(CommandTarget::Research(research)) => Some(research.technology),
+            _ => None,
         }
-        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT { self.queue_count(slot).wrapping_add(amount) } else { 0 };
-        self.staged_counts.insert(slot, count);
-        0
+    }
+
+    /// Only a research button has a count.
+    fn reset_command_count(&mut self, slot: u32) {
+        if self.command_technology(slot).is_some() {
+            self.staged_counts.insert(slot, 0);
+        }
+    }
+
+    fn add_command_count(&mut self, slot: u32, count: i32) {
+        if self.command_technology(slot).is_some() {
+            self.staged_counts.insert(slot, self.queue_count(slot).wrapping_add(count));
+        }
     }
 
     /// A command's queued count as the group last counted it, staged or published.

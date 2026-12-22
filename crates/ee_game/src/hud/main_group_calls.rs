@@ -1,6 +1,6 @@
 //! The main panel group in Rust over one-statement C++ shims (UI lane round 8; the shims are `ee_screenscpp_mg_*`
-//! in `User Interface Thread/EEUIFMGMainGroup.cpp`): its host (`ee_screenscpp_main_group`'s ops that the records
-//! and the views do not answer), `ShowCommands` (the panel's buttons for the selected unit; the layout itself is
+//! in `User Interface Thread/EEUIFMGMainGroup.cpp`): the parts of its host that take more than one
+//! call, `ShowCommands` (the panel's buttons for the selected unit; the layout itself is
 //! `command_panel.rs`'), the hot keys of a status button (`EEMainGroupHotKey`) and the hot key event's
 //! `ProcessEvent`. `group` is a command panel key, units are `EEUnit*`, buttons are HUD slots.
 
@@ -24,90 +24,42 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
     EEMainGameControl::kMainGameTimedAtomicBomberRally as u32,
 ];
 
-/// One host op of the group (0 for an op the host does not know, as the C++'s).
-pub(crate) fn call(
-    c: &mut impl Cpp,
-    group: usize,
-    op: u32,
-    a: i64,
-    b: i64,
-    cc: i64,
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    match op {
-        EE_SCREENS_MGR_OP_WORLD_UNIT => return c.mg_world_unit(a as u32, sim_world) as i64,
-        EE_SCREENS_MGR_OP_CLOAK => {
-            if a == 0 {
-                c.mg_remove_cloak(b as usize, sim_world)
-            } else {
-                c.mg_add_cloak(b as usize, sim_world)
-            }
-        }
-        EE_SCREENS_MGR_OP_BOX => match a {
-            EE_SCREENS_MGR_BOX_FILL => c.mg_box_fill(group, b as usize, sim_world),
-            EE_SCREENS_MGR_BOX_REFRESH => c.mg_box_refresh(group, b as usize, sim_world),
-            EE_SCREENS_MGR_BOX_HIDE => c.mg_box_hide(group, sim_world),
-            _ => c.mg_box_queued(group, b as usize, sim_world),
-        },
-        // Open verifies the database slots. The HUD binds these through its status box writers.
-        EE_SCREENS_MGR_OP_BOX_BIND => debug_assert!(crate::iced_ui::hud_model::owns_control(b as u32)),
-        EE_SCREENS_MGR_OP_BOX_PAIR => {
-            let slot = crate::iced_ui::hud::CTL_UPGRADE_FIRST + a as u32;
-            debug_assert!(crate::iced_ui::hud_model::owns_control(slot));
-        }
-        EE_SCREENS_MGR_OP_ICON_BAR => {
-            c.hud_icon_bar_update(sim_world);
-        }
-        EE_SCREENS_MGR_OP_BUTTON_OBJECT => return (c.mg_button_object(a as u32) != 0) as i64,
-        EE_SCREENS_MGR_OP_SET_COMMAND => {
-            bind_command(a as u32, CommandTarget::Button(b as u32));
-        }
-        EE_SCREENS_MGR_OP_BEHAVIOR => {
-            for k in [0, 1, 2, 5] {
-                if c.mg_unit_behavior_is(a as usize, k, sim_world) {
-                    return k;
-                }
-            }
-            return -1;
-        }
-        EE_SCREENS_MGR_OP_FORMATION => return c.mg_formation_type(sim_world),
-        EE_SCREENS_MGR_OP_VERIFY => c.mg_verify(a),
-        EE_SCREENS_MGR_OP_HAS_HOT_KEY => return c.mg_object_has_hot_key(a as u32) as i64,
-        EE_SCREENS_MGR_OP_HOT_KEY => {
-            let key = c.mg_object_hot_key(a as u32);
-            let button = cc as usize;
-            hot_key(c, group, key, button, b);
-        }
-        EE_SCREENS_MGR_OP_TIME_LEFT => return c.mg_time_left(a as usize, b, sim_world),
-        EE_SCREENS_MGR_OP_TIMER_TEXT => {
-            let (mut minutes, mut seconds): (u32, u32) = (0, 0);
-            c.mg_minutes_seconds(
-                b as u32,
-                EeScreensShimULongOut::of(&mut minutes),
-                EeScreensShimULongOut::of(&mut seconds),
-                sim_world,
-            );
-            let text = format!("{minutes}:{seconds:02}");
-            c.mg_show(group, a as u32);
-            c.mg_timer_text(group, a as u32, EeScreensShimText::of(text.as_bytes()));
-        }
-        EE_SCREENS_MGR_OP_QUEUE_SIZE => return c.mg_queue_size(a as usize, sim_world),
-        EE_SCREENS_MGR_OP_QUEUE_KEY => return c.mg_queue_key(a as usize, cc as u32, sim_world),
-        _ => {}
+pub(crate) fn set_cloaked(c: &mut impl Cpp, unit: i64, cloaked: bool, sim_world: &mut ee_sim::World) {
+    if cloaked {
+        c.mg_add_cloak(unit as usize, sim_world);
+    } else {
+        c.mg_remove_cloak(unit as usize, sim_world);
     }
-    0
 }
 
-/// `EEMainGroupHotKey`: the hot key `key` pressing the status button `button` (`how` 0: always firing, its
-/// events), added to the form's group 2 (1), or its copy with Shift held, pressing the button, added (2).
-pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize, how: i64) {
-    match how {
-        0 => {
+/// The unit's behaviour, asked in the original's order.
+pub(crate) fn behavior(c: &mut impl Cpp, unit: i64, sim_world: &ee_sim::World) -> Option<u32> {
+    [0, 1, 2, 5].into_iter().find(|&k| c.mg_unit_behavior_is(unit as usize, k.into(), sim_world))
+}
+
+/// A button's text = the time as "m:ss", shown.
+pub(crate) fn show_timer(c: &mut impl Cpp, group: usize, control: u32, time: u32, sim_world: &ee_sim::World) {
+    let (mut minutes, mut seconds): (u32, u32) = (0, 0);
+    c.mg_minutes_seconds(
+        time,
+        EeScreensShimULongOut::of(&mut minutes),
+        EeScreensShimULongOut::of(&mut seconds),
+        sim_world,
+    );
+    let text = format!("{minutes}:{seconds:02}");
+    c.mg_show(group, control);
+    c.mg_timer_text(group, control, EeScreensShimText::of(text.as_bytes()));
+}
+
+/// `EEMainGroupHotKey`: the hot key `key` pressing the status button `button`.
+pub(crate) fn hot_key(c: &mut impl Cpp, group: usize, key: usize, button: usize, step: HotKeyStep) {
+    match step {
+        HotKeyStep::Press => {
             c.mg_hot_key_always_fire(key);
             hot_key_events(c, key, button);
         }
-        1 => c.mg_add_hot_key(group, key),
-        _ => {
+        HotKeyStep::Add => c.mg_add_hot_key(group, key),
+        HotKeyStep::AddShifted => {
             let copy = c.mg_hot_key_copy(group, key);
             c.mg_hot_key_shift(copy);
             hot_key_events(c, copy, button);
@@ -246,9 +198,9 @@ pub(crate) fn show_commands(
             );
             c.mg_show(group, control);
             if c.sbt_node_hot_key(node, sim_world) != 0 {
-                for how in [0, 2, 1] {
+                for step in [HotKeyStep::Press, HotKeyStep::AddShifted, HotKeyStep::Add] {
                     let key = c.sbt_node_hot_key(node, sim_world);
-                    hot_key(c, group, key, button, how);
+                    hot_key(c, group, key, button, step);
                 }
             }
         }

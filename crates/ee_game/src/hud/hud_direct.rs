@@ -263,24 +263,6 @@ pub(crate) fn main_form(
     })
 }
 
-// ------------------------------------------------------------------------------------------ the command buttons
-
-/// Resolve command sprites and queue bindings by form slot, including the first
-/// refresh before the new selection has published any icons.
-pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
-    use crate::hud::main_group::*;
-    match op {
-        EE_SCREENS_MGR_OP_COPY_BITMAPS => {
-            crate::iced_ui::hud_model::copy_command_sprites(a as u32, b as u32);
-            Some(0)
-        }
-        EE_SCREENS_MGR_OP_RESET_COUNT | EE_SCREENS_MGR_OP_ADD_COUNT | EE_SCREENS_MGR_OP_BUTTON_TECH => {
-            Some(crate::iced_ui::hud_model::command_queue(a as u32, op, b as i32))
-        }
-        _ => None,
-    }
-}
-
 // --------------------------------------------------------------------------------------------- the status box
 
 /// The action owns the string buffer. Native operations borrow it for the length of one call.
