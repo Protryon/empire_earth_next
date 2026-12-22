@@ -570,6 +570,14 @@ impl PushInputs {
     ) -> Option<Self> {
         let world = mover.world;
         let peer = super::unit_queries::UnitQueries { unit: other.into(), class: None }.resolve(world);
+        // Most contacts of a walk are near misses. A small peer can only be pushed, and only when it overlaps.
+        if let (PushSource::Contact, Some(own), Some(peer)) = (source, mover.unit(), peer.unit()) {
+            let [radius, other_radius] = [own, peer].map(|u| u.complex.mCollisionRadius);
+            let [at, other_at] = [own, peer].map(|u| &u.physical_model.location);
+            if other_radius < MINIMUM_SPEED && Overlap::apart(at, other_at, (other_radius + radius) * 0.5) {
+                return None;
+            }
+        }
         if source == PushSource::Contact && !Self::contact_allowed(&mover, &peer) {
             return None;
         }
@@ -2259,6 +2267,15 @@ pub struct Overlap {
     friendly: bool,
 }
 
+impl Overlap {
+    /// Whether two units are too far from each other on the ground to push.
+    fn apart(at: &GeTransformation, other: &GeTransformation, reach: f32) -> bool {
+        let dx = at.x() - other.x();
+        let dy = at.y() - other.y();
+        dy * dy + dx * dx > reach * reach
+    }
+}
+
 /// Record access limited to the lifetime of a borrowed contact. The mock
 /// uses the same collision maths over its own boxed unit fields.
 pub(super) trait CollisionUnits {
@@ -2776,11 +2793,11 @@ impl Contact {
         let dy = location.y() - other_location.y();
         let reach = (other_radius + radius) * 0.5;
         let reach_squared = reach * reach;
-        let mut x_squared = dx * dx;
-        let mut y_squared = dy * dy;
-        if y_squared + x_squared > reach_squared {
+        if Overlap::apart(&location, &other_location, reach) {
             return Break(ContactResult::Done(false));
         }
+        let mut x_squared = dx * dx;
+        let mut y_squared = dy * dy;
         if x_squared == 0.0 && y_squared == 0.0 {
             x_squared = 0.1;
             y_squared = 0.1;

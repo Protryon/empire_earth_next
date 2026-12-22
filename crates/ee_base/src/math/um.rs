@@ -34,6 +34,25 @@ pub fn advance_orbital(angle: f32, speed: f32, tick_seconds: f32) -> f32 {
     angle
 }
 
+/// `f32::round_ties_even`, bit for bit (a NaN stays a NaN), without a call. Below SSE4.1 (the game's x86-64 baseline) the compiler
+/// calls the C library's `rintf`, which saves and restores the floating-point environment each time: that was 10% of
+/// a simulation tick.
+#[inline(always)]
+pub fn rint(value: f32) -> f32 {
+    if cfg!(any(target_feature = "sse4.1", target_arch = "aarch64")) {
+        return value.round_ties_even();
+    }
+    // From 2^23 on every float is whole. Below, adding 2^23 leaves no bits for a fraction, so the addition itself
+    // rounds, half to even.
+    const WHOLE: f32 = 8_388_608.0;
+    let size = value.abs();
+    if size < WHOLE {
+        ((size + WHOLE) - WHOLE).copysign(value)
+    } else {
+        value
+    }
+}
+
 /// `UMFloatToLong` (`UMRint`) as the Windows x86-64 build computes it: round half to even (`cvtss2si` inside 2^30,
 /// the UCRT's `lrintf` beyond). The UCRT's answers outside the `long` range, measured over the real CRT (PORT_LEARNINGS
 /// "R4.3, eighth part"): exactly 2^31 wraps to `i32::MIN`; anything further out, an infinity or NaN gives 0 (`as i32`
@@ -41,7 +60,7 @@ pub fn advance_orbital(angle: f32, speed: f32, tick_seconds: f32) -> f32 {
 /// follow: those values differ between the C++ builds already.
 #[inline]
 pub fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = rint(value);
     if (-2_147_483_648.0..=2_147_483_648.0).contains(&rounded) {
         rounded as i64 as i32
     } else {
@@ -237,6 +256,28 @@ mod tests {
 
     /// FNV-1a over `sCosTable` then `sArcCosTable` (UMTables.h), from `rmap_dump --tables` (R3.4).
     const TABLES_DIGEST: u64 = 0xbca1_7df0_a7ca_d6c2;
+
+    /// Every exponent and sign with mantissas around the halves, the whole numbers and the ends. All 2^32 inputs
+    /// were compared once (2026-12-22): only the signalling NaNs differ, which the library makes quiet.
+    #[test]
+    fn rint_is_round_ties_even_bit_for_bit() {
+        let check = |bits: u32| {
+            let value = f32::from_bits(bits);
+            let (ours, library) = (rint(value), value.round_ties_even());
+            assert!(ours.to_bits() == library.to_bits() || ours.is_nan() && library.is_nan(), "{bits:08x}");
+        };
+        for top in 0..512u32 {
+            for bit in 0..23 {
+                for near in [0u32, 1, 2, 3, 0x7f_ffff, 0x7f_fffe] {
+                    check(top << 23 | ((1 << bit) ^ near) & 0x7f_ffff);
+                    check(top << 23 | (0x7f_ffff << bit ^ near) & 0x7f_ffff);
+                }
+            }
+            for step in 0..4096 {
+                check(top << 23 | ((step * 2039) & 0x7f_ffff));
+            }
+        }
+    }
 
     #[test]
     fn lrintf_rounds_half_to_even_and_answers_as_the_ucrt_out_of_range() {

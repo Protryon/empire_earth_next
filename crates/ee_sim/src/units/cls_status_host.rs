@@ -191,6 +191,11 @@ pub fn ee_units_st_camouflage_in(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
+    // Most units have no timer running and no cloak: nothing below would read, record or change more than this.
+    let idle = |u: &crate::world::Unit| st::StatusFields::from(&u.complex).no_camouflage();
+    if sim_world.units().get_by_handle(unit).is_some_and(idle) {
+        return;
+    }
     StatusTick::Camouflage(class, st::Camouflage::Begin).run(owner, unit, sim_world)
 }
 

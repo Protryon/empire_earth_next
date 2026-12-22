@@ -78,7 +78,7 @@ fn long_lrintf(value: f32) -> i32 {
     if core::mem::size_of::<i32>() == 4 {
         lrintf(value) as i32
     } else {
-        let rounded = value.round_ties_even();
+        let rounded = ee_base::math::um::rint(value);
         if (-9.223_372e18..9.223_372e18).contains(&rounded) {
             rounded as i64 as i32
         } else {
