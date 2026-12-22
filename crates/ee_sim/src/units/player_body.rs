@@ -2074,7 +2074,9 @@ pub mod game {
                     self.phase = Phase::Resources(cursor, assets);
                     next.map_or(Callback::Areas, Callback::Asset)
                 }
-                Phase::Scripts(scripts) => match scripts.advance(world, crate::ai::CpHandle(self.player)) {
+                Phase::Scripts(scripts) => match crate::ids::PlayerHandle::from_u64(self.player)
+                    .and_then(|player| scripts.advance(world, crate::ai::CpHandle(player)))
+                {
                     None => return Break(None),
                     Some(Continue(pause)) => Callback::Script(pause),
                     Some(Break(released)) => Callback::Released(Box::new(released)),
