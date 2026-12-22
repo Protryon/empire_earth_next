@@ -234,7 +234,7 @@ fn load_game(
         // kMessageStartLoadingResponse {the client's send-to slot (the server's 0xfe), the local player's id, 0}
         let slot = if net.is_client() {
             // (a freed client: slot 0; the response below has no session to go through anyway)
-            net.client.and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
+            net.client.as_ref().and_then(|c| c.my_send_to_slot()).unwrap_or(0) as i64
         } else {
             0xfe
         };

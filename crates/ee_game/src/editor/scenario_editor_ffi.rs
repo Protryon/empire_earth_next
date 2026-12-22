@@ -139,9 +139,8 @@ impl SeHost for Editor {
         let text = crate::hud::hud_direct::resource_string(IDS_SAVE_SCENARIO_BEFORE_EXITING);
         let choices = crate::menu::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
         crate::menu::dialog_inputs_ffi::show(
-            crate::menu::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
+            crate::menu::dialog::Display::YesNoCancel,
             Request::new(text.unwrap_or_default().to_vec(), choices),
-            false,
         );
     }
     fn exit_after_save(&mut self) {

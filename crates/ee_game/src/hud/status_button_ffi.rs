@@ -3,7 +3,7 @@
 
 use ee_sim::World;
 
-use super::command_panel::EE_SCREENS_BUTTON_ICON_NONE;
+use super::command_panel::ButtonIcon;
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
 use super::main_form::{self, FormHost, EE_SCREENS_MF_STATE_FLARE, EE_SCREENS_MF_STATE_PATROL};
@@ -299,8 +299,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn has_object(&mut self) -> bool {
         self.face.icon_id.is_some()
     }
-    fn set_icon(&mut self, icon: u32) {
-        if icon == EE_SCREENS_BUTTON_ICON_NONE {
+    fn set_icon(&mut self, icon: Option<ButtonIcon>) {
+        if icon.is_none() {
             self.face.icon_id = None;
             self.face.disabled = false;
         }

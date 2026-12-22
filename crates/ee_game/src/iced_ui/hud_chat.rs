@@ -97,7 +97,6 @@ impl ChatHost for Display<'_> {
     }
 }
 
-#[cfg(not(test))]
 pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32) {
     use crate::iced_ui::{mailbox::mailbox, toolkit_text::FontCache};
     let now = ee_base::plat_core::time::milliseconds64();

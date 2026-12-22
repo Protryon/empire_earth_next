@@ -1069,8 +1069,7 @@ pub(crate) fn start_game(
     }
     let load_type = crate::gamecpp::records::state_options(st).mLoadType;
     if load_type == 0 || load_type == 3 {
-        #[cfg(not(test))]
-        crate::menu::chat_log_ffi::ee_screens_chat_log_clear();
+        crate::menu::chat_log_ffi::clear(owner);
     }
     world_load_media(environment, sim_world);
     progress(28);

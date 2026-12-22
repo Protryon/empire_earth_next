@@ -7,32 +7,36 @@
 //! The C++ keeps the buttons, the selected group, the tech nodes, the strings and every call into the simulation;
 //! it hands over what the tests read (per selected unit only what the button's test needs) and applies the answer.
 
-/// A command button that is always available.
-pub const EE_SCREENS_BUTTON_ALWAYS: u32 = 0;
-/// Go fanatic (0x28): a selected unit in unit set 0x2f that is not cloaked.
-pub const EE_SCREENS_BUTTON_FANATIC: u32 = 1;
-/// Unload (2): a selected unit that is not a teleporter short of the fortress unload power.
-pub const EE_SCREENS_BUTTON_UNLOAD: u32 = 2;
-/// A market trade (0x5dc..0x5e3): the player can afford it.
-pub const EE_SCREENS_BUTTON_TRADE: u32 = 3;
-/// Just-in-time manufacturing (0x29, 0x2a): not in the deathmatch delay.
-pub const EE_SCREENS_BUTTON_JIT: u32 = 4;
-/// A technology: the player's `CanProduce`.
-pub const EE_SCREENS_BUTTON_PRODUCE: u32 = 5;
-/// A calamity with a cost: a selected unit of the node's types with the power to pay it.
-pub const EE_SCREENS_BUTTON_POWER: u32 = 6;
+/// What decides whether a button is available.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonTest {
+    /// A command button that is always available.
+    Always,
+    /// Go fanatic (0x28): a selected unit in unit set 0x2f that is not cloaked.
+    Fanatic,
+    /// Unload (2): a selected unit that is not a teleporter short of the fortress unload power.
+    Unload,
+    /// A market trade (0x5dc..0x5e3): the player can afford it.
+    Trade,
+    /// Just-in-time manufacturing (0x29, 0x2a): not in the deathmatch delay.
+    JustInTime,
+    /// A technology: the player's `CanProduce`.
+    Produce,
+    /// A calamity with a cost: a selected unit of the node's types with the power to pay it.
+    Power,
+}
 
 /// The teleporter (`kUnitTypeTeleporter`): its unload costs power.
 const TELEPORTER: u32 = ee_data::known::unit::B_TELEPORTER as u32;
 
 /// The test a command button's availability takes.
-pub fn command_test(button: u32) -> u32 {
+pub fn command_test(button: u32) -> ButtonTest {
     match button {
-        0x28 => EE_SCREENS_BUTTON_FANATIC,
-        2 => EE_SCREENS_BUTTON_UNLOAD,
-        0x5dc..=0x5e3 => EE_SCREENS_BUTTON_TRADE,
-        0x29 | 0x2a => EE_SCREENS_BUTTON_JIT,
-        _ => EE_SCREENS_BUTTON_ALWAYS,
+        0x28 => ButtonTest::Fanatic,
+        2 => ButtonTest::Unload,
+        0x5dc..=0x5e3 => ButtonTest::Trade,
+        0x29 | 0x2a => ButtonTest::JustInTime,
+        _ => ButtonTest::Always,
     }
 }
 
@@ -42,11 +46,11 @@ pub fn tech_is_calamity(kind: i32, calamity: u32) -> bool {
 }
 
 /// A technology button's test: a calamity with a cost by the selected units' power, anything else `CanProduce`.
-pub fn tech_test(calamity: bool, cost: i32) -> u32 {
+pub fn tech_test(calamity: bool, cost: i32) -> ButtonTest {
     if calamity && cost != 0 {
-        EE_SCREENS_BUTTON_POWER
+        ButtonTest::Power
     } else {
-        EE_SCREENS_BUTTON_PRODUCE
+        ButtonTest::Produce
     }
 }
 
@@ -79,29 +83,29 @@ pub struct EeScreensButtonFacts {
 }
 
 /// Whether the button is available under its test (the original's "found" loops: any unit that passes).
-pub fn available(test: u32, facts: &EeScreensButtonFacts, units: &[EeScreensButtonUnit]) -> bool {
+pub fn available(test: ButtonTest, facts: &EeScreensButtonFacts, units: &[EeScreensButtonUnit]) -> bool {
     let any = |f: &dyn Fn(&EeScreensButtonUnit) -> bool| facts.has_group && units.iter().any(f);
     match test {
-        EE_SCREENS_BUTTON_FANATIC => any(&|u| u.present && u.in_set && !u.cloaked),
-        EE_SCREENS_BUTTON_UNLOAD => any(&|u| u.present && !(u.unit_type == TELEPORTER && u.power < facts.unload_cost)),
-        EE_SCREENS_BUTTON_TRADE => facts.affordable,
+        ButtonTest::Fanatic => any(&|u| u.present && u.in_set && !u.cloaked),
+        ButtonTest::Unload => any(&|u| u.present && !(u.unit_type == TELEPORTER && u.power < facts.unload_cost)),
+        ButtonTest::Trade => facts.affordable,
         // `gGameResources == 4 && clock < (float)(long)(delay * 1000)`: unavailable
-        EE_SCREENS_BUTTON_JIT => {
+        ButtonTest::JustInTime => {
             let delay = facts.jit_delay.wrapping_mul(1000) as i32 as f32;
             !(facts.game_resources == 4 && facts.clock < delay)
         }
-        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce,
-        EE_SCREENS_BUTTON_POWER => any(&|u| u.present && u.power >= facts.calamity_cost && u.in_node),
-        _ => true,
+        ButtonTest::Produce => facts.can_produce,
+        ButtonTest::Power => any(&|u| u.present && u.power >= facts.calamity_cost && u.in_node),
+        ButtonTest::Always => true,
     }
 }
 
-/// [`icon`]: no icon.
-pub const EE_SCREENS_BUTTON_ICON_NONE: u32 = 0;
-/// [`icon`]: the icon as the face bitmap.
-pub const EE_SCREENS_BUTTON_ICON_FACE: u32 = 1;
-/// [`icon`]: the icon as the pressed bitmap.
-pub const EE_SCREENS_BUTTON_ICON_PRESSED: u32 = 2;
+/// The bitmap a button draws its icon as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonIcon {
+    Face,
+    Pressed,
+}
 
 /// The icon `CopyData` draws: none without a button object or for the group buttons (0x1d, 0x1e: `mButton` as it
 /// was last set, a technology button's included), else pressed when the state's bitmap is the pressed one (a state
@@ -113,9 +117,9 @@ pub fn icon(
     normal_is_pressed: bool,
     focused_is_pressed: bool,
     pressed_is_none: bool,
-) -> u32 {
+) -> Option<ButtonIcon> {
     if !has_object || button == 0x1d || button == 0x1e {
-        return EE_SCREENS_BUTTON_ICON_NONE;
+        return None;
     }
     let pressed = match state {
         0 => normal_is_pressed,
@@ -123,11 +127,7 @@ pub fn icon(
         2 => true,
         _ => pressed_is_none,
     };
-    if pressed {
-        EE_SCREENS_BUTTON_ICON_PRESSED
-    } else {
-        EE_SCREENS_BUTTON_ICON_FACE
-    }
+    Some(if pressed { ButtonIcon::Pressed } else { ButtonIcon::Face })
 }
 
 /// The first string of a command button's tooltip (`IDS_ACTION_BUTTON_HELP_FIRST` + the button).
@@ -247,19 +247,21 @@ pub struct EeScreensPanelResearch {
     pub eligible: bool,
 }
 
-/// [`EeScreensPanelButton`]: a command button (`ShowCommandButton(button, control)`).
-pub const EE_SCREENS_PANEL_COMMAND: u32 = 0;
-/// [`EeScreensPanelButton`]: research technology `research` on `control` (`SetTechButton`).
-pub const EE_SCREENS_PANEL_TECH: u32 = 1;
-/// [`EeScreensPanelButton`]: the stop command on the first action button.
-pub const EE_SCREENS_PANEL_STOP: u32 = 2;
+/// What a button of the panel does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelAction {
+    /// A command button's (`ShowCommandButton(button, control)`).
+    Command(u32),
+    /// The class's research technology of this index (`SetTechButton`).
+    Research(usize),
+    /// The stop command, on the first action button.
+    Stop,
+}
 
 /// One button the panel shows, in the order the original shows them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeScreensPanelButton {
-    pub kind: u32,
-    pub button: u32,
-    pub research: u32,
+    pub action: PanelAction,
     pub control: u32,
 }
 
@@ -285,12 +287,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
     if !panel_shown(v) {
         return out;
     }
-    let command = |button: u32, control: u32| EeScreensPanelButton {
-        kind: EE_SCREENS_PANEL_COMMAND,
-        button,
-        research: 0,
-        control,
-    };
+    let command = |button, control| EeScreensPanelButton { action: PanelAction::Command(button), control };
     let free = |c: u32| !(2..0x32).contains(&c);
     let mut free_slot: i32 = -1;
     match v.mode {
@@ -315,12 +312,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 }
             }
         }
-        2 => out.push(EeScreensPanelButton {
-            kind: EE_SCREENS_PANEL_STOP,
-            button: 3,
-            research: 0,
-            control: ACTION_BUTTON,
-        }),
+        2 => out.push(EeScreensPanelButton { action: PanelAction::Stop, control: ACTION_BUTTON }),
         _ => {}
     }
     if v.mode == 2 || v.mode == 3 {
@@ -342,9 +334,7 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 }
             } else {
                 out.push(EeScreensPanelButton {
-                    kind: EE_SCREENS_PANEL_TECH,
-                    button: 0,
-                    research: m as u32,
+                    action: PanelAction::Research(m),
                     control: index as u32 + RESEARCH_BUTTON,
                 });
             }
@@ -364,27 +354,27 @@ mod tests {
 
     #[test]
     fn the_tests() {
-        assert_eq!(command_test(0x28), EE_SCREENS_BUTTON_FANATIC);
-        assert_eq!(command_test(0x5e3), EE_SCREENS_BUTTON_TRADE);
-        assert_eq!(command_test(0x5e4), EE_SCREENS_BUTTON_ALWAYS);
+        assert_eq!(command_test(0x28), ButtonTest::Fanatic);
+        assert_eq!(command_test(0x5e3), ButtonTest::Trade);
+        assert_eq!(command_test(0x5e4), ButtonTest::Always);
         let facts = EeScreensButtonFacts { has_group: true, unload_cost: 100, ..Default::default() };
         let teleporter = EeScreensButtonUnit { present: true, unit_type: TELEPORTER, power: 99, ..Default::default() };
-        assert!(!available(EE_SCREENS_BUTTON_UNLOAD, &facts, &[teleporter]));
+        assert!(!available(ButtonTest::Unload, &facts, &[teleporter]));
         assert!(available(
-            EE_SCREENS_BUTTON_UNLOAD,
+            ButtonTest::Unload,
             &facts,
             &[teleporter, EeScreensButtonUnit { present: true, ..teleporter }.with_type(1)]
         ));
         assert!(!available(
-            EE_SCREENS_BUTTON_UNLOAD,
+            ButtonTest::Unload,
             &EeScreensButtonFacts { has_group: false, ..facts },
             &[teleporter.with_type(1)]
         ));
         let jit = EeScreensButtonFacts { game_resources: 4, clock: 59_999.0, jit_delay: 60, ..facts };
-        assert!(!available(EE_SCREENS_BUTTON_JIT, &jit, &[]));
-        assert!(available(EE_SCREENS_BUTTON_JIT, &EeScreensButtonFacts { clock: 60_000.0, ..jit }, &[]));
-        assert_eq!(tech_test(true, 0), EE_SCREENS_BUTTON_PRODUCE);
-        assert_eq!(tech_test(true, 5), EE_SCREENS_BUTTON_POWER);
+        assert!(!available(ButtonTest::JustInTime, &jit, &[]));
+        assert!(available(ButtonTest::JustInTime, &EeScreensButtonFacts { clock: 60_000.0, ..jit }, &[]));
+        assert_eq!(tech_test(true, 0), ButtonTest::Produce);
+        assert_eq!(tech_test(true, 5), ButtonTest::Power);
     }
 
     impl EeScreensButtonUnit {
@@ -395,10 +385,10 @@ mod tests {
 
     #[test]
     fn icons_help_and_modes() {
-        assert_eq!(icon(true, 0x1d, 0, false, false, false), EE_SCREENS_BUTTON_ICON_NONE);
-        assert_eq!(icon(true, 3, 2, false, false, false), EE_SCREENS_BUTTON_ICON_PRESSED);
-        assert_eq!(icon(true, 3, 3, false, false, true), EE_SCREENS_BUTTON_ICON_PRESSED);
-        assert_eq!(icon(true, 3, 0, false, true, false), EE_SCREENS_BUTTON_ICON_FACE);
+        assert_eq!(icon(true, 0x1d, 0, false, false, false), None);
+        assert_eq!(icon(true, 3, 2, false, false, false), Some(ButtonIcon::Pressed));
+        assert_eq!(icon(true, 3, 3, false, false, true), Some(ButtonIcon::Pressed));
+        assert_eq!(icon(true, 3, 0, false, true, false), Some(ButtonIcon::Face));
         assert_eq!(command_help_string(3), 6004);
         let help = tech_help(true, false, 2, 5, 40, true, 7);
         assert_eq!((help.name, help.power, help.population, help.unit_name), (0, true, true, true));

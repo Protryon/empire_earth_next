@@ -6,7 +6,7 @@
 //! that reset and the simulation thread's tick accounting in one modification order.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
-use ee_net::net::ffi_server::ServerId;
+use ee_net::net::ffi_server::ServerHandle;
 
 use ee_base::seam::Out;
 
@@ -177,8 +177,8 @@ impl EeRtsPhysicsFields {
 ee_base::seam! {
     trait PhysicsCpp;
     fn message_dereference(message: usize) = rust::message_dereference;
-    fn sim_server() -> Option<ServerId> = rust::sim_server;
-    fn sim_communications_tick(server: ServerId) = rust::sim_communications_tick;
+    fn sim_server() -> Option<ServerHandle> = rust::sim_server;
+    fn sim_communications_tick(server: ServerHandle) = rust::sim_communications_tick;
     fn after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
@@ -201,14 +201,14 @@ pub(crate) mod rust {
         crate::lle::nemsg::release(message)
     }
     /// `dynamic_cast<NESynchronousServer*>(gCommunications)`: the server's Rust object (0 for a client or none)
-    pub fn sim_server() -> Option<ServerId> {
+    pub fn sim_server() -> Option<ServerHandle> {
         if crate::gamecpp::net::present() {
             crate::gamecpp::net::global().server
         } else {
             None
         }
     }
-    pub fn sim_communications_tick(server: ServerId) {
+    pub fn sim_communications_tick(server: ServerHandle) {
         // (a freed server has no tick to send)
         server.sim_communications_tick().ok();
     }
@@ -1318,8 +1318,8 @@ mod tests {
     impl PhysicsCpp for PassOnce {
         forward! {
             message_dereference(message: usize);
-            sim_server() -> Option<ServerId>;
-            sim_communications_tick(server: ServerId);
+            sim_server() -> Option<ServerHandle>;
+            sim_communications_tick(server: ServerHandle);
             after_tick_hook() -> Option<fn(&crate::sim_world::WorldCell, &mut ee_sim::World)>;
             cts_processed() -> u32;
             current_ct() -> u32;

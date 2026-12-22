@@ -1,18 +1,19 @@
 //! The lock-step client's handle and the game's services (`client.rs`, `NESynchronousClient` whole in Rust).
 
-use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::fmt;
 use std::sync::{Arc, Weak};
 
 use ee_base::fs::{self, FileHandle};
+use ee_net_tcp::host::SocketKind;
+use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
+use crate::net::comms::Comms;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
-use crate::net::ffi_comms::CommsId;
-use crate::net::ffi_protocol::*;
-use crate::net::handles::{NetError, Table};
+use crate::net::handles::{NetError, Slot};
 use crate::net::native;
-use crate::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny, ERROR_ALREADY_EXISTS};
+use crate::net::protocol::Plugin;
+use crate::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -38,7 +39,7 @@ pub trait ClientServices: Send + Sync {
     /// An engine message's member `i` (`NEMRecord`'s numbering)
     fn msg_get(&self, m: Msg, i: u32) -> usize;
     /// `NEMCommunicationsTickResponse::AddPlayerInput(input)`
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32;
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool;
     /// The received file's `Close()`
     fn file_close(&self, f: FileHandle);
     /// The received file's `Delete()`
@@ -53,8 +54,8 @@ pub trait ClientServices: Send + Sync {
     fn client_slot(&self) -> u8;
     /// `IgnoreConnectionTimeout()`: set once booted
     fn ignore_connection_timeout(&self) -> bool;
-    /// `SetConnectionState(state)`: 0 could not connect, 1 connecting, 4 connecting with retries
-    fn set_connection_state(&self, state: i32);
+    /// `SetConnectionState(state)`
+    fn set_connection_state(&self, state: ConnectionState);
     /// `HandleMessage(m)`
     fn handle_message(&self, m: Msg);
     /// `HandleUserInput(m)`
@@ -72,18 +73,12 @@ pub trait ClientServices: Send + Sync {
 /// The service the game searches for
 const SERVICE: &[u8] = b"EEService";
 
-/// The game's client: the game's [`ClientServices`], the engine's protocol (protocol 0, which `protocol_get` records),
-/// clock, events and threads.
+/// The game's client: the game's [`ClientServices`], its session's network plug-in, the engine's clock, events and
+/// threads.
 pub struct ClFfiHost {
     services: Box<dyn ClientServices>,
     q: QueueAdapter,
-    protocol: AtomicUsize,
-}
-
-impl ClFfiHost {
-    fn p(&self) -> usize {
-        self.protocol.load(SeqCst)
-    }
+    plugin: Arc<Plugin>,
 }
 
 impl QHost for ClFfiHost {
@@ -117,8 +112,8 @@ impl QHost for ClFfiHost {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
-        self.q.thread_new(kind, obj)
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<native::Thread> {
+        self.q.thread_new(kind, body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
@@ -141,8 +136,11 @@ impl QHost for ClFfiHost {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.q.msg_from_bytes(data)
     }
-    fn deliver(&self, kind: u32, m: Msg) -> i32 {
-        self.q.deliver(kind, m)
+    fn deliver(&self, from: Delivery, m: Msg) {
+        self.q.deliver(from, m);
+    }
+    fn send(&self, m: Msg) -> Result<(), NetError> {
+        self.q.send(m)
     }
     fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_create(f)
@@ -162,8 +160,8 @@ impl QHost for ClFfiHost {
     fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
-        self.q.file_read_u32(f, value)
+    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
+        self.q.file_read_u32(f)
     }
     fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         self.q.file_read(f, buf)
@@ -171,6 +169,7 @@ impl QHost for ClFfiHost {
 }
 
 impl ClientHost for ClFfiHost {
+    type Connection = Connection;
     fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
         native::wait_any(events, timeout)
     }
@@ -183,48 +182,41 @@ impl ClientHost for ClFfiHost {
     fn thread_priority(&self, t: &native::Thread) {
         native::thread_priority(t)
     }
-    fn protocol_count(&self) -> u32 {
-        pr_count()
-    }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        let r = pr_get(0, out);
-        self.protocol.store(*out, SeqCst);
-        r
-    }
+    /// The plug-in takes the timeout as its network adapter.
     fn connect(
         &self,
         name: &[u8],
         host: &[u8],
         address: &[u8],
         event: &native::Event,
-        out: &mut usize,
         timeout: u32,
-    ) -> i32 {
-        pr_connect(self.p(), name, host, address, 2, event, out, timeout)
+    ) -> Result<Connection, ProtocolError> {
+        self.plugin.connect(name, host, address, SocketKind::Datagram, event, timeout)
     }
-    fn connect_for_xfer(&self, connection: usize, event: &native::Event, out: &mut usize) -> i32 {
-        pr_connect_for_xfer(self.p(), connection, 1, event, out)
+    fn connect_for_xfer(&self, connection: Connection, event: &native::Event) -> Result<Connection, ProtocolError> {
+        self.plugin.connect_for_xfer(&connection, event)
     }
-    fn conn_close(&self, connection: usize) -> i32 {
-        pr_close(self.p(), connection, false)
+    fn conn_close(&self, connection: Connection) -> Result<(), ProtocolError> {
+        self.plugin.close_connection(connection)
     }
-    fn conn_receive(&self, connection: usize, buf: &mut [u8], length: &mut u32) -> i32 {
-        pr_receive(self.p(), connection, buf, length)
+    fn conn_receive(&self, connection: Connection, buf: &mut [u8]) -> Result<usize, ProtocolError> {
+        self.plugin.receive(&connection, buf)
     }
-    fn conn_send(&self, connection: usize, data: &mut [u8]) -> i32 {
-        pr_send(self.p(), connection, data)
+    fn conn_send(&self, connection: Connection, data: &mut [u8]) -> Result<(), ProtocolError> {
+        self.plugin.send(&connection, data)
     }
     fn detected_game_count(&self) -> u32 {
-        pr_detected_game_count(self.p())
+        self.plugin.detected_game_count()
     }
-    fn detected_game(&self, index: u32) -> (i32, Option<DetectedGameInfo>) {
-        pr_detected_game(self.p(), index)
+    fn detected_game(&self, index: u32) -> Result<DetectedGame, ProtocolError> {
+        let game = self.plugin.detected_game(index).ok_or(ProtocolError::BadIndex)?;
+        Ok(DetectedGame { name: game.name, host: game.host, address: game.address })
     }
-    fn search_for_game(&self, start: bool) -> i32 {
-        pr_search_for_game(self.p(), SERVICE, start)
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        self.plugin.search_for_game(SERVICE, start)
     }
-    fn xfer_receive(&self, buf: &mut [u8], received: &mut u32) -> i32 {
-        pr_xfer_receive(self.p(), buf, received)
+    fn xfer_receive(&self, buf: &mut [u8]) -> Result<usize, ProtocolError> {
+        self.plugin.xfer_receive(buf)
     }
     fn xfer_export_size(&self) -> u32 {
         self.services.xfer_export_size()
@@ -238,8 +230,8 @@ impl ClientHost for ClFfiHost {
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
         self.services.msg_set_slot(m, originating, slot)
     }
-    fn msg_s2aw_id(&self, m: Msg, out: &mut u32) -> bool {
-        (self.q.io.wait_id)(m, out)
+    fn msg_s2aw_id(&self, m: Msg) -> Option<u32> {
+        (self.q.io.wait_id)(m)
     }
     fn msg_get(&self, m: Msg, i: u32) -> usize {
         self.services.msg_get(m, i)
@@ -250,7 +242,7 @@ impl ClientHost for ClFfiHost {
     fn msg_import(&self, data: &[u8]) -> Msg {
         (self.q.io.import_transfer)(data)
     }
-    fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
+    fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
         self.services.msg_add_input(response, input)
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
@@ -259,10 +251,8 @@ impl ClientHost for ClFfiHost {
     fn msg_xfer_data(&self, m: Msg) -> Vec<u8> {
         (self.q.io.transfer_data)(m)
     }
-    fn fsfile_write(&self, f: FileHandle, data: &[u8], written: &mut u32) -> fs::Result<()> {
-        let result = (self.q.io.file_write)(f, data);
-        *written = result.as_ref().map_or(0, |&n| n as u32);
-        result.map(drop)
+    fn fsfile_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<usize> {
+        (self.q.io.file_write)(f, data)
     }
     fn fsfile_close(&self, f: FileHandle) {
         self.services.file_close(f)
@@ -288,7 +278,7 @@ impl ClientHost for ClFfiHost {
     fn ignore_connection_timeout(&self) -> bool {
         self.services.ignore_connection_timeout()
     }
-    fn set_connection_state(&self, state: i32) {
+    fn set_connection_state(&self, state: ConnectionState) {
         self.services.set_connection_state(state)
     }
     fn handle_message(&self, m: Msg) {
@@ -310,151 +300,134 @@ impl ClientHost for ClFfiHost {
         self.services.handle_connection_timeout_warning(remaining)
     }
     /// Never reached: the game's client makes its local inputs itself ([`ClientHost::native`]).
-    fn process_local_user_input(&self, _m: Msg, _player: u8) -> i32 {
-        0
+    fn process_local_user_input(&self, _m: Msg, _player: u8) -> Result<(), NetError> {
+        Ok(())
     }
     fn native(&self) -> bool {
         true
     }
 }
 
-/// A handle to the lock-step client (`NESynchronousClient`): never null, never reused. A freed client's calls do
+/// A handle to the lock-step client (`NESynchronousClient`): shared by its copies. A freed client's calls do
 /// nothing: its reads answer `None` and its operations [`NetError::Gone`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ClientId(NonZeroUsize);
+#[derive(Clone)]
+pub struct ClientHandle(Slot<Client<ClFfiHost>>);
 
-static CLIENTS: Table<Client<ClFfiHost>> = Table::new();
+impl fmt::Debug for ClientHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.live().is_some() { "ClientHandle(live)" } else { "ClientHandle(freed)" })
+    }
+}
 
-impl ClientId {
-    /// The constructor (protocol 0, the events, the lag simulator, the recorder).
+impl ClientHandle {
+    /// The constructor (the events, the lag simulator, the recorder): the client connects through its session's
+    /// `plugin` ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
+        plugin: Arc<Plugin>,
         services: Box<dyn ClientServices>,
         queue: Box<dyn QueueServices>,
         io: MessageIo,
-        comms: CommsId,
+        comms: Arc<Comms>,
     ) -> Self {
         let q = QueueAdapter { services: queue, io };
-        let h = ClFfiHost { services, q, protocol: AtomicUsize::new(0) };
-        let client = Client::new(h, comms.state());
-        let id = Self(CLIENTS.insert(client.clone()));
-        client.set_handle(id.raw());
-        id
+        let h = ClFfiHost { services, q, plugin };
+        let client = Client::new(h, comms);
+        Self(Slot::new(client))
     }
 
-    /// The handle a thread entry was given (`QHost::thread_new`'s object).
-    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
-        NonZeroUsize::new(raw).map(Self)
+    #[cfg(test)]
+    pub(crate) fn closed() -> Self {
+        Self(Slot::closed())
     }
 
-    fn raw(self) -> usize {
+    fn live(&self) -> Option<Arc<Client<ClFfiHost>>> {
         self.0.get()
     }
 
-    fn live(self) -> Option<Arc<Client<ClFfiHost>>> {
-        CLIENTS.get(self.0)
-    }
-
     /// An operation on the live client: [`NetError::Gone`] (nothing done) when there is none.
-    fn op(self, f: impl FnOnce(&Client<ClFfiHost>)) -> Result<(), NetError> {
+    fn op(&self, f: impl FnOnce(&Arc<Client<ClFfiHost>>)) -> Result<(), NetError> {
         self.live().map(|client| f(&client)).ok_or(NetError::Gone)
     }
 
     /// Bind to this exact transport: a later client never receives local input meant for this one.
-    pub fn downgrade(self) -> Weak<Client<ClFfiHost>> {
+    pub fn downgrade(&self) -> Weak<Client<ClFfiHost>> {
         self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
     }
 
     /// The destructor's work, then the object freed.
-    pub fn free(self) {
-        if let Some(client) = CLIENTS.take(self.0) {
+    pub fn free(&self) {
+        if let Some(client) = self.0.take() {
             client.release();
         }
     }
 
-    pub fn main_thread(self) -> Option<u32> {
-        self.live().map(|client| client.main_thread())
+    pub fn start_threads(&self) -> Result<(), NetError> {
+        self.op(|client| client.start_threads())
     }
-    pub fn receive_thread(self) -> Option<u32> {
-        self.live().map(|client| client.receive_thread())
-    }
-    pub fn lag_thread(self) -> Option<u32> {
-        self.live().map(|client| client.lag_thread())
-    }
-    pub fn playback_thread(self) -> Option<u32> {
-        self.live().map(|client| client.playback_thread())
-    }
-    pub fn start_threads(self) -> Result<(), NetError> {
-        self.op(|client| client.start_threads(self.raw()))
-    }
-    pub fn stop_threads(self) -> Result<(), NetError> {
+    pub fn stop_threads(&self) -> Result<(), NetError> {
         self.op(|client| client.stop_threads())
     }
-    pub fn send_start_connect_message(self, msg: usize) -> Result<(), NetError> {
+    pub fn send_start_connect_message(&self, msg: usize) -> Result<(), NetError> {
         self.op(|client| client.send_start_connect_message(msg))
     }
-    /// `Connect`: the plug-in's status as [`NetError::Engine`] when it failed.
-    pub fn connect_text(self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.connect(name, host, address))
+    /// `Connect`: the plug-in's status as [`NetError::Protocol`] when it failed.
+    pub fn connect_text(&self, name: &[u8], host: &[u8], address: &[u8]) -> Result<(), NetError> {
+        Ok(self.live().ok_or(NetError::Gone)?.connect(name, host, address)?)
     }
     /// `Disconnect`: [`NetError::NotConnected`] with no connection open, else the close's status.
-    pub fn disconnect(self) -> Result<(), NetError> {
-        match self.live().ok_or(NetError::Gone)?.disconnect() {
-            ERROR_ALREADY_EXISTS => Err(NetError::NotConnected),
-            code => NetError::check(code),
-        }
+    pub fn disconnect(&self) -> Result<(), NetError> {
+        self.live().ok_or(NetError::Gone)?.disconnect()
     }
-    /// `GetDetectedGame(index)`: the game's name, host and address, or the plug-in's status (past the last).
-    pub fn detected_game(self, index: u32) -> Result<DetectedGameInfo, NetError> {
-        match self.live().ok_or(NetError::Gone)?.detected_game(index) {
-            (_, Some(game)) => Ok(game),
-            (code, None) => Err(NetError::Engine(code)),
-        }
+    /// `GetDetectedGame(index)`: the game, or the plug-in's status (past the last).
+    pub fn detected_game(&self, index: u32) -> Result<DetectedGame, NetError> {
+        Ok(self.live().ok_or(NetError::Gone)?.detected_game(index)?)
     }
-    pub fn detected_game_count(self) -> Option<u32> {
+    pub fn detected_game_count(&self) -> Option<u32> {
         self.live().map(|client| client.detected_game_count())
     }
-    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
-    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
+    /// `SearchForGame`: the plug-in's status as [`NetError::Protocol`] when it failed.
+    pub fn search_for_game(&self, start: bool) -> Result<(), NetError> {
+        Ok(self.live().ok_or(NetError::Gone)?.search_for_game(start)?)
     }
     /// `ProcessUserInput`: [`NetError::Engine`] for an input throttled or not sendable (7) or a failed send.
-    pub fn process_user_input(self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
-        NetError::check(self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed))
+    pub fn process_user_input(&self, msg: usize, player: u8, guaranteed: bool) -> Result<(), NetError> {
+        self.live().ok_or(NetError::Gone)?.process_user_input(msg, player, guaranteed)
     }
-    pub fn connection(self) -> Option<usize> {
-        self.live().map(|client| client.connection())
+    /// Whether a connection to a server is open (`GetConnection() != NULL`).
+    pub fn is_connected(&self) -> bool {
+        self.live().is_some_and(|client| client.connection().is_some())
     }
-    pub fn current_communications_tick(self) -> Option<u32> {
+    pub fn current_communications_tick(&self) -> Option<u32> {
         self.live().map(|client| client.current_communications_tick())
     }
-    pub fn set_current_communications_tick(self, tick: u32) -> Result<(), NetError> {
+    pub fn set_current_communications_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_communications_tick(tick))
     }
-    pub fn current_physics_tick(self) -> Option<u32> {
+    pub fn current_physics_tick(&self) -> Option<u32> {
         self.live().map(|client| client.current_physics_tick())
     }
-    pub fn set_current_physics_tick(self, tick: u32) -> Result<(), NetError> {
+    pub fn set_current_physics_tick(&self, tick: u32) -> Result<(), NetError> {
         self.op(|client| client.set_current_physics_tick(tick))
     }
-    pub fn my_send_to_slot(self) -> Option<u8> {
+    pub fn my_send_to_slot(&self) -> Option<u8> {
         self.live().map(|client| client.my_send_to_slot())
     }
-    pub fn set_my_send_to_slot(self, slot: u8) -> Result<(), NetError> {
+    pub fn set_my_send_to_slot(&self, slot: u8) -> Result<(), NetError> {
         self.op(|client| client.set_my_send_to_slot(slot))
     }
-    pub fn num_connection_trys(self) -> Option<u32> {
+    pub fn num_connection_trys(&self) -> Option<u32> {
         self.live().map(|client| client.num_connection_trys())
     }
-    pub fn set_max_num_connection_trys(self, max: u32) -> Result<(), NetError> {
+    pub fn set_max_num_connection_trys(&self, max: u32) -> Result<(), NetError> {
         self.op(|client| client.set_max_num_connection_trys(max))
     }
-    pub fn record_playback_mode(self) -> Option<u8> {
+    pub fn record_playback_mode(&self) -> Option<u8> {
         self.live().map(|client| client.record_playback_mode())
     }
-    pub fn set_slow_playback(self) -> Result<(), NetError> {
+    pub fn set_slow_playback(&self) -> Result<(), NetError> {
         self.op(|client| client.rec().set_slow_playback())
     }
-    pub fn set_normal_playback(self) -> Result<(), NetError> {
+    pub fn set_normal_playback(&self) -> Result<(), NetError> {
         self.op(|client| client.rec().set_normal_playback())
     }
 }
@@ -463,6 +436,7 @@ impl ClientId {
 mod tests {
     use super::*;
     use crate::net::ffi::tests::{io, Log as QueueLog};
+    use crate::net::protocol::tests::unused_plugin;
     use std::sync::Mutex;
 
     /// One typed call the client made on the game.
@@ -481,7 +455,7 @@ mod tests {
         ConnectTimeout,
         Slot,
         IgnoreTimeout,
-        State(i32),
+        State(ConnectionState),
         Message(Msg),
         UserInput(Msg),
         Lost,
@@ -520,9 +494,9 @@ mod tests {
             self.push(Call::Get(m, i));
             m * 100 + i as usize
         }
-        fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
+        fn msg_add_input(&self, response: Msg, input: Msg) -> bool {
             self.push(Call::AddInput(response, input));
-            -(input as i32)
+            input == 9
         }
         fn file_close(&self, f: FileHandle) {
             self.push(Call::Close(f));
@@ -549,7 +523,7 @@ mod tests {
             self.push(Call::IgnoreTimeout);
             false
         }
-        fn set_connection_state(&self, state: i32) {
+        fn set_connection_state(&self, state: ConnectionState) {
             self.push(Call::State(state));
         }
         fn handle_message(&self, m: Msg) {
@@ -577,24 +551,20 @@ mod tests {
         let log = Arc::new(Log::default());
         let queue = Arc::new(QueueLog::default());
         let q = QueueAdapter { services: Box::new(queue.clone()), io: io() };
-        (ClFfiHost { services: Box::new(log.clone()), q, protocol: AtomicUsize::new(0) }, log, queue)
+        (ClFfiHost { services: Box::new(log.clone()), q, plugin: unused_plugin() }, log, queue)
     }
 
-    /// A handle that names no client (never made; a freed entry reads the same, `handles.rs`): reads `None`,
-    /// operations [`NetError::Gone`], nothing done.
+    /// A freed client's handle: reads `None`, operations [`NetError::Gone`], nothing done.
     #[test]
-    fn a_never_made_client_is_gone() {
-        assert!(ClientId::from_raw(0).is_none());
-        let gone = ClientId::from_raw(usize::MAX).unwrap();
-        assert_eq!(gone.main_thread(), None);
-        assert_eq!(gone.receive_thread(), None);
+    fn a_freed_client_is_gone() {
+        let gone = ClientHandle::closed();
         assert_eq!(gone.connect_text(b"n", b"EEService", b""), Err(NetError::Gone));
         assert_eq!(gone.disconnect(), Err(NetError::Gone));
         assert_eq!(gone.detected_game(0), Err(NetError::Gone));
         assert_eq!(gone.detected_game_count(), None);
         assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
         assert_eq!(gone.process_user_input(5, 0, true), Err(NetError::Gone));
-        assert_eq!(gone.connection(), None);
+        assert!(!gone.is_connected());
         assert_eq!(gone.current_communications_tick(), None);
         assert_eq!(gone.current_physics_tick(), None);
         assert_eq!(gone.my_send_to_slot(), None);
@@ -627,7 +597,8 @@ mod tests {
         h.msg_set_slot(4, true, 3);
         h.msg_set_slot(4, false, 0xfe);
         assert_eq!(h.msg_get(4, 2), 402);
-        assert_eq!(h.msg_add_input(4, 9), -9);
+        assert!(h.msg_add_input(4, 9));
+        assert!(!h.msg_add_input(4, 8));
         let eleven = crate::net::ffi::tests::file();
         h.fsfile_close(eleven);
         h.fsfile_delete(eleven);
@@ -636,8 +607,8 @@ mod tests {
         assert_eq!(h.connect_timeout(), 7);
         assert_eq!(h.client_slot(), 0xff);
         assert!(!h.ignore_connection_timeout());
-        h.set_connection_state(-1);
-        h.set_connection_state(4);
+        h.set_connection_state(ConnectionState::Connecting);
+        h.set_connection_state(ConnectionState::Failed);
         h.handle_message(6);
         h.handle_user_input(8);
         h.handle_connection_lost();
@@ -657,6 +628,7 @@ mod tests {
                 SetSlot(4, false, 0xfe),
                 Get(4, 2),
                 AddInput(4, 9),
+                AddInput(4, 8),
                 Close(eleven),
                 Delete(eleven),
                 Free(eleven),
@@ -664,8 +636,8 @@ mod tests {
                 ConnectTimeout,
                 Slot,
                 IgnoreTimeout,
-                State(-1),
-                State(4),
+                State(ConnectionState::Connecting),
+                State(ConnectionState::Failed),
                 Message(6),
                 UserInput(8),
                 Lost,
@@ -684,12 +656,10 @@ mod tests {
     fn engine_calls_stay_with_the_engine() {
         let (h, log, _) = host();
         assert!(h.native());
-        assert_eq!(h.process_local_user_input(5, 1), 0);
+        assert_eq!(h.process_local_user_input(5, 1), Ok(()));
         assert_eq!(h.msg_export_bytes(5), [5, 5, 5]);
-        let mut written = 0;
         let two = crate::net::ffi::tests::file();
-        assert_eq!(h.fsfile_write(two, b"abcd", &mut written), Ok(()));
-        assert_eq!(written, 4);
+        assert_eq!(h.fsfile_write(two, b"abcd"), Ok(4));
         two.free();
         assert!(log.0.lock().unwrap().is_empty());
     }

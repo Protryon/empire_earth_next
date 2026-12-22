@@ -13,6 +13,13 @@ use super::text;
 use ee_render::gx::ffi::{FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
+
+/// The fixture runs.
+#[cfg(not(test))]
+pub(super) fn is_on() -> bool {
+    DIRECTORY.get().is_some()
+}
+
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
 static FRAMES_WRITTEN: AtomicU64 = AtomicU64::new(0);
 
@@ -375,12 +382,9 @@ fn poll(
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
-        // the Internet lobby service's state, also once the lobby is hidden for its launched game
+        // the Internet's and the LAN lobby's state, also once the lobby is hidden for its launched game
         #[cfg(not(test))]
-        out.push_str(&crate::iced_ui::lobbynet_line());
-        // the LAN lobby service's state (`lan.protocol: lobby` only)
-        #[cfg(not(test))]
-        out.push_str(&crate::iced_ui::lannet_line());
+        out.push_str(&super::lobby::services());
         out.push_str(&telem);
         out.push_str(&selection);
         let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
@@ -573,9 +577,8 @@ fn execute(
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0, sim_world);
         result = "camera-moved";
-    } else if let Some(forced) = (cfg!(feature = "test_profile") && op == "dialog" && on_form)
-        .then(|| super::force::ForcedDialog::try_from(b).ok())
-        .flatten()
+    } else if let Some(forced) =
+        (cfg!(feature = "test_profile") && op == "dialog" && on_form).then(|| super::force::forced_dialog(b)).flatten()
     {
         super::force::dialog(forced);
         result = "dialog-shown";

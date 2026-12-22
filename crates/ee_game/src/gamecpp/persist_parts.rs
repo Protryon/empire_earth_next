@@ -800,7 +800,7 @@ pub(super) fn pmh_load(
         let comms = super::net::global();
         if comms.is_server() {
             comms.sv_set(EeNetSvSet::CurrentPhysicsTick, v[7] as u32);
-        } else if let Some(client) = comms.client {
+        } else if let Some(client) = &comms.client {
             client.set_current_physics_tick(v[2] as u32).ok();
         }
     }
@@ -824,7 +824,7 @@ pub(super) fn pmh_save(
     v[3] = comms.get(EeNetCommsField::CtsProcessed) as u32;
     // GetLastTickReceived: the field's `long` (-2 before the connection, -1 none) as an unsigned long
     v[4] = comms.get(EeNetCommsField::LastTickReceived) as i32 as i32 as u32;
-    if let Some(server) = comms.server {
+    if let Some(server) = &comms.server {
         v[5] = comms.sv_get(EeNetSvGet::LastCtMessageId) as u32;
         v[6] = comms.current_ct() as u32;
         v[7] = comms.sv_get(EeNetSvGet::CurrentPhysicsTick) as u32;
@@ -833,7 +833,7 @@ pub(super) fn pmh_save(
     } else {
         v[1] = comms.current_ct() as u32;
         // (no live client: the tick a game starts at)
-        v[2] = comms.client.and_then(|c| c.current_physics_tick()).unwrap_or(0);
+        v[2] = comms.client.as_ref().and_then(|c| c.current_physics_tick()).unwrap_or(0);
     }
     let Some(worker) = worker else { return ee_base::fs::Error::Failed.code() };
     let mut r = physics::physics_save(worker.worker(), file.0, sim_world) as i64;
