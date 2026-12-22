@@ -168,14 +168,6 @@ fn the_cursor_reads_answer_zero_without_units() {
 }
 
 #[test]
-fn the_main_groups_button_ops_pass_the_others_on() {
-    use crate::hud::main_group::*;
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
-}
-
-#[test]
 fn the_status_box_starts_with_no_assigned_attribute_slots() {
     let fields = crate::hud::main_form_fields::EeScreensStatusBoxFields::default();
     assert_eq!(fields.icons, [None; 14]);

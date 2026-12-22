@@ -146,17 +146,21 @@ pub(crate) fn first_min_range(rec: &FormCallHead, sim_world: &ee_sim::World) -> 
 pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset.set(true))
 }
-fn panel<'a>(rec: &FormCallHead<'a>) -> Panel {
-    Panel { group: main_group_key(form(rec)) }
+fn panel(rec: &FormCallHead) -> Option<Panel> {
+    Panel::of_group(main_group_key(form(rec)))
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    crate::hud::main_group::refresh(&mut panel(rec), sim_world);
+    if let Some(mut panel) = panel(rec) {
+        crate::hud::main_group::refresh(&mut panel, sim_world);
+    }
 }
 pub(crate) fn mf_group_wants_refresh(rec: &FormCallHead, sim_world: &mut ee_sim::World) -> bool {
-    crate::hud::main_group::wants_refresh(&mut panel(rec), sim_world)
+    panel(rec).is_some_and(|mut panel| crate::hud::main_group::wants_refresh(&mut panel, sim_world))
 }
 pub(crate) fn mf_main_group_open(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
-    crate::hud::main_group::open(&mut panel(rec), sim_world);
+    if let Some(mut panel) = panel(rec) {
+        crate::hud::main_group::open(&mut panel, sim_world);
+    }
 }
 pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mL20 = 0)

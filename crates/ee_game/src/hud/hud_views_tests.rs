@@ -227,125 +227,26 @@ fn hud_reads_over_the_views() {
     );
 
     // the main panel group
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_IN_CINEMATIC,
-            0,
-            0,
-            0,
-            sim_world
-        )),
-        Some(1)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_SELECTED_COUNT,
-            0,
-            0,
-            0,
-            sim_world
-        )),
-        Some(2)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_SELECTED_UNIT,
-            1,
-            0,
-            0,
-            sim_world
-        )),
-        Some(p)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_VIEWED_UNIT,
-            0,
-            0,
-            0,
-            sim_world
-        )),
-        Some(p)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UNIT_HP, c, 0, 0, sim_world)),
-        Some(19)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UNIT_ID, c, 0, 0, sim_world)),
-        Some(77)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UNIT_KIND, c, 0, 0, sim_world)),
-        Some(1 | 2 | 4)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UNIT_KIND, p, 0, 0, sim_world)),
-        Some(0)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UNIT_L294, c, 0, 0, sim_world)),
-        Some(-5)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_AIRPORT, c, 0, 0, sim_world)),
-        Some(0)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_COMPLEX_LOCAL,
-            c,
-            0,
-            0,
-            sim_world
-        )),
-        Some(1)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_COMMAND, c, 8, 0, sim_world)),
-        Some(9)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_ON_MAP_LOCAL,
-            c,
-            0,
-            0,
-            sim_world
-        )),
-        Some(1)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(
-            EE_SCREENS_MGR_OP_ON_MAP_LOCAL,
-            p,
-            0,
-            0,
-            sim_world
-        )),
-        Some(0)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_WORKER, c, 0, 0, sim_world)),
-        Some(1)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 0, 0, sim_world)),
-        Some(2)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_QUEUE_KEY, c, 0, 1, sim_world)),
-        Some(202)
-    );
-    // the citizens' queue and the C++'s own ops stay the host's
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_QUEUE_SIZE, c, 1, 0, sim_world)),
-        None
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|sim_world| main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0, 0, sim_world)),
-        None
-    );
+    ee_sim::world::game_hooks::with_world(|world| {
+        assert!(in_cinematic(world));
+        let panel = |handle: i64| PanelUnit::from_handle(handle as usize).unwrap();
+        let (citizen, airport) = (panel(c), panel(p));
+        assert_eq!(viewed_unit(world), Some(airport));
+        assert_eq!(citizen.hit_points(world), 19);
+        assert_eq!(citizen.id(world), 77);
+        let traits = UnitTraits { complex: true, local: true, land_citizen: true, market: false };
+        assert_eq!(citizen.traits(world), traits);
+        assert_eq!(airport.traits(world), UnitTraits::default());
+        assert_eq!(citizen.class_value(world), -5);
+        assert!(!citizen.is_airport(world));
+        assert!(citizen.is_local(world));
+        assert_eq!(citizen.class_command(8, world), 9);
+        assert!(citizen.on_map_and_local(world));
+        assert!(!airport.on_map_and_local(world));
+        assert!(citizen.is_worker(world));
+        assert_eq!(citizen.production_len(world), 2);
+        assert_eq!(citizen.production_technology(1, world), 202);
+    });
 
     // the icon bar, the portrait, the improvement and command buttons
     ee_sim::world::game_hooks::with_world(|world| {

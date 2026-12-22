@@ -413,7 +413,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> usize {
     let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
-    crate::hud::main_group::selected_unit(&mut crate::hud::main_group_ffi::Panel { group }, sim_world) as usize
+    crate::hud::main_group_ffi::selected_unit(group, sim_world).map_or(0, crate::hud::main_group::PanelUnit::handle)
 }
 
 /// The group selected after posting takes the menu's initial reference.
