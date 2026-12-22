@@ -831,10 +831,10 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let count = world.units().holders(id).unwrap();
-    UnitStep::for_tick(&mut world, handle).install_view(player);
+    UnitStep::for_tick(&mut world, handle).install_view(player.raw_u64());
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw() as u64, handle);
     assert_eq!(world.units().holders(id), Some(count + 1));
-    UnitStep::for_tick(&mut world, 0).install_view(player);
+    UnitStep::for_tick(&mut world, 0).install_view(player.raw_u64());
     assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw(), 0);
     assert_eq!(world.units().holders(id), Some(count + 1));
 }
@@ -873,21 +873,23 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let mut pl = Box::new(crate::world::Player::new());
     let player = world.name_player(&mut pl);
     pl.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-    let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
+    let selected = go::new_in(&mut world, GroupKind::Selected, player.raw_u64(), 0);
     world.groups_mut().get_mut(selected).unwrap().units.push(handle);
     pl.objects.mSelectedGroup = Some(selected);
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut pl) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut pl).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(slot, pl);
 
     let before = UpgradeValues { flight: 10, hit_points: 10, kind: 0, unit_type: 7 };
     let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
-    let mut refresh =
-        UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
-    let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {
+    let mut refresh = UpgradeRefresh {
+        members: UpgradeBatch::prepare(&world, player.raw_u64(), before, after),
+        ..Default::default()
+    };
+    let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player.raw_u64()) else {
         panic!("the selected unit posts its changed health before flight adjustment");
     };
     panel.deliver(&mut world);
@@ -899,7 +901,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == handle)
+        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == handle)
     );
     assert_eq!(world.units().get(first).unwrap().complex.mFlightTime, 12);
     let unit = world.units_mut().get_mut(second).unwrap();
@@ -907,12 +909,12 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     // No second panel. The area-effect callback changed the next member's health.
     unit.unit.mHitPoints = 3;
     assert!(
-        matches!(refresh.advance(&mut world, player), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == other)
+        matches!(refresh.advance(&mut world, player.raw_u64()), Some(UpgradeAction::AreaEffects(super::cu_world::EffectWork::Install(u, _))) if u == other)
     );
     let unit = world.units().get(second).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (9, 10));
-    assert!(refresh.advance(&mut world, player).is_none());
-    assert!(UpgradeBatch::prepare(&world, player, after, after).is_none());
+    assert!(refresh.advance(&mut world, player.raw_u64()).is_none());
+    assert!(UpgradeBatch::prepare(&world, player.raw_u64(), after, after).is_none());
 }
 
 #[test]
@@ -925,19 +927,19 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
     pl.objects.mViewedUnit = RtsUnitHandle::from_raw(old as usize);
     let player = world.register_unplaced_player(pl);
-    let mut change = ViewReplacement::new(player, next);
+    let mut change = ViewReplacement::new(player.raw_u64(), next);
     assert_eq!(change.advance(&mut world).unwrap_err().unit, old);
-    assert_eq!(world.viewed_unit(player), old);
+    assert_eq!(world.viewed_unit(player.raw_u64()), old);
     assert_eq!(world.units().holders(id), Some(1));
     // Destruction can replace the active group. The caller still needs the
     // original group for the remainder of its selection command.
     world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
     assert_eq!(change.advance(&mut world).unwrap().unwrap().index(), 7);
-    assert_eq!(world.viewed_unit(player), next);
+    assert_eq!(world.viewed_unit(player.raw_u64()), next);
     assert_eq!(world.units().holders(id), Some(2));
     // A retained old view needs no destructor or second edit.
-    assert_eq!(ViewReplacement::new(player, 0).advance(&mut world).unwrap().unwrap().index(), 12);
-    assert_eq!(world.viewed_unit(player), 0);
+    assert_eq!(ViewReplacement::new(player.raw_u64(), 0).advance(&mut world).unwrap().unwrap().index(), 12);
+    assert_eq!(world.viewed_unit(player.raw_u64()), 0);
     assert_eq!(world.units().holders(id), Some(1));
 }
 
@@ -945,8 +947,8 @@ fn view_replacement_preserves_the_group_and_releases_before_installing() {
 fn absent_active_group_skips_membership_without_blocking_view_changes() {
     let mut world = crate::World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    assert!(SelectionMembers::Join(1).resolve(0, &world, &world, player).is_none());
-    assert!(ViewReplacement::new(player, 0).advance(&mut world).unwrap().is_none());
-    assert!(go::SelectionCopy::for_player(&world, &world, player).is_none());
-    assert!(go::GroupSource::Saved { player, index: -1 }.resolve(&world).is_none());
+    assert!(SelectionMembers::Join(1).resolve(0, &world, &world, player.raw_u64()).is_none());
+    assert!(ViewReplacement::new(player.raw_u64(), 0).advance(&mut world).unwrap().is_none());
+    assert!(go::SelectionCopy::for_player(&world, &world, player.raw_u64()).is_none());
+    assert!(go::GroupSource::Saved { player: player.raw_u64(), index: -1 }.resolve(&world).is_none());
 }

@@ -193,7 +193,7 @@ mod tests {
         f.mFavoriteLandType = 11;
         f.mFavoriteSeaType = 12;
         f.mFavoriteSpaceType = 13;
-        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(owner)).unwrap();
+        let player = world.register_unplaced_player(owner);
         let mut pass = Favorites::new(false);
         assert!(pass.advance(&mut world, player, Some(25)).is_none());
         assert!(pass.advance(&mut world, player, None).is_none());
@@ -212,7 +212,7 @@ mod tests {
         f.mFavoriteLandType = 11;
         f.mFavoriteSeaType = 12;
         f.mFavoriteSpaceType = 13;
-        let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(owner)).unwrap();
+        let player = world.register_unplaced_player(owner);
         world.unit_classes_mut().insert(crate::ids::ClassId::new(12), crate::world::UnitClass::new());
         assert!(Favorites::new(true).advance(&mut world, player, None).is_none());
         let f = &world.player_by_handle(player).unwrap().computer().unwrap().fields;

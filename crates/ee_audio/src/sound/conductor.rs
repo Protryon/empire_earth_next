@@ -84,11 +84,12 @@ pub fn result_code<T>(r: Result<T, ConductorError>) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConductorFields {
     pub volume: f32,
-    /// 0 stopped, 1 running.
-    pub state: u32,
-    pub reverb_state: u32,
+    pub running: bool,
+    /// Whether the reverb sounds (kept while stopped, for the start).
+    pub reverb: bool,
     pub next_score_id: i32,
-    pub playing_id: i32,
+    /// The score playing, if one is.
+    pub playing: Option<i32>,
     pub intensity: u32,
     pub channel_group_count: u32,
     /// The reverb's style (`SetReverbStyle`; main 32b4344f4/d0ab75f5d): input gain and mix in dB, decay time in ms,
@@ -104,10 +105,10 @@ impl ConductorFields {
     pub fn new() -> Self {
         ConductorFields {
             volume: 1.0,
-            state: 0,
-            reverb_state: 1,
+            running: false,
+            reverb: true,
             next_score_id: 0,
-            playing_id: -1,
+            playing: None,
             intensity: 0,
             channel_group_count: 1000,
             reverb_gain: 0.0,
@@ -119,14 +120,9 @@ impl ConductorFields {
 }
 
 impl ConductorFields {
-    /// `GetCurrentlyPlayingScore` (None: stopped, or nothing playing; -1 is never a score id).
-    pub fn playing(&self) -> Option<i32> {
-        (self.state == 1 && self.playing_id != -1).then_some(self.playing_id)
-    }
-
     /// `SetChannelGroupCount`: at most 1000, and only while stopped.
     pub fn set_channel_group_count(&mut self, count: u32) -> Result<(), ConductorError> {
-        if self.state != 0 {
+        if self.running {
             return Err(ConductorError::Busy);
         }
         self.channel_group_count = count.min(1000);
@@ -158,7 +154,7 @@ pub enum Timing {
     Measure = 4,
 }
 
-/// dmusic's transition pattern (`DmEmbellishmentType`'s values), from `TransitionTo`'s command.
+/// dmusic's transition pattern (`DmEmbellishmentType`'s values).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Embellishment {
@@ -170,6 +166,7 @@ pub enum Embellishment {
 }
 
 /// `SETransitionCommand` -> the pattern (end-and-intro plays the end only; anything else is the groove).
+#[cfg(test)]
 pub fn embellishment(command: u32) -> Embellishment {
     match command {
         1 => Embellishment::Fill,
@@ -273,7 +270,7 @@ impl<S: Clone> Conductor<S> {
             e.load_count = e.load_count.wrapping_add(1);
             return Ok(e.id);
         }
-        let score = if f.state == 1 { Some(h.load(name).ok_or(ConductorError::Music)?) } else { None };
+        let score = if f.running { Some(h.load(name).ok_or(ConductorError::Music)?) } else { None };
         let id = f.take_score_id();
         self.scores.push(Entry { name: name.to_vec(), score, id, load_count: 1 });
         Ok(id)
@@ -290,7 +287,7 @@ impl<S: Clone> Conductor<S> {
     /// `SetVolume`.
     pub fn set_volume(h: &mut impl Host<Score = S>, f: &mut ConductorFields, volume: f32) {
         f.volume = volume;
-        if f.state == 1 {
+        if f.running {
             h.set_performance_volume(amplitude(volume));
         }
     }
@@ -299,17 +296,17 @@ impl<S: Clone> Conductor<S> {
     pub fn set_intensity(h: &mut impl Host<Score = S>, f: &mut ConductorFields, intensity: u32, immediate: bool) {
         if intensity != f.intensity || immediate {
             f.intensity = intensity;
-            if f.state == 1 {
+            if f.running {
                 h.set_groove_level(intensity as u8);
             }
         }
     }
 
-    /// `SetReverb`: on (1) or off, in the style last set; while stopped only the state is kept (for the start).
-    pub fn set_reverb(h: &mut impl Host<Score = S>, f: &mut ConductorFields, reverb: u32) {
-        f.reverb_state = reverb;
-        if f.state == 1 {
-            h.set_reverb(reverb == 1, f.reverb_gain, f.reverb_mix, f.reverb_time, f.reverb_hf_ratio);
+    /// `SetReverb`: on or off, in the style last set; while stopped only the state is kept (for the start).
+    pub fn set_reverb(h: &mut impl Host<Score = S>, f: &mut ConductorFields, reverb: bool) {
+        f.reverb = reverb;
+        if f.running {
+            h.set_reverb(reverb, f.reverb_gain, f.reverb_mix, f.reverb_time, f.reverb_hf_ratio);
         }
     }
 
@@ -326,7 +323,7 @@ impl<S: Clone> Conductor<S> {
         f.reverb_hf_ratio = hf_ratio;
         f.reverb_mix = mix;
         f.reverb_time = time;
-        let r = f.reverb_state;
+        let r = f.reverb;
         Self::set_reverb(h, f, r)
     }
 
@@ -337,13 +334,13 @@ impl<S: Clone> Conductor<S> {
         if rate == 0 || !h.start(rate) {
             return Err(ConductorError::Music);
         }
-        f.state = 1;
-        f.playing_id = -1;
+        f.running = true;
+        f.playing = None;
         let v = f.volume;
         Self::set_volume(h, f, v);
         let i = f.intensity;
         Self::set_intensity(h, f, i, true);
-        let r = f.reverb_state;
+        let r = f.reverb;
         Self::set_reverb(h, f, r);
         let result = self.load_kept_scores(h);
         h.set_music_source(true);
@@ -352,7 +349,7 @@ impl<S: Clone> Conductor<S> {
 
     /// `UninitializeConductor`: off the mixer first, then every score deleted (the names kept), then dmusic.
     pub fn uninitialize(&mut self, h: &mut impl Host<Score = S>, f: &mut ConductorFields) {
-        if f.state == 1 {
+        if f.running {
             h.set_music_source(false);
             for e in &mut self.scores {
                 if let Some(s) = e.score.take() {
@@ -360,26 +357,25 @@ impl<S: Clone> Conductor<S> {
                 }
             }
             h.release();
-            f.playing_id = -1;
-            f.state = 0;
+            f.playing = None;
+            f.running = false;
         }
     }
 
-    /// `SetConductorState`: starts (non-zero) or stops (0) when it differs. Any other non-zero state starts it again
-    /// even while running, as the C++ did (2 while running restarts it).
-    pub fn set_state(
+    /// `SetConductorState`: starts or stops it when that changes something.
+    pub fn set_running(
         &mut self,
         h: &mut impl Host<Score = S>,
         f: &mut ConductorFields,
-        state: u32,
+        running: bool,
     ) -> Result<(), ConductorError> {
-        if state == f.state {
-            Ok(())
-        } else if state == 0 {
-            self.uninitialize(h, f);
-            Ok(())
-        } else {
-            self.initialize(h, f)
+        match (f.running, running) {
+            (false, true) => self.initialize(h, f),
+            (true, false) => {
+                self.uninitialize(h, f);
+                Ok(())
+            }
+            _ => Ok(()),
         }
     }
 
@@ -387,9 +383,9 @@ impl<S: Clone> Conductor<S> {
     pub fn play(&self, h: &mut impl Host<Score = S>, f: &mut ConductorFields, id: i32) -> Result<(), ConductorError> {
         let s = self.score(id);
         match s {
-            Some(s) if f.state == 1 => {
+            Some(s) if f.running => {
                 if h.play(Some(s), Timing::Instant) {
-                    f.playing_id = id;
+                    f.playing = Some(id);
                     Ok(())
                 } else {
                     Err(ConductorError::Music)
@@ -403,11 +399,11 @@ impl<S: Clone> Conductor<S> {
     pub fn queue(&self, h: &mut impl Host<Score = S>, f: &mut ConductorFields, id: i32) -> Result<(), ConductorError> {
         let s = self.score(id);
         match s {
-            Some(s) if f.state == 1 => {
+            Some(s) if f.running => {
                 if h.is_secondary(s) {
                     Err(ConductorError::Secondary)
                 } else if h.play(Some(s), Timing::Measure) {
-                    f.playing_id = id;
+                    f.playing = Some(id);
                     Ok(())
                 } else {
                     Err(ConductorError::Music)
@@ -420,32 +416,31 @@ impl<S: Clone> Conductor<S> {
     /// `Stop`: while running, what is due within the next 100 ms still sounds (a score started just before plays
     /// its first notes), then every note is released (main d0ab75f5d).
     pub fn stop(h: &mut impl Host<Score = S>, f: &mut ConductorFields) {
-        if f.state == 1 {
+        if f.running {
             h.stop_all(100);
-            f.playing_id = -1;
+            f.playing = None;
         }
     }
 
-    /// `TransitionTo(id, command, flags)`: the command's pattern into the score at the next measure, or into
-    /// silence when the id has no loaded score (`flags` is the original's composer flags, unused by dmusic).
+    /// `TransitionTo`: the pattern into the score at the next measure, or into silence when the id has no loaded
+    /// score.
     pub fn transition_to(
         &self,
         h: &mut impl Host<Score = S>,
         f: &mut ConductorFields,
         id: i32,
-        command: u32,
+        pattern: Embellishment,
     ) -> Result<(), ConductorError> {
         let s = self.score(id);
-        if f.state != 1 {
+        if !f.running {
             return Ok(());
         }
-        let pattern = embellishment(command);
         let ok = match s {
             Some(s) => h.play_transition(s, pattern),
             None => h.play(None, Timing::Measure),
         };
         if ok {
-            f.playing_id = if s.is_some() { id } else { -1 };
+            f.playing = s.is_some().then_some(id);
             Ok(())
         } else {
             Err(ConductorError::Music)
@@ -462,9 +457,7 @@ impl<S: Clone> Conductor<S> {
         let Some(i) = self.scores.iter().position(|e| e.id == id) else {
             return Err(ConductorError::NotFound);
         };
-        if id == -1 {
-            Err(ConductorError::NotFound)
-        } else if f.playing() == Some(id) {
+        if f.playing == Some(id) {
             Err(ConductorError::Busy)
         } else if self.scores[i].load_count == 1 {
             let e = self.scores.remove(i);

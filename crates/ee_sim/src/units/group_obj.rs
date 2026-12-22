@@ -74,7 +74,7 @@ struct SelectedFormation;
 impl super::player::PlayerQuery for SelectedFormation {
     type Output = i32;
 
-    fn read(self, world: &World, player: u64) -> i32 {
+    fn read(self, world: &World, player: Option<crate::ids::PlayerHandle>) -> i32 {
         let group = world
             .player_by_handle(player)
             .expect("current player")
@@ -1136,15 +1136,15 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     let handle = world.name_player(&mut installed);
     world.set_player(slot, installed);
     assert!(PlayerGroups::in_world(&world, 0).is_none());
-    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 9);
-    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x40), 16);
-    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x240), 25);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle.raw_u64()], 0x200), 9);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle.raw_u64()], 0x40), 16);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle.raw_u64()], 0x240), 25);
     world.groups_mut().remove(id);
-    let dump = PlayerGroups::in_world(&world, handle).unwrap().dump();
+    let dump = PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump();
     assert_eq!(dump.selected, Some(Vec::new()));
-    assert_eq!(PlayerGroups::sync_checksum(&world, [handle], 0x200), 0);
+    assert_eq!(PlayerGroups::sync_checksum(&world, [handle.raw_u64()], 0x200), 0);
     world.player_by_handle_mut(handle).unwrap().objects.mActiveGroup = Default::default();
-    assert_eq!(PlayerGroups::in_world(&world, handle).unwrap().dump().selected, None);
+    assert_eq!(PlayerGroups::in_world(&world, handle.raw_u64()).unwrap().dump().selected, None);
 }
 
 /// Wire IDs keep empty slots distinct from stale, nonzero handles.
@@ -4409,20 +4409,21 @@ fn menu_and_network_formations_target_distinct_live_selections() {
     use super::player::PlayerQuery;
     let mut world = World::new();
     let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let slots = ResetGroups(player).apply_in(&mut world);
+    let slots = ResetGroups(player.raw_u64()).apply_in(&mut world);
     let saved = slots.hot_keys[3];
     world.groups_mut().get_mut(slots.active.unwrap()).unwrap().saved_group = saved.unwrap().to_raw();
     let pending = formations::Formation::new(3).unwrap();
     // The send may run the network order before the menu hands over its reference.
-    GroupSetup::Order { player, order: FormationOrder::Network { kind: 5, b5c: false } }.apply_in(&mut world);
-    assert_eq!(SelectedFormation.read(&world, player), 0);
+    GroupSetup::Order { player: player.raw_u64(), order: FormationOrder::Network { kind: 5, b5c: false } }
+        .apply_in(&mut world);
+    assert_eq!(SelectedFormation.read(&world, Some(player)), 0);
     let active = formation_of_in(&world, slots.active.unwrap());
     assert_eq!(formation_of_in(&world, saved.unwrap()), active);
     let fields = formations::formation_fields_in(&world, active);
     assert_eq!(fields.mType, 5);
     assert!(!fields.mB5C);
-    GroupSetup::Order { player, order: FormationOrder::Menu(pending) }.apply_in(&mut world);
-    assert_eq!(SelectedFormation.read(&world, player), 3);
+    GroupSetup::Order { player: player.raw_u64(), order: FormationOrder::Menu(pending) }.apply_in(&mut world);
+    assert_eq!(SelectedFormation.read(&world, Some(player)), 3);
     let pending = formation_of_in(&world, slots.selected.unwrap());
     assert_ne!(active, pending);
     assert!(formations::formation_fields_in(&world, pending).mB5C);
@@ -4434,7 +4435,7 @@ fn menu_and_network_formations_target_distinct_live_selections() {
 fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
     let mut world = World::new();
     let p = world.register_unplaced_player(Box::new(crate::world::Player::new()));
-    let slots = ResetGroups(p).apply_in(&mut world);
+    let slots = ResetGroups(p.raw_u64()).apply_in(&mut world);
     let objects = &world.player_by_handle(p).unwrap().objects;
     assert_eq!(objects.mActiveGroup, slots.active);
     assert_eq!(objects.mSelectedGroup, slots.selected);
@@ -4442,7 +4443,7 @@ fn reset_installs_two_selections_then_saved_groups_with_distinct_formations() {
     let mut seen = std::collections::BTreeSet::new();
     for (i, g) in [slots.active, slots.selected].into_iter().chain(slots.hot_keys).enumerate() {
         let group = world.groups().get(g.unwrap()).unwrap();
-        assert_eq!(group.player, p);
+        assert_eq!(group.player, p.raw_u64());
         assert_eq!(group.kind, if i < 2 { GroupKind::Selected } else { GroupKind::Saved });
         assert_eq!(group.index, i.saturating_sub(1) as i32);
         assert_eq!(group.references, 1);

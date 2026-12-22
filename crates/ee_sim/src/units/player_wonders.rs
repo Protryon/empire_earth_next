@@ -3,6 +3,7 @@
 //! hit point and sight callbacks need to resume the walk in a fresh world.
 
 use super::*;
+use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::units::player::PlayerBacking;
 use crate::units::player::PlayerQuery;
@@ -40,7 +41,7 @@ impl Power {
         }
     }
 
-    fn apply_in(self, world: &mut crate::World, player: u64) {
+    fn apply_in(self, world: &mut crate::World, player: PlayerHandle) {
         if self.kind == 4 {
             share_bonus_in(world, true);
         }
@@ -88,7 +89,7 @@ struct Change {
 }
 
 impl Change {
-    fn apply(self, world: &mut crate::World, player: u64) -> Option<(Power, i32)> {
+    fn apply(self, world: &mut crate::World, player: PlayerHandle) -> Option<(Power, i32)> {
         if !self.loading {
             let time = if self.add {
                 crate::world::WorldView::from_world(world)
@@ -135,13 +136,13 @@ enum Walk {
 enum Callback {
     FinalRelease(crate::units::cu_records::FinalRelease),
     Health(crate::units::uu_body::WonderHealth),
-    Sight(u64),
+    Sight(PlayerHandle),
 }
 
 impl Walk {
     /// Keep the zero count visible throughout callbacks. Recheck enemies
     /// after sharing and finish health changes before removing the count.
-    fn next(&mut self, world: &mut crate::World, player: u64, cleanup: &mut Option<i32>) -> Option<Callback> {
+    fn next(&mut self, world: &mut crate::World, player: PlayerHandle, cleanup: &mut Option<i32>) -> Option<Callback> {
         if let Self::Start(change) = *self {
             *self = Self::Power(change);
             if !change.loading {
@@ -161,7 +162,7 @@ impl Walk {
             *self = Self::Sight(Enemies::default());
         }
         if let Self::Sight(scan) = self {
-            if let Some(other) = scan.read(world, player) {
+            if let Some(other) = scan.read(world, Some(player)) {
                 return Some(Callback::Sight(other));
             }
         }
@@ -179,8 +180,8 @@ struct Enemies {
 }
 
 impl PlayerQuery for &mut Enemies {
-    type Output = Option<u64>;
-    fn read(self, world: &crate::World, player: u64) -> Option<u64> {
+    type Output = Option<PlayerHandle>;
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Option<PlayerHandle> {
         let pl = world.player_by_handle(player)?;
         let me = *self.own_id.get_or_insert_with(|| pl.raw_id());
         let count = Players.read(world, player);
@@ -188,8 +189,8 @@ impl PlayerQuery for &mut Enemies {
             self.last += 1;
             if self.last != me && pl.saved.mEnemies.get(self.last as usize) == Some(&1) {
                 let other = PlayerAt(self.last).read(world, player);
-                if other != 0 {
-                    return Some(other);
+                if other.is_some() {
+                    return other;
                 }
             }
         }
@@ -201,7 +202,7 @@ impl PlayerQuery for &mut Enemies {
 /// Only a callback interrupts a roster edit. The surrounding operation
 /// continues in the same world once the power is settled.
 pub(crate) struct Pending {
-    player: u64,
+    player: PlayerHandle,
     add: bool,
     walk: Walk,
     cleanup: Option<i32>,
@@ -216,9 +217,8 @@ impl Pending {
     /// Disable uses the complex unit and its current player, including a
     /// staged player. An ordinary building has no wonder list entry.
     pub(crate) fn disabled(world: &crate::World, unit: u64) -> Option<Self> {
-        let player = Roster::OwnerOf(unit).resolve(world);
-        (player != 0 && crate::units::player::RemovedWonder(unit).read(world, player))
-            .then(|| Self::removed(player, unit))
+        let player = Roster::OwnerOf(unit).resolve_key(world)?;
+        crate::units::player::RemovedWonder(unit).read(world, Some(player)).then(|| Self::removed(player, unit))
     }
 
     /// On restoration the action callback may have changed the owner or
@@ -232,16 +232,16 @@ impl Pending {
         if world.tech().node_data(node)?.fields.mKind != NODE_KIND_WONDER {
             return None;
         }
-        let player = Roster::OwnerOf(target).resolve(world);
+        let player = Roster::OwnerOf(target).resolve_key(world)?;
         let unit = world.units().handle_of_opt(part.unit.mComplexUnit);
         Some(Self::added(player, unit, false))
     }
 
-    pub(in crate::units) fn added(player: u64, unit: u64, loading: bool) -> Self {
+    pub(in crate::units) fn added(player: PlayerHandle, unit: u64, loading: bool) -> Self {
         Self { player, add: true, walk: Walk::Start(Change { unit, loading, add: true }), cleanup: None }
     }
 
-    pub(super) fn removed(player: u64, unit: u64) -> Self {
+    pub(super) fn removed(player: PlayerHandle, unit: u64) -> Self {
         Self { player, add: false, walk: Walk::Start(Change { unit, loading: false, add: false }), cleanup: None }
     }
 
@@ -263,19 +263,19 @@ impl Pause {
             }
             Callback::Health(scan) => {
                 #[cfg(not(test))]
-                scan.apply(owner, active.player, active.add, sim_world);
+                scan.apply(owner, active.player.raw_u64(), active.add, sim_world);
                 #[cfg(test)]
                 {
                     let mut scan = scan;
-                    let mut refs = crate::units::player::refs_of(owner, active.player).expect("wonder owner");
+                    let mut refs = crate::units::player::refs_of(owner, Some(active.player)).expect("wonder owner");
                     while let Some((_, _, amount)) = refs.read(&mut scan) {
                         refs.upgrade_hit_points(scan.next - 1, if active.add { amount } else { -amount });
                     }
                 }
             }
             Callback::Sight(other) => {
-                let mut refs = crate::units::player::refs_of(owner, active.player).expect("wonder owner");
-                refs.request_sharing(owner, other, active.add, sim_world);
+                let mut refs = crate::units::player::refs_of(owner, Some(active.player)).expect("wonder owner");
+                refs.request_sharing(owner, other.raw_u64(), active.add, sim_world);
             }
         }
         active
@@ -381,7 +381,7 @@ mod tests {
         }
         let holder = world.player_handle(slots[1]);
         for (add, expected) in [(true, [23, 23, -37]), (false, [3, 3, 3])] {
-            Power { kind: 4, set: 0, add }.apply_in(&mut world, holder);
+            Power { kind: 4, set: 0, add }.apply_in(&mut world, PlayerHandle::from_u64(holder).unwrap());
             assert_eq!(slots.map(|id| world.player(id).unwrap().fields.mShareBonus), expected);
         }
         world.clear();
@@ -431,7 +431,12 @@ mod tests {
         }
         let player = world.player_handle(owner);
         world.player_mut(owner).unwrap().saved.mEnemies.fill(1);
-        let walk = |add| Pending { player, add, walk: Walk::Sight(Enemies::default()), cleanup: None };
+        let walk = |add| Pending {
+            player: PlayerHandle::from_u64(player).unwrap(),
+            add,
+            walk: Walk::Sight(Enemies::default()),
+            cleanup: None,
+        };
         assert!(walk(true).advance(&mut world).is_none());
         world.set_standalone_rate(2, 1.);
         let store = WorldStore::new(world);

@@ -199,7 +199,7 @@ impl SettingsHost for FakeSettingsHost {
     fn release_mouse(&mut self, _: u32) {
         self.mutations += 1;
     }
-    fn show(&mut self, _: u32, _: u32) {
+    fn show(&mut self, _: u32, _: bool) {
         self.mutations += 1;
     }
     fn label_number(&mut self, _: u32, _: i32) {
@@ -244,10 +244,19 @@ impl SettingsHost for FakeSettingsHost {
     fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         vec![b"Headphones".to_vec(), b"Speakers".to_vec()]
     }
-    fn text(&mut self, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+    fn system_output_devices(&mut self) -> Vec<Vec<u8>> {
         panic!("the settings view must use the form's device order without querying the system again")
     }
-    fn put_text(&mut self, _: u32, _: u32, _: &[u8], _sim_world: &mut ee_sim::World) {
+    fn audio_device(&mut self, _: bool) -> Vec<u8> {
+        panic!("the settings view reads the form's controls")
+    }
+    fn set_audio_device(&mut self, _: &[u8]) {
+        self.mutations += 1;
+    }
+    fn rasterizer_setting(&mut self, _: bool) -> Vec<u8> {
+        panic!("the settings view reads the form's controls")
+    }
+    fn set_rasterizer_setting(&mut self, _: &[u8]) {
         self.mutations += 1;
     }
     fn modes(&mut self, _: u32, _: u32) -> Vec<EeScreensVideoMode> {

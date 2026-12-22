@@ -4,11 +4,12 @@
 //! Published records and renderer resources remain usable during callbacks
 //! without opening a second arena borrow.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::Location;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 
+use crate::gamecpp::session_objs::FarmTransport;
 use ee_sim::world::game_hooks::WorldStore;
 use ee_sim::World;
 use parking_lot::ReentrantMutex;
@@ -102,6 +103,19 @@ impl RwGate {
         st.readers += 1;
     }
 
+    /// [`Self::enter_read`] for a thread that gives up when `closing` is set. Whether it entered.
+    fn enter_read_until(&self, closing: &AtomicBool) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while !closing.load(Ordering::Acquire) {
+            if !st.writer_active && (st.writers_waiting == 0 || st.readers > 0) {
+                st.readers += 1;
+                return true;
+            }
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        false
+    }
+
     fn try_enter_read(&self) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.writer_active || (st.writers_waiting > 0 && st.readers == 0) {
@@ -130,6 +144,30 @@ impl RwGate {
         st.writer_active = true;
     }
 
+    /// [`Self::enter_write`] for a thread that gives up when `closing` is set. Whether it entered.
+    fn enter_write_until(&self, closing: &AtomicBool) -> bool {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.writers_waiting += 1;
+        while !closing.load(Ordering::Acquire) && (st.writer_active || st.readers > 0) {
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.writers_waiting -= 1;
+        if closing.load(Ordering::Acquire) {
+            // Readers may have waited behind this writer.
+            self.cvar.notify_all();
+            return false;
+        }
+        st.writer_active = true;
+        true
+    }
+
+    /// Let the waiting threads look at their `closing` again.
+    fn wake(&self) {
+        // A thread between its look and its wait holds the state.
+        drop(self.state.lock().unwrap_or_else(|e| e.into_inner()));
+        self.cvar.notify_all();
+    }
+
     fn try_enter_write(&self) -> bool {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if st.writer_active || st.readers > 0 {
@@ -144,6 +182,44 @@ impl RwGate {
         assert!(st.writer_active, "RwGate::leave_write with no active writer");
         st.writer_active = false;
         self.cvar.notify_all();
+    }
+}
+
+/// Whether the owner of some threads is closing. Such a thread enters the World with [`WorldCell::command_until`] or
+/// [`WorldCell::inspect_until`] and gives up once this is set, so the one who closes may wait for it with the World
+/// held.
+#[derive(Clone, Default)]
+pub(crate) struct Closing(std::sync::Arc<AtomicBool>);
+
+impl Closing {
+    pub(crate) fn close(&self) {
+        self.0.store(true, Ordering::Release);
+        GATE.wake();
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+/// What the World's lock guards.
+struct Locked {
+    store: WorldStore,
+    /// Farm orders that a delivery has met, with the network route each is bound to. [`WorldCell::locked_edit`] sends
+    /// them once its edit is over and the lock is free.
+    replants: RefCell<Vec<(FarmTransport, ee_sim::ids::SavedUnitId)>>,
+}
+
+impl Locked {
+    fn new(store: WorldStore) -> ReentrantMutex<Self> {
+        ReentrantMutex::new(Self { store, replants: RefCell::default() })
+    }
+}
+
+impl std::ops::Deref for Locked {
+    type Target = WorldStore;
+    fn deref(&self) -> &WorldStore {
+        &self.store
     }
 }
 
@@ -188,9 +264,9 @@ pub struct WorldCell {
     /// Taken after the frame gate, for one access of the World each time. A callback that comes back to the World on the
     /// same thread reaches the store's borrow check instead of waiting for itself.
     #[cfg(not(test))]
-    world: ReentrantMutex<WorldStore>,
+    world: ReentrantMutex<Locked>,
     #[cfg(test)]
-    world: Option<ReentrantMutex<WorldStore>>,
+    world: Option<ReentrantMutex<Locked>>,
     /// Whether the World has a team, for the server, which asks while it holds its send lock. Only [`Self::locked_edit`]
     /// writes it.
     has_teams: AtomicBool,
@@ -321,7 +397,7 @@ impl WorldCell {
             // A new World has no teams.
             has_teams: AtomicBool::new(false),
             #[cfg(not(test))]
-            world: ReentrantMutex::new(world),
+            world: Locked::new(world),
             #[cfg(test)]
             world: None,
             enforce_guard: AtomicBool::new(false),
@@ -358,7 +434,7 @@ impl WorldCell {
             camera: graphics.media().camera.clone(),
             graphics_run: crate::graphics_owner::RunGraphics::new(graphics),
             has_teams: AtomicBool::new(false),
-            world: Some(ReentrantMutex::new(access)),
+            world: Some(Locked::new(access)),
             shared: Some(shared),
             enforce_guard: AtomicBool::new(false),
         }
@@ -382,6 +458,8 @@ struct LockCounts {
 thread_local! {
     static IN_RENDER_DRAW_PASS: Cell<bool> = const { Cell::new(false) };
     static COUNTS: Cell<LockCounts> = const { Cell::new(LockCounts { reads: 0, writing: false }) };
+    #[cfg(test)]
+    static TEST_READY: Cell<bool> = const { Cell::new(false) };
     #[cfg(test)]
     static TEST_ENFORCE_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
 }
@@ -421,6 +499,19 @@ impl WorldCell {
     }
 }
 
+/// The gate works on this thread of a test, as in the game, until the guard drops.
+#[cfg(test)]
+pub(crate) fn ready_on_this_thread() -> impl Drop {
+    struct Ready;
+    impl Drop for Ready {
+        fn drop(&mut self) {
+            TEST_READY.with(|ready| ready.set(false));
+        }
+    }
+    TEST_READY.with(|ready| ready.set(true));
+    Ready
+}
+
 /// Marks whether `gWorld`'s lock lifecycle has been initialized (`RTSWorld::RTSWorld`).
 pub fn mark_lock_ready(ready: bool) {
     LOCK_READY.store(ready, Ordering::Release);
@@ -428,6 +519,10 @@ pub fn mark_lock_ready(ready: bool) {
 
 /// Returns whether `gWorld`'s lock lifecycle has been initialized.
 pub fn is_lock_ready() -> bool {
+    #[cfg(test)]
+    if TEST_READY.with(Cell::get) {
+        return true;
+    }
     LOCK_READY.load(Ordering::Acquire)
 }
 
@@ -621,6 +716,42 @@ impl WorldScope<'static> {
         Self::for_owner(Some(owner), guard)
     }
 
+    /// The gate for a thread whose owner may close while it waits: None then, also for a thread that has the gate.
+    fn write_guard_until(closing: &Closing) -> Option<Self> {
+        let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
+            let entered = GATE.enter_write_until(&closing.0);
+            entered.then(|| {
+                COUNTS.with(|slot| slot.set(LockCounts { reads: 0, writing: true }));
+                AccessMode::Writer
+            })
+        });
+        Self::unless_closed(closing, guard)
+    }
+
+    /// [`Self::write_guard_until`] for a read.
+    fn read_guard_until(closing: &Closing) -> Option<Self> {
+        let guard = (is_lock_ready() && !is_locked_on_current_thread()).then(|| {
+            let entered = GATE.enter_read_until(&closing.0);
+            entered.then(|| {
+                COUNTS.with(|slot| slot.set(LockCounts { reads: 1, writing: false }));
+                AccessMode::Reader
+            })
+        });
+        Self::unless_closed(closing, guard)
+    }
+
+    /// `guard`: None when no gate is needed, `Some(None)` when it was refused.
+    fn unless_closed(closing: &Closing, guard: Option<Option<AccessMode>>) -> Option<Self> {
+        if closing.is_closed() {
+            return None;
+        }
+        let guard = match guard {
+            Some(entered) => Some(entered?),
+            None => None,
+        };
+        Some(Self { owner: None, token: ee_sim::world::WorldRead::unpublished(), _guard: guard })
+    }
+
     /// The gate for a thread that must not wait for its holder.
     #[cfg(not(test))]
     pub(crate) fn try_write_guard() -> Option<Self> {
@@ -749,6 +880,21 @@ impl WorldCell {
         self.update(Location::caller(), edit)
     }
 
+    /// [`Self::command`] for a thread whose owner may close and wait for it with the World held. None, and no edit, once
+    /// `closing` is set.
+    #[track_caller]
+    pub(crate) fn command_until<R>(&self, closing: &Closing, edit: impl FnOnce(&mut World) -> R) -> Option<R> {
+        let _gate = WorldScope::write_guard_until(closing)?;
+        Some(self.update(Location::caller(), edit))
+    }
+
+    /// [`Self::command_until`] for a read.
+    #[track_caller]
+    pub(crate) fn inspect_until<R>(&self, closing: &Closing, read: impl FnOnce(&World) -> R) -> Option<R> {
+        let _gate = WorldScope::read_guard_until(closing)?;
+        Some(self.inspect(Location::caller(), read))
+    }
+
     fn check_access(&self, caller: &'static Location<'static>) {
         debug_assert!(
             !in_render_draw_pass(),
@@ -804,11 +950,11 @@ mod chat;
 
 struct PendingOutputs {
     outputs: Vec<ee_sim::world::outputs::Output>,
-    transport: Option<crate::gamecpp::session_objs::FarmTransport>,
+    transport: Option<FarmTransport>,
 }
 
 impl WorldCell {
-    fn store(&self) -> &ReentrantMutex<WorldStore> {
+    fn store(&self) -> &ReentrantMutex<Locked> {
         #[cfg(not(test))]
         return &self.world;
         #[cfg(test)]
@@ -816,34 +962,48 @@ impl WorldCell {
     }
 
     /// The one place that lends the World for an edit. Outputs that are ready get their network route while the lock is
-    /// still held, and are for the caller to deliver after it.
+    /// still held, and are for the caller to deliver after it. Farm orders that this edit delivered go to the network
+    /// first, with the lock free.
     fn locked_edit<R>(
         &self,
         caller: &'static Location<'static>,
         edit: impl FnOnce(&mut World) -> R,
     ) -> (R, Option<PendingOutputs>) {
-        let store = self.store().lock();
+        let mut store = self.store().lock();
         let (result, outputs) = store.write_at(caller, |world| {
+            // an edit that unwound may have left some
+            store.replants.borrow_mut().clear();
             let result = edit(world);
             self.has_teams.store(world.has_teams(), Ordering::Release);
             (result, world.take_outputs())
         });
+        let transport = outputs.as_deref().and_then(|outputs| self.transport_for(outputs));
+        let replants = store.replants.take();
+        if !replants.is_empty() {
+            drop(store);
+            self.assert_free();
+            for (transport, unit_id) in replants {
+                transport.propose_replant(unit_id);
+            }
+            store = self.store().lock();
+        }
         let ready = outputs.and_then(|outputs| store.ready_outputs(outputs));
-        (result, ready.map(|outputs| self.routed(outputs)))
+        (result, ready.map(|outputs| PendingOutputs { outputs, transport }))
+    }
+
+    /// The network's code may wait for another thread, so none of it runs while this thread holds the World's lock.
+    fn assert_free(&self) {
+        debug_assert!(!self.store().is_owned_by_current_thread(), "the network called with the World locked");
     }
 
     fn routed(&self, outputs: Vec<ee_sim::world::outputs::Output>) -> PendingOutputs {
         PendingOutputs { transport: self.transport_for(&outputs), outputs }
     }
 
-    /// Deliver what an edit returned. The network's code runs here, so this thread must not hold the World's lock. The
-    /// callbacks of [`WorldStore::after_edit`] still do: docs/progress/sim-no-locks.md.
+    /// Deliver what an edit returned.
     fn dispatch_free(&self, batch: Option<PendingOutputs>) {
         let Some(batch) = batch else { return };
-        debug_assert!(
-            !self.store().is_owned_by_current_thread() || self.store().lock().runs_callbacks(),
-            "outputs delivered with the World locked"
-        );
+        self.assert_free();
         self.dispatch_outputs(batch);
     }
 
@@ -853,7 +1013,7 @@ impl WorldCell {
     #[track_caller]
     pub(crate) fn defer_outputs<R>(&self, run: impl FnOnce() -> R) -> R {
         /// Ends the phase on every way out. What still waits then goes with it, and not into a later tick.
-        struct Phase<'a>(&'a ReentrantMutex<WorldStore>);
+        struct Phase<'a>(&'a ReentrantMutex<Locked>);
         impl Drop for Phase<'_> {
             fn drop(&mut self) {
                 self.0.lock().end_phase();
@@ -894,10 +1054,7 @@ impl WorldCell {
         result
     }
 
-    fn transport_for(
-        &self,
-        outputs: &[ee_sim::world::outputs::Output],
-    ) -> Option<crate::gamecpp::session_objs::FarmTransport> {
+    fn transport_for(&self, outputs: &[ee_sim::world::outputs::Output]) -> Option<FarmTransport> {
         use ee_sim::world::outputs::Output;
         if outputs.iter().any(|o| matches!(o, Output::ProposeReplant { .. })) {
             self.farms.capture()
@@ -1076,10 +1233,8 @@ impl WorldCell {
                 }
                 Output::ProposeReplant { unit_id } => {
                     if let Some(sender) = &batch.transport {
-                        // Local recording calls filter_player_input synchronously.
-                        // Capture the current route now, then release the edit first.
-                        let sender = sender.clone();
-                        self.store().lock().after_edit(move || sender.propose_replant(unit_id));
+                        // Local recording calls filter_player_input synchronously, which enters the World.
+                        self.store().lock().replants.borrow_mut().push((sender.clone(), unit_id));
                     }
                 }
                 Output::MayNotUnpack => {
@@ -1401,6 +1556,44 @@ mod tests {
     }
 
     #[test]
+    fn replants_reach_the_network_in_order_with_the_world_unlocked_and_not_after_an_unwind() {
+        use ee_sim::world::{game_hooks::Host, outputs::Output};
+        let cell: &'static WorldCell = Box::leak(Box::new(WorldCell::isolated()));
+        let sent = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let log = sent.clone();
+        let route = std::sync::Arc::new(FarmTransport::Probe(std::sync::Arc::new(move |unit| {
+            assert!(elsewhere(|| cell.store().try_lock().is_some()));
+            log.lock().unwrap().push(unit.raw());
+            if unit.raw() == 1 {
+                cell.command(|world| world.request_replant(10));
+            }
+        })));
+        cell.farms.publish(&route);
+        let caller = Location::caller();
+        cell.update(caller, |world| {
+            world.request_replant(1);
+            world.request_replant(2);
+        });
+        assert_eq!(*sent.lock().unwrap(), [1, 10, 2]);
+        // presented in the middle of an edit, they still wait for its end
+        let replant = |id| vec![Output::ProposeReplant { unit_id: ee_sim::ids::SavedUnitId::new(id) }];
+        cell.update(caller, |world| {
+            cell.present(replant(3), world);
+            assert_eq!(sent.lock().unwrap().len(), 3);
+        });
+        assert_eq!(*sent.lock().unwrap(), [1, 10, 2, 3]);
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            cell.update(caller, |world| {
+                cell.present(replant(4), world);
+                panic!("abandon the edit");
+            })
+        }));
+        assert!(failed.is_err());
+        cell.update(caller, |_| ());
+        assert_eq!(*sent.lock().unwrap(), [1, 10, 2, 3]);
+    }
+
+    #[test]
     fn a_disconnected_replant_cannot_escape_into_the_next_update() {
         let cell = WorldCell::isolated();
         let owner: &dyn ee_sim::world::game_hooks::GameWorld = &cell;
@@ -1614,6 +1807,37 @@ mod tests {
         let _r = WorldScope::read_if(true);
         let _draw = enter_render_draw_pass();
         with_world(|_| {});
+    }
+
+    #[test]
+    fn a_closing_thread_leaves_the_gate_as_it_found_it() {
+        let gate = RwGate::new();
+        let closing = AtomicBool::new(false);
+        gate.enter_write();
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| gate.enter_write_until(&closing));
+            let reader = scope.spawn(|| gate.enter_read_until(&closing));
+            while gate.state.lock().unwrap().writers_waiting == 0 {
+                std::thread::yield_now();
+            }
+            closing.store(true, Ordering::Release);
+            gate.wake();
+            // Both answer while the gate is still held.
+            assert!(!writer.join().unwrap());
+            assert!(!reader.join().unwrap());
+        });
+        gate.leave_write();
+        closing.store(false, Ordering::Release);
+        assert!(gate.enter_read_until(&closing));
+        assert!(gate.enter_read_until(&closing));
+        gate.leave_read();
+        gate.leave_read();
+        assert!(gate.enter_write_until(&closing));
+        gate.leave_write();
+        // With the gate free it still refuses a thread that is closing.
+        closing.store(true, Ordering::Release);
+        assert!(!gate.enter_write_until(&closing) && !gate.enter_read_until(&closing));
+        assert!(gate.try_enter_write());
     }
 
     #[test]

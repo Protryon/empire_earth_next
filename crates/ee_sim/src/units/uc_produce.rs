@@ -904,7 +904,7 @@ pub(crate) mod game {
                     let limit = crate::cp::player_game::production_limit(world, player).wrapping_add(1);
                     let population = crate::units::player_econ::game::population_in(
                         world,
-                        player,
+                        crate::ids::PlayerHandle::from_u64(player),
                         crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
                     );
                     ProductionRoute::read(world, producer, made, (population, limit), |control| {

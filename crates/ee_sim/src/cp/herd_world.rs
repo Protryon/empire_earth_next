@@ -1761,7 +1761,7 @@ mod tests {
         let mut player = Box::new(crate::world::Player::new());
         player.lists.get_or_insert_default()[PlayerList::Herds] = vec![prey.raw_u64()];
         let fields = crate::cp::herd::EeHerdFields {
-            mPlayer: w.name_player(&mut player),
+            mPlayer: w.name_player(&mut player).raw_u64(),
             mLeader: 8,
             mTarget: 7,
             mAnimalID: 1,

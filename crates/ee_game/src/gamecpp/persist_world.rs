@@ -145,7 +145,7 @@ pub(super) fn load(
         load_live(&mut ctx, sim_world);
         saved.tile_types = ctx.tile_types;
     }
-    chat_log_io(file, false);
+    chat_log_io(destination.owner, file, false);
     main_form_io(file, major, minor, false)
 }
 
@@ -187,12 +187,12 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
 }
 
 #[cfg(not(test))]
-fn chat_log_io(file: Pf, save: bool) {
-    crate::menu::chat_log_ffi::chat_log_io(file, save);
+fn chat_log_io(owner: &crate::sim_world::WorldCell, file: Pf, save: bool) {
+    crate::menu::chat_log_ffi::chat_log_io(owner, file, save);
 }
 
 #[cfg(test)]
-fn chat_log_io(_file: Pf, _save: bool) {}
+fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: Pf, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (screens hud_more_ffi.rs).
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
@@ -248,7 +248,10 @@ pub(super) fn save(
         }
         save_live(&mut ctx, sim_world);
     }
-    chat_log_io(file, true);
+    let Some(source) = source else {
+        return super::persistent::PF_FAILED as i32;
+    };
+    chat_log_io(source, file, true);
     main_form_io(file, major, minor, true)
 }
 

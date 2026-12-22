@@ -5,8 +5,8 @@
 //! the game through `lobby_launch.rs` (L5); a host's saved game is chosen from the saved-game
 //! list and shared through the pocket lobby. Leaving the LAN page (another lobby page) leaves its game.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
 use crate::lobby::types::{GameOption, GameOptions, HelpBrowserState, LanTab, LobbyOptionsState};
@@ -31,17 +31,25 @@ struct Live {
     browser: Option<Browser>,
     browser_tried: Option<Instant>,
     pings: Pings,
+    /// The launches handed to the game this run.
+    launched: u32,
 }
 
-fn live() -> MutexGuard<'static, Option<Live>> {
-    static LIVE: Mutex<Option<Live>> = Mutex::new(None);
-    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+// The UI thread's. Never dropped: the service lives as long as the program, so that nothing of it is torn down while
+// the thread ends.
+thread_local! {
+    static LIVE: RefCell<Option<ManuallyDrop<Live>>> = const { RefCell::new(None) };
 }
 
-/// Runs `f` on the LAN lobby (`None` before the network start-up). `f` reads no file, opens no socket and takes no
-/// other lock: the fixture's thread waits here with the World held.
+/// The network start-up made the LAN lobby.
+fn started() -> bool {
+    with(|_| ()).is_some()
+}
+
+/// Runs `f` on the LAN lobby (`None` before the network start-up). `f` must not come back here.
 fn with<T>(f: impl FnOnce(&mut Live) -> T) -> Option<T> {
-    live().as_mut().map(f)
+    crate::ui_runtime::ui_objects::check_ui_thread("the LAN lobby");
+    LIVE.with_borrow_mut(|live| live.as_deref_mut().map(f))
 }
 
 fn lookup(resource: &str, name: &str) -> Option<String> {
@@ -54,12 +62,14 @@ pub fn start(handle: &NetHandle, version: &str, build: &crate::gamecpp::entry::B
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity(build)));
     let lobby = LanLobby::new(backend, lookup, lan::read_direct());
-    *live() = Some(Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle) });
+    let live =
+        Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle), launched: 0 };
+    LIVE.set(Some(ManuallyDrop::new(live)));
 }
 
 /// The lobby shows its LAN page.
 pub(in super::super) fn active() -> bool {
-    shell::on_lan_page() && live().is_some()
+    shell::on_lan_page() && started()
 }
 
 /// This player is in a LAN game's staging room on the lobby protocol.
@@ -78,6 +88,7 @@ pub(in super::super) fn poll() {
     start_browser();
     let polled = with(|l| {
         let launches = l.lobby.poll();
+        l.launched += launches.len() as u32;
         let state = l.lobby.lobby().state();
         let (staging, me, file) = (state.staging.clone(), state.me().cloned(), state.game_file.clone());
         if let Some(browser) = &mut l.browser {
@@ -94,7 +105,6 @@ pub(in super::super) fn poll() {
         lan::save_direct(&direct);
     }
     for launch in launches {
-        LAUNCHED.fetch_add(1, Ordering::AcqRel);
         let direct = super::lan_launch::direct_launch(launch, staging.as_ref(), me.as_ref(), file.as_ref());
         if let Some(direct) = direct {
             super::lobby_launch::begin_direct(direct);
@@ -120,13 +130,10 @@ fn start_browser() {
     }
 }
 
-/// The launches handed to the game this run (the fixture's `lannet ... launched`).
-static LAUNCHED: AtomicU32 = AtomicU32::new(0);
-
 /// Once a pump: a LAN game left open behind another lobby page (the player switched pages while in it) is left (a
 /// host's leaving dissolves it), unless it is being launched or played.
 pub(in super::super) fn watch_page() {
-    if live().is_none() || active() || super::lobby_launch::busy() {
+    if !started() || active() || super::lobby_launch::busy() {
         return;
     }
     if !(shell::is_shown() && shell::is_open()) {
@@ -267,7 +274,7 @@ pub(in super::super) fn dialogs_action(action: lobby_dialogs::Action, sim_world:
 /// the humans in the staging room and how many are ready, the staging room's chat lines, the game's saved game held,
 /// a LAN dialog open, the launches handed to the game. Empty before the network start-up.
 pub fn lannet_line() -> String {
-    if live().is_none() {
+    if !started() {
         return String::new();
     }
     let fields = with(|l| {
@@ -305,7 +312,7 @@ pub fn lannet_line() -> String {
             state.staging_chat.len(),
             u8::from(state.game_file.is_some()),
             u8::from(dialog),
-            LAUNCHED.load(Ordering::Acquire),
+            l.launched,
         )
     });
     let page = u8::from(active());

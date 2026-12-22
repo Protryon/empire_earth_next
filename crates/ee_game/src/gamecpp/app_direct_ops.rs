@@ -361,7 +361,9 @@ mod imp {
         b: bool,
         sim_world: &mut ee_sim::World,
     ) {
-        ee_sim::units::player_units::add_pending_units(owner, pl as u64, a, b, sim_world);
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+            ee_sim::units::player_units::add_pending_units(owner, player, a, b, sim_world);
+        }
     }
     pub(crate) fn mouse_set_window_bounds(sim_world: &mut ee_sim::World) {
         exec(AppCmd::MouseSetWindowBounds, sim_world);

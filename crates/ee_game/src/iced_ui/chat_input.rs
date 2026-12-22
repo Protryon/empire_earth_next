@@ -11,7 +11,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::chat::{
-    ChatHost, ChatOp, ChatText, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
+    ChatInputView, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
     EE_SCREENS_CH_SEND_TYPE_ALLIES, EE_SCREENS_CH_SEND_TYPE_CUSTOM, EE_SCREENS_CH_SEND_TYPE_ENEMIES,
 };
 
@@ -130,7 +130,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Reads labels, initial edit text, observer flag, and active recipient radio from `host`.
-    pub fn read(host: &mut impl ChatHost, sim_world: &mut ee_sim::World) -> Snapshot {
+    pub(crate) fn read(host: &mut impl ChatInputView, sim_world: &mut ee_sim::World) -> Snapshot {
         let mut string =
             |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
         let title = string(IDS_TITLE, sim_world);
@@ -140,18 +140,12 @@ impl Snapshot {
             string(IDS_ENEMY, sim_world),
             string(IDS_CUSTOM, sim_world),
         ];
-        let text = String::from_utf8_lossy(&host.text(ChatText::Input, sim_world)).into_owned();
-        let is_observer = host.call(ChatOp::Observer, sim_world) != 0;
-
-        let recipient = if host.call(ChatOp::Checked(CTL_ALLY), sim_world) != 0 {
-            Recipient::Allies
-        } else if host.call(ChatOp::Checked(CTL_ENEMY), sim_world) != 0 {
-            Recipient::Enemies
-        } else if host.call(ChatOp::Checked(CTL_CUSTOM), sim_world) != 0 {
-            Recipient::Custom
-        } else {
-            Recipient::All
-        };
+        let text = String::from_utf8_lossy(&host.typed()).into_owned();
+        let is_observer = host.observer(sim_world);
+        let recipient = [Recipient::Allies, Recipient::Enemies, Recipient::Custom]
+            .into_iter()
+            .find(|&recipient| host.checked(recipient))
+            .unwrap_or(Recipient::All);
 
         Snapshot { title, radio_labels, text, recipient, is_observer }
     }

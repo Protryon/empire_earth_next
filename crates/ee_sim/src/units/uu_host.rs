@@ -101,7 +101,8 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
             .then(|| (region, crate::astar::objects::inspect_continent_in(self.0, region, |c| c.category).unwrap_or(0)))
     }
     fn citizen_flags(&mut self, player: u64) -> i32 {
-        super::player_body::citizen_passability_in(self.0, player)
+        crate::ids::PlayerHandle::from_u64(player)
+            .map_or(0, |player| super::player_body::citizen_passability_in(self.0, player))
     }
     fn surface(&mut self, tile: u64) -> i32 {
         rec::TileSource::Handle(tile).in_world(self.0).map_or(0, |t| TileView::from_tile(t).terrain_type() as i32)

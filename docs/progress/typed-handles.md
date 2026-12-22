@@ -109,11 +109,60 @@ To delete at the end:
 - An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
 - `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.
 - In `cp/` the computer player's context (`EeCpPlaceCtx`) and the capture scopes hold a `PlayerHandle`, so no function checks it again.
-- `PlayerQuery::read` in `units/player.rs` still takes a `u64`. The eight queries in `scenario/` and `tech/` that implement it convert at that edge until `units/` is done.
-- `register_unplaced_player` and `name_player` still return a `u64`, because their callers are mostly the tests of `units/`. The tests converted here wrap the result.
+- `PlayerQuery::read` takes an `Option<PlayerHandle>`, because many callers read the player from an object that may have none. An edit (`PlayerEdit`), a live player (`EeUnitsPlayerRefs`) and the save code hold a `PlayerHandle`.
+- `register_unplaced_player` and `name_player` return the `PlayerHandle`: a registered player always has one.
+- `Relations` in `units/player_diplomacy.rs` takes an `Option` where 0 meant "the player of this edit", in `view`, `ally` and `sight`.
+- The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`.
+
+### Declared changes: calls without a player
+
+A handle cannot be 0, so a call that could pass player 0 now decides before the call. This list says what the old code did with 0, read from `0237d13ab2`. The tests do not reach most of these cases.
+
+The scenario:
+
+| Case | Before | Now |
+|---|---|---|
+| A stance order whose sender slot is empty | Panicked ("live player") | Does nothing |
+| A stance order whose target slot is empty | Changed the sender's stance toward itself, because 0 meant "this player" | Does nothing |
+| A game result for an empty slot | Panicked ("game result player") | Ends that step without a result |
+
+`ee_game`, where the old call did something:
+
+| Call | Before | Now |
+|---|---|---|
+| `server.rs` `execute_selection` without a local player | Ran the message, with no selection to swap | The same. The first conversion dropped the message; `LocalSelection::server` fixes that and has a test |
+| `world.rs` and `app_direct.rs` `set_stance` (also `gaia_stances`) toward an empty slot | Changed the first player's stance toward itself | Does nothing |
+| `editor_selt_ffi.rs` `reload_tech` for an empty slot | Took the shared wonder bonus from every player, found no tree to reload, then panicked in `remove_killed_units` | Does nothing |
+| `state.rs` `store_player` with 0 and no starting resources | Cleared the staged slot | Leaves the slot. Its three callers pass a new or a loaded player, never 0 |
+
+`ee_game`, where the old call panicked:
+
+| Call | Before | Now |
+|---|---|---|
+| `world.rs` `set_stance` by an empty slot | "live player" | Does nothing |
+| `world.rs` `set_player_game_result` (it has no caller) | "game result player" | Does nothing |
+| `world.rs` `world_add_computers`, the resources of a new computer player | "resource owner" | Skipped. The player was made just before |
+| `world.rs` `world_replace_player`, the allies of an empty slot | "live player" | Skips the slot |
+| `world.rs` `world_create_players`, an empty staged slot | "installed technology tree" | Panics earlier, "loaded player" |
+| `state.rs` `create_loaded`, claiming a slot | "loaded scenario player" | Skipped. `scenario_seats` picks only slots with a player |
+| `editor_selt_ffi.rs` `all_media`, unloading | "live player for mLists" | Does nothing |
+| `editor_selt_ffi.rs` `remove_killed_units` | "unit owner" | Does nothing |
+| `editor_whole_ffi.rs` `plan_wall` | "the tree's tech node" | The same panic, before the new `expect` |
+| `rts/world.rs` `player_checksum` | "checksum player" | Does nothing. Its caller skips empty slots |
+
+`ee_game`, where the old call did nothing or answered "no", as now:
+
+- `can_produce` (`game_actions_ffi.rs`, `ui14a_direct.rs`): false.
+- `add_pending_units`, `release_pending_units` and `all_media` when loading (`editor_selt_ffi.rs`, `app_direct_ops.rs`, `world.rs`, `sim_host.rs`, `unit_sweep.rs`): an empty walk.
+- `player_unit_in` (`hud_views.rs`, `editor_actions_ffi.rs`, `rts/world.rs`, `records.rs`): no unit.
+- `town_contains_in` (`ambient_io.rs`) and `has_human_ally` (`state.rs`): false.
+- `register_areas`, `assign_herds`, `assign_towns` (`ui14a_direct.rs`) and `refresh_town_groups_in` (`ui_game_calls.rs`): no areas.
+- `EventBatch::flare` (`message.rs`) and `EventBatch::message` (`ui15a_direct.rs`): no player with an event list.
+- `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
+- `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
 
 ## Traps
 

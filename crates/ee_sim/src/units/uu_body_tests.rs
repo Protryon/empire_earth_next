@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use std::collections::BTreeMap;
 
 #[derive(Debug, PartialEq)]
@@ -535,7 +535,7 @@ fn payment_and_replant_read_the_class_on_their_own_side_of_placement() {
         .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_FARM, ..Default::default() });
     make_building(
         &mut h,
-        PLAYER,
+        PlayerHandle::from_u64(PLAYER).unwrap(),
         UNIT_TYPE_FARM,
         1,
         2,
@@ -563,15 +563,15 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         .with_class(ClassSummary { handle: Some(CLASS), kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(
         &mut h,
-        PLAYER,
+        PlayerHandle::from_u64(PLAYER).unwrap(),
         UNIT_TYPE_AIRPORT,
         3,
         4,
-        |h, player, class, _sim_world| h.paid.push((player, UnitClassHandle::opt_u64(class))),
+        |h, player, class, _sim_world| h.paid.push((player.raw_u64(), UnitClassHandle::opt_u64(class))),
         |h, player, paid_site, _sim_world| {
             assert_eq!(paid_site, Some(UNIT));
-            assert_eq!(h.paid, [(player, CLASS.raw_u64())]);
-            h.log.push(Event::Place(player))
+            assert_eq!(h.paid, [(player.raw_u64(), CLASS.raw_u64())]);
+            h.log.push(Event::Place(player.raw_u64()))
         },
         sim_world,
     );
@@ -722,7 +722,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     lists[PlayerList::Pending].push(handle);
     owner.lists = Some(lists);
     let player = world.register_unplaced_player(owner);
-    mark_generated(&mut world, player);
+    mark_generated(&mut world, player.raw_u64());
 
     assert!(!world.area_effects.fields(effect).mDirty);
 
@@ -731,7 +731,7 @@ fn recompute_area_effects_skips_the_pending_list() {
     owner.lists.as_mut().unwrap()[PlayerList::Pending].clear();
     owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
-    mark_generated(&mut world, player);
+    mark_generated(&mut world, player.raw_u64());
     assert!(world.area_effects.fields(effect).mDirty);
 }
 
@@ -752,7 +752,7 @@ fn health_world() -> (crate::World, u64) {
 #[test]
 fn the_hit_point_upgrade_changes_the_maximum_even_without_a_player() {
     let (mut world, upgrade) = health_world();
-    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, 0).is_none());
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, None).is_none());
     assert_eq!(world.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 250);
 }
 
@@ -812,7 +812,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     lists[PlayerList::Pending].extend([0, a, b, c, d, head]);
     player.lists = Some(lists);
     let player = world.register_unplaced_player(player);
-    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, player).is_none());
+    assert!(HealthUpgrade::begin(&mut world, upgrade, 3, 0.5, Some(player)).is_none());
     let hp = |id| world.units().get(id).unwrap().unit.mHitPoints;
     // Head is intentionally also pending. Round each visit independently.
     assert_eq!([first, second, dead, site, other, pending].map(hp), [12, 2, 0, 8, 8, 5]);
@@ -992,7 +992,8 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     units.get_mut(first).unwrap().rts.mNext = Some(next);
     units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
     let next = |world: &crate::World| {
-        let mut walk = HealthWalk { player: 0, unit_type: 0, ratio: 1., previous: start, pending: None };
+        let mut walk =
+            HealthWalk { player: PlayerHandle::fixture(999), unit_type: 0, ratio: 1., previous: start, pending: None };
         let unit = walk.next(world)?;
         Some((unit, HealthWalk::linked_unit(world, unit).map_or(0, Unit::as_handle)))
     };
@@ -1192,9 +1193,9 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(owner);
     let (id, handle) = world.units_mut().insert(unit, false);
-    let grant = AdaptationGrant { source: handle, player: recipient, points: 42 };
+    let grant = AdaptationGrant { source: handle, player: recipient.raw_u64(), points: 42 };
     let (colour, name) =
-        grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).unwrap();
+        grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient.raw_u64()).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
     assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), 0).is_none());
     let kind = Acquisition::Upgrade(1);
@@ -1210,7 +1211,7 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     assert!(grant.advance(&mut world, kind, Some((acquired, true))).is_none());
     assert!(!world.player(owner).unwrap().civilization.mUnchanged);
     assert_eq!(world.player(owner).unwrap().civilization.mAvailablePoints, 42);
-    assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient).is_none());
+    assert!(grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), recipient.raw_u64()).is_none());
 }
 
 #[test]
@@ -1228,12 +1229,12 @@ fn conversion_preserves_a_staged_recipient_and_the_original_unit_class() {
     let mut recipient = Box::new(Player::new());
     recipient.civilization.mAvailablePoints = 17;
     let staged = world.register_unplaced_player(recipient);
-    let (player, purchases, source) = ConversionSource(unit).read(&world, staged);
-    assert_eq!(player, staged);
+    let (player, purchases, source) = ConversionSource(unit).read(&world, Some(staged));
+    assert_eq!(player, staged.raw_u64());
     assert_eq!(purchases.unwrap().points, 17);
     assert_eq!(source.technology, 73);
-    assert_eq!(Producers(source.handle).read(&world, staged), (73, Vec::new()));
-    assert_eq!(Producers(None).read(&world, 0), (0, Vec::new()));
+    assert_eq!(Producers(source.handle).read(&world, Some(staged)), (73, Vec::new()));
+    assert_eq!(Producers(None).read(&world, None), (0, Vec::new()));
 }
 
 #[test]

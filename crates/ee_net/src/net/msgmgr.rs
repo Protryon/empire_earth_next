@@ -21,7 +21,10 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
+use ee_net_tcp::plugin::ProtocolError;
 use parking_lot::ReentrantMutex;
+
+use crate::net::handles::NetError;
 
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
@@ -48,7 +51,7 @@ pub trait Host {
     fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool;
     fn msg_slot(&self, m: Msg) -> u8;
     /// `ExportMessage`, the protocol's `SendTo(slot, ...)`, the export freed: the send's result (0 = kErrorOK)
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32;
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError>;
     /// `NEMCommunicationsTick::GetCurrentCommunicationsTick`
     fn msg_tick(&self, m: Msg) -> u32;
     /// The server's answer to its own message `m` of `kind` (tick, pause, unpause), from the server's slot
@@ -565,19 +568,20 @@ impl<H: Host> MsgMgr<H> {
                 // an entry that never held a message (the number was set past the stored ones): the original sent NULL
                 break;
             }
-            self.send_to(m, slot, false);
+            // (a client it does not reach still owes its answer)
+            let _ = self.send_to(m, slot, false);
         }
         true
     }
 
     /// `Send`: to every client but the server (stored first when guaranteed), then handled as the server's own; the
     /// stored number, or none. With no client registered the message is released.
-    pub fn send(&self, m: Msg, guaranteed: bool) -> u32 {
+    pub fn send(&self, m: Msg, guaranteed: bool) -> Option<u32> {
         if self.with_s(|s| s.num_clients) == 0 {
             self.host.msg_dereference(m);
-            return NONE32;
+            return None;
         }
-        let number = if guaranteed { self.store(m, SLOT_NONE, true) } else { NONE32 };
+        let number = guaranteed.then(|| self.store(m, SLOT_NONE, true));
         let mut after: Option<u8> = None;
         loop {
             let next = self.with_s(|s| {
@@ -591,37 +595,33 @@ impl<H: Host> MsgMgr<H> {
             let Some(slot) = next else { break };
             after = Some(slot);
             if slot != SLOT_SERVER {
-                self.host.msg_send_to(slot, m);
+                // (a guaranteed message is sent again until it is answered)
+                let _ = self.host.msg_send_to(slot, m);
             }
         }
         self.handle_sent(m);
         number
     }
 
-    /// `SendTo`: one registered slot (the server's own handled at once); the stored number, the send's error, or
-    /// none for an unknown slot
-    pub fn send_to(&self, m: Msg, slot: u8, guaranteed: bool) -> u32 {
+    /// `SendTo`: one registered slot (the server's own handled at once); the stored number, or why it was not
+    /// sent ([`NetError::NotConnected`] for an unknown slot)
+    pub fn send_to(&self, m: Msg, slot: u8, guaranteed: bool) -> Result<u32, NetError> {
         let known = self.with_s(|s| s.sent[s.current].responded.contains_key(&slot));
         if !known {
-            return NONE32;
+            return Err(NetError::NotConnected);
         }
         if slot == SLOT_SERVER {
             self.handle_sent(m);
-            self.store(m, slot, guaranteed)
         } else {
-            let r = self.host.msg_send_to(slot, m);
-            if r == 0 {
-                self.store(m, slot, guaranteed)
-            } else {
-                r
-            }
+            self.host.msg_send_to(slot, m)?;
         }
+        Ok(self.store(m, slot, guaranteed))
     }
 
     /// `SendToAllAndWait`: sent to all and stored; the server then waits for every answer
-    pub fn send_to_all_and_wait(&self, m: Msg, timeout: u32, retries: u32) -> u32 {
+    pub fn send_to_all_and_wait(&self, m: Msg, timeout: u32, retries: u32) -> Option<u32> {
         let number = self.send(m, true);
-        if number != NONE32 {
+        if let Some(number) = number {
             let kind = self.host.msg_type(m);
             self.with_s(|s| s.force_ct = true);
             self.host.start_send_to_all_and_wait(number, kind, timeout, retries);

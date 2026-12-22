@@ -94,7 +94,7 @@ mod tests {
         let mut lists = EeCpLists::default();
         lists.centers.push(CpCenter { main: 7, active: true, units: vec![9, 8, 7] });
         player.computer_mut().unwrap().fields.mLists = Some(Box::new(lists));
-        let me = CpHandle(crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap());
+        let me = CpHandle(world.register_unplaced_player(player));
         world.unit_ids.register(7, unit);
         world.unit_ids.register(9, unit + 1);
         (world, me)

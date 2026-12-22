@@ -92,19 +92,23 @@ impl AttackActivity {
         else {
             return;
         };
-        crate::units::player::with_player_mut_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
-            if self == Self::End {
-                pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
-                if pl.fields.mNumAttacks == 0 {
-                    pl.saved.mCombatState = 1;
+        crate::units::player::with_player_mut_in(
+            world,
+            crate::units::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            |pl| {
+                if self == Self::End {
+                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_sub(1);
+                    if pl.fields.mNumAttacks == 0 {
+                        pl.saved.mCombatState = 1;
+                    }
+                } else {
+                    if pl.fields.mNumAttacks == 0 && self != (Self::Restore { live: true }) {
+                        pl.saved.mCombatState = 2;
+                    }
+                    pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_add(1);
                 }
-            } else {
-                if pl.fields.mNumAttacks == 0 && self != (Self::Restore { live: true }) {
-                    pl.saved.mCombatState = 2;
-                }
-                pl.fields.mNumAttacks = pl.fields.mNumAttacks.wrapping_add(1);
-            }
-        });
+            },
+        );
     }
 }
 

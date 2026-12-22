@@ -1,7 +1,7 @@
 //! Live camera input. Resolve a device at the time of each read so a
 //! gesture cannot retain a stale binding after a device change.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::input::camera::{Axis, View, ZoomSource};
 use crate::input::camera::{CameraGrab, CameraGrabs, CameraHost};
@@ -19,8 +19,10 @@ fn mouse(axis: Axis) -> Option<Entity> {
     Entity::mouse(device as u32)
 }
 
-/// The main game form's and the scenario editor's grab scrolls.
-static GRABS: Mutex<CameraGrabs> = Mutex::new([CameraGrab { grabbing: false }; 2]);
+thread_local! {
+    /// The main game form's and the scenario editor's grab scrolls.
+    static GRABS: RefCell<CameraGrabs> = const { RefCell::new([CameraGrab { grabbing: false }; 2]) };
+}
 
 /// One of the camera events and its result; `None` for another form's.
 pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
@@ -29,7 +31,9 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
     }
     let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
     let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner.owner, &owner.owner.camera);
-    crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, &GRABS, event, sim_world)
+    GRABS.with(|grabs| {
+        crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, grabs, event, sim_world)
+    })
 }
 
 /// Route wheel and middle-button input for the active world view.
@@ -37,7 +41,7 @@ pub(crate) fn pointer(view: View, sim_world: &mut ee_sim::World) {
     use ee_base::input::hotkey::HotKeyEvent;
     let value = |axis| mouse(axis).map_or(0, Entity::value);
     let middle = |event| mouse(Axis::Middle).is_some_and(|e| e.test(event));
-    let grabbing = GRABS.lock().unwrap()[view as usize].grabbing;
+    let grabbing = GRABS.with_borrow(|grabs| grabs[view as usize].grabbing);
     let pointer = crate::input::camera::CameraPointer {
         moved: grabbing && (value(Axis::X) != 0 || value(Axis::Y) != 0),
         wheel: value(Axis::Wheel) != 0,
@@ -118,5 +122,5 @@ impl CameraHost for Input<'_> {
 
 /// Clear any previous grab when the game or editor starts or closes.
 pub(crate) fn reset_grab(view: View) {
-    crate::input::camera::reset_grab(&GRABS, view as usize);
+    GRABS.with(|grabs| crate::input::camera::reset_grab(grabs, view as usize));
 }

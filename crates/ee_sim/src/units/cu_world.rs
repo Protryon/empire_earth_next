@@ -174,7 +174,7 @@ impl ReplacementWalk {
 #[cfg(not(test))]
 pub(super) fn replace_player_units(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     pairs: &[(u64, u64)],
     sim_world: &mut crate::World,
 ) -> Option<crate::ids::GroupId> {
@@ -186,7 +186,7 @@ pub(super) fn replace_player_units(
     let mut walk = ReplacementWalk::default();
     let mut host = super::cu_body::game::Game::for_owner(owner);
     while let Some(next) = (|world: &crate::World| {
-        selection.get_or_insert_with(|| world.selection_pair(player).active);
+        selection.get_or_insert_with(|| world.selection_pair(player.raw_u64()).active);
         if pairs.is_empty() {
             return None;
         }

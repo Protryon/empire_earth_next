@@ -183,19 +183,34 @@ steps, all done:
    The AI turn runs on the same host. Its outputs still wait for the end of the turn (`WorldCell::defer_outputs`).
 3. **The outputs.** A batch no longer keeps the store locked. `WorldCell::locked_edit` binds the network route under the
    mutex and returns plain records, and `dispatch_free` delivers them. A debug build stops there if this thread still
-   holds the mutex, except in a callback of `after_edit` (below). What an operation delivers in the middle of its edit
-   (`Host::present`) has the World in hand, so it runs with the mutex held, as before.
+   holds the mutex. What an operation delivers in the middle of its edit (`Host::present`) has the World in hand, so it
+   runs with the mutex held, as before (listed below).
 4. **The mutex.** `Access::Connected` holds a `Host`, which reads, edits and presents, and never lends its store.
    `WorldCell::has_teams` is an atomic that only `locked_edit` writes, at the end of each edit: nearly all writers of the
    teams are in the simulation, so the roster mask's way, a writer in `ee_game`, does not fit. `GameWorld` is not `Sync`
    any more, and an effect keeps a `SharedOwner`. A test whose World has no other thread is a `LocalHost`.
 
-### Calls into the network with the mutex held
+### Calls into the network
 
-These are the next thing to remove, because a deadlock would come back this way:
+None is made with the mutex held. Farm replanting (`Output::ProposeReplant`) was the last: its callback ran at the end of
+the edit, under the mutex. Now a delivery only notes the order and its route beside the World (`Locked::replants`), and
+`locked_edit` calls `FarmTransport::propose_replant` after it has let the mutex go, in the same place as before: after
+the edit that delivered the order and before that edit's own outputs. In a tick the physics thread still holds the frame
+gate then.
 
-- `after_edit` has one user: farm replanting (`Output::ProposeReplant` in `sim_world.rs`), which calls
-  `FarmTransport::propose_replant`. The server's or client's code runs before the edit returns.
+### Outputs presented in the middle of an edit
+
+These run with the mutex held, because the operation goes on with what the handler did or has yet to change the records
+the output names. The handlers are `WorldCell::dispatch_in`'s.
+
+| Where | Output |
+|---|---|
+| `deliver_immediate` | always `OrderMedia`, `ObserveOrder`, `ScenarioCamera` (save and restore), `ScenarioGraphic` and `ScenarioEffectTrace` |
+| `flush_before_transaction`: calamity casts (`tech/calamity_record.rs`), unit upgrades (`units/upgrade_media.rs`) | what the phase and the edit have queued |
+| `flush_outputs_in`, `publish_in`: calamities and contagion (`tech/calamity_*.rs`, `contagion_functor.rs`, `area_records.rs`), research (`tech/nodes.rs`), scenario entry (`scenario/entry.rs`), game messages (`netmsg/bodies.rs`, `replant.rs`), shots (`combat/shot_view.rs`), path requests (`astar/pm.rs`), unit sounds (`units/audio.rs`), a player's events and resignation (`units/player_events.rs`, `ai/units_more.rs`), saves and start-up (`persist_save.rs`, `startup.rs`) | what the edit has queued |
+
+Any kind of output can come through the last two. Two handlers do more than post to a queue: `TechMedia::Sleep` sleeps
+for 1 ms, and the media handlers may load a file.
 
 ### Waits for another thread with the World borrowed
 

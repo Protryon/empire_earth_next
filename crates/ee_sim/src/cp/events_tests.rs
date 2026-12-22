@@ -343,7 +343,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     player.rts.mPlayerID = 1;
     player.objects.mTechnologies = Some(tree);
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-    let owner = crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap();
+    let owner = world.name_player(&mut player);
     world.set_player(slot, player);
     let mut human = Box::new(Player::new());
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
@@ -385,7 +385,7 @@ fn favorite_history_records_the_retained_type_when_no_class_passes() {
     let mut world = crate::World::new();
     let mut p = Box::new(crate::world::Player::new_computer());
     p.computer_mut().unwrap().fields.mLists = Some(Box::default());
-    let player = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap();
+    let player = world.register_unplaced_player(p);
     for selected in [Some(23), None] {
         FavoriteChoice { player, domain: EE_CP_FAVORITE_SEA, selected }.apply_in(&mut world);
     }

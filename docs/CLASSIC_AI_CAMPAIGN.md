@@ -27,6 +27,14 @@ to 59 in the first four tests and from 202 to 214 in another six.
 Favoring metal sites found more workers in the second set, but
 the raids killed fewer known miners than with reachability alone.
 
+Regular land parties now use that reachability check from
+Copper. In [32 full pairs](CLASSIC_RAID_TARGETS.md#full-games-and-the-default)
+they finished with 137 fewer land citizens lost and 133 more
+enemy land deaths overall. The outcome remained six wins,
+four losses and 22 time limits. On 750 the raiders themselves
+killed 83 fewer citizens. We count the party's kills separately
+from losses across the whole battlefield.
+
 ## Obsolete orders and blocked sites
 
 Classic now [releases unpaid costs](CLASSIC_QUEUE_ACCOUNTING.md)

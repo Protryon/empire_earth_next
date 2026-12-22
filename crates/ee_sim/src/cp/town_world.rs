@@ -322,7 +322,7 @@ mod tests {
         let player = world.register_unplaced_player(player);
         let mut scan = PatrolScan::default();
         let route = scan.advance(&mut world, player, TownRefresh::Assigned).unwrap();
-        assert_eq!(route.player, PlayerHandle::from_u64(player));
+        assert_eq!(route.player, Some(player));
         assert_eq!(route.points, [(4, 1), (6, 3)]);
         let live = &mut world.towns_mut().get_mut(towns[1]).unwrap().town;
         assert!(live.mPatrolGroup.is_none());
@@ -354,7 +354,7 @@ mod tests {
         let town = owner.update(|sim_world| {
             AreaEdit::<EeTownFields>::run_phase(
                 owner,
-                |_| AreaEdit::Create(crate::ids::PlayerHandle::from_u64(player)),
+                |_| AreaEdit::Create(Some(player)),
                 |world, town, f, _| {
                     let mut phase = TownPhase {
                         world,
@@ -389,14 +389,7 @@ mod tests {
                 },
                 |f, action, _sim_world| {
                     let group = f.mPatrolGroup.unwrap();
-                    assert_eq!(
-                        action,
-                        PatrolAction::Set {
-                            group,
-                            player: PlayerHandle::from_u64(player),
-                            points: vec![(2, 3), (7, 5)]
-                        }
-                    );
+                    assert_eq!(action, PatrolAction::Set { group, player: Some(player), points: vec![(2, 3), (7, 5)] });
                     {
                         let world = &mut *_sim_world;
                         assert!(world.patrol_groups().get(group).unwrap().is_town_patrol());

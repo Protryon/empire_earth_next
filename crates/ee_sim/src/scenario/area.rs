@@ -123,7 +123,7 @@ impl<'a, 'view> Geography<'a, 'view> {
     }
 
     fn town(&self, player: i32, town: i32) -> Option<&crate::astar::area::EeAStarAreaRecord> {
-        let handle = self.player(player)?.handle();
+        let handle = self.player(player)?.key();
         crate::units::player_lists::town_area_in(self.world, handle, town as usize)
     }
 }

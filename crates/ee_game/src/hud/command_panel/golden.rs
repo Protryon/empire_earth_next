@@ -104,10 +104,10 @@ fn replays_the_cpp_golden() {
                     }
                     tech_test(is_calamity, facts.calamity_cost)
                 };
-                if test == EE_SCREENS_BUTTON_TRADE {
+                if test == ButtonTest::Trade {
                     facts.affordable = afford[((button - 0x5dc) & 7) as usize];
                 }
-                if test == EE_SCREENS_BUTTON_PRODUCE {
+                if test == ButtonTest::Produce {
                     out.push(format!("  canproduce {tech} {unit_type} 1 1 3 0"));
                     facts.can_produce = produce;
                 }
@@ -130,9 +130,9 @@ fn replays_the_cpp_golden() {
                 let available = available(test, &facts, &views);
                 let icon = icon(object, button, state, bitmaps[0], bitmaps[1], bitmaps[2]);
                 match icon {
-                    EE_SCREENS_BUTTON_ICON_PRESSED => out.push(format!("  pressedicon {ctl}")),
-                    EE_SCREENS_BUTTON_ICON_FACE => out.push(format!("  faceicon {ctl}")),
-                    _ => {}
+                    Some(ButtonIcon::Pressed) => out.push(format!("  pressedicon {ctl}")),
+                    Some(ButtonIcon::Face) => out.push(format!("  faceicon {ctl}")),
+                    None => {}
                 }
                 out.push("  buttoncopy".into());
                 let text = if !command && count != 0 { count.to_string() } else { String::new() };
@@ -140,7 +140,7 @@ fn replays_the_cpp_golden() {
                     "  available {} show {} icon {} text {text}",
                     available as i32,
                     (!command && count != 0) as i32,
-                    (icon != EE_SCREENS_BUTTON_ICON_NONE) as i32
+                    icon.is_some() as i32
                 ));
             }
             "help" => {

@@ -313,7 +313,7 @@ mod tests {
         owner.rts.mPlayerID = 2;
         owner.saved.mEnemies[1] = 1;
         let owner = w.register_unplaced_player(owner);
-        w.stage_player(id, owner as usize);
+        w.stage_player(id, owner.raw());
         let mut other = Box::new(crate::world::Player::new());
         other.rts.mPlayerID = 1;
         let other = w.register_unplaced_player(other);
@@ -325,11 +325,11 @@ mod tests {
         unit.unit.mComplexUnit = Some(key);
         unit.rts.mPlayer = Some(id);
         unit.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
-        assert!(cloaked_enemy_in(&w, &unit, other));
-        assert!(!cloaked_enemy_in(&w, &unit, owner));
+        assert!(cloaked_enemy_in(&w, &unit, other.raw_u64()));
+        assert!(!cloaked_enemy_in(&w, &unit, owner.raw_u64()));
         assert!(!cloaked_enemy_in(&w, &unit, 0));
         w.units_mut().remove(key);
-        assert!(!cloaked_enemy_in(&w, &unit, other));
+        assert!(!cloaked_enemy_in(&w, &unit, other.raw_u64()));
     }
 
     #[test]

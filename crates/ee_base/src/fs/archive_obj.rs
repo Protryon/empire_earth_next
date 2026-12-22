@@ -567,9 +567,7 @@ mod tests {
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
         assert!(path.has_file_bytes(b"A.TXT\0ignored"));
-        let mut archived = false;
-        assert!(path.archive_status(name, &mut archived));
-        assert!(archived);
+        assert_eq!(path.is_archived(name), Some(true));
         let (found_direct, status) =
             crate::fs::cppobj::archive_find_file(path.archive(0).unwrap(), b"A.TXT\0ignored").unwrap();
         assert_eq!(status, Ok(()));

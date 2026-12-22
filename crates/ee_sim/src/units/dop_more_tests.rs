@@ -207,7 +207,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     let viewer = world.name_player(&mut player);
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     let mut source = Box::new(crate::world::Unit::new(true));
     source.rts.mUnitID = 0x0100_0001;
     let (key, unit) = world.units_mut().insert(source, true);
@@ -227,7 +227,7 @@ fn restore_links_retains_the_saved_source_and_publishes_the_simple_tile_before_m
     assert_eq!(model, None);
     assert!(restored.linked && !restored.complex);
     assert_eq!(restored.media.unit, unit);
-    assert_eq!(world.image(target.to_raw()).player, viewer);
+    assert_eq!(world.image(target.to_raw()).player, viewer.raw_u64());
     assert_eq!(world.units().holders(key), Some(count + 1));
     assert_eq!(world.map().unwrap().tile_by_array_index(index as usize).unwrap().doppelgangers(), &[target]);
 }

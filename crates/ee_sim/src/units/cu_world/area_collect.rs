@@ -60,7 +60,13 @@ impl Collection {
         Some((effect, Scope::of(world, records, effect)))
     }
 
-    fn apply_roster(&self, world: &mut crate::World, effect: AreaEffectHandle, scope: Scope, player: u64) {
+    fn apply_roster(
+        &self,
+        world: &mut crate::World,
+        effect: AreaEffectHandle,
+        scope: Scope,
+        player: crate::ids::PlayerHandle,
+    ) {
         use crate::units::player_units::next_unit_in;
         let mut unit = next_unit_in(world, player, 0).unwrap_or(0);
         while unit != 0 {
@@ -291,7 +297,12 @@ mod tests {
         world.set_player(pid, p);
         let player = world.player_handle(pid);
         let collection = Collection { source: head, radius: 0., point: Ge2DPoint::default(), player: 1 };
-        collection.apply_roster(&mut world, effect, Scope::AllPlayers { players: 2 }, player);
+        collection.apply_roster(
+            &mut world,
+            effect,
+            Scope::AllPlayers { players: 2 },
+            crate::ids::PlayerHandle::from_u64(player).unwrap(),
+        );
         for id in [a, b, c, d] {
             let effects = &world.units().get(id).unwrap().complex.mAffectingAreaEffects.items;
             if id == a || id == d {

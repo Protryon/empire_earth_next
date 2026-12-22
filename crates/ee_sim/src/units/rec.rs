@@ -414,8 +414,8 @@ mod terrain_tests {
         assert!(super::order_map(&world).is_none());
         world.set_standalone_rate(2, 1.);
         assert_eq!(MapSource::Order.select(&world).unwrap().as_handle(), map);
-        assert_eq!(super::order_player(&world, 1).unwrap().handle(), handle);
-        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve(&world), handle);
+        assert_eq!(super::order_player(&world, 1).unwrap().key(), handle);
+        assert_eq!(crate::units::player_units::Roster::Slot(1).resolve_key(&world), Some(handle));
         assert_eq!(crate::units::player_units::Roster::Slot(usize::MAX).resolve(&world), 0);
         assert_eq!(super::order_map(&world).unwrap().handle(), map);
         assert!(MapSource::Published.select(&world).is_none());

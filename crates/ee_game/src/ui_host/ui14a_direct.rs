@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
+use ee_sim::ids::PlayerHandle;
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -510,7 +511,7 @@ fn player_economy<R>(
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -561,8 +562,9 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { player: world.at(player as i64) as u64, owner }
-        .register_areas(kind, sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
+    }
 }
 pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
@@ -570,8 +572,9 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_herds(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
+    }
 }
 pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
@@ -579,8 +582,9 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_towns(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
+    }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut ByteText) {
@@ -814,15 +818,8 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    ee_sim::units::player_kind::can_produce(
-        owner,
-        es_direct::current_player(sim_world) as u64,
-        (technology, class, count),
-        true,
-        3,
-        reason,
-        sim_world,
-    )
+    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
+    ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -1234,9 +1231,10 @@ pub(crate) fn update_command(
         if !input_direct::mouse_right_down() {
             drag.cancel();
         } else if drag.can_face {
-            let Some(target) = drag.projected_target(at) else {
+            if !drag.has_arrow() {
                 return;
-            };
+            }
+            let target = drag.projected_target(at);
             drag.update(at, target, obj_direct::window_size(false) as f32);
         }
         hud_model::publish_drag(drag);
@@ -1277,14 +1275,7 @@ pub(crate) fn update_command(
         }
         let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
-        let angle = drag.facing.or_else(|| {
-            drag.can_face.then(|| {
-                cu::cu_bounds_reset();
-                cu::cu_group_bounds(sim_world);
-                cu::cu_bounds_center();
-                drag.group_facing(Ge2DPoint { x: cu::cu_center_x(), y: cu::cu_center_y() })
-            })
-        });
+        let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
         hud_model::publish_drag(drag.clone());
         execute(point, angle, dragged, change.shift, sim_world);

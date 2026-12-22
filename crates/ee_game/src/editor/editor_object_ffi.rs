@@ -135,7 +135,6 @@ impl ObjectHost for Host {
         }
     }
     fn gesture(&mut self, gesture: Gesture, sim_world: &mut ee_sim::World) {
-        use crate::ui_host::ui15a_direct as pick;
         match gesture {
             Gesture::Begin => {
                 Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
@@ -146,9 +145,9 @@ impl ObjectHost for Host {
                 ui14a_direct::trigger_selection(self.0, gesture, sim_world)
             }
             Gesture::Click(Button::Right, at) => {
-                Ffi.uh_point_reset();
-                pick::selection_point(at, sim_world);
-                ui14a_direct::trigger_remove(self.0, Ffi.uh_point_x(), Ffi.uh_point_y(), sim_world);
+                // (a miss gives the closest tile's centre)
+                let point = crate::gamecpp::utilities::point_unit_or_tile(at, false, sim_world).position;
+                ui14a_direct::trigger_remove(self.0, point.x, point.y, sim_world);
             }
             Gesture::SameType => {
                 let unit = crate::ui_host::tk_direct::su_pick(self.0, sim_world);

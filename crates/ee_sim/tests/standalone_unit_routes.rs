@@ -1595,7 +1595,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     let inner_id = SavedUnitId::from_parts(owner(), 8);
     let outer_id = SavedUnitId::from_parts(owner(), 9);
     let source = WorldStore::new(world);
-    let refs = refs_of(&source, source.inspect(|w| w.player_handle(owner()))).unwrap();
+    let refs = refs_of(&source, source.inspect(|w| w.player_key(owner()))).unwrap();
     let [carrier, rider, passenger, other] =
         [outer_id, inner_id, saved(), SavedUnitId::from_parts(owner(), 7)].map(|id| {
             let (key, handle) = source.update(|world| {

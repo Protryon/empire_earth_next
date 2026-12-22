@@ -15,7 +15,6 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ui_runtime::{world_form::FormKey, world_stack};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;
@@ -125,7 +124,7 @@ thread_local! {
 }
 
 #[cfg(test)]
-struct TestWorldGuard(Option<(EeRtsWorldFields, EeWorldFields)>);
+pub(crate) struct TestWorldGuard(Option<(EeRtsWorldFields, EeWorldFields)>);
 
 #[cfg(test)]
 impl Drop for TestWorldGuard {
@@ -135,7 +134,7 @@ impl Drop for TestWorldGuard {
 }
 
 #[cfg(test)]
-fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldGuard {
+pub(crate) fn with_test_world(rts: &EeRtsWorldFields, fields: &EeWorldFields) -> TestWorldGuard {
     TestWorldGuard(TEST_WORLD.replace(Some((*rts, *fields))))
 }
 
@@ -150,7 +149,7 @@ fn current_handle(t: &WorldScope) -> u64 {
 
 /// Resolve the saved player-local ID and its arena generation in one read.
 pub(crate) fn local_unit(t: &WorldScope, id: u32, sim_world: &ee_sim::World) -> Option<(u64, ee_sim::ids::UnitId)> {
-    let player = current_handle(t);
+    let player = ee_sim::ids::PlayerHandle::from_u64(current_handle(t))?;
     (|world: &ee_sim::World| {
         let handle = ee_sim::units::player_units::player_unit_in(world, player, id)?.as_handle();
         Some((handle, world.units().id_of_handle(handle)?))
@@ -180,12 +179,12 @@ pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> usize {
     current(t).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)
 }
 
-pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<u64> {
+pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
     let t = &WorldScope::borrowed(sim_world, None);
     {
         let player =
             PlayerView::from_world_handle(sim_world, ScreenWorld::new(t).hud()?.player_handle(index as usize)?)?;
-        player.has_computer_player().then(|| player.computer_player_handle())
+        player.computer_player_key()
     }
 }
 
@@ -475,20 +474,6 @@ pub(crate) fn own_live(handle: usize, sim_world: &ee_sim::World) -> bool {
     unit(t, handle as i64).is_some_and(|u| u.hit_points() > 0 && is_local(t, &u))
 }
 
-/// The box selection's reads (`EEUICSelectUnits::RustOp`): of the unit `a` (an `EEUnit*`).
-#[cfg(test)]
-pub(crate) fn select_units(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    use crate::input::select_units::{EE_SCREENS_SU_HAS_COMPLEX, EE_SCREENS_SU_OWN_LIVE};
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_SU_OWN_LIVE => own_live(a as usize, sim_world) as i64,
-            EE_SCREENS_SU_HAS_COMPLEX => unit(t, a).is_some_and(|u| u.complex_unit_handle() != 0) as i64,
-            _ => return None,
-        })
-    }
-}
-
 pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
     {
         let t = &WorldScope::borrowed(sim_world, None);
@@ -501,23 +486,6 @@ pub(crate) fn selection_takes_facing(sim_world: &ee_sim::World) -> bool {
                     .any(|u| crate::input::command_units::FACING_CATEGORIES.contains(&(category(&u) as i64)))
             })
         }
-    }
-}
-
-/// The right-drag command's reads (`EEUICCommandUnits::RustOp`): the selection's count and its unit `a`'s class
-/// category.
-#[cfg(test)]
-pub(crate) fn command_units(op: u32, a: i64, sim_world: &ee_sim::World) -> Option<i64> {
-    use crate::input::command_units::{EE_SCREENS_CU_CATEGORY, EE_SCREENS_CU_GROUP_COUNT};
-    let t = &WorldScope::borrowed(sim_world, None);
-    {
-        Some(match op {
-            EE_SCREENS_CU_GROUP_COUNT => group(t).map_or(0, |g| g.len() as i64),
-            EE_SCREENS_CU_CATEGORY => {
-                group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64)).map_or(0, |u| category(&u) as i64)
-            }
-            _ => return None,
-        })
     }
 }
 
@@ -572,16 +540,10 @@ pub(crate) fn hot_key_units(
                         out.push(r);
                         continue;
                     };
-                    r.flags |= EE_SCREENS_HK_F_COMPLEX;
-                    if u.unit.mHitPoints > 0 {
-                        r.flags |= EE_SCREENS_HK_F_ALIVE;
-                    }
-                    if u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some() {
-                        r.flags |= EE_SCREENS_HK_F_ON_TILE;
-                    }
-                    if r.flags & (EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE)
-                        == EE_SCREENS_HK_F_ALIVE | EE_SCREENS_HK_F_ON_TILE
-                    {
+                    r.has_complex = true;
+                    r.alive = u.unit.mHitPoints > 0;
+                    r.on_tile = u.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+                    if r.alive && r.on_tile {
                         // the unit selection's fields
                         r.complex_id = c.id();
                         if let Some(class) = u.unit.mUnitClass.and_then(|id| world.class(id)) {
@@ -593,34 +555,19 @@ pub(crate) fn hot_key_units(
                             .unit
                             .mStats
                             .and_then(|id| world.upgrade(id.raw() as u64))
-                            .map_or(0, |s| s.fields.mMaxVelocity.to_bits());
+                            .map_or(0.0, |s| s.fields.mMaxVelocity);
                     }
-                    if selected.contains(&c.handle()) {
-                        r.flags |= EE_SCREENS_HK_F_SELECTED;
-                    }
+                    r.selected = selected.contains(&c.handle());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
                     r.c_category = cc.map_or(0, |k| k.category() as u32);
                     r.c_hit_points = c.hit_points() as i32;
-                    if c.commandable() {
-                        r.flags |= EE_SCREENS_HK_F_C_COMMANDABLE;
-                    }
-                    if c.tile_xy().0 != -10000 {
-                        r.flags |= EE_SCREENS_HK_F_C_TILE;
-                    }
-                    if c.container_id().is_some() {
-                        r.flags |= EE_SCREENS_HK_F_C_CONTAINER;
-                    }
-                    if c.complex_fields().mIsDisabled {
-                        r.flags |= EE_SCREENS_HK_F_C_DISABLED;
-                    }
-                    if c.previous_part_handle() != 0 {
-                        r.flags |= EE_SCREENS_HK_F_C_PREVIOUS_PART;
-                    }
-                    if let Some((kind, _)) = c.goal() {
-                        r.flags |= EE_SCREENS_HK_F_C_GOAL;
-                        r.c_goal_kind = kind as u32;
-                    }
+                    r.c_commandable = c.commandable();
+                    r.c_on_tile = c.tile_xy().0 != -10000;
+                    r.c_contained = c.container_id().is_some();
+                    r.c_disabled = c.complex_fields().mIsDisabled;
+                    r.c_has_previous_part = c.previous_part_handle() != 0;
+                    r.c_goal_kind = c.goal().map(|(kind, _)| kind as u32);
                     r.c_family = cc.map_or(0, |k| k.family() as u32);
                     r.c_ammo = cc.map_or(0, |k| k.unit_class().fields.mAmmoType as u32);
                     r.c_type = cc.map_or(0, |k| k.unit_type() as i32);
@@ -631,7 +578,7 @@ pub(crate) fn hot_key_units(
                         .map_or(0, |s| s.fields.mMaxHitPoints as i32);
                     if aircraft {
                         let at = c.container().unwrap_or(c).location();
-                        r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target).to_bits();
+                        r.distance = Ge3DPoint { x: at[0], y: at[1], z: 0.0 }.distance_to_squared(target);
                     }
                     out.push(r);
                 }
@@ -702,229 +649,68 @@ pub(crate) fn unit_owner<R>(
     )
 }
 
-impl ScreenWorld<'_> {
-    /// The game view and the HUD use the same published roster. Read each world record
-    /// once for the world group and resolve just the requested slot for the player group.
-    pub(crate) fn fill_game_view(
-        &self,
-        group: u32,
-        arg: u32,
-        v: &mut crate::ui_host::game_view::EeScreensGameView,
-        sim_world: &ee_sim::World,
-    ) {
-        use crate::ui_host::game_view::{EE_SCREENS_VIEW_CURRENT, EE_SCREENS_VIEW_WORLD};
-        let Some(w) = self.hud() else { return };
-        if group == EE_SCREENS_VIEW_WORLD {
-            v.ghosts = ee_sim::app::ghosts::count_in(sim_world) as u32;
-            #[cfg(not(test))]
-            let (rts, fields) = (*w.rts().get(), *w.fields().get());
-            #[cfg(test)]
-            let (rts, fields) = (&w.rts, &w.fields);
-            v.current = fields.mCurrentPlayer;
-            v.has_player = usize::try_from(v.current).ok().and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0);
-            v.game_speed = rts.mGameSpeed;
-            v.cinematic = fields.mInCinematic;
-            v.user_paused = fields.mUserPaused;
-            v.players = rts.mNumPlayers;
-            v.teams_locked = fields.mTeamsLocked;
-            v.cheats = fields.mCheatsEnabled;
-        } else if let Some(p) =
-            (if arg == EE_SCREENS_VIEW_CURRENT { w.current_player_handle() } else { w.player_handle(arg as usize) })
-                .and_then(|handle| PlayerView::from_world_handle(sim_world, handle))
-        {
-            v.present = true;
-            v.observer = p.observer();
-            v.chat_type = p.player().saved.mChatType;
-            v.colour = p.color();
-            v.airport_selected = airport_selected(p, sim_world);
-        }
+/// What the screens read of the world itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct WorldState {
+    pub(crate) current_player: i32,
+    /// The current player's slot is taken.
+    pub(crate) has_player: bool,
+    pub(crate) players: u32,
+    pub(crate) ghosts: u32,
+    pub(crate) game_speed: f32,
+    pub(crate) user_paused: bool,
+    pub(crate) teams_locked: bool,
+    pub(crate) cheats: bool,
+}
+
+/// The world's state in one read, all zero without a world.
+pub(crate) fn world_state(sim_world: &ee_sim::World) -> WorldState {
+    let scope = WorldScope::borrowed(sim_world, None);
+    let Some(w) = ScreenWorld::new(&scope).hud() else { return WorldState::default() };
+    #[cfg(not(test))]
+    let (rts, fields) = (*w.rts().get(), *w.fields().get());
+    #[cfg(test)]
+    let (rts, fields) = (&w.rts, &w.fields);
+    let current = usize::try_from(fields.mCurrentPlayer).ok();
+    WorldState {
+        current_player: fields.mCurrentPlayer,
+        has_player: current.and_then(|i| rts.mPlayers.get(i)).is_some_and(|p| *p != 0),
+        players: rts.mNumPlayers,
+        ghosts: ee_sim::app::ghosts::count_in(sim_world) as u32,
+        game_speed: rts.mGameSpeed,
+        user_paused: fields.mUserPaused,
+        teams_locked: fields.mTeamsLocked,
+        cheats: fields.mCheatsEnabled,
     }
 }
 
-/// Inspect the selection of the player already resolved by the game view.
-fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
+/// `read` of the current player, `None` without one.
+pub(crate) fn of_current_player<R>(sim_world: &ee_sim::World, read: impl FnOnce(PlayerView<'_>) -> R) -> Option<R> {
+    let scope = WorldScope::borrowed(sim_world, None);
+    let handle = ScreenWorld::new(&scope).hud()?.current_player_handle()?;
+    PlayerView::from_world_handle(sim_world, handle).map(read)
+}
+
+/// An airport is among the player's selected units.
+pub(crate) fn airport_selected(player: PlayerView<'_>, sim_world: &ee_sim::World) -> bool {
     PlayerGroups::in_world(sim_world, player.handle())
         .is_some_and(|groups| groups.selected_units().any(|u| unit_type(&u) == TYPE_AIRPORT))
 }
 
-/// `kFormSplash` (ee/EEUIManager.h).
-const FORM_SPLASH: u32 = 23;
-
-/// The UI thread's message host's ops on a form by its id (`EE_SCREENS_UI_OP_*_ID`: the loading screen's), decoded
-/// once from the host's `(op, [a, b, c])`; a model-backed screen answers from the screen stack and its model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ById {
-    Swap(u32),
-    Push(u32),
-    Visible(u32),
-    StatusValue { form: u32, control: u32, value: i64 },
+pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
+    ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as u32)
 }
 
-impl TryFrom<(u32, [i64; 3])> for ById {
-    type Error = ();
-
-    fn try_from((op, [a, b, c]): (u32, [i64; 3])) -> Result<Self, ()> {
-        use crate::ui_runtime::ui_thread::*;
-        Ok(match op {
-            EE_SCREENS_UI_OP_SWAP_ID => ById::Swap(a as u32),
-            EE_SCREENS_UI_OP_PUSH_ID => ById::Push(a as u32),
-            EE_SCREENS_UI_OP_VISIBLE_ID => ById::Visible(a as u32),
-            EE_SCREENS_UI_OP_STATUS_VALUE_ID => ById::StatusValue { form: a as u32, control: b as u32, value: c },
-            _ => return Err(()),
-        })
-    }
+pub(crate) fn player_exists(index: u32, sim_world: &ee_sim::World) -> bool {
+    ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
+        .hud()
+        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(index as usize)?))
+        .is_some()
 }
 
-/// One [`ById`] op -> its answer.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_message_by_id(by_id: ById, sim_world: &mut ee_sim::World) -> i64 {
-    match by_id {
-        ById::Swap(form) | ById::Push(form) => {
-            crate::iced_ui::navigate(form, matches!(by_id, ById::Swap(_)), sim_world);
-            0
-        }
-        // Progress and visibility by id are only requested for the model-backed loading screen.
-        ById::Visible(form) => crate::iced_ui::nav_drawn(form) as i64,
-        ById::StatusValue { form, control, value } => {
-            crate::iced_ui::with_nav_model(form, |m| m.set_bar_value(control, value as i32));
-            0
-        }
-    }
-}
-
-/// The UI manager's calls of the UI thread's message host (`ee_screenscpp_ui_message`, `EE_SCREENS_UI_OP_*`;
-/// `a` the message's form or id), on the manager's Rust object: the copy lock (`LOCK`/`UNLOCK` 0; the world's
-/// locks, 1 and 2, stay the C++'s), the forms' stack and lookups.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_message_manager(op: u32, a: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
-    use crate::ui_runtime::ui_thread::*;
-    Some(match op {
-        EE_SCREENS_UI_OP_LOCK | EE_SCREENS_UI_OP_UNLOCK if a == 0 => {
-            if op == EE_SCREENS_UI_OP_LOCK {
-                crate::frame::enter();
-            } else {
-                crate::frame::leave();
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_HAS_MANAGER => crate::ui_runtime::ui_objects::manager().is_some() as i64,
-        EE_SCREENS_UI_OP_CURRENT_FORM => FormKey::word(world_stack::current_key()) as i64,
-        EE_SCREENS_UI_OP_CURRENT_FORM_IS => crate::iced_ui::current_form_is(a as u32) as i64,
-        // a model-backed form (iced_ui::nav) has no object: while its screen is the top one, the toolkit's current
-        // form stands for it (the loading screen swaps the lobby's screen as it swapped its form)
-        EE_SCREENS_UI_OP_FORM_BY_ID if !crate::iced_ui::creates_toolkit_form(a as u32) => {
-            if crate::iced_ui::nav_top_form() == Some(a as u32) {
-                FormKey::word(world_stack::current_key()) as i64
-            } else {
-                0
-            }
-        }
-        EE_SCREENS_UI_OP_FORM_BY_ID => FormKey::word(world_stack::form_by_id(a as u32)) as i64,
-        EE_SCREENS_UI_OP_SWAP => {
-            crate::iced_ui::swap_toolkit_form(FormKey::from_word(a as usize), sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_PUSH => {
-            world_stack::push(FormKey::from_word(a as usize), sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_POP => {
-            crate::iced_ui::close_top(sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_SCREEN_REQUEST => {
-            if let Some((form, swap)) = crate::iced_ui::take_screen_request(sim_world) {
-                crate::iced_ui::navigate(form, swap, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_UI_OP_POP_TO => {
-            // the form the toolkit's top: the model-backed screens over it close (the chat input over the main game
-            // form), as the toolkit's forms over it did
-            if FormKey::word(world_stack::current_key()) as i64 == a {
-                crate::iced_ui::nav_pop_over_toolkit(sim_world);
-            }
-            world_stack::pop_to(FormKey::from_word(a as usize), sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_ON_STACK => world_stack::on_stack(FormKey::from_word(a as usize)) as i64,
-        EE_SCREENS_UI_OP_VISIBLE => world_stack::is_visible(FormKey::from_word(a as usize)) as i64,
-        EE_SCREENS_UI_OP_REDRAW => {
-            crate::frame::request_redraw();
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The UI thread's game starts' host (`ee_screenscpp_ui_game`, `EE_SCREENS_UG_OP_*`): its world reads and the
-/// UI manager's calls (the forms' stack, lookups and the copy lock).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ui_game(op: u32, a: i64, b: i64, sim_world: &mut ee_sim::World) -> Option<i64> {
-    use crate::ui_runtime::ui_game::*;
-
-    {
-        Some(match op {
-            EE_SCREENS_UG_OP_NUM_PLAYERS => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None)).hud().map_or(0, |w| w.num_players() as i64)
-            }
-            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_EXISTS => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
-                    .hud()
-                    .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(a as usize)?))
-                    .is_some() as i64
-            }
-            EE_SCREENS_UG_OP_PLAYER if b == EE_SCREENS_UG_PLAYER_COMPUTER => {
-                ScreenWorld::new(&WorldScope::borrowed(sim_world, None))
-                    .hud()
-                    .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(a as usize)?))
-                    .is_some_and(|p| p.has_computer_player()) as i64
-            }
-            EE_SCREENS_UG_OP_CIV_CHOSEN => current(&WorldScope::borrowed(sim_world, None))
-                .is_some_and(|p| p.player().saved.mCivilizationChosen)
-                as i64,
-            // the loading screen is model-backed: the screens' swap and push by its id put it on the screen stack
-            EE_SCREENS_UG_OP_SWAP_SPLASH => {
-                crate::iced_ui::navigate(FORM_SPLASH, true, sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_SWAP_ID | EE_SCREENS_UG_OP_PUSH_ID => {
-                if op == EE_SCREENS_UG_OP_SWAP_ID {
-                    // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play. The
-                    // World is cleared by now: a HUD left below would read players that are gone.
-                    while crate::iced_ui::nav_pop_swapped(sim_world) {}
-                }
-                crate::iced_ui::navigate(a as u32, op == EE_SCREENS_UG_OP_SWAP_ID, sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_POP => {
-                world_stack::pop(sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_SWAP => {
-                // leave_map has unwound the toolkit to the game form. Discard its model-backed
-                // overlays without resuming play, then replace the game form itself. A push
-                // would reopen the HUD on summary exit after the world has been cleared.
-                while crate::iced_ui::nav_pop_swapped(sim_world) {}
-                world_stack::swap(FormKey::from_word(a as usize), sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_FORM => FormKey::word(world_stack::form_by_id(a as u32)) as i64,
-            EE_SCREENS_UG_OP_PUSH => {
-                world_stack::push(FormKey::from_word(a as usize), sim_world);
-                0
-            }
-            EE_SCREENS_UG_OP_COPY_LOCK => {
-                if a != 0 {
-                    crate::frame::enter();
-                } else {
-                    crate::frame::leave();
-                }
-                0
-            }
-            _ => return None,
-        })
-    }
+/// The current player's `mCivilizationChosen`.
+pub(crate) fn civilization_chosen(sim_world: &ee_sim::World) -> bool {
+    current(&WorldScope::borrowed(sim_world, None)).is_some_and(|p| p.player().saved.mCivilizationChosen)
 }
 
 /// `EEStatusBoxView`: the unit `handle`'s values the status box shows (`two_bars`: the box has its third and fourth

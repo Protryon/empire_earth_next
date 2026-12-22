@@ -374,9 +374,9 @@ mod tests {
         let (id, unit) = w.units_mut().insert(victim, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
         w.shared.log.open.store(true, Ordering::SeqCst);
-        w.shared.log.unit_lost(&w, handle, unit);
+        w.shared.log.unit_lost(&w, handle.raw_u64(), unit);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = None;
-        w.shared.log.unit_lost(&w, handle, unit);
+        w.shared.log.unit_lost(&w, handle.raw_u64(), unit);
         let writer = &w.shared.log;
         let sample = writer.take(1);
         assert_eq!(sample.lost, [2, 0, 0]);

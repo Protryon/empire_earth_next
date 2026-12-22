@@ -553,7 +553,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     });
     use crate::units::selection::{UpgradeAction, UpgradeRefresh};
     let mut refresh = UpgradeRefresh::default();
-    let Some(UpgradeAction::Media(handle, slots)) = owner.update(|world| refresh.advance(world, player)) else {
+    let Some(UpgradeAction::Media(handle, slots)) = owner.update(|world| refresh.advance(world, player.raw_u64()))
+    else {
         panic!("media must be delivered before resetting stats");
     };
     assert_eq!(owner.inspect(|w| w.upgrade(upgrade).unwrap().fields.mMaxHitPoints), 42);
@@ -561,8 +562,8 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         assert!(owner.inspect(|w| w.is_live_upgrade(handle.raw_u64())));
         media.push((handle.raw_u64(), slot as i64, value as u64));
     }
-    assert!(owner.update(|world| refresh.advance(world, player)).is_none());
-    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
+    assert!(owner.update(|world| refresh.advance(world, player.raw_u64())).is_none());
+    owner.update(|w| drop(w.take_player_by_addr(player.raw())));
     assert_eq!(
         media,
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))

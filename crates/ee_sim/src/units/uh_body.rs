@@ -42,8 +42,8 @@ pub(super) struct ResearchOptions(pub i32);
 
 impl super::player::PlayerQuery for ResearchOptions {
     type Output = Option<ResearchProperties>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        if player == 0 {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+        if player.is_none() {
             return None;
         }
         let node = super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.0), world, player)?;
@@ -599,9 +599,11 @@ pub(crate) mod game {
             if player == 0 {
                 return None;
             }
-            (|world: &crate::World| crate::units::tech_cases::TechnologyCalamity(technology).read(world, player)?.1)(
-                sim_world,
-            )
+            (|world: &crate::World| {
+                crate::units::tech_cases::TechnologyCalamity(technology)
+                    .read(world, crate::ids::PlayerHandle::from_u64(player))?
+                    .1
+            })(sim_world)
         }
 
         fn create_on_ground(

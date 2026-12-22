@@ -11,8 +11,8 @@ use crate::astar::{
     pm::{EePathRequestRecord, RequestRecord},
     request,
 };
-use crate::ids::GoalId;
 use crate::ids::GroupId;
+use crate::ids::{GoalId, PlayerHandle};
 use crate::units::player_body::{PlayerBodyHost, RepairRecords};
 use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::save_prim::{Primitive, SaveIo};
@@ -1123,7 +1123,7 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
 }
 
 // The receiving session has different handles and a live player bucket for each saved ID.
-fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, u64, [u64; 2]) {
+fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHandle, [u64; 2]) {
     w.update_world(|world| {
         let mut player = Box::new(crate::world::Player::new());
         player.group_lists = Some(Default::default());
@@ -1140,7 +1140,7 @@ fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, u64, [u64;
         let player = world.register_unplaced_player(player);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[0] = player as usize;
+        header.rts.mPlayers[0] = player.raw();
         (header, player, handles)
     })
 }
@@ -1162,7 +1162,7 @@ fn a_saved_group_without_a_formation_releases_the_default() {
     let mut restore = GroupRestore::new(vec![vec![SavedGroup::default()]]);
     let restored = w.update_world(|world| {
         assert!(restore.advance(world).is_none());
-        let restored = world.player_groups(player, GroupList::Running)[0];
+        let restored = world.player_groups(player.raw_u64(), GroupList::Running)[0];
         assert_eq!(formation_of_in(world, restored), 0);
         restored
     });
@@ -1175,7 +1175,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
     let (mut header, player, [unit, second]) = restore_roster(&w);
     publish_roster(&w, &header);
     let old = w.update_world(|world| {
-        let old = new_active_group(world, player);
+        let old = new_active_group(world, player.raw_u64());
         world.units_mut().get_by_handle_mut(unit).unwrap().complex.mActiveGroup = Some(old);
         old
     });
@@ -1194,7 +1194,7 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
     };
     w.arena.clone().edit(|sim_world| destroy(&mut w, clear, sim_world));
     // Player slots stay frozen, but the second member must be looked up again.
-    header.rts.mPlayers[1] = player as usize;
+    header.rts.mPlayers[1] = player.raw();
     publish_roster(&w, &header);
     w.update_world(|world| {
         assert!(world.groups().get(old).is_none());
@@ -1214,13 +1214,13 @@ fn group_restore_resumes_after_last_reference_and_waits_before_publishing() {
         assert_eq!(requests(world, group).len(), 4);
         assert_eq!(units(world, group), vec![unit]);
         assert_eq!(world.snapshot(unit).active_group, Some(group));
-        assert!(world.player_groups(player, GroupList::Running).is_empty());
+        assert!(world.player_groups(player.raw_u64(), GroupList::Running).is_empty());
         request::register(world, 113, request::Attach::Group { group: GroupId::from_parts(902, 1), key: 8 });
         assert!(restore.advance(world).is_none());
         assert!(matches!(request::begin_resolve(world).remove(&113),
             Some(request::Attach::Group { group: owner, key: 13 }) if owner == group));
-        assert_eq!(world.player_groups(player, GroupList::Running).len(), 1);
-        assert_eq!(world.player_groups(player, GroupList::Pending).len(), 1);
+        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running).len(), 1);
+        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Pending).len(), 1);
         assert_eq!(world.path_requests.len(), 4, "missing players never allocate paths");
     });
 }
@@ -1333,7 +1333,7 @@ fn active_groups_save_load_and_restore() {
         let r = group;
         w.update_world(|world| {
             assert!(restore.advance(world).is_none());
-            assert_eq!(world.player_groups(player, GroupList::Running), [group]);
+            assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), [group]);
             assert_eq!(units(world, r), [first, second]);
             assert_eq!(world.snapshot(first).active_group, Some(group));
             assert_eq!(world.snapshot(second).active_group, None);
@@ -1763,10 +1763,10 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn delete_herd(&mut self, herd: u64, _sim_world: &mut crate::World) {
         self.log.push(format!("delete herd {herd:#x}"));
     }
-    fn next_complex(&mut self, player: u64, walk: &mut super::player_body::SwapWalk) -> u64 {
+    fn next_complex(&mut self, player: PlayerHandle, walk: &mut super::player_body::SwapWalk) -> u64 {
         let previous = walk.previous;
         if previous == 0 {
-            walk.active = self.selection_pair(player).active;
+            walk.active = self.selection_pair(player.raw_u64()).active;
         }
         self.log.push(format!("body next_complex {:#x} 0 0", previous));
         let i = if previous == 0 {
@@ -1785,10 +1785,10 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.list_op(player, PlayerList::Wonders, ListOp::Replace(old, new), sim_world);
     }
-    fn unregister_doppelgangers(&mut self, _player: u64, _sim_world: &mut crate::World) {
+    fn unregister_doppelgangers(&mut self, _player: PlayerHandle, _sim_world: &mut crate::World) {
         self.log.push("body doppelgangers 0x0 0 0".to_owned());
     }
-    fn clear_events(&mut self, _player: u64, owned: bool, _sim_world: &mut crate::World) {
+    fn clear_events(&mut self, _player: PlayerHandle, owned: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("body events_clear 0x0 {} 0", i64::from(owned)));
     }
     fn graphic_effect(&mut self, _: &Self::MediaOwner, id: i64) -> u64 {
@@ -1801,22 +1801,27 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn herd_repair(&mut self, herd: u64, version: (u32, u32), _sim_world: &mut crate::World) {
         self.log.push(format!("body herd_repair {:#x} {} {}", herd, version.0 as i32, version.1 as i32));
     }
-    fn register_herds(&mut self, _player: u64, _sim_world: &mut crate::World) {
+    fn register_herds(&mut self, _player: PlayerHandle, _sim_world: &mut crate::World) {
         self.log.push("body register_herds 0x0 0 0".to_owned());
     }
-    fn repair_events_and_selection(&mut self, player: u64, version: (u32, u32), sim_world: &mut crate::World) -> i32 {
+    fn repair_events_and_selection(
+        &mut self,
+        player: PlayerHandle,
+        version: (u32, u32),
+        sim_world: &mut crate::World,
+    ) -> i32 {
         self.log.push(format!("body events_repair 0x0 {} {}", version.0 as i32, version.1 as i32));
         let result = self.answer("events_repair") as i32;
         self.log.push("body requeue 0x0 0 0".to_owned());
-        copy_player_selection(self, player, sim_world);
+        copy_player_selection(self, player.raw_u64(), sim_world);
         result
     }
-    fn media_batch(&mut self, player: u64, sim_world: &mut crate::World) -> (Self::MediaOwner, usize) {
+    fn media_batch(&mut self, player: PlayerHandle, sim_world: &mut crate::World) -> (Self::MediaOwner, usize) {
         ((), self.list_len(player, PlayerList::Media, sim_world))
     }
     fn next_entry(
         &mut self,
-        _player: u64,
+        _player: PlayerHandle,
         list: PlayerList,
         walk: &mut crate::units::player_body::ListWalk,
     ) -> Option<u64> {
@@ -1828,7 +1833,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn plan_patrol(&mut self, group: crate::ids::GroupId, _sim_world: &mut crate::World) {
         self.log.push(format!("body plan {:#x} 0 0", group.to_raw()));
     }
-    fn apply_camouflage(&mut self, player: u64, on: bool, _sim_world: &mut crate::World) {
+    fn apply_camouflage(&mut self, player: PlayerHandle, on: bool, _sim_world: &mut crate::World) {
         self.log.push("body has_camouflage 0x0 0 0".to_owned());
         if self.answer("has_camouflage") == 0 {
             return;
@@ -1863,10 +1868,10 @@ impl crate::units::player_body::PlayerBodyHost for World {
     fn replace_complex(&mut self, unit: u64, swaps: &[(u64, u64)]) {
         self.log.push(format!("swaps complex {unit:#x} {swaps:x?}"));
     }
-    fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)], _sim_world: &mut crate::World) {
-        self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
+    fn replace_air_traffic(&mut self, player: PlayerHandle, swaps: &[(u64, u64)], _sim_world: &mut crate::World) {
+        self.log.push(format!("swaps traffic {:#x} {swaps:x?}", player.raw()));
     }
-    fn list_op(&mut self, _player: u64, list: PlayerList, op: ListOp, _sim_world: &mut crate::World) -> u64 {
+    fn list_op(&mut self, _player: PlayerHandle, list: PlayerList, op: ListOp, _sim_world: &mut crate::World) -> u64 {
         match op {
             ListOp::Len | ListOp::At(_) | ListOp::Has(_) => {}
             ListOp::Clear(release) => self.log.push(format!("list clear {list:?} {release}")),
@@ -1875,7 +1880,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
         let l = self.body_lists.entry(list).or_default();
         crate::units::player_lists::apply_vec(l, list, op)
     }
-    fn clear_routes(&mut self, player: u64, sim_world: &mut crate::World) {
+    fn clear_routes(&mut self, player: PlayerHandle, sim_world: &mut crate::World) {
         self.log.push("clear off map".to_string());
         self.list_clear(player, PlayerList::Patrols, true, sim_world);
     }
@@ -1902,11 +1907,16 @@ impl World {
 }
 impl crate::units::player_body::RepairRecords for World {
     type Patrol = u64;
-    fn next_repair(&mut self, _: u64, _: u64, _: (u32, u32)) -> Option<crate::units::dop_repair::PendingRepair> {
+    fn next_repair(
+        &mut self,
+        _: PlayerHandle,
+        _: u64,
+        _: (u32, u32),
+    ) -> Option<crate::units::dop_repair::PendingRepair> {
         None
     }
 
-    fn restore_placements(&mut self, player: u64) {
+    fn restore_placements(&mut self, player: PlayerHandle) {
         let sim_world = &mut crate::World::new();
         for (source, destination) in
             [(PlayerList::SiteIds, PlayerList::Sites), (PlayerList::WonderIds, PlayerList::Wonders)]
@@ -1922,13 +1932,17 @@ impl crate::units::player_body::RepairRecords for World {
         self.log.push("body recount_population 0x0 0 0".to_owned());
     }
 
-    fn patrols(&mut self, _player: u64, _routes: &mut crate::units::player_body::Routes) -> Option<(u64, u64)> {
+    fn patrols(
+        &mut self,
+        _player: PlayerHandle,
+        _routes: &mut crate::units::player_body::Routes,
+    ) -> Option<(u64, u64)> {
         for group in self.body_lists.get(&PlayerList::Patrols).into_iter().flatten() {
             self.log.push(format!("patrol repair {group:#x}"));
         }
         None
     }
-    fn saved_towns(&mut self, _player: u64, apply: bool) -> (bool, Option<String>) {
+    fn saved_towns(&mut self, _player: PlayerHandle, apply: bool) -> (bool, Option<String>) {
         if apply {
             self.log.push("body apply_saved_towns 0x0 0 0".to_owned());
             (true, None)
@@ -1937,7 +1951,7 @@ impl crate::units::player_body::RepairRecords for World {
             (self.answer("make_saved_towns") != 0, None)
         }
     }
-    fn repair_traffic(&mut self, player: u64) -> crate::units::player_body::TrafficRepair {
+    fn repair_traffic(&mut self, player: PlayerHandle) -> crate::units::player_body::TrafficRepair {
         let sim_world = &mut crate::World::new();
         let mut status = 0;
         for index in 0..4 {
@@ -1945,20 +1959,20 @@ impl crate::units::player_body::RepairRecords for World {
             status = self.answer("atc_repair") as i32;
         }
         self.list_clear(player, PlayerList::LoadedIds, false, sim_world);
-        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player) >= 1 }
+        crate::units::player_body::TrafficRepair { status, restore_towns: self.player_id(player.raw_u64()) >= 1 }
     }
-    fn next_player_unit(&mut self, _player: u64, previous: u64) -> u64 {
+    fn next_player_unit(&mut self, _player: PlayerHandle, previous: u64) -> u64 {
         self.log.push(format!("body next_unit {:#x} 0 0", previous));
         self.answer("next_unit") as u64
     }
-    fn has_civ_points(&mut self, _player: u64) -> bool {
+    fn has_civ_points(&mut self, _player: PlayerHandle) -> bool {
         self.log.push("body civ_points 0x0 0 0".to_owned());
         self.answer("civ_points") != 0
     }
-    fn restore_town_techs(&mut self, _player: u64) {
+    fn restore_town_techs(&mut self, _player: PlayerHandle) {
         self.log.push("body restore_town_techs".to_owned());
     }
-    fn finish_unit_repair(&mut self, player: u64, legacy: bool) {
+    fn finish_unit_repair(&mut self, player: PlayerHandle, legacy: bool) {
         if legacy {
             let mut unit = self.next_player_unit(player, 0);
             while unit != 0 {
@@ -1974,7 +1988,7 @@ impl crate::units::player_body::RepairRecords for World {
     }
     fn next_refresh(
         &mut self,
-        player: u64,
+        player: PlayerHandle,
         adopt: bool,
         scan: &mut crate::units::player_rest::PatrolScan,
     ) -> Option<u64> {
@@ -2058,7 +2072,9 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     w.complex_order = vec![old, new_unit];
     w.current = PLAYER;
     w.log.clear();
-    w.arena.clone().edit(|sim_world| units_swapped(&mut w, PLAYER, &[(0, new_unit), (old, new_unit)], sim_world));
+    w.arena.clone().edit(|sim_world| {
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(0, new_unit), (old, new_unit)], sim_world)
+    });
     {
         assert!(
             !w.inspect(|world, _| contains(world, active, old))
@@ -2102,7 +2118,9 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
     // a foreign new unit leaves the groups without joining them; an unbuilt wall becomes a site
     w.body_answers.insert("unbuilt_wall", [1].into());
     w.log.clear();
-    w.arena.clone().edit(|sim_world| units_swapped(&mut w, PLAYER, &[(new_unit, foreign)], sim_world));
+    w.arena.clone().edit(|sim_world| {
+        units_swapped(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), &[(new_unit, foreign)], sim_world)
+    });
     {
         assert!(
             !w.inspect(|world, _| contains(world, active, new_unit))
@@ -2120,7 +2138,7 @@ fn reset_releases_the_viewed_unit_after_registration() {
     w.viewed = w.unit(0x10, 1, 7, 0);
     w.refs.insert(0x10, 1);
     w.reset_groups(PLAYER);
-    w.arena.clone().edit(|sim_world| clear_reset_groups(&mut w, PLAYER, sim_world));
+    w.arena.clone().edit(|sim_world| clear_reset_groups(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), sim_world));
     assert_eq!(w.hot_keys.len(), 20);
     assert_ne!(w.selections[0], w.selections[1]);
     assert_eq!(w.viewed, 0);
@@ -2159,7 +2177,7 @@ fn repair_pointers_answers_the_air_traffic_then_the_events() {
     w.body_answers.insert("town_patrol", [0, 1].into());
     // the player's id (PLAYER >> 8) is past 0: its towns come back as saved
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PlayerHandle::from_u64(PLAYER).unwrap(), (0, 0x100));
     assert!(matches!(w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)), RepairCallback::Groups));
     w.arena.clone().edit(|sim_world| set_saved_group_in(&w, active, 2, sim_world));
     assert_eq!(w.arena.clone().edit(|sim_world| repair.repair_groups(&mut w, sim_world)), 7);
@@ -2187,7 +2205,7 @@ fn civ_blink_is_requested_before_site_repair_when_points_are_available() {
     w.body_answers.insert("atc_repair", [0, 0, 0, 3].into());
     w.body_answers.insert("civ_points", [1].into());
     w.body_answers.insert("make_saved_towns", [1].into());
-    let mut repair = begin_repair(PLAYER, (0, 0x100));
+    let mut repair = begin_repair(PlayerHandle::from_u64(PLAYER).unwrap(), (0, 0x100));
     assert!(matches!(
         w.arena.clone().edit(|sim_world| w.repair_links(&mut repair, sim_world)),
         crate::units::player_body::RepairCallback::Blink
@@ -2219,7 +2237,7 @@ fn the_media_unload_last_first() {
     use crate::units::player_body::*;
     let mut w = World::default();
     w.body_lists.insert(PlayerList::Media, vec![0xa, 0xb]);
-    unload_all_media(&mut w, PLAYER, sim_world);
+    unload_all_media(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), sim_world);
     assert_eq!(
         bodies(&w.log),
         vec![
@@ -2231,11 +2249,11 @@ fn the_media_unload_last_first() {
 }
 
 impl crate::units::player_body::MapRules for World {
-    fn is_local(&mut self, _player: u64) -> bool {
+    fn is_local(&mut self, _player: PlayerHandle) -> bool {
         self.log.push("body is_local 0x0 0 0".to_owned());
         self.answer("is_local") != 0
     }
-    fn restrict_docks(&mut self, _player: u64, dock: crate::units::player_body::Dock) -> bool {
+    fn restrict_docks(&mut self, _player: PlayerHandle, dock: crate::units::player_body::Dock) -> bool {
         use crate::units::player_body::Dock;
         let name = match dock {
             Dock::Water => "waterless",
@@ -2253,7 +2271,7 @@ impl crate::units::player_body::MapRules for World {
 }
 
 fn apply_map_restrictions(w: &mut World, player: u64) -> impl Iterator<Item = Option<i32>> + '_ {
-    let mut pass = crate::units::player_body::MapRestrictions::new(player);
+    let mut pass = crate::units::player_body::MapRestrictions::new(PlayerHandle::from_u64(player).unwrap());
     std::iter::from_fn(move || pass.apply(w).break_value())
 }
 
@@ -2261,7 +2279,7 @@ fn apply_map_restrictions(w: &mut World, player: u64) -> impl Iterator<Item = Op
 fn restrictions_resume_after_a_shortcut_changes_the_local_player() {
     let mut w = World::default();
     w.body_answers.insert("is_local", [1, 1, 0].into());
-    let mut pass = crate::units::player_body::MapRestrictions::new(PLAYER);
+    let mut pass = crate::units::player_body::MapRestrictions::new(PlayerHandle::from_u64(PLAYER).unwrap());
     assert_eq!(pass.apply(&mut w).break_value(), Some(None));
     assert_eq!(pass.apply(&mut w).break_value(), Some(Some(36)));
     assert!(pass.apply(&mut w).is_continue());
@@ -2310,10 +2328,10 @@ fn the_camouflage_power_times_the_idle_units_of_its_set() {
     w.body_answers.insert("set_has", [1, 1].into());
     w.body_answers.insert("command_type", [5000].into());
     w.body_answers.insert("world_long", [12].into());
-    camouflage(&mut w, PLAYER, true, sim_world);
+    camouflage(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), true, sim_world);
     assert!(w.log.contains(&"body set_camouflage_timer 0x11 12 0".to_owned()));
     w.log.clear();
-    camouflage(&mut w, PLAYER, false, sim_world);
+    camouflage(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), false, sim_world);
     let b = bodies(&w.log);
     let n = b.iter().position(|l| l.starts_with("body cloakable_off ")).unwrap();
     assert_eq!(
@@ -2327,7 +2345,7 @@ fn the_camouflage_power_times_the_idle_units_of_its_set() {
     );
     // without the power nothing is asked past it
     w.log.clear();
-    camouflage(&mut w, PLAYER, true, sim_world);
+    camouflage(&mut w, PlayerHandle::from_u64(PLAYER).unwrap(), true, sim_world);
     assert_eq!(bodies(&w.log).len(), 1);
 }
 
@@ -2536,7 +2554,7 @@ fn save_repair_pauses_only_for_eligible_buildings_before_the_blink() {
     }
     w.body_answers.insert("next_unit", [0x10, 0x20, 0x30, 0].into());
     w.body_answers.insert("civ_points", [1].into());
-    let mut repair = crate::units::player_body::begin_repair(PLAYER, (0, 254));
+    let mut repair = crate::units::player_body::begin_repair(PlayerHandle::from_u64(PLAYER).unwrap(), (0, 254));
     assert!(matches!(w.repair_links(&mut repair, sim_world), crate::units::player_body::RepairCallback::Blink));
     let trace: Vec<_> = w
         .log
@@ -2647,23 +2665,23 @@ fn group_removal_resumes_the_live_roster_after_goal_deletion() {
     let mut w = World::default();
     let member = w.unit(0x10, 1, 7, 0);
     let player = w.update_world(|world| world.register_unplaced_player(Box::new(crate::world::Player::new())));
-    w.u(member).player = player;
-    let first = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player, 0, sim_world));
-    let second = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player, 0, sim_world));
+    w.u(member).player = player.raw_u64();
+    let first = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player.raw_u64(), 0, sim_world));
+    let second = w.arena.clone().edit(|sim_world| new(&mut w, GroupKind::Active, player.raw_u64(), 0, sim_world));
     w.arena.clone().edit(|sim_world| set_goal_raw(&w, first, Some(GoalId::fixture(0x77)), sim_world));
     w.append_on_delete = Some((second, member));
     let mut cleanup = w.update_world(|world| {
         world.player_by_handle_mut(player).unwrap().group_lists =
             Some(EeUnitsPlayerGroups { running: vec![first, second], ..Default::default() });
-        GroupRemovals::begin(world, player).unwrap()
+        GroupRemovals::begin(world, player.raw_u64()).unwrap()
     });
-    while w.update_world(|world| cleanup.advance(world, player)) {
+    while w.update_world(|world| cleanup.advance(world, player.raw_u64())) {
         w.arena.clone().edit(|sim_world| cleanup.deliver(&mut w, sim_world));
     }
     w.inspect(|world, _| {
         assert!(world.groups().get(first).is_none());
-        assert_eq!(world.player_groups(player, GroupList::Running), &[second]);
-        assert!(world.player_groups(player, GroupList::Finished).is_empty());
+        assert_eq!(world.player_groups(player.raw_u64(), GroupList::Running), &[second]);
+        assert!(world.player_groups(player.raw_u64(), GroupList::Finished).is_empty());
         assert_eq!(units(world, second), vec![member]);
         assert_eq!(references(world, second), 2);
     });

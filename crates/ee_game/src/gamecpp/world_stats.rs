@@ -132,7 +132,7 @@ mod tests {
         let mut player = Box::new(ee_sim::world::Player::new());
         player.stats_store.set(0x15, 9, 1, 0);
         player.stats_store.set(0x14, 7, 1, 0);
-        let handle = world.name_player(&mut player) as usize;
+        let handle = world.name_player(&mut player).raw();
         world.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
         let owner = WorldStore::new(world);
         assert_eq!(

@@ -1,5 +1,6 @@
 //! A preinstalled match owns the roster and the units. Only supported unit
 //! properties and stable identities cross the checkpoint boundary.
+use ee_sim::ids::PlayerHandle;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, StatsHandle, UnitId},
     units::{
@@ -521,7 +522,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     let (key, handle) = source.units_mut().insert(u, false);
     let owner = source.player_handle(seat());
     let store = WorldStore::new(source);
-    with_ref(&refs_of(&store, owner).unwrap(), |p| {
+    with_ref(&refs_of(&store, PlayerHandle::from_u64(owner)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(&store, handle, true, sim_world))
     });
     let bytes = store.update(|source| {

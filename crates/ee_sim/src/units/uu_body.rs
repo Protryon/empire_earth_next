@@ -2,7 +2,7 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
@@ -153,13 +153,13 @@ impl Purchases {
 struct ConversionSource(u64);
 impl crate::units::player::PlayerQuery for ConversionSource {
     type Output = (u64, Option<Purchases>, ClassSummary);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let purchases = world.player_by_handle(player).map(|p| Purchases::copy_from(world, &p.civilization));
         let class = crate::units::rec::unit_in(world, self.0)
             .and_then(|u| world.class(u.unit.mUnitClass?))
             .map(ClassSummary::read)
             .unwrap_or_default();
-        (player, purchases, class)
+        (PlayerHandle::opt_u64(player), purchases, class)
     }
 }
 
@@ -167,7 +167,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
     type Output = (i32, Vec<u32>);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = world.unit_classes().by_handle(self.0);
         let technology = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
         let classes = crate::tech::nodes::PlayerTechnology(technology)
@@ -647,7 +647,7 @@ impl SiteData for crate::World {
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
         let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
-        let (player, purchases, class) = ConversionSource(unit).read(self, target);
+        let (player, purchases, class) = ConversionSource(unit).read(self, PlayerHandle::from_u64(target));
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: u64) -> Purchases {
@@ -1303,26 +1303,26 @@ fn initialize_site(
 #[allow(clippy::too_many_arguments)]
 pub fn make_building<H: ConstructionHost + ?Sized>(
     h: &mut H,
-    player: u64,
+    player: PlayerHandle,
     unit_type: i64,
     x: i64,
     y: i64,
-    pay: impl FnOnce(&mut H, u64, Option<UnitClassHandle>, &mut crate::World),
-    place_pending: impl FnOnce(&mut H, u64, Option<u64>, &mut crate::World),
+    pay: impl FnOnce(&mut H, PlayerHandle, Option<UnitClassHandle>, &mut crate::World),
+    place_pending: impl FnOnce(&mut H, PlayerHandle, Option<u64>, &mut crate::World),
     sim_world: &mut crate::World,
 ) -> u64 {
     let request = h.read_site(
         |r| Creation {
             class: r.class_at(unit_type).handle,
             tile: [x as i32, y as i32],
-            player: r.player_id(player) as i32,
+            player: r.player_id(player.raw_u64()) as i32,
             foundation: true,
         },
         sim_world,
     );
     let class = request.class;
     let unit = h.create(request, sim_world);
-    let t = initialize_site(h, unit, player, unit_type == UNIT_TYPE_AIRPORT, sim_world);
+    let t = initialize_site(h, unit, player.raw_u64(), unit_type == UNIT_TYPE_AIRPORT, sim_world);
     let paid_site = (t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM).then(|| {
         pay(h, player, class, sim_world);
         unit
@@ -1598,7 +1598,7 @@ pub(super) struct WonderHealth {
 
 impl super::player::PlayerQuery for &mut WonderHealth {
     type Output = Option<(u64, i64, f32)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use super::player::WonderFactors;
         use super::player_upgrades::{UpgradeAt, UpgradeLink};
         use super::player_views::InSet;
@@ -1636,19 +1636,20 @@ impl HealthBatch {
         loop {
             let (player, upgrade, unit_type, factor) = match self {
                 Self::Initial { player, next } => {
-                    let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
+                    let item = super::player_upgrades::next_upgrade(world, PlayerHandle::from_u64(*player), *next)?;
                     *next = item.index + 1;
                     (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
                 }
                 #[cfg(not(test))]
                 Self::Wonder { player, scan, add } => {
                     use super::player::PlayerQuery;
-                    let (upgrade, unit_type, amount) = scan.read(world, *player)?;
+                    let (upgrade, unit_type, amount) = scan.read(world, PlayerHandle::from_u64(*player))?;
                     (*player, upgrade, unit_type, if *add { amount } else { -amount })
                 }
                 Self::Finished => return None,
             };
-            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, player) {
+            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, PlayerHandle::from_u64(player))
+            {
                 return Some(post);
             }
         }
@@ -1702,7 +1703,7 @@ impl WonderHealth {
 /// The cursor records the last live handle or next pending index. Resolve
 /// the next entry only after an intervening UI post has completed.
 struct HealthWalk {
-    player: u64,
+    player: PlayerHandle,
     unit_type: u32,
     ratio: f32,
     previous: u64,
@@ -1720,12 +1721,10 @@ impl HealthUpgrade {
         upgrade: u64,
         unit_type: i64,
         factor: f32,
-        player: u64,
+        player: Option<PlayerHandle>,
     ) -> Option<Self> {
         let ratio = world.upgrade_max_hp(upgrade, factor)?;
-        if player == 0 {
-            return None;
-        }
+        let player = player?;
         HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
     }
 
@@ -1864,7 +1863,7 @@ pub mod game {
     /// the caller resolves its network ID and assigns nearby farmers.
     pub(in crate::units) fn place(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
+        player: PlayerHandle,
         unit_type: i32,
         [x, y]: [i32; 2],
         sim_world: &mut crate::World,
