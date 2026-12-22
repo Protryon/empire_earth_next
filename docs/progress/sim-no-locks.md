@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-4 files, 21 names, and none through a type of a lower crate (it was three).
+3 files, 19 names, all of the models loaded on demand, and none through a type of a lower crate (it was three).
 
 ## Done
 
@@ -79,7 +79,6 @@ Ordered by what to take next. "Threads" is who really touches it.
 
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
-| `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | "The world records and the clock", below. The daylight input arrives with the tick |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
 
 Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
@@ -103,7 +102,19 @@ records is published.
   none can outlive an edit.
 - `World::project_header` is the one way a scenario changes the records.
 - The two options records are still the host's, read through `HeaderReaders`.
-- The clock is next: `ee_game` copies it after each edit.
+- The clock is `World::timing`, read with `World::saved_physics()`. The `ArcSwap` copy each edit published, its spare
+  buffer and the readers' retry loop are gone. `SessionClock` keeps only what comes from outside: the host's timer, the
+  presentation time, the daylight input (atomics, applied by the next edit) and the capture's step number.
+
+Readers of the clock that had no World at hand:
+
+- The physics loop between its ticks (the ticks it owes, the test fixture's halt) and the Shift key check borrow the
+  World for the read. They run on the physics thread inside the tick's gate, so they wait for nobody new.
+- An effect manager reads the clock of the World it is stepped or built with, if that is its own session's. One that
+  outlives its session gets an empty tick, as before.
+- An offline scenario scene carries the speed and daylight of its World from when it was made, for a capture that finds
+  another World in its place.
+- A worker whose World was replaced reads a zero clock: no ticks owed.
 
 What other threads read without the World:
 

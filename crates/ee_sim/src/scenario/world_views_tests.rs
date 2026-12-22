@@ -804,6 +804,7 @@ fn effect_clock_follows_its_world_and_respects_publication() {
             cinematic: true,
         }),
         shared: Some(&world.shared),
+        offline_clock: world.standalone_daylight(),
         ..Default::default()
     };
     for current in [&world, &replacement] {

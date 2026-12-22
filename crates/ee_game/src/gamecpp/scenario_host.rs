@@ -302,7 +302,7 @@ pub(crate) fn update_manager(
         owner,
         shared,
         header.of(sim_world).game_speed(),
-        shared.clock.saved().mTickSeconds,
+        sim_world.saved_physics().mTickSeconds,
     )
     .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);

@@ -621,7 +621,7 @@ mod tests {
             mGameOver: true,
             ..Default::default()
         });
-        assert!(clock.snapshot().is_none());
+        assert!(world.published_physics().is_none());
         let status = PhysicsStatus::of(&world);
         world.install_legacy_physics(Default::default());
         assert_eq!((status.game_ms, status.game_clock, status.ticks), (-25, 12.5, u32::MAX));

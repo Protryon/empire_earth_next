@@ -1063,7 +1063,7 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     let mut world = crate::World::new();
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 37_500,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
@@ -1084,7 +1084,7 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     world.publication = None;
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 37_750,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert_eq!(world.game_time_ms(), 37_750);
 }

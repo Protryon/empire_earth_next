@@ -1680,7 +1680,7 @@ fn movement_uses_the_installed_sessions_tick_without_a_published_game() {
     let mut world = crate::World::new();
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 1234,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert_eq!(EeUnitsPmTick::from_world(&world).game_time, 0);
     world.set_standalone_rate(4, 2.);

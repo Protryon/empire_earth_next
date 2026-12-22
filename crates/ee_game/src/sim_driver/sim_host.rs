@@ -482,7 +482,7 @@ fn combat_capture_sweep(
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &ee_sim::World,
 ) {
-    let clock = shared.clock.saved();
+    let clock = sim_world.saved_physics();
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         recording: &shared.recording,
         tick_ms: clock.mTickTimeMs as i32,
@@ -761,7 +761,7 @@ fn missile_sweep(
                     && crate::gamecpp::records::with_unit(m, |rec| rec.complex.mGoalState.is_some(), sim_world)
                 {
                     crate::test_fixture::class_step(arena, class, m, sim_world);
-                    let tick = shared.clock.saved().mTickTimeMs;
+                    let tick = sim_world.saved_physics().mTickTimeMs;
                     let elapsed = if tick != 0 { tick } else { 1 };
                     let flight = crate::gamecpp::records::with_unit(m, |rec| rec.complex.mFlightTime, sim_world);
                     if flight != 0 {

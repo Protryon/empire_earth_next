@@ -66,11 +66,10 @@ pub struct SharedWorld {
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
-/// keep the original catalogs alive, but only observe
-/// the clock and never retain the session or an editable physics record.
+/// keep the original catalogs alive, but never
+/// retain the session, its clock or an editable physics record.
 #[derive(Debug)]
 pub struct EffectResources {
-    pub clock: crate::units::physics_save::ClockObservation,
     pub recording: Arc<Recording>,
     pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
     pub effect_handles: super::effect_store::EffectHandles,
@@ -95,7 +94,6 @@ impl SharedWorld {
     pub fn effect_resources(&self) -> &Arc<EffectResources> {
         self.effect_resources.get_or_init(|| {
             Arc::new(EffectResources {
-                clock: crate::units::physics_save::ClockObservation::new(&self.clock),
                 recording: self.recording.clone(),
                 farm_sway: Default::default(),
                 effect_handles: self.effect_handles.clone(),

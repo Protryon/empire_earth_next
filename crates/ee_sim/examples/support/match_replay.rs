@@ -381,11 +381,13 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         _ => 7,
     };
     assert_eq!(state.cursor.selection[1], selection);
-    let clock = &driver.store.shared().clock;
-    assert!(clock.snapshot().is_none());
-    assert_eq!(clock.saved().mCurrentTick, tick);
+    let saved = driver.store.inspect(|world| {
+        assert!(world.published_physics().is_none());
+        world.saved_physics()
+    });
+    assert_eq!(saved.mCurrentTick, tick);
     assert_eq!(state.cursor.pending_daylight.len(), usize::from(matches!(tick, 8 | 9)));
-    assert_eq!(clock.saved().mTimeOfDayRuns, tick != 9);
+    assert_eq!(saved.mTimeOfDayRuns, tick != 9);
     if tick == 9 {
         assert_eq!(state.round.time_of_day, 0.35);
     }
@@ -394,7 +396,7 @@ pub(super) fn check_tick(driver: &Driver, tick: u32, state: &Match) {
         check_walk(world, tick, DESTINATION);
         check_selection(world, tick);
         let terminal = tick == END;
-        assert_eq!(world.shared.clock.saved().mGameOver, terminal, "game over at tick {tick}");
+        assert_eq!(world.saved_physics().mGameOver, terminal, "game over at tick {tick}");
         let winner = world.player(PlayerId::new(1).unwrap()).unwrap();
         assert_eq!(winner.saved.mGameResult, u32::from(terminal), "winner at tick {tick}");
         let other = world.player(opponent()).unwrap();

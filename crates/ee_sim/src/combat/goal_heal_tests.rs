@@ -461,7 +461,7 @@ fn the_work_heals_each_full_second_over_the_stores_reads() {
     let published = crate::world::WorldView::fixture(&header).fixture_records();
     records.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mTickTimeMs: 400,
-        ..records.shared.clock.saved()
+        ..records.saved_physics()
     });
     records.publish_clock();
     crate::world::game_hooks::GameSession::publish(&mut records, published);

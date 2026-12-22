@@ -23,7 +23,7 @@ fn generated(occupied: bool) -> WorldStore {
     world.set_standalone_rate(4, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mCurrentTick: 171,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.restore_gameplay_seed(544);
     world.start_offline_projectiles();
@@ -120,7 +120,7 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();
     assert_eq!(target.inspect(|world| world.gameplay_seed()), 544);
-    assert_eq!(target.shared().clock.saved().mCurrentTick, 171);
+    assert_eq!(target.inspect(|world| world.saved_physics()).mCurrentTick, 171);
     assert_eq!(MatchArchive::save(&target, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
 }
 

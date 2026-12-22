@@ -43,7 +43,6 @@ ALLOWED = {
     'geom/collision.rs': 3,
     'geom/graphic_store.rs': 8,
     'geom/model_library.rs': 8,
-    'units/physics_save.rs': 2,
 }
 
 

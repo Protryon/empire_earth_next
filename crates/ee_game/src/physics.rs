@@ -121,6 +121,20 @@ impl EePhysicsObject {
         self.timing_snapshot_in(sim_world)
     }
 
+    /// The clock of this worker's session, all zero once another World has taken its place.
+    pub(crate) fn saved(&self, world: &ee_sim::World) -> EeUnitsPhysicsSaved {
+        if std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
+            world.saved_physics()
+        } else {
+            Default::default()
+        }
+    }
+
+    /// The ticks owed, asked by the physics thread between its World edits.
+    pub(crate) fn ticks_to_process(&self) -> u32 {
+        self.owner.inspect(std::panic::Location::caller(), |world| self.saved(world).mTicksToProcess)
+    }
+
     fn timing_snapshot_in(&self, world: &mut ee_sim::World) -> Result<EeUnitsPhysicsSaved, i32> {
         if !std::sync::Arc::ptr_eq(&self.shared, &world.shared) {
             return Err(ee_base::fs::Error::Failed.code());
@@ -1016,7 +1030,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
     let step = frame.owner.update(std::panic::Location::caller(), |sim_world| {
         if session.recording.active() {
             // TEST ONLY: the unit store equals the objects; the world views' check
-            let ticks = p.shared.clock.saved().mNumTicksDone as u32;
+            let ticks = sim_world.saved_physics().mNumTicksDone as u32;
             sys::check_store(frame.owner, 0, Some(ticks), sim_world);
         }
         let mut restore = ee_sim::world::game_hooks::LoadQueue::restore_pass(frame.owner);
@@ -1031,7 +1045,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             drain_input(p, frame, sim_world);
             serve_load_save_requests(p, frame, sim_world);
             // Input or a load can replace both the debt and game-over state.
-            saved = p.shared.clock.saved();
+            saved = p.saved(sim_world);
         }
         if saved.mTicksToProcess != 0
             || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
@@ -1041,7 +1055,7 @@ fn tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
             crate::gamecpp::camera_host::update(frame.owner, &session, p.shared.clock.timer_seconds(), sim_world);
         }
         // Camera work can reenter. Check the session again before admitting a tick.
-        if p.shared.clock.saved().mTicksToProcess == 0 {
+        if p.saved(sim_world).mTicksToProcess == 0 {
             return None;
         }
         Some(())
@@ -1107,12 +1121,16 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     if let Some(m) = frame.owner.inspect(std::panic::Location::caller(), effect_manager) {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             let scope = WorldScope::outputs(sim_world);
-            m.update(scope.token(), crate::gamecpp::fx_world::with_display(units.effect_tick(), sim_world), sim_world)
+            m.update(
+                scope.token(),
+                crate::gamecpp::fx_world::with_display(units.effect_tick(sim_world), sim_world),
+                sim_world,
+            )
         });
     }
     let log = frame
         .owner
-        .update(std::panic::Location::caller(), |sim_world| units.after_effects().after_calamities(sim_world));
+        .update(std::panic::Location::caller(), |sim_world| units.after_effects(sim_world).after_calamities(sim_world));
     finish_tick(p, frame, log);
 }
 
@@ -1270,7 +1288,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
     let Some(queue_lock) = p.rts.mServerMessageQueueLock.get() else { return };
     let _queue = queue_lock.lock();
     loop {
-        if p.shared.clock.saved().mTicksToProcess != 0 && p.rts.timer_running() {
+        if p.saved(sim_world).mTicksToProcess != 0 && p.rts.timer_running() {
             break;
         }
         let Some(message) = crate::rts::physics::server_queue_pop(p) else { break };
@@ -1319,7 +1337,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
         let batch = advance.batch(divisor, inputs);
         let mut capture = crate::sim_driver::input_tape::current().map(|tape| {
             tape.begin(
-                p.shared.clock.saved().mNumTicksDone,
+                p.saved(sim_world).mNumTicksDone,
                 TickHeader { inputs, ticks, speed_divisor: divisor },
                 p.rts.mTicksPerSecond.get(),
                 frame.view(sim_world),
@@ -1344,7 +1362,7 @@ fn drain_input(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_world: &mut ee_
             if let Some(capture) = &mut capture {
                 capture.push(input, destination, kind, sim_world);
             }
-            let game_time = p.shared.clock.saved().mGameTime;
+            let game_time = p.saved(sim_world).mGameTime;
             for step in position.steps(kind) {
                 match step {
                     Step::RemovePlayer => {
@@ -1505,7 +1523,7 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
     if with_requests(p, |queue| queue.is_empty()) {
         return;
     }
-    if p.shared.clock.saved().mTicksToProcess != 0 {
+    if p.saved(sim_world).mTicksToProcess != 0 {
         gc::net::global().current_ct();
         return;
     }
@@ -1526,16 +1544,14 @@ fn serve_load_save_requests(p: &EePhysicsObject, frame: PhysicsFrame<'_>, sim_wo
 
 /// `CheckShiftMode`: every 4 s of game time the current player leaves shift mode when the Shift key is up.
 fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
-    if !frame.owner.inspect(std::panic::Location::caller(), |world| {
-        frame.view(world).in_arena(world).current_player().is_some_and(|p| p.player().fields.mShiftMode)
-    }) {
+    let Some(game_time) = frame.owner.inspect(std::panic::Location::caller(), |world| {
+        let shift = frame.view(world).in_arena(world).current_player().is_some_and(|p| p.player().fields.mShiftMode);
+        shift.then(|| p.saved(world).mGameTime)
+    }) else {
         return;
-    }
+    };
     if ee_base::input::bindings::shift_key_up() {
-        let message = int_record(
-            ee_sim::message_ids::EEMessageID::kMessageExitShiftMode,
-            &[p.shared.clock.saved().mGameTime as i32 as i64],
-        );
+        let message = int_record(ee_sim::message_ids::EEMessageID::kMessageExitShiftMode, &[i64::from(game_time)]);
         gc::net::global().local_input(message, SLOT_NONE).ok();
     }
 }
@@ -1578,9 +1594,9 @@ impl Physics {
         let scope = WorldScope::session(p.owner);
         let frame = PhysicsFrame::for_scope(&scope);
         while Arc::ptr_eq(&p.shared, &frame.owner.shared()) {
-            if p.shared.clock.saved().mTicksToProcess == 0 {
+            if p.ticks_to_process() == 0 {
                 frame.owner.update(std::panic::Location::caller(), |sim_world| drain_input(p, frame, sim_world));
-                if p.shared.clock.saved().mTicksToProcess == 0 {
+                if p.ticks_to_process() == 0 {
                     break;
                 }
             }
@@ -1804,7 +1820,6 @@ mod tests {
         let physics = EePhysicsObject { shared: store.shared(), ..Default::default() };
         let other = EePhysicsObject::default();
         let input = &physics.members.restart;
-        let clock = &physics.shared.clock;
         std::thread::scope(|scope| {
             let (tx, rx) = std::sync::mpsc::channel();
             let ack = store.update(|world| {
@@ -1818,8 +1833,8 @@ mod tests {
             });
             ack.expect("start must not wait for the receiving World");
         });
-        assert_eq!(clock.saved().mTickStartTime, 17);
-        assert_eq!(other.shared.clock.saved().mTickStartTime, 0);
+        assert_eq!(store.inspect(|world| world.saved_physics()).mTickStartTime, 17);
+        assert_eq!(other.owner.inspect(std::panic::Location::caller(), |world| other.saved(world)).mTickStartTime, 0);
         let sample = || store.update(|world| physics.timing_snapshot_in(world)).unwrap();
         let snapshot = sample();
         assert_eq!((snapshot.mTickStartTime, snapshot.mPreviousTickStartTime), (-1, -1));
@@ -1860,7 +1875,7 @@ mod tests {
         other.set_loaded_seed(Some(17));
         assert!(!physics.reset_clock(&mut other, 111, 112));
         assert!(input.pending());
-        assert_eq!(other.shared.clock.saved(), Default::default());
+        assert_eq!(other.saved_physics(), Default::default());
         other.restore_loaded_seed();
         assert_eq!(other.gameplay_seed(), 17);
         assert!(physics.reset_clock(&mut world, 111, 112));

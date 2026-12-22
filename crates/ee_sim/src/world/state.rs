@@ -134,7 +134,6 @@ pub struct World {
     pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
     /// Gameplay time is owned exclusively by this match.
     pub(crate) timing: crate::units::physics_save::ClockState,
-    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
     /// Results outlive player teardown. A game start resets this archive,
     /// while an open summary can retain its snapshot across a new match.
     pub stats_history: std::sync::Arc<crate::app::statistics::StatsHistory>,
@@ -343,7 +342,6 @@ impl World {
             native_restore: false,
             standalone_cinematic: None,
             timing: Default::default(),
-            clock_spare: None,
             stats_history: Default::default(),
             shared,
             rts_record: Default::default(),

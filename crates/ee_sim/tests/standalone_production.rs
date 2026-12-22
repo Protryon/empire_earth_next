@@ -271,7 +271,7 @@ fn production_step(session: &std::rc::Rc<WorldStore>) {
     session.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 1,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     assert!(advance(session, Inputs::default()).unwrap().is_some());

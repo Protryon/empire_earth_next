@@ -905,6 +905,7 @@ pub mod game {
                     cinematic: self.victory.cinematic,
                 }),
                 offline_speed: Some(self.speed),
+                offline_clock: sim_world.standalone_daylight(),
                 offline_local: self.victory.local,
                 owner: Some(owner),
                 shared: Some(shared),

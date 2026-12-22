@@ -602,7 +602,7 @@ trait TickDriver: PhysicsCpp {
     /// next pass when one of them has the gate: it may be waiting for this thread to stop.
     fn draw_idle_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
     fn ticks_to_process(&self, physics: &EePhysicsObject) -> u32 {
-        physics.shared.clock.saved().mTicksToProcess
+        physics.ticks_to_process()
     }
 }
 
@@ -747,7 +747,8 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
 /// TEST ONLY: the reference scenes' halt (fixture `halt`, [`crate::fixture::scene`]): no tick while it holds.
 #[cfg(not(test))]
 fn test_halted(physics: &EePhysicsObject) -> bool {
-    crate::fixture::scene::holds(physics.shared.clock.saved().mNumTicksDone as u64)
+    let ticks = physics.owner.inspect(std::panic::Location::caller(), |world| physics.saved(world).mNumTicksDone);
+    crate::fixture::scene::holds(u64::from(ticks))
 }
 #[cfg(test)]
 fn test_halted(_: &EePhysicsObject) -> bool {

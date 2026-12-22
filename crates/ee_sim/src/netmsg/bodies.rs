@@ -2258,9 +2258,9 @@ mod tests {
             AcceptedCommand::decode(3, kind, &mut bytes).unwrap().apply_in(&mut replay);
             live.simulation_owner().inspect(|world| {
                 assert_eq!((world.voting.mEdict, world.voting.mU06), (-0x7ffd, 15));
-                assert_eq!(world.shared.clock.saved().mF84, 0.0);
+                assert_eq!(world.saved_physics().mF84, 0.0);
                 assert_eq!(replay.voting, world.voting);
-                assert_eq!(replay.shared.clock.saved().mF84, 0.0);
+                assert_eq!(replay.saved_physics().mF84, 0.0);
             });
         }
         assert!(live.world.is_empty());
@@ -2290,15 +2290,15 @@ mod tests {
             (t::TOGGLE_DAY_NIGHT, DaylightCommand::Toggle, true, None),
             (t::SNAP_TO_DAYLIGHT, DaylightCommand::Snap, false, Some(0.35)),
         ] {
-            let prior = clock.saved();
+            let prior = host.simulation_owner().inspect(|world| world.saved_physics());
             let mut bytes = record(kind, &[]);
             let Some(AcceptedEdit::Daylight(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected a queued daylight change")
             };
             assert_eq!(input, expected);
-            assert_eq!(clock.saved(), prior);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()), prior);
             assert_eq!(clock.deliver_daylight(input), hour);
-            assert_eq!(clock.saved().mTimeOfDayRuns, running);
+            assert_eq!(host.simulation_owner().inspect(|world| world.saved_physics()).mTimeOfDayRuns, running);
         }
         assert!(host.world.is_empty());
     }
@@ -2314,14 +2314,14 @@ mod tests {
         saved.mTimeOfDayRuns = true;
         world.install_legacy_physics(saved);
         let hour = clock.deliver_daylight(Snap);
-        assert!(!clock.snapshot().unwrap().mTimeOfDayRuns);
+        assert!(!world.published_physics().unwrap().mTimeOfDayRuns);
         // Scenario startup can run while the worker waits to project the hour.
         world.set_time_of_day_running(true);
         assert_eq!(hour, Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
+        assert!(world.saved_physics().mTimeOfDayRuns);
         assert_eq!(world.apply_daylight(&[Toggle, Snap, Toggle]), Some(0.35));
-        assert!(clock.saved().mTimeOfDayRuns);
-        assert_eq!(clock.saved().mTimeOfDayStep, 0.007);
+        assert!(world.saved_physics().mTimeOfDayRuns);
+        assert_eq!(world.saved_physics().mTimeOfDayStep, 0.007);
     }
 
     #[test]
@@ -2335,22 +2335,20 @@ mod tests {
         let before = game.rts_record.mGameSpeed;
         GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
         assert_eq!(game.rts_record.mGameSpeed, before);
-        assert_eq!(game.shared.clock.saved(), Default::default());
+        assert_eq!(game.saved_physics(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected speed command")
             };
             input.apply_live(&mut game, &receiver, 23);
-            let live = &game.shared.clock;
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
-            let offline = &world.shared.clock;
             assert_eq!(game.rts_record.mGameSpeed, speed);
-            assert_eq!(live.standalone_speed(), None);
-            assert_eq!(offline.standalone_speed(), Some(speed));
-            assert_eq!(live.saved().mTicksPerGameSecond, 23.0 / speed);
-            assert_eq!(offline.saved().mTickTime, live.saved().mTickTime);
-            assert_eq!(offline.saved().mTickTimeMs, live.saved().mTickTimeMs);
+            assert_eq!(game.standalone_speed(), None);
+            assert_eq!(world.standalone_speed(), Some(speed));
+            assert_eq!(game.saved_physics().mTicksPerGameSecond, 23.0 / speed);
+            assert_eq!(world.saved_physics().mTickTime, game.saved_physics().mTickTime);
+            assert_eq!(world.saved_physics().mTickTimeMs, game.saved_physics().mTickTimeMs);
         }
         assert!(host.world.is_empty());
     }

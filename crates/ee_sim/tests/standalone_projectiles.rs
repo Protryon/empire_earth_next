@@ -21,7 +21,7 @@ use ee_sim::{
 use std::rc::Rc;
 
 fn queue_two_ticks(world: &mut World) {
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 2, ..world.saved_physics() });
 }
 
 fn fixture(recycle: bool) -> (World, [(UnitId, u64); 2]) {
@@ -300,7 +300,7 @@ fn restored_flight_rebinds_generations_and_preserves_remaining_ticks_and_fifo() 
     let (mut other, [(c, _), (d, _)]) = fixture(true);
     assert_ne!(a, c);
     assert_ne!(b, d);
-    other.install_legacy_physics(live.shared().clock.saved());
+    other.install_legacy_physics(live.inspect(|world| world.saved_physics()));
     other.restore_gameplay_seed(live.inspect(|world| world.gameplay_seed()));
 
     // A late parse failure must not transfer even the first holder.
@@ -403,7 +403,7 @@ fn a_beam_does_not_repeat_an_impact_that_preceded_the_checkpoint() {
     assert!(other.restore_projectiles(&bytes).is_err());
     assert_eq!(other.units().holders(id), Some(1));
     install(&other, 1500);
-    other.install_legacy_physics(store.shared().clock.saved());
+    other.install_legacy_physics(store.inspect(|world| world.saved_physics()));
     other.restore_gameplay_seed(store.inspect(|world| world.gameplay_seed()));
     other.restore_projectiles(&bytes).unwrap();
     assert_eq!(other.units().holders(id), Some(2));
@@ -651,7 +651,7 @@ fn canceling_self_targeted_beams_releases_both_holds_without_recoil() {
         assert_eq!(world.units().holders(id), Some(7));
     });
     store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
     });
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());
     store.inspect(|world| {
@@ -684,7 +684,7 @@ fn canceled_beam_releases_its_source_but_skips_a_recycled_target_address() {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         world.units_mut().register_saved_id(SavedUnitId::new(2), key);
         world.units_mut().add_holder(key).unwrap();
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() });
         key
     });
     assert!(server.step(&store, None, Turn::default()).tick.unwrap().is_some());

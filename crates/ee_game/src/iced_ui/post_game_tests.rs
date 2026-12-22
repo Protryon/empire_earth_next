@@ -669,7 +669,7 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     arena.restore_gameplay_seed(11);
     arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 10_000,
-        ..arena.shared.clock.saved()
+        ..arena.saved_physics()
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(ee_sim::world::Player::new());

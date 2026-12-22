@@ -38,10 +38,15 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
     ee_render::gfx::view::effect_in_view(&vp, super::global_objects::with_settings(|p| p.mB5D6), *point, radius)
 }
 
-// Creation and queue construction run outside the admitted update. Read
-// the manager's own session here, including while loading a staged game.
+// Creation and queue construction run outside the admitted update. The manager reads the clock of its own session's
+// World, including while a staged game loads. One that outlives its session has no time left.
 fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
-    scope.session.clock.effect_tick().map(|timing| with_display(timing, world)).unwrap_or_default()
+    let own = std::ptr::eq(&**world.shared.effect_resources(), scope.session);
+    if own {
+        with_display(world.effect_tick(), world)
+    } else {
+        Default::default()
+    }
 }
 
 pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
@@ -362,10 +367,9 @@ mod tests {
             mTickSeconds: 0.125,
             ..Default::default()
         });
-        let resources = world.shared.effect_resources().clone();
-        assert_eq!(resources.clock.effect_tick().unwrap().speed, 1.);
+        assert_eq!(world.effect_tick().speed, 1.);
         world.shared.clock.set_timer_seconds(1.5);
-        let admitted = resources.clock.effect_tick().unwrap();
+        let admitted = world.effect_tick();
         world.shared.clock.set_timer_seconds(2.);
         world.install_legacy_physics(EeUnitsPhysicsSaved {
             mGameTime: 201,
@@ -375,7 +379,7 @@ mod tests {
         });
         let wind = Ge3DPoint::new(1., 2., 3.);
         let frame = effect_frame(admitted, 2, wind, 1.25);
-        let created = effect_frame(resources.clock.effect_tick().unwrap(), 3, Ge3DPoint::default(), 1.);
+        let created = effect_frame(world.effect_tick(), 3, Ge3DPoint::default(), 1.);
         assert_eq!((created.speed, created.world_speed), (2., 1.));
         assert_eq!((frame.game_time, frame.game_time_bits, frame.game_clock), (-1, u32::MAX, 50.25));
         assert_eq!(

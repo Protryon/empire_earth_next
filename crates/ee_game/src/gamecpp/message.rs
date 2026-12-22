@@ -645,7 +645,7 @@ pub(crate) fn execute_save_request(
     });
     if result == 0 {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
-            tape.saved(owner.shared().clock.saved().mNumTicksDone);
+            tape.saved(sim_world.saved_physics().mNumTicksDone);
         }
     }
     if get_byte(m, 5) == 1 {
