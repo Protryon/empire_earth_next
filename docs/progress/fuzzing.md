@@ -45,10 +45,6 @@ in the code, not tried, unless it says so.
 - Where: `ee_base/src/png.rs` `decode`. The limits are deliberate (2^24 a side, 1 GiB of pixels) but far above any
   texture. Lower ones, or `try_reserve`, would do.
 
-**`civ-name-length`** (`civ_file`). Confirmed: `ff ff ff ff`.
-- Where: `ee_sim/src/tech/civ_file.rs` `read_file`, the older binary form's name length. Left alone because a `.civ`
-  file is not a save, and a name read short has its own rule there (the position stays).
-
 **`recording-size`**, **`recording-truncated`** (`recording`). Confirmed: `00*8 ff*4`; an empty file, `00*8`,
 `00*8 01 00 00 00`.
 - Where: `ee_net/src/net/recplay.rs` `playback_thread`: `vec![0u8; size]` from the file, and verifies 142, 180 and 185
@@ -89,6 +85,8 @@ Later, on the same branch:
 - `nested-ticks` (`packet_factory`): 1,500 ticks inside each other (20 KB) allocated over 256 MiB, as every level copied
   what was inside it. A tick or a tick's answer inside another is refused now, with the message around it. Only the
   host makes the one and only a client the other, and neither ever queues them as inputs.
+- `civ-name-length` (`civ_file`): the older binary form's name length, up to 4 GiB, was allocated before the name was
+  read. The name is taken from the file's bytes now. One that is not all there is still not set.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

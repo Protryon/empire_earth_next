@@ -42,12 +42,6 @@ pub const KNOWN: &[Known] = &[
         inputs: || vec![long_member()],
     },
     Known {
-        id: "civ-name-length",
-        targets: &["civ_file"],
-        shows: Shows::Skip(civ_name),
-        inputs: || vec![b"\xff\xff\xff\xff".to_vec()],
-    },
-    Known {
         id: "png-dimensions",
         targets: &["png"],
         shows: Shows::Skip(png_dimensions),
@@ -124,6 +118,7 @@ pub const FIXED: &[Fixed] = &[
         target: "packet_factory",
         inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
     },
+    Fixed { id: "civ-name-length", target: "civ_file", inputs: || vec![b"\xff\xff\xff\xff".to_vec()] },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -232,10 +227,6 @@ fn long_member() -> Vec<u8> {
 /// A length that is allocated before the read finds the file too short; a small one does no harm.
 fn too_long(length: usize) -> bool {
     length > BASE_ALLOCATION / 2
-}
-
-fn civ_name(data: &[u8]) -> bool {
-    !ee_sim::tech::civ_file::is_keyed(data) && word(data, 0).is_some_and(|n| too_long(n as usize))
 }
 
 /// Pixels that take more than the runner allows, whatever the file holds.
