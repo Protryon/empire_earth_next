@@ -386,7 +386,7 @@ fn open_save_file(file: &mut ee_base::fs::spec::FileSpec, loading: bool, name: &
     r
 }
 
-/// `&gLoadSaveErrorMessage` (Rust-owned `UWideString`: the last save/load error message).
+/// `&gLoadSaveErrorMessage` (a Rust-owned `WideText`: the last save/load error message).
 #[cfg(not(test))]
 pub(crate) fn error_message() -> P {
     static LOAD_SAVE_ERROR_MSG: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -1180,19 +1180,9 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
 mod tests {
     use super::*;
 
-    /// The saved bytes, against the fixed buffer the header had.
+    /// The saved bytes: the header was built in a fixed buffer, and saves hold what fitted.
     #[test]
     fn the_saved_player_names_stop_at_255_bytes() {
-        let old = |names: &[Vec<u8>]| {
-            let mut text = ee_base::ustring::UString::new();
-            for (k, name) in names.iter().enumerate() {
-                text.append_bytes(name);
-                if k + 1 < names.len() {
-                    text.append_str(" ");
-                }
-            }
-            text.bytes().to_vec()
-        };
         let long = |byte: &str, n: usize| byte.repeat(n).into_bytes();
         let cut = vec![long("a", 200), long("b", 53), long("\u{e9}", 9), b"last".to_vec()];
         let mut want = [long("a", 200), b" ".to_vec(), long("b", 53), b" ".to_vec()].concat();
@@ -1205,9 +1195,9 @@ mod tests {
         let exact = vec![long("a", 255), b"b".to_vec()];
         assert_eq!(player_names_text(&exact), exact[0]);
         assert_eq!(player_names_text(&[b"One".to_vec(), vec![], b"Two".to_vec()]), b"One  Two");
-        for names in [cut, inside, exact, vec![], vec![long("a", 254), vec![], b"b".to_vec()]] {
-            assert_eq!(player_names_text(&names), old(&names));
-        }
+        assert_eq!(player_names_text(&[]), b"");
+        let space = [long("a", 254), b" ".to_vec()].concat();
+        assert_eq!(player_names_text(&[long("a", 254), vec![], b"b".to_vec()]), space);
     }
 
     #[test]

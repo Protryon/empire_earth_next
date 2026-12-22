@@ -6,7 +6,7 @@
 //!
 //! `EEGamePreferences` and `EEGameSettings` keep their members in place (the UI, the lobby and EEGlobals.cpp's
 //! references read them): the plain ones are ee_game app settings.rs's `EeAppSettingsFields`, the base of
-//! `EEGameSettings`; the strings (`UWideString`, `UString`) are reached by address. The full-screen line of `Load`
+//! `EEGameSettings`; the strings are reached by address. The full-screen line of `Load`
 //! stays in C++ (the test profile's windowed overlay patches it: tools/build.py).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 

@@ -236,9 +236,6 @@ mod tests {
     /// The indices count characters and may run past either end (a name shorter than the asked tail).
     #[test]
     fn indexed_bytes_count_characters_and_stop_at_the_text() {
-        let old = |text: &[u8], first: u32, last: u32| {
-            ee_base::ustring::UWideString::from_bytes(text).indexed_substring(first, last).bytes().to_vec()
-        };
         let cases = [
             ("m\u{e9}lee.scn", 5, 9, &b".scn"[..]),
             ("m\u{e9}lee.scn", 1, 2, "\u{e9}l".as_bytes()),
@@ -249,7 +246,6 @@ mod tests {
         for (text, first, last, want) in cases {
             let s = WStr::from_text(text.as_bytes());
             assert_eq!(indexed_bytes(s.0, first, last), want, "{text} {first} {last}");
-            assert_eq!(old(text.as_bytes(), first, last), want, "{text} {first} {last}");
         }
     }
 

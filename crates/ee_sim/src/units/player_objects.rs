@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(file.text, b"a\xff\0");
         name.assign_bytes(b"other");
         assert_eq!(name.load(&mut file), Ok(()));
-        // UString decodes invalid UTF-8 as Windows-1252 on load.
+        // Invalid UTF-8 is decoded as Windows-1252 on load.
         assert_eq!(name.bytes_vec(), "aÿ".as_bytes());
         file.text.pop();
         assert!(name.load(&mut file).is_err());

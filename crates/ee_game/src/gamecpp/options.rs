@@ -5,7 +5,7 @@
 //!
 //! `EEGameOptions` keeps its members in place (the UI, the lobby, the network messages and the saves read them):
 //! the plain ones are `EeAppOptionsFields`, its base, each slot's `EeAppOptionsPlayerFields`; the strings and the
-//! slots' names are `UWideString`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
+//! slots' names are `WideText`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
 
 use super::global_objects as gobj;
 use super::preferences::set_text;

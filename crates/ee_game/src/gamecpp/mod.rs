@@ -1079,7 +1079,7 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
     }
 }
 
-/// Sets a player's civilization name from a `UWideString` handle and marks it modified.
+/// Sets a player's civilization name from the text at `name` and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
     crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
