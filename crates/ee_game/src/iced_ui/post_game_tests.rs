@@ -5,8 +5,8 @@ use crate::iced_ui::{nav, ScreenId};
 use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
 use crate::menu::post_game::{
     dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
-    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN,
-    EE_SCREENS_TEXT_PGS_SEND, EE_SCREENS_TEXT_PGS_SERVER,
+    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_SEND,
+    EE_SCREENS_TEXT_PGS_SERVER,
 };
 use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
@@ -20,7 +20,6 @@ const SIZE: Size = Size::new(1024.0, 768.0);
 #[derive(Debug, PartialEq)]
 enum CampaignAction {
     Page(u32),
-    Protocol,
     Send(u32, Vec<u8>),
     Cleanup,
     Save,
@@ -49,7 +48,6 @@ impl PostGameHost for FakePostGameHost {
     fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
-            EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
             crate::menu::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
             crate::menu::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
             crate::menu::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
@@ -423,7 +421,6 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
     assert_eq!(
         host.actions,
         [
-            Protocol,
             packet([1000, 100, 600, 3, 2], b""),
             packet([1001, 100, 3, 7, 1], b"\x01Ann\0"),
             packet([1001, 100, 6, 5, 2], b"\x00CPU01\0"),

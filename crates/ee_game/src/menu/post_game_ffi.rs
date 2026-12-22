@@ -51,9 +51,6 @@ impl PostGameHost for GameHost {
     fn set_page(&mut self, page: u32, _world: &mut ee_sim::World) {
         game_calls::pgs_set_page(&mut Ffi, page as i32);
     }
-    fn start_protocol(&mut self, _world: &mut ee_sim::World) {
-        game_calls::pgs_protocol(&mut Ffi);
-    }
     fn clear_scenario(&mut self, _world: &mut ee_sim::World) {
         game_calls::pgs_sci_delete(&mut Ffi);
     }

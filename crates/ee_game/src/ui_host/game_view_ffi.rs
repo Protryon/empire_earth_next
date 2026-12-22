@@ -45,9 +45,9 @@ impl ViewHost for Form {
             // the engine's codes, as the C++ answered them (a destroyed conductor: `kErrorFailed`)
             Sound::SetVolume => result_code(c.set_volume(f32::from_bits(value))) as u32,
             Sound::Volume => c.fields().unwrap_or_default().volume.to_bits(),
-            Sound::SetReverb => result_code(c.set_reverb(value)) as u32,
-            Sound::SetState => result_code(c.set_state(value)) as u32,
-            Sound::State => c.fields().unwrap_or_default().state,
+            Sound::SetReverb => result_code(c.set_reverb(value == 1)) as u32,
+            Sound::SetState => result_code(c.set_running(value != 0)) as u32,
+            Sound::State => u32::from(c.fields().unwrap_or_default().running),
             _ => 0,
         }
     }

@@ -67,6 +67,9 @@ fn decode_record(bytes: &[u8]) -> EeScreensPgsRecord {
     }
 }
 
+/// The recorded `NEProtocol::GetProtocol(0)`.
+const GONE_PROTOCOL: u32 = 0x2f6;
+
 struct Replay {
     hash: u64,
     history: Option<EeScreensPgsHistory>,
@@ -112,7 +115,13 @@ impl PostGameHost for Replay {
         }
         text
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
+        // The original looked its network protocol up before a report, whose first message is the game's totals. The
+        // game has no such call any more.
+        let message = text.iter().position(|&b| b == 0).map_or(text, |end| &text[end + 1..]);
+        if which == EE_SCREENS_TEXT_PGS_SEND && message.starts_with(&1000i32.to_le_bytes()) {
+            self.call(GONE_PROTOCOL, 0, 0, 0, 0, sim_world);
+        }
         let r = self.answers.pop_front().expect("more puts than the log");
         for v in [b'p' as u64, which as u64, arg as u64, text.len() as u64, r as u64] {
             self.mix(v);

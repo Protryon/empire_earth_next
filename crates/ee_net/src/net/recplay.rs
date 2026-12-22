@@ -15,7 +15,7 @@
 //! playback, or no playback) answer false / do nothing.
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering::SeqCst};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ee_base::fs;
 
@@ -78,8 +78,8 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// A read of the playback file (none: not open).
-    fn read_u32(&self, f: Option<H::File>, value: &mut u32) -> fs::Result<()> {
-        f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f, value))
+    fn read_u32(&self, f: Option<H::File>) -> fs::Result<u32> {
+        f.map_or(Err(fs::Error::NotOpen), |f| self.host.file_read_u32(f))
     }
 
     /// A message's `size` bytes. The size is the file's word, so they are read in pieces. Of a message cut short, the
@@ -119,21 +119,19 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// The playback thread's body (`PlaybackThreadFunction`).
-    pub fn playback_thread(&self) -> u32 {
+    pub fn playback_thread(&self) {
         let mut slow = false;
         let mut record_start = 0u32;
-        let mut size = 0u32;
         let mut message_time = 0u32;
         let mut keep_going = true;
         let file = file(&self.playback_file);
         self.host.fpu_start();
         let start = self.host.time();
         match self.playback_target.load(SeqCst) {
-            TARGET_FILE => {
-                if self.read_u32(file, &mut record_start).is_err() {
-                    self.host.record_cut_short(142);
-                }
-            }
+            TARGET_FILE => match self.read_u32(file) {
+                Ok(time) => record_start = time,
+                Err(_) => self.host.record_cut_short(142),
+            },
             TARGET_NETWORK => self.host.verify(UNIT, 146),
             _ => self.host.verify(UNIT, 150),
         }
@@ -142,11 +140,12 @@ impl<H: QHost> RecPlay<H> {
             let mut payload: Option<Vec<u8>> = None;
             match self.playback_target.load(SeqCst) {
                 TARGET_FILE => {
-                    let head = self.read_u32(file, &mut message_time).and_then(|()| self.read_u32(file, &mut size));
-                    if head.is_err() {
+                    let head = self.read_u32(file).and_then(|time| Ok((time, self.read_u32(file)?)));
+                    let Ok((time, size)) = head else {
                         self.exiting.set(&self.host);
-                        return 0;
-                    }
+                        return;
+                    };
+                    message_time = time;
                     payload = Some(self.read_message(file, size as usize));
                 }
                 TARGET_NETWORK => self.host.verify(UNIT, 189),
@@ -180,11 +179,10 @@ impl<H: QHost> RecPlay<H> {
                 }
             }
             if delay <= 0 && m != 0 {
-                self.host.deliver(DELIVER_RECORD_PLAYBACK, m);
+                self.host.deliver(Delivery::Played, m);
             }
         }
         self.exiting.set(&self.host);
-        0
     }
 
     /// `Process`: a message passed to the callback; while recording, first written with the time to the record file
@@ -192,7 +190,7 @@ impl<H: QHost> RecPlay<H> {
     pub fn process(&self, m: Msg) {
         match self.mode() {
             MODE_PASSING => {
-                self.host.deliver(DELIVER_RECORD_PLAYBACK, m);
+                self.host.deliver(Delivery::Played, m);
             }
             MODE_RECORDING => {
                 let time = self.host.time();
@@ -207,7 +205,7 @@ impl<H: QHost> RecPlay<H> {
                     _ => self.host.verify(UNIT, 312),
                 }
                 self.host.msg_reference(m);
-                self.host.deliver(DELIVER_RECORD_PLAYBACK, m);
+                self.host.deliver(Delivery::Played, m);
                 self.host.msg_dereference(m);
             }
             _ => {}
@@ -215,9 +213,8 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// `PassMode`
-    pub fn pass_mode(&self) -> i32 {
+    pub fn pass_mode(&self) {
         self.switch_modes(MODE_PASSING);
-        ERROR_OK
     }
 
     /// `RecordMode(FSFileSpec*)`: the file made anew and opened, the start time its first word; the write's result.
@@ -239,17 +236,19 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// `RecordMode(address, port)`: never written; fails the verification, then switches.
-    pub fn record_mode_network(&self) -> i32 {
+    pub fn record_mode_network(&self) {
         self.host.verify(UNIT, 396);
         self.switch_modes(MODE_RECORDING);
         self.record_target.store(TARGET_NETWORK, SeqCst);
         self.start_time.store(self.host.time(), SeqCst);
-        ERROR_OK
     }
 
-    /// `PlaybackMode(FSFileSpec*)`: the file opened, four events made and the playback thread started (`me` is this
-    /// object as its argument) and named; whether the thread started.
-    pub fn playback_mode_file(&self, me: usize, f: H::File) -> bool {
+    /// `PlaybackMode(FSFileSpec*)`: the file opened, four events made and the playback thread started and
+    /// named; whether the thread started.
+    pub fn playback_mode_file(self: &Arc<Self>, f: H::File) -> bool
+    where
+        H: Send + Sync + 'static,
+    {
         self.switch_modes(MODE_PLAYING);
         let r = self.host.file_open(f, FileAccess::Read);
         self.verify(r.is_ok(), 428);
@@ -258,7 +257,8 @@ impl<H: QHost> RecPlay<H> {
         for slot in [&self.quit, &self.exiting, &self.slow_toggle, &self.normal_toggle] {
             slot.put(self.host.event_new());
         }
-        self.thread.put(self.host.thread_new(THREAD_PLAYBACK, me));
+        let me = Arc::clone(self);
+        self.thread.put(self.host.thread_new(THREAD_PLAYBACK, Box::new(move || me.playback_thread())));
         let mut started = false;
         self.thread.with(|t| {
             self.host.thread_name(t, "CommRecPlay");
@@ -268,11 +268,10 @@ impl<H: QHost> RecPlay<H> {
     }
 
     /// `PlaybackMode(address, port)`: never written; fails the verification, then switches.
-    pub fn playback_mode_network(&self) -> i32 {
+    pub fn playback_mode_network(&self) {
         self.host.verify(UNIT, 463);
         self.switch_modes(MODE_PLAYING);
         self.playback_target.store(TARGET_NETWORK, SeqCst);
-        ERROR_OK
     }
 
     /// `SwitchModes`: the old mode's playback thread stopped (told to quit unless it has finished) and freed with

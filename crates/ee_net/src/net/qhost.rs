@@ -6,16 +6,13 @@ use std::sync::{Mutex, PoisonError};
 
 use ee_base::fs;
 
+use crate::net::handles::NetError;
+
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
 
-pub const ERROR_OK: i32 = 0;
-pub const ERROR_ALREADY_EXISTS: i32 = 2;
-pub const ERROR_TIMEOUT: i32 = 0x11;
 /// `kTSWaitInfinite`
 pub const WAIT_INFINITE: u32 = 0xffff_ffff;
-/// `kTSWaitTimeout`: a wait on several events that timed out (`WaitAny::from_status`)
-pub const WAIT_ANY_TIMEOUT: i32 = -1;
 
 /// What a wait on one event ended with (`TSEvent::Wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,17 +21,6 @@ pub enum Wait {
     TimedOut,
     /// No such event (the engine's other errors).
     Failed,
-}
-
-impl Wait {
-    /// The engine's status: kErrorOK set, kErrorTimeout timed out, any other failed.
-    pub fn from_status(status: i32) -> Self {
-        match status {
-            ERROR_OK => Wait::Set,
-            ERROR_TIMEOUT => Wait::TimedOut,
-            _ => Wait::Failed,
-        }
-    }
 }
 
 /// What a wait on several events ended with (`TSEvent::WaitAny`).
@@ -46,11 +32,24 @@ pub enum WaitAny {
     Failed,
 }
 
-impl WaitAny {
-    /// The engine's answer: an index, [`WAIT_ANY_TIMEOUT`], or another negative value (failed).
-    pub fn from_status(status: i32) -> Self {
+/// The engine's numbers for the waits, as the goldens recorded them.
+#[cfg(test)]
+pub(crate) mod recorded {
+    use super::{Wait, WaitAny};
+
+    /// 0 set, 0x11 (`kErrorTimeout`) timed out, any other failed.
+    pub fn wait(status: i64) -> Wait {
         match status {
-            WAIT_ANY_TIMEOUT => WaitAny::TimedOut,
+            0 => Wait::Set,
+            0x11 => Wait::TimedOut,
+            _ => Wait::Failed,
+        }
+    }
+
+    /// An index, -1 (`kTSWaitTimeout`) timed out, any other negative number failed.
+    pub fn wait_any(status: i64) -> WaitAny {
+        match status {
+            -1 => WaitAny::TimedOut,
             _ => usize::try_from(status).map_or(WaitAny::Failed, WaitAny::Set),
         }
     }
@@ -156,14 +155,22 @@ impl FileAccess {
     }
 }
 
-/// The thread a `thread_new` starts: its body is `LagLoss::lag_thread` / `RecPlay::playback_thread` of `obj`.
+/// What a started thread runs; it holds the object it works on.
+pub type ThreadBody = Box<dyn FnOnce() + Send>;
+
+/// Which thread a `thread_new` starts (the recorded runs tell them apart by it): `LagLoss::lag_thread` and
+/// `RecPlay::playback_thread`.
 pub const THREAD_LAG: u32 = 0;
 pub const THREAD_PLAYBACK: u32 = 1;
 
-/// The owner's callbacks (`deliver`'s kind).
-pub const DELIVER_LAG_RECEIVE: u32 = 0;
-pub const DELIVER_LAG_SEND: u32 = 1;
-pub const DELIVER_RECORD_PLAYBACK: u32 = 2;
+/// Which queue hands its owner a message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// The lag simulator, a received message
+    Received,
+    /// The recorder, a message to process
+    Played,
+}
 
 pub trait QHost {
     /// The engine's event (`TSEvent`) as this host makes it.
@@ -189,8 +196,8 @@ pub trait QHost {
     fn event_clear(&self, e: &Self::Event);
     /// `TSEvent::Wait`
     fn event_wait(&self, e: &Self::Event, timeout: u32) -> Wait;
-    /// `TSScheduler::CreateThread` over the body of `kind` on `obj`: None when it could not start
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<Self::Thread>;
+    /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<Self::Thread>;
     fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);
@@ -201,16 +208,18 @@ pub trait QHost {
     fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32;
     /// `NEMessage::ConvertMemoryToMessage` (None: the original's NULL buffer)
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
-    /// The owner's callback of `kind` (`DELIVER_*`): the send callback's result, 0 for the others
-    fn deliver(&self, kind: u32, m: Msg) -> i32;
+    /// A message on to the queue's owner
+    fn deliver(&self, from: Delivery, m: Msg);
+    /// The lag simulator's message sent by its owner
+    fn send(&self, m: Msg) -> Result<(), NetError>;
     fn file_create(&self, f: Self::File) -> fs::Result<()>;
     fn file_delete(&self, f: Self::File) -> fs::Result<()>;
     fn file_open(&self, f: Self::File, access: FileAccess) -> fs::Result<()>;
     fn file_close(&self, f: Self::File);
     fn file_write(&self, f: Self::File, data: &[u8]) -> fs::Result<()>;
     fn file_write_u32(&self, f: Self::File, value: u32) -> fs::Result<()>;
-    /// `Read(unsigned long&)`: `value` keeps what it held where the read wrote nothing
-    fn file_read_u32(&self, f: Self::File, value: &mut u32) -> fs::Result<()>;
+    /// `Read(unsigned long&)`
+    fn file_read_u32(&self, f: Self::File) -> fs::Result<u32>;
     /// The playback's file ended inside its start time or a message (the original's verifications at `line` ended the
     /// process). The playback goes on to the read that ends it.
     fn record_cut_short(&self, _line: u32) {}

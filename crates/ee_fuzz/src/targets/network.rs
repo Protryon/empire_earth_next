@@ -2,13 +2,14 @@
 //! client's transfer stream, and a recorded session (messages from a file).
 
 use ee_net::lobby::discovery::wire::Message;
-use ee_net::net::client::{Client, ClientHost, MsgFlag};
+use ee_net::net::client::{Client, ClientHost, ConnectionState, DetectedGame, MsgFlag};
 use ee_net::net::comms::Comms;
-use ee_net::net::qhost::{FileAccess, Msg, QHost, Wait, WaitAny};
+use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
 use ee_net::net::recplay::RecPlay;
+use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
-use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError};
-use ee_net_tcp::plugin::ProtocolError;
+use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketKind, SocketResult};
+use ee_net_tcp::plugin::{ProtocolError, Publication};
 use ee_net_tcp::{Connection, Server, Tcp};
 use ee_sim::netmsg::bodies::{AcceptedCommand, AcceptedSelection, AcceptedUnload};
 use ee_sim::netmsg::classes::CLASSES;
@@ -140,63 +141,60 @@ impl Wire {
 }
 
 impl Host for Wire {
-    fn startup(&self) -> bool {
-        true
+    fn startup(&self) -> SocketResult {
+        Ok(())
     }
-    fn cleanup(&self) -> bool {
-        true
+    fn cleanup(&self) -> SocketResult {
+        Ok(())
     }
-    fn last_error(&self) -> Option<SocketError> {
-        Some(SocketError::WouldBlock)
+    fn open(&self, _: SocketKind) -> SocketResult<Sock> {
+        Ok(1)
     }
-    fn open(&self, _: i32) -> Sock {
-        1
+    fn close(&self, _: Sock) -> SocketResult {
+        Ok(())
     }
-    fn close(&self, _: Sock) -> bool {
-        true
+    fn bind(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+        Ok(())
     }
-    fn bind(&self, _: Sock, _: SocketAddrV4) -> bool {
-        true
+    fn listen(&self, _: Sock, _: i32) -> SocketResult {
+        Ok(())
     }
-    fn listen(&self, _: Sock, _: i32) -> bool {
-        true
-    }
-    fn accept(&self, _: Sock) -> Result<(Sock, SocketAddrV4), SocketError> {
+    fn accept(&self, _: Sock) -> SocketResult<(Sock, SocketAddrV4)> {
         let mut packets = self.0.lock().unwrap();
         packets.pop_front().map(|(_, from)| (2, from)).ok_or(SocketError::WouldBlock)
     }
-    fn connect(&self, _: Sock, _: SocketAddrV4) -> bool {
-        true
+    fn connect(&self, _: Sock, _: SocketAddrV4) -> SocketResult {
+        Ok(())
     }
-    fn local_address(&self, _: Sock) -> Option<SocketAddrV4> {
-        Some(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 33334))
+    fn local_address(&self, _: Sock) -> SocketResult<SocketAddrV4> {
+        Ok(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 33334))
     }
-    fn set_non_blocking(&self, _: Sock, _: bool) -> bool {
-        true
+    fn set_non_blocking(&self, _: Sock, _: bool) -> SocketResult {
+        Ok(())
     }
-    fn set_broadcast(&self, _: Sock, _: bool) -> bool {
-        true
+    fn set_broadcast(&self, _: Sock, _: bool) -> SocketResult {
+        Ok(())
     }
-    fn send(&self, _: Sock, data: &[u8]) -> Result<usize, SocketError> {
+    fn send(&self, _: Sock, data: &[u8]) -> SocketResult<usize> {
         Ok(data.len())
     }
-    fn recv(&self, socket: Sock, data: &mut [u8]) -> Result<usize, SocketError> {
+    fn recv(&self, socket: Sock, data: &mut [u8]) -> SocketResult<usize> {
         self.recv_from(socket, data).map(|(n, _)| n)
     }
-    fn peek(&self, _: Sock, _: &mut [u8]) -> Result<usize, SocketError> {
+    fn peek(&self, _: Sock, _: &mut [u8]) -> SocketResult<usize> {
         Err(SocketError::WouldBlock)
     }
-    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> Result<usize, SocketError> {
+    fn send_to(&self, _: Sock, data: &[u8], _: SocketAddrV4) -> SocketResult<usize> {
         Ok(data.len())
     }
-    fn recv_from(&self, _: Sock, data: &mut [u8]) -> Result<(usize, SocketAddrV4), SocketError> {
+    fn recv_from(&self, _: Sock, data: &mut [u8]) -> SocketResult<(usize, SocketAddrV4)> {
         let (packet, from) = self.0.lock().unwrap().pop_front().ok_or(SocketError::WouldBlock)?;
         let n = packet.len().min(data.len());
         data[..n].copy_from_slice(&packet[..n]);
         Ok((n, from))
     }
-    fn select_event(&self, _: Sock, _: &Event, _: u32) -> bool {
-        true
+    fn select_event(&self, _: Sock, _: &Event, _: u32) -> SocketResult {
+        Ok(())
     }
     fn host_name(&self) -> Option<Vec<u8>> {
         Some(b"host".to_vec())
@@ -217,10 +215,6 @@ impl Host for Wire {
     fn time_ms(&self) -> u32 {
         0
     }
-    fn record_native_error(&self, _: u32) {}
-    fn native_error(&self) -> u32 {
-        0
-    }
     fn port_offset(&self) -> i32 {
         0
     }
@@ -237,41 +231,40 @@ impl Host for Wire {
 /// Datagrams from any sender through the plug-in's three readers: a host's, a client's and the game search.
 pub fn tcp_datagrams(data: &[u8]) {
     let host = SocketAddrV4::new(Ipv4Addr::new(10, 0, 0, 1), 33334);
-    let mut server = Server {
-        socket: 1,
-        xfer_socket: 1,
-        clients: Vec::new(),
-        connections: Vec::new(),
-        listening: true,
-        xfer: true,
-        name: b"game".to_vec(),
-        address: b"10.0.0.9".to_vec(),
-        port: 33334,
-        allow_new_connections: true,
-        flag55: false,
-        announce: true,
-    };
+    let mut server = Server::new(b"game", b"10.0.0.9", false, true);
+    (server.stream, server.datagram, server.port) = (Some(1), Some(1), 33334);
     let mut buffer = [0u8; 0x200];
-    let (mut received, mut index) = (0, 0);
 
     let tcp = Tcp::new(Wire::new(data));
     while !tcp.host.0.lock().unwrap().is_empty() {
-        let code = tcp.receive_from(&mut server, &mut buffer, &mut received, &mut index);
-        if code.is_ok() {
-            assert!(received as usize <= buffer.len());
-            assert!(received == 0 || (index as usize) < server.clients.len());
+        if let Ok((received, index)) = tcp.receive_from(&server, &mut buffer) {
+            assert!(received <= buffer.len());
+            assert!(received == 0 || server.client(index).is_some());
         }
-        assert_eq!(server.clients.len(), server.connections.len());
+    }
+    // (the clients of above, their transfer connections taken by the listener a published game has)
+    let tcp = Tcp::new(Wire::new(data));
+    let event = Event::new(ee_base::ts::Event::new(false));
+    let game = Publication {
+        name: b"game",
+        address: b"10.0.0.9",
+        listening: false,
+        xfer: true,
+        data_event: &event,
+        listen_event: &event,
+        accept_event: &event,
+        allow_duplicates: true,
+        announce: false,
+        adapter: 0,
+    };
+    tcp.publish(&game).expect("the wire's sockets open");
+    while !tcp.host.0.lock().unwrap().is_empty() {
+        let _ = tcp.accept_for_xfer(&server);
     }
     let tcp = Tcp::new(Wire::new(data));
+    let connection = Connection { socket: 1, address: host, kind: SocketKind::Datagram };
     while !tcp.host.0.lock().unwrap().is_empty() {
-        let mut out = None;
-        let _ = tcp.accept_for_xfer(&mut server, &mut out);
-    }
-    let tcp = Tcp::new(Wire::new(data));
-    let connection = Connection { socket: 1, address: host, state: 0 };
-    while !tcp.host.0.lock().unwrap().is_empty() {
-        let _ = tcp.receive(&connection, &mut buffer, &mut received);
+        let _ = tcp.receive(&connection, &mut buffer);
     }
     let tcp = Tcp::new(Wire::new(data));
     let _ = tcp.query_games(b"game");
@@ -341,7 +334,7 @@ impl QHost for Engine {
     fn event_wait(&self, (): &(), _: u32) -> Wait {
         Wait::Set
     }
-    fn thread_new(&self, _: u32, _: usize) -> Option<()> {
+    fn thread_new(&self, _: u32, _: ThreadBody) -> Option<()> {
         None
     }
     fn thread_name(&self, (): &(), _: &str) {}
@@ -357,8 +350,9 @@ impl QHost for Engine {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         data.map_or(0, |d| usize::from(d.len() > 3) * 2)
     }
-    fn deliver(&self, _: u32, _: Msg) -> i32 {
-        0
+    fn deliver(&self, _: Delivery, _: Msg) {}
+    fn send(&self, _: Msg) -> Result<(), NetError> {
+        Ok(())
     }
     fn file_create(&self, (): ()) -> ee_base::fs::Result<()> {
         Ok(())
@@ -376,13 +370,12 @@ impl QHost for Engine {
     fn file_write_u32(&self, (): (), _: u32) -> ee_base::fs::Result<()> {
         Ok(())
     }
-    fn file_read_u32(&self, (): (), value: &mut u32) -> ee_base::fs::Result<()> {
+    fn file_read_u32(&self, (): ()) -> ee_base::fs::Result<u32> {
         let mut bytes = [0; 4];
         if self.file_read((), &mut bytes)? < bytes.len() {
             return Err(ee_base::fs::Error::EndOfFile);
         }
-        *value = u32::from_le_bytes(bytes);
-        Ok(())
+        Ok(u32::from_le_bytes(bytes))
     }
     fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<usize> {
         let mut file = self.file.lock().unwrap();
@@ -395,59 +388,51 @@ impl QHost for Engine {
 }
 
 impl ClientHost for Engine {
+    type Connection = ();
     fn wait_any(&self, _: &[&()], _: u32) -> WaitAny {
         // the receive thread's events: 1 exit, 2 transfer data
         WaitAny::Set(if self.script.lock().unwrap().is_empty() { 1 } else { 2 })
     }
     fn thread_priority(&self, (): &()) {}
-    fn protocol_count(&self) -> u32 {
-        1
+    fn connect(&self, _: &[u8], _: &[u8], _: &[u8], (): &(), _: u32) -> Result<(), ProtocolError> {
+        Ok(())
     }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        *out = 1;
-        0
+    fn connect_for_xfer(&self, (): (), (): &()) -> Result<(), ProtocolError> {
+        Ok(())
     }
-    fn connect(&self, _: &[u8], _: &[u8], _: &[u8], (): &(), out: &mut usize, _: u32) -> i32 {
-        *out = 1;
-        0
+    fn conn_close(&self, (): ()) -> Result<(), ProtocolError> {
+        Ok(())
     }
-    fn connect_for_xfer(&self, _: usize, (): &(), out: &mut usize) -> i32 {
-        *out = 1;
-        0
+    fn conn_receive(&self, (): (), _: &mut [u8]) -> Result<usize, ProtocolError> {
+        Err(ProtocolError::WouldBlock)
     }
-    fn conn_close(&self, _: usize) -> i32 {
-        0
-    }
-    fn conn_receive(&self, _: usize, _: &mut [u8], _: &mut u32) -> i32 {
-        ProtocolError::WouldBlock.code()
-    }
-    fn conn_send(&self, _: usize, _: &mut [u8]) -> i32 {
-        0
+    fn conn_send(&self, (): (), _: &mut [u8]) -> Result<(), ProtocolError> {
+        Ok(())
     }
     fn detected_game_count(&self) -> u32 {
         0
     }
-    fn detected_game(&self, _: u32) -> (i32, Option<ee_net::net::ffi_protocol::DetectedGameInfo>) {
-        (0, None)
+    fn detected_game(&self, _: u32) -> Result<DetectedGame, ProtocolError> {
+        Err(ProtocolError::BadIndex)
     }
-    fn search_for_game(&self, _: bool) -> i32 {
-        0
+    fn search_for_game(&self, _: bool) -> Result<(), ProtocolError> {
+        Ok(())
     }
-    fn xfer_receive(&self, buffer: &mut [u8], received: &mut u32) -> i32 {
-        // as `Tcp::xfer_receive`: `received` is left alone by a closed socket and by an error
+    fn xfer_receive(&self, buffer: &mut [u8]) -> Result<usize, ProtocolError> {
         let mut script = self.script.lock().unwrap();
-        let Some(Some(mut bytes)) = script.pop_front() else { return ProtocolError::Native.code() };
+        let Some(Some(mut bytes)) = script.pop_front() else {
+            return Err(ProtocolError::Socket(SocketError::ConnectionReset));
+        };
         if bytes.is_empty() {
-            return ProtocolError::Unavailable.code();
+            return Err(ProtocolError::Unavailable);
         }
         let n = bytes.len().min(buffer.len());
         buffer[..n].copy_from_slice(&bytes[..n]);
-        *received = n as u32;
         bytes.drain(..n);
         if !bytes.is_empty() {
             script.push_front(Some(bytes));
         }
-        0
+        Ok(n)
     }
     fn xfer_export_size(&self) -> u32 {
         ffi::ee_netmsg_fixed_size(ffi::ee_netmsg_class_of_type(TRANSFER))
@@ -459,8 +444,8 @@ impl ClientHost for Engine {
         false
     }
     fn msg_set_slot(&self, _: Msg, _: bool, _: u8) {}
-    fn msg_s2aw_id(&self, _: Msg, _: &mut u32) -> bool {
-        false
+    fn msg_s2aw_id(&self, _: Msg) -> Option<u32> {
+        None
     }
     fn msg_get(&self, _: Msg, i: u32) -> usize {
         // the record's scalar members in order, as they lie on the wire
@@ -481,8 +466,8 @@ impl ClientHost for Engine {
         *self.transfer.lock().unwrap() = data.to_vec();
         usize::from(ffi::try_import(ffi::ee_netmsg_class_of_type(TRANSFER), data).is_ok())
     }
-    fn msg_add_input(&self, _: Msg, _: Msg) -> i32 {
-        0
+    fn msg_add_input(&self, _: Msg, _: Msg) -> bool {
+        true
     }
     fn msg_export_bytes(&self, _: Msg) -> Vec<u8> {
         Vec::new()
@@ -497,9 +482,8 @@ impl ClientHost for Engine {
         });
         block.unwrap_or_default()
     }
-    fn fsfile_write(&self, (): (), data: &[u8], written: &mut u32) -> ee_base::fs::Result<()> {
-        *written = data.len() as u32;
-        Ok(())
+    fn fsfile_write(&self, (): (), data: &[u8]) -> ee_base::fs::Result<usize> {
+        Ok(data.len())
     }
     fn fsfile_close(&self, (): ()) {}
     fn fsfile_delete(&self, (): ()) {}
@@ -519,7 +503,7 @@ impl ClientHost for Engine {
     fn ignore_connection_timeout(&self) -> bool {
         false
     }
-    fn set_connection_state(&self, _: i32) {}
+    fn set_connection_state(&self, _: ConnectionState) {}
     fn handle_message(&self, _: Msg) {}
     fn handle_user_input(&self, _: Msg) {}
     fn handle_connection_lost(&self) {}
@@ -528,8 +512,8 @@ impl ClientHost for Engine {
     }
     fn handle_stop_game(&self) {}
     fn handle_connection_timeout_warning(&self, _: u32) {}
-    fn process_local_user_input(&self, _: Msg, _: u8) -> i32 {
-        0
+    fn process_local_user_input(&self, _: Msg, _: u8) -> Result<(), NetError> {
+        Ok(())
     }
 }
 
@@ -549,7 +533,7 @@ pub fn client_receive(mut data: &[u8]) {
 
 /// A recorded session's file: a start time, then `[time][size][message]` until its end.
 pub fn recording(data: &[u8]) {
-    let recorder = RecPlay::new(Engine::new(VecDeque::new(), data));
-    recorder.playback_mode_file(0, ());
+    let recorder = Arc::new(RecPlay::new(Engine::new(VecDeque::new(), data)));
+    recorder.playback_mode_file(());
     recorder.playback_thread();
 }

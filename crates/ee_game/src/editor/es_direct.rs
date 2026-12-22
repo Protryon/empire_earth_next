@@ -341,7 +341,7 @@ pub fn send_full_options(sim_world: &ee_sim::World) {
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
-fn server() -> Option<ee_net::net::ffi_server::ServerId> {
+fn server() -> Option<ee_net::net::ffi_server::ServerHandle> {
     net::global().server
 }
 
