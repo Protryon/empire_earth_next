@@ -23,8 +23,12 @@ fn event_new(manual: bool) -> Event {
 use ee_net::net::relay_host::{virtual_address, RelayHost};
 use ee_net::runtime::NetRuntime;
 use ee_net_tcp::host::{Host, ANY, SOCK_STREAM};
-use ee_net_tcp::plugin::{Connection, Server, Tcp, OK, UNAVAILABLE, WOULD_BLOCK};
+use ee_net_tcp::plugin::{Connection, ProtocolError, Server, Status, Tcp};
 use url::Url;
+
+const OK: Status = Ok(());
+const UNAVAILABLE: Status = Err(ProtocolError::Unavailable);
+const WOULD_BLOCK: Status = Err(ProtocolError::WouldBlock);
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -65,7 +69,7 @@ impl Relay {
 }
 
 /// Retries `attempt` (a plug-in call) while it would block, waiting on `event` in between.
-fn until_ready(event: &Event, what: &str, mut attempt: impl FnMut() -> i32) -> i32 {
+fn until_ready(event: &Event, what: &str, mut attempt: impl FnMut() -> Status) -> Status {
     let deadline = Instant::now() + WAIT;
     loop {
         let result = attempt();
@@ -186,7 +190,7 @@ fn a_host_and_two_clients_play_over_the_relay() {
         assert_eq!((index, bytes.len()), (i as u32, 6));
         assert_eq!(bytes[1..3], [0x22, i as u8]);
     }
-    assert_eq!(host.get_client_address(&server, 1), (OK, b"10.88.0.3".to_vec()));
+    assert_eq!(host.get_client_address(&server, 1), Ok(b"10.88.0.3".to_vec()));
 
     // Game datagrams both ways, in order, each to its own client.
     for round in 0..20u8 {
