@@ -17,6 +17,14 @@ const IDS_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
 const PHYSICS_START: u64 = 0x404;
 const PHYSICS_STOP: u64 = 0x402;
 
+/// The screen `form` in the main game form's place, once the World is cleared: the pause and chat screens over the form
+/// go first, so that the swap removes the form itself without resuming play. A HUD left below would read players that
+/// are gone.
+pub(super) fn replace_game(form: u32, world: &mut World) {
+    while iced_ui::nav_pop_swapped(world) {}
+    iced_ui::navigate(form, true, world);
+}
+
 /// Game starts on the UI that received the request.
 pub(crate) struct GameHost<'a, C: Cpp> {
     pub(crate) c: &'a mut C,
@@ -77,13 +85,14 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn swap_in_loading_screen(&mut self, world: &mut World) {
         iced_ui::navigate(iced_ui::FORM_SPLASH, true, world);
     }
+    fn replace_game_with_loading_screen(&mut self, world: &mut World) {
+        replace_game(iced_ui::FORM_SPLASH, world);
+    }
     fn push_loading_screen(&mut self, world: &mut World) {
         iced_ui::navigate(iced_ui::FORM_SPLASH, false, world);
     }
     fn swap_in_summary(&mut self, world: &mut World) {
-        // Drop pause/chat overlays first so the swap removes the HUD itself without resuming play.
-        while iced_ui::nav_pop_swapped(world) {}
-        iced_ui::navigate(iced_ui::FORM_POST_GAME, true, world);
+        replace_game(iced_ui::FORM_POST_GAME, world);
     }
     fn pop_form(&mut self, world: &mut World) {
         world_stack::pop(world);
@@ -254,11 +263,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     }
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool {
         let header = self.c.header_new(world);
-        self.c.header_set_major(header);
-        self.c.header_set_minor(header);
-        let ok = self.c.header_load_file(header, file, world) == 0;
-        self.c.header_delete(header);
-        ok
+        self.c.header_set_versions(&header);
+        self.c.header_load(&header, file, world) == 0
     }
     fn file_is_scenario(&mut self, file: FileHandle) -> bool {
         self.c.ug_file_is_scenario(file)

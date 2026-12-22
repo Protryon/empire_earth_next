@@ -1,0 +1,19 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -1011,5 +1011,5 @@
+             done[target] = true
+             local b = R.unit(target)
+-            if b ~= nil then
++            if b ~= nil and ai.delete({target}) == "ok" then
+                 -- Patch orders need a fresh site. A generic request
+                 -- would build the replacement back in town.
+@@ -1019,6 +1019,8 @@
+                     bm.q[e] = bm.q[e] or {}
+                     table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
++                    -- Starting the old site already removed its cost. This
++                    -- replacement has its own unpaid request.
++                    R.add_costs(memory, U().ledger_cost(b.type), 1)
+                 end
+-                ai.delete({target})
+                 local tx, ty = R.town(view)
+                 if tx ~= nil then

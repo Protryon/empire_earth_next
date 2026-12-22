@@ -164,7 +164,7 @@ const NOT_REPLAYED: [(&str, u32, &str); 21] = [
     ("op", 0x304, "the fake answers whole numbers (game_view_tests.rs)"),
     ("text", 0x88, "the summary's names are menu::post_game_ffi's"),
     ("text", 0x89, "the summary's names are menu::post_game_ffi's"),
-    ("text", 0x30e, "the kept translation is menu::campaign_editor_ffi's"),
+    ("text", 0x30e, "the campaign editor gets its translation as a result"),
 ];
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -206,7 +206,7 @@ fn globals(v: &Recorded) -> Fake {
     f.answer("gv_display_rasterizers", &[v.rasterizer_count.into()]).answer("gv_not_korean", &[v.not_korean.into()]);
     f.answer("gv_difficulty", &[v.difficulty.into()]).answer("gv_screen_active", &[v.screen_active.into()]);
     f.answer("gv_saved_main_form", &[v.saved_main_form.into()]).answer("gv_hidden_mode", &[v.hidden_mode.into()]);
-    f.answer("gv_has_header", &[1]).answer("gv_header_players", &[v.header_players.into()]);
+    f.answer("gv_header_players", &[v.header_players.into()]);
     f.answer("gv_campaign_checksum", &[v.campaign_checksum.into()]);
     f.answer("gv_all_scenarios_open", &[v.all_scenarios_open.into()]);
     let flag = |bit: u32| [i64::from(v.si_flags >> bit & 1)];

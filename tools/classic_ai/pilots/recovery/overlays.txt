@@ -359,3 +359,17 @@ squarewatch squaretrace +
 latesquare square +
 queueclear square build@f6357610ca +
 squarestaff square +
+clinicwatch - army@f6357610ca +
+guardrest - army@f6357610ca +
+wardline - army@f6357610ca +
+wardwatch wardline +
+wardstamp wardline +
+wardstampwatch wardstamp +
+clinicidwatch wardstampwatch +
+fieldcare keepup +
+fieldoffer fieldcare +
+homecare keepup +
+criticalcare homecare +
+clearbook - units@35237ed6f4 build@35237ed6f4 +
+booktrace clearbook +
+rebill clearbook +

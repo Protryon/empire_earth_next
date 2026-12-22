@@ -43,15 +43,10 @@ fn a_saved_games_header_and_options() {
     let file = FileHandle::from_raw(9);
     for (error, ok) in [(0, true), (1, false)] {
         let mut f = Fake::default();
-        f.answer("header_new", &[3]).answer("header_load_file", &[error]);
+        f.answer("header_load", &[error]);
         assert_eq!(
             asked(f, |h, w| h.header_loads(file, w)),
-            (
-                ok,
-                "header_new()\nheader_set_major(3)\nheader_set_minor(3)\nheader_load_file(3, FileHandle(9))\n\
-                 header_delete(3)"
-                    .to_string()
-            )
+            (ok, "header_new()\nheader_set_versions(header)\nheader_load(header, FileHandle(9))".to_string())
         );
     }
     for scenario in [true, false] {

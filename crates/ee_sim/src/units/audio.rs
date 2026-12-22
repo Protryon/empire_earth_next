@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn animation_replacement_delivers_play_then_release_before_installing_the_new_voice() {
-        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+        use crate::world::game_hooks::{Access, LocalHost, WorldStore};
         use crate::world::outputs::Output;
         struct Host {
             world: WorldStore,
@@ -642,16 +642,16 @@ mod tests {
         }
         impl GameWorld for Host {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.world, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Host {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.world.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Host {
+            fn store(&self) -> &WorldStore {
+                &self.world
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, world: &mut crate::World) {
+            fn deliver_in(&self, batch: Vec<Output>, world: &mut crate::World) {
                 let current = UnitAudio::read(world, self.unit).current;
-                for record in batch.into_records() {
+                for record in batch {
                     let Output::Audio(request) = record else { panic!() };
                     self.seen.lock().unwrap().push((request, current));
                 }
@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn playback_can_reenter_and_retire_the_catalog_before_returning() {
-        use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+        use crate::world::game_hooks::{Access, LocalHost, WorldStore};
         use crate::world::outputs::Output;
 
         #[derive(Default)]
@@ -721,12 +721,15 @@ mod tests {
         }
         impl GameWorld for Host {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.world, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Host {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                let records = batch.into_records();
+        impl LocalHost for Host {
+            fn store(&self) -> &WorldStore {
+                &self.world
+            }
+            fn deliver(&self, batch: Vec<Output>) {
+                let records = batch;
                 let [Output::Audio(Audio::Play { voice: Some(id), .. })] = records.as_slice() else { panic!() };
                 assert!(self.world.inspect(|w| w.voices.active.contains_key(id)));
                 self.world.shared().sounds.replace(std::iter::empty());

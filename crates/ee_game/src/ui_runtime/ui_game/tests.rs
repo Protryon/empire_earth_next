@@ -171,6 +171,9 @@ impl<R: Record> StartHost for R {
         self.ask(Op::SwapEditor, &[]);
     }
     fn swap_in_loading_screen(&mut self, _: &mut World) {
+        self.ask(Op::SwapSplash, &[]);
+    }
+    fn replace_game_with_loading_screen(&mut self, _: &mut World) {
         self.ask(Op::SwapId, &[SPLASH]);
     }
     fn push_loading_screen(&mut self, _: &mut World) {
@@ -573,15 +576,8 @@ impl Replay {
 
 impl Record for Replay {
     fn record(&mut self, op: Op, [a, b, c]: [i64; 3]) -> i64 {
-        // the loading screen swapped in by a saved game's load has a number of its own
-        let at = self.ops.get(self.at).map(|want| want[0]);
-        let asked = if (op, a) == (Op::SwapId, SPLASH) && at == Some(Op::SwapSplash as i64) {
-            [Op::SwapSplash as i64, 0, 0]
-        } else {
-            [op as i64, a, b]
-        };
         let (line, at) = (self.line, self.at);
-        let want = self.next(asked);
+        let want = self.next([op as i64, a, b]);
         assert_eq!(c, want[4], "line {line}: op {at}'s c");
         want[3]
     }

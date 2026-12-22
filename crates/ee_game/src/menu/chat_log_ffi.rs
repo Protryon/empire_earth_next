@@ -5,13 +5,11 @@ use crate::sim_world::WorldCell;
 use crate::ui_runtime::ui_objects::EeScreensUserInterfaceFields;
 use crate::ui_runtime::ui_posts::ChatMessage;
 
+#[cfg(not(test))]
+use crate::editor::es_direct;
 #[cfg(test)]
 use crate::menu::chat_log::ChatLog;
 use crate::menu::chat_log::ChatLogEntry;
-#[cfg(not(test))]
-use crate::ui_host::game_cpp::{
-    Cpp, EeScreensShimOut as Out, EeScreensShimText as Text, EeScreensShimULongOut as ULongOut, Ffi,
-};
 
 /// `EEUIECLEFormManager::Clear`.
 pub(crate) fn clear(owner: &WorldCell) {
@@ -33,35 +31,25 @@ pub(crate) fn lines(owner: &WorldCell) -> Vec<crate::menu::chat::ChatEntry> {
 #[cfg(not(test))]
 struct HostFile(ee_base::fs::FileHandle);
 
-// the saved game's file through the screens' shims (EEScreens.cpp: the string and colour are its statics)
 #[cfg(not(test))]
 impl crate::menu::chat_log::ChatLogFile for HostFile {
     fn read_u32(&mut self) -> (i32, u32) {
-        let mut value: u32 = 0;
-        let result = Ffi.cl_read_ulong(self.0, ULongOut::of(&mut value));
-        (result, value)
+        es_direct::cl_read_ulong(self.0)
     }
     fn read_string(&mut self) -> (i32, Vec<u8>) {
-        let result = Ffi.cl_read_string(self.0);
-        let mut text = Vec::new();
-        Ffi.cl_string(Out::of(&mut text));
-        (result, text)
+        es_direct::cl_read_string(&mut self.0)
     }
     fn read_colour(&mut self) -> (i32, [f32; 3]) {
-        let result = Ffi.cl_read_colour(self.0);
-        (result, [Ffi.cl_red(), Ffi.cl_green(), Ffi.cl_blue()])
+        es_direct::cl_read_colour(self.0)
     }
     fn write_u32(&mut self, value: u32) -> i32 {
-        Ffi.cl_write_ulong(self.0, value)
+        es_direct::cl_write_ulong(self.0, value)
     }
     fn write_string(&mut self, text: &[u8]) -> i32 {
-        Ffi.cl_write_string(self.0, Text::of(text))
+        es_direct::cl_write_string(self.0, text)
     }
     fn write_colour(&mut self, colour: [f32; 3]) -> i32 {
-        Ffi.cl_set_red(colour[0]);
-        Ffi.cl_set_green(colour[1]);
-        Ffi.cl_set_blue(colour[2]);
-        Ffi.cl_write_colour(self.0)
+        es_direct::cl_write_colour(self.0, colour)
     }
 }
 

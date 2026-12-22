@@ -52,7 +52,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
         if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
-            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &owner.camera);
+            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world, owner, &owner.camera);
             act(&mut camera, world);
         }
     }
@@ -67,7 +67,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
 
 impl<C: Cpp> StatusHost for Host<'_, '_, C> {
     fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
-        self.rec.owner.map(|owner| crate::civilization::wonder_countdowns(owner, world)).unwrap_or_default()
+        self.rec.owner.map(|_| crate::civilization::wonder_countdowns(world)).unwrap_or_default()
     }
 }
 
@@ -87,7 +87,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_text_time(self.rec);
     }
     fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
-        self.c.mf_wonder_format();
         self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
     }
     fn hold_epoch_title(&mut self, world: &mut World) {

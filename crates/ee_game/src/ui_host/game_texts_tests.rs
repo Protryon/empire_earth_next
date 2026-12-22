@@ -54,26 +54,26 @@ fn the_campaign_archive_and_header() {
     );
     // the start: the media into the intro's manager, the file handed to it
     let mut f = Fake::default();
-    f.answer("header_new", &[5]).text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
+    f.text("scenario_prefix", b"P_").text("scenario_extension", b".scn");
     f.out("data_find_file", 31);
     assert!(prepare_campaign_intro(&mut f, b"one", sim_world));
     assert_eq!(
         f.calls(),
         "header_new()\nscenario_prefix(out)\nscenario_extension(out)\ndata_find_file(\"Scenarios\\\\P_one.scn\", out)\n\
-         header_load(5, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(5)\nintro_prefix_media()\n\
-         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)\nheader_delete(5)"
+         header_load(header, FileHandle(31))\ncampaign_update_checksum()\nintro_media_from_header(header)\nintro_prefix_media()\n\
+         intro_set_file(FileHandle(31))\nintro_set_flag(Campaign, true)"
     );
     // a header that does not load
     for load in [prepare_campaign_intro::<Fake>, campaign_scenario_loads] {
         let mut f = Fake::default();
         f.out("data_find_file", 31).answer("header_load", &[3]);
         assert!(!load(&mut f, b"one", sim_world));
-        assert!(f.calls().ends_with("header_load(0, FileHandle(31))\nspec_delete(FileHandle(31))\nheader_delete(0)"));
+        assert!(f.calls().ends_with("header_load(header, FileHandle(31))\nspec_delete(FileHandle(31))"));
     }
     let mut f = Fake::default();
     f.out("data_find_file", 31);
     assert!(campaign_scenario_loads(&mut f, b"one", sim_world));
-    assert!(f.calls().ends_with("spec_delete(FileHandle(31))\nheader_delete(0)"));
+    assert!(f.calls().ends_with("spec_delete(FileHandle(31))"));
 }
 
 #[test]
@@ -141,13 +141,13 @@ fn the_loads() {
 fn the_scenario_intro() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    f.answer("header_new", &[5]).out("open_save_game_file", 9);
+    f.out("open_save_game_file", 9);
     assert!(load_intro(&mut f, b"s.scn", b"Scenarios\\", sim_world));
     assert_eq!(
         f.calls(),
-        "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_major(5)\nheader_set_minor(5)\n\
-         header_load(5, FileHandle(9))\nintro_media_from_header(5)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
-         load_scenario_name_from_spec(FileHandle(9))\nheader_delete(5)"
+        "header_new()\nopen_save_game_file(\"s.scn\", \"Scenarios\\\\\", out)\nheader_set_versions(header)\n\
+         header_load(header, FileHandle(9))\nintro_media_from_header(header)\nintro_set_file(FileHandle(9))\nintro_set_flag(Campaign, false)\n\
+         load_scenario_name_from_spec(FileHandle(9))"
     );
     let mut f = Fake::default();
     f.answer("open_save_game_file", &[1]);
@@ -183,13 +183,12 @@ fn the_rest() {
     assert_eq!(load_civilization(&mut f, b"civ", sim_world), Ok(()));
     let mut f = Fake::default();
     assert_eq!(open_lobby_header(&mut f, 4, b"a\0b", sim_world), 3);
-    assert!(f
-        .calls()
-        .starts_with("lobby_header_delete()\nlobby_header_new()\nlobby_file_clear()\nll_open_lobby(\"a\", \"b\")"));
+    assert!(f.calls().starts_with("header_new()\nll_open(\"a\", \"b\")"));
+    assert!(f.calls().contains("lobby_keep_save"));
     // the start's check keeps the lobby's header
     let mut f = Fake::default();
     check_load(&mut f, b"a\0b", sim_world);
-    assert!(!f.calls().contains("lobby_header_delete"));
+    assert!(!f.calls().contains("lobby_keep_save"));
     let mut f = Fake::default();
     f.text("le_map_display", b"Large Islands");
     assert_eq!(map_display(&mut f, 0, sim_world), b"Large Islands");

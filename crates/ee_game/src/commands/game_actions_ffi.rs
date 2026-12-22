@@ -62,7 +62,7 @@ impl CommandContext<'_> {
     }
 
     fn action_camera(&self, sim_world: &ee_sim::World) -> CameraIoHost<'_> {
-        CameraIoHost::new(sim_world.shared.clone(), self.action_owner(), &self.action_owner().camera)
+        CameraIoHost::new(sim_world, self.action_owner(), &self.action_owner().camera)
     }
 }
 
@@ -175,7 +175,7 @@ impl OrderHost for CommandContext<'_> {
     }
     fn reset_saved_group(&mut self, world: &mut World) {
         let player = records::current_player_in(&world.shared) as u64;
-        let time = records::PhysicsStatus::sample(&world.shared.clock).game_ms as u32;
+        let time = records::PhysicsStatus::of(world).game_ms as u32;
         crate::gamecpp::world_stats::record_context(world).saved_group_reset(world, player, time);
     }
     fn click_effect(

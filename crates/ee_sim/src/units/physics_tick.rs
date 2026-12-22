@@ -7,7 +7,7 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
 #[cfg(test)]
-use std::sync::Arc;
+use std::rc::Rc;
 
 pub(crate) struct TickStart {
     pub clock_ms: f32,
@@ -363,6 +363,7 @@ fn civilization_thresholds_are_strict_and_expiry_is_final() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     #[test]
     fn physics_reset_preserves_only_autosave_and_uses_both_clock_samples() {
         let saved = EeUnitsPhysicsSaved {
@@ -509,7 +510,7 @@ mod tests {
         let mut world = crate::World::new();
         world.set_physics_rate(16, 1.);
         world.admit_live_batch(1);
-        let store = Arc::new(crate::world::game_hooks::WorldStore::new(world));
+        let store = Rc::new(crate::world::game_hooks::WorldStore::new(world));
         let session = store.shared();
         let clock = &session.clock;
         store.update(crate::World::publish_clock);

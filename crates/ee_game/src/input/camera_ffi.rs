@@ -30,8 +30,7 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
         return None;
     }
     let Some(owner) = crate::ui_runtime::ui_objects::manager() else { return Some(0) };
-    let camera =
-        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner.owner, &owner.owner.camera);
+    let camera = crate::gamecpp::camera_io::CameraIoHost::new(sim_world, owner.owner, &owner.owner.camera);
     GRABS.with(|grabs| {
         crate::input::camera::dispatch(&mut Input { targets: &owner.owner.camera, camera }, grabs, event, sim_world)
     })

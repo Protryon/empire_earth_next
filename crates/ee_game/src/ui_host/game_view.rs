@@ -88,7 +88,7 @@ pub(crate) fn has_saved_main_form<C: Cpp + ?Sized>(c: &mut C) -> bool {
 }
 /// The player count of the loaded game's header, 0 without one.
 pub(crate) fn header_players<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    value("header_players", 0, || if c.gv_has_header() { c.gv_header_players() } else { 0 })
+    value("header_players", 0, || c.gv_header_players())
 }
 
 // ---- the session

@@ -53,6 +53,8 @@ pub(crate) trait StartHost {
     fn swap_in_main_form(&mut self, world: &mut World);
     fn swap_in_editor(&mut self, world: &mut World);
     fn swap_in_loading_screen(&mut self, world: &mut World);
+    /// The loading screen in the main game form's place, with the screens over it.
+    fn replace_game_with_loading_screen(&mut self, world: &mut World);
     fn push_loading_screen(&mut self, world: &mut World);
     /// The post-game summary in the main game form's place.
     fn swap_in_summary(&mut self, world: &mut World);
@@ -476,7 +478,7 @@ fn clear_map(h: &mut impl StartHost, back: Option<Back>, resize: bool, world: &m
         match back {
             Back::PostGame if h.only_gaia_recorded(world) => h.pop_form(world),
             Back::PostGame => h.swap_in_summary(world),
-            Back::Splash => h.swap_in_loading_screen(world),
+            Back::Splash => h.replace_game_with_loading_screen(world),
         }
     } else {
         h.pop_form(world);

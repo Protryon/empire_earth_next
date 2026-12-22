@@ -63,9 +63,8 @@ impl PostGameHost for GameHost {
         sgvw::text("summary_campaign", 0, || post_game_calls::name(&self.archive.campaign_name))
     }
     fn load_campaign(&mut self, name: &[u8], world: &mut ee_sim::World) -> bool {
-        Ffi.tp_pgs_file_name(EeScreensShimText::of(name));
         Ffi.tp_pgs_error_clear();
-        Ffi.tp_pgs_campaign_load(world) != 0
+        Ffi.tp_pgs_campaign_load(EeScreensShimText::of(name), world) != 0
     }
     fn set_campaign_name(&mut self, name: &[u8]) {
         Ffi.tp_pgs_campaign_name(EeScreensShimText::of(name));
