@@ -19,6 +19,7 @@ mod golden;
 /// Serialises the golden replays (they set the process-wide default capacities).
 #[cfg(test)]
 static GOLDEN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+mod byte_text;
 mod fileio;
 #[cfg(test)]
 mod golden_store;
@@ -28,7 +29,8 @@ mod handle;
 mod record;
 mod wide;
 
-pub use fileio::{load_wide_text, save_wide_text};
+pub use byte_text::ByteText;
+pub use fileio::{load_text, load_wide_text, save_wide_text};
 pub use handle::*;
 #[cfg(test)]
 use record::set_default_allocation;

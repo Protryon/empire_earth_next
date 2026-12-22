@@ -45,8 +45,13 @@ fn read_long(file: &mut dyn FsFile, length: u32) -> Result<Vec<u8>> {
 /// payload even when it contains an early NUL. On failure the target is empty.
 pub fn load_wide_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
     text.clear();
-    let size = file.read_u32()? as usize;
-    if let Err(error) = read_claimed(text, size, Error::Failed, |out| file.read_text(out)) {
+    let size = file.read_u32()?;
+    read_text_of(file, size, text)
+}
+
+/// The `size` bytes after a stored length, up to their first NUL, converted when the file or the bytes ask for it.
+fn read_text_of(file: &mut dyn FsFile, size: u32, text: &mut Vec<u8>) -> Result<()> {
+    if let Err(error) = read_claimed(text, size as usize, Error::Failed, |out| file.read_text(out)) {
         text.clear();
         return Err(error);
     }
@@ -55,6 +60,17 @@ pub fn load_wide_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
         *text = converted;
     }
     Ok(())
+}
+
+/// Load a saved narrow string: [`load_wide_text`], except that a stored length of 0 is an empty string with no text
+/// to read. (A wide string asks its file for the 0 bytes, which fails at the end of a file.)
+pub fn load_text(file: &mut dyn FsFile, text: &mut Vec<u8>) -> Result<()> {
+    text.clear();
+    let length = file.read_u32()?;
+    if length == 0 {
+        return Ok(());
+    }
+    read_text_of(file, length, text)
 }
 
 /// Save the first NUL-delimited string. The byte count includes its terminator.
@@ -262,7 +278,50 @@ mod tests {
             let mut text = b"before".to_vec();
             let (r, _) = with_file(&data, |f| load_wide_text(f, &mut text));
             assert_eq!((r, text), (Err(Error::Failed), Vec::new()), "{length:#x}");
+            let mut text = b"before".to_vec();
+            let (r, _) = with_file(&data, |f| load_text(f, &mut text));
+            assert_eq!((r, text), (Err(Error::Failed), Vec::new()), "{length:#x}");
         }
+    }
+
+    /// [`ByteText`] reads and writes a file exactly as the narrow class did: the same results, text, bytes and calls.
+    #[test]
+    fn a_byte_text_loads_and_saves_as_the_narrow_string() {
+        use crate::ustring::ByteText;
+        let _g = crate::ustring::GOLDEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let stored = |length: u32, text: &[u8]| [&length.to_le_bytes()[..], text].concat();
+        let long = vec![b'q'; DIRECT_LENGTH as usize + 9];
+        for data in [
+            vec![],
+            vec![1, 0],
+            stored(0, b""),
+            stored(0, b"next"),
+            stored(1, b"\0"),
+            stored(4, b"abc\0"),
+            stored(3, b"abc"),
+            stored(6, b"ab\0cd\0next"),
+            stored(4, "\u{e9}t".as_bytes()),
+            stored(4, "\u{e9}t\0".as_bytes()),
+            stored(3, b"\xe9\xff\0"),
+            stored(3, b"a\xe2\x82"),
+            stored(9, b"short"),
+            stored(long.len() as u32, &long),
+        ] {
+            let mut old = Record::from_str_bytes("before");
+            let mut new = ByteText::from_bytes(b"before");
+            let (was, was_log) = with_file(&data, |f| ustring_load(&mut old, f));
+            let (is, is_log) = with_file(&data, |f| new.load(f));
+            let shown = &data[..data.len().min(16)];
+            assert_eq!((is, new.bytes(), is_log.log), (was, old.as_bytes(), was_log.log), "{shown:?}");
+        }
+        for text in [&b""[..], b"abc", b"a\0b", b"\xe9", "\u{20ac}".as_bytes(), &[b'n'; 255], &[b'n'; 256], &long] {
+            let (was, was_file) = with_file(&[], |f| ustring_save(&Record::from_bytes(text), f));
+            let (is, is_file) = with_file(&[], |f| ByteText::from_bytes(text).save(f));
+            assert_eq!((is, is_file.data, is_file.log), (was, was_file.data, was_file.log));
+        }
+        // the form itself, for when there is no class left to compare with
+        assert_eq!(with_file(&[], |f| ByteText::from_bytes(b"\xe9b").save(f)).1.data, [3, 0, 0, 0, 0xe9, b'b', 0]);
+        assert_eq!(with_file(&[], |f| ByteText::new().save(f)).1.data, [1, 0, 0, 0, 0]);
     }
 
     /// A long text is read whole, in pieces.
