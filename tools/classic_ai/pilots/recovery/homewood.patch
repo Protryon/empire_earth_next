@@ -1,0 +1,39 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -920,10 +920,14 @@
+         or not crosses_fight(zones, worker, first, view.time) or not quiet_tile(memory, worker) then
+         return first
+     end
++    -- Use the same home radius as the local mine check. A quiet
++    -- outpost can lose its protection before a crew returns.
++    local tx, ty = R.town(view)
++    if not tx then return first end
+     local drop, best = nil, 65
+     for _, d in ipairs(R.drops(false)) do
+         local dist = R.d2(worker.x, worker.y, d.x, d.y)
+-        if d.built and dist < best and quiet_tile(memory, d) then
++        if d.built and dist < best and R.d2(tx, ty, d.x, d.y) <= 144 and quiet_tile(memory, d) then
+             drop, best = d, dist
+         end
+     end
+@@ -932,7 +936,7 @@
+         local sites = {}
+         for _, id in ipairs(ai.resources{kind="wood", near={drop.x,drop.y,6}, limit=12}) do
+             local t = R.unit(id)
+-            if t and quiet_tile(memory, t) then sites[#sites+1] = t end
++            if t and R.d2(tx, ty, t.x, t.y) <= 144 and quiet_tile(memory, t) then sites[#sites+1] = t end
+         end
+         return sites
+     end)
+@@ -940,8 +944,9 @@
+     for _, t in ipairs(near) do
+         if R.d2(t.x, t.y, worker.x, worker.y) <= 100 and R.gatherers(t.id) < limit
+             and ai.reach(worker.x, worker.y, t.x, t.y) and not R.tower_risk(memory, worker, t, true) then
+-            print(string.format("classic_lua crew.near worker=%d at=%d,%d tree=%d dest=%d,%d to=%d localpos=%d,%d store=%d",
+-                worker.id, worker.x, worker.y, first.id, first.x, first.y, t.id, t.x, t.y, drop.id))
++            print(string.format("classic_lua crew.near worker=%d at=%d,%d tree=%d dest=%d,%d to=%d localpos=%d,%d store=%d site=%d,%d home=%d,%d",
++                worker.id, worker.x, worker.y, first.id, first.x, first.y, t.id, t.x, t.y, drop.id,
++                drop.x, drop.y, view.town_x, view.town_y))
+             return t
+         end
+     end

@@ -1,6 +1,7 @@
 -- Run from the repository root. Pass the candidate econ.lua.
 local root = "data/ai/classic_lua/"
-local nearby = arg[2] == "sidewood" or arg[2] == "firstwood" or arg[2] == "zonewood"
+local zones = arg[2] == "zonewood" or arg[2] == "homewood"
+local nearby = arg[2] == "sidewood" or arg[2] == "firstwood" or arg[2] == "zonemark" or zones
 local function module(name)
     local value = dofile(root .. name .. ".lua")
     package.loaded["classic_lua." .. name] = value
@@ -85,7 +86,25 @@ if nearby then
     end
     local original = "101,101,101,101"
     village()
+    if arg[2] == "zonemark" then
+        check(original, 1)
+        print("Classic wood observer checks passed")
+        return
+    end
     check("102,103,103,103", 1)
+    if arg[2] == "homewood" then
+        village()
+        view.town_x, view.town_y = 17, 9
+        check("102,103,103,103", 1)
+        village()
+        view.town_x, view.town_y = 18, 9
+        check(original, 0)
+        village()
+        -- The drop is at home but the two trees with room are outside.
+        view.town_x, view.town_y = 0, 19
+        counts[102], counts[103] = 6, 6
+        check(original, 1)
+    end
     if arg[2] == "firstwood" then
         village()
         R.add_idle(memory.rm, 1)
@@ -94,7 +113,7 @@ if nearby then
         village()
         R.refresh_lists(memory)
         check(original, 0)
-    elseif arg[2] == "zonewood" then
+    elseif zones then
         village()
         memory.rm.danger = {{x=21, y=13, t=99000, flee_radius2=16}}
         check(original, 0)

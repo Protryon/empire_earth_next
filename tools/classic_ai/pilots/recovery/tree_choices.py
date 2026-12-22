@@ -12,10 +12,18 @@ import arrivals
 import economy_windows
 import granary_pairs
 import game_log
+import redirected_crews
 import worker_orders
 
 
-def redirects(lines, seat, cutoff, *, local=False, bypass=False):
+def home_site(fields):
+    """The alternative tree and the completed drop must both be near the current town."""
+    tx, ty = map(int, fields["home"].split(","))
+    return min(tx, ty) >= 0 and all(arrival_paths.distance(fields["home"], fields[k]) <= 144
+                                     for k in ("site", "localpos"))
+
+
+def redirects(lines, seat, cutoff, *, local=False, bypass=False, home=False):
     """The trace describes a choice. A matching receipt tells us if the order took effect."""
     pending = None
     marker = "classic_lua crew.bypass " if bypass else "classic_lua crew.near "
@@ -31,6 +39,8 @@ def redirects(lines, seat, cutoff, *, local=False, bypass=False):
             u, v = map(int, fields["localpos"].split(","))
             if pending or fields["tree"] == fields["to"] or (x-tx)**2 + (y-ty)**2 <= 144 or (x-u)**2 + (y-v)**2 > 100:
                 raise ValueError(f"invalid local tree or missing receipt at {ms}")
+            if home and not home_site(fields):
+                raise ValueError(f"tree or drop outside town at {ms}")
             pending = ms, int(fields["worker"]), int(fields["tree"]), int(fields["to"])
         elif not local and verb == "next.print" and body.startswith("classic_lua arrival.split "):
             fields = game_log.kv(body)
@@ -88,6 +98,38 @@ def first_loads(lines, seat, start, targets, *, cutoff=None):
                 new_order_2m=sum(t <= start + 120_000 for t in until.values()),
                 wood_in_two_minutes=sum(n for t, _, n in loads if t <= start + 120_000),
                 wood_in_five_minutes=sum(n for _, _, n in loads))
+
+
+def first_crew(lines, seat, start, targets, cutoff):
+    """Compare the same workers after reassignment and the rest of the town over that interval."""
+    if not targets:
+        return dict(follow_ms=None, first_minute_lost=None, group_lost=None, group_paid=None, group_deposit=None,
+                    town_combat=None, home_combat=None, moving_combat=None, town_deposit=None, town_wood=None)
+    stop = min(cutoff, start + 300_000)
+    town = dict(town_combat=0, home_combat=0, moving_combat=0, town_deposit=0, town_wood=0)
+
+    def window():
+        for line in lines:
+            if " next.death " not in line and " deposit " not in line:
+                continue
+            e = worker_orders.EVENT.match(line)
+            if not e or int(e[2]) != seat or not start < int(e[1]) <= stop:
+                continue
+            yield line
+            if e[4] == "deposit":
+                fields = game_log.kv(e[5])
+                amount = int(fields["amount"])
+                town["town_deposit"] += amount
+                if fields["res"] == "3":
+                    town["town_wood"] += amount
+            elif (e[4] == "next.death" and e[5].startswith("unit=citizen ") and not game_log.off_map_citizen(e[5])
+                  and f" killer={3 - seat}:" in e[5]):
+                town["town_combat"] += 1
+                town["home_combat"] += game_log.death_location(e[5])["band"] == "land_combat_0_12"
+                town["moving_combat"] += game_log.kv(e[5])["now"] == "move"
+
+    crew = redirected_crews.follow(window(), seat, start, stop, targets)
+    return dict(follow_ms=stop - start, **crew, **town)
 
 
 def follow_cutters(lines, seat, cutoff, accepted, *, bypass, minutes=2):
@@ -228,7 +270,7 @@ def compare(control, candidate, prices, *, label="splitwood"):
     start, stop = int(old["first_sample_ms"]), int(old["last_sample_ms"])
     logs = [p / "game.log" for p in folders]
     local = label != "splitwood"
-    moves = list(redirects(game_log.path_lines(logs[1]), seat, stop, local=local))
+    moves = list(redirects(game_log.path_lines(logs[1]), seat, stop, local=local, home=label == "homewood"))
     accepted = [r for r in moves if r[4]]
     if next(redirects(game_log.path_lines(logs[0]), seat, stop, local=local), None):
         raise ValueError(f"unexpected redirect in {control}")
@@ -237,7 +279,7 @@ def compare(control, candidate, prices, *, label="splitwood"):
         check_first_command(game_log.path_lines(logs[0]), game_log.path_lines(logs[1]), seat,
                             accepted[0] if accepted else None, new["first_changed_tick_ms"])
         zones = list(zone_checks(game_log.path_lines(logs[1]), seat, stop))
-        if len(zones) != len(moves) or (label == "zonewood" and not all(z["inside"] for z in zones)):
+        if len(zones) != len(moves) or (label in ("zonewood", "homewood") and not all(z["inside"] for z in zones)):
             raise ValueError(f"unexpected diversion outside the withdrawal zone in {candidate}")
     if label == "firstwood" and len({r[1] for r in accepted}) != len(accepted):
         raise ValueError(f"repeated initial order in {candidate}")
@@ -267,6 +309,7 @@ def compare(control, candidate, prices, *, label="splitwood"):
         result.update(cutoff_ms=stop, cutter_minutes=minutes, delivered_wood=row["deposited_wood"],
                       net_wood_use=used, stock_wood=samples[b]["stock_wood"])
         if local:
+            result.update(first_crew(game_log.path_lines(log), seat, ms, targets, stop))
             result.update(arrival_paths.before_delivery(game_log.path_lines(log), row))
             first = zones[0] if zones else {}
             result.update(first_distance=first.get("distance"), first_radius=first.get("radius"),
@@ -286,6 +329,8 @@ if __name__ == "__main__":
                       help="compare firstwood in games from Prehistoric")
     mode.add_argument("--zone", action="store_const", dest="label", const="zonewood",
                       help="compare zonewood in games from Prehistoric")
+    mode.add_argument("--home", action="store_const", dest="label", const="homewood",
+                      help="compare homewood in games from Prehistoric")
     args = parser.parse_args()
     if args.local:
         rows = [row for old, new in args.pair for row in local_trees(old, new)]
