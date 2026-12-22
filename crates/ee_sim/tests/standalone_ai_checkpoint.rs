@@ -18,6 +18,7 @@ use ee_sim::{
     world::{game_hooks::WorldStore, outputs::Output},
     World,
 };
+use std::rc::Rc;
 use std::sync::Arc;
 
 fn id(slot: u8) -> PlayerId {
@@ -62,7 +63,7 @@ fn catalog() -> [Entry; 2] {
     })
 }
 
-fn install(slots: &[u8]) -> Arc<WorldStore> {
+fn install(slots: &[u8]) -> Rc<WorldStore> {
     let mut seats = vec![Seat::human(id(1))];
     for &slot in slots {
         seats.push(Seat::computer(
@@ -73,7 +74,7 @@ fn install(slots: &[u8]) -> Arc<WorldStore> {
     install_roster(Roster { seats, teams: vec![] })
 }
 
-fn install_roster(roster: Roster) -> Arc<WorldStore> {
+fn install_roster(roster: Roster) -> Rc<WorldStore> {
     let mut world = World::new();
     roster.install(&mut world).unwrap();
     for seat in roster.seats.into_iter().filter(|seat| seat.computer.is_some()) {
@@ -87,7 +88,7 @@ fn install_roster(roster: Roster) -> Arc<WorldStore> {
     modules.insert(r"ai\probe.lua".into(), Some(SCRIPT.to_vec()));
     world.ai_session().configure_modules(modules);
     world.set_standalone_rate(2, 1.);
-    Arc::new(WorldStore::new(world))
+    Rc::new(WorldStore::new(world))
 }
 
 fn start(store: &WorldStore) {
@@ -108,7 +109,7 @@ fn start(store: &WorldStore) {
     }
 }
 
-fn tick(store: &Arc<WorldStore>, mut replies: ReplyReplay) -> Vec<LlmRequestId> {
+fn tick(store: &Rc<WorldStore>, mut replies: ReplyReplay) -> Vec<LlmRequestId> {
     store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
     });

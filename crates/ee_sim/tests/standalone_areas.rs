@@ -254,7 +254,7 @@ fn saved_active_and_affecting_links_rebind_in_order_and_release_the_new_owner_on
 }
 
 struct Match {
-    store: std::sync::Arc<WorldStore>,
+    store: std::rc::Rc<WorldStore>,
     generator: UnitId,
     target: UnitId,
     round: ee_sim::scenario::round::OfflineRound,

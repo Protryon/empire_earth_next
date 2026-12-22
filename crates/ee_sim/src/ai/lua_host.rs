@@ -85,7 +85,7 @@ pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 #[derive(Clone)]
 pub(crate) enum BindingOwner {
     Game(&'static dyn crate::world::game_hooks::GameWorld),
-    Standalone(std::sync::Weak<crate::world::game_hooks::WorldStore>),
+    Standalone(std::rc::Weak<crate::world::game_hooks::WorldStore>),
 }
 
 impl BindingOwner {
@@ -1603,10 +1603,9 @@ mod tests {
     #[test]
     fn standalone_vm_releases_its_original_store_after_a_budget_error() {
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
 
-        let store = Arc::new(WorldStore::default());
-        let weak = Arc::downgrade(&store);
+        let store = Rc::new(WorldStore::default());
+        let weak = Rc::downgrade(&store);
         let mut gameplay = config(12);
         gameplay.open = opened(|l, _| {
             l.push_cfunction(Function::new::<TestCb<2>>());
@@ -1622,9 +1621,9 @@ mod tests {
             let (token, _) = script.binding(Some(&owner)).unwrap();
             assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), Some(17));
         }
-        assert_eq!(Arc::strong_count(&store), 1);
+        assert_eq!(Rc::strong_count(&store), 1);
         drop(store);
-        let replacement = Arc::new(WorldStore::default());
+        let replacement = Rc::new(WorldStore::default());
         replacement.update(|world| world.set_ai_seed(43));
         assert!(weak.upgrade().is_none());
         {
@@ -1638,14 +1637,14 @@ mod tests {
         use crate::world::game_hooks::WorldStore;
         use std::sync::Arc;
 
-        let store = Arc::new(WorldStore::default());
-        let weak = Arc::downgrade(&store);
+        let store = Rc::new(WorldStore::default());
+        let weak = Rc::downgrade(&store);
         let mut gameplay = config(12);
         gameplay.session = store.inspect(|world| world.ai_session().clone());
         gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
         let owner = BindingOwner::Standalone(weak.clone());
         thread_local! {
-            static DRIVER: RefCell<Option<Arc<WorldStore>>> = const { RefCell::new(None) };
+            static DRIVER: RefCell<Option<Rc<WorldStore>>> = const { RefCell::new(None) };
         }
         DRIVER.set(Some(store));
         let alive = Arc::new(Mutex::new(false));

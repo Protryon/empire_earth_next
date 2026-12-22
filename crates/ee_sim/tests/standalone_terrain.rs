@@ -13,9 +13,9 @@ use ee_sim::{
     world::game_hooks::WorldStore,
     World,
 };
-use std::sync::Arc;
+use std::rc::Rc;
 
-fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
+fn tick(store: &Rc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
     let outcome = offline::advance(store, offline::Inputs { weather: Some(climate.manager()), ..Default::default() })
         .unwrap()
         .unwrap();
@@ -27,7 +27,7 @@ fn tick(store: &Arc<WorldStore>, climate: &mut Climate) -> Vec<u32> {
 
 #[test]
 fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
-    let source = Arc::new(WorldStore::new(World::new()));
+    let source = Rc::new(WorldStore::new(World::new()));
     source.update(|world| world.restore_gameplay_seed(27));
     source.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
@@ -39,7 +39,7 @@ fn constructed_weather_resumes_without_rebuilding_map_or_graph() {
     let terrain = source.inspect(TerrainArchive::save).unwrap();
     let storms = weather.save(&source).unwrap();
 
-    let target = Arc::new(WorldStore::new(World::new()));
+    let target = Rc::new(WorldStore::new(World::new()));
     target.update(|world| {
         world.set_standalone_rate(1, 1.);
         world.install_legacy_physics(source.shared().clock.saved());

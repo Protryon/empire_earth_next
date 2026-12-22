@@ -216,7 +216,7 @@ fn tick_header(count: usize) -> TickHeader {
 }
 
 pub(super) struct Driver {
-    pub(super) store: std::sync::Arc<WorldStore>,
+    pub(super) store: std::rc::Rc<WorldStore>,
     delivered: Mutex<Vec<Output>>,
     processed: u32,
     reservations: u32,
@@ -456,7 +456,7 @@ impl Driver {
             }
         }
         Ok(Self {
-            store: std::sync::Arc::new(store),
+            store: std::rc::Rc::new(store),
             ambient,
             delivered: Mutex::default(),
             processed: 0,

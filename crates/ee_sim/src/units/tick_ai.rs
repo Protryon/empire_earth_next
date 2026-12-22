@@ -15,7 +15,8 @@ use crate::ai::next_game::{
 };
 use crate::tech::civ_file::Civilization;
 use crate::world::game_hooks::{Access, TickHost, WorldStore};
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 #[must_use]
 pub struct AiTick<'w> {
@@ -42,7 +43,7 @@ impl<'w> TickLog<'w> {
     /// in the same edit. The publication token lives until dispatch ends.
     pub(super) fn advance_ai(
         self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         processed: i32,
         scripts: Option<Scripts<'_>>,
         victory: Option<crate::units::game_over::OfflineVictory>,
@@ -82,7 +83,7 @@ impl<'w> AiTick<'w> {
     /// Commands that need game-only services still require publication.
     pub fn replay(
         self,
-        store: &Arc<WorldStore>,
+        store: &Rc<WorldStore>,
         catalog: &[Entry],
         civilizations: &BTreeMap<Vec<u8>, Civilization>,
         replies: &mut ReplyReplay,
@@ -130,7 +131,7 @@ fn check_store(owner: &dyn GameWorld, store: &WorldStore) -> Result<(), &'static
 enum Start<'s, 'store: 's> {
     Prepared(TurnInput<'s>),
     Offline {
-        store: &'store Arc<WorldStore>,
+        store: &'store Rc<WorldStore>,
         publication: &'s mut Option<crate::world::WorldRead<'store>>,
         time: u32,
         processed: i32,

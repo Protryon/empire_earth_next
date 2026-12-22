@@ -6,6 +6,7 @@ use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 use crate::records::{EeRtsWorldFields, EeWorldFields};
+use std::rc::Rc;
 
 #[repr(C)]
 #[derive(Default)]
@@ -1088,11 +1089,10 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
 #[should_panic(expected = "Lua writes require an active script command")]
 fn weak_lua_access_can_inspect_but_cannot_edit_its_store() {
     use crate::world::game_hooks::{GameWorld, WorldStore};
-    use std::sync::Arc;
 
-    let store = Arc::new(WorldStore::default());
+    let store = Rc::new(WorldStore::default());
     store.update(|world| world.set_ai_seed(91));
-    let weak = Arc::downgrade(&store);
+    let weak = Rc::downgrade(&store);
     let vm: &dyn GameWorld = &weak;
     assert_eq!(vm.inspect(|world| world.ai_game_seed), 91);
     vm.update(|world| world.set_ai_seed(11));
@@ -1101,10 +1101,9 @@ fn weak_lua_access_can_inspect_but_cannot_edit_its_store() {
 #[test]
 fn a_script_command_draws_on_its_world_without_tick_authority() {
     use crate::world::game_hooks::{GameWorld, WorldStore};
-    use std::sync::Arc;
 
-    let store = Arc::new(WorldStore::default());
-    let weak = Arc::downgrade(&store);
+    let store = Rc::new(WorldStore::default());
+    let weak = Rc::downgrade(&store);
     let token = WorldRead::unpublished().publication().read_for_vm(&weak);
     let vm: &dyn GameWorld = &weak;
     let command = token.script_command(vm).unwrap();
@@ -1126,10 +1125,9 @@ fn a_script_command_draws_on_its_world_without_tick_authority() {
 #[should_panic(expected = "foreign Lua command owner")]
 fn script_commands_reject_another_arenas_player_binding() {
     use crate::world::game_hooks::WorldStore;
-    use std::sync::Arc;
 
-    let original = Arc::new(WorldStore::default());
-    let replacement = Arc::new(WorldStore::default());
-    let token = WorldRead::unpublished().publication().read_for_vm(&Arc::downgrade(&original));
-    let _command = token.script_command(&Arc::downgrade(&replacement));
+    let original = Rc::new(WorldStore::default());
+    let replacement = Rc::new(WorldStore::default());
+    let token = WorldRead::unpublished().publication().read_for_vm(&Rc::downgrade(&original));
+    let _command = token.script_command(&Rc::downgrade(&replacement));
 }

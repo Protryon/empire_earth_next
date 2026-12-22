@@ -13,6 +13,7 @@ use ee_sim::{
     world::{game_hooks::WorldStore, Player, Unit, WorldView},
     World,
 };
+use std::rc::Rc;
 
 struct Session {
     owner: WorldStore,
@@ -3221,9 +3222,8 @@ fn walk_patrol(
         script,
         tick_driver::offline::{advance, Inputs, Server, UnitArchive},
     };
-    use std::sync::Arc;
-    let source = Arc::new(source);
-    let mut resumed = Arc::new(resumed);
+    let source = Rc::new(source);
+    let mut resumed = Rc::new(resumed);
     #[derive(Debug, PartialEq)]
     struct Sample {
         tile: (i32, i32),
@@ -3238,7 +3238,7 @@ fn walk_patrol(
         points: Vec<[f32; 3]>,
         target: u32,
     }
-    let tick = |store: &Arc<WorldStore>| {
+    let tick = |store: &Rc<WorldStore>| {
         store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
         });
@@ -3301,7 +3301,7 @@ fn walk_patrol(
             let server = Server::restore_turn(&fresh, &turn, None).unwrap();
             assert_eq!(server.checkpoint_turn(&fresh).unwrap(), turn);
             assert_eq!(fresh.inspect(capture), image);
-            resumed = Arc::new(fresh);
+            resumed = Rc::new(fresh);
             reloaded = true;
         }
     }

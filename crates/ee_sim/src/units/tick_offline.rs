@@ -9,7 +9,8 @@ use crate::{
     tech::civ_file::Civilization,
     world::game_hooks::WorldStore,
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub struct Scripts<'a> {
     pub catalog: &'a [Entry],
@@ -68,15 +69,11 @@ pub enum Error {
 /// yaw and [the storm schedule](Outcome::next_weather) into the next tick. An error stops the
 /// replay at the failing phase. Earlier edits remain committed, so recover
 /// from a checkpoint instead of retrying the input on this session.
-pub fn advance(store: &Arc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
+pub fn advance(store: &Rc<WorldStore>, input: Inputs<'_>) -> Result<Option<Outcome>, Error> {
     advance_started(store, input, false)
 }
 
-fn advance_started(
-    store: &Arc<WorldStore>,
-    mut input: Inputs<'_>,
-    server_turn: bool,
-) -> Result<Option<Outcome>, Error> {
+fn advance_started(store: &Rc<WorldStore>, mut input: Inputs<'_>, server_turn: bool) -> Result<Option<Outcome>, Error> {
     use crate::app::active::TurnSetup;
     let setup = if server_turn {
         TurnSetup::Server(input.round.as_mut().map(|round| &mut round.speed))

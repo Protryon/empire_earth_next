@@ -94,7 +94,7 @@ enum ReadSession<'w> {
     /// Pin only the arena identity. Every projection still borrows the live store.
     Live(&'w WorldStore),
     Host(&'w dyn Host),
-    StandaloneVm(std::sync::Weak<WorldStore>),
+    StandaloneVm(std::rc::Weak<WorldStore>),
     #[cfg(any(test, feature = "test-world"))]
     Fixture(&'w dyn GameWorld),
 }
@@ -164,7 +164,7 @@ impl WorldPublication {
     }
 
     /// Bind a fresh script callback to a weak store on the current thread.
-    pub(crate) fn read_for_vm(self, store: &std::sync::Weak<WorldStore>) -> WorldRead<'static> {
+    pub(crate) fn read_for_vm(self, store: &std::rc::Weak<WorldStore>) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::StandaloneVm(store.clone())) }
     }
 

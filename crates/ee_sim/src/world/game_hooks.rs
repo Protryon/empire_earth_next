@@ -8,6 +8,7 @@ use crate::tech::area_records::AreaRecords;
 use std::cell::{Cell, RefCell, RefMut};
 use std::ops::ControlFlow;
 use std::panic::Location;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// A queued media release must still observe shutdown if it began after
@@ -371,7 +372,7 @@ pub trait GameWorld {
 
 /// Owns the original store for one Lua-free command. Its access descriptor
 /// never exposes the driver or admits another physics tick.
-pub struct ScriptCommand(pub(super) Arc<WorldStore>);
+pub struct ScriptCommand(pub(super) Rc<WorldStore>);
 
 impl ScriptCommand {
     pub(crate) fn store(&self) -> &WorldStore {
@@ -392,7 +393,7 @@ impl GameWorld for ScriptCommand {
 pub enum Access<'a> {
     Standalone(&'a WorldStore),
     /// Lua callbacks may outlive a tick, but cannot keep their arena alive.
-    StandaloneVm(&'a std::sync::Weak<WorldStore>),
+    StandaloneVm(&'a std::rc::Weak<WorldStore>),
     ScriptCommand(&'a ScriptCommand),
     Connected(&'a dyn Host),
     #[cfg(any(test, feature = "test-world"))]
@@ -827,7 +828,7 @@ impl Default for WorldStore {
     }
 }
 
-impl GameWorld for std::sync::Weak<WorldStore> {
+impl GameWorld for std::rc::Weak<WorldStore> {
     fn access(&self, _: &'static Location<'static>) -> Access<'_> {
         Access::StandaloneVm(self)
     }
@@ -1040,7 +1041,7 @@ fn tick_resources_do_not_wait_for_world_edits_or_retain_the_rules() {
 
 #[test]
 fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
-    let store = Arc::new(WorldStore::default());
+    let store = Rc::new(WorldStore::default());
     let order = store.inspect(crate::World::gameplay_shuffle);
     store.update(|world| {
         world.observe_draws(|seed, world| {
@@ -1071,7 +1072,7 @@ fn shuffle_resumes_the_same_swap_sequence_after_an_observer_reseeds() {
 
 #[test]
 fn pending_draw_rejects_a_stale_session_before_and_after_delivery() {
-    let store = Arc::new(WorldStore::default());
+    let store = Rc::new(WorldStore::default());
     let other = WorldStore::default();
     let seed = || store.inspect(|world| world.gameplay_seed());
     let expected = ee_base::random::RandomStream::default();

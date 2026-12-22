@@ -35,14 +35,14 @@ use ee_base::math::um;
 #[derive(Clone, Copy)]
 enum VmSource<'a> {
     Game(&'static dyn crate::world::game_hooks::GameWorld),
-    Standalone(&'a Arc<crate::world::game_hooks::WorldStore>),
+    Standalone(&'a Rc<crate::world::game_hooks::WorldStore>),
 }
 
 impl VmSource<'_> {
     fn binding(self) -> lua_host::BindingOwner {
         match self {
             Self::Game(owner) => lua_host::BindingOwner::Game(owner),
-            Self::Standalone(store) => lua_host::BindingOwner::Standalone(Arc::downgrade(store)),
+            Self::Standalone(store) => lua_host::BindingOwner::Standalone(Rc::downgrade(store)),
         }
     }
 }
@@ -70,7 +70,7 @@ impl<'a> ScriptInputs<'a> {
     }
 
     pub(crate) fn standalone(
-        store: &'a Arc<crate::world::game_hooks::WorldStore>,
+        store: &'a Rc<crate::world::game_hooks::WorldStore>,
         world: &'a WorldRead<'a>,
         catalog: &'a [crate::ai::manifest::Entry],
     ) -> Self {

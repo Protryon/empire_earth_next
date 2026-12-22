@@ -14,6 +14,7 @@ use ee_sim::world::game_hooks::{Access, GameWorld, LocalHost, TickHost, WorldSto
 use ee_sim::world::Player;
 use ee_sim::World;
 use physics::{Driver, Event, AMBIENT, DECAY_MS, TICKS};
+use std::rc::Rc;
 
 fn set_fixture_clock(store: &WorldStore, edit: impl FnOnce(&mut ee_sim::units::physics_save::EeUnitsPhysicsSaved)) {
     store.update(|world| {
@@ -303,8 +304,8 @@ fn restored_computer_can_scan_before_collection_without_a_game_driver() {
         store
     }
 
-    let restored = std::sync::Arc::new(session(true));
-    let other = std::sync::Arc::new(session(false));
+    let restored = std::rc::Rc::new(session(true));
+    let other = std::rc::Rc::new(session(false));
     let mut replies = ee_sim::ai::llm::ReplyReplay::default();
     let shared = restored.shared();
     let other_shared = other.shared();
@@ -994,7 +995,7 @@ fn a_sweep_cannot_record_a_second_session_with_the_same_unit_ids() {
 #[test]
 fn weak_script_access_cannot_consume_a_physics_tick() {
     let driver = Driver::new(321);
-    let weak = std::sync::Arc::downgrade(&driver.store);
+    let weak = std::rc::Rc::downgrade(&driver.store);
     let shared = driver.store.shared();
     set_fixture_clock(&driver.store, |clock| clock.mTicksToProcess = 1);
     let before = shared.clock.saved();
@@ -1123,10 +1124,8 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
 
 #[test]
 fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
-    use std::sync::Arc;
-
     for (replace, enabled) in [(false, false), (false, true), (true, false)] {
-        let store = Arc::new(WorldStore::default());
+        let store = Rc::new(WorldStore::default());
         let shared = store.shared();
         store.update(|world| {
             world.set_physics_rate(2, 1.);
