@@ -415,19 +415,12 @@ pub(crate) fn selected_group_take_formation(
     set_player_formation_in(es_direct::current_player(sim_world) as u64, FormationOrder::Menu(formation), sim_world);
 }
 
-// ---- lobby options scratch (`kScratchLobbyCopy`, `kScratchLLOptions`, `kScratchLLCurrent`)
-
-type OptionsSlot = std::sync::OnceLock<usize>;
-static LOBBY_OPTIONS: OptionsSlot = OptionsSlot::new();
-static CURRENT_OPTIONS: OptionsSlot = OptionsSlot::new();
+// ---- lobby options scratch (`kScratchLobbyCopy`)
 
 fn new_options(sim_world: &ee_sim::World) -> usize {
     let key = gobj::new_options();
     options::init(sim_world.tech().epoch_count(), key);
     key
-}
-fn options_slot(slot: &OptionsSlot, sim_world: &ee_sim::World) -> usize {
-    *slot.get_or_init(|| new_options(sim_world))
 }
 pub(crate) fn lobby_copy_new(sim_world: &ee_sim::World) {
     let p = new_options(sim_world);
@@ -460,64 +453,32 @@ pub(crate) fn lobby_header_options(header: usize) -> usize {
     super::fs_direct::with_header(header, |h| h.options())
 }
 
-/// The save game file into `slot` (left as it was when the file is not found).
-fn open_into(file: EeScreensShimText, directory: EeScreensShimText, slot: &slots::FileSlot) -> ee_base::fs::Result<()> {
-    slot.set(find_save_game_file(file.bytes(), directory.bytes())?);
+/// The save game file as the lobby's loaded file (left as it was when the file is not found).
+pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
+    slots::LOBBY_FILE.set(find_save_game_file(file.bytes(), directory.bytes())?);
     Ok(())
 }
 
-pub(crate) fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
-    open_into(file, directory, &slots::LOBBY_FILE)
+/// The save game file the start checks; the caller deletes it.
+pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> {
+    find_save_game_file(file.bytes(), directory.bytes())
 }
 
-pub(crate) fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> {
-    open_into(file, directory, &slots::LL_CHECK)
-}
-
-pub(crate) fn ll_options_from_header(header: usize, sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        options_slot(&LOBBY_OPTIONS, sim_world),
-        super::fs_direct::with_header(header, |h| h.options()),
-        sim_world,
-    );
-}
-
-fn header_max_players(header: usize) -> i32 {
-    super::fs_direct::with_header(header, |h| h.read(|f| f.mNumPlayers)).wrapping_sub(1) as i32
-}
-
-pub(crate) fn ll_check_start(header: usize, sim_world: &ee_sim::World) -> bool {
-    persist_save::check_saved_options(
-        persist_save::Roster::read(options_slot(&LOBBY_OPTIONS, sim_world)),
-        persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared)),
-        true,
-        header_max_players(header),
-    )
-}
-
-pub(crate) fn ll_current_from_game(sim_world: &ee_sim::World) {
-    options::assign(
-        r::user_interface().owner,
-        options_slot(&CURRENT_OPTIONS, sim_world),
-        r::lobby_options_ptr(&sim_world.shared),
-        sim_world,
-    );
-}
-
-pub(crate) fn ll_current_load_type(load_type: u32, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::edit_options(options_slot(&CURRENT_OPTIONS, sim_world) as usize, |r| {
-        r.mLoadType = load_type
-    });
-}
-
-pub(crate) fn ll_check_load(header: usize, sim_world: &ee_sim::World) -> bool {
-    persist_save::check_saved_options(
-        persist_save::Roster::read(options_slot(&LOBBY_OPTIONS, sim_world)),
-        persist_save::Roster::read(options_slot(&CURRENT_OPTIONS, sim_world)),
-        false,
-        header_max_players(header),
-    )
+/// What keeps a save's players from the lobby's: against the lobby options with `load_type`, or as they are for the
+/// start's check.
+pub(crate) fn ll_problems(header: usize, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>, sim_world: &ee_sim::World) {
+    let (options, players) = super::fs_direct::with_header(header, |h| (h.options(), h.read(|f| f.mNumPlayers)));
+    let mut current = persist_save::Roster::read(r::lobby_options_ptr(&sim_world.shared));
+    if let Some(load_type) = load_type {
+        current.set_load_type(load_type);
+    }
+    let count = players.wrapping_sub(1) as i32;
+    lines.extend(persist_save::saved_options_problems(
+        persist_save::Roster::read(options),
+        current,
+        load_type.is_none(),
+        count,
+    ));
 }
 
 // ---- display, screens calls, mouse entities, PDCS, debug sound, texts, editor start

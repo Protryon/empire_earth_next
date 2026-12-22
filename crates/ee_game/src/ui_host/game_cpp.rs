@@ -218,6 +218,7 @@ plain_args!(
     ManagerKey,
     EventKey,
     Option<EventKey>,
+    Option<u32>,
     [Option<EventKey>; 4],
     HotKey,
     &[u32],
@@ -576,8 +577,6 @@ use crate::commands::ae_direct;
 use crate::editor::editor_more_direct;
 #[cfg(not(test))]
 use crate::editor::es_direct;
-#[cfg(not(test))]
-use crate::gamecpp::persist_save;
 #[cfg(not(test))]
 use crate::hud::mm_direct;
 #[cfg(not(test))]
@@ -1437,19 +1436,10 @@ shims! {
     @sim_world: &ee_sim::World; fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::ll_open_lobby;
     fn lobby_file() -> FileHandle = es_direct::lobby_file;
-    fn ll_check_clear() = es_direct::ll_check_clear;
-    fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<()> = ui15a_direct::ll_open_check;
-    fn ll_check_file() -> FileHandle = es_direct::ll_check_file;
-    @sim_world: &ee_sim::World; fn ll_options_from_header(header: usize) = ui15a_direct::ll_options_from_header;
-    fn ll_missing_clear() = persist_save::ll_missing_clear;
-    @sim_world: &ee_sim::World; fn ll_check_start(header: usize) -> bool = ui15a_direct::ll_check_start;
-    @sim_world: &ee_sim::World; fn ll_current_from_game() = ui15a_direct::ll_current_from_game;
-    @sim_world: &ee_sim::World; fn ll_current_load_type(load_type: u32) = ui15a_direct::ll_current_load_type;
-    @sim_world: &ee_sim::World; fn ll_check_load(header: usize) -> bool = ui15a_direct::ll_check_load;
-    fn lobby_missing_clear() = str_direct::lobby_missing_clear;
+    fn ll_open_check(file: EeScreensShimText, directory: EeScreensShimText) -> ee_base::fs::Result<FileHandle> = ui15a_direct::ll_open_check;
+    @sim_world: &ee_sim::World; fn ll_problems(header: usize, load_type: Option<u32>, lines: &mut Vec<Vec<u8>>) = ui15a_direct::ll_problems;
+    fn lobby_missing_set(lines: &[Vec<u8>]) = str_direct::lobby_missing_set;
     fn le_map_display(options: usize, out: EeScreensShimOut) = es_direct::le_map_display;
-    fn ll_missing_count() -> u32 = persist_save::ll_missing_count;
-    fn lobby_missing_add(index: u32) = persist_save::lobby_missing_add;
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;

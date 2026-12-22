@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 133 | 54 | 25 | 48 |
-| This lane's directories | 27 | 17 | 6 | 19 |
+| All of ee_game | 129 | 54 | 25 | 48 |
+| This lane's directories | 24 | 17 | 6 | 19 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -105,10 +105,10 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | one record of the script's run |
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
-| `BUILDER_CIV`, `LOBBY_OPTIONS`, `CURRENT_OPTIONS`, `PLACEMENT`, `SH_KEY` | `ui_host/ui15a_direct.rs` | UI | nothing | locals or fields of the screen that uses them |
+| `BUILDER_CIV`, `PLACEMENT`, `SH_KEY` | `ui_host/ui15a_direct.rs` | UI | nothing | locals or fields of the screen that uses them |
 | `MF_TILES` | same | UI | a wall preview: World work | a local buffer |
 | `BUILDER_MUSIC` | `ui_host/ui_calls.rs` | UI | the music calls | a field of the civilization builder |
-| `DEBUG_SOUND`, `LOBBY_FILE`, `LL_CHECK`, the four `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
+| `DEBUG_SOUND`, `LOBBY_FILE`, the four `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
 | the 9 cells; `EDITOR_PATHS`, `PICKER_PATH` | `ui_host/scratch` | thread local | - | return values |
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |
 | `TEXT`, `EDITOR_FILES`, `CAMPAIGN_FILES` | `ui_host/str_direct.rs` | UI | nothing | fields of the screens |

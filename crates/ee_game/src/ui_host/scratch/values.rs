@@ -48,9 +48,8 @@ impl<T: Copy + Default> Slot<T> {
 }
 /// The unit model sound the debug screen has selected.
 pub(crate) static DEBUG_SOUND: Slot<SoundObjectHandle> = Slot(Mutex::new(SoundObjectHandle::NONE));
-/// The lobby's loaded file and the start check's.
+/// The lobby's loaded file.
 pub(crate) static LOBBY_FILE: FileSlot = FileSlot::new();
-pub(crate) static LL_CHECK: FileSlot = FileSlot::new();
 
 // Reset and the picker enumerate synchronously on the UI thread. Keep
 // the paths on that thread with their result lists and drop the copied

@@ -559,14 +559,6 @@ pub fn lobby_copy_exists() -> bool {
     lobby_copy() != 0
 }
 
-pub fn ll_check_clear() {
-    slots::LL_CHECK.set(FileHandle::NULL)
-}
-
-pub fn ll_check_file() -> FileHandle {
-    slots::LL_CHECK.get()
-}
-
 pub fn sc_dsu_clear() {
     slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
