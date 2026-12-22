@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 132 reconstructions matched the original script
+All 139 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -1344,4 +1344,63 @@ cmp docs/classic_queue_pilot.csv "$danger/qopen/positions.csv"
 python3 -I "$recipes/queue_orders.py" --bank "$danger/qopen/bank" --swap "$danger/qopen/swap" \
     --seeds {500..503} > "$danger/qopen/orders.csv"
 cmp docs/classic_queue_pilot_orders.csv "$danger/qopen/orders.csv"
+```
+
+## Following the late win on 502
+
+Keep the [110-minute pilot](#starting-the-queue-tests-from-prehistoric)
+and extend its second seat twice. These runs start from Prehistoric.
+Only the game time limit changes.
+
+```bash
+for end in 9000 10800
+do
+    python3 -I "$runner/local_duel.py" "$danger/long-$end/502" \
+        --exe "$sim293" --incumbent "$danger/whole-livecash" --candidate "$qfix" \
+        --candidate-seat 2 --seed 502 --seconds "$end" --random-civ || exit 1
+done
+python3 -I - "$danger" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import extension_rows as er
+root = Path(sys.argv[1])
+a, b, c = [root / folder / "502" for folder in ("qopen/swap", "long-9000", "long-10800")]
+assert er.check_prefix(a, b)[1:] == (7737, 42661)
+result, ticks, events = er.check_prefix(b, c)
+assert (ticks, events) == (10544, 65772)
+assert result["winners"] == [2] and result["game_ms"] == 10027841
+PY
+```
+
+## Checking a stuck drop site
+
+Use the same scripts and replay tools as in the [four-map pilot](#starting-the-queue-tests-from-prehistoric).
+Create a verified save on 503 with the queue fix already active.
+The four modules in `qfix` stay in every variant. The recipes
+add a build observer, the possible actions and a version of
+the cancellation rule with the observer removed.
+
+```bash
+lua tools/classic_ai/build_crew_tests.lua
+common=(--exe "$sim293" --incumbent "$danger/whole-livecash" --candidate-seat 2)
+source503="$danger/qbuild/503"
+python3 -I "$runner/local_duel.py" "$source503" "${common[@]}" \
+    --candidate "$qfix" --seed 503 --random-civ --seconds 6600 --verify-save-at-ms 5100000 || exit 1
+cmp "$danger/qopen/swap/503/ticks" "$source503/ticks" || exit 1
+crew="$danger/crew"
+trials=()
+for tag in watchbuild clearcrew offsite nearcrew centercrew clearstore
+do
+    dest="$crew/$tag/503.2.5100"
+    python3 -I "$runner/local_trial.py" "$dest" --source "$source503" "${common[@]}" \
+        --control "$qfix" --candidate "$danger/move-policies/$tag/classic_lua" \
+        --at-ms 5100000 --until-seconds 6600 || exit 1
+    if [[ "$tag" != clearstore ]]; then trials+=(--trial "$tag" "$dest"); fi
+done
+cmp "$source503/resume-5100000/ticks" "$crew/watchbuild/503.2.5100/ticks" || exit 1
+cmp "$crew/clearcrew/503.2.5100/ticks" "$crew/clearstore/503.2.5100/ticks" || exit 1
+python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --metal --fishing --supply \
+    "${trials[@]}" > "$crew/positions.csv"
+cmp docs/classic_build_crew.csv "$crew/positions.csv"
 ```

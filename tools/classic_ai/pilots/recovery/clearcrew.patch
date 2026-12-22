@@ -1,0 +1,59 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -890,6 +890,47 @@
+     end
+ end
+
++-- Gatherers can join construction on their way to storage. A blocked
++-- settlement can draw in many workers without any stalled flag.
++local function check_storage(view, memory, ids, targets)
++    local bm, waiting = M.state(memory), nil
++    for _, id in ipairs(ai.units{type = {C.settlement, C.town_center}, built = false}) do
++        local b = ai.unit(id)
++        if b ~= nil and b.hp == 1 and not b.pending and not b.built then
++            local crew = {}
++            for k, worker in ipairs(ids) do
++                if targets[k] == id then crew[#crew + 1] = worker end
++            end
++            if #crew >= 8 then
++                local loc = ai.get(crew, {"action", "x", "y"})
++                local near = 0
++                for k = 1, #crew do
++                    if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 9 then
++                        near = near + 1
++                    end
++                end
++                if near >= 8 then
++                    local since = bm.blocked and bm.blocked[id] or view.time
++                    if view.time - since >= 60000 then
++                        if ai.delete({id}) == "ok" then
++                            local key = string.format("%s@%d,%d", b.type, b.x, b.y)
++                            bm.stalls = bm.stalls or {}
++                            bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
++                            print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
++                                id, b.type, b.x, b.y, near, view.time - since))
++                        end
++                    else
++                        waiting = waiting or {}
++                        waiting[id] = since
++                    end
++                end
++            end
++        end
++    end
++    bm.blocked = waiting
++end
++
++
+ -- Update: every 3 s the first buildable request of each epoch to the current one (up to 4 tried; one started),
+ -- the builders every 2 minutes
+ -- CancelStalledBuilds: a builder waiting for its foundation's site to clear while another unit holds it (the record's
+@@ -938,6 +979,8 @@
+             end
+         end
+     end
++
++    check_storage(view, memory, ids, cols.target)
+     local done = {}
+     for k = 1, #ids do
+         local target = cols.target[k]

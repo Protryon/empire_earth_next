@@ -1,0 +1,40 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -907,6 +907,37 @@
+         return
+     end
+     local cols = ai.get(ids, {"stalled", "target"})
++    if view.time % 30000 < 3078 then
++        local work = ai.get(ids, {"action", "x", "y"})
++        local sites = {}
++        for k, id in ipairs(ids) do
++            local target = cols.target[k]
++            if work.action[k] == "build" and target ~= nil then
++                local s = sites[target]
++                if s == nil then
++                    s = {b=ai.unit(target), count=0, near=0, stalled=0, workers={}}
++                    sites[target] = s
++                end
++                local b = s.b
++                if b ~= nil then
++                    s.count = s.count + 1
++                    if R.d2(b.x, b.y, work.x[k], work.y[k]) <= 9 then s.near = s.near + 1 end
++                    if cols.stalled[k] then s.stalled = s.stalled + 1 end
++                    if #s.workers < 6 then
++                        s.workers[#s.workers+1] = string.format("%d:%d,%d", id, work.x[k], work.y[k])
++                    end
++                end
++            end
++        end
++        for _, id in ipairs(ai.keys(sites)) do
++            local s, b = sites[id], sites[id].b
++            if b and (s.count >= 4 or M.patch_drop(memory, b.type)) then
++                print(string.format("classic_lua build.crew id=%d class=%s x=%d y=%d hp=%s max=%s pending=%s built=%s n=%d near=%d stalled=%d workers=%s",
++                    id, b.type, b.x, b.y, tostring(b.hp), tostring(b.hp_max), tostring(b.pending), tostring(b.built),
++                    s.count, s.near, s.stalled, table.concat(s.workers, "/")))
++            end
++        end
++    end
+     local done = {}
+     for k = 1, #ids do
+         local target = cols.target[k]

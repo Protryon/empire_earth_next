@@ -163,6 +163,19 @@ had seven boats. This one pair accounts for 23,965 of the net
 decline. On **503 p2** wood deliveries fell by 6,533. At 110
 minutes there were 61 citizens on build or repair goals for a
 town with two unfinished buildings. The control had zero builders.
+One [blocked settlement](CLASSIC_BLOCKED_STORAGE.md) accounted
+for all 61 at the 109-minute inspection.
+
+### Was the lost win on 502 a timeout?
+
+Yes. At 150 minutes seat one had three land workers, seven boats
+and no army. Seat two had 229 land workers, 14 boats and 111
+military units. Seat two won at **167:07.841**, 58:35.760 later
+than in the control. The pilot table keeps the original time
+limit. Both [longer runs](CLASSIC_SUPPLY_TESTS.md#following-the-late-win-on-502)
+reproduced every earlier tick and non-profile game and AI event.
+The first extension matched 7,737 ticks and 42,661 events.
+The second matched 10,544 ticks and 65,772 events.
 
 [Recreate the probes and replays](CLASSIC_SUPPLY_TESTS.md#checking-producer-queues)
 or [run fresh games](CLASSIC_SUPPLY_TESTS.md#starting-the-queue-tests-from-prehistoric).

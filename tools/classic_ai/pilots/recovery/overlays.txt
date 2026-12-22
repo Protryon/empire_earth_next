@@ -130,3 +130,10 @@ watchready - units@6d348ef447 +
 soldierfirst watchready +
 watchbarracks - units@6d348ef447 +
 freshbarracks watchbarracks +
+watchbuild - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa build@e895f9c1fa +
+clearcrew watchbuild +
+offsite clearcrew +
+centercrew offsite +
+nearcrew offsite +
+watchbuildgold - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa econ@e895f9c1fa +
+clearstore - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa build@e4f918fa0f

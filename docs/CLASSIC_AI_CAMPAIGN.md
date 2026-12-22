@@ -70,6 +70,11 @@ to one Barracks while another stood idle. Reading each updated
 queue let both start immediately. The first Maceman appeared
 31.8 seconds earlier.
 
+On a fresh map a [single wood settlement](CLASSIC_BLOCKED_STORAGE.md)
+at one HP attracted 61 builders. Canceling it after a minute
+with eight or more builders on site returned the crew to work.
+They delivered 6,743 more resources over the replay.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete
