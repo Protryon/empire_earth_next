@@ -333,7 +333,7 @@ fn posted_move_retains_the_section_after_pickup_returns() {
 
 impl core::fmt::Debug for SewActionRef {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("SewActionRef").field(&std::sync::Arc::as_ptr(&self.0)).finish()
+        f.debug_tuple("SewActionRef").finish_non_exhaustive()
     }
 }
 

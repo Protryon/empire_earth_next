@@ -127,7 +127,7 @@ impl PaintRef {
 
 impl core::fmt::Debug for PaintRef {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_tuple("PaintRef").field(&std::sync::Arc::as_ptr(&self.0)).finish()
+        f.debug_tuple("PaintRef").finish_non_exhaustive()
     }
 }
 
