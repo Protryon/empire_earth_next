@@ -866,10 +866,10 @@ impl PhysicsPlat for Plat {
         ee_base::plat_core::time::sleep(milliseconds);
     }
     fn sim_mode(&mut self) -> bool {
-        ee_base::plat_core::sim::SIM_MODE.get() != 0
+        ee_base::plat_core::sim::SIM_MODE.get()
     }
     fn sim_run(&mut self) -> bool {
-        ee_base::plat_core::sim::SIM_RUN.get() != 0
+        ee_base::plat_core::sim::SIM_RUN.get()
     }
     fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {

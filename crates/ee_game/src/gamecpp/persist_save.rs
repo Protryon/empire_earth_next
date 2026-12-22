@@ -173,7 +173,7 @@ fn trim_auto_saves(pattern: &[u8], directory: &[u8], max: u32) {
     let volume = startup_path(false);
     let start = startup_path(true);
     dir.0.directory.assign_bytes(directory);
-    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, &volume, &start).code() as i64;
+    let mut r = dir.0.first_file(pattern_c.as_c_str(), &mut file.0, volume, start).code() as i64;
     while r == PF_OK {
         files.push_back(TempSpec::clone_from(&file.0));
         if files.len() as u32 > max {
@@ -1180,9 +1180,7 @@ fn delete_text_twin(s: &ee_base::fs::spec::FileSpec) {
     #[cfg(not(test))]
     if let Some(path) = path {
         let name = std::ffi::CStr::from_bytes_until_nul(&path).expect("text_twin_path appends NUL");
-        if let Err(error) = ee_base::plat_sys::game_file::delete_file(name.to_bytes()) {
-            ee_base::error::record_native_error(error.raw_os_error().unwrap_or(0) as u32);
-        }
+        let _ = ee_base::plat_sys::game_file::delete_file(name.to_bytes()); // most saves have no text twin
     }
     #[cfg(test)]
     let _ = path;

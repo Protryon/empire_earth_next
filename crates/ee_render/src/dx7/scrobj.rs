@@ -329,12 +329,6 @@ mod platform {
         }
         fn failed(&mut self) {
             (self.error)(&std::mem::take(&mut self.last_error));
-            // Windows: the system's last error (POSIX has none to record)
-            #[cfg(windows)]
-            ee_base::error::record_native_error(
-                std::io::Error::last_os_error().raw_os_error().map_or(0, |code| code as u32),
-            );
-            ee_base::error::native_error();
         }
         fn shown(&mut self) {
             plat::show_cursor(false);

@@ -627,10 +627,9 @@ pub fn settings_window_mode() -> u32 {
 
 /// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
 pub fn civ_builder_points() -> i32 {
-    ee_data::tables::world_entry_or_default(
-        ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32,
-    )
-    .mLongValue
+    crate::gamecpp::database::data()
+        .entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
+        .mLongValue
 }
 
 /// Release the manager borrow before the file lookup.
@@ -700,7 +699,7 @@ pub fn gt_audio_device(out: EeScreensShimOut) {
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
 fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables::EeDataWorldEntry {
-    ee_data::tables::world_entry_or_default(id as u32)
+    crate::gamecpp::database::data().entry(id as u32)
 }
 
 /// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
@@ -716,10 +715,10 @@ pub fn gv_speed_low() -> f32 {
 /// The in-game speed's highest: the rules' last speed (the lobby's list's last entry), else the world table's
 /// `GetFloatValue2(kWorldGameSpeedRange)`. The rules extend past the retail 2.5 once a faster speed is added.
 pub fn gv_speed_high() -> f32 {
-    let speeds = &ee_data::ffi::game_rules().game_options.speeds;
-    speeds.last().map_or_else(
-        || world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2,
-        |s| s.factor.as_float(),
+    let data = crate::gamecpp::database::data();
+    data.rules.game_options.speeds.last().map_or_else(
+        || data.entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange as u32).mFloatValue2,
+        |s| data.rule_float(&s.factor),
     )
 }
 
@@ -1156,7 +1155,7 @@ pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
 
 /// `EEGetPlayerColor(player)`'s channel `k`.
 fn player_colour_channel(player: u32, k: usize) -> f32 {
-    let rgb = ee_data::tables::player_color(player as u32 as usize, 0);
+    let rgb = crate::gamecpp::database::data().player_color(player as u32 as usize, 0);
     rgb[k]
 }
 
@@ -1336,7 +1335,7 @@ pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(global: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global) == 0
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.

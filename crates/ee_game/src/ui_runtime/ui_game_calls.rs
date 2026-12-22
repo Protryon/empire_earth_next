@@ -104,10 +104,7 @@ pub(crate) fn file_op<C: Cpp + ?Sized>(c: &mut C, op: u32, file: FileHandle, b: 
             c.header_delete(header);
             ok as i64
         }
-        EE_SCREENS_UG_OP_FILE_IS_SCENARIO => {
-            let length = c.ug_file_name_length(file);
-            (c.ug_file_scenario_at(file) < length) as i64
-        }
+        EE_SCREENS_UG_OP_FILE_IS_SCENARIO => c.ug_file_is_scenario(file) as i64,
         EE_SCREENS_UG_OP_LOAD_OPTIONS => {
             c.options_set_load_type(b as i32, sim_world);
             c.options_map_type_from_file(file, sim_world);
@@ -130,7 +127,7 @@ mod tests {
     fn a_file_is_a_scenario_when_its_name_holds_the_extension() {
         let sim_world = &mut ee_sim::World::new();
         let mut fake = Fake::default();
-        fake.answer("ug_file_name_length", &[10, 10]).answer("ug_file_scenario_at", &[6, -1]);
+        fake.answer("ug_file_is_scenario", &[1, 0]);
         let file = FileHandle::from_raw(5);
         assert_eq!(file_op(&mut fake, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0, sim_world), 1);
         assert_eq!(file_op(&mut fake, EE_SCREENS_UG_OP_FILE_IS_SCENARIO, file, 0, sim_world), 0);
