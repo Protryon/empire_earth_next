@@ -68,7 +68,6 @@ macro_rules! open_findings {
 }
 
 open_findings! {
-    nested_ticks = "nested-ticks",
     recording_size = "recording-size",
     recording_truncated = "recording-truncated",
     archive_offset_overflow = "archive-offset-overflow",
@@ -100,6 +99,7 @@ fixed_findings! {
     gltf_vertex_starts = "gltf-vertex-starts",
     gltf_declared_counts = "gltf-declared-counts",
     gltf_cycle_check = "gltf-cycle-check",
+    nested_ticks = "nested-ticks",
 }
 
 /// Every open finding has its test and is in the document, and the runner recognizes its inputs.

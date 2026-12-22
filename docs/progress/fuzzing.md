@@ -55,10 +55,6 @@ in the code, not tried, unless it says so.
   for a file that ends early.
 - Nothing in the game starts a playback today (`playback_mode_file` has no caller outside its module).
 
-**`nested-ticks`** (`packet_factory`). Confirmed: 1,500 ticks inside each other (20 KB) allocate over 256 MiB, 4,900
-over 4 GiB, since every level copies what is inside it. On a 1 MiB stack 3,000 also overflow it (dev profile).
-- Where: `netrecord::build`. A datagram is at most 512 bytes (about 38 levels), so only a recording could carry it.
-
 **`quoted-delete`** (`numbers`). Confirmed: a text with U+007F.
 - Where: `ee_data/src/text.rs` `quote_text` writes the character as it is and `parse_yaml` refuses it, so a saved
   civilization with it in its name would not load again. Write it as `\x7f`.
@@ -90,6 +86,9 @@ Later, on the same branch:
   and its buffers. A base64 buffer longer than its text is refused before it is allocated.
 - `gltf-cycle-check` (`gltf`, `glb`): the search for a circle of nodes walked to the root from every node, 4.8 s for a
   chain of 40,000. It walks each node once now.
+- `nested-ticks` (`packet_factory`): 1,500 ticks inside each other (20 KB) allocated over 256 MiB, as every level copied
+  what was inside it. A tick or a tick's answer inside another is refused now, with the message around it. Only the
+  host makes the one and only a client the other, and neither ever queues them as inputs.
 
 By this lane, in `ee_sim`'s save readers. Their tests are beside the readers.
 

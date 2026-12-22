@@ -102,6 +102,11 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
                     if !nemsg::is_defined(rest[1]) {
                         break;
                     }
+                    // Only the host makes ticks and only a client answers them: neither is ever an input. Each level
+                    // would copy all that is inside it.
+                    if carries_inputs(rest[1]) {
+                        return 0;
+                    }
                     let input = nemsg::convert_memory(rest, recording);
                     if input == 0 {
                         return 0;
@@ -115,6 +120,12 @@ pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -
         }
     }
     RECORDS.insert(r)
+}
+
+/// Whether a message is a list of other messages: the communications tick and its response.
+fn carries_inputs(t: u8) -> bool {
+    matches!(t, 0x20..=0x3c)
+        && (0..ee_netmsg_ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
 }
 
 pub fn new_filled(message_type: u8, values: &[i64], strings: &[&[u8]]) -> usize {
@@ -380,7 +391,7 @@ mod tests {
                 r.strings[0] = b"version".to_vec();
                 r.strings[1] = b"player".to_vec();
             });
-            if (0..ty.wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS) {
+            if carries_inputs(t) {
                 assert_eq!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])), OK);
             }
             let wire = nemsg::export_msg_bytes(m);
@@ -420,6 +431,20 @@ mod tests {
         // outside both factories' ranges, and unassigned inside each
         for unknown in [0xfe, 0x2c, 0xc2] {
             keeps_the_input_before(unknown);
+        }
+    }
+
+    #[test]
+    fn a_received_tick_inside_a_tick_is_refused() {
+        assert!((0..=u8::MAX).filter(|&t| carries_inputs(t)).eq([0x26, 0x27]));
+        for outer in [0x26, 0x27] {
+            for inner in [0x26, 0x27] {
+                let (tick, input) = (new_filled(outer, &[], &[]), new_filled(inner, &[], &[]));
+                assert_eq!(add_player_input(tick, input), OK);
+                let wire = nemsg::export_msg_bytes(tick);
+                nemsg::release(tick);
+                assert_eq!(build(&wire, None), 0, "{inner:#x} in {outer:#x}");
+            }
         }
     }
 

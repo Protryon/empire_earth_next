@@ -24,12 +24,6 @@ pub struct Known {
 
 pub const KNOWN: &[Known] = &[
     Known {
-        id: "nested-ticks",
-        targets: &["packet_factory"],
-        shows: Shows::Skip(nested_ticks),
-        inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
-    },
-    Known {
         id: "recording-size",
         targets: &["recording"],
         shows: Shows::Skip(recording_size),
@@ -125,6 +119,11 @@ pub const FIXED: &[Fixed] = &[
         },
     },
     Fixed { id: "gltf-cycle-check", target: "gltf", inputs: || vec![node_chain(40_000)] },
+    Fixed {
+        id: "nested-ticks",
+        target: "packet_factory",
+        inputs: || vec![(0..1500).fold(tick_of(b"", 0), |inner, _| tick_of(&inner, 1))],
+    },
 ];
 
 /// The open finding whose inputs must not be run, if `data` is one.
@@ -169,24 +168,6 @@ fn tick_of(inputs: &[u8], count: u8) -> Vec<u8> {
             return data;
         }
     }
-}
-
-/// How deep ticks lie in ticks, each the first of its tick's inputs.
-fn nested_ticks(mut data: &[u8]) -> bool {
-    let tick = tick();
-    for _ in 0..128 {
-        if data.get(1) != Some(&tick) {
-            return false;
-        }
-        let Ok(message) = ffi::try_import(ffi::ee_netmsg_class_of_type(tick), data) else { return false };
-        let first = message.members.iter().find_map(|m| match m {
-            Incoming::Inputs { offset, count: 1.. } => Some(offset + 1),
-            _ => None,
-        });
-        let Some(first) = first else { return false };
-        data = &data[first..];
-    }
-    true
 }
 
 /// Seven bytes of a transfer record, then a closed socket read until their count passes the record's size.
