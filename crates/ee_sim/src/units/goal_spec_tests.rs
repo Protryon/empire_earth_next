@@ -127,15 +127,18 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
 fn missing_required_target_does_not_allocate_a_goal() {
     use crate::units::goal_obj;
     let before = goal_obj::ee_units_goal_counter();
-    assert!(crate::world::game_hooks::with_world_mut(|sim_world| new_goal(
-        &EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true },
-        sim_world
-    ))
-    .is_null());
+    assert_eq!(
+        crate::world::game_hooks::with_world_mut(|sim_world| new_goal(
+            &EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true },
+            sim_world
+        )),
+        None
+    );
     assert_eq!(goal_obj::ee_units_goal_counter(), before);
     let goal =
         crate::world::game_hooks::with_world_mut(|sim_world| new_goal(&EeGoalSpec::Explore { b1c: true }, sim_world))
-            as usize as u64;
+            .expect("exploration goal")
+            .to_raw();
     let fields = crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(goal, sim_world)).unwrap();
     assert_eq!(fields.kind, GOAL_EXPLORE);
     assert!(fields.b1c);
