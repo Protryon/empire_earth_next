@@ -404,8 +404,7 @@ pub enum Access<'a> {
     Fixture,
 }
 
-/// A synchronous change to host-owned records. These writes must be
-/// visible to the next scenario instruction in the same simulation edit.
+/// A scenario's change to the published header, visible to its next instruction.
 #[derive(Clone, Copy, Debug)]
 pub enum ScenarioHeader {
     Cinematic(bool),
@@ -417,12 +416,6 @@ pub enum ScenarioHeader {
 /// Output delivery can reenter gameplay. Bind any network destination
 /// before releasing the store, then consume the records without its lock.
 pub trait OutputSink {
-    /// Apply directly under the host's record locks, without borrowing the arena.
-    /// Hosts with no published game header never receive these writes.
-    fn scenario_header(&self, _change: ScenarioHeader) {
-        panic!("scenario requires a live host header");
-    }
-
     fn deliver(&self, batch: OutputBatch<'_>);
     fn deliver_in(&self, batch: OutputBatch<'_>, _world: &mut crate::World) {
         self.deliver(batch);

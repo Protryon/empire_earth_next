@@ -107,6 +107,16 @@ These go with the `WorldStore`. A retained `WorldPublication` reads the records 
 - The clock is published the same way: `ee_game` copies it after each edit.
 - The game's options records are still callbacks to the host, not fields.
 
+The readers move first and the storage last: `WorldRead::view` returns a view with no World at hand, so it cannot
+outlive the lock. Each step lands on its own.
+
+1. `scenario/` (done). An operation keeps a `Header` across its edits, and `Header::of(world)` reads the records as they
+   are now. A debug build stops if the World belongs to another session than the header.
+   `World::project_header` is the one way a scenario changes the records; the `OutputSink` no longer has a part in it.
+2. `units/`, `app/`, `netmsg/`: `WorldRead::view()` becomes `view_in(world)`.
+3. `ai/`, after the player handles' slice there.
+4. The records become fields, `view` and the two locks go, and `ee_game` publishes a copy for its readers with no World.
+5. The clock.
 ## The minimap
 
 Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is
@@ -157,6 +167,11 @@ acceptable.
    `lend`, `update`, `inspect`, for a whole tick, and around the delivery of outputs.
 4. `OutputBatch` loses its guard, `borrowed_on_current_thread` asks the host's mutex, and `GameWorld` drops `Sync`.
    About 15 test fixtures build `Access::Connected` by hand and change with it.
+
+## Checks of the unit notes (2026-12-22)
+
+On `8cb0bfad9d` (the unit notes on `c07361c585`): the tests of `ee_sim` and `ee_game` pass (8,295), and so do
+`cargo check --workspace --all-targets`, rustfmt and `sim_locks.py` (30 names in 6 files).
 
 ## Checks of the second round (2026-12-22)
 

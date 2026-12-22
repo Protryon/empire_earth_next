@@ -929,18 +929,16 @@ pub fn transfer_text(
     action: ee_sim::scenario::text_file::Action,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
-    crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| {
-        file.with(|file| {
-            gc::scenario_text::transfer_text(
-                owner,
-                scope.view(),
-                Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
-                file.spec_mut(),
-                action,
-                sim_world,
-            )
-        }) as i64
-    })
+    file.with(|file| {
+        gc::scenario_text::transfer_text(
+            owner,
+            sim_world.published(),
+            Some(ee_sim::ids::ScenarioManagerId::from_raw(manager as u64).expect("live text manager")),
+            file.spec_mut(),
+            action,
+            sim_world,
+        )
+    }) as i64
 }
 
 /// A memory file's position (0 when it has none).

@@ -17,6 +17,8 @@ struct Table {
     players: usize,
     files: Files,
     header: Option<Box<crate::world::view_tests::FakeWorld>>,
+    /// `header`, once it is published in the World of the test.
+    published: Option<crate::world::Header>,
     physics: Option<super::super::entry::ScenarioPhysics>,
 }
 
@@ -77,9 +79,7 @@ impl CaptureWorld for Table {
     type Files = Files;
     fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
         {
-            let mut scene = crate::scenario::world_views::fixture_scene(
-                self.header.as_deref().map(crate::world::WorldView::fixture),
-            );
+            let mut scene = crate::scenario::world_views::fixture_scene(self.published);
             scene.physics = self.physics;
             (scene, &mut self.files)
         }
@@ -88,7 +88,7 @@ impl CaptureWorld for Table {
     fn seed(&mut self, _: &crate::World) -> u32 {
         self.seed
     }
-    fn scene(&mut self) -> CaptureScene {
+    fn scene(&mut self, _: &crate::World) -> CaptureScene {
         CaptureScene { manager: self.manager, cinematic: self.header.as_ref().is_some_and(|w| w.fields.mInCinematic) }
     }
     fn player_count(&mut self, _sim_world: &crate::World) -> usize {

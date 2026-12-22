@@ -84,6 +84,11 @@ impl ClockObservation {
         self.0.ptr_eq(&other.0)
     }
 
+    /// Which session this observes. The allocation stays reserved while an observation exists.
+    pub(crate) fn session(&self) -> usize {
+        self.0.as_ptr() as usize
+    }
+
     pub(crate) fn observes(&self, clock: &SessionClock) -> bool {
         std::ptr::eq(self.0.as_ptr(), clock)
     }
