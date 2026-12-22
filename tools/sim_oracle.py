@@ -551,8 +551,19 @@ def saveload(a):
 
 def reload(a):
     """reload: each engine's games with the script host kept and with a new one every turn. -> the exit code."""
+    return compare_kinds(a, {"kept": {"EE_AI_RELOAD": "0"}, "new": {"EE_AI_RELOAD": "1"}})
+
+
+def scripts(a):
+    """scripts: each engine's games with the scripts of the first folder and with those of each other. -> the exit
+    code."""
+    return compare_kinds(a, {folder.name: {"EE_AI_SCRIPTS": str(folder.resolve())} for folder in a.folders})
+
+
+def compare_kinds(a, kinds):
+    """Each engine's games once per kind (its environment); every kind must equal the first. -> the exit code."""
     engines, seed_list = [e for e in a.engines.split(",") if e], seeds(a.seeds)
-    kinds = {"kept": {"EE_AI_RELOAD": "0"}, "new": {"EE_AI_RELOAD": "1"}}
+    first, *others = kinds
 
     def play(job):
         engine, kind, seed = job
@@ -563,12 +574,13 @@ def reload(a):
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         for engine, kind, seed, code, _ in ex.map(play, [(e, k, s) for e in engines for s in seed_list for k in kinds]):
             if code != 0:
-                print(f"{engine} seed {seed} ({kind} host): exit {code}", flush=True)
+                print(f"{engine} seed {seed} ({kind}): exit {code}", flush=True)
                 failed += 1
     for engine in engines:
-        print(f"== {engine}: the script host kept, and a new one every turn")
-        failed += compare_ticks(*(OUT / f"{a.name}-{engine}-{kind}" for kind in kinds), seed_list)
-    print(f"reload: {'FAIL' if failed else 'PASS'}")
+        for kind in others:
+            print(f"== {engine}: {first} and {kind}")
+            failed += compare_ticks(*(OUT / f"{a.name}-{engine}-{k}" for k in (first, kind)), seed_list)
+    print(f"{a.cmd}: {'FAIL' if failed else 'PASS'}")
     return 1 if failed else 0
 
 
@@ -746,14 +758,19 @@ def main():
     s.add_argument("--write-expect", help="write this run's outcomes to that file")
     s.add_argument("--clean", action="store_true",
                    help="after the comparison delete the saves, AI traces and reports (the checksum lines stay)")
-    e = sub.add_parser("reload", help="play with a new script host every turn; must equal the usual game")
-    e.add_argument("name")
-    e.add_argument("--exe", default=r.get_default("exe"))
-    e.add_argument("--seeds", default="2-7")
-    e.add_argument("--engines", default="classic_lua,boom,ageofai", help="the computer players' AI ids, one matrix each")
-    e.add_argument("--game-seconds", type=int, default=GAME_SECONDS)
-    e.add_argument("--jobs", type=int, default=3)
-    e.add_argument("--data", default="open")
+    for cmd, text in [("reload", "play with a new script host every turn; must equal the usual game"),
+                      ("scripts", "play one program with the scripts of several folders (each a data/ai)")]:
+        e = sub.add_parser(cmd, help=text)
+        e.add_argument("name")
+        if cmd == "scripts":
+            e.add_argument("folders", type=pathlib.Path, nargs="+", help="the first is the one to compare with")
+        e.add_argument("--exe", default=r.get_default("exe"))
+        e.add_argument("--seeds", default="2-7")
+        e.add_argument("--engines", default="classic_lua,boom,ageofai",
+                       help="the computer players' AI ids, one matrix each")
+        e.add_argument("--game-seconds", type=int, default=GAME_SECONDS)
+        e.add_argument("--jobs", type=int, default=3)
+        e.add_argument("--data", default="open")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -769,6 +786,8 @@ def main():
         return native(a)
     if a.cmd == "reload":
         return reload(a)
+    if a.cmd == "scripts":
+        return scripts(a)
     if a.cmd == "saveload":
         return saveload(a)
     if a.cmd == "run":
