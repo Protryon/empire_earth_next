@@ -298,7 +298,7 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 | `upgrade_media.rs` | 2 | 0 | |
 | All of `units/` | 956 | 895 | |
 
-"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files.
+"Before" is the landing branch it was merged with, `landing-b20`. That had already dropped most of `upgrade_media.rs` and typed the players' files. With the class files of `rust-paths1` in `landing-b21` the two numbers are 555 and 494.
 
 `update.rs`, `actions.rs`, `unload.rs` and `explore.rs` had integers for a mine, an airport, a unit to heal and a passenger, under names the census does not look for.
 
@@ -314,13 +314,13 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 
 ## units/: saved games and remembered units
 
-Lane `rust-handles3`, two slices on top of `rust-handles2`.
+Lane `rust-handles3`, two slices on top of `rust-handles2`. The counts are taken after the merge with `landing-b21`, which has the class files of `rust-paths1`.
 
 | Files | Before | After | What is left |
 | --- | ---: | ---: | --- |
 | `world_save.rs` and its tests | 3 | 1 | The map a test installs |
 | `dm_*`, `dop_*` (the remembered units, "doppelgangers") | 59 | 0 | |
-| All of `units/` | 895 | 832 | |
+| All of `units/` | 494 | 431 | |
 
 - **An image is a `DoppelgangerId`** everywhere, also in the record updates (`RecordUpdate<DoppelgangerId>`), the minimap and the renderer. The function that unpacked one from an integer is gone.
 - **`ImageLink` in `obj_fields.rs`** is the link of an image to its unit and to the player who sees it: `None`, `Saved` with the number from the file, or `Live` with the handle. A loaded image has the saved numbers until the first tick repairs it. The field used to hold either in the same integer.
