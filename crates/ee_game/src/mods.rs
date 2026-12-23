@@ -17,6 +17,7 @@ use ee_mods::manifest::{self, Mod};
 
 pub(crate) mod presentation;
 pub(crate) mod running;
+pub(crate) mod textures;
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";

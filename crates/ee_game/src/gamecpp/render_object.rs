@@ -36,6 +36,9 @@ use super::ro_lists::{
     insert_object, insert_unit, object_count, set_object_count, set_unit_count, unit_count, with_pools, Layer,
 };
 use super::{set_position, P};
+use crate::mods::presentation;
+use crate::mods::textures::UnitTextures;
+use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 
@@ -115,6 +118,8 @@ pub(super) struct FrameInfo {
     pub(super) frame: u32,
     /// What the ambient sounds hear of the frame; `None` when no update of them is due.
     pub(super) ambient: Option<crate::app::ambient::EeAppAmbientCounts>,
+    /// What the mods have units drawn with.
+    pub(super) unit_textures: Option<UnitTextures>,
 }
 
 fn now() -> u32 {
@@ -308,6 +313,7 @@ pub fn frame_clocks_and_camera(
     }
     let now = now();
     let elapsed = now.wrapping_sub(last) as f32;
+    presentation::frame(sim_world, elapsed);
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
     let manager = sim_world.world_record.mEnvironmentManager as P;
     let wind = sim_world.environments.get(manager).expect("live weather").mWind;
@@ -542,6 +548,7 @@ pub(super) fn lighting_inputs(media: &ee_render::media::GameMedia) -> EeGfxLight
         orthographic: super::orthographic(),
         unit_lighting: super::global_objects::with_settings(|p| p.mUnitLighting),
         rear_clipping: game_viewport().rear_clipping_distance,
+        fog_start: crate::mods::active().camera.fog_start,
         zoom_lock: super::global_objects::with_settings(|p| p.mZoomLock),
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
@@ -824,7 +831,15 @@ fn unit_opacity(
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
     let show_hidden = session_scene(owner).environment(|e| e.env.show_hidden_units);
-    super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world)
+    let mut seen = super::ro_units::unit_opacity(owner, camera, candidate.id, candidate.scale, show_hidden, sim_world);
+    if presentation::hears(ViewEvent::UnitOpacity) {
+        let unit = sim_world.script_unit(candidate.unit);
+        let opacity = presentation::ask_number(sim_world, ViewEvent::UnitOpacity, &[unit], seen.opacity);
+        // (one that the game itself draws at less than 1 is not always translucent: a rotting one)
+        seen.translucent |= opacity != seen.opacity && opacity < 1.0;
+        seen.opacity = opacity;
+    }
+    seen
 }
 
 /// Fill one live entry. Ambient counting and the primary model load precede
@@ -949,11 +964,17 @@ fn fill_live(
                     sim_world.upgrade(stats as u64).expect("unit stats").fields.mRange,
                 );
             }
-            let head = with_pools(|p| p.units[pool_index as usize].head);
+            let mut head = with_pools(|p| p.units[pool_index as usize].head);
+            if let Some(textures) = &info.unit_textures {
+                let (player, class) = (head.player_id, head.unit_class_index as i32);
+                let own = graphic.texture(head.animation as usize);
+                head.texture = own.and_then(|own| textures.of_unit(sim_world, player, class, &graphic, own));
+                with_pools(|p| p.units[pool_index as usize].head.texture = head.texture);
+            }
             let (opacity, animation, transformation) = (head.opacity, head.animation, head.transformation);
             super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
-            insert_unit(layer, graphic.texture(animation as usize), slot);
+            insert_unit(layer, head.texture.or_else(|| graphic.texture(animation as usize)), slot);
             if complex != 0 && !is_foundation {
                 insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
@@ -1343,7 +1364,14 @@ pub fn fill_render_lists(
     let mut drawn: BTreeSet<P> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
     let player = crate::gamecpp::map::local_player(sim_world);
-    let mut info = FrameInfo { picked_unit: None, yaw: 0.0, fighting: 0.0, frame: 0, ambient: None };
+    let mut info = FrameInfo {
+        picked_unit: None,
+        yaw: 0.0,
+        fighting: 0.0,
+        frame: 0,
+        ambient: None,
+        unit_textures: UnitTextures::of_frame(g.renderer().texture_library()),
+    };
     let mut count = 0.0f32;
     let time = now();
     if session.camera.lists_current() {

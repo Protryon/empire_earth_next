@@ -291,6 +291,15 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
     EeGfxTextureLoad {
         pixel_depth: load.pixel_depth,
         mip_levels_to_drop: drop as u32,
+        ..object_texture_load(load.trilinear, has_alpha, mip_maps, bias)
+    }
+}
+
+/// The settings of an object's texture, but for its depth and the MIP levels dropped.
+pub fn object_texture_load(trilinear: bool, has_alpha: bool, mip_maps: bool, bias: f32) -> EeGfxTextureLoad {
+    EeGfxTextureLoad {
+        pixel_depth: 0,
+        mip_levels_to_drop: 0,
         frame_format: 0,
         volatility: 1,
         use_pack: true,
@@ -300,7 +309,7 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
         color_mode: StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
-        mip_filter: if load.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },
+        mip_filter: if trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },
         mip_bias: bias,
         addressing: ADDRESSING_WRAP,
     }

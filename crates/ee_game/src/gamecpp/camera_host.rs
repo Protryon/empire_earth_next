@@ -136,7 +136,9 @@ pub(crate) fn update(
             if camera_set {
                 vp.set_camera(&view);
             }
-            vp.set_field_of_view(CAMERA_FIELD_OF_VIEW);
+            vp.set_field_of_view(
+                crate::mods::active().camera.field_of_view.map_or(CAMERA_FIELD_OF_VIEW, f32::to_radians),
+            );
             *vp
         });
         targets.set_projection(vp, super::orthographic());
