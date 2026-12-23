@@ -40,7 +40,7 @@ impl Repair {
     // Repair uses the stats graphic, even while the linked model is a foundation.
     fn stats_model(world: &crate::World, handle: UnitHandle) -> host_fwd::UnitModel {
         let record = rec::unit_in(world, handle);
-        let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let model = record.and_then(|u| world.upgrade(u.unit.mStats));
         host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
     fn repair_model(world: &mut crate::World, unit: UnitHandle) -> Option<i64> {

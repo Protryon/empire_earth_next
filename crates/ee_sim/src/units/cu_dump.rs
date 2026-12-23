@@ -198,7 +198,7 @@ impl UnitDump {
             return None;
         }
         let class = w.class(record.unit.mUnitClass?)?;
-        let stats = w.upgrade(record.unit.mStats?.raw_u64())?;
+        let stats = w.upgrade(record.unit.mStats?)?;
         let input = dump_fill(w, record);
         let parts = std::array::from_fn(|part| {
             crate::units::unit_bulk::dump(

@@ -421,7 +421,7 @@ impl Aim {
             arc: (c.mFiringArc, c.mFacingOffset, c.mFiresBroadside),
             facts: (u.physical_model.location.m, unit_type as i32, u.complex.mIsSpecialAttack),
             model: crate::units::host_fwd::UnitModel::linked(w, Some(u)),
-            scale: w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0., |s| s.fields.mScale),
+            scale: w.upgrade(u.unit.mStats).map_or(0., |s| s.fields.mScale),
             angles: u.complex.mTurretAngles.clone(),
         }
     }

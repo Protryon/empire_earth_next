@@ -321,7 +321,7 @@ fn produced_unit(
         }
     }
     let product = product?;
-    let stats = crate::ids::StatsHandle::opt_u64(product.unit_fields().mStats);
+    let stats = product.unit_fields().mStats;
     let attack = world.upgrade(stats).is_some_and(|s| s.fields.mAttack > 0.0);
     Some((product.handle(), attack))
 }

@@ -150,7 +150,7 @@ impl View<'_> {
         self.0.class(unit_in(self.0, unit)?.unit.mUnitClass?)
     }
     fn stats(&self, unit: Option<UnitHandle>) -> Option<&crate::world::unit_class_upgrade::UnitClassUpgrade> {
-        self.0.upgrade(crate::ids::StatsHandle::opt_u64(unit_in(self.0, unit)?.unit.mStats))
+        self.0.upgrade(unit_in(self.0, unit)?.unit.mStats)
     }
     fn complex_record(&self, unit: Option<UnitHandle>) -> Option<&crate::world::Unit> {
         self.0.units().get(unit_in(self.0, unit)?.unit.mComplexUnit?)

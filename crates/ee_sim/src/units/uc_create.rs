@@ -1290,7 +1290,7 @@ impl super::step::UnitStep<'_> {
         let unit = self.key.and_then(|id| self.world.units().get(id));
         let launcher = self.world.unit_classes().by_handle(class);
         let projectile = launcher.and_then(|c| self.world.class(c.links.mProjectileClass?));
-        let stats = unit.and_then(|u| self.world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = unit.and_then(|u| self.world.upgrade(u.unit.mStats));
         Shot {
             projectile: projectile.map(|c| c.as_handle()),
             unit_type: unit.and_then(|u| self.world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mUnitType),

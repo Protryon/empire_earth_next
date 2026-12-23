@@ -262,7 +262,7 @@ pub(super) fn ready_placed_unit(world: &mut crate::World, unit: Option<UnitHandl
     let part = parent.unit.mComplexUnit?;
     let linked = world.units_mut().get_mut(part)?;
     linked.complex.mReloadTimer = 0;
-    let stats = crate::ids::StatsHandle::opt_u64(linked.unit.mStats);
+    let stats = linked.unit.mStats;
     let current = linked.complex.mPower;
     let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);
     if current != power {
@@ -318,7 +318,7 @@ impl UnitEdit {
                     tick_seconds,
                     ..Default::default()
                 };
-                let fields = &world.upgrade(stats.raw_u64())?.fields;
+                let fields = &world.upgrade(stats)?.fields;
                 input.inverse_max_velocity = fields.mInverseMaxVelocity;
                 input.inverse_max_angular_velocity = fields.mInverseMaxAngularVelocity;
                 input.max_velocity = fields.mMaxVelocity;
@@ -375,7 +375,7 @@ impl UnitEdit {
             }
             Self::Velocity(_) | Self::FullSpeed => {
                 let stats = u.unit.mStats?;
-                let fields = &world.upgrade(stats.raw_u64())?.fields;
+                let fields = &world.upgrade(stats)?.fields;
                 let speed = if let Self::Velocity(v) = self { v } else { fields.mMaxVelocity };
                 let bc = fields.mBC;
                 crate::units::cu_inline::set_velocity(&mut world.units_mut().get_mut(id)?.complex, bc, speed);
@@ -441,7 +441,7 @@ impl UnitEdit {
             }
             Self::RememberMaxHitPoints => {
                 let stats = world.units().get(id)?.unit.mStats?;
-                let hp = world.upgrade(stats.raw_u64())?.fields.mMaxHitPoints;
+                let hp = world.upgrade(stats)?.fields.mMaxHitPoints;
                 world.units_mut().get_mut(id)?.complex.mLastHitPoints = hp;
             }
             Self::HealDelayFrom(class) => {
@@ -498,7 +498,7 @@ impl UnitEdit {
             Self::Commandable(allowed) => c.mIsCommandable = allowed,
             Self::Refuel(class) => {
                 let stats = u.unit.mStats;
-                let flight = stats.and_then(|s| world.upgrade(s.raw_u64())).map(|s| s.fields.mFlightTime);
+                let flight = stats.and_then(|s| world.upgrade(s)).map(|s| s.fields.mFlightTime);
                 let ammo = world
                     .unit_classes()
                     .by_handle(class)
@@ -676,10 +676,10 @@ impl GarrisonScan {
         unit: Option<UnitHandle>,
     ) -> Option<(Option<UnitHandle>, crate::combat::EeCombatHealIn)> {
         let u = crate::units::rec::unit_in(w, unit)?;
-        let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+        let healer_stats = w.upgrade(u.unit.mStats)?;
         self.remaining(u.complex.mCargo.len() as u32).find_map(|index| {
             let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
-            let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+            let target_stats = w.upgrade(target.unit.mStats)?;
             Some((
                 target.key(),
                 crate::combat::EeCombatHealIn {

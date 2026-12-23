@@ -385,7 +385,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         self.map_records(
             |world| {
                 let actor = rec::unit_in(world, unit);
-                let stats = actor.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+                let stats = actor.and_then(|u| world.upgrade(u.unit.mStats));
                 AttackProfile {
                     range: stats.map_or(0., |s| s.fields.mRange),
                     area: stats.map_or(0., |s| s.fields.mAreaEffect),
@@ -451,9 +451,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             |world| {
                 let model = world.unit_classes().by_handle(class).and_then(|c| c.links.mPhysicsModel);
                 let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
-                let max = world
-                    .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                    .map_or(0., |s| s.fields.mMaxAngularVelocity);
+                let max = world.upgrade(u.unit.mStats).map_or(0., |s| s.fields.mMaxAngularVelocity);
                 let edit =
                     death_spin(u.complex.mAngularVelocity, model, animal, max, pm::MotionSample::read(world, u, c));
                 edit.apply_in(world, unit);

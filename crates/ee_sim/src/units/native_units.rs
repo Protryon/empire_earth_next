@@ -7,7 +7,7 @@ use super::{
 };
 use crate::ids::PlayerHandle;
 use crate::{
-    ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
+    ids::{ActionHandle, PlayerId, SavedUnitId},
     save_versions::LoadSource,
     units::{
         cu_life,
@@ -285,7 +285,7 @@ fn allocate(
     let unit = world.units().get(key).ok_or("stale native allocation")?;
     if unit.rts.mPlayer != Some(owner)
         || unit.unit.mUnitClass != Some(base.class)
-        || world.upgrade(StatsHandle::opt_u64(unit.unit.mStats)).and_then(|stats| stats.class_id()) != Some(base.class)
+        || world.upgrade(unit.unit.mStats).and_then(|stats| stats.class_id()) != Some(base.class)
     {
         return Err("missing native class binding");
     }

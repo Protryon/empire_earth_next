@@ -29,11 +29,7 @@ pub fn outermost_carrier<'a>(
 
 /// Sample the velocity floor before taking the mutable unit borrow.
 pub(crate) fn velocity_floor(world: &crate::World, id: crate::ids::UnitId) -> f32 {
-    world
-        .units()
-        .get(id)
-        .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
-        .map_or(0., |s| s.fields.mBC)
+    world.units().get(id).and_then(|u| world.upgrade(u.unit.mStats)).map_or(0., |s| s.fields.mBC)
 }
 
 #[cfg(test)]

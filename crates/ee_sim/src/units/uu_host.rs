@@ -332,10 +332,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
     }
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");
-        let base = self
-            .0
-            .upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))
-            .map_or(0.0, |s| s.fields.mLineOfSight);
+        let base = self.0.upgrade(u.unit_fields().mStats).map_or(0.0, |s| s.fields.mLineOfSight);
         base + u.sight()
     }
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64> {

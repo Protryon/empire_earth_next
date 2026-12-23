@@ -182,7 +182,7 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
     let Some(c) = complex else { return out };
     out.active_group = c.active_group_handle();
     out.location = c.location_in(world);
-    if let Some(s) = world.upgrade(crate::ids::StatsHandle::opt_u64(c.unit_fields().mStats)) {
+    if let Some(s) = world.upgrade(c.unit_fields().mStats) {
         let sf = &s.fields;
         out.stats_max_velocity = sf.mMaxVelocity;
         out.stats_attack = sf.mAttack;

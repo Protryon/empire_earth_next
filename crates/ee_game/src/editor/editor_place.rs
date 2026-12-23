@@ -142,7 +142,7 @@ pub(crate) fn parts(world: &World, unit: &Unit) -> Vec<UnitId> {
 /// stats of its own.
 pub(crate) fn unit_power(world: &World, id: UnitId) -> Option<(UnitId, i32)> {
     let unit = &world.units().get(id)?.unit;
-    let power = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.mStats))?.fields.mPower;
+    let power = world.upgrade(unit.mStats)?.fields.mPower;
     (power > 0).then_some((unit.mComplexUnit?, power))
 }
 

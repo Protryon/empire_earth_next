@@ -177,7 +177,7 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
 }
 
 fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
-    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+    let stats = u.unit.mStats;
     let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
     let player = u.rts.mPlayer.and_then(|id| w.player(id));
     Passenger {
@@ -553,9 +553,7 @@ impl PassengerExit {
     fn read(world: &crate::World, unit: Option<UnitHandle>, id: u32) -> Option<Self> {
         let cargo = super::cu_records::LinkedUnit::Passenger(i64::from(id)).get(world, unit);
         let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
-        let scale = |u: &crate::world::Unit| {
-            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| s.fields.mScale)
-        };
+        let scale = |u: &crate::world::Unit| world.upgrade(u.unit.mStats).map(|s| s.fields.mScale);
         Some(Self {
             cargo,
             frame: passenger.physical_model.frame,

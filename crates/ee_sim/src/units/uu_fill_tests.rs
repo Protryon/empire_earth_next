@@ -28,7 +28,7 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     m.edit(a).complex.mIsFiringHigh = true;
     m.edit(a).complex.mAnimation = 8;
     let (reached, angle) =
-        ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
+        ballistic_pitch(&mut m, UnitHandle::from_u64(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     let i = EeCombatBallisticIn {
         from_x: 0.0,
         from_y: 0.0,
@@ -45,13 +45,13 @@ fn ballistic_high_arc_over_walls_needs_animation_8() {
     assert_eq!(m.records[0].tag, TAG_CBBP);
     assert_eq!(m.records[0].data.len(), 9 * 4 + 8);
     m.edit(a).complex.mAnimation = 7;
-    let arc = ArcParameters::read(&m.world, UnitHandle::from_u64(a), handle.raw_u64());
+    let arc = ArcParameters::read(&m.world, UnitHandle::from_u64(a), Some(handle));
     assert!(arc.clears_walls);
     assert!(!arc.high);
-    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[1].data[32..36], &0_i32.to_le_bytes());
     m.world.class_mut(id).unwrap().fields.mShootsHigh = true;
-    ballistic_pitch(&mut m, UnitHandle::from_u64(a), handle.raw_u64(), [0.; 3], [3., 0., 0.], sim_world);
+    ballistic_pitch(&mut m, UnitHandle::from_u64(a), Some(handle), [0.; 3], [3., 0., 0.], sim_world);
     assert_eq!(&m.records[2].data[32..36], &1_i32.to_le_bytes());
 }
 

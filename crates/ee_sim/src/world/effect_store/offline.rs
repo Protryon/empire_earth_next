@@ -60,9 +60,7 @@ impl Attachment {
                     has_unit: true,
                     tag_count: 1,
                     hit_points: damaged.unit.mHitPoints,
-                    max_hit_points: world
-                        .upgrade(crate::ids::StatsHandle::opt_u64(damaged.unit.mStats))
-                        .map_or(0, |s| s.fields.mMaxHitPoints),
+                    max_hit_points: world.upgrade(damaged.unit.mStats).map_or(0, |s| s.fields.mMaxHitPoints),
                     param2,
                     has_linked2: !children.secondary.is_empty(),
                     hidden: false,

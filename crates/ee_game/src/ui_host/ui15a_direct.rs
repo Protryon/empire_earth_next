@@ -653,7 +653,7 @@ pub(crate) fn improvement_name(unit: UnitHandle, attr: i32, sim_world: &ee_sim::
     let fields = r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
-            let upgrade = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let upgrade = world.upgrade(u.unit.mStats)?;
             Some(world.class(upgrade.class_id()?)?.fields)
         },
         sim_world,
@@ -665,7 +665,7 @@ pub(crate) fn improvement_gain(unit: UnitHandle, level: i32, attr: i32, sim_worl
     r::read_unit_in(
         r::UnitKey::of(unit),
         |world, u| {
-            let up = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+            let up = world.upgrade(u.unit.mStats)?;
             let class = world.class(up.class_id()?)?;
             let table = class.links.mImprovements;
             let table = world.data().upgrade_by_addr(table.raw());
@@ -1428,7 +1428,7 @@ fn box_upgrade_name(call: &BoxCallHead, sim_world: &ee_sim::World) -> Option<Vec
     r::read_unit_in(
         r::UnitKey::Id(call.o.mUnit?),
         |world, unit| {
-            let upgrade = world.upgrade(unit.unit.mStats?.raw_u64())?;
+            let upgrade = world.upgrade(unit.unit.mStats?)?;
             Some(upgrade.name().bytes_vec())
         },
         sim_world,

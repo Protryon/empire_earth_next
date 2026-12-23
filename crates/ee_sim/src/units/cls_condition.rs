@@ -385,8 +385,7 @@ impl TriggerState {
                     .is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0);
             }
             Focus::Contact => {
-                let base =
-                    u.unit.mStats.and_then(|id| world.upgrade(id.raw_u64())).map_or(0., |s| s.fields.mLineOfSight);
+                let base = u.unit.mStats.and_then(|id| world.upgrade(id)).map_or(0., |s| s.fields.mLineOfSight);
                 state.line_of_sight = base + cx.mSight;
                 let p = cx.mInitialContactLocation;
                 state.initial_contact = [p.x, p.y, p.z];
@@ -604,7 +603,7 @@ impl TriggerRecords for Records<'_> {
         let class = source.class_in(world);
         let armed = source
             .complex_unit_in(world)
-            .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats)))
+            .and_then(|u| world.upgrade(u.unit_fields().mStats))
             .is_some_and(|stats| stats.fields.mAttack != 0.);
         Combatant {
             class: class.as_ref().map(|c| c.handle()),

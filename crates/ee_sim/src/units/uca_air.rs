@@ -193,7 +193,7 @@ impl BombLaunch {
         let aircraft = super::rec::unit_in(world, unit);
         let goal = aircraft.and_then(|u| u.complex.mGoalState).and_then(|id| world.goals().get(id));
         let projectile = world.unit_classes().by_handle(class).and_then(|c| world.class(c.links.mProjectileClass?));
-        let stats = aircraft.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        let stats = aircraft.and_then(|u| world.upgrade(u.unit.mStats));
         Self {
             transform: aircraft.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
             offset: [0., 0., 0.5],
