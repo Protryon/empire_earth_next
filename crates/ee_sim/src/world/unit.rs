@@ -911,22 +911,10 @@ impl Units {
         self.arena.get(id)?.unit.key
     }
 
-    /// Returns the transitional `u64` unit handle for `id`, if present.
-    #[inline]
-    pub fn handle_of(&self, id: UnitId) -> Option<u64> {
-        self.arena.get(id).map(UnitEntry::handle)
-    }
-
     /// The handle of a unit named by a link that may be empty or stale.
     #[inline]
     pub fn key_of_opt(&self, id: Option<UnitId>) -> Option<UnitHandle> {
         self.key_of(id?)
-    }
-
-    /// Returns the transitional `u64` unit handle for `id`, or `0` when `None` or absent.
-    #[inline]
-    pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {
-        id.and_then(|id| self.handle_of(id)).unwrap_or(0)
     }
 
     /// The first live unit of the x-sorted placement chain.
@@ -1170,7 +1158,7 @@ mod tests {
         assert_eq!(units.life(id), Some(UnitLife::Live));
         assert_eq!(units.holders(id), Some(1));
         assert_eq!(units.id_of_handle(handle), Some(id));
-        assert_eq!(units.handle_of(id), Some(handle));
+        assert_eq!(units.key_of(id), UnitHandle::from_u64(handle));
 
         // Second holder (e.g. goal or effect) references the unit.
         assert_eq!(units.add_holder(id), Some(2));

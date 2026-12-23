@@ -617,8 +617,8 @@ impl Growth {
         loop {
             if let Some(child) = self.clearing.take() {
                 let holder = world.units_mut().get_mut(child).and_then(|unit| unit.complex.mHolder.take());
-                if let Some(handle) = holder.and_then(|id| world.units().handle_of(id)) {
-                    if let Some(release) = FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
+                if let Some(handle) = holder.and_then(|id| world.units().key_of(id)) {
+                    if let Some(release) = FinalRelease::take(world, Some(handle)) {
                         return Some(release);
                     }
                 }
@@ -648,12 +648,10 @@ impl Growth {
             cx.mGrowTime = (clock.unwrap_or(-1) as u32).wrapping_add(animal.mGrowInterval as u32);
             let holder = cx.mHolder;
             if scale >= 1.0 {
-                if let Some(parent) = holder.and_then(|id| world.units().handle_of(id)) {
+                if let Some(parent) = holder.and_then(|id| world.units().key_of(id)) {
                     self.young = self.young.wrapping_sub(1);
                     self.clearing = Some(child);
-                    if let Some(release) =
-                        UnitStep::retained(world, child).detach_held(Some(crate::ids::UnitHandle::from_u64(parent))).1
-                    {
+                    if let Some(release) = UnitStep::retained(world, child).detach_held(Some(Some(parent))).1 {
                         return Some(release);
                     }
                 }

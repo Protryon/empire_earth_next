@@ -370,8 +370,8 @@ impl RoutePlan {
             search,
             |w| {
                 let map = match WorldView::from_world(w) {
-                    Some(view) => crate::ids::MapHandle::opt_u64(view.map_handle()),
-                    None => storm_map(w).expect("storm map after step draw").as_handle(),
+                    Some(view) => view.map_handle(),
+                    None => storm_map(w).expect("storm map after step draw").key(),
                 };
                 (map, w.shared.effect_handles.clone())
             },

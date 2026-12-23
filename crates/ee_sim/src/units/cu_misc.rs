@@ -278,7 +278,7 @@ impl Cleanup {
                 }
                 Self::ClearCloak(key) => {
                     // The callback can replace the unit at the same address.
-                    if let Some(handle) = step.world.units().handle_of(key) {
+                    if let Some(handle) = step.world.units().key_of(key) {
                         super::uc_body::UnitEdit::Cloaked(0).apply_in(step.world, handle);
                     }
                     *self = Self::Finish;

@@ -1069,11 +1069,6 @@ impl World {
         self.units.id_of_handle(handle)
     }
 
-    /// Returns the transitional `u64` handle for a live or dying [`UnitId`].
-    pub fn unit_handle(&self, id: UnitId) -> Option<u64> {
-        self.units.handle_of(id)
-    }
-
     /// Returns the H6 lifecycle state (`Live` or `Dying`) of a unit, if present.
     pub fn unit_life(&self, id: UnitId) -> Option<UnitLife> {
         self.units.life(id)

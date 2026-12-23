@@ -320,9 +320,9 @@ fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     for pair in ids.windows(2) {
         w.units_mut().get_mut(pair[0]).unwrap().rts.mNext = Some(pair[1]);
     }
-    let head = w.units().handle_of(ids[0]).unwrap();
+    let head = w.units().key_of(ids[0]).unwrap();
     let player = w.player_by_handle_mut(p).unwrap();
-    player.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(head);
+    player.objects.mFirstUnit = Some(head);
     player.objects.mHealedUnitSet = UnitSetHandle::from_raw(1);
     player.fields.mHealsUnits = true;
     player.saved.mHealTimer = 50.0;
@@ -350,9 +350,9 @@ fn selection_refresh_breaks_the_borrow_and_resumes_from_the_changed_link() {
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = p as usize;
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
-    let member = w.units().handle_of(ids[0]).unwrap();
+    let member = w.units().key_of(ids[0]).unwrap();
     let group = w.groups_mut().alloc(Default::default());
-    w.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
+    w.groups_mut().get_mut(group).unwrap().units.push(member);
     w.player_by_handle_mut(p).unwrap().objects.mSelectedGroup = Some(group);
     let u = w.units_mut().get_mut(ids[0]).unwrap();
     u.rts.mPlayer = PlayerId::new(1);

@@ -1027,15 +1027,15 @@ mod swap_tests {
         let mut world = crate::World::new();
         let id = 0x0100_0007;
         let key = install(&mut world, id, 1);
-        let object = world.units().handle_of(key).unwrap();
-        crate::units::us_fill::insert(&mut world, UnitHandle::from_u64(object).unwrap(), Some((1, None)));
+        let object = world.units().key_of(key).unwrap();
+        crate::units::us_fill::insert(&mut world, object, Some((1, None)));
         assert!(world.unit_store.contains(id));
         for list in StepList::SAVE_ORDER {
             active_set_list_in(&mut world, list, &[id]);
         }
         set_active_in(&mut world, id, true);
         assert!(world.queue_unit_swap(UnitSwap { old: key, new: key }));
-        world.active_lists.placements.push((UnitHandle::from_u64(object).unwrap(), None));
+        world.active_lists.placements.push((object, None));
         assert!(world.active_lists.has_pending_handles());
 
         world.clear();

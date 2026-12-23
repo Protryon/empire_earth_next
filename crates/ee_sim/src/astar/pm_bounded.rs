@@ -13,7 +13,7 @@ use crate::astar::path_splice::{
 use crate::astar::pm::PathHost;
 use crate::astar::pm_host::PathDelivery;
 use crate::astar::search_pool::TileSearchId;
-use crate::ids::UnitHandle;
+use crate::ids::{MapHandle, UnitHandle};
 /// PMSP and its kinds
 const PMSP: u32 = 0x5053_4d50;
 const KIND_TRIM: u32 = 1;
@@ -233,7 +233,7 @@ fn finish_failed_path(
         // Cleanup may have moved the walker or replaced the terrain.
         let current = host.path_position(unit, None, sim_world);
         let from = current.tile;
-        let size = if map == 0 { 0 } else { current.extent };
+        let size = if map.is_none() { 0 } else { current.extent };
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);
         if rec.on {
@@ -365,17 +365,17 @@ pub(super) fn try_short_path(
     Some(result)
 }
 
-/// Keep the requested map handle (including zero) for machine reuse.
+/// Keep the requested map (or none) for machine reuse.
 /// The clamped endpoints drive the search, but its window still grows
 /// from the original start, even when it lies outside the map.
 pub(super) struct BoundedRoute {
-    map: u64,
+    map: Option<MapHandle>,
     raw_from: (i32, i32),
     tiles: [(i32, i32); 2],
 }
 
 impl BoundedRoute {
-    pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
+    pub(super) fn read(world: &crate::World, map: Option<MapHandle>, tiles: [(i32, i32); 2]) -> Self {
         Self { map, raw_from: tiles[0], tiles: super::pm::Endpoints::read(world, map, tiles).tiles }
     }
 }

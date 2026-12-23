@@ -874,7 +874,7 @@ fn heal_order_keeps_its_initial_position_and_timer_then_releases_the_patient() {
     let healer = actor.as_handle();
     let patient = dest.units().id_by_saved(victim_id()).unwrap();
     let GoalKind::Heal(g) = dest.goals().get(goal).unwrap().state else { unreachable!() };
-    assert_eq!(g.target, ee_sim::ids::UnitHandle::from_u64(dest.units().handle_of(patient).unwrap()));
+    assert_eq!(g.target, Some(dest.units().key_of(patient).unwrap()));
     assert_eq!(g.elapsed, 230);
     assert_eq!(g.location[0], 8.5f32.to_bits());
     assert_eq!(dest.units().holders(patient), Some(2));
@@ -974,17 +974,11 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
         archive.install(&mut world).unwrap();
         archive.restore(&mut world).unwrap();
         let key = world.units().id_by_saved(victim_id()).unwrap();
-        let target = world.units().handle_of(key).unwrap();
+        let target = world.units().key_of(key).unwrap();
         let unit = world.units().get_by_saved(saved()).unwrap();
         let actor = unit.as_handle();
         let goal = unit.complex.mActiveGoal.unwrap();
-        assert_eq!(
-            gather::gather_units_in(&world, goal),
-            (
-                ee_sim::ids::UnitHandle::from_u64(target),
-                ee_sim::ids::UnitHandle::from_u64(if same { target } else { 0 })
-            )
-        );
+        assert_eq!(gather::gather_units_in(&world, goal), (Some(target), same.then_some(target)));
         assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
         assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
         let restored = WorldStore::new(world);
@@ -1499,7 +1493,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         assert!(UnitArchive::decode(&changed).unwrap().restore(&mut dest).is_err());
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
         let keys = [carrier, saved(), other].map(|id| dest.units().id_by_saved(id).unwrap());
-        let handles = keys.map(|key| dest.units().handle_of(key).unwrap());
+        let handles = keys.map(|key| dest.units().key_of(key).unwrap());
         let goals = keys.map(|key| dest.units().get(key).unwrap().complex.mGoalState.unwrap());
         for _ in 0..2 {
             archive.restore(&mut dest).unwrap();
@@ -1528,9 +1522,9 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
                     ee_sim::units::rust_goal::GoalArgs::None,
                     sim_world
                 )) as u64,
-                handles[0]
+                handles[0].raw_u64()
             );
-            for (index, expected) in [handles[2], handles[1], 0].into_iter().enumerate() {
+            for (index, expected) in [handles[2].raw_u64(), handles[1].raw_u64(), 0].into_iter().enumerate() {
                 assert_eq!(
                     restored.update(|sim_world| goal_obj::invoke_in(
                         &restored,
@@ -1604,10 +1598,10 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
     let [carrier, first, second] = original.map(|key| {
         let src = source.units().get(key).unwrap();
         let id = dest.units().id_by_saved(SavedUnitId::new(src.rts.mUnitID)).unwrap();
-        assert_ne!(dest.units().handle_of(id).unwrap(), src.as_handle());
+        assert_ne!(dest.units().key_of(id).unwrap(), src.key().unwrap());
         id
     });
-    let handles = [carrier, first, second].map(|key| dest.units().handle_of(key).unwrap());
+    let handles = [carrier, first, second].map(|key| dest.units().key_of(key).unwrap());
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
         let hold = &dest.units().get(carrier).unwrap().complex;
@@ -1621,7 +1615,7 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
         for (i, key) in [first, second].into_iter().enumerate() {
             assert_eq!(dest.units().get(key).unwrap().complex.mContainer, Some(carrier));
             assert_eq!(dest.units().holders(key), Some(3));
-            assert_eq!(records[i].mUnit.raw() as u64, handles[i + 1]);
+            assert_eq!(records[i].mUnit.raw(), handles[i + 1].raw());
             assert_eq!((records[i].mTime, records[i].mReason), (42 + i as u32, 6));
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
@@ -1629,12 +1623,7 @@ fn cargo_rebinds_both_directions_and_off_map_order_then_releases_once() {
     let store = WorldStore::new(dest);
     for _ in 0..2 {
         store.update(|sim_world| {
-            release_cargo(
-                &mut Game::for_owner(&store),
-                ee_sim::ids::UnitHandle::from_u64(handles[0]),
-                ee_sim::ids::UnitHandle::from_u64(handles[2]),
-                sim_world,
-            )
+            release_cargo(&mut Game::for_owner(&store), Some(handles[0]), Some(handles[2]), sim_world)
         });
         store.inspect(|w| {
             let hold = &w.units().get(carrier).unwrap().complex;
@@ -1754,8 +1743,8 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     configure(&mut dest);
     archive.install(&mut dest).unwrap();
     let key = dest.units().id_by_saved(id).unwrap();
-    let installed = dest.units().handle_of(key).unwrap();
-    assert_ne!(installed, handle);
+    let installed = dest.units().key_of(key).unwrap();
+    assert_ne!(installed.raw_u64(), handle);
     for _ in 0..2 {
         archive.restore(&mut dest).unwrap();
         let cx = &dest.units().get(key).unwrap().complex;
@@ -1889,15 +1878,13 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
     archive.restore(&mut dest).unwrap();
     assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     let [outer, inner, first] = [outer_id, inner_id, saved()].map(|id| dest.units().id_by_saved(id).unwrap());
-    let [a, b, c] = [outer, inner, first].map(|id| dest.units().handle_of(id).unwrap());
-    assert_ne!(b, rider);
+    let [a, b, c] = [outer, inner, first].map(|id| dest.units().key_of(id).unwrap());
+    assert_ne!(b.raw_u64(), rider);
     assert_eq!(dest.units().holders(outer), Some(4));
     assert_eq!(dest.units().holders(inner), Some(5));
     let store = WorldStore::new(dest);
     let mut game = Game::for_owner(&store);
-    store.update(|sim_world| {
-        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(a), 16., 25., true, sim_world)
-    });
+    store.update(|sim_world| set_location_xy(&mut game, Some(a), 16., 25., true, sim_world));
     store.inspect(|w| {
         let moved = w.units().get(outer).unwrap();
         assert_eq!((moved.rts.mTileX, moved.rts.mTileY), (16, 25));
@@ -1905,12 +1892,8 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(w.units().get(inner).unwrap().complex.mContainer, Some(outer));
         assert_eq!(w.units().get(first).unwrap().complex.mContainer, Some(inner));
     });
-    store.update(|sim_world| {
-        release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(a), ee_sim::ids::UnitHandle::from_u64(b), sim_world)
-    });
-    store.update(|sim_world| {
-        set_location_xy(&mut game, ee_sim::ids::UnitHandle::from_u64(b), 17., 25., true, sim_world)
-    });
+    store.update(|sim_world| release_cargo(&mut game, Some(a), Some(b), sim_world));
+    store.update(|sim_world| set_location_xy(&mut game, Some(b), 17., 25., true, sim_world));
     store.inspect(|w| {
         assert_eq!(w.units().holders(outer), Some(3));
         assert_eq!(w.units().get(outer).unwrap().complex.mCargoRoom, 8);
@@ -1921,9 +1904,7 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         assert_eq!(unit.complex.mCargo[1], Some(first));
         assert_eq!(w.player(owner()).unwrap().lists.as_ref().unwrap().off_map.len(), 2);
     });
-    store.update(|sim_world| {
-        release_cargo(&mut game, ee_sim::ids::UnitHandle::from_u64(b), ee_sim::ids::UnitHandle::from_u64(c), sim_world)
-    });
+    store.update(|sim_world| release_cargo(&mut game, Some(b), Some(c), sim_world));
     store.inspect(|w| {
         assert_eq!(w.units().holders(inner), Some(2));
         assert_eq!(w.units().get(inner).unwrap().complex.mCargoRoom, 7);

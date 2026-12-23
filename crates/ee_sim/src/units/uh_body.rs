@@ -645,7 +645,7 @@ pub(crate) mod game {
                 |target| {
                     let part = target.unit()?;
                     part.rts.mTileNode?;
-                    Some(target.world.units().handle_of_opt(part.unit.mComplexUnit))
+                    Some(UnitHandle::opt_u64(target.world.units().key_of_opt(part.unit.mComplexUnit)))
                 },
                 sim_world,
             )

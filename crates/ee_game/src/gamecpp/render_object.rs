@@ -610,8 +610,8 @@ impl<'a> GameFill<'a> {
     /// The complex unit's handle, as the selected groups hold it.
     fn complex_handle(&self, unit: UnitId) -> u64 {
         let units = self.world.units();
-        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.handle_of(id));
-        complex.or_else(|| units.handle_of(unit)).expect("live unit")
+        let complex = self.unit_rec(unit).unit.mComplexUnit.and_then(|id| units.key_of(id));
+        complex.or_else(|| units.key_of(unit)).expect("live unit").raw_u64()
     }
     fn player_rec(&self, player: PlayerHandle) -> Option<&'a ee_sim::world::player::Player> {
         self.world.player_by_handle(player)

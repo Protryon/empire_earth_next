@@ -12,7 +12,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
-use crate::ids::{AreaHandle, GroupId, UnitHandle, UnitId};
+use crate::ids::{AreaHandle, GroupId, MapHandle, UnitHandle, UnitId};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -49,10 +49,10 @@ pub(crate) mod cpp {
 #[cfg(test)]
 use cpp::*;
 
-/// A view of the world: `map` the search's map (an `EEMap*`), `quiet` a modifier's view whose answers are not noted.
+/// A view of the world: `map` the search's map, `quiet` a modifier's view whose answers are not noted.
 #[derive(Debug)]
 pub struct EeAStarWorldView {
-    pub map: u64,
+    pub map: Option<MapHandle>,
     pub quiet: bool,
     pub(crate) notes: search_note::Notes,
     pub(super) draws: SearchDraws,
@@ -64,7 +64,7 @@ pub struct EeAStarWorldView {
 impl Default for EeAStarWorldView {
     fn default() -> Self {
         Self {
-            map: 0,
+            map: None,
             quiet: true,
             choke: None,
             notes: Default::default(),
@@ -361,7 +361,7 @@ impl TileFacts {
 
 impl EeAStarWorldView {
     fn map_in<'w>(&self, world: &'w crate::World, standalone: bool) -> Option<&'w Map> {
-        if self.map == 0 {
+        if self.map.is_none() {
             return None;
         }
         if standalone && WorldView::from_world(world).is_none() {
@@ -471,7 +471,7 @@ fn foundation(u: &UnitView<'_>) -> bool {
 /// The original view treats the map handle as an enabled flag and reads
 /// the current map. Keep all tile and occupant lookups in that same World.
 fn tile_in<'w>(world: &'w crate::World, v: &EeAStarWorldView, x: i32, y: i32) -> Option<TileView<'w>> {
-    if v.map == 0 {
+    if v.map.is_none() {
         return None;
     }
     world.map()?.tile(i64::from(x), i64::from(y)).map(TileView::from_tile)

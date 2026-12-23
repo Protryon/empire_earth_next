@@ -433,8 +433,8 @@ mod tests {
         let arena = crate::scenario::world_views::fixture_scene(None).owner();
         let class = crate::ids::ClassId::new(0);
         let (soldier, cargo) = arena.update(|w| {
-            let soldier = w.units().handle_of(f.soldier_id).unwrap();
-            let cargo = w.units().handle_of(f.cargo_id).unwrap();
+            let soldier = w.units().key_of(f.soldier_id).unwrap();
+            let cargo = w.units().key_of(f.cargo_id).unwrap();
             let u = w.units_mut().get_mut(f.cargo_id).unwrap();
             u.unit.mUnitClass = Some(class);
             u.unit.mComplexUnit = Some(f.soldier_id);
@@ -477,7 +477,6 @@ mod tests {
                 });
             });
         }
-        let [soldier, cargo] = [soldier, cargo].map(|unit| UnitHandle::from_u64(unit).unwrap());
         assert_eq!(log, [(soldier, false, 3.), (soldier, false, 3.), (soldier, true, 12.), (cargo, true, 12.)]);
         assert_eq!(record.unit_type, None);
         assert_eq!(record.fields.unwrap().mLineOfSight, 24.);

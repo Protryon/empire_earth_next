@@ -125,7 +125,7 @@ mod tests {
         assert!(world.player(seat).unwrap().computer().unwrap().fields.lists().centers.is_empty());
 
         ai.centers[1].units.pop();
-        let handle = world.units().handle_of(main).unwrap() as usize;
+        let handle = world.units().key_of(main).unwrap().raw();
         assert!(world.unit_ids.unregister(building, handle));
         assert!(ai.stage_centers(&mut world, seat).is_err());
         assert_eq!(world.units().holders(main), Some(1));

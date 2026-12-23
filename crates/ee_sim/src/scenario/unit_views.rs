@@ -105,7 +105,7 @@ impl<'a> SavedUnit<'a> {
                 .get(c.fields.mCategory as usize)
                 .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
         });
-        let transport = UnitHandle::from_u64(world.units().handle_of_opt(unit.unit.mComplexUnit));
+        let transport = world.units().key_of_opt(unit.unit.mComplexUnit);
         (class.map(crate::world::UnitClass::as_handle), transport)
     }
 }

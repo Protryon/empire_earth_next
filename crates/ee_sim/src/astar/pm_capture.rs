@@ -10,7 +10,7 @@
 //! Each caller keeps its own scope. Manager calls open theirs in `pm::call`. The two bounded
 //! searches open theirs through `bounded`. Only the outermost records.
 
-use crate::ids::{PathRequestId, UnitHandle};
+use crate::ids::{MapHandle, PathRequestId, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 use std::sync::{Arc, Weak};
 
@@ -381,7 +381,7 @@ pub(super) fn bounded<I, R>(
     kind: u32,
     unit: Option<UnitHandle>,
     tiles: [(i32, i32); 2],
-    select_map: impl FnOnce(&crate::World) -> (u64, I),
+    select_map: impl FnOnce(&crate::World) -> (Option<MapHandle>, I),
     inputs: impl FnOnce(u32, &mut Record),
     search: impl FnOnce(&mut dyn PathHost, super::pm_bounded::BoundedRoute, Option<&mut Record>, &mut crate::World) -> R,
     sim_world: &mut crate::World,

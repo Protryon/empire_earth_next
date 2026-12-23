@@ -428,7 +428,8 @@ impl TargetSite {
     fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
         let units = world.units();
         let Some(unit) = units.get_by_handle(handle) else { return Self::Single([0; 2]) };
-        if units.handle_of_opt(unit.complex.mPreviousPart) == 0 && units.handle_of_opt(unit.complex.mNextPart) == 0 {
+        if units.key_of_opt(unit.complex.mPreviousPart).is_none() && units.key_of_opt(unit.complex.mNextPart).is_none()
+        {
             return Self::Single([unit.rts.mTileX, unit.rts.mTileY]);
         }
         let head = crate::units::cu_inline::outermost_carrier(units, unit);

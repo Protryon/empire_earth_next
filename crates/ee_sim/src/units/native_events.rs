@@ -60,7 +60,7 @@ fn install(
             .player_key(owner)
             .and_then(|owner| player_unit_in(world, owner, raw))
             .ok_or("missing native off-map member")?;
-        if member.rts.mPlayer != Some(owner) || world.units().handle_of(key) != Some(member.as_handle()) {
+        if member.rts.mPlayer != Some(owner) || world.units().key_of(key) != member.key() {
             return Err("inconsistent native off-map member");
         }
         record.mUnit = RtsUnitHandle::from_raw(member.as_handle() as usize);

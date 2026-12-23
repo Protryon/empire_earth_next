@@ -227,9 +227,9 @@ impl CommandSelection {
         let remaining = self.remaining.get_or_insert(0..st.ids2.len());
         for index in remaining {
             let Some(unit) = resolve(world, st, st.ids2[index]) else { continue };
-            let Some(handle) = world.units().handle_of(unit) else { continue };
+            let Some(handle) = world.units().key_of(unit) else { continue };
             self.pending = self.take.then_some(unit);
-            return Some(handle);
+            return Some(handle.raw_u64());
         }
         None
     }
