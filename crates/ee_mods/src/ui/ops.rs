@@ -8,6 +8,8 @@ use super::art::{numbers, Pictured};
 use super::hud::{ButtonNow, Line};
 use super::screens::{Given, Heard, Target, Word};
 use super::ControlKind;
+use crate::editor::{ControlName, ControlValue, EditorParts};
+use crate::manifest::Mod;
 use crate::script::{answer, answer_job, give, Args, Job, Out, Part, Session};
 use crate::table::Value;
 use crate::things::{Arg, Done, Key};
@@ -46,40 +48,13 @@ pub const FUNCTIONS: [(&CStr, Function); 25] = [
     (c"send", Function::new::<Send>()),
 ];
 
-/// What OpenEE64 has in `ee.ui` and this game has not.
-const NOT_YET: &[&str] = &[
-    "create_map",
-    "editor_control",
-    "editor_key",
-    "editor_place",
-    "editor_row",
-    "editor_selection",
-    "editor_unit",
-    "refill",
-    "scroll_camera",
-    "string",
-];
-
-/// `ee.ui.<name>` that `ee.ui` does not hold.
-pub(crate) fn no_member(s: &mut Session, a: &Args) -> Done<Out> {
-    let name = a.text(1, "a member of ee.ui")?;
-    if !NOT_YET.contains(&name.as_str()) {
-        return Err(format!("there is no ee.ui.{name}"));
-    }
-    if !s.skip_unsupported {
-        return Err(format!("ee.ui.{name}: this game does not have it yet"));
-    }
-    s.say(&format!("SKIPPED ee.ui.{name}: this game does not have it yet"));
-    Ok(Out::Nil)
-}
-
-trait Op {
+pub(crate) trait Op {
     /// Its name in errors.
     const WHAT: &'static str;
     fn run(job: &Job<'_>, a: &Args) -> Done<Out>;
 }
 
-struct Native<T>(PhantomData<T>);
+pub(crate) struct Native<T>(PhantomData<T>);
 impl<T: Op> Callback for Native<T> {
     fn invoke(l: Context<'_>) -> i32 {
         l.check_stack_msg(16, c"too many values");
@@ -94,7 +69,7 @@ impl<T: Op> Callback for Native<T> {
     }
 }
 
-const fn function<T: Op>() -> Function {
+pub(crate) const fn function<T: Op>() -> Function {
     Function::new::<Native<T>>()
 }
 
@@ -111,9 +86,11 @@ macro_rules! ops {
     };
 }
 
+pub(crate) use ops;
+
 impl Session {
     /// Whether the running handler may change what is on the screen.
-    fn may_show(&self) -> Done<()> {
+    pub(crate) fn may_show(&self) -> Done<()> {
         match (&self.part, self.cause) {
             (_, None) => {
                 Err("it changes what is on the screen: it is for a handler, not for the scripts' first run".to_string())
@@ -451,9 +428,21 @@ ops! {
             Ok(())
         })
     }
-    /// `ee.ui.value("Control")`: a slider's value, a check box's or a radio button's true or false, an edit box's text
+    /// `ee.ui.value("Control")`: a slider's value, a check box's or a radio button's true or false, an edit box's text,
+    /// a list's line in the scenario editor
     ValueOf = "ee.ui.value" (job, a) {
         let s = &mut *job.session.borrow_mut();
+        s.may_show()?;
+        let of_editor = a.value(0).text().and_then(|name| s.editor.find(&name, s.current, &s.mods));
+        if let Some(control) = of_editor {
+            let value = job.game.and_then(|g| g.game.editor()).and_then(|editor| editor.value(&control));
+            return Ok(match value {
+                None => Out::Nil,
+                Some(ControlValue::YesNo(yes)) => Out::Bool(yes),
+                Some(ControlValue::Whole(n)) => Out::Whole(n),
+                Some(ControlValue::Text(text)) => Out::Value(Value::Text(text.into_bytes())),
+            });
+        }
         let Some(control) = s.control(a)? else { return Ok(Out::Nil) };
         let now = s.screens.now(control);
         match s.kind(control) {
@@ -536,13 +525,33 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    /// The form or the control that it is on.
-    pub fn target(&self, made: &super::Made) -> Option<Target> {
+    /// What it is on; an error says why nothing calls it.
+    pub fn target(&self, made: &super::Made, editor: &EditorParts, mods: &[Mod]) -> Result<Target, String> {
         if self.word.is_form() {
-            made.form(&self.target).map(Target::Form).or_else(|| made.game_form(&self.target).map(Target::GameForm))
-        } else {
-            let button = || made.line_button(&self.target).map(Target::LineButton);
-            made.control(&self.target).map(Target::Control).or_else(button)
+            let form = made.form(&self.target).map(Target::Form);
+            let form = form.or_else(|| made.game_form(&self.target).map(Target::GameForm));
+            return form.ok_or("there is no such form".to_string());
+        }
+        match editor.find(&self.target, self.of, mods) {
+            Some(ControlName::Own(_)) => {
+                Err("the editor's own controls call no handler (editor_action tells what they do)".to_string())
+            }
+            Some(ControlName::Mods { of, name }) => {
+                let at = editor.controls.iter().position(|c| c.of == of && c.name == name);
+                let at = at.ok_or("no mod made this control")?;
+                let words = editor.controls[at].kind.words();
+                if !words.contains(&self.word) {
+                    let words: Vec<_> = words.iter().map(|w| w.name()).collect();
+                    let words = if words.is_empty() { "none".to_string() } else { words.join(", ") };
+                    return Err(format!("the events of this control of the editor's: {words}"));
+                }
+                Ok(Target::Editor(at))
+            }
+            None => {
+                let control = made.control(&self.target).map(Target::Control);
+                let control = control.or_else(|| made.line_button(&self.target).map(Target::LineButton));
+                control.ok_or("no mod made this control".to_string())
+            }
         }
     }
 }

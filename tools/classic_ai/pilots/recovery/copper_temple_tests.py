@@ -29,6 +29,11 @@ class TestPayments(unittest.TestCase):
         self.assertEqual(temple.purchases(paid, 10, 11)["troop_orders"], 1)
         self.assertIsNone(temple.account(lines, 2, 10)[0])
 
+    def test_count_siege_reinforcements(self):
+        _, paid = temple.account([buy(9, 3011, 500, 2), buy(10, 2024, 500)], 2, 12)
+        r = temple.purchases(paid, 9, 12)
+        self.assertEqual((r["troop_ms"], r["batch_mace"], r["troop_orders"]), (9, 2, 3))
+
     def test_no_inferred_payment_from_an_earlier_update(self):
         _, paid = temple.account([buy(2, 2024, 100), buy(3, 1076, 20)], 2, 10)
         with self.assertRaises(ValueError):

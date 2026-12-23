@@ -22,10 +22,11 @@ HOLD = event(1, "next next.print classic_lua reserve.shelter gap=161 gold=75 unt
 
 class Gold(unittest.TestCase):
     def test_selection(self):
-        for probe in [GATE, HOLD]:
+        for probe in [GATE, HOLD, GATE.replace("kind=gold", "kind=iron")]:
             self.assertEqual(gold.gates([probe], 1), [(1, "prophet", 683, 161)])
             self.assertEqual(gold.gates([probe], 2), [])
-        for bad in [GATE.replace("free=1", "free=3"), GATE.replace("price=200", "price=0"),
+        for bad in [GATE.replace("kind=gold", "kind=wood"),
+                    GATE.replace("free=1", "free=3"), GATE.replace("price=200", "price=0"),
                     HOLD.replace("90001", "90002"), HOLD.replace("90001", "1")]:
             with self.assertRaises(ValueError):
                 gold.gates([bad], 1)

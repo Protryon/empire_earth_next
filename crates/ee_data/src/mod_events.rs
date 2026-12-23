@@ -200,10 +200,50 @@ pub enum ViewEvent {
     CameraFollowEnds,
     /// (zoom, mode, pitch) -> pitch
     CameraPitch,
+    /// () the scenario editor's map tab is made
+    EditorMapMade,
+    /// () the scenario editor's map tab goes. The mods hear the closed events in the reverse order
+    EditorMapClosed,
+    /// ()
+    EditorElevationMade,
+    /// ()
+    EditorElevationClosed,
+    /// ()
+    EditorTerrainMade,
+    /// ()
+    EditorTerrainClosed,
+    /// ()
+    EditorUnitsMade,
+    /// ()
+    EditorUnitsClosed,
+    /// () after all its tabs
+    EditorMade,
+    /// (placing) at each pass of the units tab
+    EditorUnitsUpdate,
+    /// () the page of the scenario's options
+    EditorGamePageMade,
+    /// ()
+    EditorGamePageLoaded,
+    /// ()
+    EditorGamePageSaved,
+    /// ()
+    EditorGamePageClosed,
+    /// (x, y, facing)
+    EditorRightDrag,
+    /// (kind, done) before and after an action of the editor's: [`EditorAction`]
+    EditorAction,
+    /// (unit class, palette, owner, listed) -> listed
+    EditorUnitListed,
+    /// (kind, size, create) -> create
+    EditorCreateMap,
+    /// (unit class, player, x, y, can place) -> can place
+    EditorCanPlace,
+    /// (x, y, height, slope, cliff, paint) -> paint
+    EditorPaintTile,
 }
 
 impl ViewEvent {
-    pub const ALL: [ViewEvent; 10] = [
+    pub const ALL: [ViewEvent; 30] = [
         ViewEvent::CommandButtons,
         ViewEvent::FrameShown,
         ViewEvent::LobbyKeyNeeded,
@@ -214,6 +254,26 @@ impl ViewEvent {
         ViewEvent::ProductionNumber,
         ViewEvent::CameraFollowEnds,
         ViewEvent::CameraPitch,
+        ViewEvent::EditorMapMade,
+        ViewEvent::EditorMapClosed,
+        ViewEvent::EditorElevationMade,
+        ViewEvent::EditorElevationClosed,
+        ViewEvent::EditorTerrainMade,
+        ViewEvent::EditorTerrainClosed,
+        ViewEvent::EditorUnitsMade,
+        ViewEvent::EditorUnitsClosed,
+        ViewEvent::EditorMade,
+        ViewEvent::EditorUnitsUpdate,
+        ViewEvent::EditorGamePageMade,
+        ViewEvent::EditorGamePageLoaded,
+        ViewEvent::EditorGamePageSaved,
+        ViewEvent::EditorGamePageClosed,
+        ViewEvent::EditorRightDrag,
+        ViewEvent::EditorAction,
+        ViewEvent::EditorUnitListed,
+        ViewEvent::EditorCreateMap,
+        ViewEvent::EditorCanPlace,
+        ViewEvent::EditorPaintTile,
     ];
 
     pub fn name(self) -> &'static str {
@@ -228,6 +288,26 @@ impl ViewEvent {
             ViewEvent::ProductionNumber => "production_number",
             ViewEvent::CameraFollowEnds => "camera_follow_ends",
             ViewEvent::CameraPitch => "camera_pitch",
+            ViewEvent::EditorMapMade => "editor_map_made",
+            ViewEvent::EditorMapClosed => "editor_map_closed",
+            ViewEvent::EditorElevationMade => "editor_elevation_made",
+            ViewEvent::EditorElevationClosed => "editor_elevation_closed",
+            ViewEvent::EditorTerrainMade => "editor_terrain_made",
+            ViewEvent::EditorTerrainClosed => "editor_terrain_closed",
+            ViewEvent::EditorUnitsMade => "editor_units_made",
+            ViewEvent::EditorUnitsClosed => "editor_units_closed",
+            ViewEvent::EditorMade => "editor_made",
+            ViewEvent::EditorUnitsUpdate => "editor_units_update",
+            ViewEvent::EditorGamePageMade => "editor_game_page_made",
+            ViewEvent::EditorGamePageLoaded => "editor_game_page_loaded",
+            ViewEvent::EditorGamePageSaved => "editor_game_page_saved",
+            ViewEvent::EditorGamePageClosed => "editor_game_page_closed",
+            ViewEvent::EditorRightDrag => "editor_right_drag",
+            ViewEvent::EditorAction => "editor_action",
+            ViewEvent::EditorUnitListed => "editor_unit_listed",
+            ViewEvent::EditorCreateMap => "editor_create_map",
+            ViewEvent::EditorCanPlace => "editor_can_place",
+            ViewEvent::EditorPaintTile => "editor_paint_tile",
         }
     }
 
@@ -236,9 +316,93 @@ impl ViewEvent {
     }
 }
 
+/// The kinds of the scenario editor's actions (`editor_action`), by the numbers that `ee.editor_actions` gives them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum EditorAction {
+    /// Any other: the players' options, a text, the technologies
+    Other,
+    PlaceUnit,
+    PlaceWall,
+    PlaceGate,
+    DeleteUnits,
+    MoveUnits,
+    RotateUnits,
+    PaintArea,
+    PaintElevation,
+    PaintMountains,
+    PaintTerrain,
+    CreateBlankMap,
+    CreateRandomMap,
+    /// This game's editor undoes nothing: it never comes
+    Undo,
+    /// As `Undo`
+    Redo,
+    /// A save or a load by a quick key
+    QuickSaveLoad,
+    QuickSave,
+    Save,
+    Test,
+    Exit,
+    /// `ee.ui.editor_place`
+    PlaceUnitsAt,
+}
+
+impl EditorAction {
+    pub const ALL: [EditorAction; 21] = [
+        EditorAction::Other,
+        EditorAction::PlaceUnit,
+        EditorAction::PlaceWall,
+        EditorAction::PlaceGate,
+        EditorAction::DeleteUnits,
+        EditorAction::MoveUnits,
+        EditorAction::RotateUnits,
+        EditorAction::PaintArea,
+        EditorAction::PaintElevation,
+        EditorAction::PaintMountains,
+        EditorAction::PaintTerrain,
+        EditorAction::CreateBlankMap,
+        EditorAction::CreateRandomMap,
+        EditorAction::Undo,
+        EditorAction::Redo,
+        EditorAction::QuickSaveLoad,
+        EditorAction::QuickSave,
+        EditorAction::Save,
+        EditorAction::Test,
+        EditorAction::Exit,
+        EditorAction::PlaceUnitsAt,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            EditorAction::Other => "other",
+            EditorAction::PlaceUnit => "place_unit",
+            EditorAction::PlaceWall => "place_wall",
+            EditorAction::PlaceGate => "place_gate",
+            EditorAction::DeleteUnits => "delete_units",
+            EditorAction::MoveUnits => "move_units",
+            EditorAction::RotateUnits => "rotate_units",
+            EditorAction::PaintArea => "paint_area",
+            EditorAction::PaintElevation => "paint_elevation",
+            EditorAction::PaintMountains => "paint_mountains",
+            EditorAction::PaintTerrain => "paint_terrain",
+            EditorAction::CreateBlankMap => "create_blank_map",
+            EditorAction::CreateRandomMap => "create_random_map",
+            EditorAction::Undo => "undo",
+            EditorAction::Redo => "redo",
+            EditorAction::QuickSaveLoad => "quick_save_load",
+            EditorAction::QuickSave => "quick_save",
+            EditorAction::Save => "save",
+            EditorAction::Test => "test",
+            EditorAction::Exit => "exit",
+            EditorAction::PlaceUnitsAt => "place_units_at",
+        }
+    }
+}
+
 /// The events of [`ViewEvent`] that some handler hears.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ViewSet(u16);
+pub struct ViewSet(u32);
 
 impl ViewSet {
     pub fn insert(&mut self, event: ViewEvent) {
@@ -353,6 +517,9 @@ mod tests {
             assert!(!set.has(event));
             set.insert(event);
             assert!(set.has(event));
+        }
+        for (number, action) in EditorAction::ALL.into_iter().enumerate() {
+            assert_eq!(action as usize, number);
         }
     }
 }
