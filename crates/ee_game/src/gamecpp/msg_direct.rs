@@ -63,11 +63,6 @@ pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::main_game_form(), sim_world);
 }
 
-/// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
-pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
-    crate::iced_ui::navigate(crate::iced_ui::FORM_SPLASH, true, sim_world);
-}
-
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
 pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
     crate::iced_ui::swap_toolkit_form(crate::ui_runtime::ui_objects::editor_form(), sim_world);

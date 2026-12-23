@@ -230,7 +230,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics) {
 }
 
 /// Waits for the graphics thread to pause after asking it to.
-fn pause_graphics() {
+pub(crate) fn pause_graphics() {
     super::gfx_resume_pause(false);
     let mut started = crate::rts::graphics::is_paused();
     while !started {
@@ -536,7 +536,7 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
     // What this edit asks of the loader goes ahead of the barrier.
     world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    crate::preload::ee_preload_wait_for_queue(&owner.preload);
+    crate::preload::ee_preload_wait_for_queue(&owner.preload, world);
     if super::net::present() {
         super::comm_delete(true);
     }

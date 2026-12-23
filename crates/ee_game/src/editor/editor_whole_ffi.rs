@@ -118,17 +118,6 @@ impl ActionHost for Host<'_> {
         world.units().get(id)?.rts.mPlayer.or(PlayerId::from_index(0))
     }
 
-    fn pause(&mut self) {
-        use crate::input::input_direct::{world_write_lock, world_write_unlock};
-        crate::gamecpp::gfx_resume_pause(false);
-        world_write_unlock();
-        crate::frame::leave();
-        while !crate::rts::graphics::is_paused() {
-            ee_base::plat_core::time::sleep(1);
-        }
-        crate::frame::enter();
-        world_write_lock();
-    }
     fn reset_world(&mut self, world: &mut World) {
         let owner = self.live_world();
         crate::gamecpp::world::reset(owner, world);
