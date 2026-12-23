@@ -55,6 +55,31 @@ the large rows).
   every change of a member would clear, so there is no safe cache for it yet.
 - **Farms** matter on islands only: every farm effect installs its field on the unit each tick, changed or not.
 
+## Why the third half hour on Small Islands costs so much
+
+The game of the table (seed 5), profiled per half hour with the release build of b9. The rise is real: it shows in three
+builds, and in steps of ten minutes the tick costs 0.8, 1.1, 1.5, 2.2, 2.8, 4.2, 6.0, 7.6 and 7.5 ms. Most of it is a
+larger game: a computer player goes from about 100 units at minute 49 to 150 to 215 at minutes 69 to 79, and the
+buildings of the game from 23 to 80. The tick costs 2.56 times the second half hour. These parts grow faster than that:
+
+| part | second, us a tick | third, us a tick | share of the third |
+|---|---|---|---|
+| effects manager | 124 | 574 | 7.7% |
+| path search steps (`PathSearch::expand`) | 20 | 290 | 4% |
+| conditions (`ask`), with the paths they finish | 62 | 280 | 3.8% |
+| the scripts' `ai.find_site` | 2 | 159 | 2.1% |
+
+- **Path searches.** The two large callers are the queue pass of the tick (1.5% of the tick) and `waypoint_step`
+  (1.6%). The second finishes a unit's queued search at once, because the unit has reached its last point; the original
+  does the same, and doing it later would change the game. From reading the code, not from a count: whether searches
+  repeat or fail across water is still open. `sim.tile_searches.profile` lists every search with its steps and is the
+  next thing to run.
+- **Effects.** Ripples (423 at minutes 80 to 85) have a fixed life in the code, so they do end; there are many because
+  many are made. The 117 farm effects live as long as their farms. No effect was found that never ends, but nobody
+  has listed the live effects by kind and age.
+- **`ai.find_site`** with a margin checks whole blocks, and neighbouring sites share most of their tiles, so a search
+  that finds nothing checks one tile up to (size + 2) squared times. Half of its cost (1.1% of the tick) is in there.
+
 ## The random byte per tile in a save
 
 Two runs of one game gave saves that differed in one byte for thousands of terrain points. That byte is the ground's
