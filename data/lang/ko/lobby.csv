@@ -235,6 +235,7 @@ resource,key,text
 "EELobbyGame","StartGameError","게임 시작 에러"
 "EELobbyGameStatus","CorruptBinaries","하나 또는 그 이상의 Empire Earth에 관련된 파일이 손상되거나 버전이 일치하지 않습니다."
 "EELobbyGameStatus","InvalidVersion","당신의 게임 버전이 호스트의 게임 버전과 일치하지 않습니다."
+"EELobbyGameStatus","ModsMismatch","당신의 모드가 호스트의 모드와 일치하지 않습니다. 같은 모드를 같은 순서로 사용하십시오."
 "EELobbyGameStatus","NotInSavedGame","당신은 저장된 게임의 사용자가 아닙니다."
 "EELobbyInterface","ErrorReadingFile","파일을 읽는 도중 에러가 발생하였습니다."
 "EELobbyInterface","LoadGameError","로드 게임 에러"
