@@ -1,5 +1,5 @@
 # What mods may name in the game's data: written by eedata.py modnames, compared by eedata.py check (modnames.py says how).
-api 1.1
+api 1.2
 words unit=dbobjects technology=dbtechtree button=dbbuttons graphic=dbgraphics sound=dbsounds calamity=dbcalamity
   unit_set=dbunitset control=dbuicontrols world_value=dbworld effect=dbeffects event=dbevents
   graphic_effect=dbgfxeffects family=dbfamily terrain=dbterrain terrain_type=dbterraintype background=dbuiback

@@ -9,7 +9,8 @@
 use std::sync::{Arc, OnceLock};
 
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent, ViewEvent, ViewSet};
-use ee_mods::{Answered, Handlers, Machine, Part, SoundCounts, Sounds};
+use ee_mods::ui::screens::{Did, Shown};
+use ee_mods::{Answered, Game, Handlers, Machine, Part, SoundCounts, Sounds};
 use ee_sim::World;
 use parking_lot::{Mutex, ReentrantMutex};
 
@@ -57,7 +58,8 @@ pub(crate) fn begin() {
     PRESENTATION.get_or_init(|| {
         let scripts = super::active().scripts.as_ref()?;
         let (views, watched) = (scripts.views(), scripts.watched());
-        if views.is_empty() && watched.is_empty() && !scripts.has_editor_parts() {
+        let has_screens = !super::active().screens.forms.is_empty() || scripts.has_editor_parts();
+        if views.is_empty() && watched.is_empty() && !has_screens {
             return None;
         }
         match scripts.start(Part::Presentation(Arc::new(ThisMachine))) {
@@ -123,7 +125,7 @@ impl Presentation {
         // (the physics thread moves the camera too)
         let _interface = Simulating::pause();
         let handlers = self.handlers.lock();
-        let seen = Seen::reading(world);
+        let seen = Seen::showing(world);
         let waiting = std::mem::take(&mut *self.waiting.lock());
         for (event, args) in waiting {
             handlers.call(&seen, event, &args, None);
@@ -132,6 +134,54 @@ impl Presentation {
         tell(handlers.take_log());
         result
     }
+}
+
+/// How the mods' screens are.
+pub(crate) struct Screens {
+    /// Whether a form is open.
+    pub open: bool,
+    /// Whether one of them holds the game.
+    pub pauses: bool,
+}
+
+/// Calls `call` for the mods' screens, with the game when one is in play or edited. None without a mod that shows something.
+fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) -> R) -> Option<R> {
+    let in_play = world.world_record.mGameScreenActive;
+    let p = presentation()?;
+    Some(p.with(world, |handlers, seen| {
+        let game = (in_play || seen.editor().is_some()).then_some(seen as &dyn Game);
+        call(handlers, game)
+    }))
+}
+
+/// Lets the scripts hear what their open forms wait for. The window has this size, and `covered` says whether a screen
+/// of the game's lies over the forms.
+pub(crate) fn run_screens(world: &World, window: (f32, f32), covered: bool) -> Option<Screens> {
+    on_screens(world, |handlers, game| {
+        handlers.set_window(window, covered);
+        handlers.run_screens(game, world.tick_count());
+        Screens { open: handlers.has_open_forms(), pauses: handlers.pauses() }
+    })
+}
+
+/// The player did something to a control of an open form.
+pub(crate) fn did(world: &World, control: usize, did: Did) {
+    on_screens(world, |handlers, game| handlers.did(game, control, did));
+}
+
+/// The form in front closes.
+pub(crate) fn close_front(world: &World) {
+    on_screens(world, |handlers, game| handlers.close_front_form(game));
+}
+
+/// Every open form closes. What a handler opens meanwhile stays.
+pub(crate) fn close_all(world: &World) {
+    on_screens(world, |handlers, game| (0..handlers.open_forms()).for_each(|_| handlers.close_front_form(game)));
+}
+
+/// The open forms and their revision, when that is not `seen`.
+pub(crate) fn shown_forms(seen: Option<u64>) -> Option<(u64, Vec<Shown>)> {
+    presentation()?.handlers.lock().shown_forms(seen)
 }
 
 /// Tells the handlers of an event of what the screen shows.

@@ -4,6 +4,7 @@ use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EditorAction, PropertyOf, ScriptValue, SimEvent, ViewEvent};
 use ee_data::traits::{LayerChoice, LayerMode, TextureLayer};
 use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorTab, EditorUnit, KeyMoment, UnitPlace};
+use ee_mods::ui::screens::Word;
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Options, PlayerFacts, PlayerNumber};
 use ee_mods::{Answered, Machine, Part, Resource, SoundCounts, Sounds, TechnologyFacts};
 use std::cell::{Cell, RefCell};
@@ -50,16 +51,22 @@ struct Fake<'a> {
     values: RefCell<BTreeMap<(usize, i64), ScriptValue>>,
     changes: RefCell<Vec<(u32, Change)>>,
     gold: Cell<i64>,
+    drawing: Option<Drawing>,
 }
 
 impl<'a> Fake<'a> {
     fn new(loaded: &'a Loaded, handlers: Option<&'a Handlers>) -> Self {
         let (values, changes) = Default::default();
-        Fake { loaded, handlers, values, changes, gold: Cell::new(100) }
+        Fake { loaded, handlers, values, changes, gold: Cell::new(100), drawing: None }
     }
 
     fn call(&self, event: SimEvent, args: &[ScriptValue], answer: Option<ScriptValue>) -> Option<ScriptValue> {
         self.handlers.unwrap().call(self, event, args, answer)
+    }
+
+    /// What the handlers asked of the editor since the last time.
+    fn asked(&self) -> Vec<EditorRequest> {
+        self.drawing.as_ref().map(|drawing| drawing.asked.take()).unwrap_or_default()
     }
 
     fn value(&self, name: &str, owner: i64) -> ScriptValue {
@@ -69,6 +76,9 @@ impl<'a> Fake<'a> {
 }
 
 impl Game for Fake<'_> {
+    fn editor(&self) -> Option<&dyn Editor> {
+        self.drawing.as_ref().map(|drawing| drawing as &dyn Editor)
+    }
     fn kind(&self) -> GameKind {
         GameKind::RandomMap
     }
@@ -102,6 +112,15 @@ impl Game for Fake<'_> {
             _ => {}
         }
         Ok(true)
+    }
+    fn watching(&self) -> Option<PlayerNumber> {
+        Some(PlayerNumber(0))
+    }
+    fn panel_age(&self) -> Option<u32> {
+        None
+    }
+    fn send(&self, _: &str, _: &str, _: Vec<CommandValue>) -> Result<bool, String> {
+        Ok(false)
     }
     fn property(&self, property: usize, owner: i64) -> ScriptValue {
         let kept = self.values.borrow().get(&(property, owner)).copied();
@@ -735,9 +754,10 @@ fn a_mod_gives_the_editor_rows_controls_and_keys() {
     assert_eq!(names, [(0, "Limit", terrain), (0, "Slopes", terrain), (1, "Beside", terrain)]);
     assert_eq!((parts.rows.len(), parts.keys.len(), parts.keys[0].moment), (1, 1, KeyMoment::Press));
 
-    let (game, drawing) = (Fake::new(&loaded, Some(&handlers)), Drawing::default());
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
     handlers.take_log();
-    handlers.editor_key(&game, &drawing, 0);
+    handlers.editor_key(&game, 0);
     assert_eq!(
         handlers.take_log(),
         ["rows: ctrl+f9 press 120 0 Limit", "rows: 2 3 1.5 0.25 40", "rows: true", "rows: true"]
@@ -745,11 +765,11 @@ fn a_mod_gives_the_editor_rows_controls_and_keys() {
     let place = |id, x, y, facing| UnitPlace { id, x, y, facing };
     let places = EditorRequest::Place(vec![place(1, 4.0, 5.5, 1.0), place(3, 1.0, 1.0, 0.0)]);
     let asked = [places, EditorRequest::Scroll { x: -1, y: 0 }, EditorRequest::Refill];
-    assert_eq!(drawing.asked.take(), asked);
+    assert_eq!(game.asked(), asked);
     // a scenario that is tested has no selection, and nothing is placed
-    let drawing = Drawing { is_tested: true, ..Default::default() };
-    handlers.editor_key(&game, &drawing, 0);
-    assert!(handlers.take_log().iter().any(|line| line.contains("failed")) && drawing.asked.take().is_empty());
+    game.drawing = Some(Drawing { is_tested: true, ..Default::default() });
+    handlers.editor_key(&game, 0);
+    assert!(handlers.take_log().iter().any(|line| line.contains("failed")) && game.asked().is_empty());
 }
 
 #[test]
@@ -774,9 +794,10 @@ fn the_mods_are_told_and_asked_in_the_editor() {
     let three = script("three", "size ~= 3");
     let loaded = run("editor_events", &[("one", "", &one), ("three", "", &three), ("two", "", &two)]);
     let handlers = present(&loaded);
-    let (game, drawing) = (Fake::new(&loaded, Some(&handlers)), Drawing::default());
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
     let show = |event, args: &[ScriptValue]| {
-        handlers.show_editor(&game, &drawing, event, args);
+        handlers.show(Some(&game), event, args);
         handlers.take_log()
     };
     assert_eq!(show(ViewEvent::EditorTerrainMade, &[]), ["one: one made", "three: three made", "two: two made"]);
@@ -790,19 +811,64 @@ fn the_mods_are_told_and_asked_in_the_editor() {
     assert_eq!(show(ViewEvent::EditorAction, &[paint, YesNo(true)])[0], "two: two true");
 
     let listed = |class| {
-        handlers.ask_editor(&game, &drawing, ViewEvent::EditorUnitListed, &[Whole(class), Whole(3), Whole(1)], true)
+        let args = [Whole(class), Whole(3), Whole(1)];
+        handlers.ask(&game, ViewEvent::EditorUnitListed, &args, YesNo(true)).value == YesNo(true)
     };
     assert!(listed(41) && !listed(40));
     // (the list is not filled again from its own question)
     listed(7);
-    assert!(handlers.take_log()[0].contains("editor_unit_listed, which it asks") && drawing.asked.take().is_empty());
+    assert!(handlers.take_log()[0].contains("editor_unit_listed, which it asks") && game.asked().is_empty());
 
     // the first mod that holds the map back is the one that lets it go, and the ones after it are asked then
-    let holds = |size, after| handlers.holds_map(&game, &drawing, &[Whole(1), Whole(size)], after);
+    let holds = |size, after| handlers.holds_map(&game, &[Whole(1), Whole(size)], after);
     assert_eq!((holds(3, None), handlers.take_log()), (Some(0), vec!["one: one 1 3".to_string()]));
     assert_eq!((holds(3, Some(0)), handlers.take_log().len()), (Some(1), 1));
     assert_eq!((holds(2, Some(0)), handlers.take_log().len()), (None, 2));
     show(ViewEvent::EditorRightDrag, &[Number(1.0), Number(1.0), Number(0.0)]);
     let create = |of| EditorRequest::CreateMap { of };
-    assert_eq!(drawing.asked.take(), [create(0), create(1), create(2)]);
+    assert_eq!(game.asked(), [create(0), create(1), create(2)]);
+}
+
+#[test]
+fn the_controls_in_the_editor_call_their_handlers() {
+    let one = r#"
+        local function tell(name, what) ee.log(name .. " " .. what .. " " .. tostring(ee.ui.value(name))) end
+        ee.ui.on("Limit", "checked", tell)                       -- (before the control is declared)
+        ee.ui.editor_row("Row", { tab = "map" })
+        ee.ui.editor_control("Limit", { kind = "check_box", width = 9, row = "Row" })
+        ee.ui.editor_control("Note", { kind = "label", width = 9, row = "Row" })
+        ee.ui.on("Limit", "click", tell)
+        ee.ui.on("Limit", "over", tell)
+        ee.ui.on("Note", "click", tell)
+        ee.ui.on("map.create_map_button", "click", tell)
+        ee.ui.editor_key("f5", "press", function() ee.log(tostring(ee.ui.refill("units.unit_list"))) end)"#;
+    let two = r#"ee.ui.on("one:Limit", "click", function(name, what) ee.log(name .. " " .. what) end)"#;
+    let loaded = run("editor_on", &[("one", "", one), ("two", "Requires=one", two)]);
+    let left_out: Vec<_> = loaded.log.iter().filter_map(|line| line.split_once("is left out: ")).collect();
+    assert_eq!(
+        left_out,
+        [
+            (
+                "one: ee.ui.on(\"Limit\", \"over\") ",
+                "the events of this control of the editor's: click, checked, unchecked"
+            ),
+            ("one: ee.ui.on(\"Note\", \"click\") ", "the events of this control of the editor's: none"),
+            (
+                "one: ee.ui.on(\"map.create_map_button\", \"click\") ",
+                "the editor's own controls call no handler (editor_action tells what they do)"
+            ),
+        ]
+    );
+    let handlers = present(&loaded);
+    handlers.take_log();
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
+    handlers.editor_control_did(&game, 0, &[Word::Click, Word::Checked]);
+    let told = ["one: Limit click 0 Limit", "two: one:Limit click", "one: Limit checked 0 Limit"];
+    assert_eq!(handlers.take_log(), told);
+    // without an editor there is nothing to read or to ask
+    game.drawing = None;
+    handlers.editor_control_did(&game, 0, &[Word::Checked]);
+    handlers.editor_key(&game, 0);
+    assert_eq!(handlers.take_log(), ["one: Limit checked nil", "one: false"]);
 }

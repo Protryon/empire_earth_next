@@ -3,27 +3,29 @@
 //! The words and the rules are OpenEE64's. This keeps what the scripts declared; the game's program places it, draws
 //! it and lends its editor to the handlers as [`Editor`].
 
-use crate::script::{answer, answer_job, function, give, Args, Flat, Job, Op, Out, Session};
+use crate::manifest::Mod;
+use crate::script::{answer, answer_job, give, Args, Flat, Job, Out, Session};
 use crate::table::Value;
 use crate::things::{Arg, Done, Key};
+use crate::ui::ops::{function, ops, Op};
+use crate::ui::screens::Word;
 use ee_base::lle_enums::KeyCode;
 use ee_data::mod_events::{EditorAction, ViewEvent};
 use ee_lua::{Callback, Context, Function, LUA_TFUNCTION};
 use std::ffi::CStr;
 
-/// The functions of `ee.ui` that are the editor's.
-pub(crate) const FUNCTIONS: [(&CStr, Function); 11] = [
+/// The functions of `ee.ui` that are the editor's alone.
+pub(crate) const FUNCTIONS: [(&CStr, Function); 10] = [
     (c"editor_row", function::<RowOf>()),
     (c"editor_control", function::<ControlOf>()),
     (c"editor_key", Function::new::<KeyOf>()),
-    (c"refill", Function::new::<Refill>()),
-    (c"create_map", Function::new::<CreateMap>()),
-    (c"editor_selection", Function::new::<Selection>()),
+    (c"refill", function::<Refill>()),
+    (c"create_map", function::<CreateMap>()),
+    (c"editor_selection", function::<Selection>()),
     (c"editor_unit", Function::new::<Unit>()),
-    (c"editor_place", Function::new::<PlaceUnits>()),
-    (c"string", Function::new::<GameString>()),
-    (c"scroll_camera", Function::new::<ScrollCamera>()),
-    (c"value", Function::new::<ValueOf>()),
+    (c"editor_place", function::<PlaceUnits>()),
+    (c"string", function::<GameString>()),
+    (c"scroll_camera", function::<ScrollCamera>()),
 ];
 
 /// The editor's own controls that a mod may name: a tab's word, or `editor` for what stands on every tab, and the
@@ -242,6 +244,19 @@ const CONTROL_KINDS: [(&str, ControlKind); 5] = [
     ("combo_box", ControlKind::ComboBox),
 ];
 
+impl ControlKind {
+    /// The events of `ee.ui.on` that a control of the kind has.
+    pub(crate) fn words(self) -> &'static [Word] {
+        match self {
+            ControlKind::Button => &[Word::Click],
+            ControlKind::CheckBox => &[Word::Click, Word::Checked, Word::Unchecked],
+            ControlKind::EditBox => &[Word::Changed],
+            ControlKind::ComboBox => &[Word::Selected],
+            ControlKind::Label => &[],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Left,
@@ -339,6 +354,19 @@ impl EditorParts {
         self.rows.is_empty() && self.controls.is_empty() && self.keys.is_empty()
     }
 
+    /// The editor's control that the mod `of` means by the name; None when it is no name of the editor's.
+    pub(crate) fn find(&self, name: &str, of: usize, mods: &[Mod]) -> Option<ControlName> {
+        if let Some(role) = ROLES.iter().find(|role| **role == name) {
+            return Some(ControlName::Own(role));
+        }
+        let (of, name) = match name.split_once(':') {
+            Some((id, name)) => (mods.iter().position(|m| m.id.eq_ignore_ascii_case(id))?, name),
+            None => (of, name),
+        };
+        let is_declared = self.controls.iter().any(|c| c.of == of && c.name == name);
+        is_declared.then(|| ControlName::Mods { of, name: name.to_string() })
+    }
+
     /// Takes off what a mod whose script failed declared.
     pub(crate) fn forget(&mut self, of: usize) {
         self.rows.retain(|row| row.of != of);
@@ -391,7 +419,7 @@ pub enum EditorRequest {
     Scroll { x: i32, y: i32 },
 }
 
-/// The open scenario editor, lent to a handler. Only the editor's own handlers have it: nothing here reaches a game.
+/// The open scenario editor, lent to the handlers of what this machine shows. Nothing here reaches a game.
 pub trait Editor {
     /// None for a control that shows no value, or is not there.
     fn value(&self, control: &ControlName) -> Option<ControlValue>;
@@ -405,25 +433,6 @@ pub trait Editor {
 }
 
 impl Session {
-    /// The mod's place among the ones that run, by its id.
-    fn mod_of(&self, id: &str) -> Option<usize> {
-        self.mods.iter().position(|m| m.id.eq_ignore_ascii_case(id))
-    }
-
-    /// The control that the running mod means by the name; None when no mod of the name runs, or the running one
-    /// declared none.
-    fn control(&self, name: &str) -> Option<ControlName> {
-        if let Some(role) = ROLES.iter().find(|role| **role == name) {
-            return Some(ControlName::Own(role));
-        }
-        let (of, name) = match name.split_once(':') {
-            Some((id, name)) => (self.mod_of(id)?, name),
-            None => (self.current, name),
-        };
-        let is_declared = self.editor.controls.iter().any(|c| c.of == of && c.name == name);
-        is_declared.then(|| ControlName::Mods { of, name: name.to_string() })
-    }
-
     /// A name for a new row or control of the running mod's.
     fn check_editor_name(&self, name: &str) -> Done<()> {
         if name.is_empty() || name.contains(':') {
@@ -494,36 +503,85 @@ impl<'a> Block<'a> {
     }
 }
 
-/// `ee.ui.editor_row("Name", { tab = "terrain", height = 22, gap = 4 })`
-struct RowOf;
-impl Op for RowOf {
-    const DECLARES: bool = true;
-    fn run(s: &mut Session, args: &Args) -> Done<Out> {
-        let name = args.text(0, "ee.ui.editor_row: a name")?;
-        let row = (|| {
-            let block = Block::of(args, 1)?;
-            let (tab, height, gap) = (block.tab()?, block.number("height")?, block.number("gap")?.unwrap_or(4.0));
-            if height.is_some_and(|h| h < 0.0) || gap < 0.0 {
-                return Err("height and gap are 0 or more".to_string());
-            }
-            s.check_editor_name(&name)?;
-            let tab = tab.ok_or("a row is on a tab with the bottom panel: map, elevation, terrain or units")?;
-            Ok(EditorRow { of: s.current, name: name.clone(), tab, height: height.filter(|h| *h > 0.0), gap })
-        })();
-        s.editor.rows.push(row.map_err(|why| format!("ee.ui.editor_row(\"{name}\"): {why}"))?);
+ops! {
+    /// `ee.ui.editor_row("Name", { tab = "terrain", height = 22, gap = 4 })`
+    RowOf = "ee.ui.editor_row" (job, a) {
+        let s = &mut *job.session.borrow_mut();
+        s.first_run_only()?;
+        let (name, block) = (a.text(0, "a name")?, Block::of(a, 1)?);
+        let (tab, height, gap) = (block.tab()?, block.number("height")?, block.number("gap")?.unwrap_or(4.0));
+        if height.is_some_and(|h| h < 0.0) || gap < 0.0 {
+            return Err("height and gap are 0 or more".to_string());
+        }
+        s.check_editor_name(&name)?;
+        let tab = tab.ok_or("a row is on a tab with the bottom panel: map, elevation, terrain or units")?;
+        s.editor.rows.push(EditorRow { of: s.current, name, tab, height: height.filter(|h| *h > 0.0), gap });
         Ok(Out::Nil)
     }
-}
-
-/// `ee.ui.editor_control("Name", { kind = "check_box", text = "key", width = 140, row = "Row" })`, or with
-/// `beside = "units.unit_list", side = "top", gap = 2, along = 0` in the place of `row`
-struct ControlOf;
-impl Op for ControlOf {
-    const DECLARES: bool = true;
-    fn run(s: &mut Session, args: &Args) -> Done<Out> {
-        let name = args.text(0, "ee.ui.editor_control: a name")?;
-        let control = Block::of(args, 1).and_then(|block| editor_control(s, &name, &block));
-        s.editor.controls.push(control.map_err(|why| format!("ee.ui.editor_control(\"{name}\"): {why}"))?);
+    /// `ee.ui.editor_control("Name", { kind = "check_box", text = "key", width = 140, row = "Row" })`, or with
+    /// `beside = "units.unit_list", side = "top", gap = 2, along = 0` in the place of `row`
+    ControlOf = "ee.ui.editor_control" (job, a) {
+        let s = &mut *job.session.borrow_mut();
+        s.first_run_only()?;
+        let control = editor_control(s, &a.text(0, "a name")?, &Block::of(a, 1)?)?;
+        s.editor.controls.push(control);
+        Ok(Out::Nil)
+    }
+    /// `ee.ui.refill("units.unit_list")`: the list filled again, which asks editor_unit_listed -> true
+    Refill = "ee.ui.refill" (job, a) {
+        let editor = editor(job)?;
+        if a.text(0, "a list")? != UNIT_LIST {
+            return Err(format!("only {UNIT_LIST} is filled again (its question: editor_unit_listed)"));
+        }
+        if job.session.borrow().hears(ViewEvent::EditorUnitListed) {
+            return Err("not in the handler of editor_unit_listed, which it asks".to_string());
+        }
+        Ok(Out::Bool(editor.is_some_and(|editor| editor.ask(EditorRequest::Refill))))
+    }
+    /// `ee.ui.create_map()`: the new map that this mod held back (editor_create_map) let go -> true; false when it
+    /// holds none
+    CreateMap = "ee.ui.create_map" (job, _a) {
+        let of = job.session.borrow().current;
+        Ok(Out::Bool(editor(job)?.is_some_and(|editor| editor.ask(EditorRequest::CreateMap { of }))))
+    }
+    /// `ee.ui.editor_selection()` -> the ids of the selected units, nil while the editor does not edit its world
+    Selection = "ee.ui.editor_selection" (job, _a) {
+        let units = editor(job)?.and_then(|editor| editor.selection());
+        Ok(units.map_or(Out::Nil, |units| Out::Numbers(units.into_iter().map(i64::from).collect())))
+    }
+    /// `ee.ui.editor_place{ { id = 12, x = 40.5, y = 31, facing = 1.57 }, ... }`: the units that can turn put at their
+    /// places by one action -> true; false while the editor does not edit its world
+    PlaceUnits = "ee.ui.editor_place" (job, a) {
+        let editor = editor(job)?;
+        let places = read_places(a.value(0))?;
+        let Some(editor) = editor.filter(|editor| editor.selection().is_some()) else { return Ok(Out::Bool(false)) };
+        for place in &places {
+            if editor.unit(place.id).is_none() {
+                return Err(format!("the editor's world has no unit {}", place.id));
+            }
+            if !editor.is_on_map(place.x, place.y) {
+                return Err(format!("the place of the unit {} is off the map", place.id));
+            }
+        }
+        Ok(Out::Bool(editor.ask(EditorRequest::Place(places))))
+    }
+    /// `ee.ui.string(id)`: the string of that number in the player's language (a unit class's `name_id`), "" for none
+    GameString = "ee.ui.string" (job, a) {
+        let s = job.session.borrow();
+        s.may_show()?;
+        let text = s.things.strings.text(a.whole(0, "a string's number")?).unwrap_or_default();
+        Ok(Out::Value(Value::Text(text.into_bytes())))
+    }
+    /// `ee.ui.scroll_camera(dx, dy)`: the editor's camera scrolled as by the arrow keys, each -1, 0 or 1 (dx 1 right,
+    /// dy 1 up)
+    ScrollCamera = "ee.ui.scroll_camera" (job, a) {
+        let (x, y) = (a.whole(0, "dx")?, a.whole(1, "dy")?);
+        if !(-1..=1).contains(&x) || !(-1..=1).contains(&y) {
+            return Err(format!("({x}, {y}): dx and dy are each -1, 0 or 1"));
+        }
+        if let Some(editor) = editor(job)? {
+            editor.ask(EditorRequest::Scroll { x: x as i32, y: y as i32 });
+        }
         Ok(Out::Nil)
     }
 }
@@ -554,7 +612,10 @@ fn editor_control(s: &Session, name: &str, block: &Block<'_>) -> Done<EditorCont
         (Place::Row(row), 4.0)
     } else {
         let side = side.ok_or("side is \"left\", \"right\", \"top\" or \"bottom\"")?;
-        let control = s.control(&beside).ok_or_else(|| format!("the editor has no control \"{beside}\" before it"))?;
+        let control = s
+            .editor
+            .find(&beside, s.current, &s.mods)
+            .ok_or_else(|| format!("the editor has no control \"{beside}\" before it"))?;
         if control == ControlName::Own(UNIT_LIST) && side == Side::Bottom {
             return Err(format!("nothing goes below {UNIT_LIST}: the game moves its bottom side"));
         }
@@ -636,59 +697,10 @@ impl Callback for KeyOf {
     }
 }
 
-/// The editor that `what` needs.
-fn editor<'a>(job: &Job<'a>, what: &str) -> Done<&'a dyn Editor> {
-    job.editor.ok_or_else(|| {
-        format!("{what} is for the handlers of the scenario editor's events and keys, while the editor is open")
-    })
-}
-
-/// `ee.ui.refill("units.unit_list")`: the list filled again, which asks editor_unit_listed -> true
-struct Refill;
-impl Callback for Refill {
-    fn invoke(l: Context<'_>) -> i32 {
-        let asked = answer_job(l, |job| {
-            let list = Args::read(l).text(0, "ee.ui.refill: a list")?;
-            let editor = editor(job, "ee.ui.refill()")?;
-            if list != UNIT_LIST {
-                return Err(format!(
-                    "ee.ui.refill(\"{list}\"): only {UNIT_LIST} is filled again (its question: editor_unit_listed)"
-                ));
-            }
-            if job.session.borrow().hears(ViewEvent::EditorUnitListed) {
-                return Err("ee.ui.refill(): not in the handler of editor_unit_listed, which it asks".to_string());
-            }
-            Ok(Out::Bool(editor.ask(EditorRequest::Refill)))
-        });
-        give(l, asked)
-    }
-}
-
-/// `ee.ui.create_map()`: the new map that this mod held back (editor_create_map) let go -> true; false when it holds
-/// none
-struct CreateMap;
-impl Callback for CreateMap {
-    fn invoke(l: Context<'_>) -> i32 {
-        let asked = answer_job(l, |job| {
-            let editor = editor(job, "ee.ui.create_map()")?;
-            let of = job.session.borrow().current;
-            Ok(Out::Bool(editor.ask(EditorRequest::CreateMap { of })))
-        });
-        give(l, asked)
-    }
-}
-
-/// `ee.ui.editor_selection()` -> the ids of the selected units, nil while the editor does not edit its world
-struct Selection;
-impl Callback for Selection {
-    fn invoke(l: Context<'_>) -> i32 {
-        l.check_stack_msg(4, c"too many values");
-        let units = answer_job(l, |job| {
-            let units = editor(job, "ee.ui.editor_selection()")?.selection();
-            Ok(units.map_or(Out::Nil, |units| Out::Numbers(units.into_iter().map(i64::from).collect())))
-        });
-        give(l, units)
-    }
+/// The editor; None while it is closed. An error in a handler that other players' machines run too.
+fn editor<'a>(job: &Job<'a>) -> Done<Option<&'a dyn Editor>> {
+    job.session.borrow().may_show()?;
+    Ok(job.game.and_then(|g| g.game.editor()))
 }
 
 /// `ee.ui.editor_unit(id)` -> `{ x, y, facing, unit_class, player, size }`, nil for none
@@ -699,8 +711,8 @@ impl Callback for Unit {
         // (as numbers in the state's arena: no value is left to drop while Lua makes the table)
         let unit = answer_job(l, |job| {
             let id = Args::read(l).whole(0, "ee.ui.editor_unit: a unit's id")?;
-            let editor = editor(job, "ee.ui.editor_unit()")?;
-            let unit = u32::try_from(id).ok().and_then(|id| editor.unit(id));
+            let editor = editor(job).map_err(|why| format!("ee.ui.editor_unit: {why}"))?;
+            let unit = editor.and_then(|editor| editor.unit(u32::try_from(id).ok()?));
             Ok(unit.map_or(Out::Nil, |u| {
                 let places = [u.x, u.y, u.facing, u.size].map(|n| i64::from(n.to_bits()));
                 Out::Numbers(places.into_iter().chain([u.unit_class, u.player].map(i64::from)).collect())
@@ -721,32 +733,6 @@ impl Callback for Unit {
             l.set_field(-2, name);
         }
         1
-    }
-}
-
-/// `ee.ui.editor_place{ { id = 12, x = 40.5, y = 31, facing = 1.57 }, ... }`: the units that can turn put at their
-/// places by one action -> true; false while the editor does not edit its world
-struct PlaceUnits;
-impl Callback for PlaceUnits {
-    fn invoke(l: Context<'_>) -> i32 {
-        let asked = answer_job(l, |job| {
-            let editor = editor(job, "ee.ui.editor_place()")?;
-            let args = Args::read(l);
-            let places = read_places(args.value(0)).map_err(|why| format!("ee.ui.editor_place: {why}"))?;
-            if editor.selection().is_none() {
-                return Ok(Out::Bool(false));
-            }
-            for place in &places {
-                if editor.unit(place.id).is_none() {
-                    return Err(format!("ee.ui.editor_place: the editor's world has no unit {}", place.id));
-                }
-                if !editor.is_on_map(place.x, place.y) {
-                    return Err(format!("ee.ui.editor_place: the place of the unit {} is off the map", place.id));
-                }
-            }
-            Ok(Out::Bool(editor.ask(EditorRequest::Place(places))))
-        });
-        give(l, asked)
     }
 }
 
@@ -771,72 +757,8 @@ fn read_places(list: &Arg) -> Done<Vec<UnitPlace>> {
     (1..=entries.len() as i64).map(read).collect()
 }
 
-/// `ee.ui.string(id)`: the string of that number in the player's language (a unit class's `name_id`), "" for none
-struct GameString;
-impl Callback for GameString {
-    fn invoke(l: Context<'_>) -> i32 {
-        let text = answer_job(l, |job| {
-            let id = Args::read(l).whole(0, "ee.ui.string: a string's number")?;
-            editor(job, "ee.ui.string()")?;
-            let text = job.session.borrow().things.strings.text(id).unwrap_or_default();
-            Ok(Out::Value(Value::Text(text.into_bytes())))
-        });
-        give(l, text)
-    }
-}
-
-/// `ee.ui.scroll_camera(dx, dy)`: the camera scrolled as by the arrow keys, each -1, 0 or 1 (dx 1 right, dy 1 up)
-struct ScrollCamera;
-impl Callback for ScrollCamera {
-    fn invoke(l: Context<'_>) -> i32 {
-        let asked = answer_job(l, |job| {
-            let args = Args::read(l);
-            let [x, y] =
-                [(0, "dx"), (1, "dy")].map(|(at, name)| args.whole(at, &format!("ee.ui.scroll_camera: {name}")));
-            let (x, y) = (x?, y?);
-            let editor = editor(job, "ee.ui.scroll_camera()")?;
-            if !(-1..=1).contains(&x) || !(-1..=1).contains(&y) {
-                return Err(format!("ee.ui.scroll_camera({x}, {y}): dx and dy are each -1, 0 or 1"));
-            }
-            editor.ask(EditorRequest::Scroll { x: x as i32, y: y as i32 });
-            Ok(Out::Nil)
-        });
-        give(l, asked)
-    }
-}
-
-/// `ee.ui.value("map.width")`: what a control of the editor's shows
-struct ValueOf;
-impl Callback for ValueOf {
-    fn invoke(l: Context<'_>) -> i32 {
-        let value = answer_job(l, |job| {
-            let name = Args::read(l).text(0, "ee.ui.value: a control's name")?;
-            let editor = editor(job, "ee.ui.value()")?;
-            let control = job.session.borrow().control(&name);
-            let control = control.ok_or_else(|| format!("ee.ui.value(\"{name}\"): the editor has no such control"))?;
-            Ok(match editor.value(&control) {
-                None => Out::Nil,
-                Some(ControlValue::YesNo(yes)) => Out::Bool(yes),
-                Some(ControlValue::Whole(n)) => Out::Whole(n),
-                Some(ControlValue::Text(text)) => Out::Value(Value::Text(text.into_bytes())),
-            })
-        });
-        give(l, value)
-    }
-}
-
-/// Sets `ee.ui` and `ee.editor_actions` of the table on top of the stack.
-pub(crate) fn set_up(l: Context<'_>, missing: Function) {
-    l.new_table();
-    for (name, function) in FUNCTIONS {
-        l.push_cfunction(function);
-        l.set_field(-2, name);
-    }
-    l.new_table();
-    l.push_cfunction(missing);
-    l.set_field(-2, c"__index");
-    l.set_metatable(-2);
-    l.set_field(-2, c"ui");
+/// Sets `ee.editor_actions` of the table on top of the stack.
+pub(crate) fn set_up_actions(l: Context<'_>) {
     l.new_table();
     for (number, action) in EditorAction::ALL.into_iter().enumerate() {
         l.push_bytes(action.name().as_bytes());

@@ -13,7 +13,7 @@ use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorUn
 use ee_sim::World;
 use parking_lot::Mutex;
 
-use super::presentation;
+use super::presentation::{self, ask_yes, show};
 use super::running::is_edited;
 use crate::commands::game_actions::{ActionKind, GaState};
 use crate::editor::editor_actions::SePaintKind;
@@ -34,9 +34,9 @@ struct Waiting {
 static WAITING: Mutex<Waiting> = Mutex::new(Waiting { asked: Vec::new(), held_by: None });
 
 /// The open editor with its world, as a handler has it.
-struct Open<'a>(&'a World);
+struct OpenEditor<'a>(&'a World);
 
-impl Editor for Open<'_> {
+impl Editor for OpenEditor<'_> {
     fn value(&self, control: &ControlName) -> Option<ControlValue> {
         let model = form::current_model()?;
         match control {
@@ -89,18 +89,9 @@ impl Editor for Open<'_> {
     }
 }
 
-/// Tells the handlers of an event of the editor's.
-pub(crate) fn show(world: &World, event: ViewEvent, args: &[ScriptValue]) {
-    if presentation::hears(event) {
-        presentation::with(world, |handlers, seen| handlers.show_editor(seen, &Open(world), event, args));
-    }
-}
-
-/// Asks the handlers of the editor a yes or no.
-fn ask_yes(world: &World, event: ViewEvent, args: &[ScriptValue], answer: bool) -> bool {
-    let asked =
-        presentation::with(world, |handlers, seen| handlers.ask_editor(seen, &Open(world), event, args, answer));
-    asked.unwrap_or(answer)
+/// The editor with its world, also while it is made and while it goes.
+pub(super) fn open(world: &World) -> Option<Box<dyn Editor + '_>> {
+    form::is_open().then(|| Box::new(OpenEditor(world)) as Box<dyn Editor>)
 }
 
 fn whole(n: impl Into<i64>) -> ScriptValue {
@@ -178,7 +169,7 @@ pub(crate) fn creates_map(world: &World, mode: MapMode, size: usize, after: Opti
         MapMode::Seeded => 2,
     };
     let args = [whole(kind), whole(size as i64)];
-    let held = presentation::with(world, |handlers, seen| handlers.holds_map(seen, &Open(world), &args, after));
+    let held = presentation::with(world, |handlers, seen| handlers.holds_map(seen, &args, after));
     let held = held.flatten();
     WAITING.lock().held_by = held;
     held.is_none()
@@ -270,16 +261,18 @@ fn tell_action(world: &World, action: EditorAction, done: bool) {
     show(world, ViewEvent::EditorAction, &[whole(action as i64), ScriptValue::YesNo(done)]);
 }
 
-/// The user works a control of a mod's.
-pub(crate) fn control_changed(editor: Option<FormKey>, at: usize, change: ControlChange) {
-    form::update_model(editor, |model| {
-        Arc::make_mut(&mut model.mods).change(at, change);
-    });
+/// The user works a control of a mod's, and its handlers hear of it.
+pub(crate) fn control_changed(editor: Option<FormKey>, at: usize, change: ControlChange, world: &World) {
+    let mut words = None;
+    form::update_model(editor, |model| words = Arc::make_mut(&mut model.mods).change(at, change));
+    if let Some(words) = words {
+        presentation::with(world, |handlers, seen| handlers.editor_control_did(seen, at, words));
+    }
 }
 
 /// A key that a mod gave the editor goes down, stays down or comes up.
 pub(crate) fn key(world: &World, key: usize) {
-    presentation::with(world, |handlers, seen| handlers.editor_key(seen, &Open(world), key));
+    presentation::with(world, |handlers, seen| handlers.editor_key(seen, key));
 }
 
 /// Does what the handlers asked for: at each pass of the editor.

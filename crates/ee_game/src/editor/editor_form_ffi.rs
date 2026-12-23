@@ -71,6 +71,10 @@ pub(crate) fn select_map_mode(shell: Option<FormKey>, mode: crate::editor::edito
     update_model(shell, |model| model.map_mode = mode);
 }
 
+pub(crate) fn is_open() -> bool {
+    EDITORS.current().is_some()
+}
+
 /// The current editor's model, also while it is being made or closed.
 pub(crate) fn current_model() -> Option<EditorModel> {
     EDITORS.current().map(|editor| editor.snapshot())

@@ -443,7 +443,7 @@ impl PlayersHost for Host {
     }
 
     fn tell_mods(&mut self, event: ee_data::mod_events::ViewEvent, world: &ee_sim::World) {
-        crate::mods::editor::show(world, event, &[]);
+        crate::mods::presentation::show(world, event, &[]);
     }
     fn reload_tech_tree(&mut self, player: PlayerId, full: bool, sim_world: &mut ee_sim::World) {
         use crate::editor::editor_selt::LoadJob;

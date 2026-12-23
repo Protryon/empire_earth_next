@@ -74,7 +74,7 @@ impl ActionHost for Host<'_> {
                 let class = unit.unit.mUnitClass.and_then(|class| world.class(class));
                 unit.unit.mComplexUnit.is_some() && class.is_some_and(|c| c.fields.mAngularAcceleration > 0.0)
             });
-            let unit = ee_sim::ids::UnitHandle::from_raw(UnitLookup::Live.resolve_in(world, place.id));
+            let unit = UnitLookup::Live.resolve_in(world, place.id);
             let Some(unit) = unit.filter(|_| turns) else { continue };
             let mut t = complex_location_in(Some(unit), world);
             let height = terrain_in(world).mesh_z(place.x, place.y).max(0.0);

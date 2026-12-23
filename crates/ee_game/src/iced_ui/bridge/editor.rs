@@ -318,7 +318,9 @@ pub(crate) fn dispatch_scenario_editor_action(action: scenario_editor::Action, s
                 crate::editor::editor_form_ffi::update_model(form, |model| model.brush.size = size);
             }
         }
-        scenario_editor::Action::ModControl { at, change } => crate::mods::editor::control_changed(form, at, change),
+        scenario_editor::Action::ModControl { at, change } => {
+            crate::mods::editor::control_changed(form, at, change, sim_world);
+        }
         scenario_editor::Action::RemoveCargo => crate::ui_host::ui15a_direct::remove_cargo(form, sim_world),
         scenario_editor::Action::SelectListLine { control, line } => {
             if control == scenario_editor::CTL_CARGO_LIST {

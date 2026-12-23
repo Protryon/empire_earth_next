@@ -21,6 +21,17 @@ pub(crate) mod presentation;
 pub(crate) mod running;
 pub(crate) mod textures;
 
+/// The scenario editor for the handlers of what this machine shows, while it is open.
+fn open_editor(world: &ee_sim::World) -> Option<Box<dyn ee_mods::editor::Editor + '_>> {
+    #[cfg(not(test))]
+    return editor::open(world);
+    #[cfg(test)]
+    {
+        let _ = world;
+        None
+    }
+}
+
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";
 
@@ -48,6 +59,8 @@ pub struct ActiveMods {
     /// The textures that every player's units are drawn with. Not summed: each player's own.
     pub(crate) retextures: Vec<Retexture>,
     pub(crate) camera: ee_mods::CameraShape,
+    /// The mods' own forms and what is on them.
+    pub(crate) screens: Arc<ee_mods::ui::Made>,
     /// The scripts that hear the game's events, for each game to come.
     pub(crate) scripts: Option<ee_mods::Scripts>,
     /// The properties that the mods keep in a game.
@@ -213,6 +226,7 @@ impl ActiveMods {
             civilizations: loaded.civilizations,
             layers: loaded.layers,
             retextures: loaded.retextures,
+            screens: loaded.screens,
             camera: loaded.camera,
             maps,
             string_ids: made.map(|s| (s.key.clone(), s.id)).collect(),

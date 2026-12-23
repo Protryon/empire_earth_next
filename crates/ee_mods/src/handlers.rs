@@ -6,17 +6,21 @@
 //! stay from game to game: they hold what this machine shows, and nothing of a game follows from them.
 
 use crate::database::{Database, Snapshot, Source};
-use crate::editor::{Editor, EditorParts};
+use crate::editor::EditorParts;
 use crate::game::{Game, PlayerNumber};
 use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
+use crate::ui::ops::{form_event, Asked};
+use crate::ui::screens::{Did, Given, Heard, Screens, Shown, Target, Word};
+use crate::ui::Made;
 use crate::{civilizations::Declarations, manifest::Mod, Options};
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, ViewSet};
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// How deep events call each other: a handler that researches a technology calls the ones of research_completed.
@@ -74,6 +78,15 @@ pub struct CommandHandler {
     pub function: i32,
 }
 
+/// A function that a mod gave for an event of its screens (`ee.ui.on`).
+#[derive(Clone, Copy, Debug)]
+struct ScreenHandler {
+    of: usize,
+    target: Target,
+    word: Word,
+    function: i32,
+}
+
 /// The state of a mod that has handlers.
 pub struct Kept {
     pub(crate) of: usize,
@@ -97,6 +110,9 @@ pub struct Scripts {
     /// The commands: the mod's id and the name.
     pub(crate) commands: Vec<(String, String)>,
     pub(crate) has_editor_parts: bool,
+    /// How many commands of each mod have run on this machine, for its screens.
+    pub(crate) commands_ran: Arc<Vec<AtomicU64>>,
+    pub(crate) screens: Arc<Made>,
 }
 
 /// The handlers of one game. One thread calls them at a time; an event that a handler causes comes in again.
@@ -104,7 +120,11 @@ pub struct Handlers {
     states: Vec<Kept>,
     handlers: Vec<Handler>,
     commands: Vec<CommandHandler>,
+    commands_ran: Arc<Vec<AtomicU64>>,
+    screen_handlers: Vec<ScreenHandler>,
     session: RefCell<Session>,
+    /// How far the game was when the handlers of a tick last ran.
+    ticks: Cell<u64>,
     depth: Cell<u32>,
     failures: RefCell<BTreeSet<String>>,
 }
@@ -211,8 +231,25 @@ impl Scripts {
         let mods = &session.mods;
         handlers.retain(|h| matches!(h.event, Event::View(_)) == presents || mods[h.of].cosmetic);
         let commands = std::mem::take(&mut session.commands);
-        let (depth, failures) = (Cell::new(0), RefCell::default());
-        Ok(Handlers { states, handlers, commands, session: RefCell::new(session), depth, failures })
+        let asked = std::mem::take(&mut session.screen_handlers);
+        let asked = asked.into_iter().filter(|_| presents);
+        let handler = |h: Asked| {
+            let target = h.target(&self.screens, &session.editor, &session.mods).ok()?;
+            Some(ScreenHandler { of: h.of, target, word: h.word, function: h.function })
+        };
+        let screen_handlers = asked.filter_map(handler).collect();
+        session.screens = Screens::new(self.screens.clone());
+        Ok(Handlers {
+            states,
+            handlers,
+            commands,
+            commands_ran: self.commands_ran.clone(),
+            screen_handlers,
+            session: RefCell::new(session),
+            ticks: Cell::new(0),
+            depth: Cell::new(0),
+            failures: RefCell::default(),
+        })
     }
 }
 
@@ -228,53 +265,28 @@ impl Handlers {
         let presents = matches!(self.session.borrow().part, Some(Part::Presentation(_)));
         let changes = !event.interface_asks() && !presents;
         let event = Event::Game(event);
-        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), None, event, args, answer).0
+        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), event, args, answer).0
     }
 
     /// Tells the handlers of an event of what this machine shows. `game` is None when none runs.
     pub fn show(&self, game: Option<&dyn Game>, event: ViewEvent, args: &[ScriptValue]) {
-        self.call_all(game.map(|game| looking(game, event)), None, Event::View(event), args, None);
+        self.call_all(game.map(|game| looking(game, event)), Event::View(event), args, None);
     }
 
     /// Asks the handlers of a question about what this machine shows.
     pub fn ask(&self, game: &dyn Game, event: ViewEvent, args: &[ScriptValue], answer: ScriptValue) -> Answered {
-        let (given, by) = self.call_all(Some(looking(game, event)), None, Event::View(event), args, Some(answer));
+        let (given, by) = self.call_all(Some(looking(game, event)), Event::View(event), args, Some(answer));
         Answered { value: given.unwrap_or(answer), by }
-    }
-
-    /// Tells the handlers of an event of the scenario editor's, over the world that it edits.
-    pub fn show_editor(&self, game: &dyn Game, editor: &dyn Editor, event: ViewEvent, args: &[ScriptValue]) {
-        self.call_all(Some(looking(game, event)), Some(editor), Event::View(event), args, None);
-    }
-
-    /// Asks the handlers of the scenario editor a yes or no.
-    pub fn ask_editor(
-        &self,
-        game: &dyn Game,
-        editor: &dyn Editor,
-        event: ViewEvent,
-        args: &[ScriptValue],
-        answer: bool,
-    ) -> bool {
-        let first = Some(ScriptValue::YesNo(answer));
-        let answer = self.call_all(Some(looking(game, event)), Some(editor), Event::View(event), args, first).0;
-        answer == Some(ScriptValue::YesNo(true))
     }
 
     /// Asks the mods, one after the other from the one after `after`, whether the editor makes the new map -> the
     /// first that holds it back, by its place among the ones that run.
-    pub fn holds_map(
-        &self,
-        game: &dyn Game,
-        editor: &dyn Editor,
-        args: &[ScriptValue],
-        after: Option<usize>,
-    ) -> Option<usize> {
+    pub fn holds_map(&self, game: &dyn Game, args: &[ScriptValue], after: Option<usize>) -> Option<usize> {
         let event = Event::View(ViewEvent::EditorCreateMap);
         let create = Some(ScriptValue::YesNo(true));
         let asked = self.handlers.iter().filter(|h| h.event == event && after.is_none_or(|after| h.of > after));
         let game = Some(looking(game, ViewEvent::EditorCreateMap));
-        let mut asked = asked.map(|h| (h, self.call_one(h, game, Some(editor), args, create)));
+        let mut asked = asked.map(|h| (h, self.call_one(h, game, args, create)));
         asked.find(|(_, given)| *given == Some(Some(ScriptValue::YesNo(false)))).map(|(h, _)| h.of)
     }
 
@@ -284,16 +296,15 @@ impl Handlers {
     }
 
     /// Calls the function of a key of the editor's, by its place among the keys of [`Handlers::editor_parts`].
-    pub fn editor_key(&self, game: &dyn Game, editor: &dyn Editor, key: usize) {
+    pub fn editor_key(&self, game: &dyn Game, key: usize) {
         let Some(key) = self.session.borrow().editor.keys.get(key).cloned() else { return };
         let Some(kept) = self.states.iter().find(|s| s.of == key.of) else { return };
         let cause = Cause::Key;
         let game = Some(GameCall { game, cause, changes: false });
         let values = [&key.words, key.moment_word()].map(|text| CommandValue::Text(text.as_bytes().to_vec()));
-        let (function, editor) = (key.function, Some(editor));
         self.depth.set(self.depth.get() + 1);
-        let call = Call { function, args: &[], values: &values, answer: None, cause, game, editor };
-        if let Err(why) = script::call(kept, &self.session, &call) {
+        let call = Call { function: key.function, args: &[], values: &values, answer: None, cause, game };
+        if let Err(why) = script::call(kept, &self.session, self, &call) {
             let folder = self.session.borrow().mods[key.of].folder.clone();
             self.failed(format!("{folder}: its handler of the editor's key {} failed: {why}", key.words));
         }
@@ -319,7 +330,6 @@ impl Handlers {
     fn call_all(
         &self,
         game: Option<GameCall<'_>>,
-        editor: Option<&dyn Editor>,
         event: Event,
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
@@ -330,7 +340,7 @@ impl Handlers {
             heard.sort_by_key(|(_, h)| std::cmp::Reverse(h.of));
         }
         for (at, handler) in heard {
-            match self.call_one(handler, game, editor, args, answer) {
+            match self.call_one(handler, game, args, answer) {
                 Some(given) if given != answer => (answer, by) = (given, Some(at)),
                 _ => {}
             }
@@ -343,7 +353,6 @@ impl Handlers {
         &self,
         handler: &Handler,
         game: Option<GameCall<'_>>,
-        editor: Option<&dyn Editor>,
         args: &[ScriptValue],
         answer: Option<ScriptValue>,
     ) -> Option<Option<ScriptValue>> {
@@ -355,8 +364,8 @@ impl Handlers {
         let kept = self.states.iter().find(|s| s.of == handler.of)?;
         self.depth.set(self.depth.get() + 1);
         let (function, cause) = (handler.function, Cause::Event(event));
-        let given =
-            script::call(kept, &self.session, &Call { function, args, values: &[], answer, cause, game, editor });
+        let call = Call { function, args, values: &[], answer, cause, game };
+        let given = script::call(kept, &self.session, self, &call);
         self.depth.set(self.depth.get() - 1);
         given
             .map_err(|why| {
@@ -389,20 +398,143 @@ impl Handlers {
         let cause = Cause::Command;
         let game = Some(GameCall { game, cause, changes: true });
         let args = [ScriptValue::Whole(player.0.into())];
-        let call = Call {
-            function: handler.function,
-            args: &args,
-            values: &command.values,
-            answer: None,
-            cause,
-            game,
-            editor: None,
-        };
-        if let Err(why) = script::call(kept, &self.session, &call) {
+        let call = Call { function: handler.function, args: &args, values: &command.values, answer: None, cause, game };
+        if let Err(why) = script::call(kept, &self.session, self, &call) {
             let folder = self.session.borrow().mods[handler.of].folder.clone();
             self.failed(format!("{folder}: its handler of the command {} failed: {why}", handler.name));
         }
         self.depth.set(self.depth.get() - 1);
+        self.commands_ran[handler.of].fetch_add(1, Ordering::Release);
+    }
+
+    /// Calls the handlers of what happened on the mods' screens. `game` is None when none runs.
+    pub(crate) fn hear(&self, game: Option<&dyn Game>, all: &[Heard]) {
+        let game = game.map(|game| GameCall { game, cause: Cause::Screen, changes: false });
+        for heard in all {
+            let is_it = |h: &&ScreenHandler| (h.target, h.word) == (heard.target, heard.word);
+            for handler in self.screen_handlers.iter().filter(is_it) {
+                self.hear_one(game, handler, &heard.given);
+            }
+        }
+    }
+
+    fn hear_one(&self, game: Option<GameCall<'_>>, handler: &ScreenHandler, given: &Given) {
+        let word = handler.word.name();
+        let name = {
+            let session = self.session.borrow();
+            let made = &session.screens.made;
+            match handler.target {
+                Target::Form(at) => made.forms[at].name.clone(),
+                Target::Control(at) => made.controls[at].name.clone(),
+                Target::Editor(at) => {
+                    let control = &session.editor.controls[at];
+                    if control.of == handler.of {
+                        control.name.clone()
+                    } else {
+                        format!("{}:{}", session.mods[control.of].id, control.name)
+                    }
+                }
+            }
+        };
+        if self.depth.get() == DEEPEST {
+            return self.failed(format!("{word} of {name} is not heard: the handlers cause each other without an end"));
+        }
+        let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { return };
+        self.depth.set(self.depth.get() + 1);
+        let mut values =
+            vec![CommandValue::Text(name.clone().into_bytes()), CommandValue::Text(word.as_bytes().to_vec())];
+        match given {
+            Given::Nothing => {}
+            Given::Whole(n) => values.push(CommandValue::Whole(*n as i32)),
+            Given::Text(text) => values.push(CommandValue::Text(text.clone().into_bytes())),
+        }
+        let cause = Cause::Screen;
+        let call = Call { function: handler.function, args: &[], values: &values, answer: None, cause, game };
+        if let Err(why) = script::call(kept, &self.session, self, &call) {
+            let folder = self.session.borrow().mods[handler.of].folder.clone();
+            self.failed(format!("{folder}: its handler of {word} of {name} failed: {why}"));
+        }
+        self.depth.set(self.depth.get() - 1);
+    }
+
+    /// Opens a mod's form over the ones that are open, and calls its handlers of that.
+    pub(crate) fn open_form(&self, game: Option<&dyn Game>, form: usize, pauses: bool) {
+        let ran = self.commands_ran.iter().map(|n| n.load(Ordering::Acquire)).collect();
+        if self.session.borrow_mut().screens.open(form, pauses, ran) {
+            self.hear(game, &[form_event(form, Word::Open)]);
+        }
+    }
+
+    /// The window that the mods' forms are laid in, and whether a screen of the game's lies over them.
+    pub fn set_window(&self, size: (f32, f32), covered: bool) {
+        let screens = &mut self.session.borrow_mut().screens;
+        (screens.window, screens.covered) = (size, covered);
+    }
+
+    /// Calls the handlers of the open forms that wait for a command of their mod's or for the game to go on: `ticks`
+    /// is how far it is.
+    pub fn run_screens(&self, game: Option<&dyn Game>, ticks: u64) {
+        let open = self.session.borrow().screens.open_forms();
+        if open.is_empty() {
+            return;
+        }
+        let game = game.map(|game| GameCall { game, cause: Cause::Screen, changes: false });
+        for (of, ran) in self.commands_ran.iter().enumerate() {
+            let due = self.session.borrow_mut().screens.commands_due(of, ran.load(Ordering::Acquire));
+            let waits = |h: &&ScreenHandler| {
+                h.of == of && h.word == Word::Command && due.iter().any(|&form| h.target == Target::Form(form))
+            };
+            self.screen_handlers.iter().filter(waits).for_each(|h| self.hear_one(game, h, &Given::Nothing));
+        }
+        if self.ticks.replace(ticks) != ticks {
+            for form in open {
+                // (a handler of the one before may have closed it)
+                if self.session.borrow().screens.is_open(form) {
+                    self.hear(game.map(|g| g.game), &[form_event(form, Word::Tick)]);
+                }
+            }
+        }
+    }
+
+    /// The player did something to a control of an open form.
+    pub fn did(&self, game: Option<&dyn Game>, control: usize, did: Did) {
+        let heard = self.session.borrow_mut().screens.did(control, did);
+        self.hear(game, &heard);
+    }
+
+    /// The player did something to a control that a mod gave the scenario editor, by its place among
+    /// [`Handlers::editor_parts`]: these are its events.
+    pub fn editor_control_did(&self, game: &dyn Game, control: usize, words: &[Word]) {
+        let heard = |word: &Word| Heard { target: Target::Editor(control), word: *word, given: Given::Nothing };
+        self.hear(Some(game), &words.iter().map(heard).collect::<Vec<_>>());
+    }
+
+    /// Closes the form in front, as the player or the game does.
+    pub fn close_front_form(&self, game: Option<&dyn Game>) {
+        let closed = self.session.borrow_mut().screens.close_front();
+        if let Some(form) = closed {
+            self.hear(game, &[form_event(form, Word::Close)]);
+        }
+    }
+
+    pub fn has_open_forms(&self) -> bool {
+        self.open_forms() > 0
+    }
+
+    /// How many forms are open.
+    pub fn open_forms(&self) -> usize {
+        self.session.borrow().screens.open_forms().len()
+    }
+
+    /// Whether an open form holds the game (`ee.ui.open`'s pause).
+    pub fn pauses(&self) -> bool {
+        self.session.borrow().screens.pauses()
+    }
+
+    /// The open forms as they are to be drawn and their revision, when that is not `seen`.
+    pub fn shown_forms(&self, seen: Option<u64>) -> Option<(u64, Vec<Shown>)> {
+        let screens = &self.session.borrow().screens;
+        (Some(screens.revision) != seen).then(|| (screens.revision, screens.shown()))
     }
 
     /// Each failure is told once: the handler of a tick fails at every one.

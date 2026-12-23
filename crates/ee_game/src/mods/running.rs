@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{EventSet, ScriptValue, SimEvent};
+use ee_mods::editor::Editor;
 use ee_mods::{Change, Game, GameKind, Part, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 use ee_sim::ids::PlayerId;
 use ee_sim::mods::PlayerChange;
@@ -193,17 +194,24 @@ enum Access<'a> {
 /// The game during one event's handlers.
 pub(super) struct Seen<'a> {
     world: Access<'a>,
+    /// For the handlers of what this machine shows.
+    editor: Option<Box<dyn Editor + 'a>>,
 }
 
 impl<'a> Seen<'a> {
     /// The game for a handler of the simulation's.
     fn changing(owner: &'static WorldCell, world: &'a mut World, saving: bool) -> Self {
-        Seen { world: Access::Change { owner, saving, world: RefCell::new(world) } }
+        Seen { world: Access::Change { owner, saving, world: RefCell::new(world) }, editor: None }
     }
 
     /// The game for handlers that change nothing.
     pub(super) fn reading(world: &'a World) -> Self {
-        Seen { world: Access::Read(world) }
+        Seen { world: Access::Read(world), editor: None }
+    }
+
+    /// The same with the scenario editor when it is open, for the handlers of what this machine shows.
+    pub(super) fn showing(world: &'a World) -> Self {
+        Seen { world: Access::Read(world), editor: super::open_editor(world) }
     }
 }
 
@@ -222,6 +230,12 @@ impl Seen<'_> {
 
 fn id(player: PlayerNumber) -> Option<PlayerId> {
     u8::try_from(player.0).ok().and_then(PlayerId::new)
+}
+
+/// The player whose game this machine shows.
+fn watching(world: &World) -> Option<&ee_sim::world::Player> {
+    let player = ee_sim::world::WorldView::from_world(world)?.current_player_handle()?;
+    world.player_by_handle(ee_sim::ids::PlayerHandle::from_u64(player)?)
 }
 
 impl Game for Seen<'_> {
@@ -298,6 +312,28 @@ impl Game for Seen<'_> {
             Change::ReplaceUnit { from, to } => player.replace_unit(ReplacedUnit { old: from, new: to }, world)?,
         }
         Ok(true)
+    }
+
+    fn watching(&self) -> Option<PlayerNumber> {
+        self.read(|world| watching(world)?.player_id().map(|id| PlayerNumber(id.raw().into())))
+    }
+
+    fn panel_age(&self) -> Option<u32> {
+        // (dbgraphics: ingamebackground_01 to _05)
+        const MEDIA: [i64; 5] = [365, 366, 490, 634, 637];
+        let media = self.read(|world| {
+            let tree = ee_sim::tech::nodes::active_tree(world, watching(world)?.handle())?;
+            Some(i64::from(world.tech().tree_fields(tree).mMediaID))
+        })?;
+        MEDIA.iter().position(|&m| m == media).map(|at| at as u32 + 1)
+    }
+
+    fn editor(&self) -> Option<&dyn Editor> {
+        self.editor.as_deref()
+    }
+
+    fn send(&self, owner: &str, name: &str, values: Vec<CommandValue>) -> Result<bool, String> {
+        self.read(|world| send_command(owner, name, values, world))
     }
 
     fn property(&self, property: usize, owner: i64) -> ScriptValue {

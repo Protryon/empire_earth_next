@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use ee_base::lle_enums::KeyCode;
 use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorTab, Place, Side};
+use ee_mods::ui::screens::Word;
 
 use super::editor_elevation::{ElevationRow, ElevationTool};
 use super::editor_form::{
@@ -244,19 +245,34 @@ impl ModPanel {
         (height > 0.0).then(|| Area::new(left, PANEL_TOP - height, RIGHT + 1.0 - left, height))
     }
 
-    /// Takes what the player did -> whether the control is there.
-    pub(crate) fn change(&mut self, at: usize, change: ControlChange) -> bool {
-        let Some(Some(control)) = self.controls.get_mut(at) else { return false };
-        match (control.kind, change) {
-            (ControlKind::CheckBox, ControlChange::Pressed) => control.checked = !control.checked,
-            (ControlKind::Button, ControlChange::Pressed) => {}
-            (ControlKind::EditBox, ControlChange::Typed(text)) => control.text = text,
+    /// Takes what the player did -> its events for the handlers; None when the control is not there or cannot do it.
+    pub(crate) fn change(&mut self, at: usize, change: ControlChange) -> Option<&'static [Word]> {
+        let control = self.controls.get_mut(at)?.as_mut()?;
+        Some(match (control.kind, change) {
+            (ControlKind::CheckBox, ControlChange::Pressed) => {
+                control.checked = !control.checked;
+                if control.checked {
+                    &[Word::Click, Word::Checked]
+                } else {
+                    &[Word::Click, Word::Unchecked]
+                }
+            }
+            (ControlKind::Button, ControlChange::Pressed) => &[Word::Click],
+            (ControlKind::EditBox, ControlChange::Typed(text)) => {
+                let is_new = control.text != text;
+                control.text = text;
+                if is_new {
+                    &[Word::Changed]
+                } else {
+                    &[]
+                }
+            }
             (ControlKind::ComboBox, ControlChange::Picked(line)) if line < control.lines.len() => {
                 control.selected = line;
+                &[Word::Selected]
             }
-            _ => return false,
-        }
-        true
+            _ => return None,
+        })
     }
 
     /// What a mod's control shows: None for one that shows no value.

@@ -51,7 +51,7 @@ impl ScenarioEditorScreen {
             change => change,
         };
         let is_there = std::sync::Arc::make_mut(&mut self.snapshot.mods).change(at, change.clone());
-        if is_there {
+        if is_there.is_some() {
             vec![Action::ModControl { at, change }]
         } else {
             Vec::new()
