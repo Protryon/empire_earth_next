@@ -533,11 +533,6 @@ pub fn player_in(world: &ee_sim::World, i: usize) -> Option<PlayerHandle> {
     *world.rts_record.mPlayers.get(i)?
 }
 
-/// [`player_in`] as a number, for the callers that other lanes are changing.
-pub fn player_at(world: &ee_sim::World, i: usize) -> P {
-    PlayerHandle::opt_raw(player_in(world, i))
-}
-
 pub fn current_player_in(world: &ee_sim::World) -> Option<PlayerHandle> {
     player_in(world, world.world_record.mCurrentPlayer as usize)
 }

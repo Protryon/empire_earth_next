@@ -746,9 +746,9 @@ fn fill_frame(
         yaw: info.yaw,
         free_camera: camera.free(),
         sway_clock: info.scene.sway,
-        player: PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world)),
+        player: crate::gamecpp::map::local(sim_world),
         picked: lists.picked.clone(),
-        world_player: PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, 0)),
+        world_player: crate::gamecpp::records::player_in(sim_world, 0),
         pointed: info.picked_unit,
         music_follows_battle: music_follows_battle(),
         // the original's debug display of every unit's collision sphere: nothing ever turns it on
@@ -1295,7 +1295,7 @@ pub fn fill_render_lists(
 ) {
     let mut drawn: BTreeSet<UnitHandle> = BTreeSet::new();
     let mut doppelgangers: BTreeSet<ee_sim::ids::DoppelgangerId> = BTreeSet::new();
-    let player = crate::gamecpp::map::local_player(sim_world);
+    let player = PlayerHandle::opt_raw(crate::gamecpp::map::local(sim_world));
     let mut info = FrameInfo {
         picked_unit: None,
         yaw: 0.0,

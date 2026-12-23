@@ -540,16 +540,7 @@ The goals' debug text and the goal operations that nothing sent are deleted, wit
 | Conversions between numbers and player, unit and class handles (`from_raw`, `from_u64`, `opt_raw`, `opt_u64`) | 298 | 183 |
 | Uses of `P` in `gamecpp/` | 521 | 407 |
 
-A few files had open work in other lanes and still take numbers. For them these forms stay beside the typed ones. Delete a form with its last caller:
-
-| Number form | Typed form | Last callers |
-|---|---|---|
-| `records::player_at` | `player_in` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::unit_player(_in)` | `owner_of` | `ui14a_direct.rs`, `ui15a_direct.rs` |
-| `map::local_player`, `es_direct::current_player`, `objects::world_player` | `map::local`, `records::current_player_in`, `objects::published_player` | `render_object.rs`, `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_tech.rs` |
-| `records::unit_handle_opt(_in)` | `units().key_of_opt(..)` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `records::complex_of(_in)`, `unit_class`, `uc_at_in` | `complex_unit`, `class_of`, `with_class_at_in` | `ui14a_direct.rs`, `ui15a_direct.rs`, `editor_place_host.rs` |
-| `CursorRead::target_handle`, `first_handle` | `target_unit`, `first_unit` | `ui14a_direct.rs`, `ui15a_direct.rs` |
+The number forms that were kept for other lanes (`player_at`, `map::local_player`, `unit_player`, `complex_of` and their like) are gone with their last callers.
 
 ### The world's players and maps
 

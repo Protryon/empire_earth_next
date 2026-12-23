@@ -19,7 +19,7 @@ use ee_sim::terrain::TerrainField;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 
 use super::db_media;
-use super::{fwrite_bytes, P};
+use super::fwrite_bytes;
 use ee_base::fs::FileHandle;
 
 use super::global_objects::{edit_map, edit_tile, with_map, with_tile};
@@ -57,11 +57,6 @@ pub(crate) fn num_players(sim_world: &ee_sim::World) -> i64 {
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]` of the published world.
 pub(crate) fn local(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     super::records::PublishedWorld::from_world(sim_world).current()
-}
-
-/// [`local`] as a number, for the callers that other lanes are changing.
-pub(crate) fn local_player(sim_world: &ee_sim::World) -> P {
-    PlayerHandle::opt_raw(local(sim_world))
 }
 
 #[cfg(test)]
