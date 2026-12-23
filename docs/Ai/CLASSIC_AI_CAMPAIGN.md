@@ -8,6 +8,12 @@ average, and checks whether each change did its intended job.
 The campaign starts with home defense, outgoing raids, repair
 crews, scouting for metal and Copper production.
 
+On [16 fresh maps](CLASSIC_ROLL_COMPARISONS.md), changing the rolls
+reversed the sign of the hospital's economic effect on 13 maps.
+Hospital starts fell in 62 of 64 comparisons. The
+[army and scout experiments](CLASSIC_ROLL_STRATEGIES.md) reproduced
+early iron staffing on 1194 more reliably than the wins.
+
 ## How far can one roll move the result?
 
 On the same opening, advancing just P2’s random stream by zero
