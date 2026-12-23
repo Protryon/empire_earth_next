@@ -19,6 +19,8 @@ use super::editor::{read_editor_subscreens_snapshot, read_editor_triggers_snapsh
 use super::hud::read_hud_snapshot;
 #[cfg(not(test))]
 use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
+#[cfg(not(test))]
+use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 
 /// Read the opening screen model.
 #[cfg(not(test))]
@@ -381,12 +383,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // its lists' and difficulty box's events, the campaign's scenarios listed and the next one chosen, the
         // difficulty and the campaign's map (the screen's model's): the open event its openers set on form 33
         ScreenId::CampaignScenario => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(
-                &mut host,
-                crate::menu::scenario_screens::EE_SCREENS_CS_OPEN,
-                sim_world,
-            );
+            crate::menu::scenario_screens_ffi::run_campaign_event(CampaignEvent::Open, sim_world);
         }
         ScreenId::CampaignEditor => super::campaign_editor::opened(sim_world),
         // the game paused, its buttons' texts, visibility, help strings and events, its Escape (the screen's model's)
@@ -410,12 +407,7 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId, sim_world: &mut ee_sim::W
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):
         // the intro form's open event (its factory's)
         ScreenId::ScenarioIntro => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(
-                &mut host,
-                crate::menu::scenario_screens::EE_SCREENS_SI_OPEN,
-                sim_world,
-            );
+            crate::menu::scenario_screens_ffi::run_intro_event(IntroEvent::Open, sim_world);
         }
         // the loading screen's open: its two lines, its humans' names and bars (the screen's model's)
         ScreenId::Splash => {
@@ -494,8 +486,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
             });
         }
         MenuAction::ScenarioIntroEvent(event) => {
-            let mut host = crate::menu::menus_ffi::Form::model();
-            crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world);
+            crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
         }
         // Selection changes return the model's trigger directly. Dispatch it before a following OK or Start,
         // outside the mailbox lock, without also queueing the same event on the UI manager.
@@ -507,8 +498,7 @@ pub(super) fn run_menu_action(action: MenuAction, sim_world: &mut ee_sim::World)
         }
         MenuAction::CampaignScenario(act) => {
             if let Some(event) = super::super::with_nav_model(FORM_CAMPAIGN_SCENARIO, |m| act.apply(m)).flatten() {
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world);
+                crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
             }
         }
         MenuAction::ModalDialog(act) => {

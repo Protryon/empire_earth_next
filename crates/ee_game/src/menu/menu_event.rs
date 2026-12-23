@@ -1,11 +1,13 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
+use crate::menu::custom_campaign;
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::main_game_options::OptionsEvent;
 use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
+use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
 
 /// A screen's events and their numbers.
 macro_rules! screen_events {
@@ -43,6 +45,9 @@ pub enum MenuEvent {
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
     DebugSound(debug_sound::Command),
+    CustomCampaign(custom_campaign::Command),
+    CampaignScenarios(CampaignEvent),
+    ScenarioIntro(IntroEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -57,6 +62,9 @@ impl MenuEvent {
             Self::Diplomacy(event) => event.number(),
             Self::PostGame(event) => event.number(),
             Self::DebugSound(command) => command.number(),
+            Self::CustomCampaign(command) => command.number(),
+            Self::CampaignScenarios(event) => event.number(),
+            Self::ScenarioIntro(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -72,6 +80,10 @@ impl From<u32> for MenuEvent {
         let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
         let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
         let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
+        let custom_campaign = || custom_campaign::Command::from_number(number).map(Self::CustomCampaign);
+        let scenarios = || CampaignEvent::from_number(number).map(Self::CampaignScenarios);
+        let intro = || IntroEvent::from_number(number).map(Self::ScenarioIntro);
+        let named = named.or_else(custom_campaign).or_else(scenarios).or_else(intro);
         named.or_else(menu).unwrap_or(Self::Numbered(number))
     }
 }
@@ -92,7 +104,10 @@ from_screen!(
     ChatLog(ChatLogEvent),
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
-    DebugSound(debug_sound::Command)
+    DebugSound(debug_sound::Command),
+    CustomCampaign(custom_campaign::Command),
+    CampaignScenarios(CampaignEvent),
+    ScenarioIntro(IntroEvent)
 );
 
 #[cfg(test)]
@@ -125,6 +140,12 @@ mod tests {
             (0x1932, PostGameEvent::NextGraph.into()),
             (0x1602, debug_sound::Command::Adjust { slider: Slider::AcknowledgeTwo, range: None }.into()),
             (0x160b, debug_sound::Command::Close.into()),
+            (0x2201, custom_campaign::Command::Open.into()),
+            (0x2206, custom_campaign::Command::NoneFound.into()),
+            (0x2101, CampaignEvent::Open.into()),
+            (0x2108, CampaignEvent::MessageClosed.into()),
+            (0x1301, IntroEvent::Open.into()),
+            (0x130b, IntroEvent::Mouse.into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

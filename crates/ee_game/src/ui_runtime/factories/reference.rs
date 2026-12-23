@@ -9,7 +9,7 @@ use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
 use crate::menu::save_load::{EE_SCREENS_SCL_OPEN, EE_SCREENS_SPL_OPEN};
-use crate::menu::scenario_screens::{EE_SCREENS_SI_CLOSE, EE_SCREENS_SI_OPEN};
+use crate::menu::scenario_screens::IntroEvent;
 
 /// WON's server select form's open event (`EEUIEWNSOpen`).
 pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
@@ -64,7 +64,7 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
         &|| main_game_event_for(small),
         &|| MenuCommand::of_control(id).map_or(0, MenuCommand::number),
         &|| PostGameEvent::of_control(id).map_or(0, PostGameEvent::number),
-        &|| crate::menu::scenario_screens::scenario_intro_event_for(small),
+        &|| IntroEvent::of_control(small).map_or(0, IntroEvent::number),
         &|| crate::menu::save_load::scenario_load_event_for(small),
         &|| crate::menu::save_load::sp_load_event_for(small),
         &|| debug_sound::Command::of_control(id, None).map_or(0, debug_sound::Command::number),
@@ -80,8 +80,8 @@ pub fn form_event_for(id: u32) -> u32 {
         4 => ChatEvent::Close.number(),
         5 | 6 => ChatEvent::Cancel.number(),
         WON_STATS_OPEN => EE_SCREENS_CPP_WNS_OPEN,
-        7 => EE_SCREENS_SI_OPEN,
-        10 => EE_SCREENS_SI_CLOSE,
+        7 => IntroEvent::Open.number(),
+        10 => IntroEvent::Close.number(),
         12 => EE_SCREENS_SCL_OPEN,
         11 => EE_SCREENS_SPL_OPEN,
         // the loading screen's

@@ -928,10 +928,8 @@ fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
                 // its close event: the briefing's blinking and sound stopped, the backdrop dropped
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::scenario_screens_ffi::dispatch(
-                    &mut host,
-                    crate::menu::scenario_screens::EE_SCREENS_SI_CLOSE,
+                crate::menu::scenario_screens_ffi::run_intro_event(
+                    crate::menu::scenario_screens::IntroEvent::Close,
                     sim_world,
                 );
             }

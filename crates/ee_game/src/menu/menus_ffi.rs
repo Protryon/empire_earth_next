@@ -84,7 +84,7 @@ impl Form {
 impl crate::menu::custom_campaign::CustomCampaignHost for Form {
     fn reset_list(&mut self) {
         crate::iced_ui::with_nav_model(FORM_CUSTOM_CAMPAIGN, |model| {
-            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::EE_SCREENS_CC_SELECT);
+            model.set_selection_event(CTL_CAMPAIGN_LIST, crate::menu::custom_campaign::Command::SelectionChanged);
             model.list_clear(CTL_CAMPAIGN_LIST);
         });
     }
@@ -293,6 +293,18 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::DebugSound(command) => {
             return if crate::menu::debug_sound_ffi::execute(command, sim_world) { 0 } else { 3 };
         }
+        MenuEvent::CustomCampaign(command) => {
+            crate::menu::custom_campaign::execute(&mut host, command, sim_world);
+            return 0;
+        }
+        MenuEvent::CampaignScenarios(event) => {
+            crate::menu::scenario_screens_ffi::run_campaign_event(event, sim_world);
+            return 0;
+        }
+        MenuEvent::ScenarioIntro(event) => {
+            crate::menu::scenario_screens_ffi::run_intro_event(event, sim_world);
+            return 0;
+        }
         MenuEvent::Numbered(number) => number,
     };
     // (first: its posted loads' codes carry a slot in bits 16..23)
@@ -308,13 +320,7 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
     if let Some(result) = crate::menu::settings_form_ffi::dispatch(event, sim_world) {
         return result;
     }
-    if crate::menu::custom_campaign::dispatch(&mut host, event, sim_world) {
-        return 0;
-    }
     if crate::menu::save_load_ffi::dispatch(&mut host, event, sim_world) {
-        return 0;
-    }
-    if crate::menu::scenario_screens_ffi::dispatch(&mut host, event, sim_world) {
         return 0;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {

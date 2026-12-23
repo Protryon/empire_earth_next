@@ -263,29 +263,28 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(MenuCommand::RandomMap.number()));
     assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(MenuCommand::LeaveSinglePlayer.number()));
     assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
+    use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
     // form 33's Start and Back, controls 7 and 8 (its lists and difficulty box: none)
-    use crate::menu::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
     assert_eq!(control_event(ScreenId::CampaignScenario, 2), None);
     assert_eq!(control_event(ScreenId::CampaignScenario, 6), None);
-    assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(EE_SCREENS_CS_START));
-    assert_eq!(event_control(ScreenId::CampaignScenario, EE_SCREENS_CS_BACK), Some(8));
+    assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(CampaignEvent::Start.number()));
+    assert_eq!(event_control(ScreenId::CampaignScenario, CampaignEvent::Back.number()), Some(8));
     // form 19's buttons, controls 0..6: map, briefing, history, hints, movie, start, back (its labels: none)
-    use crate::menu::scenario_screens::*;
     let intro: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::ScenarioIntro, c)).collect();
     assert_eq!(
         intro,
         [
-            Some(EE_SCREENS_SI_MAP),
-            Some(EE_SCREENS_SI_BRIEFING),
-            Some(EE_SCREENS_SI_HISTORY),
-            Some(EE_SCREENS_SI_HINTS),
-            Some(EE_SCREENS_SI_MOVIE),
-            Some(EE_SCREENS_SI_START),
-            Some(EE_SCREENS_SI_BACK),
+            Some(IntroEvent::Map.number()),
+            Some(IntroEvent::Briefing.number()),
+            Some(IntroEvent::History.number()),
+            Some(IntroEvent::Hints.number()),
+            Some(IntroEvent::Movie.number()),
+            Some(IntroEvent::Start.number()),
+            Some(IntroEvent::Back.number()),
             None
         ]
     );
-    assert_eq!(event_control(ScreenId::ScenarioIntro, EE_SCREENS_SI_START), Some(5));
+    assert_eq!(event_control(ScreenId::ScenarioIntro, IntroEvent::Start.number()), Some(5));
 }
 
 #[test]

@@ -13,6 +13,7 @@
 //! carried from case to case; `golden_campaign.txt`).
 
 use super::*;
+use crate::menu::custom_campaign::Command;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_menus.txt");
 const CAMPAIGN: &[u8] = include_bytes!("../golden_campaign.txt");
@@ -49,13 +50,13 @@ fn event_name(event: impl Into<MenuEvent>) -> &'static str {
     match event.into() {
         MenuEvent::Menu(MenuCommand::SinglePlayerOpened) => "class EEUIESPEOpen",
         MenuEvent::Menu(MenuCommand::CampaignOpened) => "class EEUIEPCEFormOpen",
+        MenuEvent::CampaignScenarios(CampaignEvent::Open) => "class EEUIECSSEFormOpen",
+        MenuEvent::CampaignScenarios(CampaignEvent::Close) => "class EEUIECSSEFormClose",
+        MenuEvent::CustomCampaign(Command::Open) => "class EEUIECCCEFormOpen",
+        MenuEvent::CustomCampaign(Command::Closed) => "class EEUIECCCEFormClose",
         MenuEvent::Numbered(number) => match number {
             crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN => "class EEUIEGSEOutOfGameOpen",
             PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
-            crate::menu::scenario_screens::EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
-            crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
-            crate::menu::custom_campaign::EE_SCREENS_CC_OPEN => "class EEUIECCCEFormOpen",
-            crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE => "class EEUIECCCEFormClose",
             crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
             0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
             0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",

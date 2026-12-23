@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Scenario Intro / Briefing / Hints dialog (form 19).
 
 use super::*;
-use crate::menu::scenario_screens::{scenario_intro_event_for, IntroFlags};
+use crate::menu::scenario_screens::{IntroEvent, IntroFlags};
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -92,7 +92,6 @@ fn snapshot_read_reads_texts_flags_and_strings() {
 
 #[test]
 fn button_events_match_toolkit_scenario_intro_events() {
-    use crate::menu::scenario_screens::is_scenario_event;
     use crate::ui_runtime::factories::control_event_for;
     let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(false));
     let expected = [
@@ -107,9 +106,8 @@ fn button_events_match_toolkit_scenario_intro_events() {
     for (idx, control_id) in expected {
         let ev = dlg.update(Message::Press(idx)).expect("visible button emits event");
         assert_eq!(ev, BUTTONS[idx].event);
-        assert_eq!(ev, scenario_intro_event_for(control_id));
-        assert_eq!(ev, control_event_for(control_id, false, false));
-        assert!(is_scenario_event(ev));
+        assert_eq!(Some(ev), IntroEvent::of_control(control_id));
+        assert_eq!(ev.number(), control_event_for(control_id, false, false));
     }
 }
 
@@ -118,21 +116,21 @@ fn page_switching_and_in_game_hides_start_button() {
     theme::load_test_fonts();
     let mut dlg = ScenarioIntroDialog::new(Assets::synthetic(), sample_snapshot(true));
     assert_eq!(dlg.page(), Page::Briefing);
-    assert_eq!(dlg.update(Message::Press(3)), Some(EE_SCREENS_SI_HINTS));
+    assert_eq!(dlg.update(Message::Press(3)), Some(IntroEvent::Hints));
     assert_eq!(dlg.page(), Page::Hints);
     assert!(dlg.active_body().contains("northern pass"));
 
-    assert_eq!(dlg.update(Message::Press(2)), Some(EE_SCREENS_SI_HISTORY));
+    assert_eq!(dlg.update(Message::Press(2)), Some(IntroEvent::History));
     assert_eq!(dlg.page(), Page::History);
 
-    assert_eq!(dlg.update(Message::Press(0)), Some(EE_SCREENS_SI_MAP));
+    assert_eq!(dlg.update(Message::Press(0)), Some(IntroEvent::Map));
     assert_eq!(dlg.page(), Page::Map);
     assert_eq!(dlg.active_title(), "");
     assert_eq!(dlg.active_body(), "");
 
     // Start button (index 5) is hidden when in_game is true.
     assert_eq!(dlg.update(Message::Press(5)), None);
-    assert_eq!(dlg.update(Message::Press(6)), Some(EE_SCREENS_SI_BACK));
+    assert_eq!(dlg.update(Message::Press(6)), Some(IntroEvent::Back));
 }
 
 // ---- Level 2: Interaction
