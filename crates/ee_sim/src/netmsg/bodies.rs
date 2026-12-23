@@ -3170,7 +3170,10 @@ mod tests {
                 world.install_legacy_physics(saved);
                 world.publish_clock();
             });
-            run(&mut h, kind, &mut record(kind, &[(1, &[1])]), &[], sim_world);
+            // (the airports have two queues)
+            for queue in [1, 2, u8::MAX] {
+                run(&mut h, kind, &mut record(kind, &[(1, &[queue])]), &[], sim_world);
+            }
         }
         assert!(h.commands.is_empty());
         h.simulation_owner().inspect(|world| {
