@@ -101,7 +101,7 @@ pub(crate) fn create(key: TabKey, index: &mut u32, sim_world: &mut ee_sim::World
     let previous = tabs().insert(key, slot.clone());
     drop(previous);
     if key.page == EditorPage::Units {
-        sim_world.editor.unit_under_mouse = -1;
+        sim_world.editor.unit_under_mouse = None;
     }
 
     let obj = match key.page {
@@ -115,12 +115,6 @@ pub(crate) fn create(key: TabKey, index: &mut u32, sim_world: &mut ee_sim::World
     };
     // Only this constructor can initialize this particular slot.
     let _ = slot.set(obj);
-    if let Some(TabObj::Units(t)) = slot.get() {
-        // The constructor can reenter and replace or remove this tab.
-        if find(key).is_some_and(|current| Arc::ptr_eq(&current, &slot)) {
-            sim_world.editor.unit_under_mouse = t.under_mouse();
-        }
-    }
 }
 
 /// Unregister before callbacks.
@@ -131,7 +125,7 @@ pub(crate) fn remove(key: TabKey, sim_world: &mut ee_sim::World) {
         Some(TabObj::Elevation(t)) => t.canvas.cancel(),
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
-            sim_world.editor.unit_under_mouse = -1;
+            sim_world.editor.unit_under_mouse = None;
             ee_screens_seun_free(t)
         }
         _ => {}

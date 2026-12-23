@@ -5,7 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -292,11 +292,11 @@ impl Records for View<'_> {
     fn complex_built(&mut self, unit: Option<UnitHandle>) -> bool {
         self.complex_record(unit).is_some_and(|u| u.complex.mIsBuilt)
     }
-    fn unit_under_mouse(&mut self) -> i32 {
+    fn unit_under_mouse(&mut self) -> Option<SavedUnitId> {
         self.0.editor.unit_under_mouse
     }
-    fn world_unit(&mut self, id: i32) -> Option<UnitHandle> {
-        world_unit_in(self.0, id as u32)
+    fn world_unit(&mut self, id: SavedUnitId) -> Option<UnitHandle> {
+        world_unit_in(self.0, id.raw())
     }
     fn type_weight(&mut self, kind: i32) -> i32 {
         let classes = self.0.unit_classes();

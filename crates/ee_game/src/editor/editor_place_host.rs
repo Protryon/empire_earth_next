@@ -143,7 +143,7 @@ impl PlacementHost for Host<'_> {
     }
 
     fn board(&mut self, boarding: Boarding, class: ClassId, world: &mut World) -> Option<SavedUnitId> {
-        let under = super::editor_unit_ffi::unit_under_mouse()?;
+        let under = world.editor.unit_under_mouse?;
         let player = match boarding {
             Boarding::Player(player) => Some(player),
             Boarding::OwnerOf(unit) => resolve_unit_in(world, unit.raw()).and_then(|unit| unit.rts.mPlayer),
