@@ -56,7 +56,7 @@ impl Lifecycle for Fixture {
         // Observe the real queued deactivation before invalidating its unit.
         let waiting = crate::app::active::Lists::InWorld(&std::cell::RefCell::new(&mut self.world)).take_unborn();
         if !waiting.is_empty() {
-            assert_eq!(waiting, [u]);
+            assert_eq!(waiting, crate::ids::UnitHandle::list(vec![u]));
             assert_eq!(self.unit(u).unit.mHitPoints, 0);
             self.log.push(Deactivate)
         }
@@ -104,7 +104,7 @@ fn copy_from_scales_the_health_fraction() {
         h.world.unit_classes_mut().insert(id, class);
         let mut upgrade = UnitClassUpgrade::new(Some(id));
         upgrade.fields.mMaxHitPoints = max;
-        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade);
+        owner.objects.upgrades[idx as usize] = h.world.register_upgrade(upgrade).raw_u64();
         let mut u = Box::new(Unit::new(false));
         u.unit.mUnitClass = Some(id);
         u.rts.mPlayer = PlayerId::new(1);

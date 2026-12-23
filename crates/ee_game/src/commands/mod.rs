@@ -16,8 +16,6 @@ pub mod queue;
 #[cfg(not(test))]
 pub(crate) mod runtime;
 
-#[cfg(not(test))]
-pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
 pub(crate) mod area_effect_ffi;

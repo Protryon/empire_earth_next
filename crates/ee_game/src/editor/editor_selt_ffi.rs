@@ -2,9 +2,11 @@
 
 use crate::editor::editor_form::FormCommand;
 use crate::editor::editor_selt::*;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 use ee_sim::units::player_objects::HumanPlayerHandle;
 use ee_sim::units::player_rest::EditorClassMedia;
@@ -74,8 +76,8 @@ impl TextFiles<'_> {
 }
 
 impl TextHost for TextFiles<'_> {
-    fn typed_name(&mut self, form: usize) -> Vec<u8> {
-        crate::editor::editor_instructions_ffi::draft(form).localization.clone()
+    fn typed_name(&mut self, form: Option<FormKey>) -> Vec<u8> {
+        crate::editor::editor_form_ffi::instructions(form).localization.clone()
     }
 
     fn new_file(&mut self, name: &[u8]) -> FileHandle {
@@ -259,15 +261,7 @@ impl LoadHost for Worker<'_> {
 
     fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool) {
         self.owner.command(|world| {
-            let angle = if turned {
-                let group = crate::editor::editor_form_ffi::active_handle(
-                    crate::editor::editor_form::EE_SCREENS_SEFM_GROUP
-                        + crate::editor::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                );
-                crate::editor::editor_unit_ffi::ee_screens_seun_angle(group)
-            } else {
-                0.0
-            };
+            let angle = if turned { crate::editor::editor_unit_ffi::placement_angle() } else { 0.0 };
             let ghosts = &mut crate::gamecpp::ghost_preview::footprint(self.owner, self.preview);
             ee_sim::units::ghost_make::create(ghosts, i64::from(unit_type), player as u64, angle, false, world);
         });
@@ -348,9 +342,8 @@ impl LoadHost for Worker<'_> {
 
     fn show_loaded(&mut self, object: usize) {
         self.owner.command(|_| {
-            if let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
-                crate::gamecpp::game_actions_cpp_host::retain(object);
-                UiSignal::QuickLoad(object).post_to(&ui);
+            if let Some(ui) = ui_objects::ui() {
+                UiSignal::QuickLoad(GameAction::held(object)).post_to(&ui);
             }
         });
     }
@@ -383,10 +376,10 @@ pub(crate) fn run_localization(
     job.run(&mut TextFiles { owner, world });
 }
 
-pub(crate) fn import_localization(form: usize, world: &mut ee_sim::World) {
+pub(crate) fn import_localization(form: Option<FormKey>, world: &mut ee_sim::World) {
     import_event(&mut TextFiles { owner: None, world }, form);
 }
 
-pub(crate) fn export_localization(form: usize, world: &mut ee_sim::World) {
+pub(crate) fn export_localization(form: Option<FormKey>, world: &mut ee_sim::World) {
     export_event(&mut TextFiles { owner: None, world }, form);
 }

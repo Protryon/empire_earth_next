@@ -87,7 +87,7 @@ pub(super) fn debit_stock(world: &mut crate::World, player: PlayerHandle, index:
 pub fn pay(
     owner: &dyn crate::world::game_hooks::GameWorld,
     player: PlayerHandle,
-    tech: u64,
+    tech: Option<crate::ids::TechNodeId>,
     unit_type: i32,
     fraction: f32,
     sim_world: &mut crate::World,
@@ -149,7 +149,7 @@ pub(crate) fn own_clear(
 pub fn own_units_swapped(
     owner: &dyn crate::world::game_hooks::GameWorld,
     p: PlayerHandle,
-    swaps: &[(u64, u64)],
+    swaps: &[(crate::ids::UnitHandle, crate::ids::UnitHandle)],
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -263,7 +263,8 @@ pub fn unit_placed(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    if let Some(cp) = cp::Cp::controller(owner, p, sim_world) {
+    let computer = cp::Cp::controller(owner, p, sim_world);
+    if let Some((cp, unit)) = computer.zip(crate::ids::UnitHandle::from_u64(unit)) {
         cp::unit_placed_in(cp, unit, sim_world);
     } else {
         own_unit_placed(owner, p, unit, sim_world);
@@ -302,7 +303,7 @@ fn notify_taken(
     sim_world: &mut crate::World,
 ) {
     let Some(recipient) = cp::recipient(owner, target, |_, _| (), sim_world) else { return };
-    if let Some((cp, ())) = recipient.computer {
+    if let Some(((cp, ()), unit)) = recipient.computer.zip(crate::ids::UnitHandle::from_u64(unit)) {
         cp::unit_taken_in(cp, unit, swapped, sim_world);
     } else if let Some(player) = recipient.player {
         own_unit_taken(owner, player, unit, swapped, sim_world);

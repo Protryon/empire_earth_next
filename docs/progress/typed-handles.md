@@ -116,7 +116,7 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner, 373 with the complex unit's files, 344 with the goal bodies.
 
 ### Groups and the selection
 
@@ -128,6 +128,27 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - The goal queue's entry points in `goals.rs` take `impl UnitHandleKey`, and its `UnitAddress` answers an `Option<UnitHandle>`. `UnitQueries` holds an `Option<UnitHandle>` too. An order for a unit that does not exist still does nothing.
 - A `TownHandle` finds only towns. A test that put a rectangle in a player's list of towns has to make a town now: the `u64` lookup found either.
 - An order that names a unit without a complex unit adds nothing and the list goes on. `?` in such a loop would drop the rest of a player's selection message (`an_explicit_list_goes_on_after_a_unit_without_a_complex_unit`).
+
+### Goal bodies
+
+- `Held<T>` says what a goal's link holds: `Held<UnitHandle>` for a unit, `Held<PatrolGroupId>` for a patrol's route. A route used to share the unit's number type.
+- An action on a goal takes a `GoalArgs`. It was two `u64`, and each action read its own meaning into them: a unit, a pair, an event, a save's version, a place in a list. Each form has a name now, and an action that needs a unit and gets none does nothing.
+- `Cast::new` takes the caster and the target one by one.
+- A gatherer's `storage_search` answers `Option<Option<UnitHandle>>`: `None` is "no search was made" and leaves the storage, `Some(None)` is "searched and found nothing" and clears it.
+- `Units::insert` still gives a `u64`, so the tests wrap what it returns.
+- Units named by a bare integer, `git grep -hP '\b(\w+_)?(unit|target|handle)s?\d?: *(u64|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}`: 3,037 before, 2,618 after.
+
+### Declared changes: goals without a unit
+
+No game order reaches these. They are what the body does when a number that was never 0 in play is missing.
+
+| Case | Before | Now |
+|---|---|---|
+| An action that needs the unit that runs the goal, without one | Panicked or worked on unit 0 | Does nothing |
+| A load order for a passenger that no longer exists | Kept a 0 in the order's list | Leaves it out. `boarding.rs` checks the passenger just before |
+| An unload order whose carrier is gone | Panicked | An empty unload order |
+| Replacing a building, a cast's target or a carrier by nothing | Held 0 | Holds nothing |
+| A load order's meeting point without a container | Read unit 0's tile | Does nothing |
 
 ### Declared changes: calls without a player
 
@@ -186,12 +207,61 @@ The groups and the selection:
 - `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
 - `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.
 
+## Outside units/: cp/, tech/, scenario/, netmsg/, ai/, app/ and world/
+
+Lane `rust-handles1`, base `942f1ee738`. The computer player's herds, towns, resource centres and units, and in `tech/` the calamity casts, classes and contagions, the area effects' units and the tech tree's nodes. New handles in `ids.rs`: `CenterHandle`, `CastHandle`, `CalamityClassHandle` and `ContagionFunctorHandle`, and `UnitSetHandle` for a unit set's index plus one. Tech nodes are `Option<TechNodeId>` instead of the packed key. `units/` still takes integers in most places and converts at the call.
+
+Counts of parameters and fields named like a unit, player, group, area, class or another record but typed `u64` or `usize`. Run `census.sh DIR` with this content:
+
+```
+N='(\w+_)?(unit|target|handle|player|owner|group|area|town|herd|forest|continent|sector|sub|class|node|goal|builder|citizen|worker|site|resource|building|tech|epoch|key|obj|object|ally|enemy|civ|wonder|calamity|who|dest)s?\d?'
+grep -rnP "\b$N: *&?(mut )?(\[|Vec<|Option<|&\[|Box<|HashMap<|BTreeMap<|BTreeSet<)*(u64|usize)\b" --include=*.rs "$@"
+```
+
+| Directory | Before (`942f1ee738`) | After |
+| --- | ---: | ---: |
+| `cp/` | 162 | 2 |
+| `tech/` | 167 | 3 |
+| `scenario/` | 85 | 11 |
+| `netmsg/` | 69 | 1 |
+| `ai/` | 27 | 5 |
+| `app/` | 24 | 1 |
+| `world/` | 78 | 38 |
+
+What is left outside `world/` is not a handle: slot numbers, counts and masks of players, the number of a saved group, an area's packed fields, and plain numbers in tests.
+
+In `world/`:
+
+- A tile's units are `Vec<UnitHandle>`. A list with a 0 in it can no longer be made. Tests that put one there use a handle no unit has.
+- A tile has a `TileHandle`, and an upgrade's `register_upgrade` returns its `StatsHandle`.
+- The lookups of maps, tiles and upgrades take `impl HandleKey<_>`, like those of herds and towns: the handle, an `Option` of it, or the integer of a caller not yet converted.
+- An effect's units (`EffectPlace`) are `Option<UnitHandle>`. A `GroupView` holds a `GroupId`.
+- Left as they are: `handle_map.rs`, the table under all of these, which is keyed by the number; the handles of graphics, sounds and storms, which are not simulation records; `UnitRef` and `UnitKey`, which only `units/` uses. `Keyed`, the store of the calamity helpers and the environment managers, still gives out plain numbers.
+
+A network message keeps its bytes. Its readers and writers still use the 32-bit ids of the wire. Only what a message became after the lookup changed its type.
+
+### Declared changes: calls without a unit, town or herd
+
+| Case | Before | Now |
+|---|---|---|
+| The entry points in `cp/` and the ones it calls in `units/`, with a zero town, herd or unit | A lookup that found nothing | Do nothing |
+| A notification with a zero unit | Went to the computer player's path, which found no unit, and wrote its capture note | Goes to the plain player path, without the note |
+| A search for a house around a resource centre without a main building | Searched, and found nothing | Stops at once |
+| `order_common` in `ai/next_host.rs` for a zero unit | Every step found nothing | Returns first |
+| A calamity's drop or meteor, when the creation of its unit gave 0 | Flushed the (empty) output, then returned | Returns first |
+| An area effect for a zero unit (`AreaLinks::clear_unit`, `select`, `install_generated`) | A panic, or a load followed by a release | Does nothing |
+| A scenario effect's graphic or area refresh for a unit that is gone | Asked for the media of unit 0, which made nothing | Asks for nothing |
+| A Lua AI's resource centre with a unit that no longer resolves | Listed it as 0 | Leaves it out |
+| A damage notice to a Lua AI about unit 0 | Was queued, then found no unit | Is not queued |
+| A footprint linked for a missing unit (`link_footprint`) | Put a 0 in the unit lists of its tiles | Does nothing |
+| A saved tile list with an empty entry | Would have been written as `0xffffffff` | Cannot occur |
+
 ## Traps
 
 - **The name does not decide the type.** Several integers called `goal` or something like it are not goals: the position in a queue, the index of a goal in a dry run, `goal_map` in the path search, a patrol group's key. `goal_target` and `attack_target` return units. `Gather` carries the resource unit.
 - **Null and absent can differ.** A queue can hold an entry that is null. `goal(i)` returns `Option<Option<GoalId>>`: `None` is past the end, `Some(None)` is a null entry. Flattening it changes which orders a unit skips.
 - **A class can be absent in two ways.** Several functions take "use the unit's own class", "no class" or a class. `DispatchClass` in `units/unit_queries.rs` names the three. Elsewhere it is `Option<Option<UnitClassHandle>>`, for example a research slot that makes a unit of a missing class.
-- **Calamity classes are not unit classes.** A cast order's `class` is the key of a calamity class (`tech/calamity_class.rs`). It has the same name and stays a `u64`.
+- **Calamity classes are not unit classes.** A cast's class is the key of a calamity class (`tech/calamity_class.rs`), `CalamityClassHandle`. A `CastOrder` holds the class's number instead.
 - **A handle of the wrong kind.** `uu_body.rs` looked a class up by a unit's handle, which found nothing. It now passes `None`, with the same result.
 - **Zero in dispatch.** A numbered call with goal 0 still ran and did nothing. The typed version must take the `Option` and do nothing for `None`, not unwrap it.
 - **Order.** `GoalId` sorts by index, then generation. The packed `u64` sorts by generation, then index. Nothing in the simulation sorts goals or keys a map by them, apart from tables in the tests. Look again for units: a `BTreeMap` or a sort keyed on the handle changes order with the type.

@@ -45,12 +45,7 @@ impl ImpactEffect {
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
-                    place: EffectPlace::Unit {
-                        unit: UnitHandle::opt_u64(unit),
-                        keeps_unit: false,
-                        tag_point: 0,
-                        goal_index: 0,
-                    },
+                    place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
                 }
             }
         };
@@ -521,7 +516,7 @@ impl Shot<'_> {
             self.owner,
             goal,
             GoalAction::SetTarget,
-            (UnitHandle::opt_u64(target), 0),
+            crate::units::rust_goal::GoalArgs::Unit(target),
             sim_world,
         );
     }
@@ -531,7 +526,7 @@ impl Shot<'_> {
             self.owner,
             GoalAction::Location,
             previous,
-            0,
+            None,
             &mut point,
             true,
             sim_world,
@@ -577,7 +572,7 @@ mod tests {
     use crate::combat::cg_query::CaptureScope;
     use crate::combat::goal_attack::EeCombatAttackGoal;
     use crate::combat::regions::{regions_order_in, regions_restore_in, EeCombatUnitRegions};
-    use crate::ids::{ClassId, GoalId, PlayerId, StatsHandle, UnitId};
+    use crate::ids::{ClassId, GoalId, PlayerId, UnitId};
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use std::sync::Mutex;
 
@@ -632,7 +627,7 @@ mod tests {
 
             let mut stats = UnitClassUpgrade::new(None);
             stats.fields.mLineOfSight = 10.0 + seed_offset as f32;
-            let stats_handle = StatsHandle::from_u64(w.register_upgrade(stats));
+            let stats_handle = Some(w.register_upgrade(stats));
 
             let mut player = Box::new(Player::new());
             player.rts.mPlayerID = 1;
@@ -760,7 +755,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let remains = shot.remains();
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
-        let ordinary = crate::units::uc_create::RemainsSource::Dying(UnitHandle::opt_u64(ids.shot_handle));
+        let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
         assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;

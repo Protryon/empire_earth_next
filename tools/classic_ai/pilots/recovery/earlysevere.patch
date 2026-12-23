@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -553,5 +553,5 @@
+     if view.era < ERA.copper or memory.t.deathmatch or view.time < (memory.next_watch or 0) then return end
+     local band = ai.seen{enemy=true, category="soldier", armed=true, near={x, y, 24}, limit=12}
+-    if #band < 3 then return end
++    if #band < 6 then return end
+     local target
+     for _, id in ipairs(band) do

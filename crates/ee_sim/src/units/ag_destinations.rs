@@ -8,7 +8,6 @@ use crate::astar::{
     continent_grid::TilePoint,
     world_view::search_terrain,
 };
-use crate::ids::UnitHandle;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 
@@ -18,15 +17,57 @@ fn neighbors([x, y]: Tile) -> [Tile; 4] {
     [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]
 }
 
+/// How many tiles a search may reach.
+const FLOOD: usize = 256;
+
+/// The tiles a search has met: a square of bits around its start, wide enough for the farthest neighbour of a full
+/// search.
+struct Tiles {
+    corner: Tile,
+    bits: Vec<u64>,
+    len: usize,
+}
+
+impl Tiles {
+    const SPAN: usize = 2 * FLOOD + 16;
+
+    fn around(start: Tile) -> Self {
+        let half = (Self::SPAN / 2) as i32;
+        let bits = vec![0; (Self::SPAN * Self::SPAN).div_ceil(64)];
+        let mut tiles = Self { corner: [start[0] - half, start[1] - half], bits, len: 0 };
+        tiles.insert(start);
+        tiles
+    }
+
+    fn bit(&self, [x, y]: Tile) -> Option<(usize, u64)> {
+        let (x, y) = (x.wrapping_sub(self.corner[0]) as u32 as usize, y.wrapping_sub(self.corner[1]) as u32 as usize);
+        let at = x * Self::SPAN + y;
+        (x < Self::SPAN && y < Self::SPAN).then_some((at / 64, 1 << (at % 64)))
+    }
+
+    /// Whether `tile` is new.
+    fn insert(&mut self, tile: Tile) -> bool {
+        let (word, bit) = self.bit(tile).expect("a tile near the start");
+        let new = self.bits[word] & bit == 0;
+        self.bits[word] |= bit;
+        self.len += usize::from(new);
+        new
+    }
+
+    fn contains(&self, tile: Tile) -> bool {
+        self.bit(tile).is_some_and(|(word, bit)| self.bits[word] & bit != 0)
+    }
+}
+
 // Only change a regular slot if the obstacle search proves it is sealed.
 // A limited search on an open map can be inconclusive. For replacement
 // slots, use only tiles reached from the mover by actual cardinal steps.
-fn explore(start: Tile, goal: Tile, open: impl Fn(Tile) -> bool) -> (BTreeSet<Tile>, bool) {
-    let mut seen = BTreeSet::from([start]);
-    let mut reached = BTreeSet::from([start]);
+fn explore(start: Tile, goal: Tile, open: impl Fn(Tile) -> bool) -> (Tiles, bool) {
+    let mut seen = Tiles::around(start);
+    let mut reached = Tiles::around(start);
     let mut queue = BinaryHeap::from([Reverse((0, start))]);
     while let Some(Reverse((_, pt))) = queue.pop() {
-        if pt == goal || reached.len() >= 256 {
+        if pt == goal || reached.len >= FLOOD {
             return (reached, false);
         }
         for next in neighbors(pt) {
@@ -308,7 +349,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         let occupied = |[x, y]: Tile| {
             map.tile(x.into(), y.into()).is_some_and(|t| {
                 t.units().iter().any(|&id| {
-                    let id = UnitHandle::from_u64(id);
+                    let id = Some(id);
                     id != slot.unit
                         && moving.as_ref().is_none_or(|units| !units.contains(&id))
                         && world.units().get_by_handle(id).is_some_and(|other| {
@@ -350,9 +391,11 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
             Some(target)
         } else {
             nearest(target, origin, limit, |pt| {
-                !taken.contains(&pt)
+                // The flood holds few of the tiles the rings visit, and the region is the dearest to look up.
+                reachable.as_ref().is_none_or(|tiles| tiles.contains(pt))
+                    && !taken.contains(&pt)
                     && (home == 0 || area(pt) == home)
-                    && reachable.as_ref().is_none_or(|tiles| tiles.contains(&pt) && !occupied(pt))
+                    && (!land || !occupied(pt))
                     && open(pt)
             })
         };
@@ -360,10 +403,11 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
             let reached = explore(origin, berth, open).0;
             // Preserve the formation when the ship can already get within
             // one tile, including a diagonal approach beside a busy dock.
-            let close = reached.iter().any(|p| p[0].abs_diff(berth[0]) <= 1 && p[1].abs_diff(berth[1]) <= 1);
+            let mut near = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| [berth[0] + dx, berth[1] + dy]));
+            let close = near.any(|p| reached.contains(p));
             if !close {
                 replacement = nearest(target, origin, limit, |pt| {
-                    !taken.contains(&pt) && reached.contains(&pt) && (home == 0 || area(pt) == home) && open(pt)
+                    reached.contains(pt) && !taken.contains(&pt) && (home == 0 || area(pt) == home) && open(pt)
                 });
             }
         }
@@ -422,6 +466,7 @@ fn nearest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn deep_sea_rows_leave_a_passing_lane_only_when_the_whole_fleet_fits() {
@@ -747,7 +792,7 @@ mod tests {
         obstacle.unit.mUnitClass = Some(id);
         obstacle.unit.mHitPoints = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
-        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(handle);
+        world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         adjust(&world, &mut slots, false);
         assert_eq!(slots[2], original[2]);
         assert_ne!(tile(&slots[0]), tile(&slots[1]));
@@ -819,7 +864,7 @@ mod tests {
             u.rts.mTileY = y;
             u.unit.mHitPoints = 10;
             u.complex.mIsCollidable = 1;
-            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(UnitHandle::opt_u64(slot.unit));
+            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit.unwrap());
         }
         let planned = group.clone();
         adjust(&world, &mut group, true);
@@ -838,7 +883,7 @@ mod tests {
             other.complex.mIsCollidable = 1;
             other.complex.mVelocity = 0.5;
             let (id, h) = world.units_mut().insert(other, true);
-            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
+            world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(UnitHandle::from_u64(h).unwrap());
             adjust(&world, &mut slots, true);
             assert_eq!(slots, original);
             world.units_mut().get_mut(id).unwrap().complex.mVelocity = 0.;
@@ -858,7 +903,7 @@ mod tests {
     fn limited_search_does_not_claim_an_open_region_is_sealed() {
         let (reached, sealed) = explore([0, 0], [1000, 0], |_| true);
         assert!(!sealed);
-        assert!(!reached.contains(&[1000, 0]));
+        assert!(!reached.contains([1000, 0]));
     }
 
     #[test]

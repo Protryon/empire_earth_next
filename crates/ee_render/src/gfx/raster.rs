@@ -179,12 +179,8 @@ pub struct EeGfxRaster {
     pub lighting: fn(system: &mut System, kind: EeGfxLighting),
     /// `Draw(model, screen, opacity, gOrthographicView)`
     pub model_draw: fn(system: &mut System, model: EeGfxModel, opacity: f32),
-    /// the render snapshot's camera transformation (`gRenderSnapshot.mCamera`)
-    pub camera: fn() -> GeTransformation,
     /// the main viewport's depth range, then the viewport set on the rasterizer (`gU4E8F08`)
     pub depth_range: fn(system: &mut System, near: f32, far: f32),
-    /// the camera's yaw (`gRenderSnapshot.mCameraYaw`)
-    pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
     pub frame_view: fn(&crate::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
@@ -212,9 +208,8 @@ pub struct EeGfxRaster {
     /// drawn clipped by the targets `label_targets` gives for its height (none under the free camera): the main game
     /// form's `view` and `strip`, or the scenario editor's `view`
     pub label: fn(system: &mut System, label: &EeGfxLabel<'_>),
-    /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`), the render snapshot's camera pitch
+    /// the main viewport's camera inverse (`gU4E8F08.GetCameraInverse()`)
     pub camera_inverse: fn(&crate::media::GameMedia) -> GeTransformation,
-    pub camera_pitch: fn() -> f32,
     /// an effect batch (`effect_batch.rs`: 0 the camera batch, 1 the ground batch) drawn: its vertices, a quad each
     /// four, in `texture` (the effects' pass records it)
     pub batch_draw: fn(
@@ -272,10 +267,7 @@ impl EeGfxRaster {
     ) -> SceneReads {
         SceneReads {
             state,
-            camera: (self.camera)(),
             camera_inverse: (self.camera_inverse)(media),
-            camera_yaw: (self.camera_yaw)(),
-            camera_pitch: (self.camera_pitch)(),
             standing_plane: media.scene.effect_plane(true),
             lighting: (self.lighting_inputs)(media),
             fog: FogAnswer::Computed,
@@ -440,6 +432,7 @@ impl LogRaster {
     /// change answers the list's tracked value, which a pin would show).
     pub fn scene_reads(&self) -> SceneReads {
         let mut state = crate::renderer::scene_state::SceneState::default();
+        state.camera = crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 };
         state.fog_state = self.fog;
         state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
         state.culling = self.culling;
@@ -458,10 +451,7 @@ impl LogRaster {
         };
         SceneReads {
             state,
-            camera: self.camera,
             camera_inverse: GeTransformation::IDENTITY,
-            camera_yaw: 0.25,
-            camera_pitch: 0.0,
             standing_plane: EeGfxModel::NULL,
             lighting: EeGfxLightingInputs::default(),
             fog: FogAnswer::Fixed(self.fog_value),

@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
-use ee_audio::sound::managerobj::{Node, SoundManagerId};
+use ee_audio::sound::managerobj::{CategoryId, Node, SampleId, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
+use ee_base::random::LcgRandom;
 use ee_base::ustring::ByteText;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
@@ -276,18 +277,28 @@ struct EpochSongs {
     shuffled: Vec<usize>,
 }
 
-#[derive(Default)]
 struct MusicCatalog {
     songs: BTreeMap<usize, Arc<EeGameMusicObject>>,
     epochs: Vec<EpochSongs>,
     /// The music thread can still name a song of an earlier catalog.
     keys: KeyIssuer<SongKey>,
+    /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator): goes on from catalog to catalog, reseeded by the
+    /// music table's load.
+    random: LcgRandom,
+}
+
+impl Default for MusicCatalog {
+    fn default() -> Self {
+        // `URandomIntegers()`
+        let random = LcgRandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
+        Self { songs: BTreeMap::new(), epochs: Vec::new(), keys: KeyIssuer::new(), random }
+    }
 }
 
 impl MusicCatalog {
     /// An empty catalog to replace this one.
     fn next(&self) -> Self {
-        Self { keys: self.keys.continued(), ..Self::default() }
+        Self { keys: self.keys.continued(), random: self.random, ..Self::default() }
     }
 
     fn add_epoch(&mut self, songs: impl IntoIterator<Item = Arc<EeGameMusicObject>>) {
@@ -304,9 +315,16 @@ impl MusicCatalog {
         self.add_epoch(rows.iter().filter_map(|&row| songs.get(usize::try_from(row).ok()?).cloned()));
     }
 
-    fn pick(&mut self, epoch: i32, draw: impl FnMut(i32, i32) -> i32) -> Option<Arc<EeGameMusicObject>> {
+    /// A song of the epoch's shuffled list, drawn by `draw` when that is empty.
+    fn pick(
+        &mut self,
+        epoch: i32,
+        mut draw: impl FnMut(&mut LcgRandom, i32, i32) -> i32,
+    ) -> Option<Arc<EeGameMusicObject>> {
         let epoch = self.epochs.get_mut(usize::try_from(epoch).ok()?)?;
-        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, draw)?;
+        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, |low, high| {
+            draw(&mut self.random, low, high)
+        })?;
         self.songs.get(&handle).cloned()
     }
 }
@@ -381,7 +399,6 @@ fn conductor() -> Option<ConductorId> {
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
-#[cfg(not(test))]
 pub(crate) fn media_count() -> u64 {
     database::data().media.len() as u64
 }
@@ -410,6 +427,7 @@ pub(crate) fn print(file: FileHandle, line: &[u8]) {
 pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
+    /// The sample's raw id (`u32::MAX`: none).
     sample: AtomicU32,
     usage: MediaUse,
 }
@@ -419,7 +437,7 @@ impl Sound {
         Self {
             filename,
             record: Arc::new(SoundRecord::new(fields)),
-            sample: AtomicU32::new(0),
+            sample: AtomicU32::new(u32::MAX),
             usage: MediaUse::default(),
         }
     }
@@ -428,22 +446,21 @@ impl Sound {
         self.record.snapshot()
     }
 
-    pub(crate) fn sample(&self) -> u32 {
-        self.sample.load(Ordering::Acquire)
+    pub(crate) fn sample(&self) -> Option<SampleId> {
+        SampleId::from_raw(self.sample.load(Ordering::Acquire))
     }
 
-    /// Loads the row's sample. The row keeps the C++ member's raw value: 0 before a load and after the
-    /// release, `u32::MAX` after a failed load (the release still hands that value to the manager).
-    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Option<u32> {
+    /// Loads the row's sample. The row has none before a load, after a failed one and after the release.
+    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Option<SampleId> {
         if self.filename.is_empty() {
             return None;
         }
         let id = load(&self.filename, self.fields());
-        self.sample.store(id.unwrap_or(u32::MAX), Ordering::Release);
+        self.sample.store(id.map_or(u32::MAX, SampleId::raw), Ordering::Release);
         id
     }
 
-    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<u32>) -> Result<(), NoSample> {
+    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Result<(), NoSample> {
         ee_data::media::acquire(
             &self.usage,
             &MEDIA_LOCK,
@@ -453,10 +470,12 @@ impl Sound {
         )
     }
 
-    fn unload_with(&self, unload: impl FnOnce(u32)) {
+    fn unload_with(&self, unload: impl FnOnce(SampleId)) {
         ee_data::media::release(&self.usage, &MEDIA_LOCK, || {
-            unload(self.sample());
-            self.sample.store(0, Ordering::Release);
+            if let Some(sample) = self.sample() {
+                unload(sample);
+            }
+            self.sample.store(u32::MAX, Ordering::Release);
             true
         });
     }
@@ -555,11 +574,11 @@ fn sound_manager() -> Option<SoundManagerId> {
 }
 
 /// The sample id (`None`: no sound manager, or the load failed).
-fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<u32> {
-    sound_manager().and_then(|m| m.load(name, fields.mCategory as u32, fields.mMaxInstances as u32))
+fn load_sample(name: &[u8], fields: EeDataSoundFields) -> Option<SampleId> {
+    sound_manager().and_then(|m| m.load(name, CategoryId(fields.mCategory as u32), fields.mMaxInstances as u32))
 }
 
-fn unload_sample(id: u32) {
+fn unload_sample(id: SampleId) {
     if let Some(m) = sound_manager() {
         let _ = m.unload(id);
     }
@@ -659,13 +678,13 @@ impl Sound {
 }
 
 impl Sound {
-    fn play(&self, sample: u32, [volume, pan, pitch]: [f32; 3], looping: bool) {
-        if let Some(m) = sound_manager() {
+    fn play(&self, sample: Option<SampleId>, [volume, pan, pitch]: [f32; 3], looping: bool) {
+        if let (Some(m), Some(sample)) = (sound_manager(), sample) {
             m.play(sample, volume, pan, pitch, looping);
         }
     }
     fn referenced(&self, [volume, pan, pitch]: [f32; 3], looping: bool) -> Option<Arc<Playing>> {
-        let node = sound_manager()?.play_node(self.sample(), volume, pan, pitch, looping)?;
+        let node = sound_manager()?.play_node(self.sample()?, volume, pan, pitch, looping)?;
         std::num::NonZeroUsize::new(node.0).map(|node| Arc::new(Playing(node)))
     }
 }
@@ -1045,7 +1064,7 @@ pub(crate) fn load_effects(session: &ee_sim::world::game_hooks::SharedWorld, fil
 pub fn load_music(file: FileHandle) -> i32 {
     let size = ee_data::tables::DbMusic::SIZE;
     let mut next = catalog().next();
-    music_random().seed = ee_base::time::current_time();
+    next.random.seed = ee_base::time::current_time();
     let override_song = read_new_music();
     let mut result = 0;
     if let Ok(record) = &override_song {
@@ -1097,21 +1116,9 @@ pub(crate) fn sound_use(sound: SoundObjectHandle, load: bool) {
     }
 }
 
-/// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator; `URandomIntegers()`: seed 1, reseeded by the
-/// music table's load).
-fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::LcgRandom> {
-    static RANDOM: std::sync::Mutex<ee_base::random::LcgRandom> = std::sync::Mutex::new(ee_base::random::LcgRandom {
-        seed: 1,
-        multiplier: 0x343fd,
-        modulus: 0x8000_0000,
-        increment: 0x269ec3,
-    });
-    RANDOM.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Draw from the epoch's shuffled list. The caller owns the selected song.
 pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
-    catalog().pick(epoch, |minimum, maximum| music_random().generate_int(minimum, maximum))
+    catalog().pick(epoch, LcgRandom::generate_int)
 }
 
 // ---- the C++ forwards
@@ -1145,9 +1152,9 @@ pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&GraphicDefinitio
     graphic_row(handle).map(|row| read(&row.definition))
 }
 
-/// `((EESoundObject*)sound)->mSampleID`.
-pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> u32 {
-    sound_obj(sound).map_or(0, |row| row.sample())
+/// The sound's sample (None: no such sound, or it is not loaded).
+pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> Option<SampleId> {
+    sound_obj(sound)?.sample()
 }
 
 /// Load or unload a graphic object, or every graphic of a graphic effect. The handle names its own catalog,
@@ -1257,31 +1264,34 @@ mod tests {
         let sound = Sound::new(Box::from(&b"test.wav"[..]), EeDataSoundFields::default());
         let first = sound.load_with(|name, _| {
             assert_eq!(name, b"test.wav");
-            Some(71)
+            SampleId::from_raw(71)
         });
         let second = sound.load_with(|_, _| unreachable!());
         let sample = sound.sample();
         let mut released = Vec::new();
-        sound.unload_with(|id| released.push(id));
+        sound.unload_with(|id| released.push(id.raw()));
         let remaining = sound.sample();
-        sound.unload_with(|id| released.push(id));
+        sound.unload_with(|id| released.push(id.raw()));
         assert_eq!((first, second), (Ok(()), Ok(())));
-        assert_eq!((sample, remaining), (71, 71));
+        assert_eq!((sample, remaining), (SampleId::from_raw(71), SampleId::from_raw(71)));
         assert_eq!(released, [71]);
-        assert_eq!(sound.sample(), 0);
+        assert_eq!(sound.sample(), None);
         assert_eq!(sound.usage.count(), 0);
     }
 
     #[test]
-    fn failed_sound_load_still_needs_the_matching_release() {
-        for (name, expected) in [(&b""[..], 0), (&b"missing.wav"[..], u32::MAX)] {
+    fn a_sound_that_is_not_loaded_has_no_sample_to_play_or_release() {
+        // (its sample was 0, which is the first sound loaded: it played that one, and its release took a load from it)
+        assert_eq!(sound_sample_id(SoundObjectHandle::NONE), None);
+        for name in [&b""[..], b"missing.wav"] {
             let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
+            assert_eq!(sound.sample(), None);
             let result = sound.load_with(|_, _| None);
             let count = sound.usage.count();
             let mut released = None;
             sound.unload_with(|id| released = Some(id));
-            assert_eq!((result, count, released), (Err(NoSample), 1, Some(expected)));
-            assert_eq!(sound.sample(), 0);
+            assert_eq!((result, count, released), (Err(NoSample), 1, None));
+            assert_eq!(sound.sample(), None);
         }
     }
 
@@ -1300,14 +1310,14 @@ mod tests {
         drop(songs);
         assert!(unused.upgrade().is_none());
         assert_eq!(library.songs.len(), 2);
-        assert!(library.pick(-1, |_, _| unreachable!()).is_none());
-        assert!(library.pick(2, |_, _| unreachable!()).is_none());
-        let selected = library.pick(0, |lo, _| lo).unwrap();
+        assert!(library.pick(-1, |_, _, _| unreachable!()).is_none());
+        assert!(library.pick(2, |_, _, _| unreachable!()).is_none());
+        let selected = library.pick(0, |_, low, _| low).unwrap();
         assert_eq!(&*selected.filename, b"second.sgt");
         assert_eq!(selected.fields.mReverbGain, 0.25);
-        assert_eq!(&*library.pick(0, |_, _| unreachable!()).unwrap().filename, b"first.sgt");
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |lo, _| lo).unwrap()));
-        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _| unreachable!()).unwrap()));
+        assert_eq!(&*library.pick(0, |_, _, _| unreachable!()).unwrap().filename, b"first.sgt");
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, low, _| low).unwrap()));
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _, _| unreachable!()).unwrap()));
         let weak = Arc::downgrade(&selected);
         drop(library);
         assert_eq!(Arc::strong_count(&selected), 1);

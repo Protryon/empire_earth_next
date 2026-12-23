@@ -362,9 +362,9 @@ impl ResourceSearch {
 /// `EEGetFarmDropSites` (16) into an empty list: whether any, the sites.
 pub fn farm_drop_sites_in(world: &crate::World, unit: Option<UnitHandle>) -> Vec<u64> {
     let mut notes = super::gather_world::FarmNotes::default();
-    let sites = notes.drop_sites(world, UnitHandle::opt_u64(unit));
+    let sites = notes.drop_sites(world, unit);
     notes.publish(world);
-    sites
+    sites.into_iter().map(UnitHandle::raw_u64).collect()
 }
 
 /// `EEPickWallPieces`: one piece per tile into `out`.

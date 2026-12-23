@@ -257,7 +257,7 @@ pub(crate) mod game {
             self.0
                 .map()
                 .and_then(|map| map.tile(x.into(), y.into()))
-                .map(crate::world::Tile::unit_snapshot)
+                .map(|t| t.units().iter().map(|unit| unit.raw_u64()).collect())
                 .unwrap_or_default()
         }
     }

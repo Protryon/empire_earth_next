@@ -280,6 +280,14 @@ impl fmt::Display for UnitHandle {
     }
 }
 
+/// The number in hexadecimal, for the same logs.
+#[cfg(test)]
+impl fmt::LowerHex for UnitHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::LowerHex::fmt(&self.raw(), f)
+    }
+}
+
 impl UnitHandle {
     /// The handles of units a test made, none of them 0.
     #[cfg(test)]
@@ -321,6 +329,17 @@ macro_rules! define_opaque_handle {
 
                     fn from_issued(value: core::num::NonZeroUsize) -> Self {
                         Self(value)
+                    }
+                }
+
+                impl $name {
+                    /// The handle the table's issuer gives the record of this serial. A record a test puts into a table
+                    /// under a handle of its own needs one, since the table numbers its slots by the serials.
+                    #[cfg(test)]
+                    #[allow(dead_code)]
+                    pub(crate) const fn issued(serial: usize) -> Self {
+                        let kind = (KeyKind::$kind as usize) << ee_data::keys::SERIAL_BITS;
+                        Self::from_raw(kind | serial).expect("a kind is not zero")
                     }
                 }
 
@@ -397,6 +416,8 @@ define_opaque_handle! {
     PlayerHandle = Player;
     /// An installed map.
     MapHandle = Map;
+    /// A tile of an installed map: the map's serial and the tile's index plus one.
+    TileHandle;
     /// A unit class, registered or pending.
     UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
@@ -413,6 +434,12 @@ define_opaque_handle! {
     AreaMediaHandle;
     /// A calamity cast while it is staged or active.
     CastHandle = Cast;
+    /// A row of the calamity classes: the game's class object, or the row's number plus one in a session without them.
+    CalamityClassHandle;
+    /// The contagion functor of a calamity class.
+    ContagionFunctorHandle;
+    /// A unit set: its index in the table plus one.
+    UnitSetHandle;
     /// A computer player's resource centre.
     CenterHandle = ResourceCenter;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
@@ -425,6 +452,13 @@ define_opaque_handle! {
     FormationHandle;
     /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+}
+
+impl UnitHandle {
+    /// The units of a list that a function not yet converted filled with integers.
+    pub fn list(units: Vec<u64>) -> Vec<Self> {
+        units.into_iter().filter_map(Self::from_u64).collect()
+    }
 }
 
 /// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
@@ -462,7 +496,7 @@ impl PlayerKey for usize {
 }
 
 /// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
-/// passes on. The integer form goes with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+/// passes on. The integer forms go with the last `unit: u64`. A handle outlives its unit and then finds nothing.
 pub trait UnitHandleKey: Copy {
     fn key(self) -> Option<UnitHandle>;
 }
@@ -488,8 +522,15 @@ impl UnitHandleKey for u64 {
     }
 }
 
-/// What a lookup of a herd, a town or a pathing area takes: the handle, a handle that may be missing, or the integer
-/// that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+impl UnitHandleKey for usize {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        UnitHandle::from_raw(self)
+    }
+}
+
+/// What a lookup of a herd, a town, a pathing area, a map, a tile or a unit-class upgrade takes: the handle, a handle
+/// that may be missing, or the integer that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
 pub trait HandleKey<H>: Copy {
     fn key(self) -> Option<H>;
 }
@@ -521,7 +562,7 @@ macro_rules! handle_keys {
     };
 }
 
-handle_keys! { AreaHandle HerdHandle TownHandle }
+handle_keys! { AreaHandle HerdHandle MapHandle StatsHandle TileHandle TownHandle }
 
 /// An area of any owner: the three share their record (`EEAIArea`), and the map's serial table lists all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

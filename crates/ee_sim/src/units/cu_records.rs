@@ -1,5 +1,5 @@
 //! Typed record operations. Only plain reads and stores run under the world borrow.
-use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle};
+use crate::ids::{PatrolGroupId, PlayerHandle, SoundInstanceHandle, UnitHandle, UnitSetHandle};
 use crate::units::rec;
 use crate::world::unit_fields::EeUnitsProductionEntry;
 use crate::world::Player;
@@ -568,7 +568,9 @@ impl Query {
             Self::WorldClearing => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| i64::from(v.clearing()));
             }
-            Self::UnitSet(index) => return crate::app::unit_sets::set_handle_in(world, index as usize) as i64,
+            Self::UnitSet(index) => {
+                return UnitSetHandle::opt_u64(crate::app::unit_sets::set_handle_in(world, index as usize)) as i64
+            }
             Self::InUnitSet(index) => {
                 return i64::from(
                     crate::units::UnitMembership { unit: UnitHandle::from_u64(handle), index: index as usize }
@@ -580,7 +582,7 @@ impl Query {
                     .get_by_handle(handle)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
                     .map_or(0, |c| c.fields.mUnitType);
-                return i64::from(crate::app::unit_sets::contains_handle_in(world, id, ty));
+                return i64::from(crate::app::unit_sets::contains_handle_in(world, UnitSetHandle::from_u64(id), ty));
             }
             Self::NumPlayers => {
                 return crate::world::WorldView::from_world(world).map_or(0, |v| v.num_players() as i64);
@@ -2124,7 +2126,7 @@ mod tests {
         upgrade.fields.mConversionResistance = 1.;
         let stats = world.register_upgrade(upgrade);
         let mut record = Box::new(Unit::new(true));
-        record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+        record.unit.mStats = Some(stats);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
         assert_eq!(FloatField::Range.resolve(&world, UnitHandle::from_u64(unit)), 9.25);

@@ -71,8 +71,7 @@ fn golden_debug_sound() {
     let mut volumes = 0;
     for (n, case) in cases.iter().enumerate() {
         let id: u32 = case[0].split(' ').nth(3).unwrap().parse().unwrap();
-        let event = event_for_control(id);
-        events.insert(event);
+        events.insert(id);
         // state selection S complex C entity E range R sounds x10 ids x10
         let t: Vec<&str> = case[1].split_whitespace().collect();
         let mut w = World {
@@ -87,7 +86,7 @@ fn golden_debug_sound() {
             w.ids.insert(sorted_ids[k], t[21 + k].parse().unwrap());
         }
         let range = (w.entity == 1).then_some(w.range);
-        let result = dispatch(&mut w, event, range, sim_world).unwrap();
+        let result = if execute(&mut w, Command::of_control(id, range).unwrap(), sim_world) { 0 } else { 3 };
         w.out.push(format!("  result {result}"));
         volumes += w.out.iter().filter(|l| l.starts_with("  volume")).count();
         let expected = &case[2..];

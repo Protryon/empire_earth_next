@@ -143,7 +143,7 @@ mod live {
             Class::resolve(self, crate::units::tech_cases::wall_class_in(self, player, tech))
         }
         fn farm_type(&self, player: u64) -> i64 {
-            i64::from(crate::units::uc_create::farm_type_in(self, player))
+            i64::from(crate::units::uc_create::farm_type_in(self, crate::ids::PlayerHandle::from_u64(player)))
         }
         fn orient_wall(&mut self, g: u64, corner: i32) {
             self.pose(g, |_, t| crate::units::uu_ffi::orient_wall_piece(t, corner));
@@ -203,13 +203,7 @@ mod live {
         fn gate_site(&self, [x, y]: [i32; 2], direction: i64) -> Option<GateSite> {
             let world = self;
             let tile = world.map()?.tile(x.into(), y.into())?;
-            let marked = tile
-                .units()
-                .iter()
-                .copied()
-                .take_while(|&u| u != 0)
-                .find_map(|u| wall_in(world, u))
-                .and_then(|w| w.marked_direction);
+            let marked = tile.units().iter().find_map(|u| wall_in(world, u.raw_u64())).and_then(|w| w.marked_direction);
             let ghosts = std::array::from_fn(|i| ghosts::at_in(world, i).map_or(0, |id| id.to_raw()));
             let mut points = Vec::new();
             ucn_noted::wall_gate_tiles_into(world, x, y, marked.unwrap_or(direction) as i32, &mut points);
@@ -265,7 +259,7 @@ mod tests {
         let stats = world.register_upgrade(upgrade);
         let mut owner = Box::new(Player::new());
         owner.rts.mPlayerID = 12;
-        owner.objects.upgrades = vec![0, stats];
+        owner.objects.upgrades = vec![0, stats.raw_u64()];
         let handle = world.register_unplaced_player(owner);
         let id = world.register_ghost(GhostObj::default());
         let ghost = id.to_raw();
@@ -276,7 +270,7 @@ mod tests {
         let p = Placement::read(&world, ghost).unwrap();
         assert_eq!(p.model, Some(47));
         assert_eq!(p.player_id, Some(12));
-        assert_eq!(p.upgrade, Some(stats));
+        assert_eq!(p.upgrade, Some(stats.raw_u64()));
         assert_eq!(p.player, handle.raw_u64());
         assert_eq!(p.class.kind, 1);
         world.remove_upgrade(stats).unwrap();

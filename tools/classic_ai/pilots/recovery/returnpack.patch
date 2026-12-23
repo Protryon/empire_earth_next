@@ -1,0 +1,10 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -732,5 +732,6 @@
+     end
+     if #idle > 0 then
+-        ai.move(idle, lx, ly, {forced = forced and true or false})
++        local keep = g.task == "retreat" and g.role == "push"
++        ai.move(idle, lx, ly, {forced = forced and true or false, formation = keep})
+     end
+ end

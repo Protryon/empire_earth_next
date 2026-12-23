@@ -2,7 +2,7 @@
 //! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
-use crate::ids::{ClassId, GoalId, UnitClassHandle};
+use crate::ids::{ClassId, GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -121,7 +121,12 @@ impl ElevationSite {
         }
     }
 
-    pub(crate) fn read(world: &crate::World, class: crate::units::rec::ClassRef, unit: u64, target: u64) -> Self {
+    pub(crate) fn read(
+        world: &crate::World,
+        class: crate::units::rec::ClassRef,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
+    ) -> Self {
         let own = crate::units::rec::unit_in(world, unit);
         let other = crate::units::rec::unit_in(world, target);
         let category = |id| world.class(id).map_or(0, |c| c.fields.mCategory);
@@ -145,7 +150,7 @@ pub struct VolcanoSite {
 
 impl VolcanoSite {
     #[cfg(not(test))]
-    fn read(world: &crate::World, unit: u64) -> Option<Self> {
+    fn read(world: &crate::World, unit: Option<UnitHandle>) -> Option<Self> {
         use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
@@ -167,33 +172,33 @@ impl VolcanoSite {
 /// The helicopter priest needs the flight session for every goal and path query.
 pub trait PriestPath: UcHost {
     #[cfg(test)]
-    fn drop_point(&mut self, unit: u64) -> [f32; 3];
+    fn drop_point(&mut self, unit: Option<UnitHandle>) -> [f32; 3];
     #[cfg(test)]
-    fn goal_destination(&mut self, goal: Option<GoalId>, unit: u64) -> [f32; 3];
+    fn goal_destination(&mut self, goal: Option<GoalId>, unit: Option<UnitHandle>) -> [f32; 3];
     #[cfg(test)]
-    fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
+    fn priest_destination(&mut self, unit: Option<UnitHandle>, point: &mut [f32; 3]);
     #[cfg(test)]
-    fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
+    fn landing_point(&mut self, unit: Option<UnitHandle>, point: &mut [f32; 3]);
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
     #[cfg(test)]
-    fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
+    fn path_toward(&mut self, unit: Option<UnitHandle>, from: [f32; 3], to: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
     #[cfg(test)]
-    fn aim_point(&mut self, unit: u64, target: [f32; 3]) -> [f32; 3];
+    fn aim_point(&mut self, unit: Option<UnitHandle>, target: [f32; 3]) -> [f32; 3];
 }
 
 /// Resolve container approach tiles and their continents in the same session.
 pub trait ContainerHost {
-    fn target_continent(&mut self, target: u64) -> u64;
+    fn target_continent(&mut self, target: Option<UnitHandle>) -> u64;
     fn scan_approach(&mut self, target: u64, tiles: Vec<[i32; 2]>) -> u64;
-    fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Vec<[i32; 2]>;
+    fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Vec<[i32; 2]>;
 }
 
 pub trait UcRestRust {
     #[cfg(test)]
-    fn volcano_site(&mut self, unit: u64, sim_world: &mut crate::World) -> Option<VolcanoSite>;
+    fn volcano_site(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> Option<VolcanoSite>;
     fn missing_volcano(&mut self);
-    fn erupt_at(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World);
+    fn erupt_at(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World);
     #[cfg(test)]
     fn volcano_draw(&mut self) -> f32;
     fn volcano_tile_height(&mut self, tile: [i32; 2], sim_world: &mut crate::World) -> Option<f32>;
@@ -203,7 +208,11 @@ pub trait UcRestRust {
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
-fn location<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, unit: u64, sim_world: &crate::World) -> GeTransformation {
+fn location<H: UcHost + ?Sized>(
+    s: &mut UnitContext<'_, H>,
+    unit: Option<UnitHandle>,
+    sim_world: &crate::World,
+) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m, sim_world);
     t
@@ -226,7 +235,7 @@ pub(super) fn explore_altitude<H: UcHost + ?Sized>(
     }
 }
 
-pub(super) fn flight_origin(world: &crate::World, unit: u64) -> ([f32; 3], Option<GoalId>, u8) {
+pub(super) fn flight_origin(world: &crate::World, unit: Option<UnitHandle>) -> ([f32; 3], Option<GoalId>, u8) {
     let Some(u) = super::rec::unit_in(world, unit) else { return Default::default() };
     let m = &u.physical_model.location.m;
     let goal = super::goal_obj::GoalLink::read(world, u.complex.mGoalState);
@@ -249,7 +258,7 @@ enum Approach {
 impl Helicopter {
     /// Capture the aircraft origin and the operation together. Transports
     /// request a destination even for attack and healing orders.
-    fn prepare(self, world: &crate::World, unit: u64) -> ([f32; 3], Option<GoalId>, Approach) {
+    fn prepare(self, world: &crate::World, unit: Option<UnitHandle>) -> ([f32; 3], Option<GoalId>, Approach) {
         use super::rust_goal::GoalAction;
         let (origin, goal, kind) = flight_origin(world, unit);
         let order = super::goal_obj::GoalRecord::in_world(world, goal);
@@ -271,7 +280,7 @@ impl Helicopter {
         self,
         h: &mut (impl UcHost + ?Sized),
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
         let (origin, goal, approach) = h.map_records(|world| self.prepare(world, unit), sim_world);
@@ -279,25 +288,14 @@ impl Helicopter {
         let target = match approach {
             Approach::Aim => {
                 let mut enemy = [0.; 3];
-                crate::combat::cg_query::find_drop_location_for(
-                    owner,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    None,
-                    &mut enemy,
-                    sim_world,
-                );
-                crate::units::uu_ffi::aim_point_in(owner, crate::ids::UnitHandle::from_u64(unit), enemy, sim_world)
+                crate::combat::cg_query::find_drop_location_for(owner, unit, None, &mut enemy, sim_world);
+                crate::units::uu_ffi::aim_point_in(owner, unit, enemy, sim_world)
             }
             Approach::Heal(point) => point,
             Approach::Destination { call, cast } => {
                 let mut target = call.destination_for(owner, unit, sim_world);
                 if cast {
-                    crate::units::uu_body::game::priest_destination(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(unit),
-                        &mut target,
-                        sim_world,
-                    );
+                    crate::units::uu_body::game::priest_destination(owner, unit, &mut target, sim_world);
                 }
                 target
             }
@@ -318,7 +316,7 @@ impl Helicopter {
 pub fn helicopter_priest_path<H: PriestPath + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -348,7 +346,7 @@ pub fn helicopter_priest_path<H: PriestPath + ?Sized>(
     h.path_toward(unit, position, target, false);
 }
 
-fn sight_range(world: &crate::World, unit: u64) -> f32 {
+fn sight_range(world: &crate::World, unit: Option<UnitHandle>) -> f32 {
     crate::world::UnitView::from_world_handle(world, unit)
         .and_then(|u| Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight()))
         .unwrap_or_default()
@@ -359,7 +357,7 @@ fn sight_range(world: &crate::World, unit: u64) -> f32 {
 pub(super) struct ResourceOrigin {
     pub class: Option<UnitClassHandle>,
     pub category: u32,
-    pub storage: u64,
+    pub storage: Option<UnitHandle>,
     pub range: i32,
 }
 
@@ -367,20 +365,20 @@ impl ResourceOrigin {
     pub fn read(world: &crate::World, record: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Self {
         let goal = super::goal_obj::GoalLink::read(world, record.complex.mGoalState);
         let storage =
-            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { 0 };
+            if goal.is_kind(crate::unit_ids::EEUnitGoalKind::kGoalGather) { goal.gather_resource() } else { None };
         Self {
             class: class.map(crate::world::UnitClass::as_handle),
             category: class.map_or(0, |c| c.fields.mCategory),
             storage,
-            range: lrintf(sight_range(world, record.as_handle()) * 5.),
+            range: lrintf(sight_range(world, record.key()) * 5.),
         }
     }
 
     /// Search the reachable held resource first. Keep its class and range
     /// for a second search around the worker after a miss.
-    pub fn centers(&self, unit: u64, reachable: bool) -> (u64, Option<u64>) {
-        if reachable && self.storage != 0 {
-            (self.storage, Some(unit))
+    pub fn centers(&self, unit: Option<UnitHandle>, reachable: bool) -> (Option<UnitHandle>, Option<UnitHandle>) {
+        if reachable && self.storage.is_some() {
+            (self.storage, unit)
         } else {
             (unit, None)
         }
@@ -394,10 +392,10 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: impl Into<UnitRef>, 
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
 #[cfg(test)]
-pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit: u64, add: bool) {
+pub fn base_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, add: bool) {
     let tile = h.unit_tile(unit);
     if tile != 0 {
-        h.tile_membership(tile, unit, add);
+        h.tile_membership(tile, UnitHandle::opt_u64(unit), add);
     }
 }
 
@@ -411,7 +409,7 @@ fn release_classes(table: &mut crate::world::UnitClassTable) {
 
 /// Resolve the current class from the unit in this lifecycle transaction.
 /// A missing unit or empty class slot leaves the counters unchanged.
-pub(crate) fn unit_removed(world: &mut crate::World, unit: u64, now: impl FnOnce() -> i32) {
+pub(crate) fn unit_removed(world: &mut crate::World, unit: Option<UnitHandle>, now: impl FnOnce() -> i32) {
     let Some(id) = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass) else { return };
     let Some(class) = world.class_mut(id) else { return };
     class.fields.mNumUnits -= 1;
@@ -431,7 +429,12 @@ pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Un
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
-pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool, sim_world: &mut crate::World) {
+pub fn set_camouflaged<H: UcHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    value: bool,
+    sim_world: &mut crate::World,
+) {
     h.edit_unit(unit, UnitEdit::Camouflaged(value), sim_world);
 }
 
@@ -440,7 +443,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool, si
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> bool {
     use ee_base::math::um::floor;
@@ -477,28 +480,22 @@ pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(
 
 /// Gate indices are in display order, not link order. The carrier is
 /// immediately before the tail, then the fourth and second pieces precede it.
-pub fn gate_parts(world: &crate::World, gate: u64) -> [u64; 5] {
+pub fn gate_parts(world: &crate::World, gate: Option<UnitHandle>) -> [Option<UnitHandle>; 5] {
     let units = world.units();
-    let Some(head) = units.get_by_handle(gate) else { return [0, 0, gate, 0, gate] };
+    let Some(head) = units.get_by_handle(gate) else { return [None, None, gate, None, gate] };
     let tail = crate::units::uu_cases::linked_tail_in(world, head);
     let previous = |u: &crate::world::Unit| u.complex.mPreviousPart.and_then(|id| units.get(id));
     let carrier = previous(tail);
     let fourth = carrier.and_then(previous);
     let second = fourth.and_then(previous);
-    [
-        carrier.map_or(0, |u| u.as_handle()),
-        second.map_or(0, |u| u.as_handle()),
-        gate,
-        fourth.map_or(0, |u| u.as_handle()),
-        tail.as_handle(),
-    ]
+    [carrier.and_then(|u| u.key()), second.and_then(|u| u.key()), gate, fourth.and_then(|u| u.key()), tail.key()]
 }
 
 /// Gates placed by scenario effects may consist of a single piece.
-pub fn set_gate_lock(world: &mut crate::World, gate: u64, locked: bool) {
+pub fn set_gate_lock(world: &mut crate::World, gate: Option<UnitHandle>, locked: bool) {
     let [_, second, _, fourth, _] = gate_parts(world, gate);
     for part in [gate, second, fourth] {
-        if part != 0 {
+        if part.is_some() {
             world.units_mut().get_by_handle_mut(part).expect("live gate part").complex.mIsLocked = locked;
         }
     }
@@ -506,9 +503,12 @@ pub fn set_gate_lock(world: &mut crate::World, gate: u64, locked: bool) {
 
 /// Follow live previous links to the first reachable piece, then visit
 /// each piece in link order. A stale link terminates that direction.
-pub(super) fn linked_parts(world: &crate::World, unit: u64) -> impl Iterator<Item = &crate::world::Unit> {
+pub(super) fn linked_parts(
+    world: &crate::World,
+    unit: Option<UnitHandle>,
+) -> impl Iterator<Item = &crate::world::Unit> {
     let units = world.units();
-    let mut head = super::rec::UnitKey::ComplexOf(unit).resolve(world).map(|(_, part)| part);
+    let mut head = super::rec::UnitKey::ComplexOf(UnitHandle::opt_u64(unit)).resolve(world).map(|(_, part)| part);
     while let Some(previous) = head.and_then(|p| p.complex.mPreviousPart).and_then(|id| units.get(id)) {
         head = Some(previous);
     }
@@ -517,10 +517,10 @@ pub(super) fn linked_parts(world: &crate::World, unit: u64) -> impl Iterator<Ite
 
 #[cfg(test)]
 /// `EEGetFirstPart(unit)`: the first of the unit's parts.
-pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
+pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: Option<UnitHandle>) -> Option<UnitHandle> {
     loop {
         let previous = h.previous_part(unit);
-        if previous == 0 {
+        if previous.is_none() {
             return unit;
         }
         unit = previous;
@@ -542,10 +542,10 @@ impl From<f32> for HealingRange {
 }
 
 impl HealingRange {
-    fn resolve(self, world: &crate::World, unit: u64) -> f32 {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> f32 {
         use crate::units::cu_records::{FloatField, RecordQuery};
         let range = match self {
-            Self::FromStats => FloatField::LineOfSight.resolve(world, crate::ids::UnitHandle::from_u64(unit)),
+            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
             Self::Explicit(range) => range,
         };
         if range == 0. {
@@ -557,19 +557,29 @@ impl HealingRange {
 }
 
 pub trait HealingSearch {
-    fn healing_area(&mut self, unit: u64, range: HealingRange, sim_world: &crate::World) -> Vec<u64>;
-    fn healing_candidate(&mut self, unit: u64, other: u64, sim_world: &crate::World) -> bool;
-    fn target_reachable(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> bool;
+    fn healing_area(&mut self, unit: Option<UnitHandle>, range: HealingRange, sim_world: &crate::World) -> Vec<u64>;
+    fn healing_candidate(
+        &mut self,
+        unit: Option<UnitHandle>,
+        other: Option<UnitHandle>,
+        sim_world: &crate::World,
+    ) -> bool;
+    fn target_reachable(
+        &mut self,
+        unit: Option<UnitHandle>,
+        other: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool;
 }
 
 /// Search from the end of the nearby-unit list. A zero range uses the healer's sight.
 pub fn find_target_near<H: HealingSearch + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     range: impl Into<HealingRange>,
     sim_world: &mut crate::World,
-) -> Option<u64> {
-    h.healing_area(unit, range.into(), sim_world).into_iter().rev().find(|&candidate| {
+) -> Option<Option<UnitHandle>> {
+    h.healing_area(unit, range.into(), sim_world).into_iter().rev().map(UnitHandle::from_u64).find(|&candidate| {
         h.healing_candidate(unit, candidate, sim_world) && h.target_reachable(unit, candidate, sim_world)
     })
 }
@@ -579,10 +589,10 @@ pub fn find_target_near<H: HealingSearch + ?Sized>(
 pub fn container_continent<H: ContainerHost + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
 ) -> u64 {
-    let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
+    let target_continent = if target.is_some() { h.target_continent(target) } else { 0 };
     let tiles = h.surrounding_tiles(class, unit);
     h.scan_approach(target_continent, tiles)
 }
@@ -600,7 +610,12 @@ fn choose_approach(target: u64, candidates: impl Iterator<Item = (u64, bool)>) -
 }
 
 /// `EEComplexUnit::DistanceSquared3D(point)`: the squared distance from the unit's point.
-pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3], sim_world: &crate::World) -> f32 {
+pub fn distance_3d<H: UcHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    point: [f32; 3],
+    sim_world: &crate::World,
+) -> f32 {
     let p = position_of(&location(&mut UnitContext { h, class: None, unit }, unit, sim_world));
     let dz = p[2] - point[2];
     let dy = p[1] - point[1];
@@ -625,22 +640,27 @@ pub(crate) fn tile_free_in_world(world: &crate::World, [x, y]: [i32; 2]) -> bool
 
 #[cfg(test)]
 pub trait FacingHost: UcHost {
-    fn facing_point(&mut self, objects: (Option<UnitClassHandle>, u64), xy: [f32; 2], tolerance: bool) -> bool;
+    fn facing_point(
+        &mut self,
+        objects: (Option<UnitClassHandle>, Option<UnitHandle>),
+        xy: [f32; 2],
+        tolerance: bool,
+    ) -> bool;
 }
 
 #[cfg(test)]
 pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     tolerance: bool,
     sim_world: &crate::World,
 ) -> bool {
     let mut s = UnitContext { h, class, unit };
     let owner = s.h.complex_handle(target, sim_world);
     let mut f = [0.0f32; 4];
-    if owner != 0 {
+    if owner.is_some() {
         let p = position_of(&location(&mut s, owner, sim_world));
         f[0] = p[0];
         f[1] = p[1];
@@ -658,7 +678,7 @@ pub fn faces_target<H: FacingHost + UcRestRust + ?Sized>(
 pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     tiles: &mut Vec<[i32; 2]>,
     corners: i32,
     append: bool,
@@ -724,7 +744,7 @@ pub(super) fn create_upgrade(world: &mut crate::World, id: ClassId) -> u64 {
     }
     let projectile = base.links.mProjectileClass.and_then(|id| world.class(id));
     reset_stats(&world.data, &mut upgrade, base, projectile);
-    world.register_upgrade(upgrade)
+    world.register_upgrade(upgrade).raw_u64()
 }
 
 use super::selection::{UpgradeCursor, UpgradeValues};
@@ -743,7 +763,11 @@ pub(super) struct PreparedUpgrade {
 }
 
 impl PreparedUpgrade {
-    pub(super) fn next(world: &mut crate::World, player: u64, cursor: &mut UpgradeCursor) -> Option<Self> {
+    pub(super) fn next(
+        world: &mut crate::World,
+        player: Option<PlayerHandle>,
+        cursor: &mut UpgradeCursor,
+    ) -> Option<Self> {
         let slots = world.player_by_handle(player)?.objects.upgrades.as_slice();
         let handle = cursor.advance(world.unit_classes().len(), slots)?;
         let Some((u, classes)) = world.upgrade_and_class_table_mut(handle.raw_u64()) else {
@@ -775,7 +799,7 @@ pub mod game {
     use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
 
-    fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, u64)) -> [i32; 4] {
+    fn square_footprint(world: &crate::World, objects: (Option<UnitClassHandle>, Option<UnitHandle>)) -> [i32; 4] {
         let [x, y] = crate::units::rec::unit_in(world, objects.1).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
         let size = world.unit_classes().by_handle(objects.0).map_or(0, |c| c.fields.mTileSize);
         [x, y, size, size]
@@ -783,7 +807,7 @@ pub mod game {
 
     pub(in crate::units) fn base_ring(
         world: &crate::World,
-        objects: (Option<UnitClassHandle>, u64),
+        objects: (Option<UnitClassHandle>, Option<UnitHandle>),
         corners: i32,
         append: bool,
         tiles: &mut Vec<[i32; 2]>,
@@ -796,9 +820,9 @@ pub mod game {
 
     impl PriestPath for crate::units::uc_body::game::SessionGame<'_> {}
     impl ContainerHost for crate::units::uu_cases::View<'_> {
-        fn target_continent(&mut self, target: u64) -> u64 {
+        fn target_continent(&mut self, target: Option<UnitHandle>) -> u64 {
             let world = self.0;
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, crate::ids::UnitHandle::from_u64(target));
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(world, target);
             let tile = crate::astar::continent_grid::TilePoint { x, y };
             crate::ids::AreaHandle::opt_u64(
                 crate::units::rec::order_terrain(world).and_then(|manager| manager.continent_at_in(world, tile)),
@@ -825,15 +849,26 @@ pub mod game {
             });
             choose_approach(target, candidates)
         }
-        fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: u64) -> Vec<[i32; 2]> {
+        fn surrounding_tiles(&mut self, class: Option<UnitClassHandle>, unit: Option<UnitHandle>) -> Vec<[i32; 2]> {
             let mut tiles = Vec::new();
-            crate::units::ucn_noted::surrounding_tiles_in(self.0, (class, unit), &mut tiles, 1, false);
+            crate::units::ucn_noted::surrounding_tiles_in(
+                self.0,
+                (class, UnitHandle::opt_u64(unit)),
+                &mut tiles,
+                1,
+                false,
+            );
             tiles
         }
     }
 
     impl HealingSearch for crate::units::uc_body::game::SessionGame<'_> {
-        fn healing_area(&mut self, unit: u64, range: HealingRange, sim_world: &crate::World) -> Vec<u64> {
+        fn healing_area(
+            &mut self,
+            unit: Option<UnitHandle>,
+            range: HealingRange,
+            sim_world: &crate::World,
+        ) -> Vec<u64> {
             self.map_records(
                 |world| {
                     let range = range.resolve(world, unit);
@@ -843,16 +878,21 @@ pub mod game {
                 sim_world,
             )
         }
-        fn healing_candidate(&mut self, unit: u64, other: u64, sim_world: &crate::World) -> bool {
+        fn healing_candidate(
+            &mut self,
+            unit: Option<UnitHandle>,
+            other: Option<UnitHandle>,
+            sim_world: &crate::World,
+        ) -> bool {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other, sim_world) != 0
         }
-        fn target_reachable(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> bool {
-            crate::combat::cg_query::can_reach_unit(
-                self.records.owner,
-                crate::ids::UnitHandle::from_u64(unit),
-                crate::ids::UnitHandle::from_u64(other),
-                sim_world,
-            )
+        fn target_reachable(
+            &mut self,
+            unit: Option<UnitHandle>,
+            other: Option<UnitHandle>,
+            sim_world: &mut crate::World,
+        ) -> bool {
+            crate::combat::cg_query::can_reach_unit(self.records.owner, unit, other, sim_world)
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {
@@ -863,7 +903,7 @@ pub mod game {
                 "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
             );
         }
-        fn erupt_at(&mut self, unit: u64, point: [f32; 3], sim_world: &mut crate::World) {
+        fn erupt_at(&mut self, unit: Option<UnitHandle>, point: [f32; 3], sim_world: &mut crate::World) {
             crate::units::uc_host_fwd::erupt_at(self.records.owner, unit, point, sim_world);
         }
 
@@ -883,14 +923,14 @@ pub mod game {
     pub(crate) fn erupt_volcano(
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: Option<UnitClassHandle>,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
         super::erupt_volcano(&mut Game::for_owner(owner), class, unit, sim_world)
     }
     pub fn distance_3d(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         point: [f32; 3],
         sim_world: &crate::World,
     ) -> f32 {

@@ -128,12 +128,12 @@ pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey)
         .map_or(0, |m| crate::ui_runtime::world_form::FormKey::word(m.editor_form()))
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
-pub(crate) fn gv_hot_key_mode() -> u32 {
+pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
     let f = main_form();
     if f == 0 {
-        return 0;
+        return Default::default();
     }
-    crate::hud::main_form_fields::with_fields(f, |r| r.mHotKeyMode as u32).unwrap_or_default()
+    crate::hud::main_form_fields::with_fields(f, |r| r.mHotKeyMode).unwrap_or_default()
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)

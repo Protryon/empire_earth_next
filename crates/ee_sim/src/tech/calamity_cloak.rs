@@ -7,7 +7,7 @@ use super::{
     calamity_class::ClassSnapshot,
     calamity_record::OrderMedia,
 };
-use crate::ids::{AreaEffectHandle, UnitId};
+use crate::ids::{AreaEffectHandle, CastHandle, UnitHandle, UnitId};
 use crate::units::{
     kinds::EE_OBJECT_COMPLEX_UNIT,
     rec,
@@ -29,8 +29,8 @@ pub(super) struct Cloak {
 }
 
 impl Cloak {
-    pub(super) fn prepare(world: &crate::World, caster: u64) -> Option<Self> {
-        let (caster, unit) = rec::UnitKey::Handle(caster).resolve(world)?;
+    pub(super) fn prepare(world: &crate::World, caster: Option<UnitHandle>) -> Option<Self> {
+        let (caster, unit) = rec::UnitKey::from(caster).resolve(world)?;
         if unit.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
             return None;
         }
@@ -49,7 +49,7 @@ impl Cloak {
 pub(super) fn activate(
     world: &mut crate::World,
     wave: &mut super::cloak_group::Propagation,
-    caster: u64,
+    caster: Option<UnitHandle>,
     area: AreaEffectHandle,
     class: &ClassSnapshot,
 ) -> Option<super::cloak_group::Event> {
@@ -63,8 +63,8 @@ pub(super) fn activate(
 /// Keep the area linked during its destructor and the cloak active until
 /// the sound observer returns. Only the unlink follows the retained generation.
 pub(super) struct Stop {
-    caster: u64,
-    handle: usize,
+    caster: Option<UnitHandle>,
+    handle: CastHandle,
     phase: Phase,
 }
 
@@ -77,7 +77,7 @@ enum Phase {
 
 pub(super) enum Callback {
     Release(Arc<AreaRecords>, AreaEffectHandle),
-    Sound(usize),
+    Sound(CastHandle),
 }
 
 impl Callback {
@@ -90,14 +90,14 @@ impl Callback {
 }
 
 impl Stop {
-    pub(super) fn new(caster: u64, handle: usize) -> Self {
+    pub(super) fn new(caster: Option<UnitHandle>, handle: CastHandle) -> Self {
         Self { caster, handle, phase: Phase::Find }
     }
 
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<Callback> {
         let link = match self.phase {
             Phase::Find => {
-                let link = rec::UnitKey::Handle(self.caster).resolve(world).and_then(|(key, unit)| {
+                let link = rec::UnitKey::from(self.caster).resolve(world).and_then(|(key, unit)| {
                     let effect = unit
                         .complex
                         .mAreaEffects
@@ -143,8 +143,8 @@ mod tests {
         world::{game_hooks::TestOwner, outputs::Output, Unit},
     };
 
-    fn stop(owner: &dyn GameWorld, caster: u64, handle: usize, sim_world: &mut crate::World) {
-        let mut stop = Stop::new(caster, handle);
+    fn stop(owner: &dyn GameWorld, caster: UnitHandle, handle: CastHandle, sim_world: &mut crate::World) {
+        let mut stop = Stop::new(Some(caster), handle);
         while let Some(callback) = stop.advance(sim_world) {
             callback.deliver(owner, sim_world);
         }
@@ -176,7 +176,8 @@ mod tests {
             }
             fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
                 for output in batch {
-                    if matches!(output, Output::OrderMedia(OrderMedia::StopPrimary { handle: 7 })) {
+                    if matches!(output, Output::OrderMedia(OrderMedia::StopPrimary { handle }) if handle == CastHandle::fixture(7))
+                    {
                         assert!(!self.2.swap(true, std::sync::atomic::Ordering::Relaxed));
                         {
                             let world = &mut *sim_world;
@@ -195,14 +196,15 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
         unit.complex.mCloaked = 1;
-        let (key, caster) = world.units_mut().insert(unit, false);
+        let (key, caster) = world.units_mut().insert_unit(unit, false);
         add_template(&mut world);
-        let launch = Cloak::prepare(&world, caster).unwrap();
+        let launch = Cloak::prepare(&world, Some(caster)).unwrap();
         let owner = Session(WorldStore::new(world), key, Default::default());
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| launch.install(&owner, sim_world))
             .unwrap();
-        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| stop(&owner, caster, 7, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| stop(&owner, caster, CastHandle::fixture(7), sim_world));
         assert!(owner.2.load(std::sync::atomic::Ordering::Relaxed));
         owner.0.update(|world| assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 0));
     }
@@ -215,10 +217,10 @@ mod tests {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
             crate::units::pm::set_position(&mut unit.physical_model.location, at);
-            let (key, caster) = world.units_mut().insert(unit, false);
+            let (key, caster) = world.units_mut().insert_unit(unit, false);
             (key, caster, world.shared.areas.clone())
         });
-        let install = || owner.update(|world| Cloak::prepare(world, caster)?.install(owner, world));
+        let install = || owner.update(|world| Cloak::prepare(world, Some(caster))?.install(owner, world));
         assert!(install().is_none());
         owner.update(add_template);
         let (point, first) = install().unwrap();
@@ -233,14 +235,20 @@ mod tests {
         assert_eq!(state(), (3, 0, vec![first, second]));
         let class = ClassSnapshot { effects: [39, 0, 0, 0], ..Default::default() };
         assert!(owner
-            .update(|world| activate(world, &mut super::super::cloak_group::Propagation::Start, caster, first, &class))
+            .update(|world| activate(
+                world,
+                &mut super::super::cloak_group::Propagation::Start,
+                Some(caster),
+                first,
+                &class
+            ))
             .is_none());
         assert_eq!(
             owner.update(crate::World::take_outputs).unwrap(),
             [Output::Effect {
                 request: EffectRequest {
                     graphic_effect: 39,
-                    place: EffectPlace::Unit { unit: caster, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                    place: EffectPlace::Unit { unit: Some(caster), keeps_unit: false, tag_point: 0, goal_index: 0 },
                 },
                 reserved: None,
             }]
@@ -261,15 +269,21 @@ mod tests {
             unit.unit.mUnitClass = Some(id);
         });
         assert!(owner
-            .update(|world| activate(world, &mut super::super::cloak_group::Propagation::Start, caster, first, &class))
+            .update(|world| activate(
+                world,
+                &mut super::super::cloak_group::Propagation::Start,
+                Some(caster),
+                first,
+                &class
+            ))
             .is_none());
         assert!(matches!(owner.update(crate::World::take_outputs).unwrap().as_slice(),
-            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == caster
+            [Output::Effect { request: EffectRequest { graphic_effect:39, place:EffectPlace::Unit{unit,..}}, reserved:None }] if *unit == Some(caster)
         ));
-        owner.update(|sim_world| stop(owner, caster, 7, sim_world));
+        owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(7), sim_world));
         assert_eq!(state(), (2, 0, vec![second]));
         owner.update(|world| world.area_effects.effects.retain(second));
-        owner.update(|sim_world| stop(owner, caster, 8, sim_world));
+        owner.update(|sim_world| stop(owner, caster, CastHandle::fixture(8), sim_world));
         assert_eq!(state(), (2, 0, vec![]));
         assert_eq!(owner.inspect(|world| world.area_effects.effects.read(second, |e| e.count.mReferenceCount)), 1);
         owner.update(|sim_world| records.release(owner, second, sim_world));

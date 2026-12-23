@@ -1,9 +1,9 @@
 //! The post-game summary screen (form 25, `post_game_summary_screen`) in iced: the victory/defeat backdrop,
 //! the seven tabs (Summary, Time Line, Military, Economy, Epoch, Society, Misc), the player roster with colour
 //! badges and Time Line series checkboxes, proportional stat bars with gold-star leaders, Next Graph cycling,
-//! and the Exit button (`EE_SCREENS_PGS_EXIT`).
+//! and the Exit button (`PostGameEvent::Exit`).
 //!
-//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch_model`
+//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch`
 //! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
@@ -17,8 +17,7 @@ use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
-    EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, TIMELINE_GRAPH_IDS,
+    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameEvent, PostGameHost, Tab, TIMELINE_GRAPH_IDS,
 };
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
@@ -73,43 +72,6 @@ const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
 const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
 const BAR_OPACITY: f32 = 0.38;
 const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
-/// Active post-game summary tab (1-based page indices 1..=7 match `menu::post_game`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Summary = 0,
-    TimeLine = 1,
-    Military = 2,
-    Economy = 3,
-    Epoch = 4,
-    Society = 5,
-    Misc = 6,
-}
-
-impl Tab {
-    pub const ALL: [Tab; 7] =
-        [Tab::Summary, Tab::TimeLine, Tab::Military, Tab::Economy, Tab::Epoch, Tab::Society, Tab::Misc];
-
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-
-    pub const fn from_page(page: u32) -> Tab {
-        match page {
-            2 => Tab::TimeLine,
-            3 => Tab::Military,
-            4 => Tab::Economy,
-            5 => Tab::Epoch,
-            6 => Tab::Society,
-            7 => Tab::Misc,
-            _ => Tab::Summary,
-        }
-    }
-
-    pub const fn event(self) -> u32 {
-        EE_SCREENS_PGS_TAB + self as u32
-    }
-}
 
 /// Tab metadata in exact toolkit control order (controls 34..=40).
 pub struct TabDef {
@@ -329,7 +291,7 @@ impl Texts {
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
         let page = host.page();
-        let initial_tab = Tab::from_page(history.summary_page(page));
+        let initial_tab = history.summary_page(page);
 
         let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);
         let spaced_dash = read_str(host, IDS_SPACED_DASH);
@@ -495,11 +457,11 @@ const CTL_NEXT_GRAPH: u32 = 42;
 const CTL_MAIN_TITLE: u32 = 43;
 
 /// Fixture and simulator clicks use the same tab order as the rendered summary.
-pub(super) fn control_event(control: u32) -> Option<u32> {
+pub(super) fn control_event(control: u32) -> Option<PostGameEvent> {
     match control {
-        CTL_EXIT => Some(EE_SCREENS_PGS_EXIT),
-        CTL_NEXT_GRAPH => Some(EE_SCREENS_PGS_NEXT_GRAPH),
-        _ => TABS.get(control.checked_sub(CTL_TAB_FIRST)? as usize).map(|def| def.tab.event()),
+        CTL_EXIT => Some(PostGameEvent::Exit),
+        CTL_NEXT_GRAPH => Some(PostGameEvent::NextGraph),
+        _ => TABS.get(control.checked_sub(CTL_TAB_FIRST)? as usize).map(|def| PostGameEvent::Page(def.tab)),
     }
 }
 const SUMMARY_TITLES: [u32; 5] = [435, 436, 437, 438, 439];
@@ -845,25 +807,20 @@ impl PostGameScreen {
         self.graph_index
     }
 
-    /// Processes a widget message; returns the `menu::post_game` event code to dispatch on the UI thread.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    /// Processes a widget message; returns the event to dispatch on the UI thread.
+    pub fn update(&mut self, message: Message) -> Option<PostGameEvent> {
         match message {
             Message::SelectTab(Tab::Economy) if self.texts.is_scenario => None,
             Message::SelectTab(tab) => {
                 self.active_tab = tab;
                 self.help = None;
-                Some(tab.event())
+                Some(PostGameEvent::Page(tab))
             }
             Message::TogglePlayer(i) => {
                 if i < MAX_PLAYERS {
                     self.player_enabled[i] = !self.player_enabled[i];
                     self.help = None;
-                    let ev = if self.player_enabled[i] {
-                        EE_SCREENS_PGS_CHECKED + i as u32
-                    } else {
-                        EE_SCREENS_PGS_UNCHECKED + i as u32
-                    };
-                    Some(ev)
+                    Some(PostGameEvent::Player { row: i, shown: self.player_enabled[i] })
                 } else {
                     None
                 }
@@ -871,9 +828,9 @@ impl PostGameScreen {
             Message::NextGraph => {
                 self.graph_index = (self.graph_index + 1) % TIMELINE_GRAPH_COUNT;
                 self.help = None;
-                Some(EE_SCREENS_PGS_NEXT_GRAPH)
+                Some(PostGameEvent::NextGraph)
             }
-            Message::Exit => Some(EE_SCREENS_PGS_EXIT),
+            Message::Exit => Some(PostGameEvent::Exit),
             Message::Hover(text) => {
                 self.help = text;
                 None

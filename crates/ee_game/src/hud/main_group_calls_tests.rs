@@ -10,8 +10,8 @@ const GROUP: usize = 0x80;
 #[derive(Default)]
 struct Panel(Vec<(u32, i64, i64, i64)>);
 impl CommandPanel for Panel {
-    fn node_kind(&self, node: usize, _sim_world: &ee_sim::World) -> i64 {
-        panic!("unexpected research node {node}");
+    fn node_kind(&self, node: TechNodeId, _sim_world: &ee_sim::World) -> i64 {
+        panic!("unexpected research node {node:?}");
     }
 }
 impl golden::Numbered for Panel {
@@ -22,7 +22,7 @@ impl golden::Numbered for Panel {
 }
 
 fn unit(handle: usize) -> Option<PanelUnit> {
-    PanelUnit::from_handle(handle)
+    ee_sim::ids::UnitHandle::from_raw(handle).map(PanelUnit)
 }
 
 #[test]
@@ -35,7 +35,8 @@ fn a_behavior_is_the_first_one_that_matches() {
     assert_eq!(behavior(&mut f, unit(9).unwrap(), world), None);
     assert_eq!(
         f.calls(),
-        "mg_unit_behavior_is(9, 0)\nmg_unit_behavior_is(9, 1)\nmg_unit_behavior_is(9, 2)\nmg_unit_behavior_is(9, 5)"
+        "mg_unit_behavior_is(UnitHandle(9), 0)\nmg_unit_behavior_is(UnitHandle(9), 1)\n\
+         mg_unit_behavior_is(UnitHandle(9), 2)\nmg_unit_behavior_is(UnitHandle(9), 5)"
     );
 }
 
@@ -43,8 +44,8 @@ fn a_behavior_is_the_first_one_that_matches() {
 fn a_timer_reads_minutes_and_seconds() {
     let mut f = Fake::default();
     f.out("mg_minutes_seconds", 3).out("mg_minutes_seconds", 7);
-    show_timer(&mut f, GROUP, 208, 1000, &ee_sim::World::new());
-    assert_eq!(f.calls(), "mg_minutes_seconds(1000, out, out)\nmg_show(128, 208)\nmg_timer_text(128, 208, \"3:07\")");
+    show_timer(&mut f, 208, 1000, &ee_sim::World::new());
+    assert_eq!(f.calls(), "mg_minutes_seconds(1000, out, out)\nmg_show(208)\nmg_timer_text(208, \"3:07\")");
 }
 
 #[test]
@@ -70,12 +71,13 @@ fn the_hot_keys() {
 fn show_commands_hides_everything_without_a_unit() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
+    f.answer("mg_current_player", &[3]);
     let mut members = Panel::default();
     show_commands(&mut f, GROUP, None, &mut members, sim_world);
     // 96 + 9 command bindings hidden, the three rallies hidden, then the gate fails
     assert_eq!(f.log.iter().filter(|l| l.starts_with("mg_hide(")).count(), 96 + 9 + 3);
     assert!(!f.log.iter().any(|l| l.starts_with("mg_button(")));
-    assert!(f.calls().ends_with("mg_current_player()\nmg_player_observer(0)\nmg_cancel_hidden(128)"));
+    assert!(f.calls().ends_with("mg_current_player()\nmg_player_observer(PlayerHandle(3))\nmg_cancel_hidden()"));
     assert!(members.0.is_empty());
 }
 
@@ -89,7 +91,7 @@ fn show_commands_lays_out_a_unit() {
     f.answer("mg_complex_airport", &[1]);
     let mut members = Panel::default();
     show_commands(&mut f, GROUP, unit(9), &mut members, sim_world);
-    assert!(f.log.contains(&"mg_class_command(9, 8)".to_string()));
+    assert!(f.log.contains(&"mg_class_command(UnitHandle(9), 8)".to_string()));
     assert_eq!(members.0.last(), Some(&(golden::op::AIRPORT, 9, 0, 0)));
 }
 
@@ -104,7 +106,7 @@ fn rally_buttons_share_the_player_power_snapshot() {
         f.answer("mg_rally_powers", &[powers]);
         let mut panel = Panel::default();
         show_commands(&mut f, GROUP, unit(9), &mut panel, sim_world);
-        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(3, 9)").count(), 1);
+        assert_eq!(f.log.iter().filter(|op| *op == "mg_rally_powers(PlayerHandle(3), UnitHandle(9))").count(), 1);
         let shown = |button| panel.0.contains(&(golden::op::BUTTON_OBJECT, button, 0, 0));
         assert_eq!(shown(0x28), fanaticism);
         assert_eq!(shown(0x29), manufacturing == Some(0x29));

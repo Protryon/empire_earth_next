@@ -63,12 +63,11 @@ fn texts_read_asks_for_db_string_ids() {
 
 #[test]
 fn button_events_match_toolkit_menu_control_events() {
-    use crate::menu::menus::event_for_control;
     // Control event IDs from `dbuicontrolevents.csv` for `game_tools_menu`:
     // civ_builder (240), scenario_editor (187), campaign_editor (189), return_to_main (188).
     const TOOLKIT_EVENTS: [u32; 4] = [240, 187, 189, 188];
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
+        assert_eq!(MenuCommand::of_control(id), Some(b.command), "{}", b.key);
     }
 }
 

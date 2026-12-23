@@ -382,9 +382,10 @@ pub(super) fn nearest_target_building(world: &crate::World, unit: u64) -> u64 {
         let tiles = super::uu_ffi::square_ring_tiles(world, x, y, radius);
         tiles.into_iter().find_map(|[i, j]| {
             map?.tile(i.into(), j.into())?
-                .unit_snapshot()
-                .into_iter()
-                .find(|&u| u != 0 && targetable_building(world, u))
+                .units()
+                .iter()
+                .map(|unit| unit.raw_u64())
+                .find(|&unit| targetable_building(world, unit))
         })
     })
 }
@@ -507,10 +508,10 @@ pub mod game {
         if !append {
             tiles.clear();
         }
-        for piece in uc_rest::linked_parts(world, unit) {
+        for piece in uc_rest::linked_parts(world, UnitHandle::from_u64(unit)) {
             let part = piece.as_handle();
             if !uck_dispatch::part_left_out_in(world, class, part) {
-                uc_rest::game::base_ring(world, (class, part), corners, true, tiles);
+                uc_rest::game::base_ring(world, (class, UnitHandle::from_u64(part)), corners, true, tiles);
             }
         }
         sort_surrounding(tiles);

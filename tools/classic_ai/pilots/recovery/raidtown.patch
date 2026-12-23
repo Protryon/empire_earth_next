@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -718,5 +718,5 @@
+     -- The straight leg can fall on land between two water or space
+     -- tiles. Give the engine the real destination so it can route around it.
+-    if not g.sea and dist > M.LEG then
++    if not home and not g.sea and dist > M.LEG then
+         lx = cx + (x - cx) * M.LEG // dist
+         ly = cy + (y - cy) * M.LEG // dist

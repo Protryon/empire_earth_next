@@ -1,6 +1,6 @@
 //! Shared placement rules for time warp and teleport.
 use super::calamity_class::ClassSnapshot;
-use crate::{units::uc_produce::FindPlacement, world::game_hooks::GameWorld};
+use crate::{ids::UnitHandle, units::uc_produce::FindPlacement, world::game_hooks::GameWorld};
 #[cfg(not(test))]
 use ee_base::math::types::GeTransformation;
 
@@ -39,21 +39,21 @@ pub(super) fn find_placement(
 #[cfg(not(test))]
 pub(super) fn set_transformation(
     owner: &dyn GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     transform: &GeTransformation,
     sim_world: &mut crate::World,
 ) {
-    crate::units::u12a_small::game::set_transformation_of(owner, unit, &transform.m, true, sim_world);
+    crate::units::u12a_small::game::set_transformation_of(owner, unit.raw_u64(), &transform.m, true, sim_world);
 }
 
 /// Suspending the parts runs selection and action callbacks. Resolve the
 /// player's off-map record only once those callbacks have finished.
-pub(super) fn off_map(owner: &dyn GameWorld, unit: u64, reason: i32, sim_world: &mut crate::World) {
+pub(super) fn off_map(owner: &dyn GameWorld, unit: UnitHandle, reason: i32, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    crate::units::cu_misc::suspend_for_spell(owner, crate::ids::UnitHandle::from_u64(unit), reason, sim_world);
+    crate::units::cu_misc::suspend_for_spell(owner, Some(unit), reason, sim_world);
     #[cfg(test)]
     owner.update(|world| {
-        crate::units::player_lists::set_reason_in(world, unit, reason);
+        crate::units::player_lists::set_reason_in(world, unit.raw_u64(), reason);
     });
 }
 
@@ -72,7 +72,7 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.unit.mUnitClass = Some(id);
-            world.units_mut().insert(row, false).1
+            world.units_mut().insert_unit(row, false).1
         });
         let class = ClassSnapshot { placement_range: 8, ..Default::default() };
         let tile = [u32::MAX, 7];
@@ -84,7 +84,7 @@ mod tests {
             world.unit_classes_mut().insert(id, class);
         });
         let request = owner.inspect(read).unwrap();
-        assert_eq!((request.unit, request.size, request.rings), (crate::ids::UnitHandle::from_u64(unit), 3, 8));
+        assert_eq!((request.unit, request.size, request.rings), (Some(unit), 3, 8));
         assert_eq!([request.x, request.y], tile);
         assert_eq!(request.flags, [true, true, false, false]);
         assert_eq!((request.class, request.target, request.point), (None, None, [0.; 3]));
@@ -98,11 +98,11 @@ mod tests {
         let unit = owner.update(|world| {
             let mut row = Box::new(Unit::new(true));
             row.rts.mPlayer = Some(player);
-            let unit = world.units_mut().insert(row, false).1;
+            let unit = world.units_mut().insert_unit(row, false).1;
             let mut p = Box::<Player>::default();
             p.lists.get_or_insert_with(Default::default).off_map.push(EeUnitsOffMapInfo {
                 mLocation: [7, 8],
-                mUnit: RtsUnitHandle::from_raw(unit as usize),
+                mUnit: RtsUnitHandle::from_raw(unit.raw()),
                 mTime: 52,
                 mReason: 1,
             });

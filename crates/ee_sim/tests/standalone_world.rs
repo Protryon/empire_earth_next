@@ -1,4 +1,5 @@
 //! Integration tests exercise ee_sim as a dependency, outside its unit-test cfg.
+use ee_sim::ids::UnitHandle;
 use ee_sim::world::game_hooks;
 use ee_sim::world::game_hooks::{GameWorld, WorldAccess, WorldStore};
 use ee_sim::World;
@@ -84,7 +85,7 @@ fn optional_probes_do_not_create_an_implicit_world() {
     let read = ee_sim::world::WorldRead::unpublished();
     assert!(read.with_unit(1, |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
-    assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
+    assert!(ee_sim::world::GroupView::of(&read, ee_sim::ids::GroupId::from_raw(1 << 32).unwrap()).is_none());
     assert!(read.header().is_none());
 }
 
@@ -447,7 +448,13 @@ mod goals {
             (GOAL_LOCATION, 1, other.location)
         );
         assert_eq!(
-            first.update(|sim_world| invoke_in(&first, a, GoalAction::StartAction, (0, 0), sim_world)),
+            first.update(|sim_world| invoke_in(
+                &first,
+                a,
+                GoalAction::StartAction,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                sim_world
+            )),
             ACTION_PREPARE_TO_MOVE
         );
 
@@ -506,18 +513,18 @@ mod goals {
         let second = WorldStore::default();
         let start = |world: &mut ee_sim::World| {
             let goal = empty_patrol_in(world, true);
-            (goal, patrol::group_in(world, goal))
+            (goal, patrol::group_in(world, goal).unwrap())
         };
         let (seed, route) = first.update(start);
         let (other, other_route) = second.update(start);
-        assert_ne!(route, 0);
         assert_eq!(route, other_route);
         let previous = add_unit(&first, 101, 3.5);
         let current = add_unit(&first, 102, 7.5);
         first.update(|w| patrol_group::set_group_points(w, route, &[previous, current]));
-        let order = first.update(|sim_world| patrol_in(&first, true, route, current, sim_world));
+        let order =
+            first.update(|sim_world| patrol_in(&first, true, Some(route), UnitHandle::from_u64(current), sim_world));
         let copy = first.update(|sim_world| clone_goal_in(&first, order, sim_world)).unwrap();
-        assert_eq!(first.inspect(|world| patrol::group_in(world, copy)), route);
+        assert_eq!(first.inspect(|world| patrol::group_in(world, copy)), Some(route));
         assert_eq!(first.update(|sim_world| capture_location_in(&first, order, sim_world).2), [7.5, 0., 0.]);
         assert_eq!(first.update(|sim_world| capture_location_in(&first, copy, sim_world).2), [3.5, 0., 0.]);
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 2));
@@ -527,11 +534,11 @@ mod goals {
         first.update(|sim_world| goal_delete_in(&first, seed, sim_world));
         first.update(|sim_world| goal_delete_in(&first, order, sim_world));
         assert_eq!((holders(&first, previous), holders(&first, current)), (2, 1));
-        assert!(first.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        assert!(first.inspect(|w| w.patrol_groups().get(route).is_some()));
         first.update(|sim_world| goal_delete_in(&first, copy, sim_world));
         assert_eq!(holders(&first, previous), 1);
         assert!(first.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
-        assert!(second.inspect(|w| w.patrol_groups().get_raw(route).is_some()));
+        assert!(second.inspect(|w| w.patrol_groups().get(route).is_some()));
         second.update(|sim_world| goal_delete_in(&second, other, sim_world));
         assert!(second.inspect(|w| w.patrol_groups().is_empty() && w.goals().is_empty()));
     }
@@ -545,7 +552,15 @@ mod goals {
         owner.update(|w| grow_unit_goal_queues(w.units_mut().get_by_handle_mut(worker).unwrap(), 1));
         let resource = add_unit(&owner, 2, 9.0);
         let storage = add_unit(&owner, 3, 5.0);
-        let gather = owner.update(|sim_world| gather_in(&owner, true, resource, storage, sim_world));
+        let gather = owner.update(|sim_world| {
+            gather_in(
+                &owner,
+                true,
+                ee_sim::ids::UnitHandle::from_u64(resource),
+                ee_sim::ids::UnitHandle::from_u64(storage),
+                sim_world,
+            )
+        });
         let target = [3.5, 4.25, -1.0];
         let attack = owner.update(|sim_world| attack_ground_in(&owner, false, target, sim_world));
         for goal in [gather, attack] {

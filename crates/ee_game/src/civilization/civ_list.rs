@@ -8,7 +8,7 @@
 use core::cmp::Ordering;
 
 use crate::civilization::civ_list_state::CivListBox;
-use crate::civilization::civ_whole::{editable, CivCatalog, LevelValues, IDS_SPECIAL_POWERS};
+use crate::civilization::civ_whole::{CivCatalog, LevelValues, IDS_SPECIAL_POWERS};
 
 /// The tokens of a line.
 pub const TOKEN_CATEGORY: usize = 0;
@@ -268,7 +268,7 @@ pub fn format_upgrade<H: CivCatalog>(
     let cost = h.extra_cost(upgrade, sim_world);
     let name_id = h.category_name_id(category, sim_world)?;
     let category_name = h.string(name_id).found()?;
-    let points = editable().map_or(0, |e| {
+    let points = h.edited().map_or(0, |e| {
         if buy {
             e.cost(h, upgrade, sim_world)
         } else {

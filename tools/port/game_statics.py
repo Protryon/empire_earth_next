@@ -20,8 +20,14 @@ STATIC = re.compile(r"^\s*(?:pub(?:\([a-z: ]+\))?\s+)?static\s+(\w+)\s*:\s*([^=;
 
 def in_thread_local(before: str) -> bool:
     start = before.rfind("thread_local!")
-    block = before[start:] if start >= 0 else ""
-    return block.count("{") + block.count("(") > block.count("}") + block.count(")")
+    if start < 0:
+        return False
+    depth = 0
+    for char in before[start:]:
+        depth += (char in "{(") - (char in "})")
+        if depth == 0 and char in "})":
+            return False
+    return depth > 0
 
 
 def kind(before: str, type_text: str) -> str:

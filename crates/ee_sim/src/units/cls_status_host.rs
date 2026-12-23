@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use crate::app::minimap::live::{Movement, UnitDot};
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::tech::area_records::{ModifierGraphic, ModifierPass};
 use crate::units::cls_status::{self as st, Clock, StatusHost};
 use crate::units::step::{self, UnitStep};
@@ -31,8 +31,8 @@ impl StatusHost for UnitStep<'_> {
         let unit = self.handle;
         let u = world.units().get(self.key?)?;
         (u.unit.mHitPoints > 0).then(|| st::CloakSource {
-            unit: crate::ids::UnitHandle::opt_u64(unit),
-            player: u.rts.mPlayer.and_then(|id| world.player(id)).map_or(0, crate::world::Player::as_handle),
+            unit,
+            player: u.rts.mPlayer.and_then(|id| world.player(id)).map(crate::world::Player::handle),
             position: super::unit_geom::position_of_in(world, unit),
             concealed: u.complex.mIsCloakable && u.complex.mIsCloaked,
             hidden_from_viewer: super::uu_reads::cloaked_from_viewer(world, u),
@@ -70,9 +70,7 @@ impl StatusHost for UnitStep<'_> {
         let mut view = super::uu_cases::View(self.world);
         let peers = super::cls_building::BuildingHost::units_near(&mut view, source.position, radius);
         peers.into_iter().any(|other| {
-            source
-                .detector(view.0, other)
-                .is_some_and(|id| view.hostile(crate::ids::PlayerHandle::from_u64(source.player), id))
+            source.detector(view.0, UnitHandle::from_u64(other)).is_some_and(|id| view.hostile(source.player, id))
         })
     }
     fn camouflage_start(&mut self) -> st::CamouflageStart {
@@ -108,8 +106,7 @@ impl StatusHost for UnitStep<'_> {
         if let Some(id) = capture {
             world.unit_notes().step(st::STEP_CLOAK_FADE, id, &words);
         }
-        super::player_rest::CloakChange::Opacity(opacity)
-            .apply_in(world.units_mut(), crate::ids::UnitHandle::opt_u64(unit));
+        super::player_rest::CloakChange::Opacity(opacity).apply_in(world.units_mut(), UnitHandle::opt_u64(unit));
     }
     fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
         self.world.unit_notes().step(kind, id, words);
@@ -125,8 +122,7 @@ impl StatusHost for UnitStep<'_> {
         Some(Output::Map(dot, if show { Movement::Show } else { Movement::Hide }))
     }
     fn set_cloaked_chain(&mut self, on: bool) {
-        super::player_rest::CloakChange::Cloaked(on)
-            .apply_in(self.world.units_mut(), crate::ids::UnitHandle::opt_u64(self.handle));
+        super::player_rest::CloakChange::Cloaked(on).apply_in(self.world.units_mut(), UnitHandle::opt_u64(self.handle));
     }
 }
 
@@ -154,7 +150,7 @@ enum StatusPause {
     Location(crate::ids::GoalId),
 }
 impl StatusTick {
-    fn advance(self, world: &mut crate::World, unit: u64) -> Option<StatusPause> {
+    fn advance(self, world: &mut crate::World, unit: Option<UnitHandle>) -> Option<StatusPause> {
         let mut step = UnitStep::for_tick(world, unit);
         match self {
             Self::Camouflage(class, phase) => {
@@ -163,7 +159,12 @@ impl StatusTick {
             Self::Turrets(point) => step.aim_turrets(point).map(StatusPause::Location),
         }
     }
-    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         while let Some(pause) = owner.update_in(sim_world, |world| self.advance(world, unit)) {
             self = match pause {
                 StatusPause::Camouflage(class, next, out) => {
@@ -179,7 +180,7 @@ impl StatusTick {
                         owner,
                         super::rust_goal::GoalAction::Location,
                         goal,
-                        0,
+                        None,
                         &mut target,
                         true,
                         sim_world,
@@ -194,7 +195,7 @@ impl StatusTick {
 pub fn ee_units_st_camouflage_in(
     owner: &dyn crate::world::game_hooks::GameWorld,
     class: Option<UnitClassHandle>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     // Most units have no timer running and no cloak: nothing below would read, record or change more than this.
@@ -205,7 +206,11 @@ pub fn ee_units_st_camouflage_in(
     StatusTick::Camouflage(class, st::Camouflage::Begin).run(owner, unit, sim_world)
 }
 
-pub(super) fn turn_turrets(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub(super) fn turn_turrets(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     StatusTick::Turrets(None).run(owner, unit, sim_world)
 }
 

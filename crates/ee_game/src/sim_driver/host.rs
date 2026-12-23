@@ -39,6 +39,7 @@ pub const EE_SIM_DRIVER_LIST_SCENARIO: i32 = 1;
 pub const EE_SIM_DRIVER_LIST_CAMPAIGN: i32 = 2;
 
 /// The game as the driver sees it.
+use crate::menu::menu_event::MenuEvent;
 use crate::sim_world::ReleasedWorld;
 
 pub trait Game: Send + Sync {
@@ -58,7 +59,7 @@ pub trait Game: Send + Sync {
     fn loading_settled(&self, owner: &crate::sim_world::WorldCell) -> bool;
     fn list_lines(&self, which: i32) -> Option<(Vec<String>, u32)>;
     fn list_select(&self, which: i32, index: u32) -> bool;
-    fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
+    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32;
     /// The clock of `sim_world`, for the samples and the end of the run.
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics;
     /// The same for the driver's own thread, which has no World: as of the last finished edit.
@@ -199,8 +200,8 @@ impl Game for CppGame {
     fn list_select(&self, which: i32, index: u32) -> bool {
         super::sim_host::list_select(which, index)
     }
-    fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32 {
-        super::sim_host::control_with_event(form, code, sim_world)
+    fn control_with_event(&self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World) -> i32 {
+        super::sim_host::control_with_event(form, event, sim_world)
     }
     fn physics(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> EeSimDriverPhysics {
         super::sim_host::physics(owner, crate::gamecpp::records::PhysicsStatus::of(sim_world))
@@ -306,9 +307,7 @@ impl Game for CppGame {
         n: i32,
         sim_world: &mut ee_sim::World,
     ) {
-        if let Some(env) = world.and_then(|header| {
-            crate::gamecpp::persist_parts::calamity_owner(header.of(sim_world).fields().get().mCalamityHelper)
-        }) {
+        if let Some(env) = world.and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world)) {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }
     }

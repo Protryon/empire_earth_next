@@ -38,8 +38,10 @@ git grep -hP "$Q" <commit> -- 'crates/ee_sim/src/units/cu_*' | wc -l
 | --- | ---: | ---: |
 | `cu_*` | 815 | 23 |
 | `uu*` | 742 | 57 |
+| `uc_*` | 373 | 18 |
+| `cls_*` | 348 | 28 |
 
-Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 57 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps.
+Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles. The 57 left in `uu*` are lists of units (`Vec<u64>`, `&[u64]`), which many files outside this lane fill and read, continent numbers, and the test hosts' own maps. Of the 18 left in `uc_*`, 5 are in `uc_media.rs`, which is going away, 3 are continent numbers and the others are fields and helpers of the tests. Of the 28 left in `cls_*`, 12 are continent numbers, 5 are lists of units, 1 is a unit type and the others are fields and helpers of the tests.
 
 ## Done
 
@@ -54,6 +56,10 @@ Of the 23 left in `cu_*`, most are the host of the AI conditions (`UaiHost`, lan
 5. `cu_*` (the complex unit) names units by `Option<UnitHandle>`, players by `Option<PlayerHandle>` and towns by `Option<TownHandle>`. A link from one unit to another (container, holder, home base, cargo slot and so on) used to be read as a number through `Query`. Those links are now `LinkedUnit`, a query of its own that answers `Option<UnitHandle>`. `UnitStep::handle` and the lookups in `rec.rs` are typed too. The callers in the rest of `units/` and in `ee_game` and `ee_render` convert in the call.
 
 6. `uu*` (placement, searches, conversion, walls, lines of sight) names units and players by their handles. A blocker of a line is `Option<Option<UnitHandle>>`: none asked for, or a wall that no unit stands for. The search for a free farm answers with one `Option`, because only a unit's record has a farm's class. `FindPlacement` names its unit and target by handle. The lists of units that these functions fill are still numbers.
+
+7. `uc_*` (creation, animation, production, death) names units and players by their handles. Creating a unit answers `Option<UnitHandle>`. A creator is one `Option`: an absent creator and a creator that is no unit were always the same case. The class effect of a trail or a wake is a `GraphicEffectHandle`.
+
+8. `cls_*` (movement, flight, transports, gates, the conditions of the goal chooser) names units and players by their handles. The computer player that a path request must check for avoidance is an `Option<PlayerHandle>`.
 
 ## Left for others
 

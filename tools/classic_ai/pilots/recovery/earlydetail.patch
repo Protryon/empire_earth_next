@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -587,4 +587,18 @@
+     local code, _, n = ai.attack(ids, target.id)
+     if code ~= "ok" or (n or 0) == 0 then return end
++    local owners = {}
++    local groups = (memory.army and memory.army.groups) or {}
++    for _, k in ipairs(ai.keys(groups)) do
++        local g = groups[k]
++        for _, id in ipairs(g.units) do owners[id] = g end
++    end
++    local rows = {}
++    for _, id in ipairs(ids) do
++        local u = R.unit(id)
++        local g = owners[id] or {}
++        rows[#rows + 1] = string.format("%d:%s:%s:%s:%d:%d,%d", id, u.action or "-", g.role or "-",
++            g.task or "-", g.id or 0, u.x, u.y)
++    end
++    print(string.format("classic_lua militia.assign target=%d town=%d,%d rows=%s", target.id, x, y, table.concat(rows, "/")))
+     memory.next_watch = view.time + 9000
+     memory.militia = mi

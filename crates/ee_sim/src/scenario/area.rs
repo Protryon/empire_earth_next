@@ -102,7 +102,7 @@ impl<'a, 'view> Geography<'a, 'view> {
             }
             AreaPoint::Unit(unit) => {
                 let handle = super::unit_views::SavedUnit::resolve(world, unit as u32).handle;
-                let (id, hit) = if handle == 0 {
+                let (id, hit) = if handle.is_none() {
                     (-1, false)
                 } else {
                     let source = world.units().get_by_handle(handle);

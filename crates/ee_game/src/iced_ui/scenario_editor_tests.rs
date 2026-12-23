@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::super::editor_subscreens::help::HelpPopup;
 use super::super::editor_subscreens::scroll::{ListScroll, ListScrollCall};
 use super::*;
+use crate::editor::editor_groups::EditorPage;
 use crate::editor::scenario_editor::EE_SCREENS_SE_NEW_ENTRY;
 use ee_iced::{Rgba, TreeNode};
 use iced_core::{Font, Pixels, Point, Settings, Theme};
@@ -25,7 +26,7 @@ struct FakeEditorHost {
     terrain_entries: Vec<(String, String)>,
     terrain_preview: Option<iced_core::image::Handle>,
     terrain_color_ramps: Vec<Vec<[f32; 3]>>,
-    active_tab: usize,
+    active_tab: EditorPage,
     entries: crate::editor::editor_tscreen::TriggerEntries,
     ui_hidden: bool,
     /// The shown controls' rectangles, texts, lines and checks (`controls`).
@@ -90,7 +91,7 @@ fn map_tab_controls(random: bool) -> Vec<DetailControl> {
 
 impl FakeEditorHost {
     /// Populates the string table entries read by [`Snapshot::read`] (matching `ee_base::string_ids`).
-    fn with_strings(active_tab: usize) -> Self {
+    fn with_strings(active_tab: EditorPage) -> Self {
         let mut h = Self { active_tab, ui_hidden: false, ..Default::default() };
         for (id, text) in [
             (8538, "Hide UI"),
@@ -122,7 +123,7 @@ impl FakeEditorHost {
     }
 
     fn sample() -> Self {
-        let mut h = Self::with_strings(2);
+        let mut h = Self::with_strings(EditorPage::Terrain);
         h.labels.insert(CTL_LOAD_TEXT, "Scenario: Troy.scn".into());
         h.labels.insert(CTL_HELP_LABEL, "Paint terrain on the 3D map".into());
         h.strings.insert(EDITOR_TABS[0].help, "Map Settings".into());
@@ -177,7 +178,7 @@ impl ScenarioEditorHost for FakeEditorHost {
         self.visible.contains(&control)
     }
 
-    fn active_tab_index(&mut self) -> usize {
+    fn active_page(&mut self) -> EditorPage {
         self.active_tab
     }
 
@@ -244,7 +245,7 @@ fn trigger_page_maps_entries_and_clicks_between_rows_and_tree_ids() {
     let mut host = FakeEditorHost::sample();
     host.entries.selected = Some(1);
     assert!(Snapshot::read(&mut host).trigger_tree.is_empty());
-    host.active_tab = 4;
+    host.active_tab = EditorPage::Triggers;
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(screen.snapshot().selected_tree_node, Some(2));
     assert!(screen.update(Message::TreeSelect(0)).is_empty());
@@ -288,7 +289,7 @@ fn snapshot_reads_host_and_data_driven_terrains() {
     assert_eq!(snap.selected_terrain_color, Some(0));
 
     // Empty host stays empty (no demo/placeholder data)
-    let mut empty = FakeEditorHost::with_strings(0);
+    let mut empty = FakeEditorHost::with_strings(EditorPage::Map);
     let snap_empty = Snapshot::read(&mut empty);
     assert_eq!(snap_empty.active_tab, EditorTab::Map);
     assert_eq!(snap_empty.elevation_tool_labels, ["Paint Hills", "Paint Cliffs", "Paint Cliff Paths"]);
@@ -323,14 +324,17 @@ fn update_dispatches_tab_toolbar_brush_and_property_actions() {
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), snap);
 
     // Tab switches
-    assert_eq!(screen.update(Message::SelectTab(EditorTab::Elevation)), vec![Action::Toolbar(ToolbarCommand::Tab(1))]);
+    assert_eq!(
+        screen.update(Message::SelectTab(EditorTab::Elevation)),
+        vec![Action::Toolbar(ToolbarCommand::Tab(EditorPage::Elevation))]
+    );
     assert_eq!(screen.snapshot().active_tab, EditorTab::Elevation);
 
     // Open Triggers first so that Areas receives the page switch.
     assert_eq!(
         screen.update(Message::SelectTab(EditorTab::Areas)),
         vec![
-            Action::Toolbar(ToolbarCommand::Tab(4)),
+            Action::Toolbar(ToolbarCommand::Tab(EditorPage::Triggers)),
             Action::ShowTriggerTab(crate::iced_ui::editor_triggers::TriggerSubScreen::Areas)
         ]
     );
@@ -782,7 +786,7 @@ fn both_editor_screens_read_hide_ui_from_the_box_alike() {
 
 fn map_screen(random: bool) -> ScenarioEditorScreen {
     let mut host = FakeEditorHost::sample();
-    host.active_tab = 0;
+    host.active_tab = EditorPage::Map;
     host.controls = map_tab_controls(random);
     if random {
         host.checked.insert(CTL_MAP_RANDOM_RADIO);
@@ -844,7 +848,7 @@ fn map_tab_radios_combos_boxes_and_create_reach_the_toolkit() {
 #[test]
 fn units_tab_owner_controls_player_box_and_dispatches_list_changes() {
     let mut host = FakeEditorHost::sample();
-    host.active_tab = 3;
+    host.active_tab = EditorPage::Units;
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(
         screen.update(Message::SelectUnit(1)),
@@ -926,7 +930,7 @@ fn simulator_clicks_the_map_tab_and_picks_a_size() {
 fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
     theme::load_test_fonts();
     let mut host = FakeEditorHost::sample();
-    host.active_tab = 1;
+    host.active_tab = EditorPage::Elevation;
     host.thumbs.insert(CTL_ELEV_SLIDER, [297, 650, 316, 669]);
     let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
@@ -940,7 +944,7 @@ fn simulator_drags_the_elevation_slider_and_clicks_the_units_tab() {
     assert_eq!(msgs, vec![Message::SliderDrag { control: CTL_ELEV_SLIDER, x: 306, y: 685 }]);
 
     let mut host = FakeEditorHost::sample();
-    host.active_tab = 3;
+    host.active_tab = EditorPage::Units;
     let screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     let mut ui: Simulator<'_, Message, Theme, Cpu> =
         Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
@@ -1014,7 +1018,7 @@ fn wide_window_tiles_the_panel_and_keeps_the_controls_places() {
 
 fn units_host() -> FakeEditorHost {
     let mut host = FakeEditorHost::sample();
-    host.active_tab = 3;
+    host.active_tab = EditorPage::Units;
     host.lists.insert(CTL_UNIT_LIST, (0..60).map(|i| format!("Unit {i}")).collect());
     host
 }
@@ -1118,7 +1122,7 @@ fn simulator_rotates_with_either_button_and_scrolls_the_unit_list() {
 #[test]
 fn the_list_scroll_reaches_the_toolkit_and_hidden_bars_draw_nothing() {
     let mut host = units_host();
-    host.active_tab = 2;
+    host.active_tab = EditorPage::Terrain;
     host.scrolls.insert(CTL_TERRAIN_TYPE_LIST, ListScroll { top: 1, shown: 5, thumb: None, track_top: None });
     let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
     assert_eq!(screen.snapshot().list_scroll[&CTL_TERRAIN_TYPE_LIST].top, 1);

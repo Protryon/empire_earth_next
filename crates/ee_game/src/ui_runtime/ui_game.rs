@@ -6,9 +6,10 @@
 //!
 //! The live hosts are in `ui_game_calls.rs` and `ui_game_ffi.rs`. The replays check each host call and its order.
 
+use crate::civilization::CivSource;
 use crate::sim_world::ReleasedWorld;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_base::fs::FileHandle;
-use ee_base::ts::Posted;
 use ee_sim::World;
 
 /// What a loaded file is, as the game options' load type.
@@ -107,7 +108,7 @@ pub(crate) trait StartHost {
     fn wait_for_preload(&mut self, world: &mut ReleasedWorld<'_>);
     /// The graphics thread's scene released, waited for.
     fn release_scene(&mut self, world: &mut World);
-    /// The queued actions, the undo and the redo lists emptied.
+    /// The queued actions released without running.
     fn clear_actions(&mut self, world: &mut World);
 
     // ---- the sounds and the media
@@ -130,8 +131,6 @@ pub(crate) trait StartHost {
     /// ScenDefault loaded in place of the running game: whether it was.
     fn load_default_scenario(&mut self, world: &mut ReleasedWorld<'_>) -> bool;
     fn show_load_error(&mut self);
-    /// The saved game a request to load it left with the interface.
-    fn take_saved_game(&mut self) -> Option<FileHandle>;
     /// The saved game's header read: whether this version can load it.
     fn header_loads(&mut self, file: FileHandle, world: &mut World) -> bool;
     /// The file's name has the scenarios' extension.
@@ -173,7 +172,7 @@ pub(crate) trait StartHost {
     fn choose_civilization(&mut self, world: &mut World);
     fn edit_civilization(&mut self, world: &mut World);
     /// The builder for `civ`, a form or a civilization by its number.
-    fn create_civilization(&mut self, civ: usize, reload: bool, world: &mut World);
+    fn create_civilization(&mut self, civ: CivSource, world: &mut World);
 }
 
 /// The restart of the world shared by the two scenario tests: the herds, the towns, the paths, the AI centres
@@ -312,42 +311,39 @@ pub(crate) trait LoopHost: StartHost {
     fn updating(&mut self) -> bool;
     /// The headless simulation runs.
     fn headless(&mut self) -> bool;
-    fn lock_queue(&mut self);
-    fn unlock_queue(&mut self);
-    /// Receive a message and both parameters while the loop owns the queue lock.
-    fn receive(&mut self) -> Option<Posted>;
-    /// The next message starts: the session's presentation clock moves to now.
+    /// The oldest signal of the queue.
+    fn receive(&mut self) -> Option<UiSignal>;
+    /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
+    /// Whether there was an event.
+    fn pump_window(&mut self) -> bool;
+    /// The next signal starts: the session's presentation clock moves to now.
     fn begin_message(&mut self);
-    /// The screen capture of message 0x41b, waited for here: the graphics thread enters the World to draw it.
+    /// The screen capture, waited for here: the graphics thread enters the World to draw it.
     fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
-    /// Queue lock released. Dispatch through the same owner that supplied the message.
-    fn dispatch(&mut self, message: Posted, world: &mut World);
+    /// The signal handled by the interface it was posted to.
+    fn dispatch(&mut self, signal: UiSignal, world: &mut World);
     fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, world: &mut World);
 }
 
-/// One queued message, taken before the World: a message that stops the running game does so with the World released,
-/// any other one is dispatched inside one World edit.
-fn dispatch_queued(h: &mut impl LoopHost, message: Posted, world: &mut ReleasedWorld<'_>) {
+/// One queued signal, taken before the World: one that stops the running game does so with the World released, any
+/// other is handled inside one World edit.
+fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut ReleasedWorld<'_>) {
     h.begin_message();
-    match message.message {
-        0x408 => {
-            if let Some(file) = h.take_saved_game() {
-                load_saved_game(h, file, world);
-            }
-        }
-        0x410 => close_scenario_editor(h, world),
-        0x411 => enter_editor_request(h, message.first as i64 > 0, world),
-        0x412 => cancel_game(h, world),
-        0x41b => h.take_capture(message.first, message.second as i64 > 0, world),
-        0x428 => restart_game(h, world),
-        _ => world.command(|world| h.dispatch(message, world)),
+    match signal {
+        UiSignal::LoadSavedGame(file) => load_saved_game(h, FileHandle::own(file), world),
+        UiSignal::CloseEditor => close_scenario_editor(h, world),
+        UiSignal::EnterEditor { already_open } => enter_editor_request(h, already_open, world),
+        UiSignal::CancelGame => cancel_game(h, world),
+        UiSignal::Capture { request, plain } => h.take_capture(request, plain, world),
+        UiSignal::Restart => restart_game(h, world),
+        signal => world.command(|world| h.dispatch(signal, world)),
     }
 }
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
-/// message under the queue's lock, handles them in order, updates the interface (when updating and not quitting)
+/// signal, handles them in order, updates the interface (when updating and not quitting)
 /// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
 pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
@@ -358,23 +354,25 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
         return 0;
     }
     owner.command(|_| h.start_graphics());
-    let mut messages = Vec::new();
+    let mut signals = Vec::new();
     while !h.quitting() {
-        h.lock_queue();
         loop {
-            let message = h.receive();
+            let mut signal = h.receive();
+            // what the event's handling asked for is done in this pass, before the interface's update
+            if signal.is_none() && h.pump_window() {
+                signal = h.receive();
+            }
             h.round_to_nearest();
-            let Some(message) = message else { break };
-            messages.push(message);
+            let Some(signal) = signal else { break };
+            signals.push(signal);
             h.sleep(1);
         }
-        h.unlock_queue();
-        for message in messages.drain(..) {
+        for signal in signals.drain(..) {
             // Hold local sends until the command has released both the world
             // borrow and the writer guarding it. The server can be waiting for
             // that writer while dispatching a communications tick.
             crate::gamecpp::net::before_local_delivery(|| {
-                dispatch_queued(h, message, &mut ReleasedWorld::new(owner));
+                dispatch_queued(h, signal, &mut ReleasedWorld::new(owner));
             });
         }
         h.round_to_nearest();
@@ -571,13 +569,13 @@ pub(crate) fn restart_game(h: &mut impl StartHost, world: &mut ReleasedWorld<'_>
     });
 }
 
-/// Whose civilization the builder opens on.
+/// What the builder opens on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BuilderRequest {
-    /// The current player's.
+    /// The current player's civilization.
     Player,
-    /// `civ`, a form or a civilization by its number; from the scenario editor its files are read again.
-    Civilization { civ: usize, editor: bool },
+    /// A new one made from the menu's or an editor's.
+    Create(CivSource),
 }
 
 /// `EEUserInterface::ShowCivilizationBuilder` (0x277c1f): under the copy and world locks, the builder's music off for
@@ -587,7 +585,7 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
     let music = h.builder_music();
     h.pause_graphics();
     h.lock_copy();
-    if !matches!(request, BuilderRequest::Civilization { editor: false, .. }) {
+    if request != BuilderRequest::Create(CivSource::Menu) {
         h.set_builder_music(b"");
     }
     match request {
@@ -598,7 +596,7 @@ pub(crate) fn show_civilization_builder(h: &mut impl StartHost, request: Builder
                 h.edit_civilization(world);
             }
         }
-        BuilderRequest::Civilization { civ, editor } => h.create_civilization(civ, editor, world),
+        BuilderRequest::Create(civ) => h.create_civilization(civ, world),
     }
     h.set_builder_music(&music);
     h.unlock_copy();

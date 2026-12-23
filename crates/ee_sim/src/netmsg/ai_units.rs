@@ -5,7 +5,7 @@ use super::bodies::{
     decode_order, AcceptedImprovement, Order, OrderRoute, Record, Replaced, ReplantOrders, Research, SelectedAction,
     SelectedOrders, UnitCommand, View,
 };
-use crate::ids::PlayerHandle;
+use crate::ids::{GroupId, PlayerHandle, UnitHandle};
 use crate::message_ids::EEMessageID;
 use crate::units::cu_body::game::Game;
 use crate::units::{cu_cargo, uu_body::Replacement};
@@ -27,15 +27,15 @@ enum Resume {
 }
 
 pub(crate) enum Action {
-    Select(Option<crate::ids::GroupId>, u64),
+    Select(Option<GroupId>, Option<UnitHandle>),
     Unit {
         player: Option<PlayerHandle>,
-        group: u64,
+        group: Option<GroupId>,
         order: Order,
     },
-    Delete(u64),
+    Delete(UnitHandle),
     Replace(Replacement, bool),
-    Research(u64, Research),
+    Research(UnitHandle, Research),
     Replant(ReplantOrders),
     /// Deliver queued outputs before reading another member or restoring the slot.
     Publish,
@@ -72,9 +72,9 @@ impl Orders {
             };
             let player = actor.map(|p| p.key());
             let group = match route {
-                OrderRoute::Independent | OrderRoute::Sender => 0,
+                OrderRoute::Independent | OrderRoute::Sender => None,
                 OrderRoute::SenderGroup | OrderRoute::NamedGroup(_) => {
-                    actor.map_or(0, |p| p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+                    actor.and_then(|p| p.player().objects.mActiveGroup)
                 }
             };
             return Some(Action::Unit { player, group, order });
@@ -83,9 +83,7 @@ impl Orders {
             AcceptedImprovement::decode(record)?.apply_in(world)?;
             return Some(Action::Publish);
         }
-        let selection = sender.map_or((None, 0), |p| {
-            (Some(p.key()), p.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
-        });
+        let selection = sender.map_or((None, None), |p| (Some(p.key()), p.player().objects.mActiveGroup));
         if kind == EEMessageID::kMessageReplantFarms {
             return ReplantOrders::start_in(world, record.u32(1), selection).map(Action::Replant);
         }
@@ -112,7 +110,7 @@ impl Orders {
             match std::mem::take(&mut self.resume) {
                 Resume::Next => {}
                 Resume::UpdateJit => {
-                    world.local_feedback(PlayerHandle::opt_u64(self.player()), Output::UpdateJit);
+                    world.local_feedback(self.player(), Output::UpdateJit);
                     return Some(Action::Publish);
                 }
                 Resume::SetPacked(done) => done.finish(world),
@@ -130,7 +128,7 @@ impl Orders {
                 Some(SelectedAction::Replace(request, packed)) => return Some(Action::Replace(request, packed)),
                 Some(SelectedAction::NoRoom) => self.no_room = true,
                 None if std::mem::take(&mut self.no_room) => {
-                    world.local_feedback(PlayerHandle::opt_u64(orders.player), Output::MayNotUnpack);
+                    world.local_feedback(orders.player, Output::MayNotUnpack);
                     return Some(Action::Publish);
                 }
                 None => return None,
@@ -141,7 +139,7 @@ impl Orders {
     pub(crate) fn apply(&mut self, owner: &dyn GameWorld, action: Action, sim_world: &mut crate::World) {
         match action {
             Action::Select(group, unit) => {
-                let Some(unit) = crate::ids::UnitHandle::from_u64(unit) else { return };
+                let Some(unit) = unit else { return };
                 crate::units::group_obj::add(
                     &mut crate::units::group_host::GameGroups::for_owner(owner),
                     group.expect("selection"),
@@ -151,26 +149,28 @@ impl Orders {
             }
             Action::Unit { player, group, order } => {
                 // No network message survives to receive created classes or path results.
-                crate::units::ffi::unit_order(owner, PlayerHandle::opt_u64(player), group, order, sim_world);
+                crate::units::ffi::unit_order(
+                    owner,
+                    PlayerHandle::opt_u64(player),
+                    group.map_or(0, GroupId::to_raw),
+                    order,
+                    sim_world,
+                );
             }
             Action::Delete(u) => {
-                let _ = UnitCommand::Kill.apply(owner, u, sim_world);
+                let _ = UnitCommand::Kill.apply(owner, Some(u), sim_world);
             }
             Action::Replace(request, packed) => {
                 self.resume = Resume::SetPacked(Replaced::replace(owner, request, self.player(), packed, sim_world));
             }
             Action::Research(unit, change) => {
                 match change {
-                    Research::Toggle => cu_cargo::toggle_jit(
-                        &mut Game::for_owner(owner),
-                        crate::ids::UnitHandle::from_u64(unit),
-                        sim_world,
-                    ),
+                    Research::Toggle => cu_cargo::toggle_jit(&mut Game::for_owner(owner), Some(unit), sim_world),
                     Research::Remove { technology, count } => {
                         for _ in 0..count {
                             cu_cargo::remove_research(
                                 &mut Game::for_owner(owner),
-                                crate::ids::UnitHandle::from_u64(unit),
+                                Some(unit),
                                 technology,
                                 0,
                                 sim_world,

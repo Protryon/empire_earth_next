@@ -8,10 +8,7 @@ use ee_base::fs::spec::{FileSpec, TempSpec};
 use ee_base::fs::{self, FileHandle};
 use ee_base::plat_core::utf8::compare_folded;
 use ee_base::ustring::{find, load_text, save_wide_text, ByteText};
-use ee_data::keys::KeyIssuer;
-use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
-use std::sync::Mutex;
 
 use ee_base::fs::ResultCode as _;
 
@@ -25,8 +22,8 @@ pub enum EeCampaignCpp<'a> {
     ArchiveExtension,
     AvailablePoints,
     AddPoints(u32),
-    CivBuilderEdit,
-    CivBuilderSave(&'a CStr),
+    /// The local player's civilization saved as a user's file.
+    SaveCivilization(&'a CStr),
     /// Apply a named civilization to the current player.
     ApplyCivilization(&'a crate::sim_world::WorldCell, &'a CStr),
     /// Find a file on the global data path, returning its owned file handle.
@@ -48,11 +45,6 @@ pub enum EeCampaignCpp<'a> {
 }
 
 use EeCampaignCpp as O;
-
-ee_data::issued_keys! {
-    /// A campaign record of the picker, the game or the editor.
-    pub CampaignKey = Campaign;
-}
 
 /// The error text an operation leaves for its caller. None keeps the text the caller shows already.
 pub type ErrorText = Option<Vec<u8>>;
@@ -434,9 +426,8 @@ impl EeCampaignProgress {
         add_user_directory(&mut path, user);
         let available = h(O::AvailablePoints, sim_world) as i32;
         let already = self.completed.iter().any(|c| c.as_slice() == scenario);
-        h(O::CivBuilderEdit, sim_world);
         let key_c = c_string(&key);
-        let mut result = h(O::CivBuilderSave(&key_c), sim_world) as i32;
+        let mut result = h(O::SaveCivilization(&key_c), sim_world) as i32;
         if result == ERROR_OK {
             if !already {
                 self.count = self.count.wrapping_add(1);
@@ -487,20 +478,45 @@ impl EeCampaignProgress {
             archive_delete(archive);
             spec.free();
         }
-        // the edited civilization deleted (ee_screens civ_whole.rs)
-        crate::civilization::civ_whole::free_editable();
         result
     }
 }
 
 // ---- EECampaign::Load (a campaign archive's tags, password and scenario list)
 
-/// Campaigns are shared between the picker, game and editor by opaque ID.
-/// Never keep the lock across archive, resource, or other game callbacks.
-#[derive(Default)]
-struct Campaign {
+/// A campaign: its archive's tags and its scenarios. The picker, the game and the editor each own theirs.
+#[derive(Clone, Default)]
+pub struct Campaign {
     info: CampaignInfo,
     scenarios: Vec<Vec<u8>>,
+}
+
+impl Campaign {
+    /// An empty campaign of the game's data directory.
+    pub(crate) fn new() -> Self {
+        Self::in_directory(ee_base::ustring::startup_path(true).bytes())
+    }
+
+    fn in_directory(startup: &[u8]) -> Self {
+        let directory = cat(&[list_name(startup), b"data\\"]);
+        Self { info: CampaignInfo { directory, ..CampaignInfo::default() }, scenarios: Vec::new() }
+    }
+
+    pub(crate) fn field(&self, field: Field) -> &[u8] {
+        self.info.field(field)
+    }
+
+    pub(crate) fn set_field(&mut self, field: Field, value: &[u8]) {
+        *self.info.field_mut(field) = list_name(value).to_vec();
+    }
+
+    pub(crate) fn scenarios(&self) -> &[Vec<u8>] {
+        &self.scenarios
+    }
+
+    pub(crate) fn set_scenarios(&mut self, names: Vec<Vec<u8>>) {
+        self.scenarios = names;
+    }
 }
 
 #[derive(Clone, Default)]
@@ -528,7 +544,20 @@ pub(crate) enum Field {
 }
 
 impl CampaignInfo {
-    fn field(&mut self, field: Field) -> &mut Vec<u8> {
+    fn field(&self, field: Field) -> &[u8] {
+        match field {
+            Field::AuthorEmail => &self.author_email,
+            Field::AuthorName => &self.author_name,
+            Field::Background => &self.background,
+            Field::Description => &self.description,
+            Field::Name => &self.name,
+            Field::Directory => &self.directory,
+            Field::Password => &self.password,
+            Field::RequiredCiv => &self.required_civ,
+        }
+    }
+
+    fn field_mut(&mut self, field: Field) -> &mut Vec<u8> {
         match field {
             Field::AuthorEmail => &mut self.author_email,
             Field::AuthorName => &mut self.author_name,
@@ -540,46 +569,6 @@ impl CampaignInfo {
             Field::RequiredCiv => &mut self.required_civ,
         }
     }
-}
-
-struct Campaigns {
-    keys: KeyIssuer<CampaignKey>,
-    records: BTreeMap<CampaignKey, Campaign>,
-}
-
-static CAMPAIGNS: Mutex<Campaigns> = Mutex::new(Campaigns { keys: KeyIssuer::new(), records: BTreeMap::new() });
-
-fn register_campaign(startup: &[u8]) -> CampaignKey {
-    let directory = cat(&[list_name(startup), b"data\\"]);
-    let mut campaigns = CAMPAIGNS.lock().unwrap();
-    let id = campaigns.keys.issue();
-    let info = CampaignInfo { directory, ..CampaignInfo::default() };
-    campaigns.records.insert(id, Campaign { info, scenarios: Vec::new() });
-    id
-}
-
-pub(crate) fn campaign_new() -> CampaignKey {
-    register_campaign(ee_base::ustring::startup_path(true).bytes())
-}
-
-pub(crate) fn campaign_delete(id: CampaignKey) {
-    CAMPAIGNS.lock().unwrap().records.remove(&id);
-}
-
-pub(crate) fn field_text(id: CampaignKey, field: Field) -> Vec<u8> {
-    let mut campaigns = CAMPAIGNS.lock().unwrap();
-    campaigns.records.get_mut(&id).map(|c| c.info.field(field).clone()).unwrap_or_default()
-}
-
-pub(crate) fn set_field(id: CampaignKey, field: Field, value: &[u8]) {
-    if let Some(c) = CAMPAIGNS.lock().unwrap().records.get_mut(&id) {
-        *c.info.field(field) = list_name(value).to_vec();
-    }
-}
-
-/// Use the same metadata for the output filename and the archive tags.
-fn campaign_info(id: CampaignKey) -> CampaignInfo {
-    CAMPAIGNS.lock().unwrap().records.get(&id).map(|c| c.info.clone()).unwrap_or_default()
 }
 
 fn save_tags(archive: ArchiveKey, info: &CampaignInfo) {
@@ -598,12 +587,12 @@ fn save_tags(archive: ArchiveKey, info: &CampaignInfo) {
 
 /// Preserve the original partial update on a missing required tag. The
 /// optional background keeps its old value, unlike the civilization and password.
-fn load_tags(campaign: CampaignKey, archive: ArchiveKey) -> bool {
+fn load_tags(campaign: &mut Campaign, archive: ArchiveKey) -> bool {
     let mut value = Vec::new();
     get_tag(archive, TAG_REQUIRED_CIV, &mut value);
-    set_field(campaign, Field::RequiredCiv, if value == b" " { b"" } else { &value });
+    campaign.set_field(Field::RequiredCiv, if value == b" " { b"" } else { &value });
     if get_tag(archive, TAG_BACKGROUND_IMAGE, &mut value) == ERROR_OK {
-        set_field(campaign, Field::Background, &value);
+        campaign.set_field(Field::Background, &value);
     }
     for (key, field) in [
         (TAG_CAMPAIGN_NAME, Field::Name),
@@ -614,14 +603,14 @@ fn load_tags(campaign: CampaignKey, archive: ArchiveKey) -> bool {
         if get_tag(archive, key, &mut value) != ERROR_OK {
             return false;
         }
-        set_field(campaign, field, &value);
+        campaign.set_field(field, &value);
     }
     value.clear();
     get_tag(archive, TAG_PASSWORD, &mut value);
     if !value.is_empty() {
         value = decrypt_password(&value);
     }
-    set_field(campaign, Field::Password, &value);
+    campaign.set_field(Field::Password, &value);
     true
 }
 
@@ -639,8 +628,8 @@ fn scenario_stem(line: &[u8]) -> &[u8] {
 
 /// `EECampaign::Load`: the campaign archive's tags (the required civilization, " " for none), its decrypted password
 /// and scenario list (each scenario checked on disk when asked, its extension dropped); false with an error text.
-pub fn campaign_load(
-    campaign: CampaignKey,
+pub(crate) fn campaign_load(
+    campaign: &mut Campaign,
     file: &[u8],
     error: &mut ErrorText,
     check: bool,
@@ -669,7 +658,7 @@ pub fn campaign_load(
                         }
                         names.push(scenario_stem(&line).to_vec());
                     }
-                    replace_scenarios(campaign, names);
+                    campaign.set_scenarios(names);
                 } else {
                     set_error(error, IDS_THERE_WAS_ERROR_READING_TAG);
                 }
@@ -709,47 +698,6 @@ const TAG_AUTHOR_NAME: &[u8] = b"AuthorName";
 const TAG_AUTHOR_EMAIL: &[u8] = b"AuthorEmail";
 const TAG_PASSWORD: &[u8] = b"CampaignPassword";
 const SCENARIO_LIST_KEY: &[u8] = b"ScenarioList.txt";
-
-#[cfg(not(test))]
-pub(crate) fn background_image(campaign: CampaignKey) -> Vec<u8> {
-    field_text(campaign, Field::Background)
-}
-
-#[cfg(not(test))]
-pub(crate) fn description(campaign: CampaignKey) -> Vec<u8> {
-    field_text(campaign, Field::Description)
-}
-
-#[cfg(not(test))]
-pub(crate) fn required_civ(campaign: CampaignKey) -> Vec<u8> {
-    field_text(campaign, Field::RequiredCiv)
-}
-
-pub(crate) fn scenario_count(campaign: CampaignKey) -> usize {
-    CAMPAIGNS.lock().unwrap().records.get(&campaign).map_or(0, |c| c.scenarios.len())
-}
-
-pub(crate) fn scenario_at(campaign: CampaignKey, index: usize) -> Vec<u8> {
-    CAMPAIGNS.lock().unwrap().records.get(&campaign).and_then(|c| c.scenarios.get(index)).cloned().unwrap_or_default()
-}
-
-pub(crate) fn scenarios(campaign: CampaignKey) -> Vec<Vec<u8>> {
-    CAMPAIGNS.lock().unwrap().records.get(&campaign).map(|c| c.scenarios.clone()).unwrap_or_default()
-}
-
-fn replace_scenarios(campaign: CampaignKey, names: Vec<Vec<u8>>) {
-    if let Some(c) = CAMPAIGNS.lock().unwrap().records.get_mut(&campaign) {
-        c.scenarios = names;
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) fn replace_editor_scenarios(names: &[Vec<u8>]) {
-    replace_scenarios(
-        crate::campaign_host::editor_campaign(),
-        names.iter().map(|name| list_name(name).to_vec()).collect(),
-    );
-}
 
 use ee_base::ustring::until_nul as list_name;
 
@@ -997,7 +945,7 @@ fn header_media(
 /// `ListScenarioMedia`: a scenario's media files (lower case) and effect sounds that are not archived into the list
 /// (no duplicates); false with an error naming the missing ones (or the differing scenario).
 fn list_scenario_media(
-    campaign: CampaignKey,
+    campaign: &Campaign,
     file: &[u8],
     files: &mut Vec<Vec<u8>>,
     error: &mut ErrorText,
@@ -1044,8 +992,8 @@ fn list_scenario_media(
                 text.extend_from_slice(&cat(&[b"\n\n", list_name(&media_error)]));
             }
         } else {
-            let name = field_text(campaign, Field::Name);
-            format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[&name, file]);
+            let name = campaign.field(Field::Name);
+            format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[name, file]);
         }
     }
     result
@@ -1053,8 +1001,8 @@ fn list_scenario_media(
 
 /// `ListScenarioFiles`: every scenario file (when `add`; optionally prefixed) with its media and sounds, then the
 /// background image; false at the first scenario whose files are missing.
-pub fn list_scenario_files(
-    campaign: CampaignKey,
+pub(crate) fn list_scenario_files(
+    campaign: &Campaign,
     files: &mut Vec<Vec<u8>>,
     error: &mut ErrorText,
     add: bool,
@@ -1064,12 +1012,12 @@ pub fn list_scenario_files(
     let extension = text(O::ScenarioExtension, sim_world);
     let prefix = text(O::ScenarioPrefix, sim_world);
     let mut result = true;
-    for scenario in scenarios(campaign) {
-        let file = cat(&[b"Scenarios\\", &scenario, &extension]);
+    for scenario in campaign.scenarios() {
+        let file = cat(&[b"Scenarios\\", scenario, &extension]);
         if add {
             list_push(
                 files,
-                &if prefixed { cat(&[b"Scenarios\\", &prefix, &scenario, &extension]) } else { file.clone() },
+                &if prefixed { cat(&[b"Scenarios\\", &prefix, scenario, &extension]) } else { file.clone() },
             );
         }
         if !list_scenario_media(campaign, &file, files, error, prefixed, sim_world) {
@@ -1078,9 +1026,9 @@ pub fn list_scenario_files(
         }
     }
     let none = crate::gamecpp::wstr::resource_text(IDS_SE_MAP_NONE).unwrap_or_default();
-    let background = field_text(campaign, Field::Background);
-    if !background.is_empty() && background != none {
-        list_push(files, &cat(&[b"Scenarios\\", if prefixed { &prefix } else { b"" }, &background]));
+    let background = campaign.field(Field::Background);
+    if !background.is_empty() && background != none.as_slice() {
+        list_push(files, &cat(&[b"Scenarios\\", if prefixed { &prefix } else { b"" }, background]));
     }
     result
 }
@@ -1088,7 +1036,7 @@ pub fn list_scenario_files(
 /// `CopyScenarioFiles`: each file of `sources` copied beside itself under the prefixed name `copies` gets (the
 /// prefixed list, filled here); whether every one was copied.
 fn copy_scenario_files(
-    campaign: CampaignKey,
+    campaign: &Campaign,
     sources: &[Vec<u8>],
     copies: &mut Vec<Vec<u8>>,
     sim_world: &mut ee_sim::World,
@@ -1117,18 +1065,18 @@ fn copy_scenario_files(
 /// `CreateScenarioList`: the scenario list (a scenario file name per line) written to `file` in the campaign's
 /// directory; false with an error text.
 fn create_scenario_list(
-    campaign: CampaignKey,
+    campaign: &Campaign,
     file: &[u8],
     error: &mut ErrorText,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    let mut spec = new_spec(&field_text(campaign, Field::Directory), file);
+    let mut spec = new_spec(campaign.field(Field::Directory), file);
     let _ = spec.delete();
     let mut result = spec.create().and_then(|()| spec.open(2));
     if result.is_ok() {
         let extension = text(O::ScenarioExtension, sim_world);
-        for scenario in scenarios(campaign) {
-            result = write_scenario_line(&mut spec, &cat(&[&scenario, &extension]));
+        for scenario in campaign.scenarios() {
+            result = write_scenario_line(&mut spec, &cat(&[scenario, &extension]));
             if result.is_err() {
                 break;
             }
@@ -1147,7 +1095,7 @@ fn create_scenario_list(
 /// `SaveArchive`: the archive made of the scenario list file and the copies of every scenario file, the copies
 /// deleted afterwards.
 fn save_archive(
-    campaign: CampaignKey,
+    campaign: &Campaign,
     archive: ArchiveKey,
     error: &mut ErrorText,
     sim_world: &mut ee_sim::World,
@@ -1160,8 +1108,8 @@ fn save_archive(
         if create_scenario_list(campaign, &list_file, error, sim_world) {
             if copy_scenario_files(campaign, &files, &mut copied, sim_world) {
                 let directory = path_obj::spec_object_new();
-                let path = field_text(campaign, Field::Directory);
-                directory.with(|f| f.spec_mut().directory.assign_bytes(list_name(&path)));
+                let path = campaign.field(Field::Directory);
+                directory.with(|f| f.spec_mut().directory.assign_bytes(list_name(path)));
                 if directory.with(|directory| {
                     create_archive(archive, directory.spec(), copied.iter().chain(std::iter::once(&list_file)))
                 }) == ERROR_OK
@@ -1187,8 +1135,8 @@ fn save_archive(
 
 /// `EECampaign::Save`: the archive "Campaigns\<name><extension>" in the campaign's directory with its tags (the
 /// password encrypted), then its files; needs a name; false with an error text.
-pub fn campaign_save(campaign: CampaignKey, error: &mut ErrorText, sim_world: &mut ee_sim::World) -> bool {
-    let info = campaign_info(campaign);
+pub(crate) fn campaign_save(campaign: &Campaign, error: &mut ErrorText, sim_world: &mut ee_sim::World) -> bool {
+    let info = &campaign.info;
     if info.name.is_empty() {
         set_error(error, IDS_YOU_MUST_ENTER_NAME_FOR_YOUR_CAMPAIGN);
         return false;
@@ -1196,7 +1144,7 @@ pub fn campaign_save(campaign: CampaignKey, error: &mut ErrorText, sim_world: &m
     let extension = text(O::CampaignExtension, sim_world);
     let spec = new_spec(&info.directory, &cat(&[b"Campaigns\\", &info.name, &extension]));
     let archive = archive_new(spec);
-    save_tags(archive, &info);
+    save_tags(archive, info);
     let result = save_archive(campaign, archive, error, sim_world);
     archive_delete(archive);
     spec.free();
@@ -1252,45 +1200,31 @@ mod tests {
     }
 
     #[test]
-    fn campaign_handles_own_independent_text_and_scenario_snapshots() {
-        let first = register_campaign(b"C:\\Games\\");
-        let second = register_campaign(b"");
-        assert_ne!(first, second);
-        assert_eq!(field_text(first, Field::Directory), b"C:\\Games\\data\\");
-        assert_eq!(field_text(second, Field::Directory), b"data\\");
-        set_field(first, Field::Name, "Île 灯台\0ignore".as_bytes());
-        assert!(field_text(second, Field::Name).is_empty());
-        let name = field_text(first, Field::Name);
-        assert_eq!(name, "Île 灯台".as_bytes());
-        replace_scenarios(first, vec![name.clone(), b"two".to_vec(), name.clone()]);
-        assert_eq!(scenario_count(first), 3);
-        assert_eq!(scenario_at(first, 2), name);
-        assert!(scenario_at(first, 3).is_empty());
-        let selected = scenarios(first);
-        assert_eq!(selected, [name.clone(), b"two".to_vec(), name]);
-        replace_scenarios(first, Vec::new());
-        campaign_delete(first);
-        campaign_delete(first);
-        let next = register_campaign(b"");
-        assert_ne!(next, first);
-        assert_eq!(scenario_count(first), 0);
-        assert!(scenario_at(first, 0).is_empty());
-        assert_eq!(selected[1], b"two");
-        set_field(first, Field::Name, b"stale");
-        assert!(field_text(first, Field::Name).is_empty());
-        assert!(field_text(next, Field::Name).is_empty());
-        campaign_delete(second);
-        campaign_delete(next);
+    fn campaigns_own_their_text_and_scenarios() {
+        let mut first = Campaign::in_directory(b"C:\\Games\\");
+        let second = Campaign::in_directory(b"");
+        assert_eq!(first.field(Field::Directory), b"C:\\Games\\data\\");
+        assert_eq!(second.field(Field::Directory), b"data\\");
+        first.set_field(Field::Name, "Île 灯台\0ignore".as_bytes());
+        assert_eq!(first.field(Field::Name), "Île 灯台".as_bytes());
+        first.set_scenarios(vec![b"one".to_vec(), b"two".to_vec(), b"one".to_vec()]);
+        // a copy that is loaded or saved is not the one the screens change meanwhile
+        let saved = first.clone();
+        first.set_scenarios(Vec::new());
+        first.set_field(Field::Name, b"next");
+        assert_eq!(saved.scenarios(), [b"one".to_vec(), b"two".to_vec(), b"one".to_vec()]);
+        assert_eq!(saved.field(Field::Name), "Île 灯台".as_bytes());
+        assert!(first.scenarios().is_empty() && second.field(Field::Name).is_empty());
     }
 
     #[test]
     fn campaign_tags_preserve_partial_load_and_optional_field_rules() {
         use crate::menu::file_archive;
-        let id = register_campaign(b"");
-        set_field(id, Field::Background, b"previous.jpg");
-        set_field(id, Field::RequiredCiv, b"old.civ");
-        set_field(id, Field::Description, b"old");
-        set_field(id, Field::Password, b"previous");
+        let mut id = Campaign::in_directory(b"");
+        id.set_field(Field::Background, b"previous.jpg");
+        id.set_field(Field::RequiredCiv, b"old.civ");
+        id.set_field(Field::Description, b"old");
+        id.set_field(Field::Password, b"previous");
         let archive = file_archive::create(None);
         file_archive::with(archive, |file| {
             file.set_tag(TAG_CAMPAIGN_NAME, b"New");
@@ -1300,39 +1234,38 @@ mod tests {
         let mut previous = b"prior tag".to_vec();
         assert_eq!(get_tag(archive, b"absent", &mut previous), ee_base::fs::Error::NotFound.code());
         assert_eq!(previous, b"prior tag");
-        assert!(!load_tags(id, archive));
-        assert!(field_text(id, Field::RequiredCiv).is_empty());
-        assert_eq!(field_text(id, Field::Name), b"New");
-        assert_eq!(field_text(id, Field::Description), b"old");
-        assert!(field_text(id, Field::AuthorName).is_empty());
-        assert_eq!(field_text(id, Field::Password), b"previous");
+        assert!(!load_tags(&mut id, archive));
+        assert!(id.field(Field::RequiredCiv).is_empty());
+        assert_eq!(id.field(Field::Name), b"New");
+        assert_eq!(id.field(Field::Description), b"old");
+        assert!(id.field(Field::AuthorName).is_empty());
+        assert_eq!(id.field(Field::Password), b"previous");
         file_archive::with(archive, |file| {
             file.set_tag(TAG_DESCRIPTION, b"Desc");
             file.set_tag(TAG_AUTHOR_EMAIL, b"abc@def");
         });
-        assert!(load_tags(id, archive));
-        assert_eq!(field_text(id, Field::Background), b"previous.jpg");
-        assert!(field_text(id, Field::Password).is_empty());
+        assert!(load_tags(&mut id, archive));
+        assert_eq!(id.field(Field::Background), b"previous.jpg");
+        assert!(id.field(Field::Password).is_empty());
         file_archive::with(archive, |file| {
             file.set_tag(TAG_REQUIRED_CIV, b"player.civ");
             file.set_tag(TAG_PASSWORD, &encrypt_password(b"secret"));
             file.set_tag(TAG_BACKGROUND_IMAGE, b"new.jpg");
         });
-        assert!(load_tags(id, archive));
+        assert!(load_tags(&mut id, archive));
         file_archive::delete(archive);
-        assert_eq!(field_text(id, Field::AuthorEmail), b"abc@def");
-        assert_eq!(field_text(id, Field::AuthorName), b"Author");
-        assert_eq!(field_text(id, Field::RequiredCiv), b"player.civ");
-        assert_eq!(field_text(id, Field::Password), b"secret");
-        assert_eq!(field_text(id, Field::Background), b"new.jpg");
-        campaign_delete(id);
+        assert_eq!(id.field(Field::AuthorEmail), b"abc@def");
+        assert_eq!(id.field(Field::AuthorName), b"Author");
+        assert_eq!(id.field(Field::RequiredCiv), b"player.civ");
+        assert_eq!(id.field(Field::Password), b"secret");
+        assert_eq!(id.field(Field::Background), b"new.jpg");
     }
 
     #[test]
     fn campaign_metadata_round_trips_with_encrypted_password_and_blank_civilization() {
         use crate::menu::file_archive;
-        let source = register_campaign(b"source");
-        let destination = register_campaign(b"destination");
+        let mut source = Campaign::in_directory(b"source");
+        let mut destination = Campaign::in_directory(b"destination");
         let fields = [
             (Field::Name, "Île"),
             (Field::AuthorEmail, "a@example.org"),
@@ -1342,24 +1275,22 @@ mod tests {
             (Field::Password, "secret"),
         ];
         for (field, text) in fields {
-            set_field(source, field, text.as_bytes());
+            source.set_field(field, text.as_bytes());
         }
         let archive = file_archive::create(None);
-        save_tags(archive, &campaign_info(source));
-        campaign_delete(source);
+        save_tags(archive, &source.info);
         file_archive::with(archive, |file| {
             assert_eq!(file.get_tag(TAG_REQUIRED_CIV), Some(b" ".as_slice()));
             assert_eq!(file.get_tag(TAG_PASSWORD), Some(encrypt_password(b"secret").as_slice()));
             assert!(file.get_tag(b"Directory").is_none());
         });
-        assert!(load_tags(destination, archive));
+        assert!(load_tags(&mut destination, archive));
         file_archive::delete(archive);
         for (field, text) in fields {
-            assert_eq!(field_text(destination, field), text.as_bytes());
+            assert_eq!(destination.field(field), text.as_bytes());
         }
-        assert!(field_text(destination, Field::RequiredCiv).is_empty());
-        assert_eq!(field_text(destination, Field::Directory), b"destinationdata\\");
-        campaign_delete(destination);
+        assert!(destination.field(Field::RequiredCiv).is_empty());
+        assert_eq!(destination.field(Field::Directory), b"destinationdata\\");
     }
 
     #[test]

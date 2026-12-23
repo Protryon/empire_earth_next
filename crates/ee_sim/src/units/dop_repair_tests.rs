@@ -111,7 +111,10 @@ fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
     assert!(matches!((&mut walk, Returned::Start).apply(&mut world,unit), GoalWork::Repair(g,_) if g==Some(gather)));
     assert_eq!((walk.index, walk.failed, walk.status), (2, true, 0));
     let Some(GoalKind::Unload(order)) = world.goals().kind_state(unload) else { panic!("unload lost") };
-    assert_eq!((order.transport, order.first, order.unload), (Held::Object(unit), (7, 4), (7, 4)));
+    assert_eq!(
+        (order.transport, order.first, order.unload),
+        (Held::of(crate::ids::UnitHandle::from_u64(unit)), (7, 4), (7, 4))
+    );
     assert_eq!(world.units().holders(key), Some(holders + 1));
     world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
     let next = (&mut walk, Returned::Goal { goal: Some(gather), status: 0 }).apply(&mut world, unit);
@@ -394,7 +397,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
         })
         .collect();
     let mut record = Box::new(Unit::new(true));
-    record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+    record.unit.mStats = Some(stats);
     record.unit.mHitPoints = 1;
     record.complex.mNumAreaEffects = 17;
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));

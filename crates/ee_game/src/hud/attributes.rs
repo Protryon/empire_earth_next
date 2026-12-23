@@ -6,6 +6,7 @@
 //! The C++ keeps the unit, its class and stats (read under the world's read lock, as the UI thread updates the
 //! forms), the icons and the labels; it hands the numbers over and formats and shows the result.
 
+use crate::hud::status_box::BoxBar;
 use crate::menu::settings::float_to_long;
 
 /// `GetAttributeText`: the base and the bonus shown as "base+bonus", each rounded half up (`(long)(x + 0.5f)`, the
@@ -191,15 +192,20 @@ pub fn transport_icon(start: i32, unit: &EeScreensHudUnit) -> EeScreensHudIcons 
     group(start, &[(12, unit.class_transport > 0 && unit.friendly, 46, TRANSPORT)], false)
 }
 
-/// The bars `Fill` sets up: the hit points bar, the first complex bar (flight time on the second bar, or power on
-/// the bar [`power_bar`] picks) and the garrison bar (the second bar), each with its range and current value.
+/// What a complex unit's first bar measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComplexBar {
+    /// On the second bar.
+    FlightTime,
+    /// On the bar [`power_bar`] picks.
+    Power(BoxBar),
+}
+
+/// The bars `Fill` sets up: the hit points bar, the first complex bar and the garrison bar (the second bar), each with its range and current value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensHudFillBars {
     pub hit_points: bool,
-    /// 0 none, 1 flight time, 2 power.
-    pub kind: u32,
-    /// 0 the second bar (control 0x1f), 1 the third (0x33), 2 the fourth (0x32).
-    pub bar: u32,
+    pub complex: Option<ComplexBar>,
     pub max: i32,
     pub current: i32,
     pub garrison: bool,
@@ -209,15 +215,15 @@ pub struct EeScreensHudFillBars {
 
 /// The power bar: with the box's two extra bars, the flaming archers' and the royal cuirassier's on the fourth, a
 /// garrisoning unit's on the third (`Fill` also asks for a friendly owner there), else the second.
-pub fn power_bar(unit: &EeScreensHudUnit, garrisons: bool) -> u32 {
+pub fn power_bar(unit: &EeScreensHudUnit, garrisons: bool) -> BoxBar {
     if !unit.two_bars {
-        0
+        BoxBar::Middle
     } else if FLAMING_TYPES.contains(&unit.unit_type) {
-        2
+        BoxBar::Fourth
     } else if garrisons {
-        1
+        BoxBar::Third
     } else {
-        0
+        BoxBar::Middle
     }
 }
 
@@ -232,12 +238,11 @@ pub fn fill_bars(unit: &EeScreensHudUnit) -> EeScreensHudFillBars {
     }
     let garrisons = unit.class_garrison > 0 && unit.friendly;
     if unit.class_flight_time > 0 && unit.category != CATEGORY_AIR_ANIMAL {
-        out.kind = 1;
+        out.complex = Some(ComplexBar::FlightTime);
         out.max = unit.stats_flight_time / 1000;
         out.current = unit.flight_time / 1000;
     } else if unit.stats_power > 0 {
-        out.kind = 2;
-        out.bar = power_bar(unit, garrisons);
+        out.complex = Some(ComplexBar::Power(power_bar(unit, garrisons)));
         out.max = unit.stats_power;
         out.current = unit.power;
     }
@@ -259,9 +264,7 @@ pub struct EeScreensHudRefresh {
     /// The attack, range, speed, area effect and repair icons' "base+bonus".
     pub attributes: [[i32; 2]; 5],
     pub cargo: [i32; 2],
-    /// 0 none, 1 flight time (the second bar), 2 power (on `bar`, as [`power_bar`]).
-    pub kind: u32,
-    pub bar: u32,
+    pub complex: Option<ComplexBar>,
     pub bar_text: [i32; 2],
     pub bar_bonus: i32,
     pub bar_max: i32,
@@ -329,14 +332,13 @@ pub fn refresh(unit: &EeScreensHudUnit) -> EeScreensHudRefresh {
         let amount = u.complex_class_transport.wrapping_sub(u.cargo_room) as u32;
         out.cargo = [float_to_long(amount as f32 + 0.5), rounded(u.class_transport)];
         if u.class_flight_time > 0 {
-            out.kind = 1;
+            out.complex = Some(ComplexBar::FlightTime);
             out.bar_text = [rounded(u.flight_time / 1000), rounded(u.stats_flight_time / 1000)];
             out.bar_current = u.flight_time / 1000;
             out.bar_max = u.stats_flight_time / 1000;
             out.bar_bonus = bonus((u.stats_flight_time.wrapping_sub(u.stats_class_flight_time) / 1000) as f32);
         } else if u.stats_power > 0 {
-            out.kind = 2;
-            out.bar = power_bar(u, u.class_garrison > 0);
+            out.complex = Some(ComplexBar::Power(power_bar(u, u.class_garrison > 0)));
             out.bar_text = [rounded(u.power), rounded(u.stats_power)];
             out.bar_current = u.power;
             out.bar_max = u.stats_power;
@@ -427,25 +429,25 @@ mod tests {
     fn the_bars_and_the_power_bar() {
         let mut unit =
             EeScreensHudUnit { complex: true, stats_power: 50, power: 20, two_bars: true, ..Default::default() };
-        assert_eq!(fill_bars(&unit).kind, 2);
-        assert_eq!(fill_bars(&unit).bar, 0);
+        let power = |bar| Some(ComplexBar::Power(bar));
+        assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle));
         unit.unit_type = 0x2d9;
-        assert_eq!(fill_bars(&unit).bar, 2);
+        assert_eq!(fill_bars(&unit).complex, power(BoxBar::Fourth));
         unit.unit_type = 1;
         unit.class_garrison = 5;
-        assert_eq!(fill_bars(&unit).bar, 0, "Fill asks for a friendly owner");
-        assert_eq!(refresh(&unit).bar, 1, "Refresh does not");
+        assert_eq!(fill_bars(&unit).complex, power(BoxBar::Middle), "Fill asks for a friendly owner");
+        assert_eq!(refresh(&unit).complex, power(BoxBar::Third), "Refresh does not");
         unit.friendly = true;
-        assert_eq!(fill_bars(&unit).bar, 1);
+        assert_eq!(fill_bars(&unit).complex, power(BoxBar::Third));
         assert!(fill_bars(&unit).garrison);
         unit.class_flight_time = 3000;
         unit.stats_flight_time = 45999;
         unit.flight_time = 1999;
         let bars = fill_bars(&unit);
-        assert_eq!((bars.kind, bars.max, bars.current), (1, 45, 1));
+        assert_eq!((bars.complex, bars.max, bars.current), (Some(ComplexBar::FlightTime), 45, 1));
         unit.category = CATEGORY_AIR_ANIMAL;
-        assert_eq!(fill_bars(&unit).kind, 2);
-        assert_eq!(refresh(&unit).kind, 1, "Refresh shows an air animal's flight time");
+        assert_eq!(fill_bars(&unit).complex, power(BoxBar::Third));
+        assert_eq!(refresh(&unit).complex, Some(ComplexBar::FlightTime), "Refresh shows an air animal's flight time");
     }
 
     #[test]

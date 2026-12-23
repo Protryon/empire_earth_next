@@ -35,8 +35,8 @@ const MOVEMENT_SPACE: i64 = 8;
 /// the sight's off-map tile
 const OFF_MAP: i64 = -10000;
 /// the walk and swim animations
-const ANIMATION_WALK: i64 = 2;
-const ANIMATION_SWIM: i64 = 0xd;
+pub(super) const ANIMATION_WALK: i64 = 2;
+pub(super) const ANIMATION_SWIM: i64 = 0xd;
 
 struct S<'h, H: CuHost + ?Sized> {
     h: &'h mut H,
@@ -215,7 +215,7 @@ pub(super) fn replace_player_units(
     {
         match next {
             Continue((unit, call, pair)) => {
-                call.replace_for(owner, unit, (UnitHandle::opt_u64(pair.0), UnitHandle::opt_u64(pair.1)), sim_world)
+                call.replace_for(owner, UnitHandle::from_u64(unit), [pair.0, pair.1], sim_world)
             }
             Break((unit, cargo)) => {
                 finish_replacement(&mut host, UnitHandle::from_u64(unit), pairs, cargo, sim_world);
@@ -984,7 +984,9 @@ impl EffectWork {
         match self {
             Self::Release(links) => links.release(owner, sim_world),
             Self::Install(unit, template) => {
-                template.records.install_generated(owner, UnitHandle::opt_u64(unit), template.variant, sim_world);
+                if let Some(unit) = unit {
+                    template.records.install_generated(owner, unit, template.variant, sim_world);
+                }
             }
         }
     }
@@ -1010,7 +1012,7 @@ impl UnitEffects {
     pub(super) fn advance(&mut self, world: &mut crate::World) -> Option<EffectWork> {
         use super::step::UnitStep;
         if matches!(self.phase, EffectPhase::Strongest) {
-            if let Some((links, kept)) = AreaLinks::select(world, UnitHandle::opt_u64(self.unit)) {
+            if let Some((links, kept)) = self.unit.and_then(|unit| AreaLinks::select(world, unit)) {
                 self.phase = EffectPhase::Replace(kept);
                 return Some(EffectWork::Release(links));
             }
@@ -1025,7 +1027,8 @@ impl UnitEffects {
         }
         while let Some((&list, rest)) = self.lists.split_first() {
             self.lists = rest;
-            if let Some(links) = AreaLinks::clear_unit(world, UnitHandle::opt_u64(self.unit), list) {
+            let links = self.unit.and_then(|unit| AreaLinks::clear_unit(world, unit, list));
+            if let Some(links) = links {
                 self.released = Some(list);
                 return Some(EffectWork::Release(links));
             }

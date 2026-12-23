@@ -76,12 +76,9 @@ pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, s
     for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(persistent, file.handle(), sim_world);
-        out.push(format!(
-            "  chunk {}",
-            chunk_text(gc::persistent::tag_of(persistent) as i64, result, &file.contents())
-        ));
-        gc::persistent::delete_handle(persistent, sim_world);
+        let result = chunk.write_persistent(&persistent, file.handle(), sim_world);
+        out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), result, &file.contents())));
+        persistent.release(sim_world);
     }
 }
 
@@ -120,8 +117,8 @@ pub fn file_digest(
         let end = x::mem_position(memory);
         let contents = file.contents();
         let data = contents.get(start as usize..end as usize).unwrap_or_default();
-        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, data)));
-        gc::persistent::delete_handle(persistent as usize, sim_world);
+        out.push(format!("  chunk {}", chunk_text(i64::from(persistent.tag()), read, data)));
+        persistent.release(sim_world);
     }
     let end = x::mem_position(memory);
     done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
@@ -940,10 +937,10 @@ fn toolbar_control(
 ) -> String {
     use crate::editor::editor_form::*;
     let (kind, x, y, help, details) = match row {
-        ToolbarRow::Tab(i) => {
-            let tab = EDITOR_TABS[i];
-            let checked = u8::from(state.current_tab == i);
-            ("EEUIFSEMainButton", tab.order * 44, 735, tab.help, format!(" k={checked} label=none btn fg=none"))
+        ToolbarRow::Tab(page) => {
+            let tab = page.tab();
+            let checked = u8::from(state.current_tab == page);
+            ("EEUIFSEMainButton", page as u32 * 44, 735, tab.help, format!(" k={checked} label=none btn fg=none"))
         }
         ToolbarRow::CivBuilder => (
             "UIButton",

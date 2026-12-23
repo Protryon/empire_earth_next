@@ -800,7 +800,15 @@ fn active_ground_attack_rebinds_script_and_target_point() {
     store.update(|sim_world| {
         unit_set_goal_in(&store, unit, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
-    store.update(|sim_world| goal_obj::invoke_in(&store, goal, GoalAction::Start, (unit, 0), sim_world));
+    store.update(|sim_world| {
+        goal_obj::invoke_in(
+            &store,
+            goal,
+            GoalAction::Start,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(unit)),
+            sim_world,
+        )
+    });
     let bytes = store.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     let archive = UnitArchive::decode(&bytes).unwrap();
     let mut dest = prepared();
@@ -896,7 +904,15 @@ fn gather_order(same_storage: bool) -> ee_sim::world::game_hooks::WorldStore {
         (w.units().get_by_saved(saved()).unwrap().as_handle(), w.units().get_by_saved(victim_id()).unwrap().as_handle())
     });
     let storage = if same_storage { resource } else { 0 };
-    let goal = store.update(|sim_world| goal_calls::gather_in(&store, false, resource, storage, sim_world));
+    let goal = store.update(|sim_world| {
+        goal_calls::gather_in(
+            &store,
+            false,
+            ee_sim::ids::UnitHandle::from_u64(resource),
+            ee_sim::ids::UnitHandle::from_u64(storage),
+            sim_world,
+        )
+    });
     store.update(|sim_world| {
         unit_set_goal_in(&store, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
@@ -962,7 +978,13 @@ fn gather_order_rebinds_resource_and_storage_as_independent_references() {
         let unit = world.units().get_by_saved(saved()).unwrap();
         let actor = unit.as_handle();
         let goal = unit.complex.mActiveGoal.unwrap();
-        assert_eq!(gather::gather_units_in(&world, goal), (target, if same { target } else { 0 }));
+        assert_eq!(
+            gather::gather_units_in(&world, goal),
+            (
+                ee_sim::ids::UnitHandle::from_u64(target),
+                ee_sim::ids::UnitHandle::from_u64(if same { target } else { 0 })
+            )
+        );
         assert_eq!(world.units().holders(key), Some(if same { 3 } else { 2 }));
         assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
         let restored = WorldStore::new(world);
@@ -1057,7 +1079,7 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 }
 
 fn building_content(w: &mut World, time: i32) {
-    use ee_sim::{ids::StatsHandle, world::UnitClassUpgrade};
+    use ee_sim::world::UnitClassUpgrade;
     worker_content(w, true);
     let mut site = UnitClass::new();
     site.fields.mIsComplex = 1;
@@ -1082,11 +1104,11 @@ fn building_content(w: &mut World, time: i32) {
         let handle = w.register_upgrade(stats);
         let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
         upgrades.resize(20, 0);
-        upgrades[kind as usize] = handle;
+        upgrades[kind as usize] = handle.raw_u64();
         if let Some(id) = w.units().id_by_saved(unit) {
             let row = w.units_mut().get_mut(id).unwrap();
             row.unit.mUnitClass = Some(class);
-            row.unit.mStats = StatsHandle::from_u64(handle);
+            row.unit.mStats = Some(handle);
         }
     }
 }
@@ -1114,7 +1136,15 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
             w.units().get_by_saved(victim_id()).unwrap().as_handle(),
         )
     });
-    let goal = source.update(|sim_world| goal_calls::build_in(&source, true, player, target, sim_world));
+    let goal = source.update(|sim_world| {
+        goal_calls::build_in(
+            &source,
+            true,
+            ee_sim::ids::PlayerHandle::from_u64(player),
+            ee_sim::ids::UnitHandle::from_u64(target),
+            sim_world,
+        )
+    });
     source.update(|sim_world| {
         unit_set_goal_in(&source, worker, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
     });
@@ -1123,7 +1153,15 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         w.units_mut().get_by_handle_mut(worker).unwrap().complex.mCommand =
             Some(ActionHandle::from_u64(command).unwrap());
     });
-    source.update(|sim_world| goal_obj::invoke_in(&source, goal, GoalAction::Work, (worker, 0), sim_world));
+    source.update(|sim_world| {
+        goal_obj::invoke_in(
+            &source,
+            goal,
+            GoalAction::Work,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            sim_world,
+        )
+    });
     let bytes = source.update(|w| {
         let site = w.units().id_by_saved(victim_id()).unwrap();
         let row = w.units_mut().get_mut(site).unwrap();
@@ -1163,8 +1201,24 @@ fn active_builder_rebinds_technology_and_resumes_work_without_double_counting() 
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
     }
     let restored = WorldStore::new(dest);
-    source.update(|sim_world| goal_obj::invoke_in(&source, goal, GoalAction::Work, (worker, 0), sim_world));
-    restored.update(|sim_world| goal_obj::invoke_in(&restored, new_goal, GoalAction::Work, (new_worker, 0), sim_world));
+    source.update(|sim_world| {
+        goal_obj::invoke_in(
+            &source,
+            goal,
+            GoalAction::Work,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(worker)),
+            sim_world,
+        )
+    });
+    restored.update(|sim_world| {
+        goal_obj::invoke_in(
+            &restored,
+            new_goal,
+            GoalAction::Work,
+            ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(new_worker)),
+            sim_world,
+        )
+    });
     let expected = source.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
     restored.inspect(|w| {
         assert_eq!(w.units().get(site).unwrap().unit.mHitPoints, 84);
@@ -1250,12 +1304,28 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             unit.as_handle()
         });
         let source = WorldStore::new(w);
-        let goal =
-            source.update(|sim_world| goal_calls::new_load_in(&source, kind, !garrison, c, &mut vec![b], sim_world));
+        let goal = source.update(|sim_world| {
+            goal_calls::new_load_in(
+                &source,
+                kind,
+                !garrison,
+                UnitHandle::from_u64(c),
+                &mut vec![ee_sim::ids::UnitHandle::from_u64(b).unwrap()],
+                sim_world,
+            )
+        });
         // The first constructor sorts. Commands arriving later append in
         // request order, including a lower saved ID than the first passenger.
         for _ in 0..2 {
-            source.update(|sim_world| goal_obj::invoke_in(&source, goal, GoalAction::LoadAddUnit, (a, 0), sim_world));
+            source.update(|sim_world| {
+                goal_obj::invoke_in(
+                    &source,
+                    goal,
+                    GoalAction::LoadAddUnit,
+                    ee_sim::units::rust_goal::GoalArgs::Unit(ee_sim::ids::UnitHandle::from_u64(a)),
+                    sim_world,
+                )
+            });
         }
         source.update(|sim_world| {
             unit_set_goal_in(&source, c, QueueEntry { index: 0, goal: Some(goal) }, false, sim_world)
@@ -1263,7 +1333,14 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
         for passenger in [a, b] {
             let mut io = ee_sim::units::rust_goal::EeUnitsGoalIo::default();
             source.update(|sim_world| {
-                goal_obj::invoke_io_in(&source, goal, GoalAction::Clone, (0, 1), &mut io, sim_world)
+                goal_obj::invoke_io_in(
+                    &source,
+                    goal,
+                    GoalAction::Clone,
+                    ee_sim::units::rust_goal::GoalArgs::Copy(true),
+                    &mut io,
+                    sim_world,
+                )
             });
             source.update(|sim_world| {
                 unit_set_goal_in(&source, passenger, QueueEntry { index: 0, goal: io.goal }, false, sim_world)
@@ -1279,8 +1356,15 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
             w.units_mut().get_mut(first).unwrap().complex.mCommand = Some(ActionHandle::from_u64(command).unwrap());
             UnitArchive::capture(w).unwrap().encode().unwrap()
         });
-        let checksum =
-            source.update(|sim_world| goal_obj::invoke_in(&source, goal, GoalAction::Checksum, (0, 0), sim_world));
+        let checksum = source.update(|sim_world| {
+            goal_obj::invoke_in(
+                &source,
+                goal,
+                GoalAction::Checksum,
+                ee_sim::units::rust_goal::GoalArgs::None,
+                sim_world,
+            )
+        });
         let archive = UnitArchive::decode(&bytes).unwrap();
         let mut dest = prepared();
         boarding_content(&mut dest, garrison);
@@ -1311,7 +1395,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
                 &restored,
                 goals[0],
                 GoalAction::Checksum,
-                (0, 0),
+                ee_sim::units::rust_goal::GoalArgs::None,
                 sim_world
             )),
             checksum
@@ -1322,7 +1406,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
                     &restored,
                     order,
                     GoalAction::LoadFields,
-                    (0, 0),
+                    ee_sim::units::rust_goal::GoalArgs::None,
                     sim_world
                 )) as u64,
                 handles[0]
@@ -1333,7 +1417,7 @@ fn boarding_orders_keep_cloned_holders_and_non_sorted_append_order() {
                         &restored,
                         order,
                         GoalAction::LoadUnitAt,
-                        (index as u64, 0),
+                        ee_sim::units::rust_goal::GoalArgs::Index(index),
                         sim_world
                     )) as u64,
                     expected
@@ -1525,8 +1609,9 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     source.update(|sim_world| {
         unit_set_goal_in(&source, handle, QueueEntry { goal: Some(goal), index: 0 }, false, sim_world)
     });
-    let expected =
-        source.update(|sim_world| goal_obj::invoke_in(&source, goal, GoalAction::Checksum, (0, 0), sim_world));
+    let expected = source.update(|sim_world| {
+        goal_obj::invoke_in(&source, goal, GoalAction::Checksum, ee_sim::units::rust_goal::GoalArgs::None, sim_world)
+    });
     let bytes = source.update(|w| {
         let command = script::class_action(w, w.class(CLASS).unwrap(), script::action_id(b"UnloadTransport"));
         let cx = &mut w.units_mut().get_mut(carrier).unwrap().complex;
@@ -1567,7 +1652,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
             &store,
             resumed,
             GoalAction::UnloadFields,
-            (0, 0),
+            ee_sim::units::rust_goal::GoalArgs::None,
             &mut io,
             sim_world
         )) as u64,
@@ -1575,7 +1660,13 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
     );
     assert_eq!(&io.i[..2], &[17, 24]);
     assert_eq!(
-        store.update(|sim_world| goal_obj::invoke_in(&store, resumed, GoalAction::Checksum, (0, 0), sim_world)),
+        store.update(|sim_world| goal_obj::invoke_in(
+            &store,
+            resumed,
+            GoalAction::Checksum,
+            ee_sim::units::rust_goal::GoalArgs::None,
+            sim_world
+        )),
         expected
     );
     store.update(|sim_world| clear_queue_in(&store, installed, 0, sim_world));
@@ -1841,7 +1932,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         link_in(&mut source, original, HEAD);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
-        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());
         map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
@@ -1873,7 +1964,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         let rebound = ship.as_handle();
         assert_ne!(original, rebound);
         let map = target.map().unwrap();
-        assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
+        assert_eq!(map.tile(3, 3).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![rebound]));
         assert_eq!(
             map.unit_regions_ref().unwrap().region(0, 0).unwrap(),
             &[ee_sim::ids::UnitHandle::from_u64(rebound)]
@@ -2047,8 +2138,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
         upgrades.resize(19, 0);
-        upgrades[18] = stats;
-        StatsHandle::from_u64(stats).unwrap()
+        upgrades[18] = stats.raw_u64();
+        stats
     }
     let mut source = prepared_after(0);
     let stats = equip(&mut source, 2);

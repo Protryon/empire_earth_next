@@ -271,12 +271,17 @@ fn a_built_farm_grows_and_sways_its_crops() {
     let after = x.model(crops).points.clone();
     assert_eq!(before, after);
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    // only a drawn field shows the simulation's pose
+    assert_eq!(x.model(crops).points, after);
+    call(EeGfxEffect3DOp::Queue, &mut r, &mut h, &mut x);
     let moved = x.model(crops).points.clone();
+    assert_eq!(x.model(r.farm.crops_copy).points, moved);
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
+    h.calls.retain(|call| !call.starts_with("queue"));
     let mesh = h.field();
-    assert_eq!(mesh.crops.vertex_arrays[0], moved);
+    assert_eq!(mesh.crops().vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted
     // vertices directly and the radius of this flat unit square.
     let ground = &x.model(r.farm.ground).points;
@@ -355,8 +360,9 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         let op = EeGfxEffect3DOp::Step;
         assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), OK);
     }
-    fn points(r: &EeGfxEffectRecord, h: &Host, x: &LogRaster) -> Vec<Ge3DPoint> {
-        let collision = h.field().crops.vertex_arrays[0].clone();
+    fn points(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) -> Vec<Ge3DPoint> {
+        assert_eq!(call(EeGfxEffect3DOp::Queue, r, h, x), OK);
+        let collision = h.field().crops().vertex_arrays[0].clone();
         assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
         collision
     }
@@ -380,7 +386,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
         for _ in 0..5 {
             assert_eq!(back.farm.sway, r.farm.sway);
-            assert_eq!(points(&r, &h, &x), points(&back, &other, &y));
+            assert_eq!(points(&mut r, &mut h, &mut x), points(&mut back, &mut other, &mut y));
             step(&mut r, &mut h, &mut x);
             step(&mut back, &mut other, &mut y);
         }
@@ -391,7 +397,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
 fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
     fn models(h: &Host) -> [Vec<Ge3DPoint>; 2] {
         let field = h.field();
-        [&field.ground, &field.crops].map(|m| m.vertex_arrays[0].clone())
+        [&*field.ground, field.crops()].map(|m| m.vertex_arrays[0].clone())
     }
     for built in [false, true] {
         let (mut r, mut h, mut x) = made();
@@ -424,6 +430,7 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
             assert_eq!(before[0], y.model(back.farm.ground).points);
             assert_eq!(before[0], y.model(back.farm.ground_copy).points);
             if built {
+                assert_eq!(call(EeGfxEffect3DOp::Queue, &mut back, &mut other, &mut y), OK);
                 assert_eq!(before[1], y.model(y.sub(back.farm.ground, 0)).points);
             }
             // Finishing the field after a reload must use the new terrain.

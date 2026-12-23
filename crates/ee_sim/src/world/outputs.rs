@@ -2,7 +2,7 @@
 //! after releasing the World. A bounded phase may collect owned notifications.
 
 use super::effects::{EffectHandle, EffectRequest};
-use crate::ids::UnitId;
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey, UnitId};
 use crate::units::ag::GroupMarker;
 use crate::world::graphic_effects::GraphicEffectId;
 
@@ -14,8 +14,8 @@ pub enum ScenarioGraphic {
     Unload(GraphicEffectId),
     Weather(GraphicEffectId, Vec<[i32; 2]>),
     Placed(GraphicEffectId, ee_base::math::types::Ge3DPoint),
-    Between(GraphicEffectId, [u64; 2]),
-    Unit(GraphicEffectId, u64),
+    Between(GraphicEffectId, [UnitHandle; 2]),
+    Unit(GraphicEffectId, UnitHandle),
 }
 
 /// Both generations are held by the swap queue until the two notifications
@@ -27,8 +27,8 @@ pub struct UnitSwap {
 }
 
 impl UnitSwap {
-    pub fn handles(self, world: &crate::World) -> Option<[u64; 2]> {
-        Some([world.units().handle_of(self.old)?, world.units().handle_of(self.new)?])
+    pub fn handles(self, world: &crate::World) -> Option<[UnitHandle; 2]> {
+        Some([world.units().key_of(self.old)?, world.units().key_of(self.new)?])
     }
 }
 
@@ -130,7 +130,7 @@ pub enum Output {
     /// result announcement. This is presentation only, never a network order.
     PlayerDeparture {
         slot: u32,
-        player: u64,
+        player: PlayerHandle,
     },
     /// Deliver before the corresponding saved result is committed.
     ResultAnnouncement {
@@ -307,7 +307,7 @@ impl MediaRequest {
     pub(crate) fn submit_with_caster(
         self,
         owner: &dyn super::game_hooks::GameWorld,
-        caster: Option<u64>,
+        caster: Option<Option<crate::ids::UnitHandle>>,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::ids::PlayerHandle>> {
         {
@@ -345,7 +345,7 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn announce_departure(&mut self, slot: u32, player: u64) {
+    pub(crate) fn announce_departure(&mut self, slot: u32, player: PlayerHandle) {
         self.outputs.push(Output::PlayerDeparture { slot, player });
     }
 
@@ -392,8 +392,8 @@ impl crate::World {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn local_feedback(&mut self, player: u64, event: Output) {
-        if crate::units::player_units::Roster::Current.resolve(self) == player {
+    pub(crate) fn local_feedback(&mut self, player: Option<PlayerHandle>, event: Output) {
+        if crate::units::player_units::Roster::Current.resolve(self) == PlayerHandle::opt_u64(player) {
             self.outputs.push(event);
         }
     }
@@ -445,7 +445,7 @@ impl crate::World {
     }
 
     /// A wonder or its builder may be gone before a host displays the chat.
-    pub(crate) fn announce_wonder(&mut self, builder: u64, building: u64) {
+    pub(crate) fn announce_wonder(&mut self, builder: impl UnitHandleKey, building: impl UnitHandleKey) {
         let Some(id) = self.units().get_by_handle(builder).and_then(|u| u.rts.mPlayer) else { return };
         let Some(player) = self.player_by_handle(self.player_handle(id)) else { return };
         let Some(class) = self.units().get_by_handle(building).and_then(|u| self.class(u.unit.mUnitClass?)) else {
@@ -457,7 +457,7 @@ impl crate::World {
         });
     }
 
-    pub(crate) fn begin_unit_swap(&mut self, old: u64, new: u64) -> UnitSwap {
+    pub(crate) fn begin_unit_swap(&mut self, old: UnitHandle, new: UnitHandle) -> UnitSwap {
         let pair = UnitSwap {
             old: self.units().id_of_handle(old).expect("held original unit"),
             new: self.units().id_of_handle(new).expect("held replacement unit"),
@@ -544,7 +544,7 @@ mod tests {
         let mut insert = |id| {
             let mut unit = Unit::new(true);
             unit.rts.mUnitID = id;
-            world.units_mut().insert(Box::new(unit), false)
+            world.units_mut().insert_unit(Box::new(unit), false)
         };
         let (key, old) = insert(0xff00_0012);
         let (_, new) = insert(5);

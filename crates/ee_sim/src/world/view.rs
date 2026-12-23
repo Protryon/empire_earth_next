@@ -9,7 +9,9 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
+use crate::ids::{
+    GoalId, GroupId, HandleKey, MapHandle, PlayerHandle, StatsHandle, TileHandle, UnitClassHandle, UnitHandle,
+};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -432,7 +434,7 @@ impl<'t> UnitView<'t> {
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its generational [`crate::ids::UnitId`],
     /// borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world_id(world: &'t crate::World, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        Self::from_world_key(world, UnitKey::Id(id))
+        Self::of_record(world, id, world.units().get(id)?)
     }
 
     /// Safe view of a live or dying unit in `world`'s `Units` arena by its handle (`None` for 0 or unknown),
@@ -443,12 +445,14 @@ impl<'t> UnitView<'t> {
 
     /// A retained handle may have a generation from the original
     /// attachment or only a live handle after a repair.
-    pub fn retained_in(world: &'t crate::World, handle: u64, id: Option<crate::ids::UnitId>) -> Option<Self> {
-        if handle == 0 {
-            return None;
-        }
+    pub fn retained_in(
+        world: &'t crate::World,
+        handle: Option<UnitHandle>,
+        id: Option<crate::ids::UnitId>,
+    ) -> Option<Self> {
+        let handle = handle?;
         id.and_then(|id| Self::from_world_id(world, id))
-            .filter(|u| u.handle() == handle)
+            .filter(|u| u.key() == handle)
             .or_else(|| Self::from_world_handle(world, handle))
     }
 
@@ -462,6 +466,10 @@ impl<'t> UnitView<'t> {
     /// Resolve a key within the lifetime of this particular arena borrow.
     pub fn from_world_key(world: &'t crate::World, key: impl Into<UnitKey>) -> Option<Self> {
         let (unit_id, unit) = key.into().resolve(world)?;
+        Self::of_record(world, unit_id, unit)
+    }
+
+    fn of_record(world: &'t crate::World, unit_id: crate::ids::UnitId, unit: &'t crate::world::Unit) -> Option<Self> {
         let kind = unit.rts.mObjectKind.mValue;
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {unit_id:?} is not a unit (kind byte {kind})");
         Some(Self { object: unit.key()?, unit_id, kind, world, unit })
@@ -807,8 +815,12 @@ impl<'t> UnitView<'t> {
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<Self> {
-        let key = UnitKey::Id(id?);
-        Self::from_world_key(self.world, key)
+        let id = id?;
+        // A unit's complex link is itself.
+        if id == self.unit_id {
+            return Some(*self);
+        }
+        Self::from_world_id(self.world, id)
     }
 
     /// `mContainer`'s [`crate::ids::UnitId`]
@@ -1124,7 +1136,7 @@ impl<'t> StatsView<'t> {
         StatsView { upgrade }
     }
     /// Safe view of a unit-class upgrade in `world` by its handle (`None` for 0 or an unknown handle).
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
+    pub fn from_world_handle(world: &'t crate::World, handle: impl HandleKey<StatsHandle>) -> Option<Self> {
         world.upgrade(handle).map(Self::from_upgrade)
     }
     pub fn handle(&self) -> u64 {
@@ -1168,45 +1180,43 @@ impl<'t> StatsView<'t> {
 /// access because selection callbacks can change membership or retire it.
 #[derive(Clone, Copy)]
 pub struct GroupView<'t> {
-    handle: u64,
+    id: GroupId,
     token: &'t RecordRead<'t>,
 }
 
 impl<'t> GroupView<'t> {
-    pub fn of(token: &'t RecordRead<'t>, handle: u64) -> Option<Self> {
-        (handle != 0 && !matches!(token.session, ReadSession::Uninstalled)).then_some(Self { handle, token })
+    pub fn of(token: &'t RecordRead<'t>, id: GroupId) -> Option<Self> {
+        (!matches!(token.session, ReadSession::Uninstalled)).then_some(Self { id, token })
     }
-    pub fn handle(&self) -> u64 {
-        self.handle
+    pub fn id(&self) -> GroupId {
+        self.id
     }
     pub fn kind_flags(&self) -> i32 {
-        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.kind_flags)).unwrap_or(0)
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.kind_flags)).unwrap_or(0)
     }
     pub fn unit_type_count(&self, unit_type: i32) -> i32 {
-        self.token
-            .inspect(|w| w.groups().get_raw(self.handle)?.type_counts.get(&i64::from(unit_type)).copied())
-            .unwrap_or(0) as i32
+        self.token.inspect(|w| w.groups().get(self.id)?.type_counts.get(&i64::from(unit_type)).copied()).unwrap_or(0)
+            as i32
     }
     /// `GetNumUnits()`
     pub fn len(&self) -> usize {
-        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.units.len())).unwrap_or(0)
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.units.len())).unwrap_or(0)
     }
     /// `GetNumUnits() == 0`
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
-    /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; 0 past the end, where the C++ read past it)
-    pub fn unit_handle(&self, i: usize) -> u64 {
-        UnitHandle::opt_u64(self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied()))
+    /// `GetUnit(i)` (none past the end, where the C++ read past it)
+    pub fn unit_key(&self, i: usize) -> Option<UnitHandle> {
+        self.token.inspect(|w| w.groups().get(self.id)?.units.get(i).copied())
     }
-    /// `GetFirstUnit()`'s handle (0 when empty)
-    pub fn first_unit_handle(&self) -> u64 {
-        self.unit_handle(0)
+    /// `GetFirstUnit()` (none when empty)
+    pub fn first_unit_key(&self) -> Option<UnitHandle> {
+        self.unit_key(0)
     }
     /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `mUnits`)
-    pub fn contains(&self, unit: u64) -> bool {
-        let Some(unit) = UnitHandle::from_u64(unit) else { return false };
-        self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.units.contains(&unit))).unwrap_or(false)
+    pub fn contains(&self, unit: UnitHandle) -> bool {
+        self.token.inspect(|w| w.groups().get(self.id).map(|g| g.units.contains(&unit))).unwrap_or(false)
     }
 }
 
@@ -1284,13 +1294,13 @@ impl<'t> PlayerView<'t> {
         let c = self.player().objects.mColor;
         [c.red, c.green, c.blue]
     }
-    /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
-    pub fn selected_group_handle(&self) -> u64 {
-        self.player().objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw)
+    /// `mSelectedGroup`'s id
+    pub fn selected_group_id(&self) -> Option<GroupId> {
+        self.player().objects.mSelectedGroup
     }
     /// `mSelectedGroup`
     pub fn selected_group(&self, token: &'t RecordRead<'t>) -> Option<GroupView<'t>> {
-        GroupView::of(token, self.selected_group_handle())
+        GroupView::of(token, self.selected_group_id()?)
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn viewed_unit_handle(&self) -> u64 {
@@ -1312,13 +1322,13 @@ impl<'t> PlayerView<'t> {
     pub fn computer_player_handle(&self) -> u64 {
         self.player().objects.mComputerPlayer.raw() as u64
     }
-    /// `mActiveGroup`'s handle (an `EESelectedGroup*`)
-    pub fn active_group_handle(&self) -> u64 {
-        self.player().objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)
+    /// `mActiveGroup`'s id
+    pub fn active_group_id(&self) -> Option<GroupId> {
+        self.player().objects.mActiveGroup
     }
-    /// `mGroups[i]`'s handle (a hot-key `EEGroup*`; 0 past the 20)
-    pub fn hot_key_group_handle(&self, i: usize) -> u64 {
-        self.player().objects.mGroups.get(i).copied().flatten().map_or(0, crate::ids::GroupId::to_raw)
+    /// `mGroups[i]`: a hot-key group (none past the 20)
+    pub fn hot_key_group_id(&self, i: usize) -> Option<GroupId> {
+        self.player().objects.mGroups.get(i).copied().flatten()
     }
     /// `mEnemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {
@@ -1670,8 +1680,9 @@ impl<'t> MapView<'t> {
         world.map().map(Self::from_map)
     }
     /// Safe view of `world`'s active [`Map`](crate::world::map::Map) if its handle matches `handle`.
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
-        world.map().filter(|m| m.as_handle() == handle).map(Self::from_map)
+    pub fn from_world_handle(world: &'t crate::World, handle: impl HandleKey<MapHandle>) -> Option<Self> {
+        let key = handle.key()?;
+        world.map().filter(|m| m.key() == Some(key)).map(Self::from_map)
     }
     /// Underlying [`Map`](crate::world::map::Map) reference.
     pub fn as_map(&self) -> &'t crate::world::map::Map {
@@ -1726,7 +1737,7 @@ impl<'t> TileView<'t> {
         world.map()?.tile_at_pos(pos).map(Self::from_tile)
     }
     /// Safe view of a tile in `world`'s map by its handle (`None` for 0 or an unknown handle).
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
+    pub fn from_world_handle(world: &'t crate::World, handle: impl HandleKey<TileHandle>) -> Option<Self> {
         let map = world.map()?;
         let idx = map.array_index_of_handle(handle)?;
         map.tile_by_array_index(idx as usize).map(Self::from_tile)

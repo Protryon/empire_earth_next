@@ -325,12 +325,12 @@ pub fn ee_screenscpp_camera_set_location(
 
 /// `Follow(unit, follow, 1, 0, 0)`.
 pub fn ee_screenscpp_camera_follow(
-    unit: usize,
+    unit: Option<ee_sim::ids::UnitHandle>,
     flag: bool,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) {
-    follow(unit, flag, 1.0, 0.0, 0.0, sim_world, world_cell);
+    follow(ee_sim::ids::UnitHandle::opt_raw(unit), flag, 1.0, 0.0, 0.0, sim_world, world_cell);
 }
 
 /// A unit's state bits (`EE_APP_CAMERA_EXISTS`, `_ALIVE`, `_ON_MAP`): 0 for none.
@@ -803,7 +803,7 @@ mod reading_tests {
                     unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                     unit.unit.mHitPoints = hp;
                     unit.unit.mUnitClass = Some(class_id);
-                    unit.unit.mStats = ee_sim::ids::StatsHandle::from_u64(stats_handle);
+                    unit.unit.mStats = Some(stats_handle);
                     unit.physical_model.scale = 1.0;
                     unit.physical_model.location.m[0][3] = pos_x;
                     unit.physical_model.built = Some(ee_sim::world::unit::BuiltModel {

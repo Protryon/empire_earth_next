@@ -1,0 +1,13 @@
+seed,seat,trial,policy,end_ms,views,exposed,decisions,followed,first_ms,first_paid,classes
+922,1,spareblade,forcewatch,9000017,115,32,0,0,,,
+922,1,spareblade,spareblade,9000017,115,32,4,4,8235134,8236160,arch05_composite_bow=4
+922,1,sparefour,forcewatch,9000017,115,32,0,0,,,
+922,1,sparefour,sparefour,9000017,115,34,2,2,8235134,8236160,arch05_composite_bow=1/inf05_barbarian=1
+922,1,sparebow,forcewatch,9000017,115,32,0,0,,,
+922,1,sparebow,sparebow,9000017,115,33,4,4,8235134,8236160,inf05_pilum=4
+928,1,spareblade,forcewatch,9000017,115,53,0,0,,,
+928,1,spareblade,spareblade,9000017,115,22,12,12,7065494,7066520,inf04_phalanx=11/inf05_barbarian=1
+928,1,sparefour,forcewatch,9000017,115,53,0,0,,,
+928,1,sparefour,sparefour,9000017,115,18,4,4,7065494,7066520,inf04_phalanx=4
+928,1,sparebow,forcewatch,9000017,115,53,0,0,,,
+928,1,sparebow,sparebow,9000017,115,28,23,23,7065494,7066520,inf04_short_sword=20/inf05_viking=3

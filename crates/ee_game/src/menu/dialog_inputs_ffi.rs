@@ -1,5 +1,5 @@
 //! A message box is queued like other model-backed screens. Its answer still runs on
-//! the UI thread after the closing pop, via the original 0x417 message.
+//! the UI thread after the closing pop.
 
 use crate::menu::dialog::{
     model::Model,
@@ -17,7 +17,5 @@ pub(crate) fn show(display: Display, request: Request) {
 }
 
 pub(crate) fn post_answer(answer: Answer) {
-    let Some(ui) = ui_objects::ui().filter(|ui| ui.mThread.is_some()) else { return };
-    let key = ui.queue_answer(answer);
-    ui_objects::UiSignal::Answer(key).post_to(&ui);
+    ui_objects::UiSignal::Answer(answer).post();
 }

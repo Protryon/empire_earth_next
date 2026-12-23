@@ -9,7 +9,8 @@ functions the compiler inlined as frames of their own; the system DLLs' from the
     for the busiest thread (the physics thread: the game and the computer players run on it) or --thread all;
   - --window GAME_S_FROM-GAME_S_TO keeps only the samples taken while the game time was in that range (from EE-SIM's
     "game s" progress lines on stderr), e.g. the late game;
-  - stacks.txt: the collapsed stacks ("a;b;c count", flamegraph.pl / speedscope input).
+  - stacks.txt: the collapsed stacks ("a;b;c count", flamegraph.pl / speedscope input), and stacks-<window>.txt for
+    each --window.
 
   python -I tools/sim_profile.py [--data open] [--exe EXE] [--hz 250] -- --seed 25 --engine boom,ageofai \
       --game-seconds 7200 --cheats none --personality balanced --report r.json
@@ -340,7 +341,7 @@ def main():
     for tid, n in by_thread.most_common():
         lines.append(f"  {tid}: {sampler.cpu.get(tid, 0):.1f} s, {n}" + ("  <- busiest" if tid == busiest else ""))
     windows = [("all", None, None)] + [(w, *map(float, w.split("-", 1))) for w in a.window]
-    stacks = collections.Counter()
+    stacks = collections.defaultdict(collections.Counter)
     for label, w0, w1 in windows:
         sel = []
         for t, tid, pcs in sampler.samples:
@@ -357,8 +358,7 @@ def main():
             self_c[fns[0]] += 1
             for f in set(fns):
                 incl[f] += 1
-            if label == "all":
-                stacks[";".join(reversed(fns))] += 1
+            stacks[label][";".join(reversed(fns))] += 1
         n = max(1, len(sel))
         lines.append(f"\n== window {label}: {len(sel)} samples of {'every thread' if a.thread == 'all' else 'the busiest thread'}")
         lines.append("self %   incl %   function")
@@ -368,9 +368,11 @@ def main():
         for f, c in incl.most_common(a.top * 2):
             lines.append(f"{100 * c / n:6.2f}   {f}")
     (out / "profile.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    with open(out / "stacks.txt", "w", encoding="utf-8") as f:
-        for s, c in stacks.most_common():
-            f.write(f"{s} {c}\n")
+    for label, counts in stacks.items():
+        name = "stacks.txt" if label == "all" else f"stacks-{label}.txt"
+        with open(out / name, "w", encoding="utf-8") as f:
+            for s, c in counts.most_common():
+                f.write(f"{s} {c}\n")
     print("\n".join(lines[: 2 + len(by_thread) + 40]))
     print(f"-> {out / 'profile.txt'}")
 

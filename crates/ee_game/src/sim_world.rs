@@ -256,7 +256,9 @@ pub struct WorldCell {
     /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
     pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
-    pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
+    /// For a change of the lobby's options in several steps. The network's session and the loader take it without the
+    /// World, the others with it: never ask for the World while holding it.
+    pub(crate) lobby_lock: ee_base::ts::ReadWriteLock,
     #[cfg(not(test))]
     alerts: crate::gamecpp::player_hosts::AlertChannels,
     session: OnceLock<ee_sim::world::game_hooks::GameSession>,
@@ -374,7 +376,7 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            calamity_classes: Default::default(),
+            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             #[cfg(not(test))]
             alerts: Default::default(),
             terrain_views: Default::default(),
@@ -414,7 +416,7 @@ impl WorldCell {
             cheats: Default::default(),
             game_timer: Default::default(),
             order_capture: Default::default(),
-            calamity_classes: Default::default(),
+            lobby_lock: ee_base::ts::ReadWriteLock::new(),
             terrain_views: Default::default(),
             session: OnceLock::new(),
             camera: graphics.media().camera.clone(),
@@ -1400,13 +1402,13 @@ mod tests {
                 Request::UnloadButtons,
                 Request::Unload,
             ] {
-                owner.update(|world| game::player_media(owner, handle, 0, request, world));
+                owner.update(|world| game::player_media(owner, handle.raw_u64(), 0, request, world));
                 results.push(owner.inspect(|w| {
                     let u = w.upgrade(handle).unwrap();
                     (u.fields.mMediaCount, u.fields.mButtonLoadCount)
                 }));
             }
-            owner.update(|world| game::destroy_upgrade(owner, handle, world));
+            owner.update(|world| game::destroy_upgrade(owner, handle.raw_u64(), world));
             assert!(owner.inspect(|w| w.upgrade(handle).is_none()));
             results
         }
@@ -1439,10 +1441,10 @@ mod tests {
                 world.register_upgrade(upgrade)
             });
             for request in [Request::Load(0x7f), Request::Unload] {
-                game::player_media(owner, handle, 0, request, sim_world);
+                game::player_media(owner, handle.raw_u64(), 0, request, sim_world);
                 assert_eq!(owner.inspect(|world| world.upgrade(handle).unwrap().links.media_slot(slot)), 7);
             }
-            game::destroy_upgrade(owner, handle, sim_world);
+            game::destroy_upgrade(owner, handle.raw_u64(), sim_world);
         }
         exercise(&WorldCell::isolated(), sim_world);
         exercise(&WorldStore::default(), sim_world);

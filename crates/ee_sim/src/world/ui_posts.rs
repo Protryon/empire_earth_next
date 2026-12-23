@@ -37,15 +37,9 @@ impl IconRefresh {
 }
 
 /// The scenario editor's state that the simulation reads. The game writes it when it changes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct EditorInput {
     pub active: bool,
-    /// The save ID of the unit under the mouse in the Units tab, or -1.
-    pub unit_under_mouse: i32,
-}
-
-impl Default for EditorInput {
-    fn default() -> Self {
-        Self { active: false, unit_under_mouse: -1 }
-    }
+    /// The unit under the mouse while the Units tab places or moves one.
+    pub unit_under_mouse: Option<crate::ids::SavedUnitId>,
 }
