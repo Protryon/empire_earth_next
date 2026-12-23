@@ -191,7 +191,9 @@ mod imp {
             }
             AppCmd::WCreateMiniMap(minimap) => {
                 let map = sim_world.rts_record.mMap;
-                crate::rts::minimap::install(minimap, sim_world);
+                if crate::rts::minimap::watched(sim_world) {
+                    crate::rts::minimap::install(minimap, sim_world);
+                }
                 super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
                 0
             }
