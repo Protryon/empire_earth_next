@@ -811,7 +811,7 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: crate::ids::UnitHandle, swapped: b
     } else {
         Departure::Taken
     };
-    let mut departure = UnitDeparture { ctx: &cp.ctx, unit, phase, releases: None };
+    let mut departure = UnitDeparture { ctx: &cp.ctx, unit: unit.raw_u64(), phase, releases: None };
     loop {
         match cp.notify(&mut departure, sim_world) {
             std::ops::ControlFlow::Break(None) => break,

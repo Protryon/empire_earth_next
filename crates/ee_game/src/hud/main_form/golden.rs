@@ -517,7 +517,7 @@ impl<T: Trace> FormHost for T {
         self.set_field(Field::B5f0, value.into())
     }
     fn hot_key_mode(&mut self) -> HotKeyMode {
-        HotKeyMode::from_number(self.field(Field::HotKeyMode))
+        HotKeyMode::from_number(self.field(Field::HotKeyMode)).unwrap()
     }
     fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
         self.set_field(Field::HotKeyMode, mode as i64)

@@ -2531,9 +2531,9 @@ mod selection_transaction_tests {
             }
         }
 
-        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7200);
-        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::fixture(0x7201);
-        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::fixture(0x8200);
+        const TOWN_A: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7200);
+        const TOWN_B: crate::ids::TownHandle = crate::ids::TownHandle::issued(0x7201);
+        const HERD: crate::ids::HerdHandle = crate::ids::HerdHandle::issued(0x8200);
 
         struct OwnerSplit<'a> {
             owner: &'a dyn GameWorld,

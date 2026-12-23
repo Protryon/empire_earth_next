@@ -36,7 +36,7 @@ const IDS_OK: u32 = 7021;
 const IDS_CANCEL: u32 = 6023;
 
 /// Fractional rectangles from `dbuiback.csv` and `dbuicontrols.csv`.
-const RECT_PANEL: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
+pub(super) const RECT_PANEL: [f32; 4] = [0.10012516, 0.08347245, 0.9011264, 0.6761269];
 const RECT_TITLE: [f32; 4] = [0.10012516, 0.09015025, 0.9011264, 0.12687813];
 const RECT_LIST_LABEL: [f32; 4] = [0.1376721, 0.13522537, 0.48185232, 0.16527545];
 const RECT_DESC_LABEL: [f32; 4] = [0.5193992, 0.13522537, 0.86357945, 0.16527545];

@@ -484,34 +484,24 @@ impl FarmGeometry {
             built.mesh = None;
         }
     }
+    /// The crops' vertices, for the presentation mesh.
+    pub fn crop_points(&self) -> &[Ge3DPoint] {
+        &self.crops.points
+    }
     /// Advance once at most per tick. Only the upper row of each pair moves.
-    /// Consumers can mirror the updates without supplying any positions.
-    pub fn sway(
-        &mut self,
-        circle: &SwayCircle,
-        state: &mut Sway,
-        delta: f32,
-        field: &EeGfxFarmField,
-        moved: impl FnMut(u32, Ge3DPoint),
-    ) -> bool {
+    pub fn sway(&mut self, circle: &SwayCircle, state: &mut Sway, delta: f32, field: &EeGfxFarmField) -> bool {
         state.phase += delta;
         if state.phase <= 1.0 || state.phase.is_nan() {
             return false;
         }
         state.phase -= 1.0;
         state.frame = Some(state.frame.unwrap_or(0).wrapping_add(1) % 64);
-        self.apply_sway(circle, state, field, moved)
+        self.apply_sway(circle, state, field)
     }
 
-    /// Rebuild the collision and draw vertices from the feet without ticking
+    /// Rebuild the vertices from the feet without ticking
     /// the animation. A loaded farm needs this pose before the next shot.
-    pub fn apply_sway(
-        &mut self,
-        circle: &SwayCircle,
-        state: &Sway,
-        field: &EeGfxFarmField,
-        mut moved: impl FnMut(u32, Ge3DPoint),
-    ) -> bool {
+    pub fn apply_sway(&mut self, circle: &SwayCircle, state: &Sway, field: &EeGfxFarmField) -> bool {
         let Some(frame) = state.frame else { return false };
         let offsets = [circle.0[usize::from(frame % 64)], circle.0[usize::from(frame.wrapping_neg() % 64)]];
         let span = (field.row_length as u32).wrapping_mul(2);
@@ -525,7 +515,6 @@ impl FarmGeometry {
             let p = &mut points[i as usize];
             p.x = base.x + cx;
             p.y = base.y + cy;
-            moved(i, *p);
         }
         self.crops.placeholder = false;
         self.crops.built = None;
@@ -583,8 +572,8 @@ mod tests {
         let before = upright.mesh.unwrap();
         let circle = SwayCircle::new(2.0, 0.5);
         let mut sway = Sway::default();
-        assert!(!farm.sway(&circle, &mut sway, 1.0, &field, |_, _| panic!("phase must exceed one")));
-        assert!(farm.sway(&circle, &mut sway, 0.25, &field, |_, _| {}));
+        assert!(!farm.sway(&circle, &mut sway, 1.0, &field));
+        assert!(farm.sway(&circle, &mut sway, 0.25, &field));
         let swayed = farm.model();
         assert_eq!(swayed.volumes, first.volumes);
         let after = swayed.mesh.unwrap();

@@ -226,12 +226,13 @@ pub(super) fn jump(
         point = fallback;
     }
     if let Some(key) = original {
-        if let Some(unit) = rec::with_world_unit_in(
+        let unit = rec::with_world_unit_in(
             owner,
             key,
-            |_, _, unit| crate::units::unit_calls::LifecycleUnit::read(unit.as_handle(), Some(unit)),
+            |_, _, unit| Some(crate::units::unit_calls::LifecycleUnit::read(unit.key()?, Some(unit))),
             sim_world,
-        ) {
+        );
+        if let Some(unit) = unit.flatten() {
             unit.kill(owner, true, false, false, sim_world);
         }
     }
