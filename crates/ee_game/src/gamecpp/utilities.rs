@@ -10,6 +10,7 @@
 
 use std::ffi::CStr;
 
+use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
@@ -115,18 +116,18 @@ pub fn play_animation_sound(
     loc: &Ge3DPoint,
     go: Option<ee_sim::ids::GraphicObjectHandle>,
     animation: i32,
-    node: P,
+    node: Option<Node>,
     frame: u32,
     start: bool,
     sim_world: &ee_sim::World,
-) -> P {
+) -> Option<Node> {
     let mut result = node;
-    if node != 0 {
-        ee_audio::sound::objects::node_reference(node);
+    if let Some(node) = node {
+        node.reference();
     }
     let anim = animation as usize;
     // the manager and the node (`None` without either: the C++ answered the defaults)
-    let playing = ee_audio::sound::managerobj::current().zip(ee_audio::sound::managerobj::Node::from_raw(node));
+    let playing = ee_audio::sound::managerobj::current().zip(node);
     let node_sample = || playing.and_then(|(m, n)| m.node_sample_id(n));
     let node_looping = || playing.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
     let set_parameters = |[v, pan, pitch]: [f32; 3]| {
@@ -154,8 +155,8 @@ pub fn play_animation_sound(
                 set_parameters([v, pan, pitch]);
                 return result;
             }
-            if node != 0 {
-                ee_audio::sound::objects::node_dereference(node);
+            if let Some(node) = node {
+                node.dereference();
             }
             result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         } else {
@@ -164,13 +165,13 @@ pub fn play_animation_sound(
                 m.stop_node(n, finish);
             }
             // the reference taken above dropped, as the same-sample branch does
-            if node != 0 {
-                ee_audio::sound::objects::node_dereference(node);
+            if let Some(node) = node {
+                node.dereference();
             }
             let [v, pan, pitch] = parameters(sound, loc, sim_world);
             result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         }
-    } else if node != 0 {
+    } else if node.is_some() {
         let sample = node_sample();
         let playing_one = |sound: &ee_sim::ids::SoundObjectHandle| sample == super::app_direct::sound_sample(*sound);
         if let Some(sound) = first.filter(playing_one).or(second.filter(playing_one)) {

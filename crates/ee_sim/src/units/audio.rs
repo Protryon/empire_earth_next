@@ -10,6 +10,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Weak};
 
+/// A playing sound of the sound engine, by its number there. A calamity's or an effect's record holds a reference to
+/// it for the game; the simulation never looks at it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundNode(pub std::num::NonZeroUsize);
+
 /// Only the volume changes after loading: the debug sound page sets it.
 #[derive(Debug)]
 pub struct SoundRecord {

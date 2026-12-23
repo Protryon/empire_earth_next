@@ -189,7 +189,7 @@ pub trait QHost {
     /// `TSEvent::Wait`
     fn event_wait(&self, e: &Self::Event, timeout: u32) -> Wait;
     /// `TSScheduler::CreateThread` of `kind` over `body`: None when it could not start
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<Self::Thread>;
+    fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<Self::Thread>;
     fn thread_name(&self, t: &Self::Thread, name: &str);
     /// `TSScheduler::DestroyThread`
     fn thread_free(&self, t: Self::Thread);

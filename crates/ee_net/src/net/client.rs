@@ -206,12 +206,13 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<H::Thread> {
+    fn thread_new(&self, _kind: u32, name: &str, body: ThreadBody) -> Option<H::Thread> {
         let c = self.c();
         // the queue calls its client through a weak reference: the thread keeps the client until its body has ended
         let client = Arc::clone(&c);
         c.host.thread_new(
             THREAD_CL_LAG,
+            name,
             Box::new(move || {
                 body();
                 drop(client);
@@ -434,11 +435,11 @@ impl<H: ClientHost> Client<H> {
         };
         // (the receive thread waits for the main thread's word, too)
         let main = &[EV_MAIN_STARTED, EV_MAIN_FINISHED, EV_RECEIVE_CAN_GO];
-        let t = self.host.thread_new(THREAD_CL_MAIN, body(Self::main_thread, main));
+        let t = self.host.thread_new(THREAD_CL_MAIN, "CommMain", body(Self::main_thread, main));
         self.verify(t.is_some(), 1245);
         self.main_thread.put(t);
         let receive = &[EV_RECEIVE_STARTED, EV_RECEIVE_FINISHED];
-        let t = self.host.thread_new(THREAD_CL_RECEIVE, body(Self::receive_thread, receive));
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, "CommRecv", body(Self::receive_thread, receive));
         self.verify(t.is_some(), 1246);
         self.receive_thread.put(t);
         self.main_thread.with(|t| self.host.thread_priority(t));

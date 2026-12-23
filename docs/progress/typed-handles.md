@@ -595,7 +595,7 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 - `UnitHandleKey` for `usize`, which the game crate's render lists, driver and fixture use.
 - The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
-- The calamity records' `mSound` and `mSecondarySound`, which hold sound nodes of the game crate, and `mEffectManager`, a slot of the game crate.
+- `mEffectManager`, a slot of the game crate.
 - The media tables of `ee_data`, which hold a graphic object as a `usize`.
 - Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
 
@@ -657,4 +657,3 @@ What remains:
 - `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
 - `preload.rs`: the player, with `player_class_media` and `records::player_at`.
 - `commands/queue.rs`'s `Action`.
-- The calamity records still store their sounds as `usize`. The game crate converts where it reads them.

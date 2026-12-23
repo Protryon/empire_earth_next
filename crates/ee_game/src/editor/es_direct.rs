@@ -10,7 +10,6 @@ use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::PlayerInformation;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use ee_audio::sound::managerobj::{InstanceId, SampleId};
 use ee_base::fs::FileHandle;
 use ee_base::ustring::{save_wide_text, until_nul};
 use ee_sim::ids::PlayerHandle;
@@ -487,14 +486,6 @@ pub fn gv_rasterizer_count() -> u32 {
 pub fn sound_set_latency(milliseconds: u32) {
     if let Some(manager) = ee_audio::sound::managerobj::current() {
         let _ = manager.set_latency(milliseconds);
-    }
-}
-
-/// `gSoundManager->RegisterOneShotSound(sample, id)`.
-pub fn sound_register_one_shot(sample: u32, id: u32) {
-    let ids = SampleId::from_raw(sample).zip(InstanceId::from_raw(id));
-    if let (Some(manager), Some((sample, id))) = (ee_audio::sound::managerobj::current(), ids) {
-        manager.register_one_shot(sample, id);
     }
 }
 

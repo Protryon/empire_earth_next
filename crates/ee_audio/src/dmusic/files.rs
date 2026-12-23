@@ -4,7 +4,7 @@
 //! The instruments' collections are SoundFonts here ([`super::loader::Collection`]), set when a band is downloaded.
 
 use std::sync::atomic::AtomicU32;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 
 use super::loader::Collection;
 use super::riff::{fourcc, Riff, LIST, RIFF};
@@ -88,7 +88,7 @@ pub struct Instrument {
     pub reference: Reference,
     /// The collection, once downloaded (a band's instruments are downloaded on the game's thread, read on the
     /// audio thread's band changes).
-    pub collection: Mutex<Option<Arc<Collection>>>,
+    pub collection: OnceLock<Arc<Collection>>,
 }
 
 impl Instrument {
@@ -114,8 +114,8 @@ impl Instrument {
         s
     }
 
-    pub fn collection(&self) -> Option<Arc<Collection>> {
-        self.collection.lock().expect("no panics while locked").clone()
+    pub fn collection(&self) -> Option<&Arc<Collection>> {
+        self.collection.get()
     }
 
     /// The collection's file as dmusic kept it: a general MIDI, GS or XG instrument with a valid patch is from
@@ -486,9 +486,9 @@ pub struct Segment {
     pub loop_start: u32,
     pub loop_end: u32,
     pub guid: Guid,
-    /// The tracks' messages in file order; a segment change sets a message at time -1 to the start (as dmusic did,
-    /// in the segment itself).
-    pub messages: Mutex<Vec<Message>>,
+    /// The tracks' messages in file order. One without a time (-1 in the file) is at the segment's start, on its
+    /// repeats too: dmusic wrote the start into the segment when it first played, which is never a repeat.
+    pub messages: Vec<Message>,
     pub downloaded: bool,
 }
 
@@ -520,7 +520,10 @@ impl Segment {
                 }
             }
         }
-        s.messages = Mutex::new(messages);
+        for m in messages.iter_mut().filter(|m| m.time == u32::MAX) {
+            m.time = s.play_start;
+        }
+        s.messages = messages;
         Some(s)
     }
 
@@ -635,6 +638,28 @@ fn parse_chord(r: &mut Riff) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        [id, &(data.len() as u32).to_le_bytes()[..], data].concat()
+    }
+
+    fn dwords(values: &[u32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn a_message_without_a_time_is_at_the_segments_start() {
+        // repeats, length, play start, loop start, loop end, resolution
+        let head = chunk(b"segh", &dwords(&[1, 3072, 768, 1536, 0, 0]));
+        let tempo = |time: u32| [&dwords(&[time, 0])[..], &120f64.to_le_bytes()].concat();
+        let tempos = chunk(b"tetr", &[&dwords(&[16])[..], &tempo(u32::MAX), &tempo(1000)].concat());
+        let track = chunk(b"RIFF", &[&b"DMTK"[..], &tempos].concat());
+        let tracks = chunk(b"LIST", &[&b"trkl"[..], &track].concat());
+        let file = chunk(b"RIFF", &[&b"DMSG"[..], &head, &tracks].concat());
+        let segment = Segment::parse(&file).unwrap();
+        assert_eq!((segment.play_start, segment.loop_start), (768, 1536));
+        assert_eq!(segment.messages.iter().map(|m| m.time).collect::<Vec<_>>(), [768, 1000]);
+    }
 
     #[test]
     fn corrected_ranges() {
