@@ -79,6 +79,12 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
     assert_eq!(owner.inspect(World::tick_count), 1);
 }
 
+/// Cargo says nothing of the test programs it leaves out for want of a feature, so this says it.
+#[cfg(not(feature = "test-rng"))]
+#[test]
+#[ignore = "left out: physics_replay, standalone_ai, standalone_clock, standalone_scenario; run with --features test-rng"]
+fn tests_that_watch_draws() {}
+
 #[cfg(not(feature = "test-world"))]
 #[test]
 fn optional_probes_do_not_create_an_implicit_world() {
