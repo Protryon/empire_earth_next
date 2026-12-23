@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Getting more from a large army
+
+From Copper on, Classic can [buy a first level of attack or hit points](CLASSIC_ARMY_PRICES.md)
+when the engine refuses an unpriced attribute. The price limit depends
+on how many of that class are already in play. In 16 new games there
+were nine such purchases through the matched cutoffs. Seven games
+changed. Two towns accounted for most of the 59 fewer citizen deaths
+and 34,603 extra deposits. Both sides still had four wins and four
+losses, and two of those wins took over nine minutes longer.
+
 ## Keeping fields clear of armed buildings
 
 Classic now tries a different Granary site when it knows an armed

@@ -723,3 +723,11 @@ fieldwatch centerwatch +
 netwatch fishsea build@47154a0c78 +netlook +centerwatch +fieldwatch
 netfixed netclear +
 plotfixed - build@47154a0c78 +netclear +netfixed
+gearwatch - army@47154a0c78 +
+gearhold - army@47154a0c78 +
+gearsmall gearhold +
+gearviewwatch gearwatch +
+gearpick - army@47154a0c78 +
+gearrank gearpick +
+gearyield - army@47154a0c78 +
+gearline - army@47154a0c78 +
