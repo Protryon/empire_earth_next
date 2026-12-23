@@ -555,11 +555,10 @@ pub fn apply_offline_with_inputs(
     let session = owner.tick_session().ok_or(EffectError::MissingSession)?;
     let mut effect = TimedEffect::new(id, cinematic);
     loop {
-        let next = {
-            let world = &mut *sim_world;
+        let next = owner.update_in(sim_world, |world| {
             world.bind_offline_round(Some(*victory));
             effect.advance(world, victory, time_of_day, inputs, None)
-        }?;
+        })?;
         let Some(call) = next else { return Ok(()) };
         let Some(more) = call.run(owner, session, inputs, sim_world) else { return Ok(()) };
         effect = more;

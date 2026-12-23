@@ -57,7 +57,9 @@ impl Replay {
             {
                 return ControlFlow::Break(true);
             }
-            let ready = self.prepare(CivilizationEdit::new(sim_world, self.player.into()), previous)?;
+            let ready = owner.update_in(sim_world, |world| {
+                self.prepare(CivilizationEdit::new(world, self.player.into()), previous)
+            })?;
             let capture = ready.capture().cloned();
             self.pending = Some(ready);
             if let Some(files) = capture {

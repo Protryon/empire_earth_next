@@ -392,7 +392,8 @@ impl ResearchChange {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
-            let next = self.advance(super::step::UnitStep::for_tick(sim_world, unit), stage);
+            let next =
+                owner.update_in(sim_world, |world| self.advance(super::step::UnitStep::for_tick(world, unit), stage));
             stage = ResearchStage::Released;
             match next {
                 Continue(ResearchUnload::Deferred(post)) => post.post(sim_world),

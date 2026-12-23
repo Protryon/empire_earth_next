@@ -66,7 +66,7 @@ impl PlacementHost for UnitSweepHost<'_> {
 /// on the ground -> its id (0: none).
 fn create(
     h: &mut impl PlacementHost,
-    _owner: &dyn GameWorld,
+    owner: &dyn GameWorld,
     class: UnitClassHandle,
     player: u64,
     (x, y): (i64, i64),
@@ -96,11 +96,10 @@ fn create(
     if let Some(producer) = placed {
         h.finish(producer, sim_world);
     }
-    {
-        let world = &mut *sim_world;
+    owner.update_in(sim_world, |world| {
         h.place_on_ground(world, unit);
         world.units().get_by_handle(unit).map_or(0, |u| i64::from(u.rts.mUnitID))
-    }
+    })
 }
 
 /// Production can transfer or remove the producer before the pending list is flushed.

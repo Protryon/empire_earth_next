@@ -458,7 +458,8 @@ pub mod game {
         fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, sim_world: &mut crate::World) {
             let mut pass = HitPass::new(hit, defense, damage);
             loop {
-                match pass.advance(sim_world, crate::ids::UnitHandle::opt_u64(self.unit)) {
+                let unit = crate::ids::UnitHandle::opt_u64(self.unit);
+                match self.owner.update_in(sim_world, |world| pass.advance(world, unit)) {
                     Work::Release(last) => last.finish(self.owner, sim_world),
                     Work::Defend(action) => action.run(self.owner, sim_world),
                     Work::React(response) => {
