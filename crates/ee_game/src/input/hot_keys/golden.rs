@@ -251,7 +251,7 @@ fn hud_idle_citizen_uses_captured_shift() {
         id: 17,
         hp: 1,
         tile: true,
-        category: CATEGORY_LAND_CITIZEN,
+        category: EEUnitCategory::kUnitCategoryLandCitizen as u32,
         command: ACTION_IDLE.into(),
         ..Unit::default()
     };
