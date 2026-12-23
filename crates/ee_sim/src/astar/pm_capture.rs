@@ -121,12 +121,30 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
         w[3] = q.y;
         w[4] = q.passes;
         w[5] = q.request.map_or(-1, |id| request::get_in(world, id).expect("queued path request").r.id);
-        if q.queue == 0 && q.machine != 0 {
-            let i = crate::astar::path_search::tile_info_in(world, q.machine, false);
-            w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
-        } else if q.queue == 1 && q.machine != 0 {
-            let i = crate::astar::graph_search::graph_info_in(world, q.machine);
-            w[6..12].copy_from_slice(&[i.machine_type, i.revs, i.steps, i32::from(i.found), i.max_revs, i.rev_limit]);
+        match q.machine {
+            None => {}
+            Some(SearchId::Tile(id)) => {
+                let i = crate::astar::path_search::tile_info_in(world, id, false);
+                w[6..12].copy_from_slice(&[
+                    i.machine_type,
+                    i.revs,
+                    i.steps,
+                    i32::from(i.found),
+                    i.max_revs,
+                    i.rev_limit,
+                ]);
+            }
+            Some(SearchId::Graph(id)) => {
+                let i = crate::astar::graph_search::graph_info_in(world, id);
+                w[6..12].copy_from_slice(&[
+                    i.machine_type,
+                    i.revs,
+                    i.steps,
+                    i32::from(i.found),
+                    i.max_revs,
+                    i.rev_limit,
+                ]);
+            }
         }
         out.push(Entry { words: w, request: q.request });
     }

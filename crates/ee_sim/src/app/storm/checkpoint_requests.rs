@@ -30,7 +30,8 @@ impl External {
         world: &crate::World,
     ) -> Result<Self> {
         let active = if let Some(node) = node {
-            let (kind, revs) = GraphSearch::plain_budget(world, node.graph_machine).ok_or(Error::Failed)?;
+            let machine = node.graph_machine.ok_or(Error::Failed)?;
+            let (kind, revs) = GraphSearch::plain_budget(world, machine).ok_or(Error::Failed)?;
             Some(Plan { kind, revs, passes: node.passes })
         } else {
             None
