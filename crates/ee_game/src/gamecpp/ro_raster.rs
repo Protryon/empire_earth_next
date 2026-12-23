@@ -1,19 +1,29 @@
 //! Raster callbacks for draw list replay. The table connects the game viewport and lighting state
-//! to the model, effect and world overlay recorders. The replay's callbacks get the graphics system the replay holds
-//! and lock nothing (ro_models' `held` draws); the reads stay plain.
+//! to the renderer's recorders (`ee_render::renderer::recorders`). The replay's callbacks get the graphics system the
+//! replay holds and lock nothing; the reads stay plain.
 
 use ee_base::math::types::{GeRectangle, GeTransformation};
 use ee_render::gfx::effects::EeGfxColor;
-use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster, LabelFont};
+use ee_render::gfx::raster::{EeGfxLabel, EeGfxModel, EeGfxRaster, EeGfxScreenLine, LabelFont};
+use ee_render::renderer::recorders::DrawView;
 use ee_render::renderer::system::System;
 
-use super::ro_models::held;
 use super::{rast, ro_models};
 
+/// The player's settings for the frame's models.
+pub(crate) fn draw_view() -> DrawView {
+    let (trilinear, filtering) = super::global_objects::with_settings(|p| (p.mTrilinearFilter, p.mTextureFiltering));
+    DrawView::for_settings(super::orthographic(), trilinear, filtering as u32)
+}
+
 fn model_draw(g: &mut System, model: EeGfxModel, opacity: f32) {
-    if !held::record(g, model, opacity) {
-        held::draw_model(g, model, opacity, super::orthographic());
-    }
+    g.draw_model(model, opacity, &draw_view());
+}
+fn screen_lines(g: &mut System, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
+    #[cfg(not(test))]
+    g.draw_placement_lines(lines, start_u, end_u, ro_models::texture_png);
+    #[cfg(test)]
+    g.draw_placement_lines(lines, start_u, end_u, |_| None);
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
 fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
@@ -27,7 +37,7 @@ fn depth_range(g: &mut System, near: f32, far: f32) {
 /// Goal text uses Tahoma 10 and the scene viewport.
 fn draw_text(g: &mut System, x: f32, y: f32, text: &[u8], color: EeGfxColor) {
     let rect = rast::scene_in(g, |s| s.view_rectangle);
-    held::record_label(g, text, x, y, [color.red, color.green, color.blue], LabelFont::Tahoma10, &[rect]);
+    g.record_label(text, (x, y), color, LabelFont::Tahoma10, &[rect]);
 }
 
 /// The raster table's `label`: a transparent centred text in `font` and `color` at (`x`, `y`), drawn clipped by the targets ee_gfx gives for its height: the main game
@@ -37,7 +47,7 @@ fn label(g: &mut System, l: &EeGfxLabel<'_>) {
     let free_camera = g.renderer().media().camera.free();
     let rects = [*view, *strip];
     let clips = label_clips(&rects, y, f32::from(font.height()), bottom, free_camera);
-    held::record_label(g, text, x, y, [color.red, color.green, color.blue], font, clips);
+    g.record_label(text, (x, y), color, font, clips);
 }
 
 /// A label crossing the boundary is drawn once in each clip, in view then strip order.
@@ -61,14 +71,14 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     frame_view,
     draw_text,
     load_texture: ro_models::load_texture,
-    screen_line: held::record_effect_line,
+    screen_line: |g, x0, y0, x1, y1, from, to| g.draw_effect_line([x0, y0], [x1, y1], (from, to)),
     texture_32bit: || true,
-    bar_set: held::bar_set,
-    bar_draw: held::bar_draw,
-    screen_lines: held::record_placement_lines,
+    bar_set: System::set_bar,
+    bar_draw: System::record_bar,
+    screen_lines,
     label,
     camera_inverse,
-    batch_draw: held::record_batch,
+    batch_draw: System::record_batch,
     can_modulate_alpha: || true,
     lighting_inputs: super::render_object::lighting_inputs,
 };
@@ -105,7 +115,6 @@ mod tests {
     #[test]
     fn the_list_keeps_bar_updates_line_batches_and_texts_for_the_replay() {
         use ee_render::gfx::draw_list::DrawItem;
-        use ee_render::gfx::raster::EeGfxScreenLine;
         use ee_render::renderer::world2d::BarSlot;
 
         // the replay itself needs the graphics system (not in the tests): the list it would replay

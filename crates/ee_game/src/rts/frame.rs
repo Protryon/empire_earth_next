@@ -2,7 +2,6 @@
 //! and ends in the renderer, and every 3D, in-world 2D, and pointer pass draws into the frame's colour/depth targets.
 
 use ee_render::renderer::system::{log_line, System};
-use ee_render::renderer::Pass;
 
 /// The graphics thread's frame begins. A map destroyed since the last frame has its dynamic/procedural CPU/GPU
 /// meshes and model descriptions dropped first, so content-hashed procedural meshes do not accumulate across games
@@ -34,24 +33,10 @@ pub fn release_map(owner: &crate::sim_world::WorldCell) {
     owner.graphics().settings().release_map();
 }
 
-/// Runs `pass` on the wgpu renderer into the current frame's targets.
-pub fn run_pass(g: &mut System, pass: Pass) {
-    g.draw_into_frame(&mut |r, targets| {
-        r.run_pass(pass, Some(targets));
-    });
-}
-
 /// The iced overlay through the renderer: `draw` gets the frame being built, after its passes and before the
 /// pointer; false when there is no frame.
 pub fn overlay(g: &mut System, draw: &mut dyn FnMut(&ee_render::renderer::system::OverlayTarget<'_>)) -> bool {
     g.draw_overlay(draw)
-}
-
-/// Flushes any recorded in-world 2D draws (`Pass::World2d`).
-pub fn flush_world2d(g: &mut System) {
-    if g.renderer().frame_mut().is_some_and(|f| !f.world2d.is_empty()) {
-        run_pass(g, Pass::World2d);
-    }
 }
 
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
@@ -168,7 +153,7 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
             overlay,
         });
     }
-    run_pass(g, Pass::Pointer);
+    g.run_pass(ee_render::renderer::Pass::Pointer);
 }
 
 /// The pointer's picture: the texture pack's (`textures-4x\<name>`, drawn at the same 32 x 32 logical size, so only

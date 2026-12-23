@@ -110,7 +110,7 @@ pub fn water_render_scene(g: &mut System, s: &Snapshot, owner: &crate::sim_world
 #[cfg(not(test))]
 fn draw_water(g: &mut System, render: &TerrainRender) {
     wa_water_frame(g, render);
-    crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Water);
+    g.run_pass(ee_render::renderer::Pass::Water);
 }
 #[cfg(test)]
 fn draw_water(_: &mut System, _: &TerrainRender) {}
@@ -152,7 +152,7 @@ fn gs_tile_water(s: &Snapshot, x: u32, y: u32) -> Option<u8> {
 
 fn gs_effects(g: &mut System) {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
-    super::ro_models::held::scene_shadows(g, false);
+    g.end_block(ee_render::renderer::RecordTarget::Shadows);
     super::effect_queues_draw_in(g, super::EffectQueue::Ground);
 }
 
@@ -218,11 +218,11 @@ pub fn ground_shadows_render_scene(
         tile_water: &|x, y| gs_tile_water(s, x, y),
         draw_effects: &gs_effects,
     };
-    super::ro_models::held::scene_shadows(g, true);
+    g.begin_block(ee_render::renderer::RecordTarget::Shadows, &super::ro_raster::draw_view());
     ee_render::gfx::shadows::render_scene(g, quad, scene.shadows, scene.units, &scene, |g, draws, f| {
         raster().drawn_in(g, draws, f)
     });
-    super::ro_models::held::scene_shadows(g, false);
+    g.end_block(ee_render::renderer::RecordTarget::Shadows);
 }
 
 // ---- EEROTerrain
@@ -584,10 +584,7 @@ pub fn create_sky_model(l: &mut ee_render::gfx::draw_list::DrawList) -> ro_terra
 const TE_BRUSH_COLOR: [f32; 3] = [1.0, 1.0, 1.0];
 
 fn te_draw(g: &mut System) {
-    #[cfg(not(test))]
-    crate::rts::frame::run_pass(g, ee_render::renderer::Pass::Terrain);
-    #[cfg(test)]
-    let _ = g;
+    g.run_pass(ee_render::renderer::Pass::Terrain);
 }
 
 fn te_effects(g: &mut System) {
