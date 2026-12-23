@@ -2,17 +2,15 @@
 //! Only the owning world's table provides handles. No texture or device is needed.
 use super::super::save_prim::NativeFields;
 use crate::{
-    app::capture_record::{fnv, FNV_BASIS},
     geom::{
-        graphic::GraphicGeometry,
-        graphic_store::{EeGameGraphicObject, GraphicAllocation, GraphicTable, GRAPHIC_NAMES},
-        model_library::ModelTree,
+        catalog::{CatalogBuilder, ModelCatalog},
+        graphic::{GraphicGeometry, ModelKey},
+        graphic_store::{GraphicDefinition, GraphicTable, GRAPHIC_NAMES},
+        model_tree::ModelTree,
     },
     World,
 };
-use ee_data::tables::{
-    graphic_object_fields, DbGraphicObject, DbSound, EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES as PARTS,
-};
+use ee_data::tables::{graphic_object_fields, DbGraphicObject, DbSound, EeDataGraphicObjectFields};
 
 type Names = [Box<[u8]>; GRAPHIC_NAMES];
 
@@ -51,14 +49,11 @@ struct Definition {
     names: Box<Names>,
     fields: EeDataGraphicObjectFields,
     geometry: GraphicGeometry,
-    shared: Option<usize>,
-    animations: [Option<usize>; PARTS],
 }
 
-/// Shared by independent matches. Only indices survive compilation.
-/// Each installation creates a separate collision registry and media handles.
+/// Shared by independent matches, which each have their own media handles.
 pub struct NativeGraphics {
-    models: Vec<ModelTree>,
+    models: std::sync::Arc<ModelCatalog>,
     rows: Vec<Option<Definition>>,
 }
 
@@ -69,7 +64,7 @@ impl NativeGraphics {
         mut decode: impl FnMut(&[u8], &[(u32, i32)]) -> Option<NativeModel>,
     ) -> Result<Self, &'static str> {
         use std::collections::BTreeMap;
-        let mut models = Vec::new();
+        let mut models = CatalogBuilder::default();
         let mut cache = BTreeMap::new();
         let slots = sound_slots(sound_rows)?;
         let mut file = NativeFields(graphics);
@@ -78,7 +73,7 @@ impl NativeGraphics {
             return Err("invalid native graphic count");
         }
         let mut rows = Vec::with_capacity(count);
-        for _ in 0..count {
+        for index in 0..count {
             name(&mut file)?; // unused row label
             let mut names: Box<Names> = Box::new(std::array::from_fn(|_| Box::default()));
             for field in names.iter_mut() {
@@ -86,55 +81,50 @@ impl NativeGraphics {
             }
             let (bytes, rest) = file.0.split_at_checked(DbGraphicObject::SIZE).ok_or("truncated graphic record")?;
             file.0 = rest;
-            let mut record = EeGameGraphicObject::default();
-            let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut record.fields);
+            let mut fields = ee_data::tables::graphic_object_default();
+            let sounds = graphic_object_fields(&DbGraphicObject::from_bytes(bytes), &mut fields);
             for k in 0..sounds.sound1.len() {
                 if sounds.sound1[k] >= slots {
-                    record.fields.mSound1Frames[k] = u32::MAX;
+                    fields.mSound1Frames[k] = u32::MAX;
                 }
                 if sounds.sound2[k] >= slots {
-                    record.fields.mSound2Frames[k] = u32::MAX;
+                    fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            let fields = record.fields;
             if fields.mMediaIndex == 0 {
                 rows.push(None);
                 continue;
             }
             let parts = std::array::from_fn(|i| names[3 + 2 * i].as_ref());
-            let mut selected = BTreeMap::new();
             let geometry = GraphicGeometry::assemble(&names[0], parts, &fields, |name, frames| {
                 if name.is_empty() {
                     return GraphicGeometry::default();
                 }
-                let (index, geometry) =
-                    cache.entry((name.to_vec(), frames.to_vec())).or_insert_with(|| match decode(name, frames) {
-                        Some(NativeModel::Mesh(tree)) => {
-                            let geometry = GraphicGeometry::from_model(tree.info());
-                            let index = models.len();
-                            models.push(tree);
-                            (Some(index), geometry)
-                        }
-                        Some(NativeModel::Radius(radius)) => {
-                            (None, GraphicGeometry { initial_radius: Some(radius), ..Default::default() })
-                        }
-                        None => (None, GraphicGeometry::default()),
-                    });
-                selected.insert(name.to_vec(), *index);
-                geometry.clone()
+                let key = ModelKey { name: name.to_vec(), frames: frames.to_vec() };
+                let decoded = cache.entry(key).or_insert_with_key(|key| match decode(name, frames) {
+                    Some(NativeModel::Mesh(tree)) => {
+                        let geometry = GraphicGeometry::from_model(tree.info());
+                        models.add_model(key.clone(), tree);
+                        geometry
+                    }
+                    Some(NativeModel::Radius(radius)) => {
+                        GraphicGeometry { initial_radius: Some(radius), ..Default::default() }
+                    }
+                    None => GraphicGeometry::default(),
+                });
+                decoded.clone()
             });
-            let shared = selected.get(names[0].as_ref()).copied().flatten();
-            let animations = parts.map(|part| if part.is_empty() { shared } else { selected[part] });
-            rows.push(Some(Definition { names, fields, geometry, shared, animations }));
+            models.add_row(index, &names[0], parts, &fields);
+            rows.push(Some(Definition { names, fields, geometry }));
         }
         if !file.0.is_empty() {
             return Err("extra native graphic bytes");
         }
-        Ok(Self { models, rows })
+        Ok(Self { models: std::sync::Arc::new(models.finish()), rows })
     }
 
     pub fn model_count(&self) -> usize {
-        self.models.len()
+        self.models.model_count()
     }
 }
 
@@ -144,30 +134,24 @@ impl World {
         {
             return Err("graphics must precede native class and effect links");
         }
-        let models: Vec<_> = graphics.models.iter().map(|tree| tree.install(self)).collect();
         let mut table = GraphicTable::default();
         let mut handles = Vec::with_capacity(graphics.rows.len());
         for row in &graphics.rows {
-            let mut allocation =
-                GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
+            let mut definition = GraphicDefinition::default();
             let geometry = if let Some(row) = row {
-                allocation.names = row.names.clone();
-                let record = &mut allocation.record;
-                record.file_name_hash = fnv(FNV_BASIS, &row.names[0]) as u32;
-                record.fields = row.fields;
-                record.mModel = row.shared.map(|i| models[i]);
-                record.mModels = row.animations.map(|index| index.map(|i| models[i]));
-                allocation.collect_model_tags(&self.shared.models);
+                definition.names = row.names.clone();
+                definition.fields = row.fields;
                 row.geometry.clone()
             } else {
-                allocation.record.fields.mMediaIndex = 0;
+                definition.fields.mMediaIndex = 0;
                 GraphicGeometry::default()
             };
-            handles.push(table.push_with_geometry(allocation, &self.shared.collision, geometry));
+            handles.push(table.push_with_geometry(definition, geometry));
         }
+        table.install_models(graphics.models.clone());
         let mut data = (**self.data()).clone();
         data.media = handles;
-        drop(self.shared.graphics.replace(table, |_| {}));
+        self.install_graphics(table);
         self.install_data(data.into());
         Ok(())
     }
@@ -212,8 +196,8 @@ fn native_graphics_link_by_position_and_keep_animation_timing() {
     assert_eq!(requests, 1);
     assert_eq!(world.data().media_handle(0), 0);
     let handle = world.data().media_handle(1);
-    assert_eq!(world.shared.graphics.initial_radius(handle as u64), Some(1.5));
-    let fields = world.shared.graphics.fields(handle as u64).unwrap();
+    assert_eq!(world.graphics().initial_radius(handle as u64), Some(1.5));
+    let fields = world.graphics().fields(handle as u64).unwrap();
     assert_eq!(
         (fields.mStartFrames[13], fields.mFrameCounts[13], fields.mFrameTimes[13], fields.mHoldTimes[13]),
         (8, 8, 56, 900)

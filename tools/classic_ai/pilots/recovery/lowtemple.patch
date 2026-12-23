@@ -1,0 +1,14 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -931,4 +931,11 @@
+             end
+             local limit = ((sp.pop or 0) * cap + 999) // 1000
++            if view.era >= ERA.copper and true then
++                if limit > (sp.name == "prophet" and 1 or 3) and have < limit then
++                    print(string.format("classic_lua support.limit kind=%s have=%d max=%d want=%d group=%d",
++                        sp.name, have, limit, wanted, numLand))
++                end
++                limit = math.min(limit, (sp.name == "prophet" and 1 or 3))
++            end
+             if have < limit then
+                 wanted = math.min(wanted, limit - have)

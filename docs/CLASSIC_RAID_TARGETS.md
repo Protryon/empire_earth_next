@@ -374,3 +374,45 @@ python3 -I "$p/raid_parties.py" --scores "$work/crosslands.csv" \
     "$work/saves/selfplan" "$work/saves/crosscrew" >"$work/crosslands_raid_parties.csv"
 lua tools/classic_ai/raid_targets_tests.lua "$work/scripts/crosscrew/classic_lua/army.lua"
 ```
+
+## How the 750 raids separated
+
+A [replay from minute 45](classic_pressure_coasttargets.csv)
+reproduced the first 6,394 saved-game ticks for the changed seat
+through minute 136. [The destination records](classic_pressure_coasttargets_sights.csv)
+put group 28 at (33,64) a few seconds after setting out. The
+original target (79,28) was unreachable water. A boat was
+visible there later. With the change the group chose (67,28)
+on land. At 105:15 it could see seven workers near its goal.
+
+Both groups ran into soldiers around (53,49). Each killed
+one citizen. In the control the group killed 20 soldiers and
+lost 16. With the reachable target it killed 11 and lost 13.
+**All 83 fewer citizen kills were on subsequent departures.**
+There was one more group with the new rule, against six more
+in the control. Looking only at the total would suggest that
+aiming at the boat was especially productive. The first fight
+does not support that interpretation.
+
+With the `run299` installation and the 750 save above, run
+the [observers](../tools/classic_ai/pilots/recovery/coastwatch.patch)
+with and without the target rule. The following check compares
+the second observer with the corresponding full game using the
+same alignment as the save verification.
+
+```bash
+games=()
+play_window coastroute 750 1 45 136 coastwatch crosssight
+results coasttargets
+python3 -I "$p/raid_parties.py" --sites "${games[@]}" >"$work/coasttargets_sights.csv"
+python3 -I - "$work/saves/crosscrew/750" "$work/coastroute/crosssight/750" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+import sim_oracle as sim
+a, b = (sim.tick_lines(Path(p) / "ticks") for p in sys.argv[1:])
+status, detail = sim.load_difference(a, b, int(b[-1][1]["ms"]))
+assert status == "ok", detail
+print(detail)
+PY
+```

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
-use ee_data::tables::EeDataGraphicEffectFields;
+use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicObjectFields};
 use ee_sim::ids::UnitHandle;
 use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::{PlayerView, UnitView, WorldView};
@@ -33,11 +33,12 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_tracer::EeGfxTracerEnds;
 use crate::gfx::effect_vent::{EeGfxFrames, EeGfxVentPoints};
+use crate::gfx::gobj_media::{GraphicMedia, GraphicParts, LoadedGraphic};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::tags::{self, CacheModels, EeGfxGraphicTags, EeGfxTagList};
 use crate::model_cache::ModelCache;
 use crate::renderer::textures::AnimatedTextureId;
-use ee_sim::geom::graphic_store::{EeGameGraphicObject, GraphicLibrary, GraphicParts, GraphicRow};
+use ee_sim::geom::graphic_store::{GraphicRow, GraphicTable};
 use ee_sim::geom::model_handle::ModelHandle;
 
 /// A tag point list's kind (`GetTagPoints`' second argument): which of a model's tag point classes.
@@ -113,11 +114,21 @@ impl Gobj {
     pub fn handle(&self) -> GraphicObjectHandle {
         self.handle
     }
-    pub fn of(graphics: &GraphicLibrary, handle: GraphicObjectHandle) -> Option<Self> {
-        graphics.lookup(handle.raw()).map(|row| Self { handle, row })
+    pub fn of(graphics: &GraphicTable, handle: GraphicObjectHandle) -> Option<Self> {
+        graphics.lookup(handle.raw()).map(|row| Self { handle, row: row.clone() })
     }
-    pub(super) fn read<R>(&self, f: impl FnOnce(&EeGameGraphicObject) -> R) -> R {
-        f(&self.row.storage.lock().unwrap().record)
+    pub fn row(&self) -> &GraphicRow {
+        &self.row
+    }
+    pub fn fields(&self) -> &EeDataGraphicObjectFields {
+        &self.row.definition.fields
+    }
+    /// What its media left loaded, or nothing.
+    pub(super) fn read<R>(&self, f: impl FnOnce(&LoadedGraphic) -> R) -> R {
+        match GraphicMedia::of(&self.row) {
+            Some(media) => f(&media.loaded()),
+            None => f(&LoadedGraphic::default()),
+        }
     }
     /// `mModels[i]`
     pub fn model(&self, i: usize) -> Option<ModelHandle> {
@@ -150,7 +161,7 @@ impl Gobj {
         self.read(|r| r.mTopPoint)
     }
     pub(crate) fn alpha_reference(&self) -> f32 {
-        self.read(|r| r.fields.mAlphaReference)
+        self.fields().mAlphaReference
     }
     /// The object's tag store (none before its load)
     pub(crate) fn with_tags(&self, f: impl FnOnce(&EeGfxGraphicTags)) {
@@ -162,15 +173,13 @@ impl Gobj {
     }
     /// Animation `i`'s start, frame time, count and last frame
     pub fn frames(&self, i: usize) -> EeGfxFrames {
-        self.read(|r| {
-            let f = &r.fields;
-            EeGfxFrames {
-                start: f.mStartFrames[i] as u32,
-                time: f.mFrameTimes[i] as u32,
-                count: f.mFrameCounts[i] as u32,
-                last: f.mLastFrames[i] as u32,
-            }
-        })
+        let f = self.fields();
+        EeGfxFrames {
+            start: f.mStartFrames[i] as u32,
+            time: f.mFrameTimes[i] as u32,
+            count: f.mFrameCounts[i] as u32,
+            last: f.mLastFrames[i] as u32,
+        }
     }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(&self, part: usize) -> Option<EeGfxTagList> {
@@ -180,8 +189,7 @@ impl Gobj {
         self.read(|r| Some(r.mTags.as_ref()?.find(r.mModels.get(part).copied().flatten()?, kind.0)?.snapshot()))
     }
     pub fn with_parts<T>(&self, read: impl FnOnce(&GraphicParts) -> T) -> T {
-        let storage = self.row.storage.lock().unwrap();
-        read(&storage.parts)
+        self.read(|r| read(&r.parts))
     }
 
     /// No turret parts means the tag is used directly. A tag missing
@@ -198,6 +206,7 @@ impl Gobj {
 }
 
 pub use ee_sim::world::graphic_effects::GraphicEffectId;
+use ee_sim::world::graphic_effects::GraphicEffectRecord;
 
 /// The handle of an optional graphic effect (0: none), as the table and the saved files take it.
 pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
@@ -209,16 +218,23 @@ pub fn graphic_handle(g: Option<GraphicEffectId>) -> usize {
 pub struct GraphicEffect<'a>(
     pub Option<GraphicEffectId>,
     pub &'a ee_sim::world::graphic_effects::GraphicEffects,
-    pub &'a GraphicLibrary,
+    pub &'a GraphicTable,
 );
 
 impl GraphicEffect<'_> {
+    /// Read the record in place.
+    pub(crate) fn read<T>(self, mut f: impl FnMut(&GraphicEffectRecord) -> T) -> T {
+        self.1.read(graphic_handle(self.0), &mut f).unwrap_or_else(|| f(&GraphicEffectRecord::default()))
+    }
     pub fn fields(self) -> EeDataGraphicEffectFields {
-        self.1.read(graphic_handle(self.0), |record| record.fields).unwrap_or_default()
+        self.read(|record| record.fields)
     }
     pub fn object(self) -> Option<Gobj> {
-        let object = self.1.read(graphic_handle(self.0), |record| record.object)?;
-        Gobj::of(self.2, GraphicObjectHandle::from_raw(object))
+        self.object_at(GraphicObjectHandle::from_raw(self.read(|record| record.object)))
+    }
+    /// The graphic object under a record's `object`.
+    pub(crate) fn object_at(self, handle: GraphicObjectHandle) -> Option<Gobj> {
+        Gobj::of(self.2, handle)
     }
     /// The graphics sweep temporarily borrows an effect from another kind.
     pub fn lend_kind(self, kind: Option<ee_sim::world::graphic_effects::GraphicKind>) {
@@ -340,7 +356,7 @@ impl<'a> EffectScope<'a> {
     }
 
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
-        GraphicEffect(id, &self.session.graphic_effects, &self.session.graphics)
+        GraphicEffect(id, &self.session.graphic_effects, self.session.graphics.active())
     }
 }
 
@@ -433,11 +449,11 @@ impl Ask<'_> {
     }
     /// `mGraphicObject` (as the call left it)
     fn object(&self) -> Option<Gobj> {
-        Gobj::of(&self.unit.token.session.graphics, self.head(|h| h.graphic_object))
+        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.graphic_object))
     }
     /// `mUnitModel`
     fn unit_model(&self) -> Option<Gobj> {
-        Gobj::of(&self.unit.token.session.graphics, self.head(|h| h.unit_model))
+        Gobj::of(self.unit.token.session.graphics.active(), self.head(|h| h.unit_model))
     }
     fn target(&self) -> EffectUnit<'_> {
         let (handle, id) = self.head(|h| (h.target.handle(), h.target.id()));
@@ -445,7 +461,7 @@ impl Ask<'_> {
     }
     /// `((EEUnit*)unit)->GetModel()`
     fn graphic_of(&self, unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> Option<Gobj> {
-        Gobj::of(&self.unit.token.session.graphics, (self.refs.unit_graphic)(self.owner, unit, sim_world))
+        Gobj::of(self.unit.token.session.graphics.active(), (self.refs.unit_graphic)(self.owner, unit, sim_world))
     }
     /// `f` over the view of `self.unit`'s complex unit in a single world read.
     fn view_complex<R>(&self, f: impl FnOnce(UnitView<'_>) -> R, sim_world: &ee_sim::World) -> R {
@@ -618,7 +634,7 @@ impl Ask<'_> {
     }
     /// `mGraphicObject->mLoops[i]`
     pub fn loops(&self, i: u32) -> bool {
-        self.object().is_some_and(|g| g.read(|r| r.fields.mLoops[i as usize]))
+        self.object().is_some_and(|g| g.fields().mLoops[i as usize])
     }
     /// `mGraphicObject`'s animation 13 (the disease's and the virus's)
     pub fn animation13(&self) -> EeGfxAnimation {
@@ -826,7 +842,7 @@ impl Ask<'_> {
         } else {
             let graphic = self.unit.read(sim_world, |_, u| u.stats().expect("the shooter's stats").links().mModel);
             let default_point =
-                Gobj::of(&self.unit.token.session.graphics, graphic).expect("the stats' model").default_point();
+                Gobj::of(self.unit.token.session.graphics.active(), graphic).expect("the stats' model").default_point();
             start = from.apply_point(default_point);
         }
         let end = if target.handle.is_some() { to.apply_point(target_point) } else { target_point };

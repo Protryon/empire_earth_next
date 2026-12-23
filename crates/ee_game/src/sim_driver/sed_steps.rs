@@ -282,7 +282,7 @@ pub fn two_longs(text: &str) -> Option<(i32, i32)> {
 pub fn unit_ref(owner: &'static crate::sim_world::WorldCell, word: &str, sim_world: &mut ee_sim::World) -> u32 {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as u32 };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
+    if sim_world.rts_record.mMap == 0 {
         return 0xffff_ffff;
     }
     let tile = crate::gamecpp::map::map_tile(crate::gamecpp::map::map_in(sim_world), tx as i64, ty as i64, sim_world);
@@ -631,7 +631,7 @@ fn with_command(
             // every unit's id, type, player and tile (no hit points: they follow the epochs)
             ee_sim::app::active::flush_world(target().0, sim_world);
             for i in 0..gc::map::num_players(sim_world) {
-                let p = crate::gamecpp::records::player_at(&sim_world.shared, i as usize);
+                let p = crate::gamecpp::records::player_at(sim_world, i as usize);
                 if p == 0 {
                     continue;
                 }
@@ -761,7 +761,7 @@ fn with_command(
             // ghost PLAYER TYPE X Y YAW
             let slot = l(1);
             if (0..17).contains(&slot) {
-                let player = gc::records::player_at(&sim_world.shared, slot as usize);
+                let player = gc::records::player_at(sim_world, slot as usize);
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),

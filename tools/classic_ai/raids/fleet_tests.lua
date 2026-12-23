@@ -12,9 +12,10 @@ end
 assert(update)
 
 local view = {time=100000, town_x=37, town_y=71, enemies={{player=3, town_x=61, town_y=52}}}
-local ship = {id=1, type="ship", category="ship", x=24, y=46, hp=250, attack=12, action="idle"}
+local ship = {id=1, player=1, type="ship", category="ship", x=24, y=46, hp=250, attack=12, action="idle"}
 local moved, category
 ai = {
+    me=function() return 1 end,
     keys=function(t)
         local keys = {}
         for k in pairs(t) do keys[#keys + 1] = k end
@@ -150,7 +151,7 @@ end
 do
     local mem, g = group("ship")
     g.units[2], g.state, g.phase, g.task = 2, "moving", "task", "attack"
-    local peer = {id=2, type="ship", category="ship", x=25, y=46, hp=250, action="idle"}
+    local peer = {id=2, player=1, type="ship", category="ship", x=25, y=46, hp=250, action="idle"}
     local foe = {id=3, type="archer", category="soldier", x=26, y=46, hp=100, attack=12}
     local unit, seen = ai.unit, ai.seen
     ai.unit = function(id) return ({ship, peer, foe})[id] end

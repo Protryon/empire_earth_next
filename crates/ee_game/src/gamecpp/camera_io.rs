@@ -373,7 +373,7 @@ impl<'a> CameraIoHost<'a> {
         targets: &'a GameCamera,
     ) -> Self {
         Self {
-            map: super::records::world_rts(&sim_world.shared).mMap as P,
+            map: sim_world.rts_record.mMap as P,
             owner,
             targets,
             #[cfg(test)]
@@ -575,8 +575,7 @@ impl CameraHost for CameraIoHost<'_> {
             |world, unit| Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity),
             sim_world,
         )?;
-        (!crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic)
-            .then(|| velocity * crate::gamecpp::records::world_rts(&sim_world.shared).mGameSpeed)
+        (!sim_world.world_record.mInCinematic).then_some(velocity * sim_world.rts_record.mGameSpeed)
     }
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
@@ -610,16 +609,16 @@ impl CameraHost for CameraIoHost<'_> {
         switches(
             self.targets.free(),
             super::records::with_settings(|s| s.mB5C6), // gFarRearClipping
-            crate::gamecpp::records::world_fields(&sim_world.shared).mInCinematic,
+            sim_world.world_record.mInCinematic,
             super::orthographic(),
             self.map != 0,
         )
     }
     fn world_transformation(&mut self, sim_world: &ee_sim::World) -> GeTransformation {
-        crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation
+        sim_world.rts_record.mTransformation
     }
     fn world_camera_yaw(&mut self, sim_world: &ee_sim::World) -> f32 {
-        crate::gamecpp::records::world_rts(&sim_world.shared).mCameraYaw
+        sim_world.rts_record.mCameraYaw
     }
     fn valid_tile(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
         mesh_valid(self.map, x, y, true, sim_world)

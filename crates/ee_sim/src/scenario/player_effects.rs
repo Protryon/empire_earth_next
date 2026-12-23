@@ -134,18 +134,18 @@ fn daylight_requires_the_scene_of_its_world_and_the_published_clock() {
     let session = world.shared.clone();
     let header = Some(crate::world::view_tests::FakeWorld::default().publish_in(&mut world));
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
-    assert!(!session.clock.saved().mTimeOfDayRuns);
+    assert!(!world.saved_physics().mTimeOfDayRuns);
     world.publish_clock();
     other.publish_clock();
     ScenarioEdit::new(&mut world, header).set_daylight_running(&other.shared, true);
     ScenarioEdit::new(&mut world, None).set_daylight_running(&session, true);
-    assert!(!session.clock.saved().mTimeOfDayRuns);
-    assert!(!other.shared.clock.saved().mTimeOfDayRuns);
+    assert!(!world.saved_physics().mTimeOfDayRuns);
+    assert!(!other.saved_physics().mTimeOfDayRuns);
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, true);
-    assert!(session.clock.saved().mTimeOfDayRuns);
+    assert!(world.saved_physics().mTimeOfDayRuns);
     world.retire_clock();
     ScenarioEdit::new(&mut world, header).set_daylight_running(&session, false);
-    assert!(session.clock.saved().mTimeOfDayRuns);
+    assert!(world.saved_physics().mTimeOfDayRuns);
 }
 
 #[test]
@@ -154,12 +154,12 @@ fn speed_changes_use_the_admitted_frequency_even_when_the_previous_clock_differs
     let clock = world.shared.clock.clone();
     world.set_physics_rate(16, 1.5);
     world.set_scenario_speed(1.5, None, 0.5);
-    assert_eq!(clock.saved().mTicksPerGameSecond, 32.);
+    assert_eq!(world.saved_physics().mTicksPerGameSecond, 32.);
     world.set_scenario_speed(0.5, Some(20), 1.25);
-    assert_eq!(clock.saved().mTicksPerGameSecond, 16.);
-    let previous = clock.saved();
+    assert_eq!(world.saved_physics().mTicksPerGameSecond, 16.);
+    let previous = world.saved_physics();
     world.set_scenario_speed(1.25, Some(0), 1.);
-    assert_eq!(clock.saved(), previous);
+    assert_eq!(world.saved_physics(), previous);
 }
 
 #[cfg(not(test))]

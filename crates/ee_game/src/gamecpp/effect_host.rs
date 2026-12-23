@@ -324,7 +324,7 @@ fn volcano_build(
     record.bounding_radius = radius;
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
-        let texture = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, head(e).graphic_object)
+        let texture = ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), head(e).graphic_object)
             .as_ref()
             .and_then(|g| g.texture(0));
         x.model_texture(model, EeGfxTexture::loaded(texture));
@@ -562,7 +562,7 @@ pub(super) fn damaged_tick(
         .expect("live damaged unit");
         let kind =
             ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
-        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, model)
+        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), model)
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {

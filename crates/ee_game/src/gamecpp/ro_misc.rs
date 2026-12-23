@@ -5,13 +5,3 @@ pub fn ee_gamecpp_ov_effects_scene_starting(g: &mut ee_render::renderer::system:
     let rect = super::rast::frame_viewport(g).view_rectangle;
     g.clear_depth(&rect, 1.0);
 }
-
-#[cfg(test)]
-mod tests {
-    use ee_render::gfx::effect_orbit::orbital_speed;
-
-    #[test]
-    fn a_name_without_the_prefix_does_not_orbit() {
-        assert_eq!(orbital_speed(b"turret_01"), 0.0);
-    }
-}

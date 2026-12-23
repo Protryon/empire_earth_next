@@ -352,12 +352,15 @@ mod live {
         frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
-    /// [`super::load_animated`].
+    /// [`super::load_animated`]. The headless simulation draws no model: only the renderer reads their textures.
     pub(super) fn load_animated(
         library: &ee_render::renderer::textures::TextureLibrary,
         name: &str,
         load: &EeGfxTextureLoad,
     ) -> Option<AnimatedTextureId> {
+        if ee_base::plat_core::sim::SIM_MODE.get() {
+            return None;
+        }
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
         let request = TextureRequest {

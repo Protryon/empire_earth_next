@@ -205,7 +205,7 @@ impl EffectMedia {
 
 impl Drop for EffectMedia {
     fn drop(&mut self) {
-        for row in self.table.media_rows(&self.graphics, self.effect.handle(), false) {
+        for row in self.table.media_rows(self.graphics.active(), self.effect.handle(), false) {
             (self.effect_graphic)(&self.graphics, row, false);
         }
     }
@@ -328,7 +328,7 @@ pub struct EeGfxEffectWorld {
     /// the frustum test of a sphere (`ee_gfx_effect_in_view` over `gViewport`, `gOrthographicView`)
     pub in_view: fn(point: &Ge3DPoint, radius: f32) -> bool,
     /// Fresh sample for creation or a new queue pass. Updates already have an admitted tick.
-    pub tick: fn(EffectScope<'_>) -> EeGfxEffectTick,
+    pub tick: fn(EffectScope<'_>, &ee_sim::World) -> EeGfxEffectTick,
     /// `gScreenIndex` (false) or the preferences' screen (true)
     pub screen: fn(preferences: bool) -> u32,
     /// the raster table (`gEERustRaster`)
@@ -532,7 +532,7 @@ impl EffectRef<'_> {
         drop(replaced);
         if let Some(g) = graphic_effect {
             for row in token.session.graphic_effects.media_rows(
-                &token.session.graphics,
+                token.session.graphics.active(),
                 g.handle(),
                 !(w.loading_saved_game)(sim_world),
             ) {
@@ -793,7 +793,7 @@ impl EeGfxEffectRecord {
         sim_world: &ee_sim::World,
     ) -> i32 {
         let w = ask.effect.world();
-        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token)).viewer {
+        if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token, sim_world)).viewer {
             return 10;
         }
         if !in_view {
@@ -1177,7 +1177,8 @@ impl EffectRef<'_> {
             });
             drop(replaced);
             if let Some(g) = g {
-                for row in token.session.graphic_effects.media_rows(&token.session.graphics, g.handle(), false) {
+                for row in token.session.graphic_effects.media_rows(token.session.graphics.active(), g.handle(), false)
+                {
                     (token.effects().world().effect_graphic)(&token.session.graphics, row, true);
                 }
             }
@@ -1371,7 +1372,7 @@ fn create_parts(
         position = point;
         let g = token.graphic(graphic_effect);
         let size = g.fields().mSize;
-        let model = Gobj::of(&token.session.graphics, (w.unit_graphic)(ask.owner, unit.handle, sim_world));
+        let model = Gobj::of(token.session.graphics.active(), (w.unit_graphic)(ask.owner, unit.handle, sim_world));
         let list = model.and_then(|m| m.tag_points(animation, crate::gfx::effect_reads::TagKind(g.fields().mKind)));
         let terrain = effect_reads::terrain(sim_world);
         let (y, x) = (um::floor_unsigned(position.y), um::floor_unsigned(position.x));
@@ -1400,7 +1401,7 @@ fn create_parts(
                     let object = GraphicObjectHandle::from_raw(media.select(sim_world));
                     (w.media_load)(object);
                     let point = effect_reads::tag_point_in(&token.graphics.media().models, &list, i, frame, &t, None);
-                    let start = Gobj::of(&token.session.graphics, object)
+                    let start = Gobj::of(token.session.graphics.active(), object)
                         .as_ref()
                         .map(|g| g.frames(0))
                         .unwrap_or_default()
@@ -1422,8 +1423,11 @@ fn create_parts(
             None => {
                 let object = GraphicObjectHandle::from_raw(media.select(sim_world));
                 (w.media_load)(object);
-                let start =
-                    Gobj::of(&token.session.graphics, object).as_ref().map(|g| g.frames(0)).unwrap_or_default().start;
+                let start = Gobj::of(token.session.graphics.active(), object)
+                    .as_ref()
+                    .map(|g| g.frames(0))
+                    .unwrap_or_default()
+                    .start;
                 ask.parts.borrow_mut().push(Part {
                     position,
                     object,
@@ -1449,9 +1453,10 @@ fn part_follow(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_wor
     let tag = ask.parts.borrow()[index as usize].tag;
     let mut offset = Ge3DPoint::default();
     if tag != OWN_POSITION {
-        let model = Gobj::of(&token.session.graphics, (ask.effect.world().unit_graphic)(ask.owner, complex, sim_world))
-            .as_ref()
-            .and_then(|g| g.shared_model());
+        let model =
+            Gobj::of(token.session.graphics.active(), (ask.effect.world().unit_graphic)(ask.owner, complex, sim_world))
+                .as_ref()
+                .and_then(|g| g.shared_model());
         offset = crate::gfx::effect_reads::model_tag_point(
             &token.graphics.media().models,
             model,
@@ -1505,45 +1510,48 @@ fn facts_at(
     }
     if g.is_some() {
         let ge = token.graphic(g);
-        let r = ge.fields();
-        // Detail filters only a visible projection. It must never suppress
-        // retirement or change which unit owns the saved counter.
-        if f.icon == ee_sim::world::effect_store::IconFrame::Visible
-            && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
-        {
-            f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
-        }
-        let object = ge.object();
-        f.size = r.mSize;
-        f.start_size = r.mStartSize;
-        f.param1 = r.mParam1;
-        f.param2 = r.mParam2;
-        f.param3 = r.mParam3;
-        f.param4 = r.mParam4;
-        f.param5 = r.mParam5;
-        f.param6 = r.mParam6;
-        f.flag1 = r.mFlag1;
-        f.flag2 = r.mFlag2;
-        f.param7 = r.mParam7;
-        f.param8 = r.mParam8;
-        f.duration = r.mDuration as u32;
+        let object = ge.read(|row| {
+            let r = &row.fields;
+            // Detail filters only a visible projection. It must never suppress
+            // retirement or change which unit owns the saved counter.
+            if f.icon == ee_sim::world::effect_store::IconFrame::Visible
+                && r.mDetailLevel as u32 > token.session.graphic_effects.detail()
+            {
+                f.icon = ee_sim::world::effect_store::IconFrame::Hidden;
+            }
+            f.size = r.mSize;
+            f.start_size = r.mStartSize;
+            f.param1 = r.mParam1;
+            f.param2 = r.mParam2;
+            f.param3 = r.mParam3;
+            f.param4 = r.mParam4;
+            f.param5 = r.mParam5;
+            f.param6 = r.mParam6;
+            f.flag1 = r.mFlag1;
+            f.flag2 = r.mFlag2;
+            f.param7 = r.mParam7;
+            f.param8 = r.mParam8;
+            f.duration = r.mDuration as u32;
+            f.int_param1 = r.mIntParam1 as i32;
+            f.int_param2 = r.mIntParam2 as i32;
+            f.int_param3 = r.mIntParam3 as i32;
+            f.has_linked1 = row.linked[0] != 0;
+            f.has_linked3 = row.linked[2] != 0;
+            f.alpha = r.mAlpha;
+            f.param9 = r.mParam9;
+            f.param10 = r.mParam10;
+            f.param11 = r.mParam11;
+            f.has_effect = true;
+            f.time1 = r.mTime1 as u32;
+            f.time2 = r.mTime2 as i32;
+            f.ends_with_unit = r.mEndsWithUnitOrDuration;
+            f.emit_spread = r.mEmitPositionSpread;
+            f.emit_flat = r.mIsEmitFlat;
+            row.object
+        });
+        let object = ge.object_at(GraphicObjectHandle::from_raw(object));
         f.has_object = object.is_some();
         f.alpha_ref = object.map_or(0.0, |o| o.alpha_reference());
-        f.int_param1 = r.mIntParam1 as i32;
-        f.int_param2 = r.mIntParam2 as i32;
-        f.int_param3 = r.mIntParam3 as i32;
-        f.has_linked1 = ge.linked(0).is_some();
-        f.has_linked3 = ge.linked(2).is_some();
-        f.alpha = r.mAlpha;
-        f.param9 = r.mParam9;
-        f.param10 = r.mParam10;
-        f.param11 = r.mParam11;
-        f.has_effect = true;
-        f.time1 = r.mTime1 as u32;
-        f.time2 = r.mTime2 as i32;
-        f.ends_with_unit = r.mEndsWithUnitOrDuration;
-        f.emit_spread = r.mEmitPositionSpread;
-        f.emit_flat = r.mIsEmitFlat;
     }
     f
 }
@@ -1575,7 +1583,7 @@ pub(super) fn a_queue(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) 
 /// Icon setup already selected and loaded the object. Drawing another
 /// frame must neither reroll its material nor advance the physics stream.
 pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) {
-    let object = Gobj::of(&token.session.graphics, ask.head().graphic_object);
+    let object = Gobj::of(token.session.graphics.active(), ask.head().graphic_object);
     let texture = object.and_then(|o| o.texture((ask.effect.world().screen)(true) as usize));
     ask.pending_queues.borrow_mut().push((index, texture));
 }
@@ -1656,10 +1664,12 @@ pub(super) fn a_set_part(ask: &EeGfxEffectAsk, index: u32, p: &EeGfx2DPart) {
     q.done = p.done;
 }
 pub(super) fn a_part_frames(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxFrames {
-    Gobj::of(&token.session.graphics, ask.part_object(index)).as_ref().map(|g| g.frames(0)).unwrap_or_default()
+    Gobj::of(token.session.graphics.active(), ask.part_object(index)).as_ref().map(|g| g.frames(0)).unwrap_or_default()
 }
 pub(super) fn a_part_texture(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32) -> EeGfxTexture {
-    EeGfxTexture::loaded(Gobj::of(&token.session.graphics, ask.part_object(index)).as_ref().and_then(|g| g.texture(0)))
+    EeGfxTexture::loaded(
+        Gobj::of(token.session.graphics.active(), ask.part_object(index)).as_ref().and_then(|g| g.texture(0)),
+    )
 }
 pub(super) fn a_parts_snapshot(ask: &EeGfxEffectAsk) {
     for p in ask.parts.borrow_mut().iter_mut() {
@@ -1791,8 +1801,12 @@ pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement
 }
 
 /// The game's manager's effect after `effect` (none: its first), none past its last.
-pub(crate) fn current_next(token: EffectScope<'_>, effect: Option<EffectId>) -> Option<EffectId> {
-    let m = crate::gfx::manager_obj::current(token)?;
+pub(crate) fn current_next(
+    token: EffectScope<'_>,
+    effect: Option<EffectId>,
+    world: &ee_sim::World,
+) -> Option<EffectId> {
+    let m = crate::gfx::manager_obj::current(token, world)?;
     match effect {
         None => m.first(),
         Some(e) => m.next(e),
@@ -1810,8 +1824,9 @@ pub(super) fn particle_tick(
     token: EffectScope<'_>,
     ask: &EeGfxEffectAsk,
     position: Ge3DPoint,
+    sim_world: &ee_sim::World,
 ) -> effect_state::EeGfxParticleTick {
-    let tick = ask.tick.unwrap_or_else(|| (ask.effect.world().tick)(token));
+    let tick = ask.tick.unwrap_or_else(|| (ask.effect.world().tick)(token, sim_world));
     let g = ask.head().graphic_effect;
     let f = token.graphic(g).fields();
     effect_state::EeGfxParticleTick {
@@ -1828,8 +1843,8 @@ pub(super) fn particle_tick(
         flag2: f.mFlag2,
     }
 }
-pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk) -> Ge3DPoint {
-    ask.tick.unwrap_or_else(|| (ask.effect.world().tick)(token)).wind
+pub(super) fn a_wind(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &ee_sim::World) -> Ge3DPoint {
+    ask.tick.unwrap_or_else(|| (ask.effect.world().tick)(token, sim_world)).wind
 }
 
 /// the emitter on a unit (`EEE3DParticleEmitter`'s unit constructor): at its complex unit's location unless it follows
@@ -1934,7 +1949,7 @@ pub fn call_op(
     arg: EffectArg,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    call_at(token, e, op, arg, (e.world().tick)(token), None, sim_world).0
+    call_at(token, e, op, arg, (e.world().tick)(token, sim_world), None, sim_world).0
 }
 
 pub(super) fn step_at(
@@ -2147,13 +2162,13 @@ impl QueuedEffect {
         Self {
             effect: e.id(),
             is_2d: h.is_2d,
-            graphic_object: Gobj::of(&token.session.graphics, h.graphic_object),
-            unit_model: Gobj::of(&token.session.graphics, h.unit_model),
+            graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object),
+            unit_model: Gobj::of(token.session.graphics.active(), h.unit_model),
             volcano_model: h.volcano_model,
             plane_model: h.model,
             record,
             facts,
-            parts: fx.parts.iter().map(|p| (*p, Gobj::of(&token.session.graphics, p.object))).collect(),
+            parts: fx.parts.iter().map(|p| (*p, Gobj::of(token.session.graphics.active(), p.object))).collect(),
             marching_grounds,
         }
     }
@@ -2284,7 +2299,7 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
     }
     // All visibility decisions, timing facts and queued draw copies in
     // this pass observe the same viewer and clock, including after reentry.
-    let frame = (token.effects().world().tick)(token);
+    let frame = (token.effects().world().tick)(token, sim_world);
     for (&key, &(first, last)) in &keyed {
         for x in first..=last {
             let Some(effects) = live.with_regions(table, |t| t.region(x, key).map(|l| l.clone())).flatten() else {

@@ -6,16 +6,18 @@
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::geom::graphic_store::GraphicLibrary;
+use ee_sim::geom::graphic_store::GraphicTable;
 
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
 use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
-use crate::gfx::rfil::{with_object, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
+use crate::gfx::rfil::{EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
+use crate::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::model_handle::ModelHandle;
 
 /// `kUnitTypeWaypoint`.
 const UNIT_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
@@ -24,10 +26,15 @@ fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
 
+/// The object's model and texture for an animation, and its bar.
+fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<AnimatedTextureId>, Ge3DPoint) {
+    g.read(|o| (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten(), o.mBar))
+}
+
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
 fn unit_record<'a>(
     models: &crate::model_cache::ModelCache,
-    graphics: Option<&GraphicLibrary>,
+    graphics: Option<&GraphicTable>,
     unit: &'a EeGfxListUnit,
 ) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
@@ -37,16 +44,9 @@ fn unit_record<'a>(
     let (model, texture, bar, drawn, alpha_ref, object_opacity) = object
         .as_ref()
         .map(|g| {
-            g.read(|o| {
-                (
-                    o.mModels.get(animation).copied().flatten(),
-                    o.mTextures.get(animation).copied().flatten(),
-                    o.mBar,
-                    o.fields.mIsDrawn,
-                    o.fields.mAlphaReference,
-                    o.fields.mOpacity,
-                )
-            })
+            let f = g.fields();
+            let (model, texture, bar) = loaded_part(g, animation);
+            (model, texture, bar, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
         })
         .unwrap_or_default();
     let center =
@@ -100,19 +100,18 @@ fn unit_record<'a>(
         second.read(|o| {
             r.model2 = EeGfxModel::loaded(o.mModel);
             r.texture2 = EeGfxTexture::loaded(o.mTexture);
-            r.drawn2 = o.fields.mIsDrawn;
         });
+        r.drawn2 = second.fields().mIsDrawn;
         r.object2 = Some(second);
     }
     r
 }
 
 /// One placed map object as its passes read it (`ObjectRecord`).
-fn object_record(graphics: Option<&GraphicLibrary>, s: &EeGfxFillObject) -> EeGfxRenderObject {
-    let index = s.model_index as usize;
-    let (model, texture, bar, fields) = with_object(graphics, s.object, |o| {
-        (o.mModels.get(index).copied().flatten(), o.mTextures.get(index).copied().flatten(), o.mBar, o.fields)
-    });
+fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxRenderObject {
+    let object = graphics.and_then(|g| Gobj::of(g, s.object));
+    let (model, texture, bar) = object.as_ref().map(|g| loaded_part(g, s.model_index as usize)).unwrap_or_default();
+    let fields = object.as_ref().map_or_else(ee_data::tables::graphic_object_default, |g| *g.fields());
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
         model: EeGfxModel::loaded(model),

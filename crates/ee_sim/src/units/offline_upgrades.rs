@@ -114,7 +114,7 @@ impl Model {
             Self::Graphic { slot, media } => {
                 let model = GraphicObjectHandle::from_media_index(world.data(), slot);
                 if slots.get(&model.raw()).copied() != Some(slot as usize)
-                    || world.shared.graphics.fields(model.raw() as u64).map(|r| r.mMediaIndex) != Some(media)
+                    || world.graphics().fields(model.raw() as u64).map(|r| r.mMediaIndex) != Some(media)
                 {
                     return Err("upgrade model mismatch");
                 }
@@ -161,8 +161,7 @@ pub(super) fn capture(world: &World) -> Result<Vec<u8>, &'static str> {
         models.push(u8::from(!model.is_null()));
         if !model.is_null() {
             let slot = slots.get(&model.raw()).and_then(|&i| u32::try_from(i).ok()).ok_or("unlisted upgrade model")?;
-            let media =
-                world.shared.graphics.fields(upgrade.model_handle()).ok_or("missing upgrade model")?.mMediaIndex;
+            let media = world.graphics().fields(upgrade.model_handle()).ok_or("missing upgrade model")?.mMediaIndex;
             if media == 0 {
                 return Err("invalid upgrade model");
             }
