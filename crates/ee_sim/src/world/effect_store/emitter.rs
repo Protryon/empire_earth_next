@@ -28,9 +28,10 @@ pub struct EmitterUnit {
     /// the complex unit's command is the dead one (`kActionDead`); the unit's hit points (`GetHitPoints`)
     pub dead: bool,
     pub hit_points: i32,
-    /// a complex unit followed (the graphic effect's flag 1): the turret part's result, the tag point's location
-    /// at the unit's frame in its scaled location (its position without a tag point list), and that location
-    pub follow_result: i32,
+    /// a complex unit followed (the graphic effect's flag 1): whether its turret part has no such tag point, the tag
+    /// point's location at the unit's frame in its scaled location (its position without a tag point list), and that
+    /// location
+    pub tag_missing: bool,
     pub location: Ge3DPoint,
     pub transformation: GeTransformation,
 }

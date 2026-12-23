@@ -5,6 +5,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_state::{EeGfxParticleTick, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
@@ -14,9 +15,9 @@ use ee_base::math::types::GeVector;
 struct Host {
     random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
-    base: i32,
+    base: Option<Stop>,
     unit: EeGfxEmitterUnit,
-    ids: [i32; 2],
+    ids: [Option<u32>; 2],
 }
 
 impl Effect3DHost for Host {
@@ -33,15 +34,15 @@ impl Effect3DHost for Host {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        self.base
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         self.calls.push("media".into());
-        0
+        Ok(())
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::test_loaded(5)
@@ -78,12 +79,12 @@ impl Effect3DHost for Host {
     fn emitter_sound(&mut self, p: &Ge3DPoint, first: bool) {
         self.calls.push(format!("sound {} {first}", p.x));
     }
-    fn emitter_line(&mut self, _s: &Ge3DPoint, _d: &Ge3DPoint) -> i32 {
+    fn emitter_line(&mut self, _s: &Ge3DPoint, _d: &Ge3DPoint) -> OpResult {
         self.calls.push("line".into());
-        0
+        Ok(())
     }
-    fn effect_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        self.base
+    fn effect_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        self.base.map_or(Ok(()), Err)
     }
     fn march_media(&mut self) {
         self.calls.push("march media".into());
@@ -94,12 +95,18 @@ impl Effect3DHost for Host {
     fn march_set_unit(&mut self, end: LineEnd, id: u32) {
         self.calls.push(format!("unit {} {id}", end as u32));
     }
-    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+    fn march_unit_id(&mut self, end: LineEnd) -> Option<u32> {
         self.ids[end as usize]
     }
 }
 
-fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> i32 {
+fn call(
+    op: EeGfxEffect3DOp,
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut Host,
+    x: &mut LogRaster,
+) -> OpResult {
     x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
@@ -109,7 +116,7 @@ fn a_particle_starts_at_its_point_with_the_clock_and_duration() {
     r.aged.location = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { duration: 900, ..Default::default() };
-    call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, &mut LogRaster::default());
     assert_eq!(r.particle.draw_position, r.aged.location);
     assert_eq!((r.particle.last_time, r.particle.duration), (500.0, 900.0));
     assert_eq!(r.transformation.m[2][3], 3.0);
@@ -121,7 +128,7 @@ fn a_particle_sets_up_its_radius_and_media() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { size: 2.5, int_param1: 1, param2: 0.5, ..Default::default() };
-    assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut LogRaster::default()), 0);
+    assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, &mut LogRaster::default()), Ok(()));
     assert_eq!(r.bounding_radius, 2.5);
     assert_eq!((r.particle.yaw, r.particle.pitch), (0.0, 0.0));
     assert_eq!(h.calls, vec!["media"]);
@@ -141,14 +148,14 @@ fn a_particle_draws_fading_or_additive_and_restores_the_model() {
         alpha_ref: 0.1,
         ..Default::default()
     };
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
-    call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.contains(&"opacity 0.25".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"scale 2".to_string()), "{:?}", x.calls);
     assert_eq!(x.calls.last().unwrap(), "fog 1");
     let g = EeGfxGraphicFacts { flag1: true, ..g };
-    let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
-    call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
+    let mut x = LogRaster { fog: true, fog_value: 0.5, ..Default::default() };
+    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.contains(&"blend 1 1".to_string()), "{:?}", x.calls);
     assert!(x.calls.contains(&"ambient 0.2 0.2 0.2".to_string()), "{:?}", x.calls);
 }
@@ -181,17 +188,17 @@ fn an_emitter_draws_nothing_and_moves_itself_without_a_unit() {
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { duration: 1000, tick_seconds: 0.25, param8: 0.0, int_param3: 2, ..Default::default() };
     let mut x = LogRaster::default();
-    call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, &mut x);
-    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 10);
+    let _ = call(EeGfxEffect3DOp::CreateAt, &mut r, &g, &mut h, &mut x);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), Err(Stop::Unseen));
     h.calls.clear();
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!(h.calls, vec!["move", "sound 1 true", "line", "line"]);
     assert!(r.emitter.stepped);
     h.calls.clear();
     for _ in 0..4 {
-        call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x);
+        let _ = call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x);
     }
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 7);
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Err(Stop::Ended));
     assert!(h.calls.contains(&"sound 1 false".to_string()));
 }
 
@@ -203,9 +210,9 @@ fn an_emitter_ends_with_its_dead_unit() {
         ..Default::default()
     };
     let g = EeGfxGraphicFacts { duration: 1000, flag1: true, flag2: true, ..Default::default() };
-    call(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::Create, &mut r, &g, &mut h, &mut LogRaster::default());
     assert_eq!(h.calls, vec!["place"]);
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut LogRaster::default()), 7);
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut LogRaster::default()), Err(Stop::Ended));
 }
 
 #[test]
@@ -216,20 +223,20 @@ fn a_marching_line_draws_a_fading_screen_line_and_ages() {
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { duration: 300, tick_time: 100.0, ..Default::default() };
     let mut x = LogRaster::default();
-    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), 0);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, &mut x), Ok(()));
     assert_eq!(r.march.draw_to.x, 2.0);
-    call(EeGfxEffect3DOp::DrawPass4, &mut r, &g, &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::DrawPass4, &mut r, &g, &mut h, &mut x);
     assert!(x.calls.iter().any(|c| c.starts_with("line ")), "{:?}", x.calls);
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 0);
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), 7);
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Ok(()));
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, &mut x), Err(Stop::Ended));
 }
 
 #[test]
 fn a_marching_line_saves_its_units_ids() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
     r.march.time = 5.0;
-    let mut h = Host { ids: [-1, 9], ..Default::default() };
+    let mut h = Host { ids: [None, Some(9)], ..Default::default() };
     let mut f = WordFile::default();
     assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, Ok(()), &mut r, &mut f, SaveVersion::new(1, 0), &mut h), Ok(()));
     assert_eq!(f.items, vec![5.0f32.to_bits(), 0, 0, 1, 9]);

@@ -17,10 +17,12 @@ use crate::gfx::lighting::{EeGfxLighting, EeGfxLightingInputs};
 use crate::gfx::raster_direct;
 pub use crate::renderer::built_models::ModelCounts;
 use crate::renderer::built_models::{BuiltModelId, EffectPlane};
+use crate::renderer::models::AddressMode;
 /// The graphics system a replay holds.
 #[cfg(not(test))]
 pub use crate::renderer::system::{Graphics, System};
-use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
+use crate::renderer::texture_files::TextureRequest;
+use crate::renderer::textures::{AnimatedTextureId, MaterialTexture, TextureStage};
 use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
 #[cfg(test)]
@@ -118,59 +120,26 @@ impl EeGfxTexture {
     }
 }
 
-/// `kMipFilterPoint`.
-pub(crate) const MIP_FILTER_POINT: u32 = 1;
-/// `kAddressingClamp`.
-pub(crate) const ADDRESSING_CLAMP: u32 = 0;
-/// `kAddressingWrap` (the graphic objects' textures).
-pub(crate) const ADDRESSING_WRAP: u32 = 2;
-
-/// A texture's load (`GETextureDescription`: not 3D-renderable, no transparency) and the stage settings made on it
-/// after (`SetStageAlphaMode`, `SetStageColorMode`, `SetStageMinFilterMode`, `SetStageMagFilterMode`,
-/// `SetStageMipFilterMode`, `SetStageMipMapBias`, `SetStageTextureAddressingMode`, each on every stage: -1).
+/// A texture's load: what is asked of the texture manager, and how the texture's materials sample it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxTextureLoad {
-    /// `mPixelDepth` (16 or 32)
-    pub pixel_depth: u32,
-    /// `mNumMipLevelsToDrop`
-    pub mip_levels_to_drop: u32,
-    /// `mFrameFormat`
-    pub frame_format: u32,
-    /// `mSurfaceVolatility`
-    pub volatility: u32,
-    /// `mUseTexturePack`: the texture pack's file when the pack is on and has it (`texture_files`)
-    pub use_pack: bool,
-    /// `mHasAlpha`, `mCreateMIPMaps`
-    pub has_alpha: bool,
-    pub mip_maps: bool,
-    pub alpha_mode: crate::gestate::StageOperation,
-    pub color_mode: crate::gestate::StageOperation,
-    pub min_filter: u32,
-    pub mag_filter: u32,
-    pub mip_filter: u32,
-    pub mip_bias: f32,
-    pub addressing: u32,
+    pub request: TextureRequest,
+    pub stage: TextureStage,
 }
 
 impl EeGfxTextureLoad {
-    /// The effects' common load: 16 bits, alpha and MIP maps, modulated, bilinear with point MIP filtering biased by -1,
-    /// `addressing` as given.
-    pub fn effect(addressing: u32) -> EeGfxTextureLoad {
+    /// The effects' common load: 16 bits, alpha and MIP maps biased by -1, modulated, `address_mode` as given.
+    pub fn effect(address_mode: AddressMode) -> EeGfxTextureLoad {
         EeGfxTextureLoad {
-            pixel_depth: 16,
-            mip_levels_to_drop: 0,
-            frame_format: 0,
-            volatility: 1,
-            use_pack: true,
-            has_alpha: true,
-            mip_maps: true,
-            alpha_mode: crate::gestate::StageOperation::Modulate,
-            color_mode: crate::gestate::StageOperation::Modulate,
-            min_filter: 1,
-            mag_filter: 1,
-            mip_filter: MIP_FILTER_POINT,
-            mip_bias: -1.0,
-            addressing,
+            request: TextureRequest {
+                pixel_depth: 16,
+                has_alpha: true,
+                mip_maps: true,
+                drop_levels: 0,
+                frame_format: 0,
+                use_pack: true,
+            },
+            stage: TextureStage { mip_map_bias: -1.0, address_mode, ..TextureStage::default() },
         }
     }
 }
@@ -198,7 +167,7 @@ pub struct EeGfxRaster {
         fn(library: &crate::renderer::textures::TextureLibrary, name: &str, load: &EeGfxTextureLoad) -> EeGfxTexture,
     /// a `GELine` from (`x0`, `y0`) to (`x1`, `y1`) on the screen, its opacity `opacity0` to `opacity1`
     /// (`SetOpacityPerVertex`), drawn (`Draw(&line, 1, screen)`); the draw's result
-    pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32,
+    pub screen_line: fn(system: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32),
 
     /// the screen's `Get32BitTextureSupport`
     pub texture_32bit: fn() -> bool,
@@ -229,6 +198,26 @@ pub struct EeGfxRaster {
     pub lighting_inputs: fn(&crate::renderer::Renderer) -> EeGfxLightingInputs,
 }
 
+/// The labels' font, Tahoma at one of three sizes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LabelFont {
+    #[default]
+    Tahoma10,
+    Tahoma12,
+    Tahoma16,
+}
+
+impl LabelFont {
+    /// Its height in pixels.
+    pub fn height(self) -> u8 {
+        match self {
+            LabelFont::Tahoma10 => 10,
+            LabelFont::Tahoma12 => 12,
+            LabelFont::Tahoma16 => 16,
+        }
+    }
+}
+
 /// A unit's label as the raster table's `label` draws it: the UTF-8 `text` in the labels' `font` and `color` at
 /// (`x`, `y`), the clip targets `view` and `strip` and the bottom edge `label_targets` reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,7 +226,7 @@ pub struct EeGfxLabel<'a> {
     pub x: f32,
     pub y: f32,
     pub color: EeGfxColor,
-    pub font: u32,
+    pub font: LabelFont,
     pub view: &'a GeRectangle,
     pub strip: &'a GeRectangle,
     pub bottom: f32,
@@ -359,7 +348,7 @@ pub(crate) mod no_system {
 #[derive(Default)]
 pub struct LogRaster {
     pub calls: Vec<String>,
-    pub fog: u32,
+    pub fog: bool,
     pub ambient: EeGfxColor,
     pub fog_value: f32,
     pub camera: GeTransformation,
@@ -373,7 +362,7 @@ pub struct LogRaster {
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
     pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
     /// what `get_alpha_testing`, `texture_32bit`, `can_modulate_alpha`, `get_fog_attributes` answer
-    pub alpha_testing: u32,
+    pub alpha_testing: bool,
     pub texture_32bit: bool,
     pub can_modulate: bool,
     pub fog_attributes: EeGfxFogAttributes,
@@ -412,7 +401,7 @@ impl LogRaster {
     pub fn scene_reads(&self) -> SceneReads {
         let mut state = crate::renderer::scene_state::SceneState::default();
         state.camera = crate::renderer::scene_state::SceneCamera { transformation: self.camera, yaw: 0.25, pitch: 0.0 };
-        state.fog_state = self.fog;
+        state.fog_on = self.fog;
         state.set_ambient_color([self.ambient.red, self.ambient.green, self.ambient.blue]);
         state.culling = self.culling;
         state.alpha_ref = self.alpha_ref;

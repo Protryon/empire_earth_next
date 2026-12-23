@@ -540,14 +540,14 @@ fn restore_epochs(
     world: &mut crate::World,
     player: PlayerHandle,
     (start, end): (i32, i32),
-) -> Option<(crate::tech::nodes::BoundTree, u64)> {
+) -> Option<(crate::tech::nodes::BoundTree, Option<PlayerHandle>)> {
     let id = crate::tech::nodes::active_tree(world, player)?;
     let tree = crate::tech::nodes::BoundTree::resolve(world, id)?;
     let fields = world.tech_mut().tree_fields_mut(id);
     fields.mStartEpoch = start;
     fields.mEndEpoch = end;
     fields.mCurrentEpoch = start;
-    Some((tree, fields.mPlayer.raw() as u64))
+    Some((tree, PlayerHandle::from_raw(fields.mPlayer.raw())))
 }
 
 /// Only these operations can reenter the simulation during editor reload.

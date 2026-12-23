@@ -555,7 +555,7 @@ impl PlaceHost for Game<'_> {
 
 impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        crate::units::player::with_player_mut_in(self.world, self.ctx.player.raw_u64(), |player| {
+        crate::units::player::with_player_mut_in(self.world, self.ctx.player, |player| {
             f(&mut player.computer_mut().expect("computer player").fields)
         })
         .expect("registered player")

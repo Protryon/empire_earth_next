@@ -11,11 +11,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::gestate::{BlendFactor, CompareFunction, CullMode};
 use wgpu::util::DeviceExt;
 
 use super::models::{
-    frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, Compare, MeshId, MeshTable, ModelDraws,
-    ModelPiece, VERTEX_BYTES,
+    frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, MeshId, MeshTable, ModelDraws, ModelPiece,
+    VERTEX_BYTES,
 };
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
@@ -175,24 +176,24 @@ struct GpuMesh {
 }
 
 /// What a pipeline holds: the target's format, the blending, the depth test and write, the culling.
-type PipelineKey = (wgpu::TextureFormat, Blend, Option<Compare>, bool, u32);
+type PipelineKey = (wgpu::TextureFormat, Blend, Option<CompareFunction>, bool, CullMode);
 
-/// GE's `kBlend*` as wgpu's factor.
-fn blend_factor(ge: u32) -> wgpu::BlendFactor {
+/// The factor as wgpu's.
+fn blend_factor(factor: BlendFactor) -> wgpu::BlendFactor {
     use wgpu::BlendFactor as F;
-    match ge {
-        0 => F::Zero,
-        1 => F::One,
-        2 => F::Src,
-        3 => F::OneMinusSrc,
-        4 => F::SrcAlpha,
-        5 => F::OneMinusSrcAlpha,
-        6 => F::DstAlpha,
-        7 => F::OneMinusDstAlpha,
-        8 => F::Dst,
-        9 => F::OneMinusDst,
-        10 => F::SrcAlphaSaturated,
-        _ => F::One,
+    match factor {
+        BlendFactor::Zero => F::Zero,
+        BlendFactor::One => F::One,
+        BlendFactor::SrcColor => F::Src,
+        BlendFactor::InvSrcColor => F::OneMinusSrc,
+        BlendFactor::SrcAlpha => F::SrcAlpha,
+        BlendFactor::InvSrcAlpha => F::OneMinusSrcAlpha,
+        BlendFactor::DestAlpha => F::DstAlpha,
+        BlendFactor::InvDestAlpha => F::OneMinusDstAlpha,
+        BlendFactor::DestColor => F::Dst,
+        BlendFactor::InvDestColor => F::OneMinusDst,
+        BlendFactor::SrcAlphaSat => F::SrcAlphaSaturated,
+        BlendFactor::BothSrcAlpha | BlendFactor::BothInvSrcAlpha => F::One,
     }
 }
 
@@ -206,27 +207,27 @@ pub fn blend_factors(blend: Blend) -> (wgpu::BlendFactor, wgpu::BlendFactor) {
 }
 
 /// A comparison as wgpu's.
-pub fn compare_function(c: Compare) -> wgpu::CompareFunction {
+pub fn compare_function(c: CompareFunction) -> wgpu::CompareFunction {
     use wgpu::CompareFunction as C;
     match c {
-        Compare::Never => C::Never,
-        Compare::Less => C::Less,
-        Compare::LessEqual => C::LessEqual,
-        Compare::Equal => C::Equal,
-        Compare::NotEqual => C::NotEqual,
-        Compare::GreaterEqual => C::GreaterEqual,
-        Compare::Greater => C::Greater,
-        Compare::Always => C::Always,
+        CompareFunction::Never => C::Never,
+        CompareFunction::Less => C::Less,
+        CompareFunction::LessEqual => C::LessEqual,
+        CompareFunction::Equal => C::Equal,
+        CompareFunction::NotEqual => C::NotEqual,
+        CompareFunction::GreaterEqual => C::GreaterEqual,
+        CompareFunction::Greater => C::Greater,
+        CompareFunction::Always => C::Always,
     }
 }
 
 /// GE's culling as the faces wgpu culls (the classic's winding: counter-clockwise front, clockwise culling
 /// the back).
-pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
+pub fn cull_face(culling: CullMode) -> Option<wgpu::Face> {
     match culling {
-        1 => Some(wgpu::Face::Back),
-        2 => Some(wgpu::Face::Front),
-        _ => None,
+        CullMode::Cw => Some(wgpu::Face::Back),
+        CullMode::Ccw => Some(wgpu::Face::Front),
+        CullMode::None => None,
     }
 }
 

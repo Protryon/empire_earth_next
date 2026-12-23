@@ -87,6 +87,43 @@ def receipts(lines, seat, start, end, first):
     return result
 
 
+def condition(order):
+    return {k: v for k, v in order.items() if k != "back_ms"}
+
+
+def score_game(g, base, end, planned, *, verified=None, watch=None):
+    clock = base.game[2][base.seat][end]["ms"]
+    start = planned.get("berth_ms")
+    lines = list(audit.LOG.path_lines(g.path/"game.log"))
+    current = departure(lines, g.seat, active=g is not base)
+    if g is base:
+        if current:
+            raise ValueError("control issued a departure")
+        current = condition(planned) | {"back_ms": None}
+    elif condition(current) != condition(planned):
+        raise ValueError("departure conditions differed across pilots")
+    if not start and g is not base:
+        audit.check_replay(base, g.path)
+    effect = audit.compare(g, base, earliest=start or clock)
+    if start and g is not base and (effect["order_ms"] != start or start >= (g.roll_ms or 10**12)):
+        raise ValueError("first change was not the Stone boat command")
+    position = audit.position(g, end)
+    if position["sample_ms"] != clock:
+        raise ValueError("unequal observation clock")
+    data = fish.fleet(lines, base.seat, clock)
+    if start and start <= clock and (not data["second_paid_ms"] or data["second_paid_ms"] > start):
+        raise ValueError("no confirmed payment for a second boat")
+    activity = receipts(lines, g.seat, start, clock, current.get("boat_id"))
+    ages = g.game[3][g.seat]
+    marks = dict(got_copper_ms=ages.get(2), got_bronze_ms=ages.get(3), survey_events=verified,
+                 witnessed=None if watch is None else int(bool(watch)))
+    timeline = g.game[2][g.seat]
+    for minute in (30, 45, 60):
+        for key in ("boats", "stock_wood", "food", "wood"):
+            marks[f"{key}_{minute}"] = timeline[2*minute][key] if 2*minute <= end else None
+    return position | effect | data | current | launches(timeline, clock) | activity | marks
+
+
 def comparison(root, controls, seed, single):
     variants = {"home": (controls, ()), "depart": (root, ("spears.lua", "econ.lua"))}
     if single:
@@ -97,45 +134,13 @@ def comparison(root, controls, seed, single):
     verified = scout.verify_survey(observer, base, seconds=4500, observation="dock.berth")
     watch = departure(list(audit.LOG.path_lines(observer.path/"game.log")), base.seat, active=False)
     end = min(max(g[0].game[2][base.seat]) for g in groups.values())
-    clock = base.game[2][base.seat][end]["ms"]
-    def condition(order):
-        return {k: v for k, v in order.items() if k != "back_ms"}
-
     planned = departure(list(audit.LOG.path_lines(groups["depart"][0].path/"game.log")),
                         base.seat, active=True)
     start = planned.get("berth_ms")
     if (start is None or start < 4_500_000 or watch) and condition(watch) != condition(planned):
         raise ValueError("passive witness disagrees about launch condition")
     for name in groups:
-        g = groups[name][0]
-        lines = list(audit.LOG.path_lines(g.path/"game.log"))
-        current = departure(lines, g.seat, active=g is not base)
-        if g is base:
-            if current:
-                raise ValueError("control issued a departure")
-            current = condition(planned) | {"back_ms": None}
-        elif condition(current) != condition(planned):
-            raise ValueError("departure conditions differed across pilots")
-        if not start and g is not base:
-            audit.check_replay(base, g.path)
-        effect = audit.compare(g, base, earliest=start or clock)
-        if start and g is not base and (effect["order_ms"] != start or start >= (g.roll_ms or 10**12)):
-            raise ValueError("first change was not the Stone boat command")
-        position = audit.position(g, end)
-        if position["sample_ms"] != clock:
-            raise ValueError("unequal observation clock")
-        data = fish.fleet(lines, base.seat, clock)
-        if start and start <= clock and (not data["second_paid_ms"] or data["second_paid_ms"] > start):
-            raise ValueError("no confirmed payment for a second boat")
-        activity = receipts(lines, g.seat, start, clock, current.get("boat_id"))
-        ages = g.game[3][g.seat]
-        marks = dict(got_copper_ms=ages.get(2), got_bronze_ms=ages.get(3), survey_events=verified,
-                     witnessed=int(bool(watch)))
-        timeline = g.game[2][g.seat]
-        for minute in (30, 45, 60):
-            for key in ("boats", "stock_wood", "food", "wood"):
-                marks[f"{key}_{minute}"] = timeline[2*minute][key] if 2*minute <= end else None
-        yield position | effect | data | current | launches(timeline, clock) | activity | marks
+        yield score_game(groups[name][0], base, end, planned, verified=verified, watch=watch)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 //! What the effects share around `effect_state.rs`: the terrain the particles bounce off, the weather storms' tiles
 //! and moves, the damage controller's lists, Load and Save.
 
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion};
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::Ge3DPoint;
 
@@ -84,7 +84,7 @@ impl EeGfxEffectRecord {
 }
 
 /// `EEEDamagedEffect::Step`: 7 when it ends. The lists are out of the record while the host creates and destroys.
-pub fn damaged_step(r: &mut EeGfxEffectRecord, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> i32 {
+pub fn damaged_step(r: &mut EeGfxEffectRecord, tick: &EeGfxDamagedTick, host: &mut impl DamagedHost) -> OpResult {
     with_lists(r, |finished, lists| effect_state::damaged_step(finished, lists, tick, host))
 }
 

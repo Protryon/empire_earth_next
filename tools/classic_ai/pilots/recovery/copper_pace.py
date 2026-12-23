@@ -79,6 +79,27 @@ def budgets(lines, seat, end):
                    **fields, after=after, earlier=actual != stock, **forecast)
 
 
+def first_change(lines, seat, row):
+    """The first *different* defender need not be the first during the epoch."""
+    if not row.get("order_ms") or int(row["order_ms"]) > int(row["sample_ms"]):
+        return {}
+    start = int(row["order_ms"])
+    paid = []
+    town.relief.payments(lines, seat, age=2, receipts=paid, end=start)
+    receipts = [(r, stock) for ms, r, stock in paid if ms == start]
+    if len(receipts) != 1:
+        raise ValueError("expected one paid guard at the first change")
+    fields, post = receipts[0]
+    name, tech, count, slow, draw, cost, income = fields
+    accepted = town.orders.TRAIN.match("next next.cmd "+row["changed"])
+    threshold = {"garrison": 4, "backup": 1, "syncguard": 4, "castle": 4}[row["policy"]]
+    if (not accepted or accepted[2] != tech or accepted[4] != "ok" or accepted[1] != "1" or
+            accepted[3] != "1" or int(count) >= threshold):
+        raise ValueError("changed order disagrees with the guard receipt")
+    return dict(first_change_ms=start, change_unit=name, change_army=int(count), change_slow=slow,
+                change_draw=draw, change_cost=int(cost), change_income=int(income), change_balance="/".join(post))
+
+
 def audit(root, rows):
     for r in rows:
         path = root/f"rng{r['policy']}{int(r['offset']):02d}"/r["seed"]/"game.log"
@@ -102,6 +123,7 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("games", type=Path, nargs="+")
+    p.add_argument("--first", action="store_true", help="check the first different defender in each trial")
     args = p.parse_args()
     rows = {}
     for row in town.panel.stats.read(args.games):
@@ -115,3 +137,12 @@ if __name__ == "__main__":
     args.output.mkdir(exist_ok=True, parents=True)
     town.panel.write(args.output/"exposure.csv", reports)
     town.panel.write(args.output/"payments.csv", charges, ["seed", "seat", "offset", "policy", "sample_ms"])
+    if args.first:
+        orders = []
+        for r in rows.values():
+            if r["policy"] == "home":
+                continue
+            path = args.root/f"rng{r['policy']}{int(r['offset']):02d}"/r["seed"]/"game.log"
+            details = first_change(town.audit.LOG.path_lines(path), int(r["seat"]), r)
+            orders.append({k: r[k] for k in ("seed", "seat", "offset", "policy", "sample_ms")} | details)
+        town.panel.write(args.output/"starts.csv", orders)

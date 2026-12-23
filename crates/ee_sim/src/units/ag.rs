@@ -265,7 +265,7 @@ impl NewLocation {
 pub trait AgRecords {
     fn live_handle(&self, id: u32) -> Option<UnitHandle>;
     /// The handle of the technology node, 0 for none, and the target.
-    fn cast_target(&self, order: CastOrder) -> (u64, Option<UnitHandle>);
+    fn cast_target(&self, order: CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>);
 
     fn group(&self, g: crate::ids::GroupId) -> EeUnitsAgGroup;
     fn group_unit(&self, g: crate::ids::GroupId, i: u32) -> Option<UnitHandle>;
@@ -292,7 +292,11 @@ pub trait AgRecords {
     fn tile_units(&self, x: i32, y: i32) -> Vec<UnitHandle>;
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool;
     /// `GetPower() >= calamity->GetCost() && node->Contains(class type)`
-    fn can_cast(&self, u: UnitHandle, spell: (Option<crate::ids::CalamityClassHandle>, u64)) -> bool;
+    fn can_cast(
+        &self,
+        u: UnitHandle,
+        spell: (Option<crate::ids::CalamityClassHandle>, Option<crate::ids::TechNodeId>),
+    ) -> bool;
     fn location_fields(&self, goal: Option<GoalId>) -> LocationFields;
     /// `GetB1C()`
     fn goal_b1c(&self, goal: Option<GoalId>) -> bool;
@@ -833,7 +837,7 @@ pub enum SplitRoute {
 }
 
 pub struct SplitGroups {
-    cast: Option<(u64, Option<UnitHandle>)>,
+    cast: Option<(Option<crate::ids::TechNodeId>, Option<UnitHandle>)>,
     pub(super) parent: crate::ids::GroupId,
     moving: Option<crate::ids::GroupId>,
     attacking: Option<crate::ids::GroupId>,

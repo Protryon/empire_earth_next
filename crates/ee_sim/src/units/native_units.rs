@@ -5,7 +5,6 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
-use crate::ids::PlayerHandle;
 use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId},
     save_versions::LoadSource,
@@ -247,7 +246,7 @@ fn allocate(
     if id.player() != Some(owner) || world.units().id_by_saved(id).is_some() || base.complex != complex.is_some() {
         return Err("invalid native allocation");
     }
-    let player = world.player_handle(owner);
+    let player = world.player_key(owner);
     let class = world.class(base.class).ok_or("unknown native unit class")?;
     if class.fields.mUnitType as usize != base.class.index()
         || !crate::units::player_save::class_fits(Some((class.fields.mUnitType, class.fields.mIsComplex)), base.complex)
@@ -276,10 +275,10 @@ fn allocate(
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
-        eu_more::init_complex(world, unit, Some(class), PlayerHandle::from_u64(player));
+        eu_more::init_complex(world, unit, Some(class), player);
         unit
     } else {
-        eu_more::create_simple(world, Some(class), [-10000; 2], PlayerHandle::from_u64(player))
+        eu_more::create_simple(world, Some(class), [-10000; 2], player)
     };
     let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
     let unit = world.units().get(key).ok_or("stale native allocation")?;
@@ -321,7 +320,7 @@ fn allocate(
             .ok_or("missing native kill queue")?;
     }
     world.unit_ids.register(id.raw(), handle);
-    us_fill::insert(world, handle, Some((u32::from(owner.raw()), PlayerHandle::from_u64(player))));
+    us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
     Ok(())
 }
 

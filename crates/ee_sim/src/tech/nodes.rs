@@ -205,7 +205,7 @@ impl TechRefresh {
         #[cfg(not(test))]
         if self == Self::Prerequisite {
             let player = crate::tech::tree_objects::tree_owner_in(world, tree);
-            crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0x16).raise_in(world, 1);
+            crate::units::player_stats::series(player, 0x16).raise_in(world, 1);
         }
         world.update_tech_interface(tree, self == Self::CurrentEpoch);
     }
@@ -2193,7 +2193,7 @@ impl<'a> TreeMutation<'a> {
 
     #[cfg(not(test))]
     fn record_research(&mut self, player: PlayerHandle) {
-        crate::units::player_stats::series(player.raw_u64(), 0x13).raise_in(self.world, 1);
+        crate::units::player_stats::series(player, 0x13).raise_in(self.world, 1);
     }
 
     fn record_progress(self, change: EpochProgress) {
@@ -2204,7 +2204,7 @@ impl<'a> TreeMutation<'a> {
             let world = self.world;
             // A published roster slot alone cannot receive a staged tree's statistics.
             let player = crate::tech::tree_objects::attached_player_in(world, self.id);
-            let series = crate::units::player_stats::series(PlayerHandle::opt_u64(player), 0xc);
+            let series = crate::units::player_stats::series(player, 0xc);
             match change {
                 EpochProgress::Researched => series.raise_in(world, 1),
                 EpochProgress::Set(0) => (),

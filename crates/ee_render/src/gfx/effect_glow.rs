@@ -15,7 +15,7 @@ use ee_base::math::types::Ge3DPoint;
 use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DLightGlow`.
@@ -231,15 +231,15 @@ pub fn glow<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xe1a7a: age 0, shown, no spots (the record's)
-        EeGfxEffect3DOp::Create => 0,
+        EeGfxEffect3DOp::Create => Ok(()),
         // 0xe2067 (also `RepairPointers`' after the base's): the media, a spot per light tag (one white default spot
         // without any) at the unit; the radius
         EeGfxEffect3DOp::SetUp => {
-            let res = h.object_media();
+            let media = h.object_media();
             let u = h.glow_set_up();
             let mut made = Vec::new();
             if u.count != 0 {
@@ -256,33 +256,27 @@ pub fn glow<H: Effect2DHost>(
             }
             h.move_to_position(r);
             r.bounding_radius = g.size;
-            res
+            Ok(media?)
         }
         // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue(r);
-            if res == 0 {
-                if r.glow.hidden {
-                    res = 9;
-                }
-                if res == 0 {
-                    {
-                        let w = &mut r.glow;
-                        w.draw_age = w.age / g.time1 as f32;
-                        if w.draw_age > 1.0 {
-                            w.draw_age = 1.0;
-                        }
-                        for s in spots(r).iter_mut() {
-                            s.draw_visible = s.visible;
-                            if s.visible {
-                                s.draw_position = s.position;
-                            }
-                        }
-                    }
-                    h.queue(4);
+            h.base_queue(r)?;
+            if r.glow.hidden {
+                return Err(Stop::NothingShown);
+            }
+            let w = &mut r.glow;
+            w.draw_age = w.age / g.time1 as f32;
+            if w.draw_age > 1.0 {
+                w.draw_age = 1.0;
+            }
+            for s in spots(r).iter_mut() {
+                s.draw_visible = s.visible;
+                if s.visible {
+                    s.draw_position = s.position;
                 }
             }
-            res
+            h.queue(4);
+            Ok(())
         }
         // 0xe2512: a coloured glow sprite at each visible spot
         EeGfxEffect3DOp::DrawPass6 => {
@@ -291,14 +285,14 @@ pub fn glow<H: Effect2DHost>(
             for s in list.iter().filter(|s| s.draw_visible) {
                 x.sprite(SpriteKind::Glow, &s.draw_position, s.color, 0.0, g.size, 1.0, 1.0, alpha_ref);
             }
-            0
+            Ok(())
         }
         // 0xe25dc: 7 once the unit has no hit points; the glows placed while it is within two tiles of the visible
         // terrain, hidden otherwise
         EeGfxEffect3DOp::Step => {
             let a = h.glow_area();
             if g.unit_hit_points == 0 {
-                return 7;
+                return Err(Stop::Ended);
             }
             let (left, top) = ((a.x as i32).wrapping_sub(2), (a.y as i32).wrapping_sub(2));
             let right = (a.width as i32).wrapping_add(a.x as i32).wrapping_add(2);
@@ -311,9 +305,9 @@ pub fn glow<H: Effect2DHost>(
             } else {
                 r.glow.hidden = true;
             }
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
