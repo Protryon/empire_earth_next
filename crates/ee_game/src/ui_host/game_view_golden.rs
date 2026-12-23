@@ -347,11 +347,13 @@ impl Sample {
     }
 }
 
-/// The replay of a trace; the number of operations and texts checked.
-fn replay(trace: &str) -> (usize, usize) {
+/// The replay of a trace; the number of operations and texts checked, and of reads left out.
+fn replay(trace: &str) -> (usize, usize, usize) {
     let world = &World::new();
     let mut sample = Sample::default();
     let (mut ops, mut texts) = (0, 0);
+    // Reads of a hot key mode the game never had.
+    let mut dropped = 0;
     let skipped = |what: &str, number: u32| NOT_REPLAYED.iter().any(|&(w, n, _)| (w, n) == (what, number));
     for (n, line) in trace.lines().enumerate() {
         let w: Vec<&str> = line.split(' ').collect();
@@ -368,6 +370,10 @@ fn replay(trace: &str) -> (usize, usize) {
             }
             "slot" => {
                 sample.slots.insert(num(1), (num(2), num(3) != 0, unhex(w[5])));
+            }
+            "op" if num(1) == 0x222 && HotKeyMode::from_number(num(4).into()).is_none() => {
+                assert_eq!(num(4), 3, "line {n}: {line}");
+                dropped += 1;
             }
             "op" => {
                 let answer = sample.op(num(1), num(2), world);
@@ -388,12 +394,14 @@ fn replay(trace: &str) -> (usize, usize) {
             _ => panic!("line {n}: {line}"),
         }
     }
-    (ops, texts)
+    (ops, texts, dropped)
 }
 
 #[test]
 fn golden_replay() {
-    let (ops, texts) = replay(GOLDEN);
+    let (ops, texts, dropped) = replay(GOLDEN);
+    // Of the 18 reads of the hot key mode, one has mode 3.
+    assert_eq!(dropped, 1);
     assert!(ops > 900 && texts > 1000, "{ops} ops, {texts} texts");
 }
 
@@ -401,6 +409,6 @@ fn golden_replay() {
 #[ignore]
 fn golden_trace() {
     let path = std::env::var("EE_GAME_VIEW_TRACE").expect("EE_GAME_VIEW_TRACE");
-    let (ops, texts) = replay(&std::fs::read_to_string(path).unwrap());
+    let (ops, texts, _) = replay(&std::fs::read_to_string(path).unwrap());
     eprintln!("{ops} ops, {texts} texts");
 }
