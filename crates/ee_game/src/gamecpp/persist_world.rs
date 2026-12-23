@@ -257,26 +257,24 @@ pub(super) fn save(
 
 /// Install world settings now. Teams travel with the launch until startup
 /// has installed the players and cleared the previous world.
-pub(super) fn restore_world(saved: SavedWorld, state: super::state::StagedGame) -> ee_sim::app::teams::Teams {
-    let st = state.address();
+pub(super) fn restore_world(saved: SavedWorld, sim_world: &mut ee_sim::World) -> ee_sim::app::teams::Teams {
     let f = saved.fields;
-    crate::gamecpp::records::edit_state_options(st, |o| {
+    crate::gamecpp::records::edit_state_options(|o| {
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         o.mUnitLimit = f.mPopulationLimit;
         o.mVictory = f.mVictoryEnabled;
         o.mCheatCodes = f.mCheatsEnabled;
     });
-    crate::gamecpp::records::edit_state(st, |t| {
-        t.mTimeOfDay = f.mTimeOfDay;
-        t.mC4FA = f.mC36;
-        t.mZoom = f.mZoom;
-        t.mGameSpeed = f.mGameSpeed;
-        t.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
-        t.mTeamsLocked = f.mTeamsLocked;
-        t.mTownIDCounter = f.mTownIDCounter;
-        t.mHerdIDCounter = f.mHerdIDCounter as i16;
-        t.mUsingCarbon = f.mUsingCarbon;
-    });
+    let staged = &mut sim_world.staged_game.fields;
+    staged.mTimeOfDay = f.mTimeOfDay;
+    staged.mC4FA = f.mC36;
+    staged.mZoom = f.mZoom;
+    staged.mGameSpeed = f.mGameSpeed;
+    staged.mUnitImprovementsAllowed = f.mUnitImprovementsAllowed;
+    staged.mTeamsLocked = f.mTeamsLocked;
+    staged.mTownIDCounter = f.mTownIDCounter;
+    staged.mHerdIDCounter = f.mHerdIDCounter as i16;
+    staged.mUsingCarbon = f.mUsingCarbon;
     std::sync::Arc::unwrap_or_clone(saved.teams)
 }
 

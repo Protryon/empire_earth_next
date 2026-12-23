@@ -122,12 +122,12 @@ pub fn gv_zoom_enabled() -> bool {
 
 /// `gGameStateLoadType = type`.
 pub fn set_game_state_load_type(load_type: i32) {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mLoadType = load_type as u32);
+    crate::gamecpp::records::edit_state_options(|r| r.mLoadType = load_type as u32);
 }
 
 /// `gGameState.mGameOptions.SetIsMultiplayer(false)`.
 pub fn game_state_single() {
-    crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
+    crate::gamecpp::records::edit_state_options(|r| r.mIsMultiplayer = false);
 }
 
 /// The current sound manager's handle (0: none).

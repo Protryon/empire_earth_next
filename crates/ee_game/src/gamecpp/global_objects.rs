@@ -349,13 +349,6 @@ pub fn default_settings() -> usize {
 /// gGamePreferences.mSettings' plain members.
 static SETTINGS: LazyLock<Record<EeAppSettingsFields>> =
     LazyLock::new(|| Record::new("the settings", Default::default()));
-/// The staged game state's record (gGameState's plain members).
-static STATE: LazyLock<Record<ee_sim::records::EeGameStateFields>> =
-    LazyLock::new(|| Record::new("the game state record", Default::default()));
-/// The staged game state's checksum set (`EEGameState::mChecksum`).
-static STATE_CHECKSUMS: LazyLock<Record<ee_base::error::checksum::ErrorChecksum>> =
-    LazyLock::new(|| Record::new("the game state's checksum set", ee_base::error::checksum::ErrorChecksum::new(true)));
-
 pub(crate) fn with_map<R>(m: usize, read: impl FnOnce(&ee_sim::world::Map) -> R, world: &ee_sim::World) -> R {
     read(world.map_by_handle(m as u64).expect("installed map"))
 }
@@ -516,35 +509,6 @@ pub fn with_settings_mut<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R 
 /// A copy of the live settings' plain members.
 pub fn settings_snapshot() -> EeAppSettingsFields {
     SETTINGS.get()
-}
-
-/// Read a copy of the plain members of the game state at `st`.
-pub fn with_state<R>(st: usize, f: impl FnOnce(&ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    f(&STATE.get())
-}
-
-/// Change the plain members of the game state at `st`.
-pub fn edit_state<R>(st: usize, f: impl FnOnce(&mut ee_sim::records::EeGameStateFields) -> R) -> R {
-    assert_eq!(st, state());
-    STATE.edit(f)
-}
-
-/// The checksum set of the game state at `st` (its address; made with the state, never replaced).
-pub fn with_state_checksum<R>(st: usize, f: impl FnOnce(&ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    STATE_CHECKSUMS.read(f)
-}
-
-/// Change the checksum set of the game state at `st`.
-pub fn edit_state_checksum<R>(st: usize, f: impl FnOnce(&mut ee_base::error::checksum::ErrorChecksum) -> R) -> R {
-    assert_eq!(st, state());
-    STATE_CHECKSUMS.edit(f)
-}
-
-/// A copy of the plain members of the game state at `st`.
-pub fn state_record(st: usize) -> ee_sim::records::EeGameStateFields {
-    with_state(st, |r| *r)
 }
 
 /// The settings allocation is fixed at startup. Limit this access to the
@@ -756,7 +720,7 @@ pub(crate) fn init_globals(owner: &crate::sim_world::WorldCell, sim_world: &mut 
     ee_sim::astar::pm::install(sim_world);
     ee_sim::astar::world_view::install_manager(sim_world);
     super::options::init(epochs, state() + STATE_OPTIONS);
-    super::state::initialize(super::state::StagedGame::current(), sim_world);
+    super::state::initialize(sim_world);
     super::ambient_io::init_game();
 }
 
@@ -863,11 +827,7 @@ mod tests {
     /// thread got its second one.
     #[test]
     fn a_reader_holds_nothing_while_it_uses_what_it_read() {
-        let st = state();
         with_settings(|_| std::thread::spawn(|| with_settings_mut(|_| ())).join().unwrap());
-        with_state(st, |_| {
-            std::thread::spawn(move || edit_state(st, |_| ())).join().unwrap();
-        });
         let o = new_options();
         with_options(o, |_| std::thread::spawn(move || edit_options(o, |_| ())).join().unwrap());
         delete_game_options(o);
@@ -891,37 +851,6 @@ mod tests {
         assert!(panics(|| {
             options(o);
         }));
-    }
-
-    #[test]
-    fn the_state_record_is_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let previous = state_record(st);
-        edit_state(st, |r| r.mNumPlayersMade = 4);
-        assert_eq!(state_record(st).mNumPlayersMade, 4);
-        assert!(with_state(st, |a| with_state(st, |b| a.mNumPlayersMade == b.mNumPlayersMade)));
-        assert!(std::panic::catch_unwind(|| edit_state(st, |_| state_record(st))).is_err());
-        let read = with_state(st, |read| {
-            edit_state(st, |r| r.mNumPlayersMade = 5);
-            read.mNumPlayersMade
-        });
-        assert_eq!((read, state_record(st).mNumPlayersMade), (4, 5));
-        edit_state(st, |r| r.mNumPlayersMade = 4);
-        edit_state(st, |fields| *fields = previous);
-    }
-
-    #[test]
-    fn a_states_checksum_set_is_borrowed_one_writer_at_a_time() {
-        let st = state();
-        let old =
-            edit_state_checksum(st, |c| core::mem::replace(c, ee_base::error::checksum::ErrorChecksum::new(true)));
-        edit_state_checksum(st, |c| c.push(b"one", 7));
-        assert_eq!(with_state_checksum(st, |c| c.total()), 7);
-        assert!(with_state_checksum(st, |a| with_state_checksum(st, |b| a.total() == b.total())));
-        assert!(std::panic::catch_unwind(|| edit_state_checksum(st, |_| with_state_checksum(st, |_| ()))).is_err());
-        // a separate family from the state records
-        assert_eq!(edit_state_checksum(st, |c| with_state(st, |_| c.total())), 7);
-        assert_eq!(edit_state_checksum(st, |c| core::mem::replace(c, old)).entries.len(), 1);
     }
 
     #[test]
