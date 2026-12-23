@@ -11,6 +11,9 @@ at its start.
 
 ## Playing with mods
 
+One mod comes with the game, off until it is turned on: **Empire Earth Classic**, the content of the original *Empire
+Earth* ([CLASSIC_MOD.md](CLASSIC_MOD.md); `mods/` in the repository, `Mods` beside the game's `Data`).
+
 Put the mod's folder in `Mods`, beside `Data`. Game Settings then has a **Mods** tab: the mods in the order they run,
 each with its switch, what it is, why it does not run if so, and its settings. The arrows beside the list move the
 chosen mod up or down.
@@ -58,7 +61,7 @@ mod that should run did and the tables load.
 
 | In `Mods/<folder>/` | What |
 |---|---|
-| `mod.ini`, `[Mod]` | `Id`, `Name`, `Version`, `Description`, `Kind = simulation` or `cosmetic`, `Requires = id, id`, `DefaultOn = 1` |
+| `mod.ini`, `[Mod]` | `Id`, `Name`, `Version`, `Description`, `Kind = simulation` or `cosmetic`, `Requires = id, id`, `Replaces = unearthed.aoc`, `DefaultOn = 1` |
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
@@ -77,7 +80,7 @@ local tin = ee.epochs.add("tin", "Tin Age", { after = ee.epochs.bronze })
 for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 ```
 
-- There is a word for each of 36 tables (`crates/ee_mods/src/kinds.rs`). A field goes by the table's own name
+- There is a word for each of 37 tables (`crates/ee_mods/src/kinds.rs`). A field goes by the table's own name
   (`mHitPoints`) or its plain one (`hit_points`).
 - `name`, `index` and `remove` are functions of a thing. Where a table has a field of that name, read the field by its
   own: `u.mName` for a unit.
@@ -85,8 +88,15 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
   Everything else OpenEE64 has there (forms, sockets, commands) is refused by name. So are a unit's `roles`.
-- *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true.
-- An epoch can be added or moved, not left out.
+- *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
+  `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
+  others, and with it on, that is false.
+- A row can be left out (`unit("Zeppelin"):remove()`). Entries of civbuilder.yaml and civpowers.yaml that name it go
+  with it.
+- Two words are this game's own: `civ_power`, the rows of dbcivpowers, and `ee.leave_out_maps { "Mars" }`, which takes
+  random maps off the lists.
+- An epoch can be added, moved or left out (`ee.epochs.space:remove()`). Its technologies go with it, a unit of that
+  epoch is of none, and what was obsolete from it on never is.
 
 ## Upgrade lines, civilizations and traits
 

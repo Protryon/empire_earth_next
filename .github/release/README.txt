@@ -6,6 +6,9 @@ Users, WONLobby.cfg and zzWONVersion.cfg) are the repository's open-media releas
 of open-textures-4x): unzip it into the same folder, so that its Data merges with the Data here (it holds no db or
 ai of its own).
 
+Mods holds the mods that come with the game, each off until you turn it on in Settings: Empire Earth Classic gives
+the game the content of the original Empire Earth.
+
 Choose your language in Settings > Interface, click OK and restart the game.
 
   Windows: EE-AOC.exe, with Data beside it.

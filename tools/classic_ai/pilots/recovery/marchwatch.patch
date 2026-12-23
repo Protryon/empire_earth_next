@@ -1,0 +1,52 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4701,4 +4701,44 @@
+ end
+
++-- Sample the soldier roster after issuing this step's orders.
++local function log_posts(view, memory, a)
++    local now = view.time
++    if view.era < ERA.copper or view.town_x < 0 or now < (a.post_at or 0) or G.over_share(510) then return end
++    a.post_at = now + 3000
++    local ids = ai.units{category="soldier"}
++    local marked, frame = {}, {}
++    local owner = memory.militia and memory.militia.fight or {}
++    for _, g in ipairs(G.all(a)) do
++        for _, id in ipairs(g.units) do marked[id] = g end
++    end
++    local old = a.last_post
++    a.last_post = frame
++    if #ids == 0 then return end
++    local u = ai.get(ids, {"x", "y", "type", "hp", "action", "inside", "held"})
++    for k, id in ipairs(ids) do
++        if u.x[k] and u.hp[k] > 0 and not u.inside[k] then
++            local g = marked[id]
++            local task = g and g.task or "none"
++            local militia = (owner[id] or 0) > now
++            local aim = g and g.aims and g.aims[id] or -1
++            local prev = old and old[id]
++            local x, y = u.x[k], u.y[k]
++            local d = d2(view.town_x, view.town_y, x, y)
++            local beyond = d > view.claim_range * view.claim_range
++            if not prev or now - prev.ms >= 30000 or prev.militia ~= militia or prev.task ~= task
++                or prev.aim ~= aim or prev.out ~= beyond or prev.group ~= (g and g.id or 0) then
++                print(string.format("classic_lua post.soldier id=%d class=%s x=%d y=%d tx=%d ty=%d radius=%d hp=%d"
++                    .. " action=%s hold=%s group=%d role=%s task=%s militia=%d aim=%d first=%d",
++                    id, u.type[k], x, y, view.town_x, view.town_y, view.claim_range, u.hp[k], u.action[k] or "none",
++                    u.held[k] or "none", g and g.id or 0, g and g.role or "none", task, militia and 1 or 0,
++                    aim, not old and 0 or (not prev and 1 or 2)))
++                frame[id] = {ms=now, militia=militia, task=task, aim=aim, out=beyond, group=g and g.id or 0}
++            else
++                frame[id] = prev
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4803,3 +4843,4 @@
+     end
+     guard_rest(view, memory, a)
++    log_posts(view, memory, a)
+ end

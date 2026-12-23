@@ -1,0 +1,21 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -957,7 +957,17 @@
+         and view.era >= require("lib.era").copper and tx >= 0 and cap > 0
+         and near(g.x, g.y, tx, ty, cap) then
++        -- Continue fighting a soldier across the line when it is
++        -- already within reach of a member of this group.
++        local function adjacent(c)
++            if c.kind ~= "soldier" then return false end
++            for _, u in ipairs(recs) do
++                local r = math.max(1, (u.range or 0) // 100)
++                if near(u.x, u.y, c.u.x, c.u.y, r) then return true end
++            end
++            return false
++        end
+         local k, dropped = 1, 0
+         for j, c in ipairs(cands) do
+-            if not near(c.u.x, c.u.y, tx, ty, cap) then
++            if not near(c.u.x, c.u.y, tx, ty, cap) and not adjacent(c) then
+                 cands.protected = cands.protected or {}
+                 cands.protected[c.u.id] = true
