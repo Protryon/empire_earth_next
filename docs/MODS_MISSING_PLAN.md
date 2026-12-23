@@ -10,7 +10,7 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 
 | Missing | What it is for | Public mods that use it |
 |---|---|---|
-| `ee.ui`'s functions for the interface's own bar | Changes of the game's own screens | none |
+| `refill`, `scroll_camera` and `string` of `ee.ui` | Smaller helps for a mod's screens | none |
 | 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
 | `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
