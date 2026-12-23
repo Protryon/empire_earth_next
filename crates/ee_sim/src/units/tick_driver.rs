@@ -236,13 +236,14 @@ impl<'a> TickDriver<'a> {
     /// Each preceding notice may retire the arena. A stale timer cannot
     /// fire on the replacement or consume an interval from its clock.
     fn timer<R: Default>(&self, check: impl FnOnce(&mut crate::World) -> R, sim_world: &mut crate::World) -> R {
-        self.owner.update_in(sim_world, |world| {
+        {
+            let world = &mut *sim_world;
             if std::ptr::eq(world.shared.clock.as_ref(), self.clock) {
                 check(world)
             } else {
                 R::default()
             }
-        })
+        }
     }
 
     /// Immediately after activation, decide whether to query the UI and
