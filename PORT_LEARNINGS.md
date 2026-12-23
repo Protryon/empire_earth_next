@@ -48770,6 +48770,10 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - Groups share a formation by reference, and an order that places its group turns the formation for all of them. The save
   wrote the right values into every group, so the loaded game looked equal and parted only at a later order. Two holders
   of one mutable record are state themselves: save who shares, not only the values.
+- A player's improvement levels can match while the exact attributes differ. Research, epoch changes and civilization
+  bonuses can arrive in different orders. On Classic 804 the player 2 Composite Bow had attack 19.500002 in play and
+  19.5 after a load. The first changed hit came sixteen minutes later. Compare the classes right after loading, even
+  when the units agree. Save 0.300 keeps the exact fields of improved classes in the player's rules record.
 - Three saves of a long run parted for no reason in the code: a merge had brought new scripts into the checkout between
   the played game and the loaded ones, and every game takes its scripts from the checkout when it starts. The oracle
   now fails a run whose `data/ai` or `data/db` changed under it. Don't merge while games are queued.
