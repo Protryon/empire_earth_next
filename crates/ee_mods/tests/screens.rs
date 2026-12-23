@@ -173,7 +173,8 @@ fn what_cannot_be_made_is_refused_by_name() {
     assert!(why("event", &event).contains("there is no event \"clicked\""));
     let early = format!("{MARKET} ee.ui.open('Market')");
     assert!(why("early", &early).contains("not for the scripts' first run"));
-    assert!(why("later", "ee.ui.refill('Mine')").contains("this game does not have it yet"));
+    assert!(why("refilled early", "ee.ui.refill()").contains("not for the scripts' first run"));
+    assert!(why("later", "ee.machine.name()").contains("this game does not have it yet"));
     let bare = "ee.ui.alert('Mine', {})";
     assert!(why("no art", bare).contains("art names the texture it shows"));
     let uncut = "ee.ui.top_button('Mine', { art = 'mine', rect = { 0, 0, 1.5, 64 } })";

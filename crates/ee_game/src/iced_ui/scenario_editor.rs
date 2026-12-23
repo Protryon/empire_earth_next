@@ -13,6 +13,7 @@
 //! The shell reads snapshots from [`ScenarioEditorHost`] and submits actions through the editor bridge.
 
 pub(crate) mod map;
+mod mods;
 pub(crate) mod terrain_scroll;
 
 use crate::editor::editor_events::QuickFile;
@@ -33,6 +34,7 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::editor::editor_map::MapMode;
+use crate::editor::editor_mods::{ControlChange, ModPanel};
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
 use crate::editor::scenario_editor::{
     EE_SCREENS_SE_EXIT_SCENARIO, EE_SCREENS_SE_HOME_ROTATION, EE_SCREENS_SE_LOAD_SCENARIO, EE_SCREENS_SE_NEW_PLAYER,
@@ -382,6 +384,10 @@ pub trait ScenarioEditorHost {
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         MinimapSnapshot::default()
     }
+    /// The mods' rows and controls, with what they show.
+    fn mods(&mut self) -> std::sync::Arc<ModPanel> {
+        Default::default()
+    }
     fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         Default::default()
     }
@@ -476,6 +482,7 @@ pub struct Snapshot {
     pub help_popup: Option<HelpPopup>,
     pub help_text: String,
     pub minimap: MinimapSnapshot,
+    pub mods: std::sync::Arc<ModPanel>,
 }
 
 fn tr(host: &mut impl ScenarioEditorHost, id: u32) -> String {
@@ -714,6 +721,7 @@ impl Snapshot {
             help_popup,
             help_text,
             minimap,
+            mods: host.mods(),
         }
     }
 }
@@ -1045,6 +1053,11 @@ pub enum Action {
     /// Scroll the visible unit or terrain list.
     ListScroll(ListScrollCall),
     RemoveCargo,
+    /// What the player did to a mod's control, by its place among the mods'.
+    ModControl {
+        at: usize,
+        change: ControlChange,
+    },
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
     PointerAt {
         x: i32,
@@ -1112,6 +1125,10 @@ pub enum Message {
     /// A list's scroll bar or wheel input.
     ListScroll(ListScrollCall),
     RemoveCargo,
+    ModControl {
+        at: usize,
+        change: ControlChange,
+    },
     /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
     /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
     PointerMoved {
@@ -1338,6 +1355,7 @@ impl ScenarioEditorScreen {
         self.snapshot.help_popup = snapshot.help_popup;
         self.snapshot.help_text = snapshot.help_text;
         self.snapshot.minimap.refresh(snapshot.minimap);
+        self.snapshot.mods = snapshot.mods;
     }
 
     /// Logical rectangles occupied by visible Scenario Editor panels, used by `iced_ui::offer` so the center 3D
@@ -1354,8 +1372,12 @@ impl ScenarioEditorScreen {
                 scale_rect(RECT_BOTTOM_PANEL, size),
                 editor_rect(RECT_MINIMAP, size),
             ]
+            .into_iter()
+            .chain(self.mod_rects(size))
+            .collect()
         } else {
-            vec![scale_rect(RECT_BOTTOM_PANEL, size), editor_rect(RECT_MINIMAP, size)]
+            let own = [scale_rect(RECT_BOTTOM_PANEL, size), editor_rect(RECT_MINIMAP, size)];
+            own.into_iter().chain(self.mod_rects(size)).collect()
         }
     }
 
@@ -1373,6 +1395,9 @@ impl ScenarioEditorScreen {
             }
             let combo = ComboSnapshot { lines: s.players.clone(), selected: Some(s.active_player) };
             return Some((combo, PLAYER_COMBO_AT, 400.0));
+        }
+        if let Some(combo) = self.mod_combo_of(control) {
+            return Some(combo);
         }
         let c = s.map_controls.iter().find(|c| c.id == control && c.kind == DetailControlKind::Combo)?;
         let combo = ComboSnapshot { lines: c.lines.clone(), selected: c.selected };
@@ -1528,6 +1553,9 @@ impl ScenarioEditorScreen {
                 if line >= combo.lines.len() {
                     return Vec::new();
                 }
+                if let Some(actions) = self.pick_mod_line(control, line) {
+                    return actions;
+                }
                 if control == CTL_PLAYER_COMBO {
                     self.snapshot.active_player = line;
                 } else if let Some(c) = self.snapshot.map_controls.iter_mut().find(|c| c.id == control) {
@@ -1545,6 +1573,7 @@ impl ScenarioEditorScreen {
                 }
                 vec![Action::SetEditText { control, text }]
             }
+            Message::ModControl { at, change } => self.change_mod(at, change),
             Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
             Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
             Message::ListScroll(call) => vec![Action::ListScroll(call)],
@@ -1611,6 +1640,8 @@ impl ScenarioEditorScreen {
         // 1. Bottom parchment panel (`scenpart.png` tiles at y = 606..768, to the window's right edge)
         layers.push(view_panel_tiles::<Message, R>(&self.assets.chrome, size, 606.0, 162.0));
 
+        self.push_mod_band::<R>(&mut layers, size);
+
         // 2. Tab-specific controls inside the bottom panel (x = 0..850, y = 614..732)
         self.push_tab_controls::<R>(&mut layers, sx, sy);
 
@@ -1635,6 +1666,8 @@ impl ScenarioEditorScreen {
         if self.snapshot.hide_ui_visible {
             layers.push(hide_ui_layer);
         }
+
+        self.push_mod_controls::<R>(&mut layers, (sx, sy));
 
         // 5. An open combo box's drop-down over everything; a click anywhere else only closes it
         if let Some((control, (combo, at, max))) = self.open_combo.and_then(|c| self.combo_of(c).map(|o| (c, o))) {

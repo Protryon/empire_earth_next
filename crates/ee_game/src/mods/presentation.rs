@@ -17,7 +17,7 @@ use ee_mods::{Answered, Game, Handlers, Machine, Part, SoundCounts, Sounds};
 use ee_sim::World;
 use parking_lot::{Mutex, ReentrantMutex};
 
-use super::running::{tell, Seen, Simulating};
+use super::running::{is_edited, tell, Seen, Simulating};
 
 /// How many of the simulation's events wait for the next frame at most.
 const MOST_WAITING: usize = 20_000;
@@ -67,7 +67,8 @@ pub(crate) fn begin() {
     PRESENTATION.get_or_init(|| {
         let scripts = super::active().scripts.as_ref()?;
         let (views, watched) = (scripts.views(), scripts.watched());
-        if views.is_empty() && watched.is_empty() && super::active().screens.is_empty() {
+        let has_screens = !super::active().screens.is_empty() || scripts.has_editor_parts();
+        if views.is_empty() && watched.is_empty() && !has_screens {
             return None;
         }
         match scripts.start(Part::Presentation(Arc::new(ThisMachine))) {
@@ -95,6 +96,16 @@ fn presentation() -> Option<&'static Presentation> {
 #[inline]
 pub(crate) fn hears(event: ViewEvent) -> bool {
     presentation().is_some_and(|p| p.views.has(event))
+}
+
+/// Whether a mod hears anything here, or gives the scenario editor something.
+pub(super) fn is_there() -> bool {
+    presentation().is_some()
+}
+
+/// Runs `call` over the handlers and the game of the world -> None without handlers.
+pub(super) fn with<R>(world: &World, call: impl FnOnce(&Handlers, &Seen<'_>) -> R) -> Option<R> {
+    Some(presentation()?.with(world, call))
 }
 
 /// The simulation's events that cosmetic mods hear.
@@ -126,7 +137,7 @@ impl Presentation {
         // (the physics thread moves the camera too)
         let _interface = Simulating::pause();
         let handlers = self.handlers.lock();
-        let seen = Seen::reading(world);
+        let seen = Seen::showing(world);
         if self.game_begins.swap(false, Ordering::AcqRel) {
             handlers.begin_game();
         }
@@ -149,9 +160,10 @@ pub(crate) struct Screens {
     pub pauses: bool,
 }
 
-/// Calls `call` for the mods' screens, with the game when one is in play. None without a mod that shows something.
+/// Calls `call` for the mods' screens, with the game when one is in play or edited. None without a mod that shows
+/// something.
 fn on_screens<R>(world: &World, call: impl FnOnce(&Handlers, Option<&dyn Game>) -> R) -> Option<R> {
-    let in_play = world.world_record.mGameScreenActive;
+    let in_play = world.world_record.mGameScreenActive || is_edited(world);
     let p = presentation()?;
     Some(p.with(world, |handlers, seen| call(handlers, in_play.then_some(seen as &dyn Game))))
 }
