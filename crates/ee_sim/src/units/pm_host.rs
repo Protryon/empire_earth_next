@@ -77,7 +77,7 @@ impl SurfaceImpact {
                 return None;
             }
             Self::Arrival { distance, ripple } => {
-                let arrived = super::ucn_noted::has_arrived_in(step.world, unit.raw_u64(), distance);
+                let arrived = super::ucn_noted::has_arrived_in(step.world, Some(unit), distance);
                 if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
                     unit.complex.mHasArrived = arrived;
                 }
@@ -507,7 +507,7 @@ impl PmHost for Game<'_> {
                 sim_world,
             );
             let class = class_of(self.owner, obj, sim_world);
-            super::uck_kinds::game::action_changed_in(self.owner, class, obj.raw_u64(), sim_world);
+            super::uck_kinds::game::action_changed_in(self.owner, class, Some(obj), sim_world);
         }
     }
     fn can_stand_on(&mut self, obj: UnitHandle, x: i32, y: i32, sim_world: &crate::World) -> bool {

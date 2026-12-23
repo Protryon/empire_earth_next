@@ -107,7 +107,7 @@ impl Move {
             crate::unit_ids::EEUnitActionID::kActionIdle as i64,
             sim_world,
         );
-        uck_kinds::game::current_action(owner, unit.raw_u64(), false, sim_world);
+        uck_kinds::game::current_action(owner, Some(unit), false, sim_world);
     }
 }
 
