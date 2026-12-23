@@ -148,11 +148,11 @@ impl LaunchEvent {
                 Err(LaunchStep::Flight { transform, yaw, pitch, speed: input.speed, reached })
             }
             Self::Missile(transform) => {
-                h.update_unit_tile(unit, &transform.m, sim_world);
+                h.update_unit_tile(UnitHandle::from_u64(unit), &transform.m, sim_world);
                 Err(LaunchStep::MissileTimers)
             }
             Self::Move(transform, reached) => {
-                h.update_unit_tile(unit, &transform.m, sim_world);
+                h.update_unit_tile(UnitHandle::from_u64(unit), &transform.m, sim_world);
                 Ok(reached)
             }
             Self::Done => Ok(true),
@@ -228,10 +228,10 @@ pub(crate) trait ShotHost: PlacementHost {
     fn initialize_flight(&mut self, unit: u64, missile: bool, sim_world: &mut crate::World) -> bool;
     #[cfg(test)]
     fn initialize_flight(&mut self, unit: u64, missile: bool, sim_world: &mut crate::World) -> bool {
-        let [x, y, z] = self.physical_position(unit, sim_world);
+        let [x, y, z] = self.physical_position(UnitHandle::from_u64(unit), sim_world);
         self.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }), sim_world);
         self.edit_unit(unit, if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed }, sim_world);
-        !missile || self.unit_type_id(unit, sim_world) != UNIT_TYPE_CP_ICBM
+        !missile || self.unit_type_id(UnitHandle::from_u64(unit), sim_world) != UNIT_TYPE_CP_ICBM
     }
 
     fn resolve_arc(
@@ -289,8 +289,8 @@ pub(crate) fn projectile_created<H: ShotHost + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    let mut s = UnitContext { h, class, unit };
-    base_unit_created(s.h, class, unit, sim_world);
+    let mut s = UnitContext { h, class, unit: UnitHandle::from_u64(unit) };
+    base_unit_created(s.h, class, UnitHandle::from_u64(unit), sim_world);
     s.h.initialize_flight(unit, false, sim_world);
     advance(&mut s, sim_world);
 }
@@ -302,8 +302,8 @@ pub(crate) fn missile_created<H: ShotHost + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    let mut s = UnitContext { h, class, unit };
-    base_unit_created(s.h, class, unit, sim_world);
+    let mut s = UnitContext { h, class, unit: UnitHandle::from_u64(unit) };
+    base_unit_created(s.h, class, UnitHandle::from_u64(unit), sim_world);
     if !s.h.initialize_flight(unit, true, sim_world) {
         return;
     }
@@ -332,8 +332,8 @@ impl ProjectileEffects {
             return None;
         }
         let trail = class.links.mTrailEffect;
-        let trail = (!trail.is_null() && unit.complex.mVelocity != 0.)
-            .then(|| super::uc_view::ClassEffect::new(world, trail.raw() as u64));
+        let trail =
+            (!trail.is_null() && unit.complex.mVelocity != 0.).then(|| super::uc_view::ClassEffect::new(world, trail));
         Some(Self { trail })
     }
 
@@ -345,11 +345,11 @@ impl ProjectileEffects {
         sim_world: &mut crate::World,
     ) {
         if self.trail.is_some_and(|link| link.detailed()) {
-            update_trail(h, class, unit, sim_world);
+            update_trail(h, class, UnitHandle::from_u64(unit), sim_world);
         }
         // A trail emission may have changed the unit or its ripple timer.
         if let Some(step) = h.ripple_step(class, unit.into(), true, sim_world) {
-            step.advance(h, class, unit, sim_world);
+            step.advance(h, class, UnitHandle::from_u64(unit), sim_world);
         }
     }
 }
@@ -400,7 +400,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    let s = UnitContext { h, class, unit };
+    let s = UnitContext { h, class, unit: UnitHandle::from_u64(unit) };
     #[cfg(not(test))]
     let Some((target, location)) = crate::combat::cg_context::with_stored_query_for(
         s.h.action_owner(),
@@ -414,16 +414,16 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
     let target = UnitHandle::opt_u64(target);
     #[cfg(test)]
     let (target, location) = {
-        if s.h.passenger_count(unit, sim_world) == 0 {
+        if s.h.passenger_count(UnitHandle::from_u64(unit), sim_world) == 0 {
             return;
         }
         s.h.find_drop(unit)
     };
     let cargo = s.h.unload_first(unit, sim_world);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo }, sim_world);
-    s.h.play_animation(cargo, ANIMATION_FLIGHT, sim_world);
-    s.h.start_unit_action(cargo, ACTION_ADVANCE, sim_world);
-    s.h.unit_action_changed(cargo, sim_world);
+    s.h.play_animation(UnitHandle::from_u64(cargo), ANIMATION_FLIGHT, sim_world);
+    s.h.start_unit_action(UnitHandle::from_u64(cargo), ACTION_ADVANCE, sim_world);
+    s.h.unit_action_changed(UnitHandle::from_u64(cargo), sim_world);
 }
 
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a
@@ -435,22 +435,22 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(
     target: u64,
     sim_world: &crate::World,
 ) -> bool {
-    let s = UnitContext { h, class: None, unit: 0 };
-    let mut part = s.h.complex_handle(target, sim_world);
+    let s = UnitContext { h, class: None, unit: None };
+    let mut part = s.h.complex_handle(UnitHandle::from_u64(target), sim_world);
     let tile = s.h.tile(unit);
     let mut result = false;
-    if part == 0 {
+    if part.is_none() {
         return tile == s.h.tile(target);
     }
     loop {
         let previous = s.h.previous_part(part);
-        if previous == 0 {
+        if previous.is_none() {
             break;
         }
         part = previous;
     }
-    while part != 0 && !result {
-        let Footprint { origin: [tx, ty], size, single_tile } = s.h.footprint(part);
+    while part.is_some() && !result {
+        let Footprint { origin: [tx, ty], size, single_tile } = s.h.footprint(UnitHandle::opt_u64(part));
         if size == 1 {
             result = tile == single_tile;
         } else {
@@ -497,7 +497,15 @@ mod game {
         }
         fn launch_cargo(&mut self, launch: CargoLaunch, sim_world: &mut crate::World) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;
-            launch_shot(self, class, unit, target, at, cargo, sim_world);
+            launch_shot(
+                self,
+                class,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(target),
+                at,
+                UnitHandle::from_u64(cargo),
+                sim_world,
+            );
         }
     }
 }

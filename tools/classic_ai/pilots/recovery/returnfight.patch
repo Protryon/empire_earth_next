@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -926,5 +926,5 @@
+             return
+         end
+-        move(g, cx, cy, g.x, g.y, true)
++        move(g, cx, cy, g.x, g.y, g.role ~= "push")
+         return
+     end

@@ -1202,7 +1202,7 @@ mod tests {
             fields.mObject = 0;
             fields.mTaskArea = 0;
             store.element_mut(object).unwrap().as_object_mut().unwrap().mFields.mArea = 17;
-            let placement = prepare_area(world, Some(manager), effect, 99).unwrap();
+            let placement = prepare_area(world, Some(manager), effect, 99u64).unwrap();
             (manager, object, placement)
         });
         assert_eq!(placement.object, object);

@@ -2,6 +2,7 @@
 //! form call that owns the slot.
 
 use crate::rts::mouse::PointerShape;
+use ee_sim::ids::TechNodeId;
 use ee_sim::World;
 
 use super::command_panel::{ButtonIcon, Command};
@@ -37,9 +38,8 @@ impl<'scope> LiveHost<'_, 'scope> {
             CommandTarget::Command(_) => None,
         }
     }
-    fn node(&self, world: &World) -> Option<usize> {
-        let research = self.research()?;
-        Some(game::research_node(self.call, research.technology, world))
+    fn node(&self, world: &World) -> Option<TechNodeId> {
+        game::current_node(self.call, self.research()?.technology, world)
     }
     fn hot_key_name(&mut self, key: Option<crate::input::hotkeyobj::HotKey>) -> Option<Vec<u8>> {
         ui15a_direct::sbt_hot_key_name(self.call, key?);
@@ -62,7 +62,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     }
 
     fn node_present(&mut self, world: &World) -> bool {
-        self.node(world).is_some_and(|node| node != 0)
+        self.node(world).is_some()
     }
     fn node_kind(&mut self, world: &World) -> i32 {
         self.node(world).map_or(0, |node| uit_direct::sbt_node_kind(node, world) as i32)
@@ -71,7 +71,7 @@ impl ButtonHost for LiveHost<'_, '_> {
         self.node(world).map_or(0, |node| uit_direct::sbt_node_class(node, world))
     }
     fn node_makes_unit(&mut self, world: &World) -> bool {
-        self.node(world).is_some_and(|node| uit_direct::sbt_node_makes_unit(node, world) != 0)
+        self.node(world).is_some_and(|node| uit_direct::sbt_node_makes_unit(node, world))
     }
     fn node_contains(&mut self, unit_type: i64, world: &World) -> bool {
         self.node(world).is_some_and(|node| game::sbt_node_contains(node, unit_type, world))
@@ -83,16 +83,11 @@ impl ButtonHost for LiveHost<'_, '_> {
         self.node(world).map_or(0, |node| uit_direct::sbt_node_calamity(node, world) as u32)
     }
     fn node_calamity_cost(&mut self, world: &World) -> i64 {
-        let calamity = self.node(world).map_or(0, |node| ui15a_direct::sbt_node_calamity_class(node, world));
-        if calamity == 0 {
-            0
-        } else {
-            game::sbt_calamity_cost(calamity, world)
-        }
+        self.node(world)
+            .map_or(0, |node| Ffi.sbt_calamity_cost(uit_direct::sbt_node_calamity(node, world) as u32, world))
     }
     fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32 {
-        let class = Ffi.sbt_calamity_class(calamity.into(), world);
-        Ffi.sbt_calamity_cost(class, world) as i32
+        Ffi.sbt_calamity_cost(calamity, world) as i32
     }
 
     fn class_present(&mut self, class: i64, world: &World) -> bool {
@@ -105,12 +100,10 @@ impl ButtonHost for LiveHost<'_, '_> {
         calls::class_is_gate(self.call, class, world)
     }
     fn class_upgrade_named(&mut self, class: i64, world: &World) -> bool {
-        let class = Ffi.sbt_class(self.call, class, world);
-        Ffi.sbt_class_upgrade_named(class, world)
+        Ffi.sbt_class(self.call, class, world).is_some_and(|class| Ffi.sbt_class_upgrade_named(class, world))
     }
     fn class_population(&mut self, class: i64, world: &World) -> i32 {
-        let class = Ffi.sbt_class(self.call, class, world);
-        Ffi.sbt_class_population(class, world) as i32
+        Ffi.sbt_class(self.call, class, world).map_or(0, |class| Ffi.sbt_class_population(class, world) as i32)
     }
     fn class_name_id(&mut self, class: i64, world: &World) -> i64 {
         calls::class_name_id(self.call, class, world)
@@ -126,23 +119,19 @@ impl ButtonHost for LiveHost<'_, '_> {
         views::group_unit_type(&self.views(world), index).unwrap_or(0)
     }
     fn held_power(&mut self, index: u32, world: &World) -> i64 {
-        let unit = Ffi.sbt_unit(index.into(), world);
-        Ffi.sbt_unit_power(unit, world)
+        self.power(index, world)
     }
     fn power(&mut self, index: u32, world: &World) -> i64 {
-        let unit = Ffi.sbt_unit(index.into(), world);
-        Ffi.sbt_unit_get_power(unit, world)
+        Ffi.sbt_unit(index, world).map_or(0, |unit| Ffi.sbt_unit_power(unit, world))
     }
     fn is_cloaked(&mut self, index: u32, world: &World) -> bool {
-        let unit = Ffi.sbt_unit(index.into(), world);
-        Ffi.sbt_unit_cloaked(unit, world)
+        Ffi.sbt_unit(index, world).is_some_and(|unit| Ffi.sbt_unit_cloaked(unit, world))
     }
     fn is_priest(&mut self, index: u32, world: &World) -> bool {
         calls::is_priest(&mut Ffi, index, world)
     }
     fn conversion_cost(&mut self, index: u32, world: &World) -> i32 {
-        let unit = Ffi.sbt_unit(index.into(), world);
-        Ffi.sbt_conversion_cost(unit, world) as i32
+        Ffi.sbt_unit(index, world).map_or(0, |unit| Ffi.sbt_conversion_cost(unit, world) as i32)
     }
     fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool {
         Ffi.sbt_in_fanatic_set(self.call, unit_type, world)

@@ -2236,7 +2236,7 @@ impl Completion {
                             let traffic = Query::Class(ClassField::AirTrafficType).get(step.world, self.part);
                             if traffic != 0 {
                                 let airport = step.world.units().id_of_handle(self.part);
-                                let control = super::uc_view::player_atc(step.world, player.raw_u64(), traffic);
+                                let control = super::uc_view::player_atc(step.world, Some(player), traffic);
                                 if let Some((control, airport)) = control.zip(airport) {
                                     super::atc::add_airport_in(step.world, control, airport);
                                 }
@@ -3316,7 +3316,7 @@ pub mod game {
             m: &[[f32; 4]; 4],
             sim_world: &mut crate::World,
         ) -> bool {
-            crate::units::uc_body::EditTarget::Direct(UnitHandle::opt_u64(unit))
+            crate::units::uc_body::EditTarget::Direct(unit)
                 .set_transform_in(self.world_owner(), *m, sim_world)
                 .is_some()
         }

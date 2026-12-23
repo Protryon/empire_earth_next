@@ -834,7 +834,7 @@ impl SelectionEdit {
                         crate::units::goals::extend_rally_timer(world, airport.raw_u64(), queue);
                     }
                 }
-                Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, UnitHandle::opt_u64(unit), locked),
+                Self::Gate { locked } => crate::units::uc_rest::set_gate_lock(world, unit, locked),
                 Self::Behavior { index } => {
                     let changeable = world
                         .units()

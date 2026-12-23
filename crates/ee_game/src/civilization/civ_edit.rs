@@ -9,6 +9,8 @@ use std::sync::{Mutex, MutexGuard};
 use ee_sim::tech::civ::ee_tech_civ_count_in_category;
 
 use crate::civilization::civ_whole::{CivCatalog, CivGame, IDS_DEFAULT_CIVILIZATION};
+use crate::civilization::CivSource;
+use crate::ui_runtime::world_form::FormKey;
 
 /// Picks and their balance change together. Never hold the lock across host
 /// calls, which may ask the builder to format another upgrade.
@@ -21,8 +23,8 @@ pub(super) struct Choices {
 
 #[derive(Debug)]
 pub struct Editable {
-    /// The player, editor, or menu key owning the civilization being edited.
-    pub civ: usize,
+    /// Whose civilization is edited (none without a current player: it counts as empty).
+    civ: Option<CivSource>,
     /// The player (the low byte of the player id; the creator's 0) the request names.
     pub player: u8,
     /// `Some(unlimited)` for the creator.
@@ -36,7 +38,7 @@ impl Editable {
     /// creator's (`EECBCivilizationCreator(civ, unlimited)`: player 0, no points when unlimited).
     pub fn new<H: CivGame>(
         h: &mut H,
-        civ: usize,
+        civ: Option<CivSource>,
         player: u8,
         creator: Option<bool>,
         sim_world: &ee_sim::World,
@@ -45,11 +47,14 @@ impl Editable {
             civ,
             player,
             creator,
-            editor: crate::ui_runtime::world_form::editor_owner(civ),
+            editor: match civ {
+                Some(CivSource::Editor(form)) => crate::ui_runtime::world_form::editor_civ(form),
+                _ => None,
+            },
             choices: Mutex::default(),
         };
         e.reset_to_start(h, sim_world);
-        let name = h.civilization_name(civ, sim_world);
+        let name = e.read(|civ| h.civilization_name(civ, sim_world));
         e.choices().name = name;
         if creator == Some(true) {
             e.choices().points = 0;
@@ -57,8 +62,13 @@ impl Editable {
         e
     }
 
-    pub(super) fn retained_editor(&self, key: usize) -> Option<crate::ui_runtime::world_form::EditorCiv> {
-        if key == self.civ {
+    /// `f` of the civilization being edited.
+    fn read<R: Default>(&self, f: impl FnOnce(CivSource) -> R) -> R {
+        self.civ.map(f).unwrap_or_default()
+    }
+
+    pub(super) fn retained_editor(&self, form: FormKey) -> Option<crate::ui_runtime::world_form::EditorCiv> {
+        if self.civ == Some(CivSource::Editor(form)) {
             self.editor.clone()
         } else {
             None
@@ -111,14 +121,14 @@ impl Editable {
     /// `ResetToStart`: the default name, the civilization's points, nothing picked.
     pub fn reset_to_start<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) {
         let name = h.string(IDS_DEFAULT_CIVILIZATION).text;
-        let points = h.available_points(self.civ, sim_world);
+        let points = self.read(|civ| h.available_points(civ, sim_world));
         *self.choices() = Choices { name, points, upgrades: Vec::new() };
     }
 
     /// `PickedInCategory`: the upgrades of its category picked here and owned by the civilization.
     pub fn picked_in_category<H: CivCatalog>(&self, h: &mut H, upgrade: u32, sim_world: &ee_sim::World) -> u32 {
         let here = ee_tech_civ_count_in_category(upgrade, &self.choices().upgrades) as u32;
-        let owned = ee_tech_civ_count_in_category(upgrade, &h.purchased_upgrades(self.civ, sim_world)) as u32;
+        let owned = ee_tech_civ_count_in_category(upgrade, &self.purchased(h, sim_world)) as u32;
         owned.wrapping_add(here)
     }
 
@@ -129,7 +139,7 @@ impl Editable {
             return true;
         }
         if h.is_multiplayer() {
-            h.is_unchanged(self.civ, sim_world)
+            self.is_unchanged(h, sim_world)
         } else {
             h.game_result(sim_world) == 0
         }
@@ -149,7 +159,7 @@ impl Editable {
         if self.unlimited() {
             self.choices().points
         } else {
-            h.max_points(self.civ, sim_world)
+            self.read(|civ| h.max_points(civ, sim_world))
         }
     }
 
@@ -198,13 +208,13 @@ impl Editable {
         if !self.choices().upgrades.is_empty() {
             return true;
         }
-        let civ_name = h.civilization_name(self.civ, sim_world);
+        let civ_name = self.read(|civ| h.civilization_name(civ, sim_world));
         self.choices().name != civ_name
     }
 
     /// `GetIsUnchanged`: the civilization's flag.
     pub fn is_unchanged<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> bool {
-        h.is_unchanged(self.civ, sim_world)
+        self.read(|civ| h.is_unchanged(civ, sim_world))
     }
 
     /// `GetName`.
@@ -219,6 +229,10 @@ impl Editable {
 
     /// `GetCivilizationUpgrades`: the civilization's purchased upgrades.
     pub fn civilization_upgrades<H: CivGame>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<u32> {
-        h.purchased_upgrades(self.civ, sim_world)
+        self.purchased(h, sim_world)
+    }
+
+    fn purchased<H: CivCatalog>(&self, h: &mut H, sim_world: &ee_sim::World) -> Vec<u32> {
+        self.read(|civ| h.purchased_upgrades(civ, sim_world))
     }
 }

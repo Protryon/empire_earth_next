@@ -2,25 +2,14 @@
 //! Command layout lives in [`crate::hud::command_panel`].
 //! State reads and writes resolve the registered group independently. Units are transient handles.
 
-use std::num::NonZeroUsize;
-
 use crate::hud::command_panel::{Command, PanelMode};
 use crate::input::mouse_modes::MouseMode;
+use ee_sim::ids::UnitHandle;
 use ee_sim::World;
 
 /// A unit in the arena for the length of one panel call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PanelUnit(NonZeroUsize);
-
-impl PanelUnit {
-    pub fn from_handle(handle: usize) -> Option<Self> {
-        NonZeroUsize::new(handle).map(Self)
-    }
-
-    pub fn handle(self) -> usize {
-        self.0.get()
-    }
-}
+pub struct PanelUnit(pub(crate) UnitHandle);
 
 /// What decides the panel's mode for a unit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

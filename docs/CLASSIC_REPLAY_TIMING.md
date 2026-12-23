@@ -2,10 +2,39 @@
 
 The [earlier performance work](CLASSIC_SAVE_REPLAY.md#performance-on-the-same-battles)
 also helped in longer runs through the middle of the game.
-All 200 timed replays matched their uninterrupted games,
+All 232 timed replays matched their uninterrupted games,
 including AI state and simulation checksums. We [replay
 each save](../tools/classic_ai/replay_timing.py) two or four
 times per executable.
+
+## Direct comparison over 105 game minutes
+
+Across [four passes on each of two maps](classic_pressure_netleaf.csv)
+the newer simulator ran **54.60% faster** than `f540575408`.
+The average time to play from minute 45 to 150 fell from
+268.50 seconds to 173.67 seconds. This saved 94.83 seconds
+per game before loading. Seed 888 gained 54.17% and seed
+889 gained 55.09%. Every pair improved. Mean peak memory
+fell from 300.1 to 181.6 MiB per game.
+
+| Measure | `f540575408` | `e36e8e30d7` | Throughput change |
+|---|---:|---:|---:|
+| Simulation speed | 23.46× | 36.27× | +54.60% |
+| With startup | 21.37× | 33.87× | +58.49% |
+| Total simulation seconds | 2,147.98 | 1,389.37 | +54.60% |
+| Total seconds with load and startup | 2,358.19 | 1,487.87 | +58.49% |
+| Total child CPU seconds | 2,327.76 | 1,467.36 | +58.64% |
+
+The [last step on the same long games](classic_pressure_longleaf.csv)
+from `855379d01a` to `e36e8e30d7` accounted for a 15.02%
+gain, from 31.55× to 36.29× real time. The total simulation
+seconds fell from 1,597.44 to 1,388.78. With startup the
+totals fell from 1,689.08 to 1,480.90 seconds, a 14.06%
+gain. Mean peak memory rose from 168.6 to 181.8 MiB.
+Each of these two comparisons passed 118,016 checks,
+including both AI states. The direct comparison measures
+the full change without multiplying results from separate
+sets of runs.
 
 ## The next simulator batch
 
@@ -168,7 +197,7 @@ accounts for the local input counter resetting on load.
 
 Use a save both releases can read. We discarded an initial
 check with a 0.301 file because the 0.300 executable could
-not start that game. Both long tests use 0.300 saves. The
+not start that game. The long tests use 0.300 saves. The
 later executable read these older saves. All late comparisons
 use 0.301 saves.
 
@@ -308,4 +337,26 @@ for spec in '888 0' '889 8'; do
     jobs+=("$!")
 done
 wait_all "${jobs[@]}"
+```
+
+The last two tests use the same early checkpoint. Run
+each pair on its listed CPUs.
+
+```bash
+group_base ebc298f42b
+for spec in 'longleaf 855379d01a 0' 'netleaf f540575408 6'; do
+    read -r out before first <<<"$spec"
+    jobs=()
+    for n in 888 889; do
+        cpu=$((first + 8*(n-888)))
+        python3 -I tools/classic_ai/replay_timing.py "$work/$out/$n" \
+            --source "$work/early/selfplan/$n" --incumbent "$base" \
+            --runner "$runner" --at-ms 2700000 --rounds 4 \
+            --source-exe "$bin/ee-sim-7b5928825a" \
+            --before "$bin/ee-sim-$before" --after "$bin/ee-sim-e36e8e30d7" \
+            --cpus "$cpu" "$((cpu+1))" &
+        jobs+=("$!")
+    done
+    wait_all "${jobs[@]}"
+done
 ```
