@@ -100,7 +100,7 @@ fn replays_the_golden() {
                     .iter()
                     .filter(|a| matches!(a,Pending::Action(value) if Some(value.id())==last))
                     .count();
-                actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+                actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
             }
             "undo" => assert_eq!(Some(actions.undo(&mut h, sim_world).to_string().as_str()), *result, "{header}"),
             "redo" => {
@@ -179,7 +179,7 @@ fn minimap_and_game_actions_read_the_dispatch_session_including_redo() {
     second.camera.set_free(true);
     actions.post_minimap(MinimapAction::Camera(Ge2DPoint { x: 1., y: 2. }));
     actions.post(&mut host, 5);
-    actions.process(&mut host, crate::sim_world::cell(), &first, sim_world);
+    actions.process(&mut host, crate::sim_world::cell(), &first, &mut released());
     assert_eq!(actions.undo(&mut host, sim_world), 0);
     assert_eq!(actions.redo(&mut host, &second, sim_world), 0);
     assert_eq!(host.3, [false, false, true]);
@@ -192,7 +192,7 @@ fn undo_and_redo_move_an_action_between_the_lists() {
     let mut h = Record::default();
     assert_eq!(actions.undo(&mut h, sim_world), EE_SCREENS_ACTION_NONE);
     actions.post(&mut h, 5);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(actions.undo(&mut h, sim_world), 0);
     assert_eq!((actions.len(Queue::Undo), actions.len(Queue::Redo)), (0, 1));
     assert_eq!(actions.redo(&mut h, &Default::default(), sim_world), 0);
@@ -205,7 +205,7 @@ fn nothing_queued_takes_no_lock() {
     let sim_world = &mut ee_sim::World::new();
     let actions = Actions::new();
     let mut h = Record::default();
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert!(h.0.is_empty());
 }
 
@@ -220,7 +220,7 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     actions.post(&mut h, 9);
     actions.post_minimap(drag);
     assert_eq!(actions.len(Queue::Actions), 3);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(
         h.0,
         [
@@ -235,7 +235,7 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     assert_eq!(actions.len(Queue::Undo), 1);
     actions.post_minimap(order);
     actions.clear(&mut h, Queue::Actions, sim_world);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.1.len(), 2);
     assert_eq!(h.0.len(), 5);
 }
@@ -256,7 +256,7 @@ fn transferred_save_action_is_released_once_even_if_never_run() {
     let accepted = save();
     let accepted_id = accepted.handle();
     actions.post_owned(accepted);
-    actions.process(&mut host, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut host, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(actions.undo(&mut host, sim_world), 0);
     assert!(with_fields(accepted_id, |_| ()).is_some());
     actions.clear(&mut host, Queue::Redo, sim_world);
@@ -272,13 +272,13 @@ fn lobby_transitions_run_in_order_and_are_cancellable_without_reference_counts()
     let mut h = Record::default();
     actions.post_lobby(LobbyTransition::Open);
     actions.post_lobby(LobbyTransition::StartHostedGame);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.0, [(EE_SCREENS_ACTION_LOCK, 0), (EE_SCREENS_ACTION_UNLOCK, 0)]);
     assert_eq!(h.2, [(1, LobbyTransition::Open), (1, LobbyTransition::StartHostedGame)]);
     assert_eq!(actions.len(Queue::Undo), 0);
     actions.post_lobby(LobbyTransition::ReturnFromGame);
     actions.clear(&mut h, Queue::Actions, sim_world);
-    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), sim_world);
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
     assert_eq!(h.2.len(), 2);
     assert_eq!(h.0.len(), 2);
 }
@@ -342,11 +342,73 @@ fn posted_pause_survives_the_poster_until_run_or_cancellation() {
         release(pause, sim_world);
         assert!(with_fields(pause, |_| ()).is_some());
         if run {
-            actions.process(&mut host, crate::sim_world::cell(), &Default::default(), sim_world);
+            actions.process(&mut host, crate::sim_world::cell(), &Default::default(), &mut released());
         } else {
             actions.clear(&mut host, Queue::Actions, sim_world);
         }
         assert_eq!(host.ran, run);
         assert!(with_fields(pause, |_| ()).is_none());
     }
+}
+
+/// A finished migration plays the ticks that are owed before it chooses a host, and each tick takes the World. It
+/// aborted the game while the whole batch held it.
+#[test]
+fn an_action_is_prepared_with_the_world_let_go_and_keeps_its_place() {
+    const WAITS: Action = 6;
+    #[derive(Default)]
+    struct Host(Vec<(&'static str, Action)>);
+    impl ActionHost for Host {
+        fn lobby(&mut self, _: LobbyTransition, _: &ee_sim::World) {}
+        fn minimap(&mut self, _: MinimapAction, _: &SharedWorld, _: &mut ee_sim::World) {}
+        fn run(&mut self, action: Action, _: &SharedWorld, _: &mut ee_sim::World) {
+            self.0.push(("run", action));
+        }
+        fn retain(&mut self, _: Action) {}
+        fn release(&mut self, action: Action, _: &mut ee_sim::World) {
+            self.0.push(("release", action));
+        }
+        fn undoable(&mut self, _: Action) -> bool {
+            false
+        }
+        fn undo(&mut self, _: Action, _: &mut ee_sim::World) {}
+        fn with_batch(&mut self, run: impl FnOnce(&mut Self)) {
+            self.0.push(("lock", 0));
+            run(self);
+            self.0.push(("unlock", 0));
+        }
+        fn needs_preparation(&mut self, action: Action) -> bool {
+            action == WAITS
+        }
+        fn prepare(&mut self, action: Action, world: &mut ReleasedWorld<'_>) {
+            // The nested access was a panic.
+            world.command(|_| self.0.push(("prepare", action)));
+        }
+    }
+    let actions = Actions::new();
+    let mut h = Host::default();
+    for action in [5, WAITS, 7] {
+        actions.post(&mut h, action);
+    }
+    actions.process(&mut h, crate::sim_world::cell(), &Default::default(), &mut released());
+    assert_eq!(
+        h.0,
+        [
+            ("lock", 0),
+            ("run", 5),
+            ("release", 5),
+            ("unlock", 0),
+            ("prepare", WAITS),
+            ("lock", 0),
+            ("run", WAITS),
+            ("release", WAITS),
+            ("run", 7),
+            ("release", 7),
+            ("unlock", 0)
+        ]
+    );
+}
+
+fn released() -> ReleasedWorld<'static> {
+    ReleasedWorld::new(crate::sim_world::cell())
 }

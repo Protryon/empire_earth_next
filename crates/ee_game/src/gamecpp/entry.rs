@@ -586,7 +586,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                     {
                         initialized = false;
                     }
-                    world.command(|sim_world| super::startup::clear_game(world, sim_world));
+                    super::startup::clear_game(world, &mut crate::sim_world::ReleasedWorld::new(world));
                     shared.begin_shutdown();
                     ee_base::util::system::shutdown(initialized);
                     super::startup::release_data_path();

@@ -244,7 +244,7 @@ fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64) 
 }
 
 /// Waits for the graphics thread to pause after asking it to.
-fn pause_graphics() {
+pub(crate) fn pause_graphics() {
     super::gfx_resume_pause(false);
     let mut started = crate::rts::graphics::is_paused();
     while !started {
@@ -598,26 +598,23 @@ pub fn stop_sounds() {
 }
 
 /// EEClearGame: graphics and physics paused, the scene released, the communications deleted, the world and the
-/// game state cleared under the world lock.
-pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+/// game state cleared. The renderer and the media loader are waited for with the World let go: both take it.
+pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut crate::sim_world::ReleasedWorld<'_>) {
     pause_graphics();
     stop_physics_timer(owner);
-    // The queue barrier below cannot wait on a second world writer.
-    super::render_object::release_scene(owner, sim_world);
+    // What this edit asks of the loader goes ahead of the barrier.
+    world.command(|sim_world| super::render_object::release_scene(owner, sim_world));
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    // What this edit has asked of the loader goes ahead of the barrier.
-    (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
     crate::preload::ee_preload_wait_for_queue(&owner.preload);
     if super::net::present() {
         super::comm_delete(true);
     }
-    let w = crate::gamecpp::records::world_handle(&sim_world.shared);
-    crate::gamecpp::app_direct::world_write_lock(w, true);
-    super::world::clear_g_world(owner, sim_world);
-    crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    owner.physics().post_init();
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
-    crate::gamecpp::app_direct::world_write_lock(w, false);
+    world.command(|sim_world| {
+        super::world::clear_g_world(owner, sim_world);
+        crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
+        owner.physics().post_init();
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = false);
+    });
 }
 
 /// EEInitializePart2: the game threads and the saved game's persistent sections.

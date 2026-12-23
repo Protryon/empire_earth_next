@@ -6,6 +6,7 @@
 
 use std::sync::Mutex;
 
+use crate::sim_world::ReleasedWorld;
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_runtime::ui_game::*;
@@ -90,20 +91,22 @@ pub(crate) fn change_rasterizer<C: Cpp + ?Sized>(
 /// queued actions.
 pub(crate) fn update_interface<C: Cpp + ?Sized>(
     c: &mut C,
-    process: impl FnOnce(&mut C, &mut ee_sim::World),
-    sim_world: &mut ee_sim::World,
+    process: impl FnOnce(&mut C, &mut ReleasedWorld<'_>),
+    world: &mut ReleasedWorld<'_>,
 ) {
-    c.keyboard_refresh();
-    c.mouse_input_lock_enter();
-    c.mouse_refresh();
-    c.mouse_update();
-    c.mouse_input_lock_leave();
-    c.world_read_lock();
-    if !c.lobby_shown() {
-        c.manager_update_ui(sim_world);
-    }
-    c.world_read_unlock();
-    process(c, sim_world);
+    world.command(|sim_world| {
+        c.keyboard_refresh();
+        c.mouse_input_lock_enter();
+        c.mouse_refresh();
+        c.mouse_update();
+        c.mouse_input_lock_leave();
+        c.world_read_lock();
+        if !c.lobby_shown() {
+            c.manager_update_ui(sim_world);
+        }
+        c.world_read_unlock();
+    });
+    process(c, world);
 }
 
 /// A message's text from the language strings (the original's `GetString` then `DisplayMessage`).

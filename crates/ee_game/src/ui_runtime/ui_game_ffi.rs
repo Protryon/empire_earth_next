@@ -1,5 +1,6 @@
 //! Game starts and the UI loop run against the original queue owner.
 
+use crate::sim_world::ReleasedWorld;
 use crate::ui_runtime::ui_game;
 use crate::ui_runtime::ui_thread::UiHost;
 
@@ -51,7 +52,7 @@ impl ui_game::UiQueue for GameHost<'_> {
             }
             ui_game::QueueOp::SimRun => crate::ui_host::ui15a_direct::ug_sim_run() as i64,
             ui_game::QueueOp::OwedTicks => {
-                self.0.owner.physics().run_owed_ticks();
+                self.0.owner.physics().run_owed_ticks(&mut ReleasedWorld::new(self.0.owner));
                 0
             }
             ui_game::QueueOp::UnloadMedia => {
@@ -61,6 +62,9 @@ impl ui_game::UiQueue for GameHost<'_> {
             ui_game::QueueOp::WaitPreload => {
                 crate::preload::ee_preload_wait_for_queue(&self.0.owner.preload);
                 0
+            }
+            ui_game::QueueOp::LoadScenDefault => {
+                crate::ui_host::ui15a_direct::ug_load_scendefault(&mut ReleasedWorld::new(self.0.owner), self.0.owner)
             }
             _ => crate::ui_runtime::ui_objects_ffi::queue_op(self.0, op as u32, a)
                 .or_else(|| {
@@ -79,9 +83,9 @@ impl ui_game::UiQueue for GameHost<'_> {
         self.0.session.camera.free()
     }
 
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
-        crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session, sim_world);
+        crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session, world);
     }
 
     fn begin_message(&mut self) {

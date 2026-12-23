@@ -101,8 +101,8 @@ impl<F: FnMut(u32, i64, i64, i64) -> i64> UiQueue for Log<F> {
         let sim_world = &mut ee_sim::World::new();
         self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
     }
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
+        world.command(|world| self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, world));
     }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
@@ -189,8 +189,8 @@ impl UiQueue for Replay {
         let sim_world = &mut ee_sim::World::new();
         self.op(EE_SCREENS_UG_OP_FREE_CAMERA, 0, 0, 0, sim_world) != 0
     }
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World) {
-        self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, sim_world);
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>) {
+        world.command(|world| self.op(EE_SCREENS_UG_OP_UPDATE_INTERFACE, 0, 0, 0, world));
     }
     fn dispatch(&mut self, m: Posted, sim_world: &mut ee_sim::World) {
         self.op(EE_SCREENS_UG_OP_HANDLE, i64::from(m.message), m.first as i64, m.second as i64, sim_world);
@@ -294,12 +294,16 @@ fn golden_ui_members() {
         if matches!(head[0], "M" | "C" | "X" | "R") {
             ops = loader_before_lock(ops);
         }
+        if head[0] == "E" {
+            // The original held the World's lock over the reload. Each edit takes it for itself now.
+            ops.retain(|o| o[0] != i64::from(EE_SCREENS_UG_OP_WORLD_LOCK));
+        }
         let mut h = Replay { ops, at: 0, line: k + 1 };
         match head[0] {
             "M" => leave_map(&mut h, args[0], args[1] != 0, &mut released()),
             "C" => cancel_game(&mut h, &mut released()),
             "X" => close_scenario_editor(&mut h, &mut released()),
-            "E" => enter_scenario_editor(&mut h, args[0] != 0, sim_world),
+            "E" => enter_scenario_editor(&mut h, args[0] != 0, &mut released()),
             "L" => start_loading_from_editor(&mut h, sim_world),
             "B" => show_civilization_builder(&mut h, args[0], args[1] != 0, args[2] != 0, sim_world),
             "R" => restart_game(&mut h, &mut released()),
@@ -417,7 +421,6 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
             | EE_SCREENS_UG_OP_SLEEP
             | EE_SCREENS_UG_OP_PHYSICS_POST
             | EE_SCREENS_UG_OP_OWED_TICKS
-            | EE_SCREENS_UG_OP_WORLD_LOCK
             | EE_SCREENS_UG_OP_LOAD_SCENDEFAULT => Some((op, a)),
             _ => None,
         })
@@ -426,17 +429,7 @@ fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world()
     let wait = (EE_SCREENS_UG_OP_SLEEP, 1);
     assert_eq!(
         events,
-        [
-            poll,
-            wait,
-            poll,
-            wait,
-            poll,
-            (EE_SCREENS_UG_OP_OWED_TICKS, 0),
-            (EE_SCREENS_UG_OP_WORLD_LOCK, 1),
-            (EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0),
-            (EE_SCREENS_UG_OP_WORLD_LOCK, 0)
-        ]
+        [poll, wait, poll, wait, poll, (EE_SCREENS_UG_OP_OWED_TICKS, 0), (EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0)]
     );
     h.ops.clear();
     enter_editor_request(&mut h, false, &mut released());
@@ -496,7 +489,7 @@ impl UiQueue for RunningGame {
                 return i64::from(self.ticking.load(std::sync::atomic::Ordering::Acquire));
             }
             QueueOp::Sleep => std::thread::sleep(std::time::Duration::from_millis(1)),
-            QueueOp::NewServer | QueueOp::NewClient | QueueOp::WaitPreload => {
+            QueueOp::NewServer | QueueOp::NewClient | QueueOp::WaitPreload | QueueOp::LoadScenDefault => {
                 self.worker().join().unwrap();
                 self.joined.push(op);
             }
@@ -504,7 +497,7 @@ impl UiQueue for RunningGame {
         }
         0
     }
-    fn update_interface(&mut self, _: &mut ee_sim::World) {}
+    fn update_interface(&mut self, _: &mut ReleasedWorld<'_>) {}
     fn free_camera(&mut self) -> bool {
         false
     }
@@ -540,7 +533,7 @@ fn a_message_that_stops_the_game_lets_the_other_threads_finish() {
             .unwrap_or_else(|e| panic!("message {message:#x} never finished: {e}"));
         let session_and_loader = match message {
             0x408 => 1, // the load clears the map itself, later, on the loader
-            0x411 => 0,
+            0x411 => 1, // the reload waits for the loader
             _ => 2,
         };
         assert_eq!(joined, session_and_loader, "message {message:#x}");

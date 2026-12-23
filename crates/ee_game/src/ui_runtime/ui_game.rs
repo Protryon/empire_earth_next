@@ -309,13 +309,14 @@ pub enum QueueOp {
     ServerLost = EE_SCREENS_UG_OP_SERVER_LOST as isize,
     UnloadMedia = EE_SCREENS_UG_OP_UNLOAD_MEDIA as isize,
     WaitPreload = EE_SCREENS_UG_OP_WAIT_PRELOAD as isize,
+    LoadScenDefault = EE_SCREENS_UG_OP_LOAD_SCENDEFAULT as isize,
 }
 
 /// Receive a message and both parameters while the loop owns the queue lock.
 pub trait UiQueue: UiHost {
     /// Queue and timer operations must run outside the world gate.
     fn queue_op(&mut self, op: QueueOp, a: i64) -> i64;
-    fn update_interface(&mut self, sim_world: &mut ee_sim::World);
+    fn update_interface(&mut self, world: &mut ReleasedWorld<'_>);
     fn free_camera(&mut self) -> bool;
     fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World);
     fn receive(&mut self) -> Option<Posted>;
@@ -380,7 +381,7 @@ pub fn run(h: &mut (impl GameLoader + UiQueue), owner: &crate::sim_world::WorldC
         if h.queue_op(QueueOp::Updating, 0) != 0 && h.queue_op(QueueOp::Quitting, 0) == 0 {
             // Menu actions can also run while processing the interface update.
             crate::gamecpp::net::before_local_delivery(|| {
-                owner.command(|sim_world| h.update_interface(sim_world));
+                h.update_interface(&mut ReleasedWorld::new(owner));
             });
         }
         if !h.free_camera() {
@@ -488,7 +489,7 @@ pub(crate) fn enter_editor_request(h: &mut impl UiQueue, load: bool, world: &mut
         wait_for_physics_stop(h, world);
         h.queue_op(QueueOp::OwedTicks, 0);
     }
-    world.command(|world| enter_scenario_editor(h, load, world));
+    enter_scenario_editor(h, load, world);
 }
 
 /// The physics' timer stopped (message 0x402) and waited for. Its last tick takes the World, so this thread must have
@@ -619,20 +620,27 @@ pub fn close_scenario_editor(h: &mut impl UiQueue, world: &mut ReleasedWorld<'_>
 
 /// `EEUserInterface::EnterScenarioEditor` (0x277315): the editor form made and swapped in at the menu's size
 /// (ScenDefault reloaded when asked, a failed load reported; else the one-shot sounds stopped), the mini map
-/// redrawn, the game, music and ambient sounds paused, the graphics resumed when paused.
-pub fn enter_scenario_editor(h: &mut impl UiHost, load: bool, sim_world: &mut ee_sim::World) {
-    let mut result = 0;
-    op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
+/// redrawn, the game, music and ambient sounds paused, the graphics resumed when paused. The reload waits for the media
+/// loader, which takes the World for each media still queued, so it stands between two edits.
+fn enter_scenario_editor(h: &mut impl UiQueue, load: bool, world: &mut ReleasedWorld<'_>) {
+    h.queue_op(QueueOp::Graphics, 1);
+    world.command(|world| open_editor(h, load, world));
+    let result = if load { h.queue_op(QueueOp::LoadScenDefault, 0) as i32 } else { 0 };
+    world.command(|world| show_editor(h, result, world));
+}
+
+fn open_editor(h: &mut impl UiHost, load: bool, sim_world: &mut ee_sim::World) {
     op(h, EE_SCREENS_UG_OP_CREATE_EDITOR, 0, sim_world);
     h.op(EE_SCREENS_UG_OP_RESIZE_MENU, 0, 1, 0, sim_world);
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
     op(h, EE_SCREENS_UG_OP_SCREEN_INACTIVE, 0, sim_world);
     if load {
         op(h, EE_SCREENS_UG_OP_PHYSICS_INIT, 1, sim_world);
-        result = op(h, EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0, sim_world) as i32;
     } else {
         op(h, EE_SCREENS_UG_OP_STOP_ONE_SHOTS, 0, sim_world);
     }
+}
+
+fn show_editor(h: &mut impl UiHost, result: i32, sim_world: &mut ee_sim::World) {
     if op(h, EE_SCREENS_UG_OP_NOT_MAIN, 0, sim_world) != 0 {
         op(h, EE_SCREENS_UG_OP_POP, 0, sim_world);
     }
@@ -641,7 +649,6 @@ pub fn enter_scenario_editor(h: &mut impl UiHost, load: bool, sim_world: &mut ee
         op(h, EE_SCREENS_UG_OP_LOAD_ERROR, 0, sim_world);
     }
     op(h, EE_SCREENS_UG_OP_MINI_MAP, 0, sim_world);
-    op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_EDITOR_PAUSES, 0, sim_world);
     if op(h, EE_SCREENS_UG_OP_GRAPHICS_PAUSED, 0, sim_world) != 0 {
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);

@@ -58,9 +58,9 @@ fn changes_the_rasterizer() {
 
 #[test]
 fn updates_the_interface() {
-    let sim_world = &mut ee_sim::World::new();
+    let world = &mut ReleasedWorld::new(crate::sim_world::cell());
     let mut f = Fake::default();
-    update_interface(&mut f, |f, _| f.actions_process(), sim_world);
+    update_interface(&mut f, |f, _| f.actions_process(), world);
     assert_eq!(
         f.calls(),
         "keyboard_refresh()\nmouse_input_lock_enter()\nmouse_refresh()\nmouse_update()\nmouse_input_lock_leave()\n\
@@ -68,7 +68,7 @@ fn updates_the_interface() {
     );
     let mut f = Fake::default();
     f.answer("lobby_shown", &[1]);
-    update_interface(&mut f, |f, _| f.actions_process(), sim_world);
+    update_interface(&mut f, |f, _| f.actions_process(), world);
     assert!(!f.calls().contains("manager_update_ui"));
 }
 
