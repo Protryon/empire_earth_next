@@ -1,0 +1,5 @@
+seed,seat,start_ms,end_ms,checks,no_training,threatened,requested_in_stock,requested_in_budget,alternative,all_gold,weak,multiple,different,first_ms,size,requests,stock,goal,choices,available
+1075,2,3600060,8940053,156,88,31,86,0,0,0,0,0,0,,,,,,,
+1078,2,3600060,8940053,345,204,186,175,0,3,0,3,3,0,8895365,1,20,4306/2029/135/1789/1561,3168/0/0/1650/1650,cav04_bronze_spear_cavalry/inf04_javelin/arch04_chariot_archer/arch04_elephant_archer/cav04_war_elephant,arch04_chariot_archer=3/arch04_elephant_archer=3/cav04_bronze_spear_cavalry=3/cav04_war_elephant=3/inf04_javelin=3
+1081,1,3600060,8940053,187,80,2,80,0,33,33,0,0,0,,,,,,,
+1083,2,3600060,8940053,142,77,0,68,0,17,11,0,0,0,,,,,,,

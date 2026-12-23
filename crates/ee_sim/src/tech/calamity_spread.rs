@@ -66,7 +66,7 @@ fn next(
         if caster.is_some() && class.kind == kind::AE_MIND_CONTROL {
             return Some(Action::Infect(unit));
         }
-        let from = caster.map_or(Roster::Slot(0), |caster| Roster::OwnerOf(caster.raw_u64())).resolve_key(world);
+        let from = caster.map_or(Roster::Slot(0), |_| Roster::OwnerOf(caster)).resolve_key(world);
         let Some(to) = row.rts.mPlayer.map(|id| world.player_key(id)) else { continue };
         if from == to {
             continue;

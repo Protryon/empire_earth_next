@@ -1,0 +1,5 @@
+seed,seat,end_ms,first_ms,changed_ms,orders,initial,targets,follow_ms,town_ms,old_hits,old_old_target,old_new_target,old_damage,old_lost,old_citizens,old_deposits,new_hits,new_old_target,new_new_target,new_damage,new_lost,new_citizens,new_deposits
+1078,2,7740032,4393277,4393391,8,3,1,60000,600000,17,4,6,400,3,21,5699,11,0,9,287,3,36,5648
+1112,1,7560026,4916024,4916651,20,1,1,60000,600000,3,2,0,35,1,0,10608,5,0,3,117,1,1,10583
+1115,2,7020008,5559839,5560466,2,1,1,60000,600000,5,0,0,130,1,9,9744,5,0,5,125,1,1,10025
+1108,1,8160008,4619510,4619966,2,2,1,60000,600000,2,0,0,40,2,0,12564,20,0,4,332,2,0,12485

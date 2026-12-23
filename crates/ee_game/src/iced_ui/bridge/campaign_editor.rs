@@ -6,7 +6,7 @@
 use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
 use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
-use crate::menu::campaign_editor::{EditorControls, EE_SCREENS_CE_SELECTED};
+use crate::menu::campaign_editor::{CampaignEditorEvent, EditorControls};
 use crate::menu::menu_event::MenuEvent;
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
@@ -66,29 +66,27 @@ pub(crate) fn read_campaign_editor_snapshot(sim_world: &mut ee_sim::World) -> ca
 
 /// Both fixture and mouse selection go through the model's change trigger.
 fn register_selection(model: &mut Model) {
-    model.set_selection_event(campaign_editor::CTL_FILE_LIST, EE_SCREENS_CE_SELECTED);
+    model.set_selection_event(campaign_editor::CTL_FILE_LIST, CampaignEditorEvent::SelectCampaign);
 }
 
 #[cfg(not(test))]
 pub(super) fn opened(sim_world: &mut ee_sim::World) {
     crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, register_selection);
-    crate::menu::campaign_editor_ffi::dispatch(crate::menu::campaign_editor::EE_SCREENS_CE_OPEN, sim_world);
+    crate::menu::campaign_editor_ffi::dispatch(CampaignEditorEvent::Open, sim_world);
 }
 
 /// Apply a widget action while the navigation model is borrowed. Return any event
 /// for dispatch after the borrow ends, since it can read and refresh the same model.
-fn model_action(model: &mut Model, action: Action) -> Option<u32> {
+fn model_action(model: &mut Model, action: Action) -> Option<MenuEvent> {
     match action {
         Action::SetEditText { control, text } => {
             EditorControls::set_edit_text(model, control, text.as_bytes());
         }
-        Action::SelectListLine { control, line } => {
-            return model.list_select(control, line, true).map(MenuEvent::number)
-        }
+        Action::SelectListLine { control, line } => return model.list_select(control, line, true),
         Action::SelectComboLine { control, line } => {
             model.combo_select(control, line);
         }
-        Action::Event(event) => return Some(event),
+        Action::Event(event) => return Some(event.into()),
         Action::DescriptionTop(top) => model.set_edit_top(campaign_editor::CTL_DESCRIPTION_EDIT, top),
     }
     None
@@ -97,7 +95,7 @@ fn model_action(model: &mut Model, action: Action) -> Option<u32> {
 #[cfg(not(test))]
 pub(crate) fn dispatch_campaign_editor_action(action: Action, sim_world: &mut ee_sim::World) {
     if let Some(Some(event)) = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| model_action(m, action)) {
-        crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
+        crate::menu::menus_ffi::ee_screens_event(event, None, sim_world);
     }
 }
 
@@ -115,10 +113,10 @@ mod tests {
         }
         let select = |control, line| Action::SelectListLine { control, line };
         let list = campaign_editor::CTL_FILE_LIST;
-        assert_eq!(model_action(&mut model, select(list, 0)), Some(EE_SCREENS_CE_SELECTED));
+        assert_eq!(model_action(&mut model, select(list, 0)), Some(CampaignEditorEvent::SelectCampaign.into()));
         assert_eq!(model_action(&mut model, select(list, 0)), None);
         assert_eq!(model_action(&mut model, select(campaign_editor::CTL_AVAILABLE_LIST, 1)), None);
-        assert_eq!(model_action(&mut model, select(list, 1)), Some(EE_SCREENS_CE_SELECTED));
+        assert_eq!(model_action(&mut model, select(list, 1)), Some(CampaignEditorEvent::SelectCampaign.into()));
         assert_eq!(model.list_selection_checked(list), Some(1));
     }
 }

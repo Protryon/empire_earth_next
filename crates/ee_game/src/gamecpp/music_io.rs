@@ -1,7 +1,7 @@
 //! The music worker owns its playback state. Other threads only signal its
 //! events, enqueue changes in intensity and read the last applied level.
 
-use crate::preload_media::EeGameMusicObject;
+use crate::preload_media::{EeGameMusicObject, Playlist};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -70,6 +70,7 @@ struct MusicHost {
     signals: Arc<Signals>,
     conductor: Option<ConductorId>,
     random: LcgRandom,
+    songs: Playlist,
     selected: Option<Song>,
     score_id: i32,
     state: State,
@@ -92,6 +93,7 @@ impl MusicHost {
             signals,
             conductor,
             random: LcgRandom { seed, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 },
+            songs: Playlist::default(),
             selected: None,
             score_id: 0,
             state: State::Stopped,
@@ -198,7 +200,7 @@ impl Host for MusicHost {
         ee_base::plat_core::time::sleep(ms);
     }
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
-        let track = crate::preload_media::random_song(epoch)?;
+        let track = self.songs.next_song(epoch)?;
         let song = Song(track.handle());
         if !self.tracks.iter().any(|t| t.handle() == song.0) {
             self.tracks.push(track);

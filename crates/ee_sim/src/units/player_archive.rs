@@ -83,8 +83,11 @@ impl PlayerFile {
 }
 
 impl ArchiveRecords<'_> {
-    pub fn publish_route(&mut self, route: patrol_group::RestoredRoute) -> Result<(), (u64, ee_base::fs::Error)> {
-        route.publish(self.owner, self.player.raw_u64())
+    pub fn publish_route(
+        &mut self,
+        route: patrol_group::RestoredRoute,
+    ) -> Result<(), (crate::ids::PatrolGroupId, ee_base::fs::Error)> {
+        route.publish(self.owner, self.player)
     }
 }
 
@@ -211,7 +214,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .apply_in(self.owner)
     }
     fn store_player_table(&mut self, enemies: [u32; 17], send_chat: [bool; 17]) {
-        crate::units::players::load_stances(self.owner, self.player.raw_u64(), enemies, send_chat);
+        crate::units::players::load_stances(self.owner, self.player, enemies, send_chat);
     }
     fn clear_patrols(&mut self) {
         let lists = self

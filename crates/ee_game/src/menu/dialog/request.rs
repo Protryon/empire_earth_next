@@ -1,8 +1,10 @@
 //! The request lives with one dialog. Only the chosen answer crosses the UI thread's close queue.
 
 use super::Reply;
+use crate::civilization::civ_whole::CivQuestion;
 use crate::iced_ui::nav::DeleteFile;
 use crate::lobby::lobby_form::LobbyPlayer;
+use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::main_game_options::OptionsEvent;
 
 /// A pending save owns its initial reference. Messages and editor actions have
@@ -22,9 +24,9 @@ pub(crate) enum ScreenAnswer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Question {
     Options(OptionsEvent),
-    Campaign(u32),
+    Campaign(CampaignEditorEvent),
     Scenario(u32),
-    Civilization { which: i64, form: usize },
+    Civilization { question: CivQuestion, form: i64 },
 }
 
 pub(crate) enum Answer {
@@ -88,7 +90,7 @@ mod tests {
 
     fn callback(_: &[u8]) {}
 
-    fn request(data: [u32; 2]) -> Request {
+    fn request(data: [CampaignEditorEvent; 2]) -> Request {
         Request::new(b"test".to_vec(), data.map(|event| Some(Answer::Question(Question::Campaign(event)))))
     }
 
@@ -119,7 +121,7 @@ mod tests {
 
     #[test]
     fn civilization_question_retains_the_specific_form_only_on_yes() {
-        let question = Question::Civilization { which: 1, form: 77 };
+        let question = Question::Civilization { question: CivQuestion::Delete, form: 77 };
         for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
             let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question)), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());
@@ -153,15 +155,15 @@ mod tests {
 
     #[test]
     fn dialog_answers_belong_to_their_own_request() {
-        let one = request([1, 2]);
-        let two = request([3, 4]);
+        let one = request([CampaignEditorEvent::SaveBeforeNew, CampaignEditorEvent::DiscardBeforeNew]);
+        let two = request([CampaignEditorEvent::SaveBeforeMain, CampaignEditorEvent::DiscardBeforeMain]);
         assert!(matches!(
             two.finish(Display::YesNoCancel.reply(Some(CTL_NO)), || unreachable!()),
-            Some(Answer::Question(Question::Campaign(4)))
+            Some(Answer::Question(Question::Campaign(CampaignEditorEvent::DiscardBeforeMain)))
         ));
         assert!(matches!(
             one.finish(Display::Question.reply(Some(CTL_OK)), || unreachable!()),
-            Some(Answer::Question(Question::Campaign(1)))
+            Some(Answer::Question(Question::Campaign(CampaignEditorEvent::SaveBeforeNew)))
         ));
         for (display, pressed, fires) in [
             (Display::YesNoCancel, Some(CTL_CANCEL), false),
@@ -169,7 +171,12 @@ mod tests {
             (Display::Cancel, Some(CTL_CANCEL), true),
             (Display::Message { show_ok: true }, Some(CTL_OK), true),
         ] {
-            assert_eq!(request([1, 2]).finish(display.reply(pressed), || unreachable!()).is_some(), fires);
+            assert_eq!(
+                request([CampaignEditorEvent::SaveBeforeNew, CampaignEditorEvent::DiscardBeforeNew])
+                    .finish(display.reply(pressed), || unreachable!())
+                    .is_some(),
+                fires
+            );
         }
     }
 

@@ -211,7 +211,7 @@ impl UnitRoute {
             let tile = sub_location_in(world, manager?, id)?;
             let goal = wp::auto_waypoint_in(
                 world,
-                self.unit.raw_u64(),
+                self.unit,
                 wp::WaypointSource::Individual { forced: self.command.forced },
                 [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
             );

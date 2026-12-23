@@ -704,12 +704,10 @@ pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8])
     }
 }
 
-/// The event a form's opener hangs on it before the push (0: none): the settings, the lobby and the in-game load
-/// screen take one, the other screens' lifecycle is fixed (`nav`).
+/// The event a form's opener hangs on it before the push (0: none): the lobby and the in-game load screen
+/// take one, the other screens' lifecycle is fixed (`nav`).
 pub(crate) fn set_open_event(form: u32, event: u32) {
     match form {
-        #[cfg(not(test))]
-        FORM_SETTINGS => crate::menu::settings_form_ffi::set_open_event(event),
         #[cfg(not(test))]
         FORM_RANDOM_MAP => crate::lobby::lobby_form_ffi::set_open_event(event),
         FORM_IN_GAME_LOAD => set_nav_open_event(form, event),
@@ -928,10 +926,8 @@ fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
             #[cfg(not(test))]
             if screen == ScreenId::ScenarioIntro {
                 // its close event: the briefing's blinking and sound stopped, the backdrop dropped
-                let mut host = crate::menu::menus_ffi::Form::model();
-                crate::menu::scenario_screens_ffi::dispatch(
-                    &mut host,
-                    crate::menu::scenario_screens::EE_SCREENS_SI_CLOSE,
+                crate::menu::scenario_screens_ffi::run_intro_event(
+                    crate::menu::scenario_screens::IntroEvent::Close,
                     sim_world,
                 );
             }

@@ -7,44 +7,60 @@
 //! (the original constructor resumed and suspended it); at shutdown the mouse suspended (relative mode off after it)
 //! and destroyed, then the keyboard, then the devices.
 //!
-//! Locks: a call shares the system, then takes the keyboard's or the mouse's state and, inside it, its device's own
-//! lock; the window thread's events share the system and take a device's lock. [`initialize`] and [`shutdown`] take
-//! the system exclusively and nothing else, so a shutdown waits for the calls that are using a device instead of
-//! freeing it under them (PORT_LEARNINGS "The ee_base heap corruption"). The window's pointer mode changes with none
-//! of these held.
+//! One lock holds all of it, and every call takes it once: it reads or changes the values under it and calls nothing
+//! that could take another lock or wait. So a shutdown waits for the call that is using a device instead of freeing it
+//! under it (PORT_LEARNINGS "The ee_base heap corruption"). The window's pointer mode changes without the lock.
 
 use super::devices::{Keyboard, Mouse};
 use super::{Device, DeviceEvent};
-use parking_lot::{MappedRwLockReadGuard, Mutex, RwLock, RwLockReadGuard};
+use parking_lot::Mutex;
 
 /// The system devices, and the keyboard and mouse that read them.
 struct System {
     keyboard_device: Device,
     mouse_device: Device,
-    keyboard: Mutex<Keyboard>,
-    mouse: Mutex<Mouse>,
+    keyboard: Keyboard,
+    mouse: Mouse,
     /// Relative mode applies only to the platform's current game window.
     has_window: bool,
     /// The double-press delay in ms (`gDoublePressTimeDelta`; the keys add 200).
     double_press_delay: u32,
 }
 
-/// Present between [`initialize`] and [`shutdown`]. The window's thread fills the devices and every game thread reads
-/// them through entities that name no system, as there is one keyboard and one mouse.
-static SYSTEM: RwLock<Option<System>> = RwLock::new(None);
+/// Which device button is the left one. It outlives the devices.
+pub(super) struct Orientation {
+    pub(super) left_handed: bool,
+    pub(super) swapped: bool,
+}
 
-fn system() -> Option<MappedRwLockReadGuard<'static, System>> {
-    RwLockReadGuard::try_map(SYSTEM.read(), Option::as_ref).ok()
+struct Input {
+    /// Present between [`initialize`] and [`shutdown`].
+    system: Option<System>,
+    orientation: Orientation,
+}
+
+/// The window's pump fills the devices and every game thread reads them through entities that name no system, as
+/// there is one keyboard and one mouse.
+static INPUT: Mutex<Input> =
+    Mutex::new(Input { system: None, orientation: Orientation { left_handed: false, swapped: false } });
+
+/// Runs `body` on the system, or not at all without one. `body` must not call the input system: the lock is held.
+fn with_system<R>(body: impl FnOnce(&mut System) -> R) -> Option<R> {
+    INPUT.lock().system.as_mut().map(body)
 }
 
 /// Reads the system keyboard: `None` without one.
 pub(super) fn with_keyboard<R>(read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
-    system().map(|system| read(&system.keyboard.lock()))
+    with_system(|system| read(&system.keyboard))
 }
 
 /// Reads the system mouse: `None` without one.
 pub(super) fn with_mouse<R>(read: impl FnOnce(&Mouse) -> R) -> Option<R> {
-    system().map(|system| read(&system.mouse.lock()))
+    with_system(|system| read(&system.mouse))
+}
+
+pub(super) fn with_orientation<R>(body: impl FnOnce(&mut Orientation) -> R) -> R {
+    body(&mut INPUT.lock().orientation)
 }
 
 fn now() -> u32 {
@@ -67,7 +83,8 @@ fn set_mouse_relative(relative: bool) {
 
 /// The window's pointer into or out of relative mode, when the system has a window.
 fn set_relative(relative: bool) {
-    if system().is_some_and(|system| system.has_window) {
+    let has_window = with_system(|system| system.has_window);
+    if has_window == Some(true) {
         set_mouse_relative(relative);
     }
 }
@@ -103,27 +120,21 @@ pub fn key_names(first_id: u32) -> Vec<Vec<u8>> {
 pub fn initialize(has_window: bool, key_names_from: Option<u32>, double_press_delay: u32) {
     let names = key_names_from.map(key_names);
     crate::util::system::register_shutdown(|_forced| shutdown());
-    let (keyboard_device, mouse_device) = (Device::new(), Device::new());
-    let keyboard = Keyboard::new(names.as_deref(), Some(&keyboard_device), now(), double_press_delay);
+    let (mut keyboard_device, mut mouse_device) = (Device::new(), Device::new());
+    let keyboard = Keyboard::new(names.as_deref(), Some(&mut keyboard_device), now(), double_press_delay);
     if has_window {
         set_mouse_relative(true);
     }
-    let mouse = Mouse::new(Some(&mouse_device));
+    let mouse = Mouse::new(Some(&mut mouse_device));
     if has_window {
         set_mouse_relative(false);
     }
-    *SYSTEM.write() = Some(System {
-        keyboard_device,
-        mouse_device,
-        keyboard: Mutex::new(keyboard),
-        mouse: Mutex::new(mouse),
-        has_window,
-        double_press_delay,
-    });
+    let system = System { keyboard_device, mouse_device, keyboard, mouse, has_window, double_press_delay };
+    INPUT.lock().system = Some(system);
 }
 
 /// `ISShutdown`: the mouse and the keyboard suspended and destroyed with their devices. A call that is using a device
-/// on another thread (the window thread inside [`handle_event`]) finishes first.
+/// on another thread (the pump inside [`handle_event`]) finishes first.
 pub fn shutdown() {
     if let Some(m) = mouse() {
         m.suspend();
@@ -131,24 +142,24 @@ pub fn shutdown() {
     if let Some(k) = keyboard() {
         k.suspend();
     }
-    *SYSTEM.write() = None;
+    INPUT.lock().system = None;
 }
 
-/// `ISHandleEvent`: a window event into the system devices (the window thread's call).
+/// `ISHandleEvent`: a window event into the system devices (the pump's call).
 pub fn handle_event(event: DeviceEvent) {
-    if let Some(system) = system() {
-        super::handle_event(Some(&system.keyboard_device), Some(&system.mouse_device), event);
-    }
+    with_system(|system| {
+        super::handle_event(Some(&mut system.keyboard_device), Some(&mut system.mouse_device), event);
+    });
 }
 
 /// The system keyboard (`gISKeyboard`), `None` outside [`initialize`]..[`shutdown`].
 pub fn keyboard() -> Option<SystemKeyboard> {
-    system().map(|_| SystemKeyboard { _private: () })
+    with_system(|_| SystemKeyboard { _private: () })
 }
 
 /// The system mouse (`gISMouse`), `None` outside [`initialize`]..[`shutdown`].
 pub fn mouse() -> Option<SystemMouse> {
-    system().map(|_| SystemMouse { _private: () })
+    with_system(|_| SystemMouse { _private: () })
 }
 
 /// The modifiers the system keyboard holds (1 Shift, 2 Control, 4 Alt): 0 without a keyboard.
@@ -164,10 +175,8 @@ pub struct SystemKeyboard {
 }
 
 impl SystemKeyboard {
-    fn with(self, f: impl FnOnce(&mut Keyboard, &System)) {
-        if let Some(system) = system() {
-            f(&mut system.keyboard.lock(), &system);
-        }
+    fn with(self, f: impl FnOnce(&mut Keyboard, &mut Device, u32)) {
+        with_system(|system| f(&mut system.keyboard, &mut system.keyboard_device, system.double_press_delay));
     }
 
     /// `GetModifierState`: the modifiers held (1 Shift, 2 Control, 4 Alt).
@@ -182,7 +191,7 @@ impl SystemKeyboard {
 
     /// `Refresh` at `time` (`TMGetTime`).
     pub fn refresh_at(self, time: u32) {
-        self.with(|kb, system| kb.refresh(Some(&system.keyboard_device), time, system.double_press_delay));
+        self.with(|kb, device, delay| kb.refresh(Some(device), time, delay));
     }
 
     /// `Refresh` at the clock's time.
@@ -192,7 +201,7 @@ impl SystemKeyboard {
 
     /// `Resume` at `time`: the device acquired and the whole state read again.
     pub fn resume_at(self, time: u32) {
-        self.with(|kb, system| kb.resume(Some(&system.keyboard_device), time, system.double_press_delay));
+        self.with(|kb, device, delay| kb.resume(Some(device), time, delay));
     }
 
     /// `Resume` at the clock's time.
@@ -202,7 +211,7 @@ impl SystemKeyboard {
 
     /// `Suspend`: the device's events no longer buffered.
     pub fn suspend(self) {
-        self.with(|kb, system| kb.suspend(Some(&system.keyboard_device)));
+        self.with(|kb, device, _| kb.suspend(Some(device)));
     }
 }
 
@@ -214,10 +223,8 @@ pub struct SystemMouse {
 }
 
 impl SystemMouse {
-    fn with(self, f: impl FnOnce(&mut Mouse, &System)) {
-        if let Some(system) = system() {
-            f(&mut system.mouse.lock(), &system);
-        }
+    fn with(self, f: impl FnOnce(&mut Mouse, &mut Device, u32)) {
+        with_system(|system| f(&mut system.mouse, &mut system.mouse_device, system.double_press_delay));
     }
 
     /// `GetShouldUpdate`: events were read, a button changed or the mouse moved.
@@ -227,7 +234,7 @@ impl SystemMouse {
 
     /// `Refresh` at `time` (`TMGetTime`).
     pub fn refresh_at(self, time: u32) {
-        self.with(|ms, system| ms.refresh(Some(&system.mouse_device), time, system.double_press_delay));
+        self.with(|ms, device, delay| ms.refresh(Some(device), time, delay));
     }
 
     /// `Refresh` at the clock's time.
@@ -237,7 +244,7 @@ impl SystemMouse {
 
     /// `RefreshXY`: the motion since the last read.
     pub fn refresh_xy(self) {
-        self.with(|ms, system| ms.refresh_xy(Some(&system.mouse_device)));
+        self.with(|ms, device, _| ms.refresh_xy(Some(device)));
     }
 
     /// `Resume`: the window's pointer into relative mode, then the device acquired and the state read again.
@@ -253,16 +260,16 @@ impl SystemMouse {
     }
 
     fn resume_device(self) {
-        self.with(|ms, system| ms.resume(Some(&system.mouse_device)));
+        self.with(|ms, device, _| ms.resume(Some(device)));
     }
 
     fn suspend_device(self) {
-        self.with(|ms, system| ms.suspend(Some(&system.mouse_device)));
+        self.with(|ms, device, _| ms.suspend(Some(device)));
     }
 
     /// `SetUseBufferedMovement`: false keeps the motion at zero.
     pub fn set_use_buffered_movement(self, used: bool) {
-        self.with(|ms, _| ms.set_use_buffered_movement(used));
+        self.with(|ms, _, _| ms.set_use_buffered_movement(used));
     }
 }
 

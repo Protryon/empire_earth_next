@@ -3,6 +3,7 @@
 
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out};
+use ee_base::ustring::until_nul;
 
 /// The loading screen's encrypted title and copyright lines.
 const TT_TITLE: &[u8] = b"B7B2265DB7B2265D2C11B5F7AC114576B5A95DCC84F90596C4116DB6D6B115C626B327BEB7B274D5";
@@ -80,10 +81,10 @@ pub(crate) fn network_adapters<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
     names(out_text(|o| c.tt_adapters(o)))
 }
 
-/// The audio output devices' names, at most 16.
-pub(crate) fn output_devices<C: Cpp + ?Sized>(c: &mut C) -> Vec<Vec<u8>> {
-    let count = c.tt_output_devices().min(16);
-    (0..count).map(|i| out_text(|o| c.tt_output_device(i, o))).collect()
+/// The audio output devices' names for the settings: at most 16, and no more than 127 bytes of each.
+pub(crate) fn output_devices(devices: Vec<String>) -> Vec<Vec<u8>> {
+    let shown = |name: String| until_nul(&name.as_bytes()[..name.len().min(127)]).to_vec();
+    devices.into_iter().take(16).map(shown).collect()
 }
 
 /// A random map generator's shown name.
@@ -97,8 +98,8 @@ pub(crate) fn generator_name<C: Cpp + ?Sized>(c: &mut C, index: u32) -> Vec<u8> 
 
 /// An engine choice: the strings Classic and Random, or an AI's manifest name.
 pub(crate) fn engine_name<C: Cpp + ?Sized>(c: &mut C, engine: u32) -> Vec<u8> {
-    let ai = if engine == TT_ENGINE_CLASSIC { 0 } else { c.tt_engine_ai(engine.into()) };
-    if ai != 0 {
+    let ai = if engine == TT_ENGINE_CLASSIC { None } else { c.tt_engine_ai(engine.into()) };
+    if let Some(ai) = ai {
         out_text(|o| c.tt_engine_ai_name(ai, o))
     } else {
         string(TT_ENGINE_CLASSIC_STRING + u32::from(engine == TT_ENGINE_RANDOM))
@@ -138,11 +139,9 @@ mod tests {
         assert!(network_adapters(&mut f).is_empty());
         assert_eq!(names(b"A0\0\0dev 2\0".to_vec()), [b"A0".to_vec(), Vec::new(), b"dev 2".to_vec()]);
         assert!(names(b"unended".to_vec()).is_empty());
-        let mut f = Fake::default();
-        f.answer("tt_output_devices", &[20]);
-        f.text("tt_output_device", b"Speakers");
-        let devices = output_devices(&mut f);
+        let devices = output_devices(vec!["Speakers".into(); 20]);
         assert_eq!((devices.len(), devices[0].as_slice()), (16, &b"Speakers"[..]));
+        assert_eq!(output_devices(vec!["x".repeat(200)])[0].len(), 127);
         let mut f = Fake::default();
         f.answer("tt_lines_count", &[1]).text("tt_line", b"x.eec");
         assert_eq!(campaign_files(&mut f), [b"x.eec"]);

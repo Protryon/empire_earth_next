@@ -4,7 +4,7 @@
 use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::{ErrorKind, Read};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::fs::archive_obj::ArchiveFile;
 use crate::fs::error::{Error, Result};
@@ -104,21 +104,30 @@ pub fn new_memory_file(member: MemoryBuffer) -> FileHandle {
     FileHandle::own_memory(MemoryFile::with_spec(TempSpec::startup(), member))
 }
 
-/// The search path. Shared as `Arc<FsPath>` by the game and its resource managers.
+/// The search path. Shared as [`SharedPath`] by the game and its resource managers.
 #[derive(Default)]
 pub struct FsPath {
     archives: Vec<ArchiveFile>,
     directories: Vec<TempSpec>,
 }
 
-/// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count): adding an
-/// archive through one owner is seen by every other.
-pub type SharedPath = Arc<Mutex<FsPath>>;
+/// A search path shared by the game and its resource managers (the C++ `FSPath` and its reference count). Nobody changes
+/// a shared path, so its readers need no lock: the game publishes a changed copy ([`FsPath::copy`]).
+pub type SharedPath = Arc<FsPath>;
 
 impl FsPath {
     /// A new shared path.
     pub fn into_shared(self) -> SharedPath {
-        Arc::new(Mutex::new(self))
+        Arc::new(self)
+    }
+
+    /// The same path for a change to be made and published. This one stays as it is for those who still search it.
+    pub fn copy(&self) -> Self {
+        let mut archives: Vec<_> = self.archives.iter().map(|a| ArchiveFile::new(Some(a.archive_file()))).collect();
+        for archive in &mut archives {
+            let _ = archive.open();
+        }
+        Self { archives, directories: self.directories.iter().map(|d| TempSpec::clone_from(&d.0)).collect() }
     }
 
     /// Search a single startup-relative directory. The path owns the copied
@@ -357,6 +366,27 @@ mod tests {
         assert_eq!(p.archive_count(), 1);
         assert!(p.archive(0).is_some());
         assert!(p.archive(1).is_none());
+    }
+
+    #[test]
+    fn a_path_with_another_archive_leaves_the_shared_one_alone() {
+        fn shared_between_threads<T: Send + Sync>(value: T) -> T {
+            value
+        }
+        let mut data = FsPath::default();
+        data.add_directory(&spec("a").0, true);
+        let data = shared_between_threads(data.into_shared());
+        let with = |path: &FsPath, name| {
+            let mut next = path.copy();
+            next.add_archive(&ArchiveFile::new(Some(&spec(name).0)), true);
+            next
+        };
+        let one = with(&data, "one");
+        let two = with(&one, "two");
+        assert_eq!((data.archive_count(), one.archive_count(), two.archive_count()), (0, 1, 2));
+        let names = [0, 1].map(|i| two.archive(i).unwrap().archive_file().file.bytes().to_vec());
+        assert_eq!(names, [b"one".to_vec(), b"two".to_vec()]);
+        assert_eq!(two.directory(0).unwrap().file.bytes(), b"a");
     }
 
     #[test]

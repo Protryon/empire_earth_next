@@ -18,7 +18,7 @@ use super::*;
 use crate::menu::menus::{
     EE_SCREENS_OP_CLOSE_EVENT, EE_SCREENS_OP_OPEN_EVENT, EE_SCREENS_OP_OPEN_FORM, EE_SCREENS_TEXT_STRING,
 };
-use crate::menu::scenario_screens::{EE_SCREENS_CS_CLOSE, EE_SCREENS_CS_OPEN};
+use crate::menu::scenario_screens::CampaignEvent;
 use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use std::sync::Mutex;
 
@@ -134,8 +134,8 @@ impl PostGameHost for Replay {
     fn page(&mut self) -> u32 {
         self.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0)
     }
-    fn set_page(&mut self, page: u32) {
-        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page, 0, 0, 0);
+    fn set_page(&mut self, page: Tab) {
+        self.call(EE_SCREENS_GAME_PGS_SET_PAGE, page.page(), 0, 0, 0);
     }
     fn save_preferences(&mut self) {
         self.call(EE_SCREENS_GAME_PGS_SAVE, 0, 0, 0, 0);
@@ -178,8 +178,8 @@ impl PostGameHost for Replay {
     fn open_screen(&mut self, id: u32, _: &mut ee_sim::World) {
         // The recorded C++ driver had a real form 33: its events were hung first. The screen runs its own now.
         assert_eq!(id, PGS_FORM_CAMPAIGN_SELECT);
-        self.call(EE_SCREENS_OP_OPEN_EVENT, id, EE_SCREENS_CS_OPEN, 0, 0);
-        self.call(EE_SCREENS_OP_CLOSE_EVENT, id, EE_SCREENS_CS_CLOSE, 0, 0);
+        self.call(EE_SCREENS_OP_OPEN_EVENT, id, CampaignEvent::Open.number(), 0, 0);
+        self.call(EE_SCREENS_OP_CLOSE_EVENT, id, CampaignEvent::Close.number(), 0, 0);
         self.call(EE_SCREENS_OP_OPEN_FORM, id, 0, 0, 0);
     }
     fn close_screen(&mut self) {

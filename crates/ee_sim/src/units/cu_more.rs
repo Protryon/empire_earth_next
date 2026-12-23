@@ -408,7 +408,9 @@ pub mod game {
     use crate::units::host_fwd::unit_transform;
     impl CuMoreHost for Game<'_> {
         fn location_transform(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
-            GeTransformation { m: unit_transform(self.world_owner(), UnitHandle::opt_u64(unit), sim_world) }
+            unit.map_or_else(Default::default, |unit| GeTransformation {
+                m: unit_transform(self.world_owner(), unit, sim_world),
+            })
         }
         fn target_point(&mut self, target: Option<UnitHandle>, sim_world: &crate::World) -> TargetPoint {
             use crate::units::uu_world_ops::UuOps;

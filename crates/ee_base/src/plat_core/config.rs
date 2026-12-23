@@ -11,7 +11,7 @@
 //! `parse` and `render` are pure and carry the format; `Store` is the tree and its file, and takes the file's path,
 //! so tests use their own files; the exported functions at the end use one shared `Store` under a lock.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use serde::ser::{Serialize, SerializeMap, Serializer};
@@ -320,37 +320,35 @@ fn file_exists(path: &[u8]) -> bool {
 #[cfg(windows)]
 const REPLACE_TRIES: u32 = 50;
 
-/// Replaces `path` with `temporary`. Another process that has the file open without delete sharing (a virus
+/// Replaces the file `to` with `from`. Another process that has the file open without delete sharing (a virus
 /// scanner, the search indexer, a reader such as an editor or a test's dump) makes rename fail with access
 /// denied or a sharing violation for as long as it holds it: the replace is retried for up to half a second then
 /// (`write_file` then rewrites the file in place).
 #[cfg(windows)]
-fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
+pub(crate) fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
-    let (Some(from), Some(to)) = (os_path(temporary), os_path(path)) else {
-        return false;
-    };
-    for _ in 0..REPLACE_TRIES {
-        match std::fs::rename(&from, &to) {
-            Ok(()) => return true,
-            Err(e) => {
-                let error = e.raw_os_error().unwrap_or(0) as u32;
-                if error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION {
-                    return false;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
+    let mut tries = REPLACE_TRIES;
+    loop {
+        let Err(e) = std::fs::rename(from, to) else { return Ok(()) };
+        let error = e.raw_os_error().unwrap_or(0) as u32;
+        tries -= 1;
+        if tries == 0 || ![ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].contains(&error) {
+            return Err(e);
         }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    false
 }
 
 #[cfg(unix)]
+pub(crate) fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 fn replace_file(temporary: &[u8], path: &[u8]) -> bool {
     let (Some(from), Some(to)) = (os_path(temporary), os_path(path)) else {
         return false;
     };
-    std::fs::rename(from, to).is_ok()
+    rename_over(&from, &to).is_ok()
 }
 
 /// Writes the file through "<file>.new", which then replaces it.

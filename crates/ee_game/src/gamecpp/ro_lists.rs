@@ -1,21 +1,15 @@
-//! The render lists in Rust: the texture maps and selections (game core lane, round 11; were EERenderLists' six
-//! `std::multimap<GETexture*, ...>`, `mSelectedUnits`, `mSelectedObjects`, `mSelectedUnit`, `mSelectedObject`), the
-//! pools (LLE/UI round 13; were ee/EERenderLists.h's `EERenderLists::sInstance` and EERenderObject.cpp's 3D lines
-//! `gU529050`, labelled unit `gU529044`, its owner's name `gU529030` and picked ids `gU4E9230`) and the lists' view
-//! ee_gfx reads (was EEROUnits.cpp's `EERenderListsView`): the fill (render_object.rs) files each render unit and
-//! object here; the view hands the maps in the multimaps' order (by texture key: the renderer's texture id, where the
-//! original ordered by texture address; equal keys in insertion order) with the pools, ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the
-//! fills).
+//! The render lists: what one fill (render_object.rs) leaves for the frame's drawing. The fill files each render unit and
+//! object here. [`FrameLists::view`] hands ee_gfx the maps in the order of the original's multimaps (by texture key: the
+//! renderer's texture id, where the original ordered by texture address; equal keys in insertion order) with the pools,
+//! ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the fills).
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
     EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, ObjectSlot, UnitSlot,
 };
 use ee_render::renderer::textures::AnimatedTextureId;
-
-use super::record::Record;
 
 /// One render map: its entries and whether they are in their order.
 struct Map<S> {
@@ -54,30 +48,6 @@ impl<S: Copy> Map<S> {
     }
 }
 
-/// The maps by [`Layer`] (the units' `mUnits0..2`, the objects' `mShadows0..2`) and the selections.
-#[derive(Default)]
-struct Lists {
-    units: [Map<UnitSlot>; 3],
-    objects: [Map<ObjectSlot>; 3],
-    selected_units: Vec<UnitSlot>,
-    selected_objects: Vec<ObjectSlot>,
-    selected_unit: Option<UnitSlot>,
-}
-
-/// What one fill leaves for the frame's drawing.
-struct Frame {
-    lists: Lists,
-    pools: Pools,
-}
-
-/// The graphics thread fills it with the World in hand and draws from it without. A session's end empties it.
-static FRAME: LazyLock<Record<Frame>> =
-    LazyLock::new(|| Record::new("the frame's render lists", Frame { lists: Lists::default(), pools: Pools::new() }));
-
-fn with_lists<R>(f: impl FnOnce(&mut Lists) -> R) -> R {
-    FRAME.edit(|frame| f(&mut frame.lists))
-}
-
 /// A render map's layer: the models drawn solid, those drawn see-through, the shadows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
@@ -97,55 +67,18 @@ impl Layer {
     }
 }
 
-/// The six maps and the two selected lists emptied (FillRenderLists' and EEReleaseScene's).
-pub fn clear() {
-    with_lists(|l| {
-        l.units.iter_mut().for_each(Map::clear);
-        l.objects.iter_mut().for_each(Map::clear);
-        l.selected_objects.clear();
-        l.selected_units.clear();
-    });
-}
-
-/// A render unit filed in a layer by its texture.
-pub fn insert_unit(layer: Layer, texture: Option<AnimatedTextureId>, unit: UnitSlot) {
-    with_lists(|l| l.units[layer as usize].insert(texture, unit));
-}
-
-/// A map object filed in a layer by its texture.
-pub fn insert_object(layer: Layer, texture: Option<AnimatedTextureId>, object: ObjectSlot) {
-    with_lists(|l| l.objects[layer as usize].insert(texture, object));
-}
-
-/// A render unit with a selection ring or bar.
-pub fn select_unit(unit: UnitSlot) {
-    with_lists(|l| l.selected_units.push(unit));
-}
-
-/// A map object with a selection ring.
-pub fn select_object(object: ObjectSlot) {
-    with_lists(|l| l.selected_objects.push(object));
-}
-
-/// The render unit under the mouse (its bars are drawn outside the selections).
-pub fn set_selected_unit(unit: UnitSlot) {
-    with_lists(|l| l.selected_unit = Some(unit));
-}
-
-/// No unit under the mouse.
-pub fn clear_selected() {
-    with_lists(|l| l.selected_unit = None);
-}
-
-// ---- the pools
-
 /// The render units' and objects' pool sizes.
 const UNIT_POOL: usize = 0x200;
 const OBJECT_POOL: usize = 0x600;
 
-/// The frame's pools and lists: the render units and objects with their counts, the ghost records, the 3D lines,
-/// the labelled unit and its owner's name, the rectangle's picked unit ids.
-pub struct Pools {
+/// What one fill leaves for the frame's drawing: the pools of render units and objects with their counts, the ghost
+/// records, the 3D lines, the labelled unit and its owner's name, the rectangle's picked unit ids, the maps by [`Layer`]
+/// (the units' `mUnits0..2`, the objects' `mShadows0..2`) and the selections.
+///
+/// The session's cell owns it (`WorldCell::frame_lists`). The graphics thread fills it with the World in hand and draws
+/// from it without. The end of a scene empties it. Whoever changes it locks it once and passes it on, and asks for no
+/// World while it has it.
+pub struct FrameLists {
     pub units: Vec<EeGfxListUnit>,
     pub objects: Vec<EeGfxFillObject>,
     pub unit_count: u32,
@@ -153,12 +86,18 @@ pub struct Pools {
     pub ghosts: Vec<EeGfxListGhost>,
     pub lines: Vec<EeGfxListLine>,
     pub label_unit: Option<UnitSlot>,
-    pub label_name: Vec<u8>,
+    label_name: Vec<u8>,
     pub picked: Vec<u32>,
+    unit_maps: [Map<UnitSlot>; 3],
+    object_maps: [Map<ObjectSlot>; 3],
+    selected_units: Vec<UnitSlot>,
+    selected_objects: Vec<ObjectSlot>,
+    /// The render unit under the mouse (its bars are drawn outside the selections).
+    pub selected_unit: Option<UnitSlot>,
 }
 
-impl Pools {
-    fn new() -> Self {
+impl Default for FrameLists {
+    fn default() -> Self {
         Self {
             units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
             objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
@@ -169,75 +108,73 @@ impl Pools {
             label_unit: None,
             label_name: Vec::new(),
             picked: Vec::new(),
+            unit_maps: Default::default(),
+            object_maps: Default::default(),
+            selected_units: Vec::new(),
+            selected_objects: Vec::new(),
+            selected_unit: None,
         }
     }
 }
 
-/// Scoped access to the render pools (made at first use). `f` calls no other function of this module: the lists share
-/// the pools' lock, and a second access from inside it panics.
-pub fn with_pools<R>(f: impl FnOnce(&mut Pools) -> R) -> R {
-    FRAME.edit(|frame| f(&mut frame.pools))
-}
+impl FrameLists {
+    /// The six maps and the two selected lists emptied (FillRenderLists' and EEReleaseScene's).
+    pub fn clear_maps(&mut self) {
+        self.unit_maps.iter_mut().for_each(Map::clear);
+        self.object_maps.iter_mut().for_each(Map::clear);
+        self.selected_objects.clear();
+        self.selected_units.clear();
+    }
 
-pub fn unit_count() -> u32 {
-    with_pools(|p| p.unit_count)
-}
+    /// A render unit filed in a layer by its texture.
+    pub fn insert_unit(&mut self, layer: Layer, texture: Option<AnimatedTextureId>, unit: UnitSlot) {
+        self.unit_maps[layer as usize].insert(texture, unit);
+    }
 
-pub fn set_unit_count(n: u32) {
-    with_pools(|p| p.unit_count = n);
-}
+    /// A map object filed in a layer by its texture.
+    pub fn insert_object(&mut self, layer: Layer, texture: Option<AnimatedTextureId>, object: ObjectSlot) {
+        self.object_maps[layer as usize].insert(texture, object);
+    }
 
-pub fn object_count() -> u32 {
-    with_pools(|p| p.object_count)
-}
+    /// A render unit with a selection ring or bar.
+    pub fn select_unit(&mut self, unit: UnitSlot) {
+        self.selected_units.push(unit);
+    }
 
-pub fn set_object_count(n: u32) {
-    with_pools(|p| p.object_count = n);
-}
+    /// A map object with a selection ring.
+    pub fn select_object(&mut self, object: ObjectSlot) {
+        self.selected_objects.push(object);
+    }
 
-/// The labelled unit and its owner's name.
-pub fn set_label(unit: UnitSlot, name: &[u8]) {
-    with_pools(|p| {
-        p.label_unit = Some(unit);
-        p.label_name.clear();
-        p.label_name.extend_from_slice(name);
-    });
-}
+    /// The labelled unit and its owner's name.
+    pub fn set_label(&mut self, unit: UnitSlot, name: Vec<u8>) {
+        self.label_unit = Some(unit);
+        self.label_name = name;
+    }
 
-/// Snapshot of the frame's 3D terrain polylines (`points`, `texture`, `width`) for the wgpu terrain pass.
-#[cfg(not(test))]
-pub(crate) fn lines_snapshot() -> Vec<(Vec<[f32; 4]>, ee_render::gfx::raster::EeGfxTexture, f32)> {
-    with_pools(|p| p.lines.iter().map(|l| (l.points.clone(), l.texture, l.width)).collect())
-}
-
-/// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs), lent to `f` with the lock held: the pools'
-/// used entries and vectors, the maps in their order, and `graphics` (the session's graphic objects, which the entries
-/// name). `f` must not fill the lists.
-pub fn with_view<R>(
-    graphics: Option<&ee_sim::geom::graphic_store::GraphicTable>,
-    f: impl FnOnce(EeGfxRfilFrame<'_>) -> R,
-) -> R {
-    FRAME.edit(|Frame { lists, pools }| {
-        let unit_maps = lists.units.each_mut().map(Map::ordered);
-        let object_maps = lists.objects.each_mut().map(Map::ordered);
-        let lists = &*lists;
-        f(EeGfxRfilFrame {
-            units: &pools.units[..pools.unit_count as usize],
-            shadows: &pools.objects[..pools.object_count as usize],
-            unit_maps,
-            object_maps,
-            selected_units: &lists.selected_units,
-            selected_objects: &lists.selected_objects,
-            selected_unit: lists.selected_unit,
-            label_unit: pools.label_unit,
-            label_name: &pools.label_name,
-            picked_ids: &pools.picked,
-            ghosts: &pools.ghosts,
-            lines: &pools.lines,
+    /// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs): the pools' used entries and vectors, the maps in
+    /// their order, and `graphics` (the session's graphic objects, which the entries name).
+    pub fn view<'a>(
+        &'a mut self,
+        graphics: Option<&'a ee_sim::geom::graphic_store::GraphicTable>,
+    ) -> EeGfxRfilFrame<'a> {
+        EeGfxRfilFrame {
+            unit_maps: self.unit_maps.each_mut().map(Map::ordered),
+            object_maps: self.object_maps.each_mut().map(Map::ordered),
+            units: &self.units[..self.unit_count as usize],
+            shadows: &self.objects[..self.object_count as usize],
+            selected_units: &self.selected_units,
+            selected_objects: &self.selected_objects,
+            selected_unit: self.selected_unit,
+            label_unit: self.label_unit,
+            label_name: &self.label_name,
+            picked_ids: &self.picked,
+            ghosts: &self.ghosts,
+            lines: &self.lines,
             graphics,
             ..EeGfxRfilFrame::default()
-        })
-    })
+        }
+    }
 }
 
 #[cfg(test)]

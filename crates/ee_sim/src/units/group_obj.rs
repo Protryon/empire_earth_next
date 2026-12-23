@@ -1993,7 +1993,7 @@ pub fn flags(world: &World, g: GroupId) -> [u8; 17] {
 
 /// Preserve the zero category of a missing row and the signed cast used by
 /// GroupUnit. Category scans need no stats, player or terrain snapshot.
-fn member_category(world: &World, unit: u64) -> i64 {
+fn member_category(world: &World, unit: UnitHandle) -> i64 {
     world
         .units()
         .get_by_handle(unit)
@@ -2003,7 +2003,7 @@ fn member_category(world: &World, unit: u64) -> i64 {
 
 /// `FindUnitOfCategory(category)`: the first such unit, or 0.
 pub fn find_unit_of_category(world: &World, g: GroupId, category: i64) -> Option<UnitHandle> {
-    members(world, g).iter().copied().find(|&unit| member_category(world, unit.raw_u64()) == category)
+    members(world, g).iter().copied().find(|&unit| member_category(world, unit) == category)
 }
 
 /// `FindUnitWithFlags(flags)`: the first unit whose class has one of the kind flags (none unless the group has one).
@@ -2017,7 +2017,7 @@ pub fn find_unit_with_flags(world: &World, g: GroupId, flags: u32) -> Option<Uni
 
 /// `CountUnitsOfKind(category)`.
 pub fn count_units_of_kind(world: &World, g: GroupId, category: i64) -> i32 {
-    members(world, g).iter().filter(|&&unit| member_category(world, unit.raw_u64()) == category).count() as i32
+    members(world, g).iter().filter(|&&unit| member_category(world, unit) == category).count() as i32
 }
 
 #[test]

@@ -1,14 +1,5 @@
 //! Values passed through the screen text API.
 
-/// Zero means no manifest entry. The first entry must have a distinct value.
-pub(super) fn ai_handle(index: Option<usize>) -> usize {
-    index.and_then(|i| i.checked_add(1)).unwrap_or_default()
-}
-
-pub(super) fn ai_index(handle: usize) -> Option<usize> {
-    handle.checked_sub(1)
-}
-
 /// Read the first two whitespace-delimited fields of the server file. Consume
 /// even the discarded tail of a long host so the port remains aligned.
 pub(super) fn server_fields(mut bytes: impl Iterator<Item = u8>) -> ([u8; 32], [u8; 20]) {
@@ -28,17 +19,6 @@ pub(super) fn server_fields(mut bytes: impl Iterator<Item = u8>) -> ([u8; 32], [
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn first_ai_is_distinct_from_missing_choice() {
-        assert_eq!(ai_handle(None), 0);
-        assert_eq!(ai_index(0), None);
-        assert_eq!(ai_handle(Some(0)), 1);
-        for i in [0, 1, 53, usize::MAX - 1] {
-            assert_eq!(ai_index(ai_handle(Some(i))), Some(i));
-        }
-        assert_eq!(ai_handle(Some(usize::MAX)), 0);
-    }
 
     #[test]
     fn server_fields_trim_whitespace_and_clear_missing_tokens() {

@@ -233,14 +233,11 @@ pub(crate) fn clear_communications() {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SessionId(NonZeroUsize);
 
+#[cfg(test)]
 impl SessionId {
-    /// The id the screens and the fixture pass as a number (none for 0).
-    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
-        NonZeroUsize::new(raw).map(Self)
-    }
-
-    pub(crate) fn raw(self) -> usize {
-        self.0.get()
+    /// The id a test's own number stands for; no session need have it.
+    pub(crate) fn fixture(tag: usize) -> Self {
+        Self(NonZeroUsize::new(tag).expect("0 is no session"))
     }
 }
 
@@ -1183,7 +1180,7 @@ mod tests {
     fn the_server_finds_a_players_slot_while_its_caller_edits_the_world() {
         use ee_net::net::ffi_server::ServerServices;
         let owner: &'static _ = Box::leak(Box::new(WorldCell::isolated()));
-        let server = GameServer(SessionId::from_raw(1).unwrap(), owner, Closing::default());
+        let server = GameServer(SessionId::fixture(1), owner, Closing::default());
         let player = owner.command(|world| {
             let mut player = Box::new(ee_sim::world::Player::new());
             player.rts.mSlot = 4;
@@ -1252,8 +1249,6 @@ mod tests {
         let second = table.insert(comms.clone(), Role::Client(client_record()), &shared, None);
         assert_ne!(first, second);
         assert!(!table.live.contains_key(&first) && table.live.contains_key(&second));
-        assert_eq!(SessionId::from_raw(first.raw()), Some(first));
-        assert_eq!(SessionId::from_raw(0), None);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, WorldAccess};
 use std::panic::Location;
 use std::sync::Mutex;
@@ -148,12 +149,22 @@ fn commit_in_isolates_record_updates_across_two_independent_worlds() {
     let dop_raw = did_a.to_raw();
 
     // FinishFractions in world A marks only world A's unit as foundation.
-    (&owner_a as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_a, uhandle_a, sim_world));
+    (&owner_a as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_a,
+            UnitHandle::from_u64(uhandle_a).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_a as &dyn GameWorld).inspect(|w| w.units().get(uid_a).unwrap().complex.mIsFoundation));
     assert!(!(&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
-    (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| (RecordEdit::FinishFractions { legacy: true }).commit_in(&owner_b, uhandle_b, sim_world));
+    (&owner_b as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| {
+        (RecordEdit::FinishFractions { legacy: true }).commit_in(
+            &owner_b,
+            UnitHandle::from_u64(uhandle_b).unwrap(),
+            sim_world,
+        )
+    });
     assert!((&owner_b as &dyn GameWorld).inspect(|w| w.units().get(uid_b).unwrap().complex.mIsFoundation));
 
     // TakeImage + ModelRepair in world A leaves world B's identically numbered doppelganger untouched.
@@ -233,14 +244,20 @@ fn model_completion_places_the_last_image_and_observes_new_registrations() {
     let mut world = crate::World::new();
     let id = world.register_doppelganger(Default::default());
     let mut repairs = RepairWalk::default();
-    world.restorables.push(Restorable::Environment(7));
-    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Environment(7))));
+    world.restorables.push(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(7)));
+    assert!(matches!(
+        repairs.advance(&mut world),
+        Some(Restorable::Environment(manager)) if manager == crate::ids::EnvironmentHandle::fixture(7)
+    ));
     let model = GraphicObjectHandle::from_raw(77);
     let repair = || ModelRepair { dop: id.to_raw(), model };
     world.doppelganger_mut(id).unwrap().complex.mFrame = 25;
     repairs.model_loaded(repair(), Some(12));
-    world.restorables.push(Restorable::Calamities(9));
-    assert!(matches!(repairs.advance(&mut world), Some(Restorable::Calamities(9))));
+    world.restorables.push(Restorable::Calamities(crate::ids::CalamityHelperHandle::fixture(9)));
+    assert!(matches!(
+        repairs.advance(&mut world),
+        Some(Restorable::Calamities(helper)) if helper == crate::ids::CalamityHelperHandle::fixture(9)
+    ));
     let image = world.doppelganger(id).unwrap();
     assert_eq!((image.complex.mModel.raw(), image.complex.mFrame), (77, 11));
 
@@ -257,7 +274,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     let mut repairs = RepairWalk::default();
     repairs.model_loaded(ModelRepair { dop, model: GraphicObjectHandle::from_raw(99) }, None);
     let Some(Restorable::Doppelganger(discard)) = session.update(|world| {
-        world.restorables.push(Restorable::Environment(3));
+        world.restorables.push(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
         repairs.advance(world)
     }) else {
         panic!("missing disposal");
@@ -265,7 +282,7 @@ fn failed_model_disposes_before_the_next_registration_is_bound() {
     assert!(session.update(|sim_world| discard.deliver(session, sim_world)).is_none());
     session.update(|world| {
         assert!(world.doppelganger(doppelganger_id(dop).unwrap()).is_none());
-        world.restorables.unregister(Restorable::Environment(3));
+        world.restorables.unregister(Restorable::Environment(crate::ids::EnvironmentHandle::fixture(3)));
         world.restorables.push(Restorable::Effects(5));
         assert!(matches!(repairs.advance(world), Some(Restorable::Effects(5))));
         assert!(repairs.advance(world).is_none());

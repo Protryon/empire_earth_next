@@ -20,7 +20,6 @@ path = "src/bin/ee_data_startup.rs"
 
 [dependencies]
 bytes = "1"
-parking_lot = "0.12"
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 # ee_base::yaml: the YAML tables and rules documents (text.rs; docs/MODERNIZATION_PLAN.md A5)
 ee_base = { path = "../ee_base" }

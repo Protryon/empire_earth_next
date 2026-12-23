@@ -750,7 +750,8 @@ fn with_command(
         "quicksave" => Box::new(|_, sim_world| {
             // quicksave NAME: the toolbar's quick save (written to data\Scenarios)
             let save = hs(target().0, O::QuickSaveNew, 0, w1, sim_world) as usize;
-            let a = sea_new(SewKind::QuickSave { quick_save: save }, sim_world);
+            let kind = SewKind::QuickSave { save: gc::game_actions_cpp_host::GameAction::held(save) };
+            let a = sea_new(kind, sim_world);
             x::post_action(target().0, a, sim_world);
             x::deref(a, sim_world);
             x::deref(save, sim_world);
@@ -782,7 +783,7 @@ fn with_command(
                 ee_sim::units::ghost_make::create(
                     &mut gc::ghost_preview::footprint(target().0, &owner().ghost_units),
                     i64::from(l(2) as i32),
-                    player as u64,
+                    ee_sim::ids::PlayerHandle::from_raw(player),
                     f(5),
                     false,
                     sim_world,

@@ -13,6 +13,8 @@
 //! carried from case to case; `golden_campaign.txt`).
 
 use super::*;
+use crate::menu::custom_campaign::Command;
+use crate::menu::settings_form::SettingsEvent;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_menus.txt");
 const CAMPAIGN: &[u8] = include_bytes!("../golden_campaign.txt");
@@ -49,13 +51,13 @@ fn event_name(event: impl Into<MenuEvent>) -> &'static str {
     match event.into() {
         MenuEvent::Menu(MenuCommand::SinglePlayerOpened) => "class EEUIESPEOpen",
         MenuEvent::Menu(MenuCommand::CampaignOpened) => "class EEUIEPCEFormOpen",
+        MenuEvent::CampaignScenarios(CampaignEvent::Open) => "class EEUIECSSEFormOpen",
+        MenuEvent::CampaignScenarios(CampaignEvent::Close) => "class EEUIECSSEFormClose",
+        MenuEvent::CustomCampaign(Command::Open) => "class EEUIECCCEFormOpen",
+        MenuEvent::CustomCampaign(Command::Closed) => "class EEUIECCCEFormClose",
+        MenuEvent::Settings(SettingsEvent::OpenInMenu) => "class EEUIEGSEOutOfGameOpen",
         MenuEvent::Numbered(number) => match number {
-            crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN => "class EEUIEGSEOutOfGameOpen",
             PC_MOUSE_OVER => "class EEUIEPCEMouseOver",
-            crate::menu::scenario_screens::EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
-            crate::menu::scenario_screens::EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
-            crate::menu::custom_campaign::EE_SCREENS_CC_OPEN => "class EEUIECCCEFormOpen",
-            crate::menu::custom_campaign::EE_SCREENS_CC_CLOSE => "class EEUIECCCEFormClose",
             crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE => "class EEUIELEActivateSinglePlayer",
             0x0b02 => "class EEUIEMGDumpLoadedMedia(0,1)",
             0x0b03 => "class EEUIEMGDumpLoadedMedia(1,1)",
@@ -187,8 +189,8 @@ impl MenuHost for Driver {
             MenuEffect::ReleaseOptions => self.line("writeunlock".into()),
         }
     }
-    fn lobby_fill(&mut self, slots: &[EeScreensSinglePlayerSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
-        assert_eq!(slots, &single_player::random_map_slots());
+    fn lobby_fill(&mut self, slots: &[StartSlot; 16], _: &[u8], _: &[u8], _sim_world: &ee_sim::World) {
+        assert_eq!(slots, &single_player::RANDOM_MAP_SLOTS);
         self.lobby_mp = false;
         self.line("writeunlock".into());
     }

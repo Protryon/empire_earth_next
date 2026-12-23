@@ -1601,7 +1601,7 @@ impl DepositCredit {
         container: Option<UnitHandle>,
         carrier: Option<UnitHandle>,
     ) -> (Option<PlayerHandle>, u32) {
-        let player = super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(container)).resolve_key(world);
+        let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
         let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
         if let Some(player) = player {
             super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
@@ -1611,11 +1611,8 @@ impl DepositCredit {
 
     pub(super) fn finish(self, world: &mut crate::World, container: Option<UnitHandle>, carrier: Option<UnitHandle>) {
         if self.series != 0 {
-            super::player_stats::series(
-                super::player_units::Roster::OwnerOf(UnitHandle::opt_u64(container)),
-                self.series,
-            )
-            .raise_in(world, self.amount);
+            super::player_stats::series(super::player_units::Roster::OwnerOf(container), self.series)
+                .raise_in(world, self.amount);
         }
         super::eu_more::record::UnitEdit::ResourceAmount(0).apply_in(world, carrier);
     }

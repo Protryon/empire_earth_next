@@ -106,7 +106,7 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
     fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
     fn lobby_fill(
         &mut self,
-        _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
+        _slots: &[crate::menu::single_player::StartSlot; 16],
         _h: &[u8],
         _c: &[u8],
         _sim_world: &ee_sim::World,
@@ -267,7 +267,13 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     fn control_id(&mut self, _control: u32) -> u32 {
         0
     }
-    fn trigger(&mut self, _control: u32, _trigger: u32, _event: u32) {}
+    fn trigger(
+        &mut self,
+        _: u32,
+        _: crate::menu::settings_model::Trigger,
+        _: crate::menu::settings_form::SettingsEvent,
+    ) {
+    }
     fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
     fn music_file(&mut self) -> Vec<u8> {
         Vec::new()
@@ -310,7 +316,7 @@ impl crate::menu::settings_form::SettingsHost for RealAuditHost {
 impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn pause(&mut self) {}
     fn return_to_editor(&mut self) {}
-    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn toggle_user_pause(&mut self) {}
     fn request_pause(&mut self) {}
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}
@@ -325,7 +331,9 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn close_screen(&mut self, _: &mut ee_sim::World) -> i32 {
         0
     }
-    fn set_settings_open_event(&mut self, _: u32) {}
+    fn open_settings(&mut self, _: &mut ee_sim::World) -> i32 {
+        0
+    }
     fn is_server(&mut self, _: &ee_sim::World) -> bool {
         false
     }
@@ -388,7 +396,7 @@ impl crate::menu::post_game::PostGameHost for RealAuditHost {
     fn page(&mut self) -> u32 {
         0
     }
-    fn set_page(&mut self, _: u32) {}
+    fn set_page(&mut self, _: crate::menu::post_game::Tab) {}
     fn save_preferences(&mut self) {}
     fn rejoin(&mut self) {}
     fn stats_server(&mut self) -> Option<crate::menu::post_game::StatsServer> {

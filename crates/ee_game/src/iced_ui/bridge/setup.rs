@@ -74,23 +74,21 @@ pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_b
 
 #[cfg(not(test))]
 fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_sim::World) {
-    use crate::civilization::civ_builder::{
-        EE_SCREENS_CB_POTENTIAL_SELECTED, EE_SCREENS_CB_PURCHASE, EE_SCREENS_CB_PURCHASED_SELECTED,
-        EE_SCREENS_CB_RETURNED,
-    };
+    use crate::civilization::civ_builder::CivBuilderEvent;
+    use crate::civilization::civ_builder_ffi::dispatch;
     match action {
         civ_builder::Action::Event(event) => {
-            crate::civilization::civ_builder_ffi::dispatch(event, sim_world);
+            dispatch(event, sim_world);
         }
         civ_builder::Action::BuyUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.available.select(line, false));
-            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED, sim_world);
-            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE, sim_world);
+            dispatch(CivBuilderEvent::PotentialSelected, sim_world);
+            dispatch(CivBuilderEvent::Purchase, sim_world);
         }
         civ_builder::Action::ReturnUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.bought.select(line, false));
-            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED, sim_world);
-            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED, sim_world);
+            dispatch(CivBuilderEvent::PurchasedSelected, sim_world);
+            dispatch(CivBuilderEvent::Returned, sim_world);
         }
         civ_builder::Action::SetEditText { form: form_id, control, text } => {
             crate::iced_ui::with_civ_builder(|m| {
@@ -104,7 +102,7 @@ fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_s
                 }
             });
             if let Some(ev) = event {
-                crate::civilization::civ_builder_ffi::dispatch(ev, sim_world);
+                dispatch(ev, sim_world);
             }
         }
         civ_builder::Action::Scroll { form: form_id, control, offset } => {
@@ -164,7 +162,7 @@ pub(super) fn run_setup_action(action: SetupAction, sim_world: &mut ee_sim::Worl
         SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act, sim_world),
         SetupAction::CivChoice(act) => match act {
             civ_choice::Action::SelectCiv(line) => crate::civilization::civ_choice_ffi::click_line(line, sim_world),
-            civ_choice::Action::Event(event) => crate::civilization::civ_choice_ffi::event(event, sim_world),
+            civ_choice::Action::Event(event) => crate::civilization::civ_choice_ffi::dispatch(event, sim_world),
         },
     }
 }

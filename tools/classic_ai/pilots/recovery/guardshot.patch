@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -276,5 +276,8 @@
+                         cover = cover or {}
+                         for i, r in ipairs(raiders) do
+-                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2 then cover[i] = true end
++                            if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2
++                                    and ai.can_hurt(u.type, r.type) then
++                                cover[i] = true
++                            end
+                         end
+                     end

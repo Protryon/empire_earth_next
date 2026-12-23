@@ -207,28 +207,28 @@ impl Form {
         self.set(CHECK_CONTROLS[3], p.checks[3]);
         self.radio_of_quality(true);
     }
-    fn port_select(&mut self, i: u32, t: u32, v: i64) {
+    fn port_select(&mut self, i: u32, t: ValueList, v: i64) {
         if self.present(i) {
-            self.select(i, nearest_line(table(t).unwrap(), v as i32) as i64);
+            self.select(i, nearest_line(t.values(), v as i32) as i64);
         }
     }
-    fn port_read(&self, i: u32, t: u32, v: &mut i64) {
+    fn port_read(&self, i: u32, t: ValueList, v: &mut i64) {
         if self.present(i) && self.sel[&i] != NONE {
-            if let Some(x) = line_value(table(t).unwrap(), self.sel[&i] as u32) {
+            if let Some(x) = line_value(t.values(), self.sel[&i] as u32) {
                 *v = x as i64;
             }
         }
     }
 }
 
-const PORT_TABLES: [(u32, u32); 7] = [
-    (112, EE_SCREENS_TABLE_WINDOW_MODE),
-    (113, EE_SCREENS_TABLE_UI_SCALE),
-    (114, EE_SCREENS_TABLE_RENDER_RESOLUTION),
-    (115, EE_SCREENS_TABLE_FRAME_RATE),
-    (116, EE_SCREENS_TABLE_TEXTURE_FILTERING),
-    (117, EE_SCREENS_TABLE_BRIGHTNESS),
-    (118, EE_SCREENS_TABLE_ZOOM_OUT),
+const PORT_TABLES: [(u32, ValueList); 7] = [
+    (112, ValueList::WindowMode),
+    (113, ValueList::UiScale),
+    (114, ValueList::RenderResolution),
+    (115, ValueList::FrameRate),
+    (116, ValueList::TextureFiltering),
+    (117, ValueList::Brightness),
+    (118, ValueList::ZoomOut),
 ];
 
 fn run_case(lines: &[&str]) -> Option<Vec<String>> {
@@ -335,7 +335,7 @@ fn run_case(lines: &[&str]) -> Option<Vec<String>> {
                 for i in 107..=109 {
                     f.mode(i, 0);
                 }
-                f.port_select(118, EE_SCREENS_TABLE_ZOOM_OUT, p.v[6]);
+                f.port_select(118, ValueList::ZoomOut, p.v[6]);
             } else {
                 let old = (p.v[0], p.v[1], p.v[2]);
                 for (k, &(i, t)) in PORT_TABLES.iter().enumerate() {

@@ -3,6 +3,7 @@
 
 use super::damage::{HitKind, HitResult};
 use crate::astar::pm_entry::EePathWindow;
+use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
 #[cfg(test)]
 use crate::ids::PlayerHandle;
@@ -188,8 +189,8 @@ pub trait WorldHost: QueryHost {
         panic!("unexpected attack_path")
     }
 
-    /// TEST ONLY: a formula's capture record (`tag`, input bytes, output bytes).
-    fn capture_bytes(&mut self, _tag: u32, _first: &[u8], _second: &[u8]) {}
+    /// TEST ONLY: a formula's capture record (`tag`, the input's bytes, the output's), built only when it is kept.
+    fn capture_bytes(&mut self, _tag: u32, _input: &dyn CaptureBytes, _output: &dyn CaptureBytes) {}
     /// TEST ONLY: a damage formula's capture record (`CBDM`).
     fn capture_damage(
         &mut self,
@@ -242,11 +243,11 @@ impl<H: WorldHost> WorldHost for Stored<'_, H> {
         self.host.attack_path(unit, target, path)
     }
 
-    fn capture_bytes(&mut self, tag: u32, first: &[u8], second: &[u8]) {
+    fn capture_bytes(&mut self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
         if let Some(trace) = &self.trace {
-            trace.record_bytes(tag, first, second);
+            trace.record_tag(tag, input, output);
         }
-        self.host.capture_bytes(tag, first, second);
+        self.host.capture_bytes(tag, input, output);
     }
     fn capture_damage(
         &mut self,
@@ -1169,7 +1170,7 @@ impl ShotEvent {
                 Self::Trail { .. }
                     if super::store::unit_of_in(step.world, unit)
                         .is_some_and(|r| r.category == W_CATEGORY_LAND_CITIZEN)
-                        && !crate::units::host_fwd::high_tech_tools(step.world, UnitHandle::opt_u64(unit)) => {}
+                        && !unit.is_some_and(|unit| crate::units::host_fwd::high_tech_tools(step.world, unit)) => {}
                 Self::Trail { target, point } => world_views::shot_effect(step.world, class, unit, target, point),
                 Self::Finish(end) => {
                     if let (Some(key), Some(end)) = (step.key, end) {

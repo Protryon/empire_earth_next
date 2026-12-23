@@ -263,29 +263,28 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(control_event(ScreenId::SinglePlayer, 1), Some(MenuCommand::RandomMap.number()));
     assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(MenuCommand::LeaveSinglePlayer.number()));
     assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
+    use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
     // form 33's Start and Back, controls 7 and 8 (its lists and difficulty box: none)
-    use crate::menu::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
     assert_eq!(control_event(ScreenId::CampaignScenario, 2), None);
     assert_eq!(control_event(ScreenId::CampaignScenario, 6), None);
-    assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(EE_SCREENS_CS_START));
-    assert_eq!(event_control(ScreenId::CampaignScenario, EE_SCREENS_CS_BACK), Some(8));
+    assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(CampaignEvent::Start.number()));
+    assert_eq!(event_control(ScreenId::CampaignScenario, CampaignEvent::Back.number()), Some(8));
     // form 19's buttons, controls 0..6: map, briefing, history, hints, movie, start, back (its labels: none)
-    use crate::menu::scenario_screens::*;
     let intro: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::ScenarioIntro, c)).collect();
     assert_eq!(
         intro,
         [
-            Some(EE_SCREENS_SI_MAP),
-            Some(EE_SCREENS_SI_BRIEFING),
-            Some(EE_SCREENS_SI_HISTORY),
-            Some(EE_SCREENS_SI_HINTS),
-            Some(EE_SCREENS_SI_MOVIE),
-            Some(EE_SCREENS_SI_START),
-            Some(EE_SCREENS_SI_BACK),
+            Some(IntroEvent::Map.number()),
+            Some(IntroEvent::Briefing.number()),
+            Some(IntroEvent::History.number()),
+            Some(IntroEvent::Hints.number()),
+            Some(IntroEvent::Movie.number()),
+            Some(IntroEvent::Start.number()),
+            Some(IntroEvent::Back.number()),
             None
         ]
     );
-    assert_eq!(event_control(ScreenId::ScenarioIntro, EE_SCREENS_SI_START), Some(5));
+    assert_eq!(event_control(ScreenId::ScenarioIntro, IntroEvent::Start.number()), Some(5));
 }
 
 #[test]
@@ -407,19 +406,43 @@ fn the_load_and_save_screens_are_model_backed() {
         assert!(covers(form));
     }
     // their buttons' events, as their factories made them (Load, Cancel, Delete; the save form's Delete, Save, Cancel)
-    use crate::menu::save_load::*;
+    use crate::menu::save_load::{FileKind, PickerEvent, SaveLoadEvent};
     let load: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::LoadSave, c)).collect();
-    assert_eq!(load, [None, Some(EE_SCREENS_SPL_LOAD), Some(EE_SCREENS_SPL_CANCEL), Some(EE_SCREENS_SPL_DELETE)]);
+    assert_eq!(
+        load,
+        [
+            None,
+            Some(SaveLoadEvent::SavedGames(PickerEvent::Load).number()),
+            Some(SaveLoadEvent::SavedGames(PickerEvent::Cancel).number()),
+            Some(SaveLoadEvent::SavedGames(PickerEvent::Delete).number())
+        ]
+    );
     let picker: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::ScenarioPicker, c)).collect();
-    assert_eq!(picker, [Some(EE_SCREENS_SCL_LOAD), Some(EE_SCREENS_SCL_CANCEL), Some(EE_SCREENS_SCL_DELETE), None]);
+    assert_eq!(
+        picker,
+        [
+            Some(SaveLoadEvent::Scenarios(PickerEvent::Load).number()),
+            Some(SaveLoadEvent::Scenarios(PickerEvent::Cancel).number()),
+            Some(SaveLoadEvent::Scenarios(PickerEvent::Delete).number()),
+            None
+        ]
+    );
     let save: Vec<Option<u32>> = (6..10).map(|c| control_event(ScreenId::SaveGame, c)).collect();
     assert_eq!(
         save,
-        [None, Some(EE_SCREENS_SL_DELETE), Some(EE_SCREENS_SL_SAVE_GAME), Some(EE_SCREENS_SL_CANCEL_SAVE)]
+        [
+            None,
+            Some(SaveLoadEvent::Delete.number()),
+            Some(SaveLoadEvent::Save(FileKind::SavedGame).number()),
+            Some(SaveLoadEvent::CancelSave.number())
+        ]
     );
     let editor = GameState { screen_active: false, in_editor: true };
-    assert_eq!(super::control_event(ScreenId::SaveGame, 8, editor), Some(EE_SCREENS_SL_SAVE_SCENARIO.into()));
-    assert_eq!(event_control(ScreenId::LoadSave, EE_SCREENS_SPL_LOAD), Some(1));
+    assert_eq!(
+        super::control_event(ScreenId::SaveGame, 8, editor),
+        Some(SaveLoadEvent::Save(FileKind::Scenario).into())
+    );
+    assert_eq!(event_control(ScreenId::LoadSave, SaveLoadEvent::SavedGames(PickerEvent::Load).number()), Some(1));
 }
 
 #[test]
@@ -511,11 +534,11 @@ fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
 
 #[test]
 fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
-    use crate::menu::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
+    use crate::menu::campaign_editor::CampaignEditorEvent;
     assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
     assert!(covers(24));
-    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(EE_SCREENS_CE_NEW));
-    assert_eq!(event_control(ScreenId::CampaignEditor, EE_SCREENS_CE_MAIN_SCREEN), Some(21));
+    assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(CampaignEditorEvent::New.number()));
+    assert_eq!(event_control(ScreenId::CampaignEditor, CampaignEditorEvent::ToMain.number()), Some(21));
     let mut m = Model::default();
     // the description's bar: scrolled, then back at the top when its text is set
     m.set_edit_top(11, 6);

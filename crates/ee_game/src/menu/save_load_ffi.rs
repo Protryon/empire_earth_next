@@ -22,25 +22,9 @@ thread_local! {
     static SAVE_LOAD: RefCell<SaveLoad> = const { RefCell::new(SaveLoad { saved: false }) };
 }
 
-/// One of the load and save screens' events; false for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
-    if event == crate::ui_runtime::factories::EE_SCREENS_CPP_CANCEL_LOAD {
-        cancel_load(sim_world);
-        return true;
-    }
-    is_save_load_event(event) && SAVE_LOAD.with(|state| crate::menu::save_load::dispatch(host, state, event, sim_world))
-}
-
-/// The load screen's Cancel (`EEUIECancel`, made by the form's factory: `EE_SCREENS_CPP_CANCEL_LOAD`): the form the
-/// load was made for opened, the scenario editor's before the game screen, else the main game form's.
-fn cancel_load(sim_world: &ee_sim::World) {
-    let c = &mut Ffi;
-    let back = if c.game_screen_active(sim_world) {
-        crate::ui_runtime::ui_objects::main_game_word()
-    } else {
-        crate::ui_runtime::ui_objects::editor_word()
-    };
-    c.ev_open_form(back);
+/// One of the load and save screens' events.
+pub(crate) fn dispatch(host: &mut Form, event: SaveLoadEvent, sim_world: &mut ee_sim::World) {
+    SAVE_LOAD.with(|state| crate::menu::save_load::dispatch(host, state, event, sim_world));
 }
 
 /// The lines of a file list filled from `source` (`UIFileListBox::CreateEntries(1)`): the files of its folder (below
@@ -126,8 +110,17 @@ impl SaveLoadHost for Form {
     fn open_saved_main_form(&mut self, world: &mut World) {
         game_calls::open_saved_main_form(&mut Ffi, world);
     }
-    fn post_event(&mut self, event: u32, _: &mut World) {
+    fn post_event(&mut self, event: SaveLoadEvent, _: &mut World) {
         game_calls::post_event(&mut Ffi, event);
+    }
+    fn cancel_load(&mut self, world: &World) {
+        let c = &mut Ffi;
+        let back = if c.game_screen_active(world) {
+            crate::ui_runtime::ui_objects::main_game_form()
+        } else {
+            crate::ui_runtime::ui_objects::editor_form()
+        };
+        c.ev_open_form(back);
     }
     fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
         game_calls::string(id)

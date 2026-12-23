@@ -8,12 +8,6 @@ use crate::ui_host::game_cpp::{Cpp, EeScreensShimFileOut, EeScreensShimOut, EeSc
 /// `kCivKey`: a civilization file's extension.
 const CIV_KEY: &[u8] = b".civ";
 
-/// The upgrades of a shim text's bytes.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn upgrades_of(bytes: &[u8]) -> Vec<u32> {
-    bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect()
-}
-
 /// `EELoadCivilization(name, EEGetCivilizationDirectory(user), out name, out upgrades)` -> the read's result.
 /// `name` is the file's name (cut at its first 0, as the callers' `UString(const char*)`), `out_name` the
 /// `UWideString*` the file's name is assigned to, `upgrades` the list the file's upgrades are appended to.

@@ -332,7 +332,7 @@ impl<'a> MatchArchive<'a> {
     pub fn resume(
         self,
         store: &WorldStore,
-        weather: Option<(usize, i32)>,
+        weather: Option<(crate::ids::EnvironmentHandle, i32)>,
         client: Option<crate::ai::llm::ClientConfig>,
     ) -> Result<(Server, Option<OfflineRound>), &'static str> {
         let server = self.restore_turn(store, weather)?;
@@ -340,7 +340,11 @@ impl<'a> MatchArchive<'a> {
         Ok((server, round))
     }
 
-    pub fn restore_turn(&self, store: &WorldStore, weather: Option<(usize, i32)>) -> Result<Server, &'static str> {
+    pub fn restore_turn(
+        &self,
+        store: &WorldStore,
+        weather: Option<(crate::ids::EnvironmentHandle, i32)>,
+    ) -> Result<Server, &'static str> {
         if self.terrain.is_some() {
             return Err("install terrain before restoring the server turn");
         }
