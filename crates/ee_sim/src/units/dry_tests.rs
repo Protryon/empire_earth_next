@@ -31,7 +31,7 @@ fn mobile_filter_respects_reload_shadowing_and_preserves_duplicate_airports() {
         u.unit.mHitPoints = hp;
         u.unit.mUnitClass = Some(class_id);
         u.complex.mIsCommandable = true;
-        world.units_mut().insert_unit(u, false).1
+        world.units_mut().insert_unit(u, false).1.raw_u64()
     };
     let generations = [(7, add(1)), (7, add(0))];
     for (clearing, expected) in [(false, vec![]), (true, vec![7, 7])] {
@@ -348,7 +348,7 @@ fn dry_inputs_keep_the_registered_tile_goal_and_route_after_the_world_changes() 
     let goal = world.goals_mut().alloc(9, false, 0);
     unit.complex.mGoalState = Some(goal);
     let (id, handle) = world.units_mut().insert_unit(unit, false);
-    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle)], false);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(41, handle.raw_u64())], false);
     let group = world.patrol_groups_mut().alloc(EeUnitsPatrolGroup::for_test(vec![Some(handle).unwrap(); 2]));
     let inputs = SweepInputs::read(&world, [41].into_iter());
     world.units_mut().get_mut(id).unwrap().rts.mTileY = 99;

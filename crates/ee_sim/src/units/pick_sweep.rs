@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_shared_store_emits_all_picks_before_the_fill_cases() {
-        let slot = || Some(List { player: 11, index: 4, ids: vec![] });
+        let slot = || Some(List { player: Some(PlayerHandle::fixture(11)), index: 4, ids: vec![] });
         let sample = SelectionInputs { picks: vec![slot(), None], fills: vec![slot(), None] };
         let rows = sample.records(&crate::World::new());
         let picks = pick_cases(&[], &[]).len();
@@ -177,9 +177,9 @@ mod tests {
         use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
         let mut world = crate::World::new();
         let mut expected = Vec::new();
-        let list = || vec![Some(List { player: 11, index: 0, ids: vec![1, 2, 99] })];
+        let list = || vec![Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1, 2, 99] })];
         let mut rows = std::collections::BTreeMap::new();
-        for (id, player) in [(1, 11), (2, 22)] {
+        for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             let row = EeUnitRecord {
                 id,
                 player,
@@ -205,7 +205,7 @@ mod tests {
     fn sweeps_preserve_empty_slots_wraparound_and_case_boundaries() {
         use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
         let mut store = std::collections::BTreeMap::new();
-        for (id, player) in [(1, 11), (2, 22)] {
+        for (id, player) in [(1, 11), (2, 22)].map(|(id, player)| (id, Some(PlayerHandle::fixture(player)))) {
             store.insert(
                 id,
                 EeUnitRecord {
@@ -221,7 +221,7 @@ mod tests {
             );
         }
         let lists = [
-            Some(List { player: 11, index: 0, ids: vec![1] }),
+            Some(List { player: Some(PlayerHandle::fixture(11)), index: 0, ids: vec![1] }),
             None,
             Some(List { player: 22, index: 2, ids: vec![2] }),
         ];

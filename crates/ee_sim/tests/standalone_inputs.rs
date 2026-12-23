@@ -770,7 +770,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         unit.unit.mHitPoints = 50;
         unit.unit.mUnitClass = Some(class);
         unit.complex.mIsCommandable = true;
-        let (key, worker) = world.units_mut().insert(unit, false);
+        let (key, worker) = world.units_mut().insert_unit(unit, false);
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });

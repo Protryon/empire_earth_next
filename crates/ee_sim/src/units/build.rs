@@ -2852,7 +2852,7 @@ pub(crate) mod tests {
         let site = ReadySite::read(GoalRecord::in_world(&world, goal), UnitHandle::from_u64(worker).unwrap()).unwrap();
         assert_eq!(site.outer, UnitHandle::from_u64(outer).unwrap());
         let (kind, plan) = site.new_building.unwrap();
-        assert_eq!((kind, plan.player), (10, world.player_handle(pid)));
+        assert_eq!((kind, plan.player), (10, world.player_key(pid)));
         let mut parts = FinishParts {
             goal,
             outer: UnitHandle::from_u64(outer).unwrap(),

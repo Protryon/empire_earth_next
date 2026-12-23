@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 
 const OLD: Version = Version { major: 0, minor: 0xd0 };
 const NEW: Version = Version { major: 1, minor: 0 };
@@ -103,18 +104,15 @@ fn repair_links_before_the_next_callback_and_keep_a_previous_failure() {
         goals: vec![Some(patrol), Some(unload), Some(gather)],
         ..Default::default()
     }));
-    let (key, unit) = world.units_mut().insert(ship, true);
+    let (key, unit) = world.units_mut().insert_unit(ship, true);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
-    world.unit_ids.register(11, unit as usize);
+    world.unit_ids.register(11, unit.raw());
     let holders = world.units().holders(key).unwrap();
     let mut walk = GoalRepairs::new(OLD, RepairPhase::Classless);
     assert!(matches!((&mut walk, Returned::Start).apply(&mut world,unit), GoalWork::Repair(g,_) if g==Some(gather)));
     assert_eq!((walk.index, walk.failed, walk.status), (2, true, 0));
     let Some(GoalKind::Unload(order)) = world.goals().kind_state(unload) else { panic!("unload lost") };
-    assert_eq!(
-        (order.transport, order.first, order.unload),
-        (Held::of(crate::ids::UnitHandle::from_u64(unit)), (7, 4), (7, 4))
-    );
+    assert_eq!((order.transport, order.first, order.unload), (Held::of(Some(unit)), (7, 4), (7, 4)));
     assert_eq!(world.units().holders(key), Some(holders + 1));
     world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
     let next = (&mut walk, Returned::Goal { goal: Some(gather), status: 0 }).apply(&mut world, unit);
@@ -143,7 +141,7 @@ fn repair_reads_new_goals_after_callbacks_and_clears_only_failing_queues() {
     for goals in [vec![Some(patrol)], vec![Some(build), Some(location)]] {
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals, ..Default::default() }));
     }
-    let (key, unit) = world.units_mut().insert(u, true);
+    let (key, unit) = world.units_mut().insert_unit(u, true);
     let mut walk = GoalRepairs::new(OLD, RepairPhase::Goals);
     let GoalWork::Repair(goal, _call) = (&mut walk, Returned::Start).apply(&mut world, unit) else {
         panic!("missing patrol");
@@ -190,13 +188,13 @@ fn classless_repairs_do_not_idle_or_repatrol_and_only_restore_attackers_in_old_s
             goals: vec![Some(attack), Some(patrol)],
             ..Default::default()
         }));
-        let (key, unit) = world.units_mut().insert(u, true);
+        let (key, unit) = world.units_mut().insert_unit(u, true);
         let mut walk = GoalRepairs::new(version, RepairPhase::Classless);
         let first = (&mut walk, Returned::Start).apply(&mut world, unit);
         assert!(matches!(first, GoalWork::Repair(g, _) if g == Some(attack)));
         let next = (&mut walk, Returned::Goal { goal: Some(attack), status: 0 }).apply(&mut world, unit);
         assert!(matches!(next, GoalWork::Repair(g, _) if g == Some(patrol)));
-        let restored = matches!(world.goals().kind_state(attack), Some(crate::world::GoalKind::AttackUnit(a)) if a.attacker == crate::ids::UnitHandle::from_u64(unit));
+        let restored = matches!(world.goals().kind_state(attack), Some(crate::world::GoalKind::AttackUnit(a)) if a.attacker == Some(unit));
         assert_eq!(restored, version.major == 0);
         // Even if the callback removes the entire queue, report its failure.
         world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
@@ -227,7 +225,7 @@ fn only_trailing_auto_waypoints_are_popped() {
     record.unit.mHitPoints = 1;
     record.complex.mNumAreaEffects = 7;
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
-    let (id, unit) = world.units_mut().insert(record, false);
+    let (id, unit) = world.units_mut().insert_unit(record, false);
     let mut tail = RepairTail::begin(&mut world, unit, NEW);
     for expected in [goals[3], goals[2]] {
         assert!(matches!(tail.advance(&mut world, unit, NEW, true), Some(TailWork::Pop)));
@@ -249,7 +247,7 @@ fn repair_does_not_replace_the_expired_list_until_its_last_destructor_returns() 
     record.unit.mHitPoints = 0;
     record.complex.mNumAreaEffects = 4;
     record.complex.mAreaEffects.items.push(effect);
-    let (id, unit) = world.units_mut().insert(record, false);
+    let (id, unit) = world.units_mut().insert_unit(record, false);
     let mut tail = RepairTail::begin(&mut world, unit, NEW);
     let Some(TailWork::Effects(EffectWork::Release(links))) = tail.advance(&mut world, unit, NEW, false) else {
         panic!("final effect must release first")
@@ -270,14 +268,14 @@ fn repaired_records_follow_the_post_callback_goal_generation() {
     use crate::units::dop_records::RecordUpdate;
     use crate::world::GoalKind;
     let mut world = crate::World::new();
-    let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (_, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let goal = world.goals_mut().alloc(Goal::kGoalAttackUnit as u8, false, 0);
     let fix = Repaired { goal: Some(goal), version: OLD, classed: false, primary: true, success: true };
     assert!(!fix.apply(&mut world, unit));
     let Some(GoalKind::AttackUnit(attack)) = world.goals().kind_state(goal) else {
         panic!("missing restored attacker")
     };
-    assert_eq!(attack.attacker, crate::ids::UnitHandle::from_u64(unit));
+    assert_eq!(attack.attacker, Some(unit));
     world.goals_mut().remove(goal);
     let next = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0);
     world.goals_mut().set_kind_state(
@@ -293,7 +291,7 @@ fn repaired_records_follow_the_post_callback_goal_generation() {
 fn only_a_successful_primary_build_restores_current_research() {
     use crate::units::dop_records::RecordUpdate;
     let mut world = crate::World::new();
-    let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     world.units_mut().get_mut(id).unwrap().complex.mCurrentResearch = 37;
     let goal = world.goals_mut().alloc(Goal::kGoalBuildRepair as u8, false, 0);
     world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Build(crate::units::build::Build::empty()));
@@ -336,14 +334,14 @@ fn roster_repair_prepares_one_complex_unit_then_follows_its_live_link() {
     let player = world.register_unplaced_player(player);
     let mut repair = begin_repair(player, (1, 2));
     let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("first complex unit") };
-    assert_eq!(next.unit, saved_handle);
+    assert_eq!(next.unit, UnitHandle::from_u64(saved_handle).unwrap());
     assert_eq!((next.version.major, next.version.minor), (1, 2));
     assert!(matches!(next.phase, RepairPhase::Classless));
     assert_eq!(world.units().get(saved).unwrap().complex.mCurrentResearch, TECH_NONE);
 
     world.units_mut().get_mut(saved).unwrap().rts.mNext = Some(new);
     let RepairCallback::Unit(next) = repair.advance(&mut world) else { panic!("replacement unit") };
-    assert_eq!(next.unit, new_handle);
+    assert_eq!(next.unit, UnitHandle::from_u64(new_handle).unwrap());
     assert_eq!(world.units().get(old).unwrap().complex.mCurrentResearch, 12);
 }
 
@@ -355,7 +353,7 @@ fn idle_repair_checks_class_again_before_restoring_saved_links() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.unit.mUnitClass = Some(crate::ids::ClassId::new(1));
     unit.complex.mCurrentResearch = 12;
-    let (id, handle) = world.units_mut().insert(unit, true);
+    let (id, handle) = world.units_mut().insert_unit(unit, true);
     let repair = BeginRepair((0, 123)).apply(&mut world, handle).unwrap();
     assert!(matches!(repair.phase, RepairPhase::StartIdle));
     assert_eq!(world.units().get(id).unwrap().complex.mCurrentResearch, 12);
@@ -401,7 +399,7 @@ fn native_effects_bind_in_slot_order_before_retiring_only_trailing_waypoints() {
     record.unit.mHitPoints = 1;
     record.complex.mNumAreaEffects = 17;
     record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: goals.clone(), ..Default::default() }));
-    let (id, unit) = world.units_mut().insert(record, true);
+    let (id, unit) = world.units_mut().insert_unit(record, true);
     let before = world.units().holders(id).unwrap();
     stage_effects(&mut world, unit, (NEW.major, NEW.minor), true).unwrap();
     let record = world.units().get(id).unwrap();
@@ -445,7 +443,7 @@ fn research_post_precedes_rereading_the_repaired_wonder() {
     unit.unit.mHitPoints = 1;
     unit.complex.mIsBuilt = true;
     unit.complex.mCurrentResearch = 42;
-    let (key, handle) = world.units_mut().insert(unit, false);
+    let (key, handle) = world.units_mut().insert_unit(unit, false);
     let post = research_post(&world, handle).unwrap();
     assert!(repair_wonder(&world, handle, NEW).is_some());
     post.post(&mut world);

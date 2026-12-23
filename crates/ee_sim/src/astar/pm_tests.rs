@@ -1,6 +1,7 @@
 //! The path manager over a fake host: the queues, the pools, the budgets, the cancels, the saved game's layouts.
 
 use super::*;
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::{GameWorld, TestOwner};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -3111,7 +3112,7 @@ fn empty_waypoint_refresh_and_collision_reset_share_the_queue_edit() {
     let probe = QueueProbe { owner: cell.clone(), writes: AtomicUsize::new(0) };
     assert!((&probe as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| waypoint_step(
         &probe,
-        unit.raw_u64(),
+        unit,
         WaypointCheck::Empty,
         sim_world
     )));
@@ -3125,7 +3126,7 @@ fn empty_waypoint_refresh_and_collision_reset_share_the_queue_edit() {
             with_manager(
                 owner,
                 |_, _, sim_world| {
-                    assert!(!waypoint_step(&probe, unit.raw_u64(), WaypointCheck::Next, sim_world));
+                    assert!(!waypoint_step(&probe, unit, WaypointCheck::Next, sim_world));
                 },
                 sim_world,
             )

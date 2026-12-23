@@ -537,7 +537,7 @@ mod tests {
         u.complex.mNextTriggerTime = 0;
         let (id, handle) = w.units_mut().insert_unit(u, true);
         UnitEdit::Command(command).apply_in(w, handle);
-        (id, handle)
+        (id, handle.raw_u64())
     }
 
     fn triggered(ids: &[i64], target: u64) -> Trigger {

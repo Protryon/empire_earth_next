@@ -519,7 +519,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     u.rts.mPlayer = Some(seat());
     u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
     u.rts.mUnitID = id.raw();
-    let (key, handle) = source.units_mut().insert(u, false);
+    let (key, handle) = source.units_mut().insert_unit(u, false);
     let owner = source.player_handle(seat());
     let store = WorldStore::new(source);
     with_ref(&refs_of(&store, PlayerHandle::from_u64(owner)).unwrap(), |p| {

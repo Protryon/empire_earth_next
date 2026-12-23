@@ -592,7 +592,7 @@ mod tests {
         let worker = &world.units().get_by_handle(target).unwrap().complex;
         assert_eq!((worker.mGatheredResource, worker.mLastResource), (Some(id), Some(id)));
         assert_eq!(world.units().holders(id), Some(count + 2));
-        assert_eq!(world.units_mut().resource_users(handle), 1);
+        assert_eq!(world.units_mut().resource_users(handle.raw_u64()), 1);
     }
 
     #[test]
@@ -644,13 +644,14 @@ mod tests {
         .unwrap();
         assert!(!CreatedAttacker { unit: handle, init }.apply(&mut world, target));
         assert_eq!(world.units().get(id).unwrap().complex.mLastAttacker, Some(attacker));
-        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, 0), ControlFlow::Continue(false)));
+        let missing = UnitHandle::fixture(999_999);
+        assert!(matches!(References { allow_ghosts: true }.apply(&mut world, missing), ControlFlow::Continue(false)));
         assert_eq!(world.units().holders(attacker), Some(count + 1));
-        CitizensAndCargo.apply(&mut world, 0);
-        Held.apply(&mut world, 0);
-        assert!(!Parts.apply(&mut world, 0));
-        assert!(!owner_and_mine(&mut world, 0));
-        Resource::Gathered.apply(&mut world, 0);
-        Resource::Last.apply(&mut world, 0);
+        CitizensAndCargo.apply(&mut world, missing);
+        Held.apply(&mut world, missing);
+        assert!(!Parts.apply(&mut world, missing));
+        assert!(!owner_and_mine(&mut world, missing));
+        Resource::Gathered.apply(&mut world, missing);
+        Resource::Last.apply(&mut world, missing);
     }
 }

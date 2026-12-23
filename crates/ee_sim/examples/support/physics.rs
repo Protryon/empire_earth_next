@@ -452,7 +452,11 @@ impl Driver {
         if fresh {
             let refs = player::refs_of(&store, Some(player)).unwrap();
             for unit in ambient {
-                player::with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, unit, true, sim_world)));
+                player::with_ref(&refs, |p| {
+                    store.update(|sim_world| {
+                        p.add_unit(&store, ee_sim::ids::UnitHandle::from_u64(unit).unwrap(), true, sim_world)
+                    })
+                });
             }
         }
         Ok(Self {

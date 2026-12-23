@@ -2784,7 +2784,7 @@ fn repatrol_uses_the_points_patrol_and_rejects_a_recycled_route() {
     world.units_mut().get_mut(point_id).unwrap().complex.mPatrolGroup = Some(point_route);
     world.towns_mut().get_mut(town).unwrap().town.mPatrolGroup = Some(route);
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Repatrol].push(member);
+    owner.lists.as_mut().unwrap()[PlayerList::Repatrol].push(member.raw_u64());
     let pid = crate::ids::PlayerId::new(1).unwrap();
     owner.lists.as_mut().unwrap()[PlayerList::Towns].push(town.raw_u64());
     world.set_player(pid, owner);
@@ -2945,7 +2945,7 @@ fn legacy_off_map_repair_retains_only_the_units_with_an_off_map_x() {
         world.units_mut().insert_unit(u, false)
     });
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
-    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head.raw());
     let player = world.register_unplaced_player(player);
     let before = [first, second].map(|id| world.units().holders(id).unwrap());
     restore_old_off_map(&mut world, player);
@@ -3023,20 +3023,20 @@ mod borrowed_player_tests {
         let [(local_id, local), (_, old), (next_id, next), (_, changed)] =
             [(); 4].map(|_| world.units_mut().insert_unit(Box::new(Unit::new(false)), false));
         let mut pl = Box::new(Player::new());
-        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next as usize);
-        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old as usize);
+        pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next.raw());
+        pl.objects.mSelectedViewedUnit = RtsUnitHandle::from_raw(old.raw());
         let player = world.register_unplaced_player(pl);
         let end = ViewChange::EndMessage(Some((player, Some(local), None)));
         let (released, install) = end.advance(&mut world).unwrap();
-        assert!(matches!(released,ViewCallback::Release(unit) if unit.raw_u64() == old));
+        assert!(matches!(released,ViewCallback::Release(unit) if unit == old));
         assert_eq!(world.units().holders(next_id), Some(1));
-        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed as usize);
+        world.player_by_handle_mut(player).unwrap().objects.mViewedUnit = RtsUnitHandle::from_raw(changed.raw());
         let (released, restore) = install.advance(&mut world).unwrap();
-        assert!(matches!(released,ViewCallback::Release(unit) if unit.raw_u64() == changed));
+        assert!(matches!(released,ViewCallback::Release(unit) if unit == changed));
         assert_eq!(world.units().holders(next_id), Some(2));
         assert!(restore.advance(&mut world).is_none());
         let pl = world.player_by_handle(player).unwrap();
-        assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next as usize);
+        assert_eq!(pl.objects.mSelectedViewedUnit.raw(), next.raw());
         assert_eq!(pl.objects.mViewedUnit.raw(), local.raw());
         assert_eq!(world.units().holders(local_id), Some(1));
     }
@@ -3054,7 +3054,7 @@ mod borrowed_player_tests {
         let player = world.register_unplaced_player(pl);
         let store = WorldStore::new(world);
         let mut h = OwnedGroups::for_owner(&store);
-        store.update(|sim_world| set_selected_viewed_unit(&mut h, player, UnitHandle::from_u64(old), sim_world));
+        store.update(|sim_world| set_selected_viewed_unit(&mut h, player, Some(old), sim_world));
         store.update(|sim_world| {
             LocalSelection::Server(player).execute(
                 &mut h,
@@ -3065,7 +3065,7 @@ mod borrowed_player_tests {
                     let pl = world.player_by_handle_mut(player).unwrap();
                     assert_eq!(pl.objects.mActiveGroup.unwrap().index(), 11);
                     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(12, 1));
-                    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next as usize);
+                    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(next.raw());
                     world.units_mut().release_holder(local_id);
                     world.units_mut().add_holder(next_id);
                 },
@@ -3076,7 +3076,7 @@ mod borrowed_player_tests {
             assert!(!world.executing_local_selection);
             let objects = &world.player_by_handle(player).unwrap().objects;
             assert_eq!((objects.mActiveGroup.unwrap().index(), objects.mSelectedGroup.unwrap().index()), (7, 12));
-            assert_eq!((objects.mViewedUnit.raw(), objects.mSelectedViewedUnit.raw()), (local.raw(), next as usize));
+            assert_eq!((objects.mViewedUnit.raw(), objects.mSelectedViewedUnit.raw()), (local.raw(), next.raw()));
             assert_eq!(world.units().holders(local_id), Some(2));
             assert_eq!(world.units().holders(old_id), Some(1));
             assert_eq!(world.units().holders(next_id), Some(2));
@@ -3103,8 +3103,8 @@ mod borrowed_player_tests {
         assert!(swap_player_lists(&mut world, PlayerListSwap { player, old, new: unit }));
         assert!(!swap_player_lists(&mut world, PlayerListSwap { player, old: missing, new: unit }));
         let lists = world.player_by_handle(player).unwrap().lists.as_deref().unwrap();
-        assert_eq!(lists[PlayerList::Sites], [new]);
-        assert_eq!(lists[PlayerList::Wonders], [new, 21]);
+        assert_eq!(lists[PlayerList::Sites], [new.raw_u64()]);
+        assert_eq!(lists[PlayerList::Wonders], [new.raw_u64(), 21]);
         assert_eq!(world.units().holders(id), Some(2));
     }
 
@@ -3115,7 +3115,7 @@ mod borrowed_player_tests {
             let mut u = Box::new(Unit::new(false));
             u.rts.mTileX = x;
             u.rts.mTileY = y;
-            UnitHandle::from_u64(world.units_mut().insert_unit(u, false).1).unwrap()
+            world.units_mut().insert_unit(u, false).1
         });
         let player = RegisterPlayer(Box::new(Player::new())).install(&mut world);
         world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Sites]

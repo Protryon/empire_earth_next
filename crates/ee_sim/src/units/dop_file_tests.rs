@@ -30,7 +30,7 @@ fn contact_rebuild_skips_replaced_units_and_retains_each_complex_peer_once() {
         vec![(last, two, vec![two]), (unit, 0x0100_0001, vec![two, 0x0100_0004, 0, three, two])],
     );
     let get = |handle| world.units().get_by_handle(handle).unwrap();
-    assert_eq!(get(unit).contacts(), &[last, first]);
+    assert_eq!(get(unit).contacts(), &[last.raw_u64(), first.raw_u64()]);
     assert!(get(last).contacts().is_empty());
     assert_eq!(get(first).reference_count, 2);
     assert_eq!(get(last).reference_count, 2);
@@ -262,7 +262,7 @@ fn native_images_preserve_file_order_and_complex_footprint_without_loading_media
     let first = simple.installed.unwrap();
     let second = complex.installed.unwrap();
     let image = world.doppelganger(second).unwrap();
-    assert_eq!(image.base.mUnit.raw() as u64, source);
+    assert_eq!(image.base.mUnit.raw() as u64, source.raw_u64());
     assert_eq!(image.base.mTile, Some(0));
     assert_eq!(image.complex.mFrame, 7);
     assert_eq!(image.complex.mTransformation, ee_base::math::types::GeTransformation::IDENTITY);

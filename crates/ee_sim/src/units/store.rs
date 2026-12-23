@@ -452,7 +452,7 @@ mod tests {
         assert_eq!(s.check(&[(7, a), (8, b), (EE_UNIT_ID_UNLISTED, shot)]).mismatches, 0);
         assert_eq!(s.check_unlisted(&[shot]), 0);
         assert_eq!(s.check_unlisted(&[]), 1);
-        assert_eq!(s.check_unlisted(&[Listing { player: 1, ..shot }]), 1);
+        assert_eq!(s.check_unlisted(&[Listing { player: Some(PlayerHandle::fixture(1)), ..shot }]), 1);
     }
 
     #[test]
@@ -500,14 +500,14 @@ mod tests {
     fn a_players_entries_go_together_with_their_saved_ids() {
         let mut w = crate::World::new();
         let ours = stage(&mut w, complex(7));
-        let theirs = stage(&mut w, EeUnitRecord { player: 33, ..complex(8) });
+        let theirs = stage(&mut w, EeUnitRecord { player: Some(PlayerHandle::fixture(33)), ..complex(8) });
         stage(&mut w, complex(EE_UNIT_ID_UNLISTED));
         let saved = |w: &crate::World, id| w.units().id_by_saved(SavedUnitId::new(id));
         assert_eq!(saved(&w, 7), w.units().id_of_handle(ours));
-        assert_eq!(w.clear_listings(22), 1);
+        assert_eq!(w.clear_listings(PlayerHandle::fixture(22)), 1);
         assert_eq!((saved(&w, 7), saved(&w, 8)), (None, w.units().id_of_handle(theirs)));
         assert!(!w.unit_store.contains(7) && w.unit_store.unlisted_objects().is_empty());
-        w.remove_stored_unit(theirs);
+        w.remove_stored_unit(UnitHandle::from_u64(theirs).unwrap());
         assert_eq!(saved(&w, 8), None);
         assert!(w.unit_store.is_empty());
     }
@@ -518,8 +518,8 @@ mod tests {
         let old = stage(&mut w, complex(7));
         let (unit, object) = w.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         w.units_mut().get_mut(unit).unwrap().rts.mUnitID = 7;
-        w.insert_listing(7, Listing { unit, object, owner: 2, player: 22 });
-        w.remove_stored_unit(old);
+        w.insert_listing(7, Listing { unit, object, owner: 2, player: Some(PlayerHandle::fixture(22)) });
+        w.remove_stored_unit(UnitHandle::from_u64(old).unwrap());
         assert_eq!(w.unit_store.object_of(7), Some(object));
         assert_eq!(w.units().id_by_saved(SavedUnitId::new(7)), Some(unit));
     }
@@ -538,7 +538,7 @@ mod tests {
             u.unit.mHitPoints = 40;
         }
         let part = |w: &crate::World, object| crate::units::cu_life::tile_physics_parts(w, object);
-        let [first, second] = [on, shot].map(|object| part(&w, Some(object)));
+        let [first, second] = [on, shot].map(|object| part(&w, UnitHandle::from_u64(object)));
         let sum: [u32; 2] = std::array::from_fn(|i| u32::wrapping_add(first[i], second[i]));
         assert_eq!(w.listed_checksums(), sum);
         assert_eq!(w.checksum_inputs(1).0, sum[0]);
@@ -546,8 +546,21 @@ mod tests {
         assert_eq!(w.checksum_inputs(3).0, sum[0].wrapping_add(sum[1]));
         assert_eq!(w.checksum_inputs(0), (0, 0));
         let check = |chain: &[(u32, UnitHandle)]| w.unit_store.check_on_map(w.units(), chain);
-        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot)]), 0);
-        assert_eq!(check(&[(7, on)]), 1);
-        assert_eq!(check(&[(7, on), (EE_UNIT_ID_UNLISTED, shot), (8, off)]), 1);
+        assert_eq!(
+            check(&[
+                (7, UnitHandle::from_u64(on).unwrap()),
+                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap())
+            ]),
+            0
+        );
+        assert_eq!(check(&[(7, UnitHandle::from_u64(on).unwrap())]), 1);
+        assert_eq!(
+            check(&[
+                (7, UnitHandle::from_u64(on).unwrap()),
+                (EE_UNIT_ID_UNLISTED, UnitHandle::from_u64(shot).unwrap()),
+                (8, UnitHandle::from_u64(off).unwrap())
+            ]),
+            1
+        );
     }
 }

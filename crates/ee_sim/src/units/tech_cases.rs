@@ -693,7 +693,7 @@ mod slot_tests {
         };
         assert_eq!(done.goal, Some(None));
         assert!(done.load.is_none());
-        assert_eq!(done.completion.unwrap().player, world.player_handle(player));
+        assert_eq!(done.completion.unwrap().player, world.player_key(player));
         assert_eq!(world.units().get(key).unwrap().complex.mProductionTime, 0);
         assert_eq!(world.units().get(key).unwrap().complex.mCurrentResearch, 100000);
         assert!(matches!(
@@ -828,7 +828,7 @@ mod slot_tests {
         let player = world.register_unplaced_player(owner);
         world.stage_player(slot, player.raw());
         let staged = ResearchOwner::read(&world, handle).unwrap();
-        assert_eq!(staged.player, player.raw_u64());
+        assert_eq!(staged.player, player);
         assert_eq!(staged.current(&world), Some((0, None)));
         world.install_player_from_handle(slot, player);
         let installed = ResearchOwner::read(&world, handle).unwrap();
@@ -866,7 +866,7 @@ mod slot_tests {
         building.unit.mUnitClass = Some(class_id);
         let (_, building) = world.units_mut().insert_unit(building, false);
         let offer = ResearchOffer(18).resolve(&world, Some(unit));
-        assert_eq!((offer.node, offer.player, offer.kind), (node.to_raw(), world.player_handle(pid), 11));
+        assert_eq!((offer.node, offer.player, offer.kind), (node.to_raw(), world.player_key(pid), 11));
         for completion in [Completion::Explicit(18), Completion::Queued] {
             let plan = completion.plan(&world, unit).unwrap();
             let pending = plan.research.unwrap();
@@ -937,10 +937,10 @@ mod slot_tests {
         unit.rts.mPlayer = Some(player);
         unit.unit.mUnitClass = Some(class);
         let (_, handle) = world.units_mut().insert_unit(unit, true);
-        let unload = PreloadPost::class(&world, handle, false);
+        let unload = PreloadPost::class(&world, Some(handle), false);
         world.player_mut(player).unwrap().rts.mPlayerID = 12;
         world.class_mut(class).unwrap().fields.mUnitType = 42;
-        let load = PreloadPost::class(&world, handle, true);
+        let load = PreloadPost::class(&world, Some(handle), true);
         assert!(matches!(unload.kind, MediaPost::UnloadClass));
         assert!(matches!(load.kind, MediaPost::LoadClass));
         assert_eq!((unload.player, unload.value), (7, 39));

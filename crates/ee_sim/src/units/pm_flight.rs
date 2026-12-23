@@ -448,11 +448,13 @@ mod tests {
             start: [10.0, 20.0, 5.0],
             ..Default::default()
         };
-        let input = u.launch_arc(1);
-        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1, sim_world) else {
+        let input = u.launch_arc(UnitHandle::fixture(1));
+        let FlightResume::Launch(arc_result) =
+            FlightQuery::Arc(input).resolve(&mut u, UnitHandle::fixture(1), sim_world)
+        else {
             unreachable!()
         };
-        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1, sim_world);
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, UnitHandle::fixture(1), sim_world);
         assert_eq!(u.contact, Some([1.0, 2.0, 3.0]));
         // the launcher's speed is too small: the projectile's own is read
         assert_eq!(u.log, ["launch true", "launch false", "CBPA", "CBPJ", "tile"]);
@@ -513,11 +515,13 @@ mod tests {
     fn a_meteor_reads_its_top_speed_and_no_launch_speed() {
         let sim_world = &mut crate::World::new();
         let mut u = Unit { meteor: true, max_velocity: 30.0, ..Default::default() };
-        let input = u.launch_arc(1);
-        let FlightResume::Launch(arc_result) = FlightQuery::Arc(input).resolve(&mut u, 1, sim_world) else {
+        let input = u.launch_arc(UnitHandle::fixture(1));
+        let FlightResume::Launch(arc_result) =
+            FlightQuery::Arc(input).resolve(&mut u, UnitHandle::fixture(1), sim_world)
+        else {
             unreachable!()
         };
-        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, 1, sim_world);
+        FlightRecord::launch(arc_result, u.start, u.orientation[0]).publish(&mut u, UnitHandle::fixture(1), sim_world);
         assert_eq!(u.log, ["max_velocity", "CBPA", "CBPJ", "tile"]);
     }
 
@@ -525,11 +529,11 @@ mod tests {
     fn projectile_step2_reads_the_ground_only_at_or_below_height_0() {
         let sim_world = &mut crate::World::new();
         let mut u = Unit { location: identity_at(5.0, 5.0, 2.0), ..Default::default() };
-        let input = with_ground(u.projectile_motion(1), |_| {
+        let input = with_ground(u.projectile_motion(UnitHandle::fixture(1)), |_| {
             u.log.push("ground".into());
             u.ground
         });
-        projectile_step2(&mut u, 1, input, sim_world);
+        projectile_step2(&mut u, UnitHandle::fixture(1), input, sim_world);
         // above height 0: no ground read, no move
         assert_eq!(u.log, ["CBPS"]);
         let mut u = Unit {
@@ -539,11 +543,11 @@ mod tests {
             tick: 0.1,
             ..Default::default()
         };
-        let input = with_ground(u.projectile_motion(1), |_| {
+        let input = with_ground(u.projectile_motion(UnitHandle::fixture(1)), |_| {
             u.log.push("ground".into());
             u.ground
         });
-        projectile_step2(&mut u, 1, input, sim_world);
+        projectile_step2(&mut u, UnitHandle::fixture(1), input, sim_world);
         assert_eq!(u.log, ["ground", "CBPS", "tile"]);
     }
 

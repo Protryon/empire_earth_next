@@ -559,19 +559,19 @@ mod tests {
             assert_eq!(holders(&world, unit), Some(2));
         }
         use super::super::load::{passengers_in, AddPassengers};
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late]));
-        world.unit_ids.unregister(40, carrier as usize);
-        world.unit_ids.unregister(3, early as usize);
+        assert_eq!(passengers_in(&world, goal), [early, late]);
+        world.unit_ids.unregister(40, carrier.raw());
+        world.unit_ids.unregister(3, early.raw());
         let pending = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[3] }.prepare_in(&mut world).goal;
         assert!(passengers_in(&world, pending).is_empty());
         assert_eq!(
             LoadPhase::Append(AddPassengers::Registered(goal, &[3, 99, 99])).prepare_in(&mut world).break_value(),
             Some(goal)
         );
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late]));
+        assert_eq!(passengers_in(&world, goal), [early, late]);
         assert_eq!(holders(&world, late), Some(2));
-        AddPassengers::Handles(goal, &UnitHandle::known([carrier, early, carrier])).prepare_in(&mut world);
-        assert_eq!(passengers_in(&world, goal), UnitHandle::known([early, late, carrier]));
+        AddPassengers::Handles(goal, &[carrier, early, carrier]).prepare_in(&mut world);
+        assert_eq!(passengers_in(&world, goal), [early, late, carrier]);
         assert_eq!(holders(&world, carrier), Some(3));
         world.goals_mut().remove(goal);
         let retired = world.units().id_of_handle(carrier).unwrap();
@@ -579,7 +579,7 @@ mod tests {
         let replacement = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[] }.prepare_in(&mut world).goal;
         assert_ne!(goal, replacement);
         assert_eq!(LoadPhase::Publish(manifest).prepare_in(&mut world).break_value(), Some(goal));
-        AddPassengers::Handles(goal, &[UnitHandle::from_u64(late).unwrap()]).prepare_in(&mut world);
+        AddPassengers::Handles(goal, &[late]).prepare_in(&mut world);
         assert!(passengers_in(&world, replacement).is_empty());
         assert_eq!(holders(&world, late), Some(2));
     }
@@ -594,9 +594,9 @@ mod tests {
         };
         let late = insert(99);
         let early = insert(3);
-        let mut handles = UnitHandle::known([late, early, late, early]).to_vec();
+        let mut handles = [late, early, late, early].to_vec();
         sort_load_units_in(&units, &mut handles);
-        assert_eq!(handles, UnitHandle::known([early, late]));
+        assert_eq!(handles, [early, late]);
     }
 
     #[test]

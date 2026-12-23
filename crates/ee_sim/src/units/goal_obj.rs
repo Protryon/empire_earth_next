@@ -1517,10 +1517,10 @@ mod tests {
             };
             world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
             assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
-            let expected = if status == 0 { handle } else { 0 };
+            let expected = (status == 0).then_some(handle);
             assert_eq!(
                 GoalRecord::in_world(&world, goal).heal(),
-                EeCombatHealGoal { target: UnitHandle::from_u64(expected), saved: None, ..saved }
+                EeCombatHealGoal { target: expected, saved: None, ..saved }
             );
         }
         assert_eq!(world.units().holders(parent), Some(2));
@@ -1544,10 +1544,10 @@ mod tests {
         let id = 0x0100_0007;
         world.units_mut().get_mut(loaded).unwrap().rts.mUnitID = id;
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[7].first = saved as usize;
+        player.buckets[7].first = saved.raw();
         player.buckets[7].count = 1;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
-        world.unit_ids.register(id, live as usize);
+        world.unit_ids.register(id, live.raw());
         let holders = world.units().holders(loaded).unwrap();
         let live_holders = world.units().holders(registered).unwrap();
         let (first, pending) =
@@ -1566,7 +1566,7 @@ mod tests {
         {
             let record = world.goals().get(goal).unwrap();
             let crate::world::GoalKind::Unload(u) = &record.state else { panic!("expected unload state") };
-            assert_eq!((u.transport(), u.destination(), record.b1c), (UnitHandle::from_u64(transport), tile, arg));
+            assert_eq!((u.transport(), u.destination(), record.b1c), (Some(transport), tile, arg));
         }
         assert_eq!(world.units().holders(loaded), Some(holders + 2));
         assert_eq!(world.units().holders(registered), Some(live_holders + 1));
@@ -2204,18 +2204,8 @@ mod tests {
         let second: &dyn crate::world::game_hooks::GameWorld = &second_cell;
 
         let prepared_a = first.inspect(|w| GoalLink::read(w, Some(goal_a)).prepare(GoalAction::Step));
-        first.update(|sim_world| {
-            prepared_a.invoke_in(first, GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit_a)), sim_world)
-        });
-        second.update(|sim_world| {
-            invoke_in(
-                second,
-                goal_b,
-                GoalAction::Step,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit_b)),
-                sim_world,
-            )
-        });
+        first.update(|sim_world| prepared_a.invoke_in(first, GoalArgs::Unit(Some(unit_a)), sim_world));
+        second.update(|sim_world| invoke_in(second, goal_b, GoalAction::Step, GoalArgs::Unit(Some(unit_b)), sim_world));
 
         let mut io_a = EeUnitsGoalIo::default();
         let mut io_b = EeUnitsGoalIo::default();
@@ -2308,28 +2298,20 @@ mod tests {
         assert_eq!(loc_a, loc_b);
         assert_eq!(goal_base(loc_a, sim_world), None);
 
-        let gather_a = first.update(|sim_world| {
-            gather_in(first, true, UnitHandle::from_u64(res_a), UnitHandle::from_u64(sto_a), sim_world)
-        });
-        let gather_b = second.update(|sim_world| {
-            gather_in(second, false, UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b), sim_world)
-        });
+        let gather_a = first.update(|sim_world| gather_in(first, true, Some(res_a), Some(sto_a), sim_world));
+        let gather_b = second.update(|sim_world| gather_in(second, false, Some(res_b), Some(sto_b), sim_world));
         assert_eq!(gather_a, gather_b);
 
-        let mut list_a = vec![UnitHandle::from_u64(pax_a).unwrap()];
-        let mut list_b = vec![UnitHandle::from_u64(pax_b).unwrap()];
-        let load_a = first.update(|sim_world| {
-            new_load_in(first, GOAL_LOAD_TRANSPORT, true, UnitHandle::from_u64(tr_a), &mut list_a, sim_world)
-        });
-        let load_b = second.update(|sim_world| {
-            new_load_in(second, GOAL_LOAD_TRANSPORT, false, UnitHandle::from_u64(tr_b), &mut list_b, sim_world)
-        });
+        let mut list_a = vec![pax_a];
+        let mut list_b = vec![pax_b];
+        let load_a =
+            first.update(|sim_world| new_load_in(first, GOAL_LOAD_TRANSPORT, true, Some(tr_a), &mut list_a, sim_world));
+        let load_b = second
+            .update(|sim_world| new_load_in(second, GOAL_LOAD_TRANSPORT, false, Some(tr_b), &mut list_b, sim_world));
         assert_eq!(load_a, load_b);
 
-        let patrol_a =
-            first.update(|sim_world| patrol_in(first, true, Some(route_a), UnitHandle::from_u64(res_a), sim_world));
-        let patrol_b =
-            second.update(|sim_world| patrol_in(second, false, Some(route_b), UnitHandle::from_u64(res_b), sim_world));
+        let patrol_a = first.update(|sim_world| patrol_in(first, true, Some(route_a), Some(res_a), sim_world));
+        let patrol_b = second.update(|sim_world| patrol_in(second, false, Some(route_b), Some(res_b), sim_world));
         assert_eq!(patrol_a, patrol_b);
 
         let explore_a = first.update(|sim_world| explore_in(first, true, sim_world));
@@ -2348,7 +2330,7 @@ mod tests {
             assert_eq!(location_goal_of_in(w, loc_a).location, [4.5, 5.5, 6.5]);
             assert!(location_goal_of_in(w, loc_a).group_movement);
             assert_eq!(goal_location_yaw_any_in(w, loc_a), 0.25);
-            assert_eq!(gather_units_in(w, gather_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(sto_a)));
+            assert_eq!(gather_units_in(w, gather_a), (Some(res_a), Some(sto_a)));
             assert!(!is_valid_in(w, load_a));
             assert_eq!(load_unit_tile_in(w, load_a), [0, 0]);
         });
@@ -2358,27 +2340,15 @@ mod tests {
             assert_eq!(goal_location_point_any_in(w, loc_b).x, 9.0);
             assert!(!location_goal_of_in(w, loc_b).group_movement);
             assert_eq!(goal_location_yaw_any_in(w, loc_b), 1.5);
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b)));
         });
 
         // Dispatch mutations through invoke_in / invoke_io_in touch only the specified owner.
         first.update(|sim_world| {
-            invoke_in(
-                first,
-                gather_a,
-                GoalAction::GatherSetStorage,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(alt_a)),
-                sim_world,
-            )
+            invoke_in(first, gather_a, GoalAction::GatherSetStorage, GoalArgs::Unit(Some(alt_a)), sim_world)
         });
         first.update(|sim_world| {
-            invoke_in(
-                first,
-                load_a,
-                GoalAction::LoadAddUnit,
-                GoalArgs::Unit(crate::ids::UnitHandle::from_u64(extra_a)),
-                sim_world,
-            )
+            invoke_in(first, load_a, GoalAction::LoadAddUnit, GoalArgs::Unit(Some(extra_a)), sim_world)
         });
         let mut tile_io = EeUnitsGoalIo::default();
         tile_io.i[0] = 13;
@@ -2394,23 +2364,19 @@ mod tests {
         let _ = alt_b;
         let _ = extra_b;
 
-        first.inspect(|w| {
-            assert_eq!(gather_units_in(w, gather_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(alt_a)))
-        });
-        second.inspect(|w| {
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)))
-        });
+        first.inspect(|w| assert_eq!(gather_units_in(w, gather_a), (Some(res_a), Some(alt_a))));
+        second.inspect(|w| assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b))));
         first.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_a).len(), 2));
         second.inspect(|w| assert_eq!(crate::units::load::passengers_in(w, load_b).len(), 1));
         assert_eq!(
             first.update(|sim_world| invoke_in(first, patrol_a, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
                 as u64,
-            res_a
+            res_a.raw_u64()
         );
         assert_eq!(
             second.update(|sim_world| invoke_in(second, patrol_b, GoalAction::PatrolTarget, GoalArgs::None, sim_world))
                 as u64,
-            res_b
+            res_b.raw_u64()
         );
 
         let mut out_a = EeUnitsGoalIo::default();
@@ -2433,11 +2399,11 @@ mod tests {
         assert_eq!(gather_copy_a, gather_copy_b);
         first.inspect(|w| {
             assert_eq!(location_goal_of_in(w, loc_copy_a).location, [4.5, 5.5, 6.5]);
-            assert_eq!(gather_units_in(w, gather_copy_a), (UnitHandle::from_u64(res_a), UnitHandle::from_u64(alt_a)));
+            assert_eq!(gather_units_in(w, gather_copy_a), (Some(res_a), Some(alt_a)));
         });
         second.inspect(|w| {
             assert_eq!(location_goal_of_in(w, loc_copy_b).location, [9.0, 8.0, 7.0]);
-            assert_eq!(gather_units_in(w, gather_copy_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_copy_b), (Some(res_b), Some(sto_b)));
         });
 
         // Deleting in the first world retires only that world's goals, leaving equal handles in the second world live.
@@ -2449,7 +2415,7 @@ mod tests {
         second.inspect(|w| {
             assert_eq!(w.goals().len(), 7);
             assert_eq!(goal_kind_at_in(w, gather_b), GOAL_GATHER);
-            assert_eq!(gather_units_in(w, gather_b), (UnitHandle::from_u64(res_b), UnitHandle::from_u64(sto_b)));
+            assert_eq!(gather_units_in(w, gather_b), (Some(res_b), Some(sto_b)));
         });
     }
 
@@ -2574,36 +2540,18 @@ mod tests {
         assert_eq!(first.update(|sim_world| queued_goal_in(unit_a, 0, sim_world)), Some(auto_a));
         assert_eq!(second.update(|sim_world| queued_goal_in(unit_b, 0, sim_world)), Some(auto_b));
 
-        let call = first.update(|sim_world| {
-            GoalCall::queued(first, UnitHandle::from_u64(unit_a).unwrap(), (0, 1), GoalAction::Checksum, sim_world)
-        });
+        let call = first.update(|sim_world| GoalCall::queued(first, unit_a, (0, 1), GoalAction::Checksum, sim_world));
         assert_eq!(call.goal, Some(dest_a));
         assert_eq!(
             first.update(|sim_world| call.invoke_in(first, GoalArgs::None, sim_world)),
             first.update(|sim_world| invoke_in(first, dest_a, GoalAction::Checksum, GoalArgs::None, sim_world))
         );
         assert_eq!(
-            second
-                .update(|sim_world| GoalCall::queued(
-                    second,
-                    UnitHandle::from_u64(unit_b).unwrap(),
-                    (1, 0),
-                    GoalAction::Abandon,
-                    sim_world
-                ))
-                .goal,
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (1, 0), GoalAction::Abandon, sim_world)).goal,
             None
         );
         assert_eq!(
-            second
-                .update(|sim_world| GoalCall::queued(
-                    second,
-                    UnitHandle::from_u64(unit_b).unwrap(),
-                    (0, 2),
-                    GoalAction::Abandon,
-                    sim_world
-                ))
-                .goal,
+            second.update(|sim_world| GoalCall::queued(second, unit_b, (0, 2), GoalAction::Abandon, sim_world)).goal,
             None
         );
 

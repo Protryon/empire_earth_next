@@ -1,6 +1,7 @@
 //! The hidden walk over a mock map: the original's tiles, order, phases and writes.
 
 use super::*;
+use crate::ids::UnitHandle;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -202,7 +203,7 @@ fn obstacle_movement_uses_the_standalone_map_only_after_admission() {
         let (slot, _) = map.take_next_tile(0.).unwrap();
         map.set_grid_slot(1, y, Some(slot));
     }
-    map.tile_mut(1, 2).unwrap().add_unit_raw(other);
+    map.tile_mut(1, 2).unwrap().add_unit_raw(other.raw_u64());
     world.install_map(map);
     let check = |world: &mut crate::World| {
         let view = UnitView::from_world_handle(world, moving).unwrap();

@@ -587,7 +587,6 @@ mod tests {
                 unit.rts.mTileY = 3;
                 world.units_mut().insert_unit(unit, true).1
             });
-            let expected = UnitHandle::known(expected);
             world.groups_mut().get_mut(slot).unwrap().units.extend(expected);
             (slot, selection, expected)
         });
@@ -663,7 +662,7 @@ mod tests {
         }
         world.units_mut().get_mut(a).unwrap().complex.mCitizenBuildQueue.insert(0, Some(target));
         let group = group_obj::new_active_group(&mut world, None);
-        world.groups_mut().get_mut(group).unwrap().units = UnitHandle::known([first, 999, second]).to_vec();
+        world.groups_mut().get_mut(group).unwrap().units = [first, UnitHandle::fixture(999), second].to_vec();
         let mut reset = ResetPaths::begin(&world, group);
         let last = reset.advance(&mut world).unwrap();
         assert_eq!(last.unit, Some(handle));
@@ -805,7 +804,7 @@ mod tests {
             assert_eq!(group_obj::references(world, parent), 1);
             let group = world.groups().get(split).unwrap();
             assert_eq!(group.references, 2);
-            assert_eq!(group.units, UnitHandle::known([unit]));
+            assert_eq!(group.units, [unit]);
             assert_eq!(world.units().get(id).unwrap().complex.mActiveGroup, Some(split));
         });
         // Repeating AddMember appends and retains the unit, but must not
@@ -816,7 +815,7 @@ mod tests {
         owner.inspect(|world| {
             let group = world.groups().get(split).unwrap();
             assert_eq!(group.references, 2);
-            assert_eq!(group.units, UnitHandle::known([unit, unit]));
+            assert_eq!(group.units, [unit, unit]);
             assert_eq!(world.units().holders(id), Some(3));
         });
     }
@@ -893,17 +892,15 @@ mod tests {
         assert_eq!(saved_a, saved_b);
 
         owner_a.update(|sim_world| group_obj::set_saved_group_in(&host_a, sel_a, saved_a.to_raw(), sim_world));
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, UnitHandle::from_u64(u1_b).unwrap(), sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, UnitHandle::from_u64(u2_b).unwrap(), sim_world));
-        owner_a
-            .update(|sim_world| group_obj::add(&mut host_a, saved_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
-        owner_b
-            .update(|sim_world| group_obj::add(&mut host_b, saved_b, UnitHandle::from_u64(u2_b).unwrap(), sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, sel_a, u1_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u1_b, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, sel_b, u2_b, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, saved_a, u1_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, saved_b, u2_b, sim_world));
 
-        assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), UnitHandle::known([u1_a]));
+        assert_eq!(owner_a.inspect(|w| group_obj::units(w, sel_a)), [u1_a]);
         assert_eq!(owner_a.inspect(|w| group_obj::saved_group_of(w, sel_a)), 0);
-        assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), UnitHandle::known([u1_b, u2_b]));
+        assert_eq!(owner_b.inspect(|w| group_obj::units(w, sel_b)), [u1_b, u2_b]);
         assert_eq!(owner_a.inspect(|w| group_obj::type_counts(w, sel_a)), vec![(10, 1)]);
         assert_eq!(owner_b.inspect(|w| group_obj::type_counts(w, sel_b)), vec![(20, 2)]);
         assert_eq!(owner_a.inspect(|w| group_obj::kind_flags_of(w, sel_a)), 0x4);
@@ -923,9 +920,9 @@ mod tests {
         owner_a.update(|sim_world| group_obj::dereference(&mut host_a, copy, sim_world));
         assert_eq!(holders(), before);
 
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world));
-        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, UnitHandle::from_u64(u2_a).unwrap(), sim_world));
-        owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, UnitHandle::from_u64(u1_b).unwrap(), sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u1_a, sim_world));
+        owner_a.update(|sim_world| group_obj::add(&mut host_a, act_a, u2_a, sim_world));
+        owner_b.update(|sim_world| group_obj::add(&mut host_b, act_b, u1_b, sim_world));
         assert_eq!(
             owner_a.inspect(|w| w.units().get(id2_a).unwrap().complex.mActiveGroup),
             GroupId::from_raw(act_a.to_raw())
@@ -952,12 +949,10 @@ mod tests {
             (Some(goal_b), 88, false, false)
         );
 
-        owner_a.update(|sim_world| {
-            group_obj::remove_unit(&mut host_a, act_a, UnitHandle::from_u64(u1_a).unwrap(), sim_world)
-        });
-        assert_eq!(owner_a.inspect(|w| group_obj::units(w, act_a)), UnitHandle::known([u2_a]));
+        owner_a.update(|sim_world| group_obj::remove_unit(&mut host_a, act_a, u1_a, sim_world));
+        assert_eq!(owner_a.inspect(|w| group_obj::units(w, act_a)), [u2_a]);
         assert_eq!(owner_a.inspect(|w| w.units().get(id1_a).unwrap().complex.mActiveGroup), None);
-        assert_eq!(owner_b.inspect(|w| group_obj::units(w, act_b)), UnitHandle::known([u1_b]));
+        assert_eq!(owner_b.inspect(|w| group_obj::units(w, act_b)), [u1_b]);
 
         owner_a.update(|sim_world| group_obj::clear(&mut host_a, sel_a, sim_world));
         owner_a.update(|sim_world| group_obj::clear(&mut host_a, act_a, sim_world));

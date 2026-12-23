@@ -52,7 +52,7 @@ mod tests {
         EeUnitRecord {
             id,
             owner: id >> 24,
-            player: P,
+            player: PlayerHandle::from_u64(P),
             object_kind: EE_OBJECT_COMPLEX_UNIT,
             complex: EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn skips_missing_foreign_unbuilt_and_path_points() {
         let mut foreign = unit(0x0200_0001);
-        foreign.player = 0x6000;
+        foreign.player = Some(PlayerHandle::fixture(0x6000));
         let mut unbuilt = unit(0x0100_0002);
         unbuilt.built = 0;
         let mut path_point = unit(0x0100_0003);

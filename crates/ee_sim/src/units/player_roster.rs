@@ -684,7 +684,7 @@ mod tests {
             (id, unit)
         });
         w.units_mut().get_mut(a).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(a.to_raw());
-        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(first);
+        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(first.raw_u64());
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
         assert!(walk.advance(&mut w));
@@ -694,8 +694,8 @@ mod tests {
         assert!(walk.advance(&mut w));
         assert!(matches!(walk.current, Some((_, PendingAdded{unit,..})) if unit==first));
         assert_eq!(w.units().holders(a), Some(2));
-        assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, first as usize);
-        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(second);
+        assert_eq!(w.player_by_handle(player).unwrap().buckets[0x42].first, first.raw());
+        w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending].push(second.raw_u64());
         assert!(walk.advance(&mut w));
         assert!(matches!(walk.current,Some((_,PendingAdded{unit,..})) if unit==second));
         assert_eq!(w.units().holders(b), Some(2));
@@ -733,7 +733,7 @@ mod tests {
         pl.objects.mTechnologies = Some(tree);
         pl.rts.mPlayerID = 2;
         pl.lists = Some(Box::default());
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit);
+        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit.raw_u64());
         let player = world.register_unplaced_player(pl);
         let mut walk =
             RosterWalk::single(player, Pending(PendingCursor::new(PendingPass::Add { release: true }, false)));
@@ -760,17 +760,17 @@ mod tests {
         let [(a, first), (b, last)] =
             [0, 1].map(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false));
         pl.lists = Some(Box::default());
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(first);
+        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(first.raw_u64());
         let player = w.register_unplaced_player(pl);
         let action = Pending(PendingCursor::new(PendingPass::Release, false)).advance(&mut w, Some(player));
         let PendingRelease { cursor, release } = action else { panic!("missing final release") };
-        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(first));
+        assert_eq!(release.unit, Some(first));
         assert_eq!(release.release, super::super::cu_records::Release::Simple);
         w.units_mut().remove(a).unwrap();
         w.units_mut().add_holder(b);
         let pending = &mut w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Pending];
-        assert_eq!(pending.as_slice(), &[first]);
-        pending.push(last);
+        assert_eq!(pending.as_slice(), &[first.raw_u64()]);
+        pending.push(last.raw_u64());
         assert_eq!(Pending(cursor).advance(&mut w, Some(player)), Done);
         assert_eq!(w.units().holders(b), Some(1));
         assert!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Pending].is_empty());
@@ -784,7 +784,7 @@ mod tests {
         pl.lists = Some(Box::default());
         pl.group_lists = Some(Default::default());
         let (key, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit);
+        pl.lists.as_mut().unwrap()[PlayerList::Pending].push(unit.raw_u64());
         let player = world.register_unplaced_player(pl);
         assert!(!RosterWalk::single(player, Next(0)).advance(&mut world));
         let mut walk = RosterWalk::single(player, BeginKills);
@@ -810,7 +810,7 @@ mod tests {
             u.complex.mCollisionState = 2;
             pair
         });
-        w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(a as usize);
+        w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(a.raw());
         w.units_mut().get_mut(i).unwrap().rts.mNext = Some(j);
         let action = BeginKills.advance(&mut w, Some(player));
         assert_eq!(action, Killing { id: i, unit: LifecycleUnit::read(a, w.units().get_by_handle(a)), next: Some(j) });
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(action, Killing { id: j, unit: LifecycleUnit::read(b, w.units().get_by_handle(b)), next: None });
         assert_eq!(w.units().get(j).unwrap().complex.mCollisionState, 0);
         assert!(matches!(action.advance(&mut w,Some(player)),Removing{unit,index:0,..} if unit==a));
-        assert_eq!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[Killed], [a, b]);
+        assert_eq!(w.player_by_handle(player).unwrap().lists.as_ref().unwrap()[Killed], [a.raw_u64(), b.raw_u64()]);
     }
 
     #[test]
@@ -851,10 +851,10 @@ mod tests {
         assert!(restore_order(&mut w, 1, &[2, 2, 999, 129]));
         assert_eq!(unit_ids(&w, 1), [2, 129, 1]);
         let p = w.player_by_handle(player).unwrap();
-        assert_eq!(p.buckets[1].first, c as usize);
+        assert_eq!(p.buckets[1].first, c.raw());
         assert_eq!(p.buckets[1].count, 2);
-        assert_eq!(p.objects.mFirstUnit.raw(), b as usize);
-        assert_eq!(p.objects.mLastUnit.raw(), a as usize);
+        assert_eq!(p.objects.mFirstUnit.raw(), b.raw());
+        assert_eq!(p.objects.mLastUnit.raw(), a.raw());
         assert_eq!(w.units().get_by_handle(a).unwrap().rts.mPrevious, w.units().id_of_handle(c));
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
         assert_eq!(w.units().get_by_handle(a).unwrap().rts.mNext, None);
@@ -917,12 +917,12 @@ mod tests {
         assert_eq!(pl.saved.mPopulationCount, 21);
         assert_eq!(pl.rts.mNextUniqueID, 0x81);
         assert_eq!(pl.rts.mUnitCount, 3);
-        assert_eq!(pl.objects.mLastUnit.raw() as u64, b);
-        assert_eq!((pl.buckets[0x7f].first as u64, pl.buckets[0x7f].count), (a, 2));
-        pl.lists.as_mut().unwrap()[Killed].push(c);
+        assert_eq!(pl.objects.mLastUnit.raw() as u64, b.raw_u64());
+        assert_eq!((pl.buckets[0x7f].first as u64, pl.buckets[0x7f].count), (a.raw_u64(), 2));
+        pl.lists.as_mut().unwrap()[Killed].push(c.raw_u64());
         let next = |w: &World, handle| w.units().handle_of_opt(w.units().get_by_handle(handle).unwrap().rts.mNext);
-        assert_eq!(next(&w, a), c);
-        assert_eq!(next(&w, c), b);
+        assert_eq!(next(&w, a), c.raw_u64());
+        assert_eq!(next(&w, c), b.raw_u64());
         let mut action = Next(0);
         for (index, unit, id) in [(0, c, 0x0200_00ff), (1, a, 0x0200_007f)] {
             action = action.advance(&mut w, Some(p));
@@ -936,9 +936,9 @@ mod tests {
                 Release { unit: LifecycleUnit::read(unit, w.units().get_by_handle(unit)), index: index + 1 }
             );
             if index == 0 {
-                assert_eq!(next(&w, a), b);
+                assert_eq!(next(&w, a), b.raw_u64());
                 // An additional kill from a callback must join this pass.
-                w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap()[Killed].push(a);
+                w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap()[Killed].push(a.raw_u64());
             }
         }
         assert_eq!(action.advance(&mut w, Some(p)), RemovalsDone);
@@ -949,7 +949,7 @@ mod tests {
         let pl = w.player_by_handle(p).unwrap();
         assert!(pl.lists.as_ref().unwrap()[Killed].is_empty());
         assert_eq!(pl.rts.mUnitCount, 1);
-        assert_eq!(pl.objects.mFirstUnit.raw() as u64, b);
+        assert_eq!(pl.objects.mFirstUnit.raw() as u64, b.raw_u64());
         assert_eq!(pl.buckets[0x7f].first, 0);
         assert_eq!(w.units().get_by_handle(b).unwrap().rts.mPrevious, None);
     }
@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
         let pending =
             |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
-        assert_eq!(pending(&mut world), crate::ids::UnitHandle::list(vec![unit]));
+        assert_eq!(pending(&mut world), crate::ids::UnitHandle::list(vec![unit.raw_u64()]));
         assert_eq!(warning.advance(&mut world, None), Done);
         assert!(pending(&mut world).is_empty());
     }
@@ -1014,7 +1014,7 @@ mod tests {
         rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         use crate::units::placement::{first_in, Change, HEAD};
         w.units_mut().get_mut(id).unwrap().tile_node = Some(Default::default());
-        Change::Link(HEAD).apply_in(&mut w, unit);
+        Change::Link(HEAD).apply_in(&mut w, unit.raw_u64());
         assert_eq!(first_in(w.units()), unit.raw());
         assert_eq!(Invalidate(unit).advance(&mut w, None), Done);
         assert_eq!(first_in(w.units()), 0);

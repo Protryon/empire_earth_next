@@ -288,7 +288,7 @@ pub trait PlayerHost {
 
     #[cfg(test)]
     fn next_unit(&mut self, previous: Option<UnitHandle>) -> Option<UnitHandle> {
-        panic!("missing test unit chain after {previous}");
+        panic!("missing test unit chain after {previous:?}");
     }
     #[cfg(test)]
     fn player_count(&mut self) -> u32 {

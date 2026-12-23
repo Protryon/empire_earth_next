@@ -645,7 +645,7 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
         4,
         |h, player, class, _sim_world| h.paid.push((player.raw_u64(), UnitClassHandle::opt_u64(class))),
         |h, player, paid_site, _sim_world| {
-            assert_eq!(paid_site, Some(UNIT));
+            assert_eq!(paid_site, UnitHandle::from_u64(UNIT));
             assert_eq!(h.paid, [(player.raw_u64(), CLASS.raw_u64())]);
             h.log.push(Event::Place(player.raw_u64()))
         },
@@ -733,7 +733,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let mut aircraft = crate::world::UnitClass::new();
     aircraft.fields.mDomains = MOVEMENT_AIR as _;
     let class_handle = world.unit_classes_mut().insert(class, aircraft);
-    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    let (id, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
     let u = world.units_mut().get_mut(id).unwrap();
     u.unit.mUnitClass = Some(class);
     u.rts.mTileX = 6;
@@ -755,15 +755,15 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let TileMove::Snap(origin) = movement else { panic!("expected cross-tile snap") };
     assert_eq!(origin.coords, (6, 6));
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
-    assert_eq!(TileUpdate::flight_waypoint(&world, UnitHandle::from_u64(unit)), None);
+    assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
     let point = [4., 5., 6.];
     let mut list = EeUnitsWaypoints::default();
     list.push_back(EeUnitsWaypoint { location: point, ..Default::default() });
     world.units_mut().get_mut(id).unwrap().waypoints = Some(Box::new(list));
-    assert_eq!(TileUpdate::flight_waypoint(&world, UnitHandle::from_u64(unit)), Some((Some(class_handle), point)));
+    assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), Some((Some(class_handle), point)));
     world.class_mut(class).unwrap().fields.mDomains = 0;
-    assert_eq!(TileUpdate::flight_waypoint(&world, UnitHandle::from_u64(unit)), None);
-    update.capture_result(&world, UnitHandle::from_u64(unit));
+    assert_eq!(TileUpdate::flight_waypoint(&world, Some(unit)), None);
+    update.capture_result(&world, Some(unit));
 
     // The nearest tile is already occupied by this unit. The pose still
     // changes, but no second movement or collision callbacks are needed.
@@ -775,7 +775,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     assert!(matches!(movement, TileMove::Snapped));
     assert_eq!(same.tile, [x, y]);
     assert_eq!(world.units().get(id).unwrap().physical_model.location.m, matrix);
-    same.capture_result(&world, UnitHandle::from_u64(unit));
+    same.capture_result(&world, Some(unit));
 }
 
 #[test]
@@ -1063,9 +1063,9 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
     use crate::world::unit::Unit;
     let mut w = crate::World::new();
     let units = w.units_mut();
-    let (first, start) = units.insert(Box::new(Unit::new(false)), false);
-    let (next, linked) = units.insert(Box::new(Unit::new(false)), false);
-    let (target, complex) = units.insert(Box::new(Unit::new(true)), true);
+    let (first, start) = units.insert_unit(Box::new(Unit::new(false)), false);
+    let (next, linked) = units.insert_unit(Box::new(Unit::new(false)), false);
+    let (target, complex) = units.insert_unit(Box::new(Unit::new(true)), true);
     units.get_mut(first).unwrap().rts.mNext = Some(next);
     units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
     let next = |world: &crate::World| {
@@ -1073,15 +1073,15 @@ fn complex_link_follows_changes_to_the_list_between_callbacks() {
             player: PlayerHandle::fixture(999),
             unit_type: 0,
             ratio: 1.,
-            previous: UnitHandle::from_u64(start),
+            previous: Some(start),
             pending: None,
         };
         let unit = walk.next(world)?;
         Some((unit, HealthWalk::linked_unit(world, unit).map_or(0, Unit::as_handle)))
     };
-    assert_eq!(next(&w), Some((UnitHandle::from_u64(linked), complex)));
+    assert_eq!(next(&w), Some((linked, complex.raw_u64())));
     w.units_mut().remove(target);
-    assert_eq!(next(&w), Some((UnitHandle::from_u64(linked), 0)));
+    assert_eq!(next(&w), Some((linked, 0)));
     w.units_mut().get_mut(first).unwrap().rts.mNext = None;
     assert_eq!(next(&w), None);
 }
@@ -1208,8 +1208,8 @@ fn standalone_target_search_builds_influence_when_needed_and_tracks_region_chang
     unit.rts.mTileX = 2;
     unit.rts.mTileY = 2;
     unit.unit.mUnitClass = Some(class);
-    let (_, handle) = world.units_mut().insert(unit, false);
-    map.unit_regions_mut().unwrap().add(0, 0, UnitHandle::from_u64(handle));
+    let (_, handle) = world.units_mut().insert_unit(unit, false);
+    map.unit_regions_mut().unwrap().add(0, 0, Some(handle));
     world.install_map(map);
 
     let profile = TargetProfile { tile: [3, 2], player_id: 1, range: 2., attacks: true, ..Default::default() };
@@ -1319,8 +1319,8 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     world.set_player(owner, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(owner);
-    let (id, handle) = world.units_mut().insert(unit, false);
-    let grant = AdaptationGrant { source: UnitHandle::from_u64(handle), player: Some(recipient), points: 42 };
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let grant = AdaptationGrant { source: Some(handle), player: Some(recipient), points: 42 };
     let (colour, name) =
         grant.sender(&crate::units::step::UnitStep::new(&mut world, handle, false), Some(recipient)).unwrap();
     assert_eq!((colour[0], name), (0.25, b"after".to_vec()));
@@ -1385,8 +1385,8 @@ fn conversion_transfers_the_citizen_death_count_and_credits_the_final_owner() {
     unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     unit.rts.mPlayer = Some(owner);
     unit.unit.mUnitClass = Some(class_id);
-    let (_, handle) = world.units_mut().insert(unit, true);
-    record_conversion(&mut world, UnitHandle::from_u64(handle), PlayerHandle::from_u64(destination));
+    let (_, handle) = world.units_mut().insert_unit(unit, true);
+    record_conversion(&mut world, Some(handle), PlayerHandle::from_u64(destination));
     let previous = &world.player(owner).unwrap().stats_store;
     let next = &world.player(recipient).unwrap().stats_store;
     assert_eq!((previous.last(14), previous.last(4)), (2, 1));
@@ -1406,8 +1406,8 @@ fn a_copy_without_a_class_override_uses_the_source_class_and_foundation_tile() {
     unit.rts.mTileX = 12;
     unit.rts.mTileY = 17;
     unit.complex.mIsFoundation = true;
-    let (_, unit) = world.units_mut().insert(unit, true);
-    let copy = Creation::copy(&world, &Replacement { unit: UnitHandle::from_u64(unit), player: 3, class: None });
+    let (_, unit) = world.units_mut().insert_unit(unit, true);
+    let copy = Creation::copy(&world, &Replacement { unit: Some(unit), player: 3, class: None });
     assert_eq!(
         copy,
         Creation { class: Some(world.class(id).unwrap().as_handle()), tile: [12, 17], player: 3, foundation: true }
@@ -1436,20 +1436,19 @@ fn attack_decision_follows_the_complex_link_and_rejects_a_retired_goal() {
     use crate::combat::goal_attack::EeCombatAttackGoal;
     use crate::world::{goal::GoalKind, Unit};
     let mut world = crate::World::new();
-    let (attacker, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (piece, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-    let (root, complex) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (attacker, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (piece, target) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
+    let (root, complex) = world.units_mut().insert_unit(Box::new(Unit::new(true)), true);
     let id = world.goals_mut().alloc(crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8, false, 0);
-    world.goals_mut().set_kind_state(
-        id,
-        GoalKind::AttackUnit(EeCombatAttackGoal { target: UnitHandle::from_u64(target), ..Default::default() }),
-    );
+    world
+        .goals_mut()
+        .set_kind_state(id, GoalKind::AttackUnit(EeCombatAttackGoal { target: Some(target), ..Default::default() }));
     world.units_mut().get_mut(attacker).unwrap().complex.mActiveGoal = Some(id);
     world.units_mut().get_mut(piece).unwrap().unit.mComplexUnit = Some(root);
-    assert_eq!(world.attack_goal(UnitHandle::from_u64(unit)), Some(id));
-    assert_eq!(world.attack_target(Some(id)), UnitHandle::from_u64(complex));
+    assert_eq!(world.attack_goal(Some(unit)), Some(id));
+    assert_eq!(world.attack_target(Some(id)), Some(complex));
     world.goals_mut().remove(id);
-    assert_eq!(world.attack_goal(UnitHandle::from_u64(unit)), None);
+    assert_eq!(world.attack_goal(Some(unit)), None);
     assert_eq!(world.attack_target(Some(id)), None);
 }
 

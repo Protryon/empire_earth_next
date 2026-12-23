@@ -432,7 +432,7 @@ mod tests {
         let pool = crate::units::eu_more::allocate_unit(true, sim_world);
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
-                let entry = arena.remove_by_handle(handle).unwrap();
+                let entry = arena.remove_by_handle(handle.raw_u64()).unwrap();
                 assert_eq!(entry.pooled, pooled);
                 assert!(entry.unit.is_complex_alloc());
                 assert!(entry.unit.waypoints.is_some());

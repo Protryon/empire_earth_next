@@ -1034,7 +1034,7 @@ mod tests {
         let owner = crate::scenario::world_views::TestOwner::new();
         owner.update(|world| {
             let (handle, control) = airport(world);
-            let old = Airport::resolve(world, UnitHandle::opt_u64(UnitHandle::from_u64(handle))).unwrap();
+            let old = Airport::resolve(world, UnitHandle::from_u64(handle).unwrap()).unwrap();
             world.units_mut().remove_by_handle(handle).unwrap();
             world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
             old.register(world);
@@ -1066,7 +1066,13 @@ mod tests {
                             assert_eq!((u.complex.mU0DC.x, u.complex.mU0DC.y), (8., 9.));
                             let p = world.player_mut(slot).unwrap();
                             p.objects.mAirTraffic[0] = Some(second);
-                            p.lists.as_mut().unwrap().off_map_add(&mut Vec::new(), handle, 8, 9, 0);
+                            p.lists.as_mut().unwrap().off_map_add(
+                                &mut Vec::new(),
+                                UnitHandle::from_u64(handle).unwrap(),
+                                8,
+                                9,
+                                0,
+                            );
                         }
                     },
                 )

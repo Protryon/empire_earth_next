@@ -923,9 +923,9 @@ mod tests {
         world.goals_mut().enable_fixture_orders();
         let (a, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let (b, last) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
-        let group = world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(
-            [first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec(),
-        ));
+        let group = world
+            .patrol_groups_mut()
+            .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| p).to_vec()));
         let before = (world.units().holders(a).unwrap(), world.units().holders(b).unwrap());
         let original = GoalSeed::TownPatrol(group).insert_in(&mut world, true).unwrap();
         assert_eq!(order_point(&world, original), Some(last));
@@ -953,9 +953,9 @@ mod tests {
             let (_, unit) = world.units_mut().insert_unit(actor, true);
             let (first_id, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), true);
             let (last_id, last) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), true);
-            let group = world.patrol_groups_mut().alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test(
-                [first, last].map(|p| UnitHandle::from_u64(p).unwrap()).to_vec(),
-            ));
+            let group = world
+                .patrol_groups_mut()
+                .alloc(crate::units::patrol_group::EeUnitsPatrolGroup::for_test([first, last].map(|p| p).to_vec()));
             let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::rust_goal::GOAL_PATROL, false, 0);
             let patrol = Patrol { group: Held::Object(group), target: Held::Object(last), forward: true };
             world.goals_mut().set_kind_state(goal, GoalKind::Patrol(patrol));
@@ -996,7 +996,7 @@ mod tests {
             let mut p = Box::new(crate::world::Unit::new(true));
             p.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             p.rts.mTileX = x;
-            UnitHandle::from_u64(world.units_mut().insert_unit(p, true).1).unwrap()
+            world.units_mut().insert_unit(p, true).1
         };
         let first = point(&mut world, 8);
         let last = point(&mut world, 12);
@@ -1221,7 +1221,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mPlayer = Some(pid);
         let (key, handle) = world.units_mut().insert_unit(unit, true);
-        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle)], false);
+        world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(12, handle.raw_u64())], false);
         let group = super::super::patrol_group::new_group_in(world.patrol_groups_mut());
         let route = world.patrol_groups().get(group).unwrap().id();
         let mut player = Box::new(crate::world::Player::new());

@@ -2,7 +2,7 @@
 //! answers, and a log of the operations asked (the statements' order).
 
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::collections::BTreeMap;
 
@@ -925,8 +925,8 @@ fn post_evaluation_reads_follow_current_orders_but_time_the_original_generation(
         goals: vec![Some(current), Some(active)],
         ..Default::default()
     }));
-    let (id, handle) = world.units_mut().insert(unit, false);
-    let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, handle);
+    let (id, handle) = world.units_mut().insert_unit(unit, false);
+    let automatic = |world: &crate::World| crate::units::waypoints::auto_waypoint_queued(world, Some(handle));
     let elapsed = |world: &crate::World| {
         TriggerState::read(world, world.units().get_by_handle(handle), Focus::GoalClock(active)).elapsed
     };
@@ -997,7 +997,7 @@ fn the_attack_goal_flags() {
     t.rts.mPlayer = Some(other);
     t.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(1);
     t.complex.mIsDisabled = true;
-    let (tid, target) = world.units_mut().insert(t, true);
+    let (tid, target) = world.units_mut().insert_unit(t, true);
     world.units_mut().get_mut(tid).unwrap().unit.mComplexUnit = Some(tid);
     let mut s = Box::new(crate::world::Unit::new(true));
     s.rts.mPlayer = Some(pid);
@@ -1011,7 +1011,7 @@ fn the_attack_goal_flags() {
     assert_eq!(info(&world), Some(AttackGoal::default()));
     world.goals_mut().get_mut(goal).unwrap().state =
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target: crate::ids::UnitHandle::from_u64(target),
+            target: Some(target),
             convert: 1,
             ..Default::default()
         });
