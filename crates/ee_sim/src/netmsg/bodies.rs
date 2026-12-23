@@ -2808,8 +2808,8 @@ mod tests {
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[1] = source.raw();
-        header.rts.mPlayers[2] = buyer as usize;
+        header.rts.mPlayers[1] = Some(source);
+        header.rts.mPlayers[2] = crate::ids::PlayerHandle::from_u64(buyer);
         header.fields.mCurrentPlayer = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let mut bytes = record(t::IMPROVE_UNIT, &[(1, &id.to_le_bytes()), (2, &4i32.to_le_bytes())]);
@@ -2892,7 +2892,7 @@ mod tests {
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut p).raw();
+            header.rts.mPlayers[slot as usize] = Some(world.name_player(&mut p));
             world.register_unplaced_player(p)
         });
         h.answers.push((Question::Current, players[1].raw_u64() as i64));

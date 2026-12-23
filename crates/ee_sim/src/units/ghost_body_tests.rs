@@ -65,6 +65,7 @@ impl GhostHost for Mock {
         self.ghosts.clear();
     }
     fn create(&mut self, class: Class, _: Option<PlayerHandle>, sim_world: &mut crate::World) -> Option<GhostId> {
+        class.handle?;
         if self.records.is_empty() {
             if let Some(inner) = self.nested.as_deref_mut() {
                 crate::units::ghost_make::build_wall_ghosts(

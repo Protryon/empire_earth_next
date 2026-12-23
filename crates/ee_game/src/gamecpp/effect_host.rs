@@ -904,8 +904,8 @@ mod tests {
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), mNumPlayers: 2, ..Default::default() };
-            rts.mPlayers[1] = player.raw_u64() as _;
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), mNumPlayers: 2, ..Default::default() };
+            rts.mPlayers[1] = Some(player);
             let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
             GameSession::publish(
                 world,

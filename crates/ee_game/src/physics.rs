@@ -763,7 +763,7 @@ fn write_out_of_synch(
         put(file, &pm_dump, sim_world);
     }
     if flags & 4 != 0 {
-        crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap as usize, file, sim_world);
+        crate::gamecpp::map::map_dump(p.owner, sim_world.rts_record.mMap.expect("installed map"), file, sim_world);
     }
     if flags & 0x10 != 0 {
         let (casts, contagions) = {

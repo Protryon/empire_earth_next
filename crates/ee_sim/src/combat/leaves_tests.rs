@@ -496,7 +496,7 @@ fn sight_resolves_cloak_and_visibility_against_the_published_viewer() {
     }
     let player = w.player_key(viewer).unwrap();
     header.fields.mCurrentPlayer = 1;
-    header.rts.mPlayers[1] = w.player(viewer).unwrap().as_handle() as usize;
+    header.rts.mPlayers[1] = Some(w.player(viewer).unwrap().handle());
     let records = crate::world::WorldView::fixture(&header).fixture_records();
     crate::world::game_hooks::GameSession::publish(&mut w, records);
     let class = ClassId::new(1);
