@@ -454,8 +454,7 @@ impl UnitStep<'_> {
                 u.tile_in(w).map_or(0., |t| t.height())
             }
         }) {
-            crate::units::player_rest::CloakChange::Opacity(opacity)
-                .apply_in(w.units_mut(), UnitHandle::opt_u64(self.handle));
+            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.handle);
         }
         let clock = w.unit_clock();
         let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });

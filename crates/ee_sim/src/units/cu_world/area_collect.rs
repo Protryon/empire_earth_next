@@ -185,7 +185,7 @@ impl Scope {
         units.get_by_handle_mut(target).expect("covered target").complex.mAffectingAreaEffects.items.push(effect);
         let fields = records.fields(effect);
         if affects_cloak(&fields) {
-            crate::units::player_rest::set_cloakable_chain(units, UnitHandle::opt_u64(target), true);
+            crate::units::player_rest::CloakChange::Cloakable(true).apply_in(units, target);
         }
         if !healing {
             return None;

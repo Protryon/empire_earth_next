@@ -1151,9 +1151,12 @@ pub mod game {
             self.with_unit(
                 handle,
                 |world, mover| {
+                    let Some(handle) = crate::ids::UnitHandle::from_u64(handle) else { return false };
                     stand_nodes(world, mover, pos, members).is_some_and(|mut nodes| {
                         nodes.all(|(unit, blocked)| {
-                            crate::units::unit_calls::game::is_passable_by_in(world, unit, handle) && !blocked
+                            crate::ids::UnitHandle::from_u64(unit).is_some_and(|unit| {
+                                crate::units::unit_calls::game::is_passable_by_in(world, unit, Some(handle))
+                            }) && !blocked
                         })
                     })
                 },

@@ -57,7 +57,14 @@ impl ChangeHost for LiveChange<'_> {
         crate::units::eu_body::game::set_hit_points_in(self.scene.owner(), self.unit, i64::from(hp), sim_world);
     }
     fn kill(&mut self, sim_world: &mut crate::World) {
-        crate::units::unit_calls::game::kill_for(self.scene.owner(), self.unit, false, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(
+            self.scene.owner(),
+            crate::ids::UnitHandle::from_u64(self.unit),
+            false,
+            false,
+            false,
+            sim_world,
+        );
     }
     fn resource_taken(&mut self, owner: Option<crate::ids::PlayerHandle>, sim_world: &mut crate::World) {
         if let Some(unit) = crate::ids::UnitHandle::from_u64(self.unit) {

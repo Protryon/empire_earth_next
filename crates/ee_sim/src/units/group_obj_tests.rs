@@ -1990,6 +1990,7 @@ impl crate::units::player_body::PlayerBodyHost for World {
     }
     fn swap_player_lists(&mut self, swap: super::player_lists::PlayerListSwap, sim_world: &mut crate::World) {
         let super::player_lists::PlayerListSwap { player, old, new } = swap;
+        let [old, new] = [old, new].map(UnitHandle::raw_u64);
         self.log.push(format!("body unbuilt_wall {new:#x} 0 0"));
         if self.answer("unbuilt_wall") != 0 && self.list_op(player, PlayerList::Sites, ListOp::Has(new), sim_world) == 0
         {

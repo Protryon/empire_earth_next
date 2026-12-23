@@ -337,7 +337,7 @@ impl Jit {
         match (QueueTail { changed: self.changed }).resolve(step.world, step.handle) {
             Tail::Empty(notice) => ControlFlow::Break(notice),
             Tail::Technology(id) => {
-                let node = queued_node(step.world, UnitHandle::opt_u64(step.handle), id as i32);
+                let node = queued_node(step.world, step.handle, id as i32);
                 if node != 0 {
                     self.changed |= Refund::Jit.release_in(&mut step, node);
                 }
@@ -399,7 +399,7 @@ impl UnitStep<'_> {
     }
 
     fn cancel_order(&mut self, technology: i64) -> u64 {
-        let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), technology as i32);
+        let node = queued_node(self.world, self.handle, technology as i32);
         Refund::Cancel.release_in(self, node);
         node
     }
@@ -806,7 +806,7 @@ impl UnitStep<'_> {
         if i64::from(new) == TECH_NONE {
             self.change(Change::Field(Field::ProductionTime(0)));
         } else {
-            let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), new);
+            let node = queued_node(self.world, self.handle, new);
             if node != 0 {
                 HeroSlot::Reserve.apply_node(&mut self, node);
             }
@@ -2250,7 +2250,7 @@ impl Manifest {
         match *self {
             Self::Tile { transport: Some(transport), .. } => {
                 let text = UnloadFailure { transport }.resolve(world, unit)?;
-                Some(EventBatch::unit(world, UnitHandle::opt_u64(unit), UnitAlert::Text(text)))
+                unit.map(|unit| EventBatch::unit(world, unit, UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
                 let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;

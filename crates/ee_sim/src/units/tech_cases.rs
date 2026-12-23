@@ -6,7 +6,7 @@
 #[cfg(test)]
 use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
-use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitId};
+use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitHandle, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
@@ -24,32 +24,29 @@ pub(super) fn node_class(world: &crate::World, node: u64) -> i32 {
     nd(node).and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.mUnitClass)
 }
 
-pub(crate) fn technology_available(world: &crate::World, player: u64, technology: i32) -> bool {
-    PlayerTechAvailable(technology).query_in(world, player)
+pub(crate) fn technology_available(world: &crate::World, player: Option<PlayerHandle>, technology: i32) -> bool {
+    PlayerTechAvailable(technology).read(world, player)
 }
 
 struct PlayerTechAvailable(i32);
 
 impl PlayerQuery for PlayerTechAvailable {
     type Output = bool;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> bool {
         crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech_available(n))
     }
 }
 
 struct ResearchOwner {
     unit: UnitId,
-    player: u64,
+    player: PlayerHandle,
     tree: Option<TechTreeId>,
 }
 
 impl ResearchOwner {
-    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+    fn read(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let unit = rec::unit_id_in(world, handle)?;
-        let player = rec::player_handle_in(world, world.units().get(unit)?.rts.mPlayer);
-        if player == 0 {
-            return None;
-        }
+        let player = world.player_key(world.units().get(unit)?.rts.mPlayer?)?;
         let tree = crate::tech::nodes::active_tree(world, player);
         Some(Self { unit, player, tree })
     }
@@ -79,7 +76,7 @@ struct Research {
 }
 
 impl Research {
-    fn read(world: &crate::World, handle: u64) -> Option<Self> {
+    fn read(world: &crate::World, handle: UnitHandle) -> Option<Self> {
         let owner = ResearchOwner::read(world, handle)?;
         let (technology, node) = owner.current(world)?;
         let fields = node.and_then(|n| world.tech().node_data(n)).map(|d| &d.fields);
@@ -94,7 +91,7 @@ impl Research {
     }
 }
 
-pub(super) fn due_research(world: &crate::World, unit: u64) -> Option<(i64, bool)> {
+pub(super) fn due_research(world: &crate::World, unit: UnitHandle) -> Option<(i64, bool)> {
     let r = Research::read(world, unit)?;
     r.node?;
     r.product.is_none().then_some((i64::from(r.technology), r.bundeswehr))
@@ -103,7 +100,7 @@ pub(super) fn due_research(world: &crate::World, unit: u64) -> Option<(i64, bool
 pub(crate) enum Completion {
     Explicit(i32),
     Queued,
-    Building(u64),
+    Building(UnitHandle),
 }
 
 struct PendingResearch {
@@ -114,7 +111,7 @@ struct PendingResearch {
 
 #[derive(Default)]
 pub(crate) struct CompletionPlan {
-    pub(crate) player: u64,
+    pub(crate) player: Option<PlayerHandle>,
     pub(super) product: Option<Option<UnitClassHandle>>,
     research: Option<PendingResearch>,
 }
@@ -123,7 +120,7 @@ impl Completion {
     /// Resolve the producing unit, product and tree before research callbacks
     /// can replace an actor or transfer a building. A completed building uses
     /// the worker's player but never passes the worker as a researcher.
-    pub(crate) fn plan(self, world: &crate::World, unit: u64) -> Option<CompletionPlan> {
+    pub(crate) fn plan(self, world: &crate::World, unit: UnitHandle) -> Option<CompletionPlan> {
         let (actor, technology, product, researcher) = match self {
             Self::Explicit(id) => {
                 let actor = ResearchOwner::read(world, unit)?;
@@ -146,7 +143,7 @@ impl Completion {
         let research = technology
             .filter(|_| product.is_none())
             .and_then(|technology| Some(PendingResearch { tree: actor.bind(world)?, technology, researcher }));
-        Some(CompletionPlan { player: actor.player, product, research })
+        Some(CompletionPlan { player: Some(actor.player), product, research })
     }
 }
 
@@ -169,14 +166,14 @@ struct TechnologyClass(i32);
 
 struct Product {
     #[cfg(not(test))]
-    player: Option<crate::ids::PlayerHandle>,
+    player: Option<PlayerHandle>,
     node: Option<TechNodeId>,
     class: Option<Option<UnitClassHandle>>,
 }
 
 impl PlayerQuery for TechnologyClass {
     type Output = Product;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
         let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
         Product {
@@ -205,7 +202,7 @@ pub(super) struct Front {
 
 impl RecordQuery for ProductionFront {
     type Value = Option<Front>;
-    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         match self {
             Self::Start if Query::Built.get(world, unit) == 0 => return None,
             Self::AfterRefund if Query::QueueEmpty.get(world, unit) != 0 => return None,
@@ -238,7 +235,7 @@ pub(super) struct ProductStats(pub u64);
 
 impl RecordQuery for ProductStats {
     type Value = Option<(i32, Option<UnitClassHandle>, f32)>;
-    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let fields = &world.tech().node_data(nd(self.0)?)?.fields;
         if !fields.mMakesUnit {
             return None;
@@ -274,7 +271,7 @@ pub(super) struct ProductionTime {
 
 impl RecordQuery for ProductionTime {
     type Value = i32;
-    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> i32 {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> i32 {
         if Query::InstantBuild.get(world, unit) != 0 {
             return 1;
         }
@@ -296,19 +293,19 @@ impl RecordQuery for ProductionTime {
     }
 }
 
-pub(super) fn queued_node(world: &crate::World, unit: u64, technology: i32) -> u64 {
+pub(super) fn queued_node(world: &crate::World, unit: Option<UnitHandle>, technology: i32) -> u64 {
     crate::tech::nodes::PlayerTechnology(technology)
-        .query_in(world, Roster::OwnerOf(crate::ids::UnitHandle::from_u64(unit)))
+        .query_in(world, Roster::OwnerOf(unit))
         .map_or(0, TechNodeId::to_raw)
 }
 
 pub(super) struct CurrentResearch {
-    player: u64,
+    player: PlayerHandle,
     node: Option<TechNodeId>,
 }
 
 impl CurrentResearch {
-    pub(super) fn read(world: &crate::World, unit: u64) -> Option<Self> {
+    pub(super) fn read(world: &crate::World, unit: UnitHandle) -> Option<Self> {
         let researcher = ResearchOwner::read(world, unit)?;
         Some(Self { player: researcher.player, node: researcher.current(world)?.1 })
     }
@@ -321,15 +318,13 @@ impl CurrentResearch {
 use crate::world::preload::{MediaPost, PreloadPost};
 
 impl PreloadPost {
-    pub fn class(world: &crate::World, unit: u64, load: bool) -> Self {
-        let class = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
+    pub fn class(world: &crate::World, unit: Option<UnitHandle>, load: bool) -> Self {
+        let class = rec::unit_in(world, unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
         Self::read(world, unit, MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
     }
 
-    pub(super) fn read(world: &crate::World, unit: u64, kind: MediaPost, value: i32) -> Self {
-        let player = world
-            .units()
-            .get_by_handle(unit)
+    pub(super) fn read(world: &crate::World, unit: Option<UnitHandle>, kind: MediaPost, value: i32) -> Self {
+        let player = rec::unit_in(world, unit)
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
             .map_or(0, |p| p.player().raw_id() as i32);
@@ -339,7 +334,7 @@ impl PreloadPost {
 
 enum ResearchUnload {
     Deferred(PreloadPost),
-    Immediate(to::MediaUnload, Option<crate::ids::PlayerHandle>),
+    Immediate(to::MediaUnload, Option<PlayerHandle>),
 }
 
 /// Production completion clears the effect before resetting the timer.
@@ -374,7 +369,7 @@ impl ResearchChange {
     pub(super) fn run(
         self,
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         sim_world: &mut crate::World,
     ) -> Option<Option<crate::ids::GoalId>> {
         self.drive(owner, unit, sim_world).goal
@@ -383,12 +378,12 @@ impl ResearchChange {
     /// Cancellation clears the effect and production timer together. Class
     /// replacement in an unload callback must precede the wall decision.
     #[cfg(not(test))]
-    pub(super) fn finish_production(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> bool {
+    pub(super) fn finish_production(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) -> bool {
         Self::Cancel.drive(owner, unit, sim_world).non_wall
     }
 
     #[cfg(not(test))]
-    fn drive(self, owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) -> ResearchCommit {
+    fn drive(self, owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) -> ResearchCommit {
         use std::ops::ControlFlow::*;
         let mut stage = ResearchStage::Start;
         loop {
@@ -441,7 +436,7 @@ impl ResearchChange {
                 if Query::WorldClearing.get(step.world, unit) == 0 {
                     return Continue(ResearchUnload::Deferred(PreloadPost::read(
                         step.world,
-                        crate::ids::UnitHandle::opt_u64(unit),
+                        unit,
                         MediaPost::UnloadTechnology,
                         previous,
                     )));
@@ -449,10 +444,7 @@ impl ResearchChange {
                 if let Some(current) = current {
                     let node = current.node.expect("a live tech node");
                     if let Some(media) = to::MediaUnload::read(step.world.tech(), node) {
-                        return Continue(ResearchUnload::Immediate(
-                            media,
-                            crate::ids::PlayerHandle::from_u64(current.player),
-                        ));
+                        return Continue(ResearchUnload::Immediate(media, Some(current.player)));
                     }
                 }
             }
@@ -469,17 +461,11 @@ impl ResearchChange {
                     producer.complex.mProductionTime = 0;
                     commit.goal = Some(producer.complex.mGoalState);
                 }
-                commit.completion = technology.and_then(|tech| {
-                    Completion::Explicit(tech).plan(step.world, crate::ids::UnitHandle::opt_u64(unit))
-                });
+                commit.completion =
+                    technology.zip(unit).and_then(|(tech, unit)| Completion::Explicit(tech).plan(step.world, unit));
             }
             Self::Play(_) | Self::Replace { .. } if next != NONE => {
-                commit.load = Some(PreloadPost::read(
-                    step.world,
-                    crate::ids::UnitHandle::opt_u64(unit),
-                    MediaPost::LoadTechnology,
-                    next,
-                ));
+                commit.load = Some(PreloadPost::read(step.world, unit, MediaPost::LoadTechnology, next));
             }
             Self::Cancel => {
                 use super::uu_body::SiteData;
@@ -500,30 +486,29 @@ pub(super) struct ResearchOffer(pub i64);
 
 pub(super) struct Offer {
     pub node: u64,
-    pub player: u64,
+    pub player: Option<PlayerHandle>,
     pub kind: i32,
 }
 
 impl RecordQuery for ResearchOffer {
     type Value = Offer;
-    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Offer {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Offer {
         let (player, kind) = rec::unit_and_class_in(world, unit)
             .map(|(u, class)| {
-                (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
+                (u.rts.mPlayer.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.mUnitType as i32))
             })
             .unwrap_or_default();
-        let node = crate::tech::nodes::PlayerTechnology(self.0 as i32)
-            .read(world, PlayerHandle::from_u64(player))
-            .map_or(0, TechNodeId::to_raw);
+        let node =
+            crate::tech::nodes::PlayerTechnology(self.0 as i32).read(world, player).map_or(0, TechNodeId::to_raw);
         Offer { node, player, kind }
     }
     #[cfg(test)]
     fn recorded(self, _peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Offer {
-        Offer { node: read(Trace::ResearchNode, 0, self.0) as u64, player: 0, kind: 0 }
+        Offer { node: read(Trace::ResearchNode, 0, self.0) as u64, player: None, kind: 0 }
     }
 }
 
-pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
+pub(super) fn citizen_tech_has_type(world: &crate::World, handle: UnitHandle) -> bool {
     let Some(owner) = ResearchOwner::read(world, handle) else { return false };
     let Some(node) = owner.technology(world, T::kTechCitizen as i32) else { return false };
     let Some((_, Some(class))) = rec::unit_and_class_in(world, handle) else { return false };
@@ -550,7 +535,7 @@ impl super::player::PlayerQuery for GateResearch {
     /// None if placement must run first: it may update the tree. Else the space gates' technology (none: a mod left it
     /// out).
     type Output = Option<Option<TechNodeId>>;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         if matches!(self, Self::BeforePlacement)
             && world.editor.active
             && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
@@ -589,9 +574,8 @@ pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize
 }
 
 /// A missing technology drops the order. A missing class only disallows the node.
-pub(super) fn repair_technology(world: &mut crate::World, player: u64, tech: i32, check_class: bool) -> bool {
-    let Product { node: Some(node), class, .. } = TechnologyClass(tech).read(world, PlayerHandle::from_u64(player))
-    else {
+pub(super) fn repair_technology(world: &mut crate::World, player: PlayerHandle, tech: i32, check_class: bool) -> bool {
+    let Product { node: Some(node), class, .. } = TechnologyClass(tech).read(world, Some(player)) else {
         return false;
     };
     if check_class && class.flatten().is_none() {
@@ -606,7 +590,7 @@ pub(super) struct TechnologyCalamity(pub i32);
 
 impl PlayerQuery for TechnologyCalamity {
     type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
-    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
         let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
         let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
@@ -614,13 +598,13 @@ impl PlayerQuery for TechnologyCalamity {
     }
 }
 
-pub(super) fn wall_class_in(world: &crate::World, player: u64, tech: i64) -> Option<UnitClassHandle> {
-    TechnologyClass(tech as i32).query_in(world, player).class.flatten()
+pub(super) fn wall_class_in(world: &crate::World, player: Option<PlayerHandle>, tech: i64) -> Option<UnitClassHandle> {
+    TechnologyClass(tech as i32).read(world, player).class.flatten()
 }
 
 /// Both technologies belong to the garrison owner. A missing replacement
 /// class still reports the upgrade, but cannot authorize replacement.
-pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32) -> Option<(i32, bool)> {
+pub(crate) fn garrison_upgrade(world: &crate::World, unit: UnitHandle, technology: i32) -> Option<(i32, bool)> {
     let owner = ResearchOwner::read(world, unit)?;
     let node = owner.technology(world, technology)?;
     let effect = world.tech().research_step(node, Some(0), None).1.and_then(|step| step.effect);
@@ -651,18 +635,15 @@ pub(super) struct Caster {
 }
 
 impl Caster {
-    pub(crate) fn read_in(world: &crate::World, handle: u64, technology: i32) -> Option<Self> {
+    pub(crate) fn read_in(world: &crate::World, handle: UnitHandle, technology: i32) -> Option<Self> {
         let source = rec::unit_in(world, handle)?;
-        let owner = world.player_handle(source.rts.mPlayer?);
-        if owner == 0 {
-            return None;
-        }
-        let (index, class) = TechnologyCalamity(technology).read(world, PlayerHandle::from_u64(owner))?;
+        let owner = world.player_key(source.rts.mPlayer?)?;
+        let (index, class) = TechnologyCalamity(technology).read(world, Some(owner))?;
         Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
     }
 }
 
-pub(super) fn space_wall_available(world: &crate::World, player: u64) -> bool {
+pub(super) fn space_wall_available(world: &crate::World, player: Option<PlayerHandle>) -> bool {
     technology_available(world, player, T::kTechWallSpace as i32)
 }
 

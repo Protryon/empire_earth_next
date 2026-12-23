@@ -189,7 +189,7 @@ fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world:
     (tech != TECH_NONE).then(|| {
         crate::world::preload::PreloadPost::read(
             world,
-            unit.raw_u64(),
+            Some(unit),
             crate::world::preload::MediaPost::LoadTechnology,
             tech,
         )

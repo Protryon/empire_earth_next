@@ -882,13 +882,13 @@ pub fn save<H: PlayerArchive>(h: &mut H, major: u32, minor: u32, sim_world: &mut
 /// needed to emit its header and the matching record before the nested save.
 pub(super) struct SavedUnit {
     pub(super) snapshot: Box<super::unit_save::UnitSnapshot>,
-    pub handle: u64,
+    pub handle: crate::ids::UnitHandle,
     unit_type: u32,
     complex: bool,
 }
 
 impl SavedUnit {
-    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
+    pub(super) fn read(world: &crate::World, handle: crate::ids::UnitHandle) -> Self {
         let u = world.units().get_by_handle(handle).expect("saved unit");
         let class = u.unit.mUnitClass.and_then(|id| world.class(id)).expect("saved unit class");
         Self {

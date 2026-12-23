@@ -179,7 +179,7 @@ pub trait PlayerHost {
     ) {
         #[cfg(not(test))]
         {
-            super::unit_calls::game::sight_here_in(session, unit.raw_u64(), on, sim_world);
+            super::unit_calls::game::sight_here_in(session, unit, on, sim_world);
         }
         #[cfg(test)]
         {

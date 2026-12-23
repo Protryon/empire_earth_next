@@ -1,10 +1,13 @@
 use super::*;
 
+/// The unit that shot the projectile.
+const OWNER: UnitHandle = UnitHandle::fixture(51);
+
 #[derive(Debug, PartialEq)]
 enum Event {
-    Forward(u64, Hit),
+    Forward(UnitHandle, Hit),
     Adjusted,
-    Attacker(u64),
+    Attacker(UnitHandle),
     BadlyHurt,
     Taken(u32, i32),
     Dealt(u32, i32),
@@ -41,7 +44,7 @@ impl Combatant for Mock {
         };
         (self.state, damage)
     }
-    fn forward(&mut self, previous: u64, hit: Hit, _sim_world: &mut crate::World) {
+    fn forward(&mut self, previous: UnitHandle, hit: Hit, _sim_world: &mut crate::World) {
         self.events.push(Forward(previous, hit))
     }
     fn respond(&mut self, hit: Hit, defense: Defense, damage: i32, _sim_world: &mut crate::World) {
@@ -62,12 +65,12 @@ impl Combatant for Mock {
 }
 
 impl Mock {
-    fn remember_enemy(&mut self, attacker: u64) -> Option<u64> {
-        if attacker != 8 {
+    fn remember_enemy(&mut self, attacker: Option<UnitHandle>) -> Option<UnitHandle> {
+        if attacker != UnitHandle::from_raw(8) {
             return None;
         }
-        self.events.push(Attacker(51));
-        Some(51)
+        self.events.push(Attacker(OWNER));
+        Some(OWNER)
     }
     fn resolve_hit(&mut self, hit: Hit, change: HealthChange, complex: bool) -> (Damage, bool) {
         let HealthChange { hit_points, damage, source } = change;
@@ -77,21 +80,21 @@ impl Mock {
             self.events.push(BadlyHurt);
         }
         let points = result.hit_points;
-        let tracers = source == Some(51);
+        let tracers = source == Some(OWNER);
         let Hit { player, attacker, .. } = hit;
         self.events.push(Taken(player, damage));
         if player > 0 {
             self.events.push(Dealt(player, damage));
         }
-        let (x, y) = event_origin((10, 11), (attacker != 0).then_some((3, 4)));
+        let (x, y) = event_origin((10, 11), attacker.map(|_| (3, 4)));
         self.events.push(From(x, y));
         if points > 0 {
             self.events.push(DamageEffect);
             return (Damage::Survived(points), tracers);
         }
-        let loss = super::Loss { credited_player: u64::from(player), ..self.loss };
+        let loss = super::Loss { credited_player: PlayerHandle::from_raw(player as usize), ..self.loss };
         if let Some((player, series)) = loss.credit(player, complex) {
-            self.events.push(Event::Loss(player as u32, series));
+            self.events.push(Event::Loss(PlayerHandle::opt_raw(player) as u32, series));
         }
         (loss.outcome(points), tracers)
     }
@@ -121,7 +124,7 @@ impl Mock {
 fn alive() -> Mock {
     Mock { state: Defense { points: 100, complex: true, ..Default::default() }, ..Default::default() }
 }
-const HIT: Hit = Hit { attacker: 8, damage: 10, player: 2, mode: 1 };
+const HIT: Hit = Hit { attacker: Some(UnitHandle::fixture(8)), damage: 10, player: 2, mode: 1 };
 
 #[test]
 fn a_linked_part_passes_the_hit_to_its_first_part() {
@@ -129,7 +132,7 @@ fn a_linked_part_passes_the_hit_to_its_first_part() {
     let mut h = alive();
     h.state.previous = 9;
     take_hit(&mut h, HIT, sim_world);
-    assert_eq!(h.events, [Forward(9, HIT)]);
+    assert_eq!(h.events, [Forward(UnitHandle::fixture(9), HIT)]);
 }
 
 #[test]
@@ -152,7 +155,7 @@ fn an_enemy_hit_adjusts_the_damage_and_remembers_the_attacker() {
     take_hit(&mut h, HIT, sim_world);
     assert_eq!(
         h.events,
-        [Adjusted, Attacker(51), Taken(2, 8), Dealt(2, 8), From(3, 4), DamageEffect, Blood, Points(92), Timers]
+        [Adjusted, Attacker(OWNER), Taken(2, 8), Dealt(2, 8), From(3, 4), DamageEffect, Blood, Points(92), Timers]
     );
 }
 
@@ -184,7 +187,7 @@ fn a_killing_hit_kills_and_counts_the_loss() {
     h.icbm = true;
     h.local = true;
     h.loss = super::Loss { category: 3, complex_category: GATE, owner: 3, first: 0, ..Default::default() };
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
+    take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(
         h.events,
         [
@@ -207,7 +210,7 @@ fn a_dead_resource_just_drops_to_zero() {
     let sim_world = &mut crate::World::new();
     let mut h = alive();
     h.loss.category = RESOURCE;
-    take_hit(&mut h, Hit { attacker: 0, damage: 200, player: 2, mode: 2 }, sim_world);
+    take_hit(&mut h, Hit { attacker: None, damage: 200, player: 2, mode: 2 }, sim_world);
     assert_eq!(h.events, [BadlyHurt, Taken(2, 200), Dealt(2, 200), From(10, 11), Points(0)]);
 }
 
@@ -265,7 +268,12 @@ fn depleted_resources_and_surviving_parts_do_not_trigger_kill_effects() {
 
 #[test]
 fn resource_and_friendly_losses_never_credit_an_attacker() {
-    let mut loss = super::Loss { category: super::RESOURCE, owner: 1, credited_player: 10, ..Default::default() };
+    let mut loss = super::Loss {
+        category: super::RESOURCE,
+        owner: 1,
+        credited_player: PlayerHandle::from_raw(10),
+        ..Default::default()
+    };
     assert_eq!(loss.credit(2, true), None);
     loss.category = 2;
     loss.complex_category = super::GATE;

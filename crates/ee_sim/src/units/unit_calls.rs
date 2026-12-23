@@ -2,6 +2,7 @@
 //! virtual boundary because destruction changes it before calling base methods.
 
 use crate::game_ids::EEResourceType;
+use crate::ids::UnitHandle;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 #[cfg(not(test))]
@@ -13,10 +14,10 @@ pub(crate) fn unit_is_passable_by(
     world: &crate::World,
     unit: &crate::world::Unit,
     class: Option<&crate::world::UnitClass>,
-    other: u64,
+    other: Option<UnitHandle>,
 ) -> bool {
     if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
-        return super::cu_world::is_passable_by(world, unit, class, crate::ids::UnitHandle::from_u64(other));
+        return super::cu_world::is_passable_by(world, unit, class, other);
     }
     let Some(class) = class else { return false };
     let class = &class.fields;
@@ -113,7 +114,7 @@ pub mod game {
 
     use crate::world::game_hooks::GameWorld;
 
-    fn is_complex(owner: &dyn GameWorld, unit: u64, sim_world: &crate::World) -> bool {
+    fn is_complex(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &crate::World) -> bool {
         rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, sim_world)
             .unwrap_or(false)
     }
@@ -122,16 +123,16 @@ pub mod game {
     /// object kinds first, then compare the players only at the transfer step.
     pub(crate) fn copy_from(
         owner: &dyn GameWorld,
-        unit: u64,
-        source: u64,
-        transfer: impl FnOnce(u64, cu_life::PassengerTransfer, &mut crate::World),
+        unit: Option<UnitHandle>,
+        source: Option<UnitHandle>,
+        transfer: impl FnOnce(Option<UnitHandle>, cu_life::PassengerTransfer, &mut crate::World),
         sim_world: &mut crate::World,
     ) {
         cu_life::copy_from(
             &mut Complex::for_owner(owner),
-            crate::ids::UnitHandle::from_u64(unit),
-            crate::ids::UnitHandle::from_u64(source),
-            |_, other, owners, sim_world| transfer(crate::ids::UnitHandle::opt_u64(other), owners, sim_world),
+            unit,
+            source,
+            |_, other, owners, sim_world| transfer(other, owners, sim_world),
             sim_world,
         );
     }
@@ -174,35 +175,40 @@ pub mod game {
             }
         }
     }
-    pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool, sim_world: &mut crate::World) {
-        crate::units::sight_host::complex_sight(owner, unit, None, on, sim_world);
+    pub fn sight_here_in(owner: &dyn GameWorld, unit: UnitHandle, on: bool, sim_world: &mut crate::World) {
+        crate::units::sight_host::complex_sight(owner, unit.raw_u64(), None, on, sim_world);
     }
-    pub fn clear(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
-        cu_life::UnitReset::clear(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    pub fn clear(owner: &dyn GameWorld, unit: UnitHandle, sim_world: &mut crate::World) {
+        cu_life::UnitReset::clear(owner, Some(unit), sim_world);
     }
-    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64, sim_world: &crate::World) -> bool {
-        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other), sim_world)
+    pub(crate) fn is_passable_by(
+        owner: &dyn GameWorld,
+        unit: UnitHandle,
+        other: UnitHandle,
+        sim_world: &crate::World,
+    ) -> bool {
+        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, Some(other)), sim_world)
             .unwrap_or(false)
     }
-    pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
+    pub(crate) fn is_passable_by_in(world: &crate::World, unit: UnitHandle, other: Option<UnitHandle>) -> bool {
         rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
     }
     pub fn kill_for(
         owner: &dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         killed: bool,
         keep_research: bool,
         other: bool,
         sim_world: &mut crate::World,
     ) {
-        let Some(handle) = crate::ids::UnitHandle::from_u64(unit) else { return };
+        let Some(unit) = unit else { return };
         let complex = is_complex(owner, unit, sim_world);
-        LifecycleUnit { handle, complex }.kill(owner, killed, keep_research, other, sim_world);
+        LifecycleUnit { handle: unit, complex }.kill(owner, killed, keep_research, other, sim_world);
     }
-    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
+    pub fn load_media(owner: &dyn GameWorld, unit: UnitHandle, foundation: bool, sim_world: &mut crate::World) {
         use crate::units::upgrade_media;
         use crate::world::preload::PreloadPost;
-        let source = crate::units::unit_queries::UnitQueries { unit, class: None };
+        let source = crate::units::unit_queries::UnitQueries { unit: Some(unit), class: None };
         let (complex, background) = source.inspect_link_for(
             owner,
             |world, row| {
@@ -216,15 +222,15 @@ pub mod game {
         if let Some(post) = background {
             post.post(sim_world);
         } else if !foundation {
-            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
-        }
-        if complex {
-            cu_misc::finish_media(
-                &mut Complex::for_owner(owner),
-                crate::ids::UnitHandle::from_u64(unit),
-                foundation,
+            upgrade_media::game::unit_class_media(
+                owner,
+                unit.raw_u64(),
+                upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
                 sim_world,
             );
+        }
+        if complex {
+            cu_misc::finish_media(&mut Complex::for_owner(owner), Some(unit), foundation, sim_world);
         }
     }
 }

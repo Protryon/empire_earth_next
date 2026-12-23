@@ -419,7 +419,12 @@ impl Effect {
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
+                crate::units::uai_fwd_view::start_action(
+                    owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    i64::from(action),
+                    sim_world,
+                );
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {

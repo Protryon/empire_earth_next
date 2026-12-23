@@ -1058,7 +1058,7 @@ impl StorageAction {
 
 impl CastClass {
     pub(super) fn read_in(world: &crate::World, unit: UnitHandle, technology: i32) -> Option<Self> {
-        let caster = super::tech_cases::Caster::read_in(world, unit.raw_u64(), technology)?;
+        let caster = super::tech_cases::Caster::read_in(world, unit, technology)?;
         let class = caster.class?;
         (class.handle != 0).then_some(Self {
             index: i64::from(caster.index),
@@ -1455,18 +1455,11 @@ impl crate::units::world::GatheringHost for OpHost<'_> {
     }
     fn take_hit(&mut self, resource: Option<UnitHandle>, unit: UnitHandle, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        {
+        if let Some(resource) = resource {
             use super::cu_records::{FloatField, RecordQuery};
             let damage =
                 ee_base::math::um::lrintf(FloatField::Attack.live_in(self.owner, unit.into(), sim_world)) as i64;
-            super::eu_hit::game::run_take_hit(
-                self.owner,
-                (UnitHandle::opt_u64(resource), unit.raw_u64()),
-                damage,
-                0,
-                1,
-                sim_world,
-            );
+            super::eu_hit::game::run_take_hit(self.owner, (resource, Some(unit)), damage, 0, 1, sim_world);
         }
         #[cfg(test)]
         {
@@ -1892,8 +1885,7 @@ impl LoadHost for OpHost<'_> {
             container,
             |world, u| {
                 let class = load_class_in(world, u);
-                let upgrade =
-                    super::tech_cases::garrison_upgrade(world, container.raw_u64(), class.garrison_technology);
+                let upgrade = super::tech_cases::garrison_upgrade(world, container, class.garrison_technology);
                 (class, upgrade)
             },
             sim_world,

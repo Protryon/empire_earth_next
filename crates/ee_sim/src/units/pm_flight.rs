@@ -13,6 +13,7 @@ use crate::combat::flight::{
     missile_accelerate, missile_home, projectile_launch, projectile_step, EeCombatFlightIn, EeCombatFlightOut,
 };
 use crate::combat::{arc, EeCombatArcIn, EeCombatArcOut};
+use crate::ids::UnitHandle;
 use crate::units::ag_fields::EeUnitsActiveGroupFields;
 use crate::units::pm::Rates;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -27,9 +28,9 @@ const TAG_HOME: u32 = u32::from_le_bytes(*b"CBMH");
 /// The unit's reads and writes the steps make (the game's: pm_host.rs).
 pub trait FlightHost {
     /// `EECombatFindDropLocation(unit, NULL, target)`'s target
-    fn drop_target(&mut self, obj: u64, sim_world: &mut crate::World) -> [f32; 3];
+    fn drop_target(&mut self, obj: UnitHandle, sim_world: &mut crate::World) -> [f32; 3];
     /// `EEUpdateUnitTile(&matrix, unit, &x, &y)`
-    fn update_tile(&mut self, obj: u64, m: &[f32; 16], sim_world: &mut crate::World);
+    fn update_tile(&mut self, obj: UnitHandle, m: &[f32; 16], sim_world: &mut crate::World);
     /// `EECombatCapture(tag, in, out)`: a record of the two byte ranges while the capture runs
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]);
 }
@@ -75,7 +76,12 @@ pub(super) enum FlightResume {
 }
 
 impl FlightQuery {
-    pub(super) fn resolve(self, h: &mut impl FlightHost, obj: u64, sim_world: &mut crate::World) -> FlightResume {
+    pub(super) fn resolve(
+        self,
+        h: &mut impl FlightHost,
+        obj: UnitHandle,
+        sim_world: &mut crate::World,
+    ) -> FlightResume {
         match self {
             Self::Arc(input) => {
                 let out = arc(&input);
@@ -133,7 +139,7 @@ impl FlightRecord {
         Self { tag: if target.is_some() { TAG_HOME } else { TAG_ACCELERATE }, input, output }
     }
 
-    pub(super) fn publish(self, h: &mut impl FlightHost, obj: u64, sim_world: &mut crate::World) {
+    pub(super) fn publish(self, h: &mut impl FlightHost, obj: UnitHandle, sim_world: &mut crate::World) {
         capture(h, self.tag, &self.input, &self.output);
         h.update_tile(obj, &self.output.matrix, sim_world);
     }
@@ -151,7 +157,7 @@ fn with_ground(mut input: EeCombatFlightIn, ground: impl FnOnce([f32; 3]) -> f32
 /// Publish CBPS before the tile callback, even when the projectile did not move.
 pub(super) fn projectile_step2<H: FlightHost + ?Sized>(
     h: &mut H,
-    obj: u64,
+    obj: UnitHandle,
     input: EeCombatFlightIn,
     sim_world: &mut crate::World,
 ) {
@@ -372,11 +378,11 @@ mod tests {
     }
 
     impl Unit {
-        fn begin_flight(&mut self, _: u64) -> i32 {
+        fn begin_flight(&mut self, _: UnitHandle) -> i32 {
             self.contact = Some(position(&self.location));
             self.flight_time
         }
-        fn launch_arc(&mut self, obj: u64) -> EeCombatArcIn {
+        fn launch_arc(&mut self, obj: UnitHandle) -> EeCombatArcIn {
             let time = self.begin_flight(obj);
             let mut input = EeCombatArcIn {
                 flight_time_ms: time,
@@ -399,7 +405,7 @@ mod tests {
             });
             input
         }
-        fn projectile_motion(&mut self, _: u64) -> EeCombatFlightIn {
+        fn projectile_motion(&mut self, _: UnitHandle) -> EeCombatFlightIn {
             EeCombatFlightIn {
                 location: self.location,
                 gravity: self.gravity,
@@ -411,11 +417,11 @@ mod tests {
     }
 
     impl FlightHost for Unit {
-        fn drop_target(&mut self, _: u64, _sim_world: &mut crate::World) -> [f32; 3] {
+        fn drop_target(&mut self, _: UnitHandle, _sim_world: &mut crate::World) -> [f32; 3] {
             self.log.push("drop".into());
             self.target
         }
-        fn update_tile(&mut self, _: u64, m: &[f32; 16], _sim_world: &mut crate::World) {
+        fn update_tile(&mut self, _: UnitHandle, m: &[f32; 16], _sim_world: &mut crate::World) {
             self.log.push("tile".into());
             self.tile = Some(*m);
         }

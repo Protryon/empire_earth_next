@@ -575,9 +575,10 @@ impl Hit {
 
     #[cfg(not(test))]
     fn deliver(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let Some(target) = self.target else { return };
         crate::units::eu_hit::game::run_take_hit(
             owner,
-            (UnitHandle::opt_u64(self.target), UnitHandle::opt_u64(self.source)),
+            (target, self.source),
             i64::from(self.amount),
             self.player,
             1,

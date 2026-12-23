@@ -344,8 +344,8 @@ pub(super) fn off_map_save_id(r: &EeUnitsOffMapInfo, id: u32, f: &mut dyn SaveIo
 #[derive(Clone, Copy)]
 pub struct PlayerListSwap {
     pub player: PlayerHandle,
-    pub old: u64,
-    pub new: u64,
+    pub old: crate::ids::UnitHandle,
+    pub new: crate::ids::UnitHandle,
 }
 
 /// A list insertion and its reference belong to the same generation.
@@ -364,8 +364,8 @@ impl ListEdit {
         match self {
             Self::Swap(swap) => {
                 if super::player_body::swap_player_lists(world, swap) {
-                    changes.push(RefChange::Release(ListReference::Unit(swap.old)));
-                    changes.push(RefChange::Retain(ListReference::Unit(swap.new)));
+                    changes.push(RefChange::Release(ListReference::Unit(swap.old.raw_u64())));
+                    changes.push(RefChange::Retain(ListReference::Unit(swap.new.raw_u64())));
                 }
                 0
             }

@@ -40,13 +40,13 @@ impl FootprintTarget {
 }
 
 trait FootprintRecords {
-    fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]>;
+    fn advance_outside(&mut self, unit: UnitHandle, bounds: [f32; 4]) -> Option<[f32; 3]>;
     /// No result for an occupied or impassable tile. A valid mesh supplies the height.
-    fn free_tile(&mut self, unit: u64, tile: (i32, i32)) -> Option<bool>;
+    fn free_tile(&mut self, unit: UnitHandle, tile: (i32, i32)) -> Option<bool>;
     /// The building tile and extent, unless its class needs no footprint clearance.
-    fn footprint(&mut self, building: u64) -> Option<Footprint>;
+    fn footprint(&mut self, building: UnitHandle) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
-    fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64>;
+    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle>;
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
@@ -119,7 +119,7 @@ impl DefeatGuard {
 }
 
 pub trait RestHost {
-    fn kill_herd_unit(&mut self, unit: u64, killed: bool, sim_world: &mut crate::World);
+    fn kill_herd_unit(&mut self, unit: UnitHandle, killed: bool, sim_world: &mut crate::World);
 }
 
 /// `GetNearestArea(tile, same continent)`: the town nearest to the tile (the last of equals in the towns' order,
@@ -245,11 +245,11 @@ impl LoadUnits {
 
 #[cfg(not(test))]
 impl FoundationReload {
-    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
+    pub fn unload(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> UnitHandle {
         use super::{host_fwd, upgrade_media};
         let Self { unit, media } = self;
         host_fwd::player_class_media(owner, media.player, media.kind as i32, upgrade_media::Request::Unload, sim_world);
-        unit.raw_u64()
+        unit
     }
 }
 
@@ -569,16 +569,16 @@ const SET_NO_FOOTPRINT: i64 = 0x4c;
 /// Keep the initial dimensions, occupant order and sorted ring across moves.
 /// Occupancy and path state are live again after each movement callback.
 struct Clearance {
-    building: u64,
+    building: UnitHandle,
     footprint: Footprint,
     bounds: [f32; 4],
     units: std::vec::IntoIter<u64>,
     tiles: Vec<[i32; 2]>,
-    ring: Option<(u64, usize)>,
+    ring: Option<(UnitHandle, usize)>,
 }
 
 impl Clearance {
-    fn begin(records: &mut impl FootprintRecords, building: u64) -> Option<Self> {
+    fn begin(records: &mut impl FootprintRecords, building: UnitHandle) -> Option<Self> {
         let footprint = records.footprint(building)?;
         let Footprint { x, y, size } = footprint;
         let right = (size - 1).wrapping_add(x);
@@ -590,7 +590,7 @@ impl Clearance {
     }
 
     /// Visit every free tile in order, even after the first successful move.
-    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(u64, FootprintTarget)> {
+    fn next(&mut self, records: &mut impl FootprintRecords) -> Option<(UnitHandle, FootprintTarget)> {
         loop {
             if let Some((unit, start)) = self.ring.take() {
                 for (index, &[x, y]) in self.tiles.iter().enumerate().skip(start) {
@@ -818,37 +818,36 @@ pub fn media_warning(name: &[u8], buttons: bool, id: u32) -> Vec<u8> {
 
 /// A walk stops at the first part whose flag already has the desired value.
 pub trait CloakHost {
-    fn change_cloakable(&mut self, unit: u64, value: bool) -> bool;
-    fn change_cloaked(&mut self, unit: u64, value: bool) -> bool;
-    fn next_part(&mut self, unit: u64) -> u64;
+    fn change_cloakable(&mut self, unit: UnitHandle, value: bool) -> bool;
+    fn change_cloaked(&mut self, unit: UnitHandle, value: bool) -> bool;
+    fn next_part(&mut self, unit: UnitHandle) -> Option<UnitHandle>;
 }
 
 impl CloakHost for crate::world::unit::Units {
-    fn change_cloakable(&mut self, unit: u64, value: bool) -> bool {
+    fn change_cloakable(&mut self, unit: UnitHandle, value: bool) -> bool {
         let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.mIsCloakable != value) else {
             return false;
         };
         u.complex.mIsCloakable = value;
         true
     }
-    fn change_cloaked(&mut self, unit: u64, value: bool) -> bool {
+    fn change_cloaked(&mut self, unit: UnitHandle, value: bool) -> bool {
         let Some(u) = self.get_by_handle_mut(unit).filter(|u| u.complex.mIsCloaked != value) else {
             return false;
         };
         u.complex.mIsCloaked = value;
         true
     }
-    fn next_part(&mut self, unit: u64) -> u64 {
-        self.get_by_handle(unit).map_or(0, |u| self.handle_of_opt(u.complex.mNextPart))
+    fn next_part(&mut self, unit: UnitHandle) -> Option<UnitHandle> {
+        self.key_of(self.get_by_handle(unit)?.complex.mNextPart?)
     }
 }
 
 /// `EEComplexUnit::SetCloakableChain(value)`: the unit and its following parts cloakable or not (a part already so
 /// stops the walk); turning it off uncloaks them.
-pub fn set_cloakable_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
+pub fn set_cloakable_chain<H: CloakHost + ?Sized>(h: &mut H, unit: UnitHandle, value: bool) {
     if h.change_cloakable(unit, value) {
-        let next = h.next_part(unit);
-        if next != 0 {
+        if let Some(next) = h.next_part(unit) {
             set_cloakable_chain(h, next, value);
         }
     }
@@ -859,12 +858,11 @@ pub fn set_cloakable_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: b
 
 /// `EEComplexUnit::SetCloakedChain(value)`: the unit and its following parts cloaked or not (a part already so stops
 /// the walk).
-pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
+pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: UnitHandle, value: bool) {
     if !h.change_cloaked(unit, value) {
         return;
     }
-    let next = h.next_part(unit);
-    if next != 0 {
+    if let Some(next) = h.next_part(unit) {
         set_cloaked_chain(h, next, value);
     }
 }
@@ -880,22 +878,24 @@ impl CloakChange {
     pub fn apply_to_complex(self, world: &mut crate::World, source: u64) {
         let units = world.units_mut();
         let Some(complex) =
-            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.handle_of(id))
+            units.get_by_handle(source).and_then(|u| u.unit.mComplexUnit).and_then(|id| units.key_of(id))
         else {
             return;
         };
         self.apply_in(units, complex);
     }
-    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: u64) {
+    /// A missing unit has no chain.
+    pub(crate) fn apply_in(self, units: &mut crate::world::unit::Units, unit: impl Into<Option<UnitHandle>>) {
+        let Some(unit) = unit.into() else { return };
         match self {
-            Self::Opacity(value) => super::uca_air::set_opacity(units, unit, value),
+            Self::Opacity(value) => super::uca_air::set_opacity(units, unit.raw_u64(), value),
             Self::Cloakable(on) => set_cloakable_chain(units, unit, on),
             Self::Cloaked(on) => set_cloaked_chain(units, unit, on),
         }
     }
 }
 
-pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u64, timer: Option<u32>) {
+pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: UnitHandle, timer: Option<u32>) {
     if timer.is_none() {
         CloakChange::Cloakable(false).apply_in(units, target);
         CloakChange::Cloaked(false).apply_in(units, target);
@@ -910,7 +910,7 @@ pub(super) fn camouflage_timer(units: &mut crate::world::unit::Units, target: u6
 
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
 pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, members: &[u64], killed: bool, sim_world: &mut crate::World) {
-    for &u in members.iter().rev() {
+    for u in members.iter().rev().filter_map(|&u| UnitHandle::from_u64(u)) {
         h.kill_herd_unit(u, killed, sim_world);
     }
 }
@@ -1011,13 +1011,12 @@ impl MediaReport {
 
 /// Repair resolves the unit's owner and retains each member once. This
 /// cannot call unit teardown, so the roster and holder change together.
-pub(super) fn add_to_repatrol(world: &mut crate::World, unit: u64) {
+pub(super) fn add_to_repatrol(world: &mut crate::World, unit: UnitHandle) {
     let Some(id) = world.units().id_of_handle(unit) else { return };
     let Some(owner) = world.units().get(id).and_then(|u| u.rts.mPlayer) else { return };
-    let player = world.player_handle(owner);
-    let Some(lists) = world.player_by_handle_mut(player).and_then(|pl| pl.lists.as_deref_mut()) else { return };
-    if !lists[PlayerList::Repatrol].contains(&unit) {
-        lists[PlayerList::Repatrol].push(unit);
+    let Some(lists) = world.player_mut(owner).and_then(|pl| pl.lists.as_deref_mut()) else { return };
+    if !lists[PlayerList::Repatrol].contains(&unit.raw_u64()) {
+        lists[PlayerList::Repatrol].push(unit.raw_u64());
         world.units_mut().add_holder(id);
     }
 }
@@ -1091,10 +1090,10 @@ mod clearance {
     use crate::units::rec;
 
     impl FootprintRecords for crate::World {
-        fn advance_outside(&mut self, unit: u64, bounds: [f32; 4]) -> Option<[f32; 3]> {
+        fn advance_outside(&mut self, unit: UnitHandle, bounds: [f32; 4]) -> Option<[f32; 3]> {
             crate::units::waypoints::advance_outside(rec::unit_mut_in(self, unit)?, bounds)
         }
-        fn free_tile(&mut self, unit: u64, (x, y): (i32, i32)) -> Option<bool> {
+        fn free_tile(&mut self, unit: UnitHandle, (x, y): (i32, i32)) -> Option<bool> {
             // The order map can be staged separately from the active movement grid.
             let map = rec::order_map(self)?;
             let tile = map.tile(x.into(), y.into())?;
@@ -1107,13 +1106,13 @@ mod clearance {
             crate::units::uu_note::stand_check(
                 &mut crate::units::uu_cases::View(self),
                 [x, y],
-                crate::ids::UnitHandle::from_u64(unit),
+                Some(unit),
                 tile,
                 &*self,
             )
             .then_some(valid)
         }
-        fn footprint(&mut self, building: u64) -> Option<Footprint> {
+        fn footprint(&mut self, building: UnitHandle) -> Option<Footprint> {
             let (unit, class) = rec::unit_and_class_in(self, building)?;
             let class = class?;
             let kind = class.fields.mUnitType;
@@ -1124,9 +1123,9 @@ mod clearance {
             }
             Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
-        fn movable_complex(&mut self, u: u64, building: u64) -> Option<u64> {
+        fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
-            let handle = unit.as_handle();
+            let handle = unit.key()?;
             if handle == building {
                 return None;
             }
@@ -1151,7 +1150,7 @@ mod clearance {
     pub(in crate::units) struct BuildingClearance(Option<Clearance>);
 
     pub(in crate::units) struct Displacement {
-        unit: u64,
+        unit: UnitHandle,
         matrix: Option<[[f32; 4]; 4]>,
         idle: bool,
     }
@@ -1162,7 +1161,7 @@ mod clearance {
             step: &mut crate::units::step::UnitStep<'_>,
         ) -> Option<Displacement> {
             if self.0.is_none() {
-                self.0 = Clearance::begin(step.world, crate::ids::UnitHandle::opt_u64(step.handle));
+                self.0 = Clearance::begin(step.world, step.handle?);
             }
             let (unit, target) = self.0.as_mut()?.next(step.world)?;
             let matrix = rec::unit_in(step.world, unit).map(|u| {
@@ -1190,14 +1189,10 @@ mod clearance {
             let Self { unit, matrix, idle } = self;
             if let Some(matrix) = matrix {
                 let game = &mut crate::units::cu_body::game::Game::for_owner(owner);
-                crate::units::u12a_small::set_transformation(game, unit, &matrix, true, sim_world);
+                crate::units::u12a_small::set_transformation(game, Some(unit), &matrix, true, sim_world);
             }
             if idle {
-                CommandChange::Movement {
-                    unit: crate::ids::UnitHandle::from_u64(unit),
-                    command: MovementCommand::Displaced,
-                }
-                .run(owner, sim_world);
+                CommandChange::Movement { unit: Some(unit), command: MovementCommand::Displaced }.run(owner, sim_world);
             }
         }
     }
@@ -1322,9 +1317,9 @@ pub mod game {
     }
 
     impl RestHost for Game<'_> {
-        fn kill_herd_unit(&mut self, unit: u64, killed: bool, sim_world: &mut crate::World) {
+        fn kill_herd_unit(&mut self, unit: UnitHandle, killed: bool, sim_world: &mut crate::World) {
             use crate::units::unit_calls as vc;
-            vc::game::kill_for(self.0, unit, killed, false, false, sim_world);
+            vc::game::kill_for(self.0, Some(unit), killed, false, false, sim_world);
         }
     }
 }

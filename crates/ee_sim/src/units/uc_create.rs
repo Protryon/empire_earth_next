@@ -239,7 +239,9 @@ impl CreationEvent {
                 );
             }
             Self::UnitMedia { unit, foundation } => {
-                crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
+                if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
+                    crate::units::unit_calls::game::load_media(records.owner, unit, foundation, sim_world)
+                }
             }
             Self::Release(unit) => {
                 cu_fwd_view::release_unit_ref_in(records.owner, crate::ids::UnitHandle::from_u64(unit), sim_world)

@@ -1688,8 +1688,16 @@ impl<'t> Update<'t> {
                 }
                 host.edit(|world| self.finish_engine(world));
             }
-            ops::TurnAction::Kill(unit) => host
-                .edit(|world| crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)),
+            ops::TurnAction::Kill(unit) => host.edit(|world| {
+                crate::units::unit_calls::game::kill_for(
+                    scripts.owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    true,
+                    false,
+                    false,
+                    world,
+                )
+            }),
             ops::TurnAction::Release(unit) => host.edit(|world| {
                 crate::units::cu_fwd_view::release_unit_ref_in(
                     scripts.owner,
@@ -1878,7 +1886,14 @@ fn choose_favorites(cp: &Cp<'_>, load: Option<(i32, RestoreRoster)>, sim_world: 
         pass.selected = Some(lines.draw(sim_world));
     }
     for unit in pass.retirements.into_iter().rev() {
-        crate::units::unit_calls::game::kill_for(cp.owner, unit, true, false, false, sim_world);
+        crate::units::unit_calls::game::kill_for(
+            cp.owner,
+            crate::ids::UnitHandle::from_u64(unit),
+            true,
+            false,
+            false,
+            sim_world,
+        );
     }
     pass.result
 }

@@ -168,7 +168,7 @@ mod live {
         }
         eu_hit::game::run_take_hit(
             step.owner,
-            (unit, attacker as u64),
+            (unit, crate::ids::UnitHandle::from_raw(attacker)),
             i64::from(damage),
             player,
             i64::from(mode),

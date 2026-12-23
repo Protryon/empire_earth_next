@@ -447,7 +447,12 @@ impl PlayerTick {
                 PlayerResume::Unviewed(player)
             }
             PlayerAction::Unselect => {
-                super::player_body::set_selected_viewed_unit(&mut GameGroups::for_owner(owner), player, 0, sim_world);
+                super::player_body::set_selected_viewed_unit(
+                    &mut GameGroups::for_owner(owner),
+                    player,
+                    None,
+                    sim_world,
+                );
                 PlayerResume::Validate(player)
             }
             PlayerAction::Group(action) => {

@@ -287,7 +287,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         );
     }
     fn kill(&mut self, point: UnitHandle, sim_world: &mut crate::World) {
-        super::unit_calls::game::kill_for(self.owner, point.raw_u64(), true, false, false, sim_world);
+        super::unit_calls::game::kill_for(self.owner, Some(point), true, false, false, sim_world);
     }
     fn queue_kill(&mut self, point: UnitHandle, sim_world: &mut crate::World) {
         super::player_units::kill_unit(

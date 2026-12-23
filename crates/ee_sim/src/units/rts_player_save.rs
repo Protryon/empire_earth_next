@@ -300,18 +300,18 @@ impl<S: PlayerRecordIo> RosterSave<'_, S> {
             if remaining > 1 {
                 self.link = Some(Link::Previous { unit, remaining: remaining - 1 });
             }
-            return Ok(Some(SavedUnit::read(world, UnitHandle::opt_u64(unit))));
+            return Ok(Some(SavedUnit::read(world, unit.expect("saved unit"))));
         }
         let pl = world.player_by_handle(player);
         while self.next_bucket < BUCKETS as usize {
             let bucket = pl.map(|pl| pl.buckets[self.next_bucket]).unwrap_or_default();
             self.next_bucket += 1;
             h.write_ulong(bucket.count).map_err(Error::code)?;
-            if bucket.first != 0 {
+            if let Some(first) = UnitHandle::from_raw(bucket.first) {
                 if bucket.count > 1 {
                     self.link = Some(Link::Tail(bucket));
                 }
-                return Ok(Some(SavedUnit::read(world, bucket.first as u64)));
+                return Ok(Some(SavedUnit::read(world, first)));
             }
         }
         h.write_bool(self.observer.expect("saved header")).map_err(Error::code)?;
@@ -797,7 +797,7 @@ mod tests {
             sim_world: &mut crate::World,
         ) -> i32 {
             self.log.push(SaveUnit);
-            self.saved.push(unit.handle);
+            self.saved.push(unit.handle.raw_u64());
             if self.relink {
                 {
                     let w = &mut *sim_world;
@@ -820,7 +820,7 @@ mod tests {
                     }
                 };
             }
-            if self.fail_unit == Some(unit.handle) {
+            if self.fail_unit == Some(unit.handle.raw_u64()) {
                 7
             } else {
                 OK

@@ -635,7 +635,7 @@ impl SiteData for crate::World {
             }
             _ => ([0.; 3], 0),
         };
-        let caster = super::tech_cases::Caster::read_in(self, UnitHandle::opt_u64(unit), technology)?;
+        let caster = super::tech_cases::Caster::read_in(self, unit?, technology)?;
         Some(Cast { target, origin: caster.origin, range: caster.class.map_or(0, |row| row.range as u32) })
     }
     fn part_left_out(&self, unit: Option<UnitHandle>) -> bool {
@@ -646,7 +646,7 @@ impl SiteData for crate::World {
         TargetSite::read(self, unit)
     }
     fn tech_available(&self, player: Option<PlayerHandle>, technology: i64) -> bool {
-        crate::units::tech_cases::technology_available(self, PlayerHandle::opt_u64(player), technology as i32)
+        crate::units::tech_cases::technology_available(self, player, technology as i32)
     }
     fn attack_goal(&self, unit: Option<UnitHandle>) -> Option<GoalId> {
         let goal = self.units().get_by_handle(unit)?.complex.mActiveGoal?;
@@ -2097,8 +2097,8 @@ pub mod game {
             let owner = self.owner;
             crate::units::unit_calls::game::copy_from(
                 owner,
-                UnitHandle::opt_u64(unit),
-                UnitHandle::opt_u64(source),
+                unit,
+                source,
                 |other, owners, sim_world| {
                     let conversion = owners.conversion;
                     // Only the command scope is shared with nested conversions.
@@ -2106,7 +2106,7 @@ pub mod game {
                     move_passengers(
                         &mut child,
                         owners.player,
-                        UnitHandle::from_u64(other),
+                        other,
                         |h, mut cargo, player, sim_world| {
                             if conversion {
                                 let id = i64::from(h.read_site(|r| r.player_id(player), sim_world));
@@ -2301,7 +2301,7 @@ pub mod game {
         fn remove(&mut self, unit: Option<UnitHandle>, reason: Removal, sim_world: &mut crate::World) {
             crate::units::unit_calls::game::kill_for(
                 self.owner,
-                UnitHandle::opt_u64(unit),
+                unit,
                 false,
                 reason == Removal::Replaced,
                 reason == Removal::Converted,
@@ -2323,7 +2323,7 @@ pub mod game {
         }
 
         fn start_action(&mut self, unit: Option<UnitHandle>, action: i64, sim_world: &mut crate::World) {
-            crate::units::uai_fwd_view::start_action(self.owner, UnitHandle::opt_u64(unit), action, sim_world);
+            crate::units::uai_fwd_view::start_action(self.owner, unit, action, sim_world);
         }
         fn action_changed(
             &mut self,
