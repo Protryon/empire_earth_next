@@ -1,4 +1,4 @@
--- Army helpers over the next engine's view (docs/AI_LUA_PLAN.md §5 "S4 as built": the group verbs and view.groups).
+-- Army helpers over the next engine's view (docs/Ai/AI_LUA_PLAN.md §5 "S4 as built": the group verbs and view.groups).
 -- require("lib.army"). Generic: no personality's numbers.
 local V = require("lib.view")
 local M = {}
@@ -124,7 +124,7 @@ end
 
 -- [forces.c] the walk-and-fight record: goal_near - the unit walks to within r of (x, y) already (its goal's
 -- place); fighting (unit_fighting) - it attacks a target that lives. An own unit's goal is the record's `tx`,
--- `ty`, `action` and `target` (what the engine's goal state shows; docs/AI_LUA_UNITS.md §2.3)
+-- `ty`, `action` and `target` (what the engine's goal state shows; docs/Ai/AI_LUA_UNITS.md §2.3)
 function M.goal_near(u, x, y, r)
     return u ~= nil and u.tx ~= nil and u.action ~= "idle" and math.abs(u.tx - x) < r and math.abs(u.ty - y) < r
 end

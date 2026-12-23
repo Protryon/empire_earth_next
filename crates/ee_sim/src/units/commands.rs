@@ -56,10 +56,7 @@ impl super::player::PlayerQuery for SplitTarget {
     fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node =
             super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
-        (
-            node.map_or(0, crate::ids::TechNodeId::to_raw),
-            crate::ids::UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.target)),
-        )
+        (node.map_or(0, crate::ids::TechNodeId::to_raw), super::ffi::UnitLookup::Live.resolve_in(world, self.target))
     }
 }
 
@@ -115,8 +112,7 @@ impl CastChecks for &crate::World {
     type Player = Option<PlayerHandle>;
     fn target_matches(&mut self, request: CastRequest) -> bool {
         use super::ffi::UnitLookup;
-        let units = [request.unit, request.target]
-            .map(|id| crate::ids::UnitHandle::from_raw(self.unit_ids.resolve(id, UnitLookup::Live)));
+        let units = [request.unit, request.target].map(|id| self.unit_ids.resolve(id, UnitLookup::Live));
         crate::tech::calamity_cast_world::Cast::prepare(self, request.class, units)
             .is_some_and(|cast| cast.check(&[0.; 3], request.tile.map(|v| v as u32), true) == 0)
     }
@@ -571,7 +567,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     let (id, _) = world.units_mut().insert(caster, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(22), id);
     let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    world.unit_ids.register(22, replacement as usize);
+    world.unit_ids.register(22, crate::ids::UnitHandle::from_u64(replacement));
     world.calamity_classes.replace_classes(vec![Some(crate::tech::calamity_class::ClassSnapshot {
         handle: crate::ids::CalamityClassHandle::from_u64(5),
         cost: 12,

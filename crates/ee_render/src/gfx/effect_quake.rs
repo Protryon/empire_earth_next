@@ -9,13 +9,14 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
-use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
@@ -267,45 +268,29 @@ pub fn quake<H: Effect3DHost>(
 
 /// `Load` (0x4ed424: the graphic reloaded, the crack's state; the speed waits for `Repair`) or `Save` (0x4ed4e9)
 /// after the base's, whose result both ignore.
-pub fn quake_file<H: Effect3DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub fn quake_file<H: Effect3DHost, F: FileIo>(
+    load: bool,
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    h: &mut H,
+) -> Result<()> {
     let q = &mut r.quake;
     if load {
         h.load_media();
-        let mut res = f.read_f32(&mut q.distance);
-        if res == OK {
-            res = f.read_f32(&mut q.length);
-        }
-        if res == OK {
-            res = f.read_u32(&mut q.segment_count);
-        }
-        if res == OK {
-            res = f.read_f32(&mut q.hold_time);
-        }
-        if res == OK {
-            res = f.read_bool(&mut q.growing);
-        }
-        if res == OK {
-            res = f.read_bool(&mut q.closing);
-        }
-        res
+        q.distance = f.read_f32()?;
+        q.length = f.read_f32()?;
+        q.segment_count = f.read_u32()?;
+        q.hold_time = f.read_f32()?;
+        q.growing = f.read_bool()?;
+        q.closing = f.read_bool()?;
+        Ok(())
     } else {
-        let mut res = f.write_f32(q.distance);
-        if res == OK {
-            res = f.write_f32(q.length);
-        }
-        if res == OK {
-            res = f.write_u32(q.segment_count);
-        }
-        if res == OK {
-            res = f.write_f32(q.hold_time);
-        }
-        if res == OK {
-            res = f.write_bool(q.growing);
-        }
-        if res == OK {
-            res = f.write_bool(q.closing);
-        }
-        res
+        f.write_f32(q.distance)?;
+        f.write_f32(q.length)?;
+        f.write_u32(q.segment_count)?;
+        f.write_f32(q.hold_time)?;
+        f.write_bool(q.growing)?;
+        f.write_bool(q.closing)
     }
 }
 

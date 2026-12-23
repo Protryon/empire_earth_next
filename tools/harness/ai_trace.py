@@ -1,4 +1,4 @@
-"""The computer-player decision trace (docs/AI_RESEARCH.md stage 0; the game side is ee/EECPTrace.h).
+"""The computer-player decision trace (docs/Ai/AI_RESEARCH.md stage 0; the game side is ee/EECPTrace.h).
 
 A test-profile game run with EE_AI_TRACE=1 in the environment writes one debug string per AI decision; the harness
 keeps them in the session log as `debugstring EE-AI ...` lines:

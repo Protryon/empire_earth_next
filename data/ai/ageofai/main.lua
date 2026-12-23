@@ -1,5 +1,5 @@
 -- Age of AI: a Lua port of Grille's "Empire Earth: Age of AI" (GPL-3.0; UPSTREAM in this folder names the upstream
--- commit, the per-file map and the licence; docs/AI_RESEARCH.md has the bench). require("ageofai.main").
+-- commit, the per-file map and the licence; docs/Ai/AI_RESEARCH.md has the bench). require("ageofai.main").
 --
 -- The economy pays what a human pays and sees what a human sees: a budget with an epoch reserve and a military
 -- account, worker targets by shortfall and the measured rates, towers by the town centre first and at the fronts

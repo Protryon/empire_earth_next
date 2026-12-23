@@ -60,7 +60,7 @@ fn install(
             .player_key(owner)
             .and_then(|owner| player_unit_in(world, owner, raw))
             .ok_or("missing native off-map member")?;
-        if member.rts.mPlayer != Some(owner) || world.units().handle_of(key) != Some(member.as_handle()) {
+        if member.rts.mPlayer != Some(owner) || world.units().key_of(key) != member.key() {
             return Err("inconsistent native off-map member");
         }
         record.mUnit = RtsUnitHandle::from_raw(member.as_handle() as usize);
@@ -105,17 +105,12 @@ pub(super) fn restore_sight(
             at,
         );
         while let Some((handle, recipient)) = change.restore_next(world) {
-            if let Some(images) = ShownTile::prepare(
-                world,
-                handle.raw_u64(),
-                crate::ids::PlayerHandle::opt_u64(recipient),
-                (x.into(), y.into()),
-            ) {
+            if let Some(images) = ShownTile::prepare(world, handle, recipient, (x.into(), y.into())) {
                 images.retire_native(world)?;
             }
         }
         if display {
-            tile_sight_host::terrain_sight(world, MapSource::Active(0), at, true);
+            tile_sight_host::terrain_sight(world, MapSource::Active(None), at, true);
         }
     }
     Ok(())

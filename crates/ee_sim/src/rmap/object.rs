@@ -293,7 +293,7 @@ pub struct World<'a> {
 impl World<'_> {
     /// The generated map, also while the editor shows another one.
     fn source(&self) -> MapSource {
-        MapSource::Installed(MapHandle::opt_u64(self.map))
+        MapSource::Installed(self.map)
     }
 
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
@@ -674,13 +674,12 @@ impl WallLine {
         player: Option<PlayerHandle>,
         class: u32,
     ) -> Option<(Tile, i32, ClassProfile)> {
-        let map = installed.as_handle();
         if self.next == 0 {
             self.tiles.retain(|&[x, y]| {
                 installed.tile(x.into(), y.into()).is_some_and(|tile| tile.terrain_type() != TERRAIN_CLIFF)
                     && !crate::terrain::ground::is_edge_tile(&installed.rts, x, y)
             });
-            self.corners = crate::units::uu::pick_wall_pieces_in(world, map as u64, &self.tiles);
+            self.corners = crate::units::uu::pick_wall_pieces_in(world, installed.key(), &self.tiles);
         }
         while let Some(&[x, y]) = self.tiles.get(self.next) {
             let corner = self.corners[self.next];
@@ -717,8 +716,7 @@ mod walls {
         map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) {
-        let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
-        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, MapHandle::opt_u64(map), sim_world)
+        uu::make_wall_junctions(&mut Session(owner), units, placed, player, map, sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
@@ -727,7 +725,7 @@ mod walls {
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, complex, MapHandle::opt_u64(map), piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
     }
 }
 
@@ -1399,7 +1397,7 @@ mod tests {
         map.reset_grid(4);
         let (i, _) = map.take_next_tile(1.0).unwrap();
         map.set_grid_slot(1, 1, Some(i));
-        let installed = MapHandle::from_u64(arena.install_map(map));
+        let installed = Some(arena.install_map(map));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
         let mut host = PassHost {
             world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
@@ -1473,12 +1471,11 @@ mod tests {
             map.set_grid_slot(x, 1, Some(i));
         }
         map.tile_mut(3, 1).unwrap().set_terrain_type(TERRAIN_CLIFF);
-        let handle = world.install_map(map) as usize;
+        let handle = world.install_map(map);
         let mut line = WallLine { tiles: vec![[0, 1], [1, 1], [2, 1], [3, 1], [4, 1]], ..Default::default() };
         let class = crate::ids::ClassId::new(1);
         let original = world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
-        let (tile, corner, profile) =
-            line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), None, 1).unwrap();
+        let (tile, corner, profile) = line.next_piece(&world, world.map_by_handle(handle).unwrap(), None, 1).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
         world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));

@@ -431,7 +431,7 @@ Mods/My AI/Data/ai/my_ai/main.lua
 ```
 
 - The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
-  the same closed state and under the same limits ([AI_LUA_PLAN.md](AI_LUA_PLAN.md)). They may `require` the game's
+  the same closed state and under the same limits ([AI_LUA_PLAN.md](Ai/AI_LUA_PLAN.md)). They may `require` the game's
   modules (`lib.units`), and an entry may name a script of the game's.
 - They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
   Random pick it.

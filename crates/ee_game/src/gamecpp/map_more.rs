@@ -226,8 +226,8 @@ fn alloc_map_base(
         let w = &mut *sim_world;
         (w.install_map(map), w.shared.clone())
     };
-    owner.terrain_views.attach(handle as usize, render);
-    (handle as P, session)
+    owner.terrain_views.attach(handle.raw(), render);
+    (handle.raw(), session)
 }
 
 /// Allocates and constructs an empty `Map` owned by `owner`'s `ee_sim::World`.

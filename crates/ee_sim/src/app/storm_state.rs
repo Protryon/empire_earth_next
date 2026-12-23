@@ -6,6 +6,7 @@ use crate::app::{
     capture_record::{tag, Payload},
 };
 use crate::astar::{request, world_view::storm_map};
+use crate::ids::PathRequestId;
 use crate::world::{
     environment::{StormArea, StormRect},
     game_hooks::GameWorld,
@@ -38,7 +39,7 @@ pub struct StormState {
     pub path: Vec<[i32; 2]>,
     pub route: StormRoute,
     pub area: StormArea,
-    pub request: u64,
+    pub request: Option<PathRequestId>,
     pub tiles: Vec<[i32; 2]>,
     pub center: [i32; 2],
     pub visual: Option<std::sync::Arc<dyn StormVisual>>,
@@ -102,7 +103,7 @@ impl StormState {
         for &[x, y] in &self.path {
             record.i32(x).i32(y);
         }
-        record.u32(u32::from(self.request != 0));
+        record.u32(u32::from(self.request.is_some()));
         record.i32(self.center[0]).i32(self.center[1]).u32(self.tiles.len() as u32);
         recording.commit(tag(b"STRM"), &record.0);
     }
@@ -130,9 +131,9 @@ impl StormState {
     }
 
     pub fn cancel(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
-        if self.request != 0 {
-            request::cancel_and_release(owner, self.request, sim_world);
-            self.request = 0;
+        if let Some(request) = self.request {
+            request::cancel_and_release(owner, request, sim_world);
+            self.request = None;
         }
     }
 
@@ -164,12 +165,14 @@ impl StormState {
         if self.fields.mState != 2 {
             return;
         }
-        if self.request == 0 {
+        let Some(request) = self.request else {
             self.fields.mState = 3;
-        } else if let Some(mut path) = request::take_completed(world, self.request) {
+            return;
+        };
+        if let Some(mut path) = request::take_completed(world, request) {
             path.reverse();
             self.path = path;
-            self.request = 0;
+            self.request = None;
             self.fields.mState = 3;
         }
     }
@@ -326,7 +329,7 @@ mod tests {
             },
             path: vec![[9, -10], [11, 12]],
             route: StormRoute { start: [1, -2], goal: [3, 4] },
-            request: 1u64 << 40,
+            request: Some(PathRequestId::from_parts(0, 0x100)),
             tiles: vec![[3, 5]; 15],
             center: [13, 14],
             ..Default::default()

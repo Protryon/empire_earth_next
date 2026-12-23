@@ -208,9 +208,8 @@ impl<'a, W: ContagionRuntime> ContagionSession<'a, W> {
         #[cfg(not(test))]
         {
             use crate::units::uu_ffi::{collect_matching, RegionFilter};
-            let mut near = Vec::new();
-            collect_matching(world, rect, RegionFilter::All, &mut near);
-            *out = UnitHandle::list(near);
+            out.clear();
+            collect_matching(world, rect, RegionFilter::All, out);
         }
         #[cfg(test)]
         {

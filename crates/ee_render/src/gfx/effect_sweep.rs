@@ -310,37 +310,35 @@ fn sweep_case(
         m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);
     }
     let made = m.find(handle).map(|id| m.effect(id));
-    let (mut load, mut repair) = (-1, -1);
+    let (mut load, mut repair) = (-1i32, -1i32);
     let mut lengths = [0u32; 2];
     let mut hashes = [mgr::FNV_START; 2];
     let mut bytes = Vec::new();
     if let Some(made) = made {
-        let first = (w.memory_file)();
-        made.save(token, &first, w.save_version, sim_world);
+        let mut first = mgr::memory_file();
+        let _ = made.save(token, &mut first, w.save_version, sim_world);
         let copy = obj::EffectRef::new_loaded(
             (token.effects().world().regions)(sim_world),
             made.with(|fx| obj::units_of(fx)),
             token.graphics,
             kind,
         );
-        let second = (w.memory_file)();
+        let mut second = mgr::memory_file();
         if let Some(copy) = copy {
-            (w.memory_file_rewind)(first.context);
-            load = copy.load(token, &first, w.save_version, sim_world);
+            first.rewind();
+            load = copy.load(token, &mut first, w.save_version, sim_world).err().map_or(0, ee_base::fs::Error::code);
             repair = copy.repair(token, sim_world);
-            copy.save(token, &second, w.save_version, sim_world);
+            let _ = copy.save(token, &mut second, w.save_version, sim_world);
             copy.release_resources(sim_world);
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {
-            let data = mgr::memory_bytes(w, f);
+            let data = f.contents();
             lengths[i] = data.len() as u32;
-            hashes[i] = mgr::fnv(mgr::FNV_START, &data);
+            hashes[i] = mgr::fnv(mgr::FNV_START, data);
             if i == 0 {
-                bytes = data;
+                bytes = data.to_vec();
             }
         }
-        (w.memory_file_free)(first.context);
-        (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
         m.update(token.world, (token.effects().world().tick)(token, sim_world), sim_world);

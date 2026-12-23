@@ -1,4 +1,4 @@
-//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the state's C ABI, the
+//! The per-unit Lua interface in the game (EECPNextUnits.cpp before; docs/Ai/AI_LUA_UNITS.md): the state's C ABI, the
 //! game's hooks, the enemy memory and the danger layers' rebuild, and the `ai.*` bindings that read the world
 //! (queries, the danger layers, the route, the held set). Absent from a test binary (`units_state.rs` holds the tested logic).
 //!
@@ -12,7 +12,7 @@
 
 use crate::cp::player_game::Cp;
 use crate::cp::Selection;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr, CString};
 
 use crate::ai::lua_api::*;
@@ -173,7 +173,7 @@ impl<'a> StateRef<'a> {
 
     /// Snapshot the admitted standalone grid when opening the binding. A
     /// published null map during loading still takes precedence.
-    fn on_order_map(l: LuaCtx<'a>, input: BindingWorld<'_>) -> (Self, Option<u64>) {
+    fn on_order_map(l: LuaCtx<'a>, input: BindingWorld<'_>) -> (Self, Option<MapHandle>) {
         if input.header.is_some() || !l.standalone() {
             let state = Self::of(l, input.player);
             return (state, state.read(|world, _| input.map_in(world)));
@@ -326,7 +326,7 @@ impl<'t> BindingWorld<'t> {
         self.header.map(|header| header.of(world))
     }
 
-    fn map_in(self, world: &crate::World) -> Option<u64> {
+    fn map_in(self, world: &crate::World) -> Option<MapHandle> {
         self.view(world)?.map_handle()
     }
 
@@ -2508,7 +2508,7 @@ fn begin_selection<'a, 't>(
     Ok((g, state))
 }
 
-fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) -> Option<u64> {
+fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) -> Option<MapHandle> {
     let map = match g.t.view_in(world) {
         Some(view) => view.in_arena(world).map()?,
         None => crate::world::MapView::from_map(crate::units::rec::MapSource::Order.select(world)?),
@@ -2516,7 +2516,7 @@ fn order_tiles(world: &crate::World, g: &CommandSeat<'_>, tiles: &[(i32, i32)]) 
     for &(x, y) in tiles {
         map.tile(i64::from(x), i64::from(y))?;
     }
-    Some(map.handle())
+    map.as_map().key()
 }
 
 /// `ai.move(ids, x, y, {queue, forced, formation})`

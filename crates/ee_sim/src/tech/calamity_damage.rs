@@ -260,7 +260,7 @@ mod live {
                     }
                 };
                 let at = step.links.mTargetLocation;
-                let units = UnitHandle::list(uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius));
+                let units = uu_ffi::units_near_in(world, [at.x, at.y, at.z], radius);
                 let count = units.len() as u32;
                 match &mut sweep {
                     Sweep::Quake { hits, .. } => hits.units = units,

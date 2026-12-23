@@ -305,9 +305,9 @@ fn volcano_build(
 /// The farm's drop site: the first drop site's tile.
 fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i32)> {
     let units = world.units();
-    let source = units.get_by_handle(ask.head().unit.handle()?.raw_u64())?;
-    let farm = units.handle_of(source.unit.mComplexUnit?)?;
-    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, ee_sim::ids::UnitHandle::from_u64(farm));
+    let source = units.get_by_handle(ask.head().unit.handle()?)?;
+    let farm = units.key_of(source.unit.mComplexUnit?)?;
+    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, Some(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.mComplexUnit?)?;
     Some((site.rts.mTileX, site.rts.mTileY))
@@ -322,7 +322,7 @@ fn farm_doppelganger_any(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> bool {
     let id = ask.head().unit.id();
     let Some(unit) = id.and_then(|id| world.units().get(id)) else { return false };
     let Some(tile) = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)) else { return false };
-    ee_sim::units::dm_body::has_doppelganger(world, tile.as_handle(), unit.as_handle())
+    ee_sim::units::dm_body::has_tile_image(world, tile, unit)
 }
 
 /// The current player's doppelganger of the farm: 1 built, 0 not, -1 none (or the free camera, or a player who sees
@@ -729,12 +729,16 @@ pub(super) fn doppelganger(
     let Some(view) = ee_sim::world::WorldView::from_world(world) else { return false };
     let Some(tile) = view.map().and_then(|m| m.tile(i64::from(x as u32), i64::from(y as u32))) else { return false };
     let source = match source {
-        Silhouette::ComplexUnit(unit) => ee_sim::world::UnitView::from_world_handle(world, unit.raw_u64())
-            .and_then(|u| u.complex_key_in(world))
-            .map_or(0, UnitHandle::raw_u64),
-        Silhouette::Unit(unit) => unit.raw_u64(),
+        Silhouette::ComplexUnit(unit) => {
+            ee_sim::world::UnitView::from_world_handle(world, unit).and_then(|u| u.complex_key_in(world))
+        }
+        Silhouette::Unit(unit) => Some(unit),
     };
-    ee_sim::units::dm_body::has_doppelganger_of(world, tile.handle(), source, view.current_player_index())
+    let viewer = view.current_player_index();
+    tile.as_tile()
+        .key()
+        .zip(source)
+        .is_some_and(|(tile, unit)| ee_sim::units::dm_body::has_doppelganger_of(world, tile, unit, viewer))
 }
 
 #[cfg(test)]
@@ -909,7 +913,7 @@ mod tests {
             let map = world.install_map(map);
             let player = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
             world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), player);
-            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map as _, mNumPlayers: 2, ..Default::default() };
+            let mut rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), mNumPlayers: 2, ..Default::default() };
             rts.mPlayers[1] = player.raw_u64() as _;
             let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
             GameSession::publish(

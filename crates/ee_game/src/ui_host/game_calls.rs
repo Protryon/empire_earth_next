@@ -343,7 +343,7 @@ pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee
     c.form_music(SCENARIO_LOAD, Out::of(&mut music));
     c.form_set_music(SCENARIO_LOAD, Text::of(b""));
     c.manager_pop(sim_world);
-    c.manager_swap(SCENARIO_LOAD, sim_world);
+    c.manager_swap(crate::iced_ui::ScreenId::ScenarioPicker, sim_world);
     c.form_set_music(SCENARIO_LOAD, Text::of(&music));
     c.server_pause();
     c.post_pause_information(true);

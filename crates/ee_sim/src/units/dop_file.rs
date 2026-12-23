@@ -1,9 +1,9 @@
 //! Complex doppelgangers and first-tick contact restoration.
 //! The saved tail follows the base record and transform; pre-0xe6 saves omit the foundation byte.
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{DoppelgangerId, PlayerHandle, UnitHandle};
 use crate::units::dop_records::{Appearance, ImageEdit, Observation, RecordUpdate};
-use crate::units::obj_fields::EeUnitsComplexDopFields;
+use crate::units::obj_fields::{EeUnitsComplexDopFields, ImageLink};
 use crate::units::rec;
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
@@ -16,7 +16,7 @@ pub(super) struct NativeImage {
     pub(super) unit: crate::ids::SavedUnitId,
     pub(super) viewer: crate::ids::PlayerId,
     pub(super) appearance: Option<(u32, EeUnitsComplexDopFields)>,
-    pub(super) installed: Option<crate::ids::DoppelgangerId>,
+    pub(super) installed: Option<DoppelgangerId>,
 }
 
 pub(super) fn read_image(input: &mut &[u8], tile: u32) -> Result<NativeImage, &'static str> {
@@ -66,12 +66,17 @@ impl NativeImage {
 
 /// Read the base and optional complex fields under the tile loader's borrow.
 /// The manager still registers the image for repair after a short read.
-pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo, (major, minor): (u32, u32)) {
-    let (status, linked) = super::dm_dop::load(world, image, file);
+pub(super) fn load(
+    world: &mut crate::World,
+    image: DoppelgangerId,
+    file: &mut impl FieldIo,
+    (major, minor): (u32, u32),
+) {
+    let (status, tail) = super::dm_dop::load(world, image, file);
     if status.is_err() {
         return;
     }
-    let Some(mut fields) = linked.complex else {
+    let Some(mut fields) = tail else {
         return;
     };
     if let Ok(t) = ee_data::value_codecs::transform_read(file) {
@@ -156,9 +161,9 @@ struct ObserveUnit {
     complex: Option<UnitHandle>,
 }
 
-impl RecordUpdate<u64> for ObserveUnit {
+impl RecordUpdate<DoppelgangerId> for ObserveUnit {
     type Output = Option<GraphicObjectHandle>;
-    fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, dop: DoppelgangerId) -> Self::Output {
         let Self { unit, complex } = self;
         ImageEdit::PackAmount(unit).apply(world, dop);
         let source = rec::unit_in(world, unit);
@@ -188,17 +193,17 @@ impl RecordUpdate<u64> for ObserveUnit {
 
 impl super::dop_records::CreatedImage {
     /// The image retains its source.
-    pub(super) fn initialize(self, world: &mut crate::World, unit: Option<UnitHandle>, player: Option<PlayerHandle>) {
+    pub(super) fn initialize(self, world: &mut crate::World, unit: UnitHandle, player: Option<PlayerHandle>) {
         let image = self.id;
         let links = super::dm_dop::Links {
-            unit: Some(UnitHandle::opt_u64(unit)),
-            player: Some(PlayerHandle::opt_u64(player)),
+            unit: Some(ImageLink::Live(unit)),
+            player: Some(ImageLink::to(player)),
             tile: Some(self.tile),
         };
-        let bound = links.apply(world, image);
+        let tail = links.apply(world, image);
         let _ = super::step::UnitStep::for_tick(world, unit).retain();
-        if bound.complex.is_some() {
-            ObserveUnit { unit, complex: self.complex }.apply(world, image);
+        if tail.is_some() {
+            ObserveUnit { unit: Some(unit), complex: self.complex }.apply(world, image);
         }
     }
 }
@@ -213,10 +218,10 @@ pub(crate) mod game {
     pub struct ImageSave(dm_dop::SaveRecord<<crate::World as dm_dop::SaveView>::Tail>);
 
     impl ImageSave {
-        pub fn capture(world: &crate::World, id: crate::ids::DoppelgangerId, tile: u64) -> Option<Self> {
+        pub fn capture(world: &crate::World, id: DoppelgangerId, tile: crate::ids::TileHandle) -> Option<Self> {
             use dm_dop::SaveView;
             let image = crate::units::obj_fields::DoppelgangerView::new(world, id)?;
-            image.saved_on(tile).then(|| Self(world.save_record(id.to_raw())))
+            image.saved_on(tile).then(|| Self(world.save_record(id)))
         }
         pub fn write(self, file: FileHandle) -> ee_base::fs::Result<()> {
             if file.is_null() {

@@ -175,7 +175,7 @@
     "catchup: the epoch rubber band (pulled forward when behind, held back when ahead of every human)",
     "retire: obsolete units no human sees are deleted"
    ],
-   "doc": "The computer players' cheats a difficulty keeps (EEDifficultyRule::mAICheats; gameoptions.yaml `ai_cheats`, a list\nof these names; docs/AI_RESEARCH.md). The original keeps every one at every difficulty; here none is kept by default."
+   "doc": "The computer players' cheats a difficulty keeps (EEDifficultyRule::mAICheats; gameoptions.yaml `ai_cheats`, a list\nof these names; docs/Ai/AI_RESEARCH.md). The original keeps every one at every difficulty; here none is kept by default."
   }
  },
  "structs": [
@@ -976,7 +976,7 @@
    "name": "EEAIPersonalityRule",
    "rust": "AIPersonalityRule",
    "section": "aipersonalities.yaml",
-   "doc": "A computer player's personality (docs/AI_RESEARCH.md §8.8): the tuning of its decisions that is not in dbcpbehavior.\nThe defaults are \"balanced\", the tuning the benchmarks of §8.10-8.11 settled on.",
+   "doc": "A computer player's personality (docs/Ai/AI_RESEARCH.md §8.8): the tuning of its decisions that is not in dbcpbehavior.\nThe defaults are \"balanced\", the tuning the benchmarks of §8.10-8.11 settled on.",
    "fields": [
     {
      "cpp": "mID",
@@ -1001,14 +1001,14 @@
      "type": "float",
      "default": 30.0,
      "dump": "stone_span",
-     "doc": "the Prehistoric's pressure instead: the game time over this many minutes, so the Stone Age is asked for and\nreserved on that schedule (docs/AI_RESEARCH.md §8.27; 30: the Stone Age at about 25 minutes); 0: the epoch timer"
+     "doc": "the Prehistoric's pressure instead: the game time over this many minutes, so the Stone Age is asked for and\nreserved on that schedule (docs/Ai/AI_RESEARCH.md §8.27; 30: the Stone Age at about 25 minutes); 0: the epoch timer"
     },
     {
      "cpp": "mSafeBonus",
      "type": "float",
      "default": 0.25,
      "dump": "safe_bonus",
-     "doc": "from the Stone Age, while no stronger enemy army is near the town, the epoch pressure is this much higher: the\nadvance is asked for sooner and its reserve fills faster; a threat drops it back (docs/AI_RESEARCH.md §8.29)"
+     "doc": "from the Stone Age, while no stronger enemy army is near the town, the epoch pressure is this much higher: the\nadvance is asked for sooner and its reserve fills faster; a threat drops it back (docs/Ai/AI_RESEARCH.md §8.29)"
     },
     {
      "cpp": "mSurplus",
@@ -1071,35 +1071,35 @@
      "type": "bool",
      "default": true,
      "dump": "demand_split",
-     "doc": "the gatherer split: by the tiered demand less the stock (EECPResourceManager.cpp EECPRMSplitByDemand; docs/AI_RESEARCH.md\n§8.21), or false: the original's needs ledger with the stock correction above"
+     "doc": "the gatherer split: by the tiered demand less the stock (EECPResourceManager.cpp EECPRMSplitByDemand; docs/Ai/AI_RESEARCH.md\n§8.21), or false: the original's needs ledger with the stock correction above"
     },
     {
      "cpp": "mCoastFishing",
      "type": "bool",
      "default": true,
      "dump": "coast_fishing",
-     "doc": "fishing off any coast from the Stone Age (EECPResourceManager.cpp EECPRMCoastBoatsWanted; docs/AI_RESEARCH.md\n§8.26): a dock, up to 8 boats, at most 2 docks from the build lists; the original fished only on island maps"
+     "doc": "fishing off any coast from the Stone Age (EECPResourceManager.cpp EECPRMCoastBoatsWanted; docs/Ai/AI_RESEARCH.md\n§8.26): a dock, up to 8 boats, at most 2 docks from the build lists; the original fished only on island maps"
     },
     {
      "cpp": "mForagePatches",
      "type": "bool",
      "default": true,
      "dump": "forage_patches",
-     "doc": "forage patches (docs/AI_RESEARCH.md §8.27): about mining_limit gatherers a patch (the food capacity no longer\ncounts the bush gatherers), a settlement on a patch with no drop site within 4 tiles, hunting slots by the game\nnear home, 3 patches kept claimed in the Prehistoric and 5 later, up to 16 fishing boats"
+     "doc": "forage patches (docs/Ai/AI_RESEARCH.md §8.27): about mining_limit gatherers a patch (the food capacity no longer\ncounts the bush gatherers), a settlement on a patch with no drop site within 4 tiles, hunting slots by the game\nnear home, 3 patches kept claimed in the Prehistoric and 5 later, up to 16 fishing boats"
     },
     {
      "cpp": "mClaimNeeded",
      "type": "bool",
      "default": true,
      "dump": "claim_needed",
-     "doc": "a centre claimed for the next epoch's missing stone, gold or iron, and no epoch reserve while an advance cannot\nbe reached (docs/AI_RESEARCH.md §8.27)"
+     "doc": "a centre claimed for the next epoch's missing stone, gold or iron, and no epoch reserve while an advance cannot\nbe reached (docs/Ai/AI_RESEARCH.md §8.27)"
     },
     {
      "cpp": "mEarlyTownCenters",
      "type": "int",
      "default": 2,
      "dump": "early_town_centers",
-     "doc": "before the Bronze Age a settlement becomes a town centre only while the player has fewer than this many, and no\ntown centre becomes a capitol (the owner: \"upgrading a settlement to a capitol early game is mostly a waste of\nfood\"; docs/AI_RESEARCH.md §8.29); 0: the original's timers"
+     "doc": "before the Bronze Age a settlement becomes a town centre only while the player has fewer than this many, and no\ntown centre becomes a capitol (the owner: \"upgrading a settlement to a capitol early game is mostly a waste of\nfood\"; docs/Ai/AI_RESEARCH.md §8.29); 0: the original's timers"
     },
     {
      "cpp": "mEarlyTrainers",
@@ -1113,7 +1113,7 @@
      "type": "bool",
      "default": true,
      "dump": "patch_expand",
-     "doc": "before the Copper Age (no farms yet) the claim range grows when no forage patch is left in it (a playtest AI had\nno food gatherer for 45 minutes and 1399 of the Copper Age's 1584 food; docs/AI_RESEARCH.md §8.29)"
+     "doc": "before the Copper Age (no farms yet) the claim range grows when no forage patch is left in it (a playtest AI had\nno food gatherer for 45 minutes and 1399 of the Copper Age's 1584 food; docs/Ai/AI_RESEARCH.md §8.29)"
     },
     {
      "cpp": "mStandingArmy",
@@ -1134,35 +1134,35 @@
      "type": "bool",
      "default": true,
      "dump": "militia",
-     "doc": "the town's answer to an attack group on its citizens (EECPResourceManager.cpp EECPRMMilitia; docs/AI_RESEARCH.md\n§8.25): the nearby soldiers and as many of the nearest citizens as the odds need fight, or the citizens run"
+     "doc": "the town's answer to an attack group on its citizens (EECPResourceManager.cpp EECPRMMilitia; docs/Ai/AI_RESEARCH.md\n§8.25): the nearby soldiers and as many of the nearest citizens as the odds need fight, or the citizens run"
     },
     {
      "cpp": "mMilitiaTowers",
      "type": "bool",
      "default": true,
      "dump": "militia_towers",
-     "doc": "the militia counts the built towers near the attack, and citizens that cannot fight run to the nearest tower\n(docs/AI_RESEARCH.md §8.26)"
+     "doc": "the militia counts the built towers near the attack, and citizens that cannot fight run to the nearest tower\n(docs/Ai/AI_RESEARCH.md §8.26)"
     },
     {
      "cpp": "mPrehistoricArmy",
      "type": "int",
      "default": 4,
      "dump": "prehistoric_army",
-     "doc": "the Prehistoric army is a mobile defence force of at most this many soldiers, unless enemy soldiers near the town\nare stronger than it (EEComputerPlayer.cpp CanAfford; docs/AI_RESEARCH.md §8.26); 0: no cap (the rush)"
+     "doc": "the Prehistoric army is a mobile defence force of at most this many soldiers, unless enemy soldiers near the town\nare stronger than it (EEComputerPlayer.cpp CanAfford; docs/Ai/AI_RESEARCH.md §8.26); 0: no cap (the rush)"
     },
     {
      "cpp": "mPrehistoricAttacks",
      "type": "bool",
      "default": false,
      "dump": "prehistoric_attacks",
-     "doc": "attack groups against an enemy in the Prehistoric (false: none, the defence still forms; docs/AI_RESEARCH.md §8.27)"
+     "doc": "attack groups against an enemy in the Prehistoric (false: none, the defence still forms; docs/Ai/AI_RESEARCH.md §8.27)"
     },
     {
      "cpp": "mStoneAttacks",
      "type": "bool",
      "default": false,
      "dump": "stone_attacks",
-     "doc": "attack groups against an enemy in the Stone Age (false: none, the defence still forms; docs/AI_RESEARCH.md §8.29)"
+     "doc": "attack groups against an enemy in the Stone Age (false: none, the defence still forms; docs/Ai/AI_RESEARCH.md §8.29)"
     },
     {
      "cpp": "mNavalFlee",

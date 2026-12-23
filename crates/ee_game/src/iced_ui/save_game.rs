@@ -73,7 +73,7 @@ pub enum Action {
     /// Set the file name on the save model.
     SetEditText { control: u32, text: String },
     /// Select a row on the save model.
-    SelectLine { form: u32, control: u32, line: u32 },
+    SelectLine { screen: super::ScreenId, control: u32, line: u32 },
     /// A button.
     Event(SaveLoadEvent),
 }
@@ -208,8 +208,11 @@ impl SaveGameDialog {
                 let already_selected = self.snapshot.selected == Some(idx);
                 self.snapshot.selected = Some(idx);
                 self.snapshot.file_name = name;
-                let mut actions =
-                    vec![Action::SelectLine { form: FORM_SAVE_GAME, control: CONTROL_FILE_LIST, line: idx as u32 }];
+                let mut actions = vec![Action::SelectLine {
+                    screen: super::ScreenId::SaveGame,
+                    control: CONTROL_FILE_LIST,
+                    line: idx as u32,
+                }];
                 if already_selected {
                     actions.push(Action::Event(self.save_event()));
                 }

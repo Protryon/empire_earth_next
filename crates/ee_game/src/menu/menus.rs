@@ -3,6 +3,7 @@
 //! Never hold the campaign cache lock over a
 //! host call because opening a screen may synchronously open another.
 
+use crate::iced_ui::ScreenId;
 use std::cell::RefCell;
 
 use crate::menu::menu_event::MenuEvent;
@@ -239,16 +240,6 @@ pub const EE_SCREENS_TEXT_LABEL: u32 = 5; // put (control): a text label's text
 pub const EE_SCREENS_TEXT_MESSAGE: u32 = 6; // put (the last flag): the message box
 
 // the forms, controls, keys and strings the menus name (ee/EEUIManager.h, rust/base/lle_enums.h, ee/EEStringIDs.h)
-const FORM_GAME_SETTINGS: u32 = 5;
-const FORM_SINGLE_PLAYER: u32 = 6;
-const FORM_PLAY_CAMPAIGN: u32 = 8;
-const FORM_GAME_TOOLS: u32 = 9;
-const FORM_SINGLE_PLAYER_LOAD: u32 = 13;
-const FORM_SCENARIO_LOAD: u32 = 20;
-const FORM_CAMPAIGN_EDITOR: u32 = 24;
-const FORM_LOBBY: u32 = 26;
-const FORM_CAMPAIGN_SELECT: u32 = 33;
-const FORM_CUSTOM_CAMPAIGN: u32 = 34;
 const IDS_NO_DESCRIPTION_PROVIDED: u32 = 7124;
 const IDS_PLEASE_WAIT: u32 = 31842;
 const SP_NAME_BOX: u32 = 8;
@@ -258,20 +249,20 @@ const IDS_COMPUTER: u32 = 30241;
 
 /// The toolkit's and the game's calls the menus make. Texts are the game's UTF-8 bytes.
 pub trait MenuHost {
-    /// The form's manager pushes form `form`.
-    fn push(&mut self, form: u32, sim_world: &mut ee_sim::World);
+    /// `screen` opens over the top one.
+    fn push(&mut self, screen: ScreenId, sim_world: &mut ee_sim::World);
     fn pop(&mut self, sim_world: &mut ee_sim::World);
-    /// `gUserInterface->SwitchToForm(form)`.
-    fn switch_to(&mut self, form: u32, sim_world: &mut ee_sim::World);
-    /// Form `form`'s open event becomes `event`.
-    fn set_open_event(&mut self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World);
+    /// `gUserInterface->SwitchToForm(screen)`.
+    fn switch_to(&mut self, screen: ScreenId, sim_world: &mut ee_sim::World);
+    /// `screen`'s open event becomes `event`.
+    fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World);
     /// An edit box's first line, and setting its text.
     fn edit_text(&mut self, control: u32) -> Vec<u8>;
     fn set_edit_text(&mut self, control: u32, text: &[u8]);
-    /// Form `form`'s close event becomes `event`.
-    fn set_close_event(&mut self, form: u32, event: MenuEvent, sim_world: &mut ee_sim::World);
-    /// `gUserInterface->OpenForm(form)`.
-    fn open_form(&mut self, form: u32, sim_world: &mut ee_sim::World);
+    /// `screen`'s close event becomes `event`.
+    fn set_close_event(&mut self, screen: ScreenId, event: MenuEvent, sim_world: &mut ee_sim::World);
+    /// `gUserInterface->OpenForm(screen)`.
+    fn open_form(&mut self, screen: ScreenId, sim_world: &mut ee_sim::World);
     /// A resource string (whatever `GetString` left when it fails), and one that may be missing.
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     fn string_checked(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Option<Vec<u8>>;
@@ -340,7 +331,11 @@ fn random_map<H: MenuHost>(host: &mut H, sim_world: &mut ee_sim::World) {
         let computer = guard.host.string(IDS_COMPUTER, guard.world);
         guard.host.lobby_fill(&single_player::RANDOM_MAP_SLOTS, &name, &computer, guard.world);
         guard.hand_off(); // lobby_fill released the lock before returning
-        host.set_open_event(FORM_LOBBY, crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE.into(), sim_world);
+        host.set_open_event(
+            ScreenId::RandomMap,
+            crate::lobby::lobby_form::EE_SCREENS_LE_ACTIVATE_SINGLE.into(),
+            sim_world,
+        );
         host.start_local_server(&name, sim_world);
     } else {
         let text = guard.host.string(IDS_PLAYER_NAME_IS_INVALID, guard.world);
@@ -399,14 +394,14 @@ fn start_campaign<H: MenuHost>(
     host.set_campaign(CampaignField::Description, &description, sim_world);
     host.apply(MenuEffect::UnlockScenarios(campaign == BuiltInCampaign::Tutorial), sim_world);
     host.set_campaign(CampaignField::FirstScenario, &first, sim_world);
-    host.set_open_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Open.into(), sim_world);
-    host.set_close_event(FORM_CAMPAIGN_SELECT, CampaignEvent::Close.into(), sim_world);
+    host.set_open_event(ScreenId::CampaignScenario, CampaignEvent::Open.into(), sim_world);
+    host.set_close_event(ScreenId::CampaignScenario, CampaignEvent::Close.into(), sim_world);
     match host.string_checked(IDS_PLEASE_WAIT, sim_world) {
         Some(text) => {
             host.message(&text, false, sim_world);
-            host.open_form(FORM_CAMPAIGN_SELECT, sim_world);
+            host.open_form(ScreenId::CampaignScenario, sim_world);
         }
-        None => host.switch_to(FORM_CAMPAIGN_SELECT, sim_world),
+        None => host.switch_to(ScreenId::CampaignScenario, sim_world),
     }
 }
 
@@ -420,17 +415,17 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         }
         MenuCommand::Settings => {
             host.set_open_event(
-                FORM_GAME_SETTINGS,
+                ScreenId::Settings,
                 crate::menu::settings_form::SettingsEvent::OpenInMenu.into(),
                 sim_world,
             );
-            host.push(FORM_GAME_SETTINGS, sim_world);
+            host.push(ScreenId::Settings, sim_world);
         }
         MenuCommand::Quit => host.apply(MenuEffect::Quit, sim_world),
         MenuCommand::SinglePlayer => {
             leave_editor(host, false, sim_world);
-            host.set_open_event(FORM_SINGLE_PLAYER, MenuCommand::SinglePlayerOpened.into(), sim_world);
-            host.push(FORM_SINGLE_PLAYER, sim_world);
+            host.set_open_event(ScreenId::SinglePlayer, MenuCommand::SinglePlayerOpened.into(), sim_world);
+            host.push(ScreenId::SinglePlayer, sim_world);
         }
         MenuCommand::Multiplayer => {
             // the original's multiplayer form branch could never run (EEIsMultiplayerGame(false) is always true)
@@ -440,11 +435,11 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         MenuCommand::TestButton | MenuCommand::LearningButton => {}
         MenuCommand::GameTools => {
             leave_editor(host, false, sim_world);
-            host.push(FORM_GAME_TOOLS, sim_world);
+            host.push(ScreenId::GameTools, sim_world);
         }
         MenuCommand::CampaignEditor => {
             leave_editor(host, false, sim_world);
-            host.push(FORM_CAMPAIGN_EDITOR, sim_world);
+            host.push(ScreenId::CampaignEditor, sim_world);
         }
         MenuCommand::LeaveTools => host.pop(sim_world),
         MenuCommand::ScenarioEditor => {
@@ -458,15 +453,15 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
         }
         MenuCommand::CampaignPicker => {
             save_player_name(host, sim_world);
-            host.set_open_event(FORM_PLAY_CAMPAIGN, MenuCommand::CampaignOpened.into(), sim_world);
-            host.switch_to(FORM_PLAY_CAMPAIGN, sim_world);
+            host.set_open_event(ScreenId::Campaign, MenuCommand::CampaignOpened.into(), sim_world);
+            host.switch_to(ScreenId::Campaign, sim_world);
         }
         MenuCommand::LoadScenario => {
             host.apply(MenuEffect::ForgetMainForm, sim_world);
             save_player_name(host, sim_world);
-            host.push(FORM_SCENARIO_LOAD, sim_world);
+            host.push(ScreenId::ScenarioPicker, sim_world);
         }
-        MenuCommand::LoadGame => host.push(FORM_SINGLE_PLAYER_LOAD, sim_world),
+        MenuCommand::LoadGame => host.push(ScreenId::LoadSave, sim_world),
         MenuCommand::LeaveSinglePlayer => {
             save_player_name(host, sim_world);
             host.pop(sim_world);
@@ -489,9 +484,17 @@ pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuC
             }
         }
         MenuCommand::CustomCampaign => {
-            host.set_open_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Open.into(), sim_world);
-            host.set_close_event(FORM_CUSTOM_CAMPAIGN, crate::menu::custom_campaign::Command::Closed.into(), sim_world);
-            host.switch_to(FORM_CUSTOM_CAMPAIGN, sim_world);
+            host.set_open_event(
+                ScreenId::CustomCampaign,
+                crate::menu::custom_campaign::Command::Open.into(),
+                sim_world,
+            );
+            host.set_close_event(
+                ScreenId::CustomCampaign,
+                crate::menu::custom_campaign::Command::Closed.into(),
+                sim_world,
+            );
+            host.switch_to(ScreenId::CustomCampaign, sim_world);
         }
     }
 }
@@ -509,17 +512,17 @@ pub(crate) mod fake {
         pub(crate) missing: bool,
     }
     impl MenuHost for Rec {
-        fn push(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("push {form}"));
+        fn push(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("push {}", screen.number()));
         }
         fn pop(&mut self, _sim_world: &mut ee_sim::World) {
             self.calls.push("pop".into());
         }
-        fn switch_to(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("switch {form}"));
+        fn switch_to(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("switch {}", screen.number()));
         }
-        fn set_open_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("open {form} {:#x}", event.number()));
+        fn set_open_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("open {} {:#x}", screen.number(), event.number()));
         }
         fn edit_text(&mut self, _: u32) -> Vec<u8> {
             self.box_text.clone()
@@ -527,11 +530,11 @@ pub(crate) mod fake {
         fn set_edit_text(&mut self, control: u32, text: &[u8]) {
             self.calls.push(format!("edit {control} {}", String::from_utf8_lossy(text)));
         }
-        fn set_close_event(&mut self, form: u32, event: MenuEvent, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("close {form} {:#x}", event.number()));
+        fn set_close_event(&mut self, screen: ScreenId, event: MenuEvent, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("close {} {:#x}", screen.number(), event.number()));
         }
-        fn open_form(&mut self, form: u32, _sim_world: &mut ee_sim::World) {
-            self.calls.push(format!("openform {form}"));
+        fn open_form(&mut self, screen: ScreenId, _sim_world: &mut ee_sim::World) {
+            self.calls.push(format!("openform {}", screen.number()));
         }
         fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             format!("S{id}").into_bytes()
