@@ -2,6 +2,7 @@
 //! World borrows finish before callbacks that may change the current target or class.
 
 use super::damage::{HitKind, HitResult};
+use crate::app::minimap::OFF_MAP;
 use crate::astar::pm_entry::EePathWindow;
 use crate::combat::captured::CaptureBytes;
 use crate::combat::ceil;
@@ -64,7 +65,6 @@ const W_TYPE_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIR
 const W_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
 const W_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
 const W_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
-const W_OFF_MAP: i32 = -10000;
 const W_IGNORE_TIME: u32 = 30000;
 const W_PATH_LIMIT: i32 = 0x23;
 
@@ -522,7 +522,7 @@ enum Destination {
 impl Destination {
     fn read(world: &crate::World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> Self {
         use crate::units::cu_world::Continent;
-        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == W_OFF_MAP) {
+        if super::store::unit_of_in(world, target).is_some_and(|r| r.tile_x == OFF_MAP) {
             return Self::Unavailable;
         }
         match Continent::target(world, unit, target) {
@@ -759,7 +759,7 @@ pub fn attack_reachable(
     target: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) -> (bool, Option<(i32, i32)>) {
-    if h.tile_x(target) == W_OFF_MAP || h.other_continent(unit, target, sim_world) {
+    if h.tile_x(target) == OFF_MAP || h.other_continent(unit, target, sim_world) {
         return (false, None);
     }
     let approach = Approach::recorded(h, unit, target, sim_world);

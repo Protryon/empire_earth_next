@@ -10,6 +10,7 @@
 use super::goal_objects::{linked_parts, Attacker, GoalCapture, GoalObservation};
 use super::goal_objects::{load_point, save_point, AttackActivity};
 use super::leaves::FiringPoint;
+use crate::app::minimap::OFF_MAP;
 #[cfg(test)]
 use crate::combat::goal_objects::goal_drop;
 use crate::combat::goal_objects::{set_goal_kind_for, GoalHost};
@@ -21,8 +22,6 @@ use crate::units::goal_obj::{GoalFile, GoalMutation, GoalRecord};
 use crate::units::{rec, step::UnitStep};
 use crate::world::goal::GoalKind;
 
-/// The tile of a target that is not on the map.
-const OFF_MAP: i32 = -10000;
 /// No unit, in a save.
 const NO_ID: u32 = 0xffff_ffff;
 

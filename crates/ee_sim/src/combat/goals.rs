@@ -1,4 +1,5 @@
 //! Combat triggers and steps with stable CBTC and CBGS capture tags.
+use crate::app::minimap::OFF_MAP;
 use crate::unit_ids::{EEUnitActionID as Command, EEUnitFamily, EEUnitGoalKind, EEUnitTriggerID as Trigger};
 
 #[repr(i32)]
@@ -181,8 +182,6 @@ pub struct EeCombatStepIn {
 
 // ---- the trigger tests
 
-/// The tile of a unit that is not on the map.
-const OFF_MAP: i32 = -10000;
 /// The animations of a turn and of a shot over walls.
 pub(super) const TURNING_ANIMATION: i32 = 0xd;
 pub(super) const HIGH_FIRING_ANIMATION: i32 = 8;

@@ -322,7 +322,7 @@ fn attack_destination_defers_only_an_on_map_flight() {
     actor.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (_, unit) = world.units_mut().insert(actor, false);
     let mut other = Box::new(crate::world::Unit::new(true));
-    other.rts.mTileX = W_OFF_MAP;
+    other.rts.mTileX = OFF_MAP;
     other.rts.mTileY = 14;
     other.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     let (key, target) = world.units_mut().insert(other, false);

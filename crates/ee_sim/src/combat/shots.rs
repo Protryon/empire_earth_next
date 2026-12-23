@@ -2,6 +2,7 @@
 //! effect, goal transition or shot may immediately change the unit.
 #[cfg(not(test))]
 use super::shot_view::Shot;
+use crate::app::minimap::OFF_MAP;
 use crate::combat::{heal, heal_step, EeCombatHealIn, EeCombatHealStepIn};
 use crate::ids::UnitHandle;
 use crate::unit_ids::{EEUnitActionID, EEUnitGoalKind};
@@ -12,8 +13,6 @@ const TYPE_PARACHUTE_BOMB: i32 = ee_data::known::unit::PARACHUTE_BOMB;
 pub(super) const TYPE_FLAMING_ARROW: i32 = ee_data::known::unit::FLAMING_ARROW;
 const TYPE_ICBM: i32 = ee_data::known::unit::CP_ICBM;
 pub(super) const TYPE_BOMB_FOR_SAS: i32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
-/// The tile of a unit that is not on the map.
-const OFF_MAP: i32 = -10000;
 
 /// The draw is made once, before looking up the power's current chance.
 pub(super) struct IgnitionRoll(f32);
