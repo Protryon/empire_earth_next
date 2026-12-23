@@ -89,7 +89,7 @@ for u in unit:rows() do if u.epoch == nil then ee.log(u.mName) end end
 - Mistakes are errors: an unknown field, thing, epoch, string key or global stops the mod. A mod that fails leaves no
   trace, and the mods that require it do not run either.
 - `ee` has `text`, `log`, `include`, `setting`, `mod`, `mods.active` and `epochs`, and what the next sections name.
-  Everything else OpenEE64 has there (forms, sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
+  Everything else OpenEE64 has there (sockets, the machine's numbers) is refused by name. So are a unit's `roles`.
 - *The Art of Conquest* is built in: `ee.mods.active("unearthed.aoc")` is true, and a mod may require it. A mod with
   `Replaces = unearthed.aoc` leaves its content out (Classic, [CLASSIC_MOD.md](CLASSIC_MOD.md)): it runs before all
   others, and with it on, that is false.
@@ -352,7 +352,7 @@ runs it and `ee_game::mods::running::send_command` sends it. The fixture's `modc
 
 ## Screens
 
-A mod can put forms of its own on the screen, in a game or in the menus:
+A mod can put forms of its own on the screen of a game:
 
 ```lua
 ee.ui.form("Market", { based_on = "Diplomacy Screen" })          -- the scripts' first run makes them
