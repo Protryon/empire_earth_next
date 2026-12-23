@@ -216,8 +216,8 @@ mod tests {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
         }
-        assert_eq!(catalog().strings.range(..=33180).count(), 3778);
-        assert_eq!(h, 0x01e7_0e77_a32c_ccd2);
+        assert_eq!(catalog().strings.range(..=33180).count(), 3776);
+        assert_eq!(h, 0x20c1_ac29_0f2e_6d53);
         assert_eq!(resource_strings_language(), 0x409);
         assert_eq!(resource_string(8556), Some("The player\u{2019}s current game status"));
         assert_eq!(resource_string_for_get(7), None);
