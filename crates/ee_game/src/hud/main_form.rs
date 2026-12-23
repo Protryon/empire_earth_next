@@ -12,6 +12,7 @@
 
 use crate::hud::main_game::*;
 use crate::hud::main_group::Behavior;
+use crate::hud::resource::Resource;
 use crate::input::camera::*;
 use crate::input::hot_keys::*;
 use crate::input::mouse_modes::MouseMode;
@@ -26,7 +27,7 @@ use ee_sim::World;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudControl {
     /// The count of a resource, 0 to 4.
-    Resource(u32),
+    Resource(Resource),
     /// The game's result, or that it is paused.
     Result,
     /// A team's time left until its wonders win, 0 to 4.
@@ -52,7 +53,7 @@ impl HudControl {
     pub(crate) fn id(self) -> u32 {
         use crate::iced_ui::hud::*;
         match self {
-            Self::Resource(resource) => CTL_FOOD + resource,
+            Self::Resource(resource) => CTL_FOOD + resource.index() as u32,
             Self::Result => CTL_WIN_LOSE,
             Self::WonderCountdown(row) => CTL_WONDER_FIRST + row,
             Self::Population => CTL_POPULATION,
@@ -268,8 +269,8 @@ pub(crate) trait FormHost {
 
     /// `gWorld.GetCurrentPlayer() != NULL`.
     fn has_player(&mut self, world: &mut World) -> bool;
-    /// The current player's `mResourceCaps[resource + 2]`.
-    fn resource(&mut self, resource: i64, world: &mut World) -> i32;
+    /// How much of `resource` the current player has.
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i32;
     fn population(&mut self, world: &mut World) -> i32;
     fn population_limit(&mut self, world: &mut World) -> i32;
     /// The current player's `mGameResult`: 0 none yet, 1 won.
@@ -688,9 +689,9 @@ fn preview_wall(h: &mut impl FormHost, world: &mut World) {
 /// `EEUIFMainGame::RefreshStatus` (0x266a3b).
 pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     // the five resources, set when the label's number differs
-    for i in 0..5 {
-        let value = h.resource(i64::from(i), world);
-        let label = HudControl::Resource(i);
+    for resource in Resource::ALL {
+        let value = h.resource(resource, world);
+        let label = HudControl::Resource(resource);
         if value != h.label_number(label) {
             h.set_label_number(label, value);
         }

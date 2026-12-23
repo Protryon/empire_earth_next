@@ -144,7 +144,7 @@ impl DiplomacyHost for World {
         self.trigger(control, 0x3f6, event);
     }
 
-    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
+    fn change_resource(&mut self, player: u32, resource: Resource, amount: u32, add: bool) {
         self.out.push(format!(
             "  local 155 255 player {} resource {} amount {amount} add {}",
             player as i32, resource as i32, add as u32

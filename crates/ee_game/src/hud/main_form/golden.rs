@@ -7,6 +7,7 @@ use crate::hud::main_form::{
     Retired, StatusHost,
 };
 use crate::hud::main_form::{FormHotKey, HudControl, CHAT_LINES, EE_SCREENS_MF_ERROR_LINES};
+use crate::hud::resource::Resource;
 use crate::iced_ui::hud::{CTL_CHAT_LINE_FIRST, CTL_CONTROL_GROUP_FIRST};
 use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
@@ -430,8 +431,8 @@ impl<T: Trace> FormHost for T {
     fn has_player(&mut self, _: &mut World) -> bool {
         self.t(Op::HasPlayer)
     }
-    fn resource(&mut self, resource: i64, _: &mut World) -> i32 {
-        self.a(Op::Resource, resource) as i32
+    fn resource(&mut self, resource: Resource, _: &mut World) -> i32 {
+        self.a(Op::Resource, resource.index() as i64) as i32
     }
     fn population(&mut self, _: &mut World) -> i32 {
         self.a(Op::Population, 0) as i32

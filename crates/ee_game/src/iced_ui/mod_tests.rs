@@ -1207,7 +1207,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn set_toggle_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
         fn set_right_click_event(&mut self, _: u32, _: crate::menu::diplomacy::DiplomacyEvent) {}
-        fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+        fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
         fn send_stance(&mut self, _: u32, _: bool) {}
         fn send_custom_chat(&mut self, _: u32, _: bool) {}
         fn close_screen(&mut self) {}

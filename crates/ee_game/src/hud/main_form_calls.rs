@@ -7,6 +7,7 @@ use crate::hud::hud_views::{self, Targets};
 use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
 use crate::hud::main_game::MainGameEvent;
+use crate::hud::resource::Resource;
 use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
@@ -117,7 +118,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn has_player(&mut self, world: &mut World) -> bool {
         hud_views::has_player(world)
     }
-    fn resource(&mut self, resource: i64, world: &mut World) -> i32 {
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i32 {
         hud_views::resource(resource, world)
     }
     fn population(&mut self, world: &mut World) -> i32 {

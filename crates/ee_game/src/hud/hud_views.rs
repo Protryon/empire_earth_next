@@ -15,6 +15,7 @@
 // (the casts of the records' `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::hud::resource::Resource;
 use ee_sim::ids::{GroupId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
@@ -39,8 +40,6 @@ pub(crate) const CATEGORY_GATE: u64 = 0x19;
 const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
 const TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
-const RESOURCE_FOOD: usize = 2;
-
 use crate::sim_world::WorldScope;
 
 /// One synchronous HUD read. The published world is a
@@ -487,9 +486,9 @@ pub(crate) fn has_player(world: &ee_sim::World) -> bool {
     current(world).is_some()
 }
 
-/// The current player's `mResourceCaps[resource + 2]`, kept in the table.
-pub(crate) fn resource(resource: i64, world: &ee_sim::World) -> i32 {
-    current(world).map_or(0, |p| p.player().saved.mResourceCaps[(resource + 2).clamp(0, 6) as usize])
+/// How much of `resource` the current player has.
+pub(crate) fn resource(resource: Resource, world: &ee_sim::World) -> i32 {
+    current(world).map_or(0, |p| p.player().saved.mResourceCaps[resource as usize])
 }
 
 pub(crate) fn victory_enabled(world: &ee_sim::World) -> bool {
@@ -617,7 +616,7 @@ pub(crate) fn diplomacy_player(
             observer: p.observer(),
             human,
             slot: p.slot(),
-            resources: std::array::from_fn(|r| caps[RESOURCE_FOOD + r]),
+            resources: Resource::ALL.map(|r| caps[r as usize]),
             enemies,
             send_chat: saved.mSendChatMessage,
             tribute_fee: p.player().fields.mTributeFee,

@@ -3,6 +3,7 @@
 
 use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::{ControlGroup, HotKeyMode, MainPanel, UnitMenu};
+use crate::hud::resource::Resource;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
@@ -166,6 +167,8 @@ impl ShimRet for HotKeyMode {
 impl ShimArg for ControlGroup {}
 #[cfg(test)]
 impl ShimArg for UnitMenu {}
+#[cfg(test)]
+impl ShimArg for Resource {}
 #[cfg(test)]
 impl ShimRet for MainPanel {
     fn from_fake(v: i64) -> Self {
@@ -1224,7 +1227,7 @@ shims! {
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
     @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: TechNodeId) -> Option<HotKey> = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;
-    @sim_world: &ee_sim::World; fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
+    @sim_world: &ee_sim::World; fn sbt_trade_price(resource: Resource, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)

@@ -114,7 +114,7 @@ fn the_controls_answer_nothing_without_a_form() {
     use crate::hud::main_form::{FormHost, HudControl};
     use crate::input::mouse_modes::MouseHost;
     let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
-    assert_eq!(h.label_number(HudControl::Resource(0)), 0);
+    assert_eq!(h.label_number(HudControl::Resource(crate::hud::resource::Resource::Food)), 0);
     assert!(!h.label_differs(HudControl::Population));
     assert!(!h.has_message_text() && !h.has_message_portrait());
     assert!(!h.mouse_captured() && !h.mode_captured());

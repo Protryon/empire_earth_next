@@ -27,6 +27,13 @@ const GAME_RESOURCES: u32 = 21;
 const GAME_CLOCK: u32 = 22;
 const WORLD_LONG: u32 = 23;
 const CHAT_STRING: u32 = 24;
+/// The recording's market numbers the resources it trades from 0.
+const RECORDED_RESOURCES: [Resource; 4] = [Resource::Food, Resource::Wood, Resource::Stone, Resource::Iron];
+
+fn recorded_resource(resource: Resource) -> i64 {
+    RECORDED_RESOURCES.iter().position(|&r| r == resource).expect("a traded resource") as i64
+}
+
 const CAN_AFFORD_TRADE: u32 = 25;
 const DECODE_TRADE: u32 = 26;
 const SHIFT: u32 = 27;
@@ -65,7 +72,9 @@ fn message_words(message: ButtonMessage) -> [i64; 3] {
         ButtonMessage::Pack(pack) => [10, pack.into(), 0],
         ButtonMessage::GoFanatic => [11, 0, 0],
         ButtonMessage::JustInTime => [12, 0, 0],
-        ButtonMessage::Exchange { trade, shift } => [13, trade.resource * 2 + i64::from(trade.sell), shift.into()],
+        ButtonMessage::Exchange { trade, shift } => {
+            [13, recorded_resource(trade.resource) * 2 + i64::from(trade.sell), shift.into()]
+        }
         ButtonMessage::Research { five } => [14, five.into(), 0],
         ButtonMessage::CancelResearch { five } => [15, five.into(), 0],
     }
@@ -178,16 +187,19 @@ impl<T: Numbered> ButtonHost for T {
     fn can_produce_quietly(&mut self, _: &mut World) -> bool {
         self.o(64) != 0
     }
-    fn resource(&mut self, _: i64, _: &mut World) -> i64 {
+    fn resource(&mut self, _: Resource, _: &mut World) -> i64 {
         unreachable!("the recorded trades are one operation")
     }
     fn trade_price(&mut self, trade: Trade, _: &World) -> i64 {
-        self.op(68, trade.resource, trade.sell.into(), 0)
+        self.op(68, recorded_resource(trade.resource), trade.sell.into(), 0)
     }
     fn trade(&mut self, trade: Trade) -> Option<Trade> {
         let helping = self.helping();
         let decoded = self.op(DECODE_TRADE, Command::Trade(trade).button().into(), helping.into(), 0);
-        (helping || decoded >= 0).then_some(Trade { resource: decoded >> 1, sell: decoded & 1 != 0 })
+        (helping || decoded >= 0).then(|| {
+            let resource = RECORDED_RESOURCES[(decoded >> 1) as usize];
+            Trade { resource, sell: decoded & 1 != 0 }
+        })
     }
     fn can_afford_trade(&mut self, trade: Trade, _: &mut World) -> bool {
         self.a(CAN_AFFORD_TRADE, Command::Trade(trade).button().into()) != 0
@@ -212,6 +224,10 @@ impl<T: Numbered> ButtonHost for T {
             HelpText::UpgradeName(class) => (4, class),
             HelpText::Cost => (5, 0),
         };
+        let argument = RECORDED_RESOURCES
+            .into_iter()
+            .find(|&resource| kind == 1 && argument == EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE + resource as i64)
+            .map_or(argument, |resource| EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE + recorded_resource(resource));
         let len = usize::try_from(self.op(65, kind, argument, 0)).ok()?;
         Some(self.read_text(len))
     }
@@ -480,7 +496,7 @@ fn a_refusal_waits_for_the_interval() {
 #[test]
 fn the_market_buttons() {
     let trade = |button| match Command::from_button(button) {
-        Command::Trade(trade) => Some((trade.resource, trade.sell)),
+        Command::Trade(trade) => Some((trade.resource as i64, trade.sell)),
         _ => None,
     };
     assert_eq!(trade(0x5db), None);
@@ -488,8 +504,8 @@ fn the_market_buttons() {
     let all: Vec<_> = (0x5dc..=0x5e3).map(|button| trade(button).unwrap()).collect();
     assert_eq!(all, [(2, false), (3, false), (4, false), (6, false), (2, true), (3, true), (4, true), (6, true)]);
     // a sale takes 100 of the resource, a purchase its price in gold
-    assert_eq!(Trade { resource: 6, sell: true }.needs(70), (6, 100));
-    assert_eq!(Trade { resource: 6, sell: false }.needs(70), (RESOURCE_GOLD, 70));
+    assert_eq!(Trade { resource: Resource::Iron, sell: true }.needs(70), (Resource::Iron, 100));
+    assert_eq!(Trade { resource: Resource::Iron, sell: false }.needs(70), (Resource::Gold, 70));
 }
 
 /// A button for the HUD's own tests: a command, or a unit to train that can be produced. The pointer is the HUD's,

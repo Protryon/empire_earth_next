@@ -10,6 +10,7 @@ use super::hud_direct::FormCallHead;
 use super::hud_views as views;
 use super::main_form::{self, FormHost, UnitMenu};
 use super::main_form_calls::Host;
+use super::resource::Resource;
 use super::status_button::*;
 use super::status_button_calls as calls;
 use crate::iced_ui::hud::CommandFace;
@@ -164,9 +165,8 @@ impl ButtonHost for LiveHost<'_, '_> {
     fn can_produce_quietly(&mut self, world: &mut World) -> bool {
         self.research().is_some_and(|r| game::can_produce_quiet(self.call, r, world))
     }
-    fn resource(&mut self, resource: i64, world: &mut World) -> i64 {
-        // (the form counts the resources from the second)
-        self.form(|form| form.resource(resource - 2, world)).into()
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i64 {
+        self.form(|form| form.resource(resource, world)).into()
     }
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64 {
         Ffi.sbt_trade_price(trade.resource, trade.sell, world)

@@ -57,7 +57,7 @@ impl DiplomacyHost for FakeDiplomacyHost {
     fn set_toggle_event(&mut self, _: u32, _: DiplomacyEvent) {}
     fn set_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
     fn set_right_click_event(&mut self, _: u32, _: DiplomacyEvent) {}
-    fn change_resource(&mut self, _: u32, _: u32, _: u32, _: bool) {}
+    fn change_resource(&mut self, _: u32, _: crate::hud::resource::Resource, _: u32, _: bool) {}
     fn send_stance(&mut self, _: u32, _: bool) {}
     fn send_custom_chat(&mut self, _: u32, _: bool) {}
     fn close_screen(&mut self) {}
@@ -457,8 +457,8 @@ impl DiplomacyHost for ModelDiplomacyHost {
     fn set_right_click_event(&mut self, control: u32, event: DiplomacyEvent) {
         self.model.set_trigger(control, Trigger::RightButtonUp, event);
     }
-    fn change_resource(&mut self, player: u32, resource: u32, amount: u32, add: bool) {
-        self.resources_posted.push((player, resource, amount, add));
+    fn change_resource(&mut self, player: u32, resource: crate::hud::resource::Resource, amount: u32, add: bool) {
+        self.resources_posted.push((player, resource as u32, amount, add));
     }
     fn send_stance(&mut self, _: u32, _: bool) {}
     fn send_custom_chat(&mut self, _: u32, _: bool) {}

@@ -10,39 +10,40 @@ use crate::hud::command_panel::{
     self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit, TechName,
 };
 use crate::hud::main_form::UnitMenu;
+use crate::hud::resource::Resource;
 use crate::input::mouse_modes::MouseMode;
 
-/// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
+/// A market trade: 100 of a resource bought or sold for gold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trade {
-    pub resource: i64,
+    pub resource: Resource,
     pub sell: bool,
 }
 
 /// The market's trades in the order of its buttons: food, wood, stone and gold bought, then sold.
 pub const TRADES: [Trade; 8] = {
-    const fn trade(resource: i64, sell: bool) -> Trade {
+    const fn trade(resource: Resource, sell: bool) -> Trade {
         Trade { resource, sell }
     }
     [
-        trade(2, false),
-        trade(3, false),
-        trade(4, false),
-        trade(6, false),
-        trade(2, true),
-        trade(3, true),
-        trade(4, true),
-        trade(6, true),
+        trade(Resource::Food, false),
+        trade(Resource::Wood, false),
+        trade(Resource::Stone, false),
+        trade(Resource::Iron, false),
+        trade(Resource::Food, true),
+        trade(Resource::Wood, true),
+        trade(Resource::Stone, true),
+        trade(Resource::Iron, true),
     ]
 };
 
 impl Trade {
     /// The resource and the amount it takes: 100 of the resource to sell, or a purchase's price in gold.
-    fn needs(self, price: i64) -> (i64, i64) {
+    fn needs(self, price: i64) -> (Resource, i64) {
         if self.sell {
             (self.resource, 100)
         } else {
-            (RESOURCE_GOLD, price)
+            (Resource::Gold, price)
         }
     }
 }
@@ -155,7 +156,7 @@ pub trait ButtonHost {
     fn can_produce(&mut self, count: i64, world: &mut World) -> bool;
     /// The same for one, without the reason.
     fn can_produce_quietly(&mut self, world: &mut World) -> bool;
-    fn resource(&mut self, resource: i64, world: &mut World) -> i64;
+    fn resource(&mut self, resource: Resource, world: &mut World) -> i64;
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64;
     /// The trade a market button makes (a recorded host has its own).
     fn trade(&mut self, trade: Trade) -> Option<Trade> {
@@ -227,8 +228,6 @@ pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
 /// `IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT`, `IDS_INSUFFICIENT_POWER`.
 pub const EE_SCREENS_SB_IDS_JIT_NOT_YET: i64 = 31892;
 pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
-/// `kResourceGold` (`mResourceCaps`' index).
-const RESOURCE_GOLD: i64 = 5;
 
 /// The targeting mode's tail: the mode, the cancel button, the group panel refreshed.
 fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, mode: MouseMode, world: &mut World) {
@@ -591,7 +590,7 @@ fn trade_help(h: &mut impl ButtonHost, trade: Trade, world: &World) -> Vec<u8> {
     let mut out = string(h, if trade.sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, world);
     let price = h.trade_price(trade, world) as i32;
     out.extend_from_slice(b" 100 ");
-    out.extend(string(h, trade.resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
+    out.extend(string(h, trade.resource as i64 + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
     out.push(b' ');
     out.extend(string(h, EE_SCREENS_SB_IDS_TRADE_FOR, world));
     out.extend_from_slice(format!(" {price} ").as_bytes());
