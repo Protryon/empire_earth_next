@@ -79,7 +79,7 @@ fn world_with_a_map() -> ee_sim::World {
     use ee_sim::world::view::PublishedWorld;
     let mut world = ee_sim::World::new();
     let map = world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-    let rts = ee_sim::records::EeRtsWorldFields { mMap: map.raw(), ..Default::default() };
+    let rts = ee_sim::records::EeRtsWorldFields { mMap: Some(map), ..Default::default() };
     let records = PublishedWorld::standalone(rts, Default::default(), Default::default(), Default::default());
     GameSession::publish(&mut world, records);
     world

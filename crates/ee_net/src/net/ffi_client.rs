@@ -3,7 +3,6 @@
 use std::fmt;
 use std::sync::{Arc, Weak};
 
-use ee_base::fs::{self, FileHandle};
 use ee_net_tcp::plugin::{Connection, ProtocolError};
 
 use crate::net::client::*;
@@ -12,7 +11,7 @@ use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::handles::{NetError, Slot};
 use crate::net::native;
 use crate::net::protocol::Plugin;
-use crate::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait, WaitAny};
+use crate::net::qhost::{Msg, QHost, ThreadBody, Wait, WaitAny};
 
 /// A message's virtual flags
 #[repr(u32)]
@@ -73,7 +72,6 @@ pub struct ClFfiHost {
 impl QHost for ClFfiHost {
     type Event = native::Event;
     type Thread = native::Thread;
-    type File = FileHandle;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -116,41 +114,8 @@ impl QHost for ClFfiHost {
     fn msg_export_size(&self, m: Msg) -> u32 {
         self.q.msg_export_size(m)
     }
-    fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32 {
-        self.q.msg_export(m, buf)
-    }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         self.q.msg_from_bytes(data)
-    }
-    fn deliver(&self, from: Delivery, m: Msg) {
-        self.q.deliver(from, m);
-    }
-    fn send(&self, m: Msg) -> Result<(), NetError> {
-        self.q.send(m)
-    }
-    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
-        self.q.file_create(f)
-    }
-    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
-        self.q.file_delete(f)
-    }
-    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
-        self.q.file_open(f, access)
-    }
-    fn file_close(&self, f: FileHandle) {
-        self.q.file_close(f)
-    }
-    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
-        self.q.file_write(f, data)
-    }
-    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
-        self.q.file_write_u32(f, value)
-    }
-    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
-        self.q.file_read_u32(f)
-    }
-    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
-        self.q.file_read(f, buf)
     }
 }
 
@@ -273,7 +238,7 @@ impl fmt::Debug for ClientHandle {
 }
 
 impl ClientHandle {
-    /// The constructor (the events, the lag simulator, the recorder): the client connects through its session's
+    /// The constructor (the events, the lag simulator): the client connects through its session's
     /// `plugin` ([`Protocol::begin_session`](crate::net::protocol::Protocol::begin_session)).
     pub fn new(
         plugin: Arc<Plugin>,
@@ -373,15 +338,6 @@ impl ClientHandle {
     }
     pub fn set_max_num_connection_trys(&self, max: u32) -> Result<(), NetError> {
         self.op(|client| client.set_max_num_connection_trys(max))
-    }
-    pub fn record_playback_mode(&self) -> Option<u8> {
-        self.live().map(|client| client.record_playback_mode())
-    }
-    pub fn set_slow_playback(&self) -> Result<(), NetError> {
-        self.op(|client| client.rec().set_slow_playback())
-    }
-    pub fn set_normal_playback(&self) -> Result<(), NetError> {
-        self.op(|client| client.rec().set_normal_playback())
     }
 }
 
@@ -500,7 +456,6 @@ mod tests {
         assert_eq!(gone.current_physics_tick(), None);
         assert_eq!(gone.my_send_to_slot(), None);
         assert_eq!(gone.num_connection_trys(), None);
-        assert_eq!(gone.record_playback_mode(), None);
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.start_threads(), Err(NetError::Gone));
         assert_eq!(gone.stop_threads(), Err(NetError::Gone));
@@ -509,8 +464,6 @@ mod tests {
         assert_eq!(gone.set_current_physics_tick(1), Err(NetError::Gone));
         assert_eq!(gone.set_my_send_to_slot(1), Err(NetError::Gone));
         assert_eq!(gone.set_max_num_connection_trys(1), Err(NetError::Gone));
-        assert_eq!(gone.set_slow_playback(), Err(NetError::Gone));
-        assert_eq!(gone.set_normal_playback(), Err(NetError::Gone));
         gone.free();
         assert_eq!(NetError::Gone.code(), 3);
     }

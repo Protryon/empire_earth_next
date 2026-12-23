@@ -405,7 +405,7 @@ fn loaded(ids: &[u32]) -> crate::World {
     let seat = crate::ids::PlayerId::new(0).unwrap();
     let mut player = Box::new(crate::world::Player::new());
     let mut previous = None;
-    let mut after = crate::units::placement::HEAD;
+    let mut after = crate::world::unit::Before::Head;
     for &id in ids {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -430,7 +430,7 @@ fn loaded(ids: &[u32]) -> crate::World {
         }
         b.count += 1;
         crate::units::placement::link_in(&mut w, h, after);
-        after = h.raw();
+        after = crate::world::unit::Before::Unit(h);
     }
     player.rts.mUnitCount = ids.len() as u32;
     w.set_player(seat, player);
@@ -767,7 +767,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
     let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
     let mut header = crate::world::view_tests::FakeWorld::default();
-    header.rts.mMap = MapHandle::opt_raw(saved);
+    header.rts.mMap = saved;
     crate::world::game_hooks::GameSession::publish(
         &mut world,
         crate::world::WorldView::fixture(&header).fixture_records(),

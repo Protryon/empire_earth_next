@@ -64,7 +64,7 @@ pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
     &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
 fn unit_graphic(_owner: &dyn GameWorld, u: Option<UnitHandle>, sim_world: &ee_sim::World) -> GraphicObjectHandle {
-    crate::gamecpp::gameops_direct::unit_model_in(UnitHandle::opt_raw(u), sim_world)
+    crate::gamecpp::gameops_direct::unit_model_in(u, sim_world)
 }
 
 fn world() -> EeGfxEffectWorld {

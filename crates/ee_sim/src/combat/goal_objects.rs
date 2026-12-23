@@ -236,8 +236,7 @@ pub trait GoalHost {
             unit,
             |w, u, class| {
                 let name = class.map(|c| c.name_str().to_owned()).unwrap_or_default();
-                let max =
-                    w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map_or(0, |s| s.fields.mMaxHitPoints);
+                let max = w.upgrade(u.unit.mStats).map_or(0, |s| s.fields.mMaxHitPoints);
                 (name, max)
             },
             sim_world,

@@ -321,11 +321,7 @@ impl Target<'_> {
                 traits |= EE_UNITS_LOAD_TRANSPORT;
             }
         }
-        if self
-            .world
-            .upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))
-            .is_some_and(|s| s.fields.mMaxVelocity > 0.)
-        {
+        if self.world.upgrade(unit.unit.mStats).is_some_and(|s| s.fields.mMaxVelocity > 0.) {
             traits |= EE_UNITS_LOAD_MOVES;
         }
         traits

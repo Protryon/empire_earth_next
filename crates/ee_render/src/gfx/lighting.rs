@@ -80,6 +80,8 @@ pub struct EeGfxLightingInputs {
     pub orthographic: bool,
     pub unit_lighting: bool,
     pub rear_clipping: f32,
+    /// The part of the rear clipping distance where the fog starts, for a mod that gives one.
+    pub fog_start: Option<f32>,
     pub zoom_lock: f32,
     pub prelit: EeGfxColor,
     pub dim_prelit: EeGfxColor,
@@ -110,7 +112,11 @@ pub fn lighting(kind: EeGfxLighting, i: &EeGfxLightingInputs, mut change: impl F
             if !i.orthographic {
                 change(Op::Fog(true));
                 change(Op::FogColor(rgb(c)));
-                change(Op::FogRange(i.rear_clipping - (FOG_BAND * i.zoom_lock + FOG_BASE), i.rear_clipping));
+                let start = match i.fog_start {
+                    Some(part) => i.rear_clipping * part,
+                    None => i.rear_clipping - (FOG_BAND * i.zoom_lock + FOG_BASE),
+                };
+                change(Op::FogRange(start, i.rear_clipping));
                 change(Op::FogType(1));
             } else {
                 change(Op::Fog(false));
@@ -205,6 +211,7 @@ mod tests {
             orthographic: false,
             unit_lighting: true,
             rear_clipping: 100.0,
+            fog_start: None,
             zoom_lock: 2.0,
             prelit: c(0.1),
             dim_prelit: c(0.05),
@@ -233,6 +240,8 @@ mod tests {
                 Op::FogType(1)
             ]
         );
+        i.fog_start = Some(0.25);
+        assert_eq!(made(EeGfxLighting::SceneFog, &i)[2], Op::FogRange(25.0, 100.0));
         i.orthographic = true;
         assert_eq!(made(EeGfxLighting::SceneFog, &i), [Op::Fog(false)]);
         assert_eq!(made(EeGfxLighting::FogOff, &i), [Op::Fog(false)]);

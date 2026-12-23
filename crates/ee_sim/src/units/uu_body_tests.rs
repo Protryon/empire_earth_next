@@ -707,7 +707,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     }
     let (_, x, y) = crate::terrain::ground::closest_tile_in(&map, [-1.5, 2.5, 7.]);
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = world.install_map(map).raw();
+    header.rts.mMap = Some(world.install_map(map));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let class = crate::ids::ClassId::new(4);
     let mut aircraft = crate::world::UnitClass::new();

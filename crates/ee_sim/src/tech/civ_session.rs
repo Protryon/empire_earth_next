@@ -644,7 +644,7 @@ mod tests {
             player.civilization.mMaxPoints = 90;
             player.civilization.mAvailablePoints = 5;
             world.set_player(id, player);
-            header.rts.mPlayers[2] = world.player(id).unwrap().as_handle() as usize;
+            header.rts.mPlayers[2] = Some(world.player(id).unwrap().handle());
             world.player_key(id).unwrap()
         });
         let publication = WorldView::fixture(header).fixture_records();

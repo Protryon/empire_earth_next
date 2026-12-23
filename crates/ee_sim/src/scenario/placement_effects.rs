@@ -139,8 +139,7 @@ fn set_initial_power(w: &mut crate::World, unit: impl UnitHandleKey) {
     if !w.units().get(uid).is_some_and(|unit| unit.rts.mTileNode.is_some()) {
         return;
     }
-    let power =
-        |id| w.units().get(id)?.unit.mStats.and_then(|h| w.upgrade(h.raw_u64())).map(|stats| stats.fields.mPower);
+    let power = |id| w.units().get(id)?.unit.mStats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.mPower);
     if power(cid).is_some_and(|v| v > 0) {
         if let Some(value) = power(uid) {
             if let Some(u) = w.units_mut().get_mut(cid) {
@@ -172,7 +171,7 @@ fn initialize_created(w: &mut crate::World, unit: impl UnitHandleKey) -> Option<
     let Some((handle, cid)) = views::complex_of_id_in(w, uid) else {
         return Some(Aircraft { size, transform: None, handle: None });
     };
-    let fuel = u.unit.mStats.and_then(|h| w.upgrade(h.raw_u64())).map(|stats| stats.fields.mFlightTime);
+    let fuel = u.unit.mStats.and_then(|h| w.upgrade(h)).map(|stats| stats.fields.mFlightTime);
     let ammo = class.map(|k| k.fields.mAmmunition as u32);
     if let Some(complex) = w.units_mut().get_mut(cid) {
         if let Some(value) = fuel {
@@ -318,8 +317,7 @@ impl<'a> CreationView<'a> {
     fn created_unit(&self, unit: Option<UnitHandle>) -> CreatedUnit {
         let world = self.0;
         let Some(u) = world.units().get_by_handle(unit) else { return CreatedUnit::default() };
-        let sound =
-            u.unit.mStats.and_then(|h| world.upgrade(h.raw_u64())).map_or(0, |up| up.links.mCreationSound.raw());
+        let sound = u.unit.mStats.and_then(|h| world.upgrade(h)).map_or(0, |up| up.links.mCreationSound.raw());
         let owner = u.rts.mPlayer.and_then(|id| world.player(id)).map(|p| p.rts.mPlayerID);
         CreatedUnit { id: u.rts.mUnitID, sound, owner }
     }

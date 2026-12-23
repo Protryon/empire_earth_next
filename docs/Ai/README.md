@@ -1,0 +1,27 @@
+# Computer players
+
+Start with the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for
+changes in play, test results and open questions. Each report links
+to its own [result tables](results/).
+
+## Testing Classic
+
+* [Run a local duel](CLASSIC_LOCAL_DUEL.md) from Prehistoric or replay a verified position.
+* [Compare strategies across maps and rolls](CLASSIC_ROLL_PROTOCOL.md).
+* [Revisit home defense, raids and wall repairs](CLASSIC_ROLL_RETESTS.md).
+* [Check those rules on fresh maps and try targeted scouting](CLASSIC_ROLL_SCREEN.md).
+* [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
+* [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
+* [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
+* [Review decisions with JEV](JEV.md).
+
+## How the AI works
+
+* [Classic strategy](CLASSIC_STRATEGY.md), [the Spearman opening](CLASSIC_SPEAR_OPENING.md) and [defending resources](CLASSIC_RESOURCE_DEFENSE.md)
+* [Research log](AI_RESEARCH.md) and [strategy references](STRATEGY_RESEARCH.md)
+* [Lua player design](AI_LUA_PLAN.md), [decision audit](AI_LUA_AUDIT.md), [unit interface](AI_LUA_UNITS.md) and [orders](AI_LUA_VERBS.md)
+* [Personality dialogue](LLM_FLAVOUR_PLAN.md)
+
+The [engineering progress archive](../progress/) covers the simulator
+and its AI host. The [Classic mod guide](../CLASSIC_MOD.md) covers
+changes to the game rules.

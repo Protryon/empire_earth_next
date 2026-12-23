@@ -74,12 +74,12 @@ impl SearchData for Mock {
     fn pursuit_record(&self) -> Option<Record> {
         self.begin_record(TAG_CBPU)
     }
-    fn neighbors(&mut self, unit: Option<UnitHandle>) -> [Option<UnitHandle>; 2] {
+    fn neighbors(&mut self, unit: Option<UnitHandle>) -> RtsUnitLink {
         self.log.push(Event::Neighbors(UnitHandle::opt_u64(unit)));
         if unit == UnitHandle::from_u64(UNIT) || unit == UnitHandle::from_raw(5) {
-            [7, 8].map(UnitHandle::from_raw)
+            RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: UnitHandle::from_raw(8) }
         } else {
-            [None; 2]
+            RtsUnitLink::default()
         }
     }
     fn footprint(&mut self, _: Option<UnitHandle>, _: Option<UnitHandle>) -> (i32, i32) {
@@ -355,7 +355,10 @@ fn callbacks_marshal_their_outputs() {
     let mut m = Mock::default();
     let mut s = search(&mut m, Kind::Regions, UnitHandle::from_u64(UNIT));
     s.ignore(UnitHandle::from_raw(5), sim_world);
-    assert_eq!(s.list_links(UnitHandle::from_raw(5), sim_world), [7, 8].map(UnitHandle::from_raw));
+    assert_eq!(
+        s.list_links(UnitHandle::from_raw(5), sim_world),
+        RtsUnitLink { prev: Some(Before::Unit(UnitHandle::fixture(7))), next: UnitHandle::from_raw(8) }
+    );
     assert_eq!(m.log, [Event::Ignore(UNIT, 5), Event::Neighbors(5)]);
 }
 

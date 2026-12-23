@@ -2,10 +2,11 @@
 //! `ee_sim::world::Map` owned by `ee_sim::World`): the construction and teardown and `Create` (the
 //! tile grid's diamond of tiles and the flat mesh). Simulation code (the oracle and the editor).
 
+use ee_sim::ids::{HandleKey, MapHandle};
 use ee_sim::world::Map;
 
 pub(crate) fn read_terrain<R>(
-    handle: usize,
+    handle: impl HandleKey<MapHandle>,
     read: impl FnOnce(&ee_sim::terrain::TerrainField) -> R,
     sim_world: &ee_sim::World,
 ) -> R {

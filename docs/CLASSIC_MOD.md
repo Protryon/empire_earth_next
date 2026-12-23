@@ -33,6 +33,22 @@ The mod is committed, in `mods/Empire Earth Classic` (the owner's decision, 2026
 player turns it on; `make_play_dir.py`, `update_play_dir.py`, `fetch_data.py` and the release packages do so. A test of
 `ee_mods` runs it on `data/db`, without the original's data.
 
+It is written to be read. `main.lua` has a few helpers, with a line on what each does, and includes the rest:
+
+| File | What |
+|---|---|
+| `events.lua`, `technologies.lua`, `units.lua`, `looks.lua` | What *The Art of Conquest* changed, changed back |
+| `left_out.lua` | What it added: the Space Age, the rows of 19 tables, five maps and the civilizations' powers |
+| `civilizations.lua` | The 21 premade civilizations |
+| `names.lua` | The names it changed; last, since the other files find things by them |
+
+- A reference is a name: `mProjectileType = "Artillery Shell"`. A thing without a name of its own goes by its id in
+  `data/db`, `"@epoch_nano_5"`, and nothing at all is `none`. Two numbers stay: the original's unit 0 and its technology
+  1081, which `data/db` does not have.
+- A list says what is taken out of it, as long as that gives the original's list, entry for entry:
+  `offers_no_longer({ "b  Dock" }, { "s11 Transport LST" })`. Only the single player settlement's is given whole.
+- A change that three or more things share is written once (`each`).
+
 What `compare` writes holds the game's data and is never committed. The original's records are older revisions of
 ours; the tool's `OLDER` lists every difference, and the layouts it makes agree with all 35 of OpenEE64's specs of the
 original.

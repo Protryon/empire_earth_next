@@ -52,7 +52,7 @@ fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> 
         tint_color: color(u.tint_color),
         object,
         model: EeGfxModel::loaded(model),
-        texture: EeGfxTexture::loaded(texture),
+        texture: EeGfxTexture::loaded(u.texture.or(texture)),
         center,
         bar,
         drawn,

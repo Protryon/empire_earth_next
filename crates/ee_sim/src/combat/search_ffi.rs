@@ -3,13 +3,13 @@
 
 use crate::combat::search::*;
 use crate::ids::UnitHandle;
+use crate::world::unit::RtsUnitLink;
 
 /// The calls of a search that are not reads of the views (see `SearchHost`).
 pub trait SearchCallbacks {
     fn unit_tile(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> (i32, i32);
     fn target(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> EeCombatSearchTarget;
-    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2];
-    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool;
+    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> RtsUnitLink;
     fn region_position(
         &mut self,
         unit: Option<UnitHandle>,
@@ -80,11 +80,8 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
     ) -> Option<EeCombatSearchTarget> {
         self.calls.region_target(unit, area, sim_world)
     }
-    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> [Option<UnitHandle>; 2] {
+    fn list_links(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> RtsUnitLink {
         self.calls.list_links(unit, sim_world)
-    }
-    fn dummy_head(&mut self, unit: Option<UnitHandle>) -> bool {
-        self.calls.dummy_head(unit)
     }
     fn visible_target(&mut self, t: Option<UnitHandle>, list: bool, sim_world: &mut crate::World) -> bool {
         self.calls.visible_target(t, list, sim_world)

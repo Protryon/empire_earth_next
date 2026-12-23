@@ -28,7 +28,7 @@ fn a_panels_call_finds_the_local_players_unit() {
     world.player_mut(me).unwrap().buckets[77] =
         ee_sim::records::EeRtsUnitBucket { first: ee_sim::ids::UnitHandle::from_u64(handle), count: 1 };
     let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
-    rts.mPlayers[1] = world.player_key(me).unwrap().raw();
+    rts.mPlayers[1] = world.player_key(me);
     let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
     let records = ee_sim::world::view::PublishedWorld::standalone(rts, fields, Default::default(), Default::default());
     let _session = ee_sim::world::game_hooks::GameSession::publish(&mut world, records);
@@ -62,8 +62,8 @@ fn hud_reads_over_the_views() {
     me.fields.mQueued.map.insert(7, (0.25, vec![17, 19]));
     let [me_addr, enemy_addr] =
         ee_sim::world::game_hooks::with_world_mut(|w| [w.name_player(&mut me).raw(), w.name_player(&mut enemy).raw()]);
-    world.rts.mPlayers[1] = me_addr;
-    world.rts.mPlayers[2] = enemy_addr;
+    world.rts.mPlayers[1] = ee_sim::ids::PlayerHandle::from_raw(me_addr);
+    world.rts.mPlayers[2] = ee_sim::ids::PlayerHandle::from_raw(enemy_addr);
     world.fields.mCurrentPlayer = 1;
     world.fields.mInCinematic = true;
     let _world = with_test_world(&world.rts, &world.fields);

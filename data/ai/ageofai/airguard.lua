@@ -49,7 +49,7 @@
 --     A fighter on a sweep is its own until it is back in its Airport, idle, or out SW_RUN_MS (then called home).
 --
 -- ENGINE GAPS (documented in the report, not ported): the Airport commands (EEMSetAirportCommand, EEMReturnToBase,
--- EEMScrambleAircraft are not in the AI's Lua API: docs/AI_LUA_UNITS.md §3.3 has "ai.air(...) - stage L6 or later"),
+-- EEMScrambleAircraft are not in the AI's Lua API: docs/Ai/AI_LUA_UNITS.md §3.3 has "ai.air(...) - stage L6 or later"),
 -- and a unit in a container cannot be ordered at all (ai.attack / ai.move refuse an aircraft parked in its Airport:
 -- EECPUnitsOwnUnits' cannot_do). The port's stand-in: the module orders the airborne planes itself and, for a flight
 -- that is parked, sets the Airport's rally at the same place (ai.rally: the game's airport order, which fills the
@@ -607,7 +607,7 @@ end
 -- INTERCEPT and THE LEASH
 
 -- the order to a flight: an attack (or a move) per plane where the API takes an airborne one (ai.attack / ai.move);
--- a fighter parked in its Airport is a container unit and the unit commands refuse it (docs/AI_LUA_UNITS §3.3, the
+-- a fighter parked in its Airport is a container unit and the unit commands refuse it (docs/Ai/AI_LUA_UNITS §3.3, the
 -- missing airport commands), so its Airport's rally is set at the same place - ai.rally fills an airport's queue and
 -- its aircraft launch (the game's own airport order, which this engine does expose). An Airport the bomber wing is
 -- based at is left alone: air.lua orders those itself.

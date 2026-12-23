@@ -12,8 +12,8 @@ pub struct Mock {
     /// The player whose units are placed.
     pub placed_for: Option<PlayerHandle>,
     pub launch_tags: Vec<u64>,
-    pub pitch_maps: Vec<u64>,
-    pub roll_maps: Vec<u64>,
+    pub pitch_maps: Vec<Option<crate::ids::MapHandle>>,
+    pub roll_maps: Vec<Option<crate::ids::MapHandle>>,
     pub wall: bool,
     pub computer: bool,
     pub flying: Option<f32>,
@@ -381,7 +381,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
     fn level_ground(
         &mut self,
         _class: Option<UnitClassHandle>,
-        _map: u64,
+        _map: Option<crate::ids::MapHandle>,
         _xy: [i32; 2],
         height: &mut f32,
         _sim_world: &mut crate::World,
@@ -412,10 +412,12 @@ impl crate::units::uc_body::PlacementHost for Mock {
     ) -> crate::units::uc_body::PlacementWorld {
         let profile = self.class_profile(class, sim_world);
         match site {
-            PlacementSite::TileCenter(center) if profile.needs_transform() => *center = self.project_ground(0, *center),
+            PlacementSite::TileCenter(center) if profile.needs_transform() => {
+                *center = self.project_ground(None, *center)
+            }
             PlacementSite::Building(tile, point) => {
                 *point = crate::units::ucb_release::building_site(profile.unit_type, tile, |center| {
-                    (self.tile_at(tile) != 0).then(|| self.project_ground(0, center))
+                    (self.tile_at(tile) != 0).then(|| self.project_ground(None, center))
                 });
             }
             PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
@@ -809,7 +811,7 @@ impl UcHost for Mock {
         self.notices.push(CreationEvent::Attach { unit, effect, keep });
     }
 
-    fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
+    fn project_ground(&mut self, _map: Option<crate::ids::MapHandle>, point: [f32; 3]) -> [f32; 3] {
         self.projections.push(point);
         self.projected.unwrap_or(point)
     }
@@ -884,11 +886,11 @@ impl UcHost for Mock {
     fn ground_location(
         &mut self,
         class: Option<UnitClassHandle>,
-        map: Option<u64>,
+        map: Option<crate::ids::MapHandle>,
         at: &mut [f32; 3],
         _sim_world: &crate::World,
     ) {
-        if let Some(map) = map {
+        if map.is_some() {
             *at = self.project_ground(map, *at);
         }
         self.ground_calls.push((UnitClassHandle::opt_u64(class), *at));
@@ -1005,7 +1007,7 @@ impl UcHost for Mock {
     }
     fn terrain_tilt(
         &mut self,
-        map: u64,
+        map: Option<crate::ids::MapHandle>,
         _location: &ee_base::math::types::GeTransformation,
         axis: crate::terrain::ground::SlopeAxis,
         _sim_world: &crate::World,

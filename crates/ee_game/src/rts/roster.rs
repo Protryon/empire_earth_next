@@ -9,14 +9,15 @@
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 
+use ee_sim::ids::PlayerHandle;
 use ee_sim::records::EeRtsWorldFields;
 
 /// The world's player slots, for one edit.
 pub struct Roster<'a>(&'a mut EeRtsWorldFields);
 
 impl Roster<'_> {
-    /// The player in `slot` (0: none).
-    pub fn set_player(&mut self, slot: usize, player: usize) {
+    /// The player in `slot`.
+    pub fn set_player(&mut self, slot: usize, player: Option<PlayerHandle>) {
         self.0.mPlayers[slot] = player;
     }
     /// The slots in use, player zero included.
@@ -24,7 +25,7 @@ impl Roster<'_> {
         self.0.mNumPlayers = count;
     }
     pub fn clear(&mut self) {
-        self.0.mPlayers.fill(0);
+        self.0.mPlayers.fill(None);
         self.0.mNumPlayers = 0;
     }
 }
@@ -65,7 +66,7 @@ impl Present {
     pub(crate) fn note(&self, world: &ee_sim::World) {
         let record = &world.rts_record;
         for (slot, &player) in self.send_slots.iter().zip(&record.mPlayers).take(record.mNumPlayers as usize) {
-            let to = ee_sim::ids::PlayerHandle::from_raw(player)
+            let to = player
                 .and_then(|player| world.player_by_handle(player))
                 .map_or(NO_SEND_SLOT, |player| player.rts.mSlot);
             slot.store(to, Ordering::Release);
@@ -93,5 +94,5 @@ impl Present {
 
 fn mask(record: &EeRtsWorldFields) -> u32 {
     let slots = record.mPlayers.iter().take(record.mNumPlayers as usize).enumerate();
-    slots.fold(0, |mask, (slot, player)| mask | u32::from(*player != 0) << slot)
+    slots.fold(0, |mask, (slot, player)| mask | u32::from(player.is_some()) << slot)
 }

@@ -285,24 +285,16 @@ fn load_texture(host: &EeGfxGobjHost, slot: &mut Option<AnimatedTextureId>, name
     }
 }
 
-/// The load of the object's textures: `has_alpha`, the MIP chain and drop given, modulated, wrapped, biased by `bias`
-/// (a table's number, so kept in the samplers' range).
-fn texture_load(
-    load: &EeGfxGobjLoad<'_>,
+/// The load of an object's texture: `has_alpha`, the MIP chain and drop given, modulated, wrapped, biased by `bias` (a
+/// table's number, so kept in the samplers' range).
+pub fn object_texture_load(
+    (pixel_depth, drop_levels): (u32, i32),
     has_alpha: bool,
     mip_maps: bool,
-    drop_levels: i32,
     bias: f32,
 ) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
-        request: TextureRequest {
-            pixel_depth: load.pixel_depth,
-            has_alpha,
-            mip_maps,
-            drop_levels,
-            frame_format: 0,
-            use_pack: true,
-        },
+        request: TextureRequest { pixel_depth, has_alpha, mip_maps, drop_levels, frame_format: 0, use_pack: true },
         stage: TextureStage { mip_map_bias: bias.clamp(-16.0, 15.99), ..TextureStage::default() },
     }
 }
@@ -334,8 +326,8 @@ impl LoadedGraphic {
         }
         let bias = f.mMipMapBias;
         let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-        let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
-        let shadow = texture_load(load, true, true, 0, bias);
+        let d = object_texture_load((load.pixel_depth, drop), f.mHasAlpha, f.mCreateMipMaps, bias);
+        let shadow = object_texture_load((load.pixel_depth, 0), true, true, bias);
         load_texture(host, &mut new.mTexture, &row.names[1], &d);
         load_texture(host, &mut new.mShadowTexture, &row.names[SHADOW_TEXTURE], &shadow);
         let identity = GeTransformation::IDENTITY;

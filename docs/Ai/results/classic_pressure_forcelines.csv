@@ -1,0 +1,9 @@
+policy,seed,seat,start_ms,end_ms,samples,outmatched,empty,saving,blocked,income,urgent,sea_only,other_queue,unmatched,sea_income,sea_urgent,sea_slots
+linewatch,1176,1,3600060,9000017,311,198,87,87,70,0,36,23,88,0,0,6,s04_bronze_frigate:16 s04_bronze_galley:7
+linewatch,1182,2,3600060,9000017,279,156,110,106,106,0,38,0,32,14,0,0,
+linewatch,1180,2,3600060,9000017,213,74,37,36,36,0,25,3,27,7,0,0,s04_bronze_frigate:2 s04_bronze_galley:2 s05_byzantine_frigate:1
+linewatch,1183,2,3600060,9000017,206,73,32,27,27,0,12,,,,,,
+linewatch,1181,1,3600060,9000017,238,49,13,10,10,0,3,,,,,,
+linewatch,1175,2,3600060,9000017,243,42,21,18,18,0,7,,,,,,
+linewatch,1179,1,3600060,9000017,229,45,28,28,28,0,5,,,,,,
+linewatch,1173,1,3600060,9000017,136,29,14,14,14,0,0,,,,,,

@@ -1,5 +1,8 @@
 use super::*;
-use crate::units::{ghost_body::tests::Mock, obj_fields::GhostObj};
+use crate::units::{
+    ghost_body::tests::{nth, Mock},
+    obj_fields::GhostObj,
+};
 
 #[test]
 fn an_airport_brings_three_runways() {
@@ -28,7 +31,7 @@ fn a_granary_brings_its_farms_and_robotic_pieces_turn() {
     assert_eq!(h.records[5].1.transformation, expected.transformation);
     assert_eq!(h.records[5].1.fields.mAnimation, ANIMATION_CORNER as i32);
     preview_placement(&mut h, sim_world);
-    assert_eq!(h.placement(3).tile, crate::units::uu_tiles::slot_tile([10, 10], 2));
+    assert_eq!(h.placement(nth(3)).tile, crate::units::uu_tiles::slot_tile([10, 10], 2));
     create(&mut h, UNIT_TYPE_GRANARY, Some(PlayerHandle::fixture(9)), 0.5, true, sim_world);
     assert_eq!(h.count(), 1);
 }
@@ -49,10 +52,10 @@ fn wall_ghosts_stand_on_the_ground_of_their_tiles() {
     build_wall_ghosts(&mut h, &[[3, 4], [-1, 7]], &[2, 6], 12, Some(PlayerHandle::fixture(9)), 0., sim_world);
     assert_eq!(h.corners, [2, 6]);
     assert!(h.changed);
-    assert_eq!(h.placement(1).position(), [3.5, 4.5, 3.]);
-    assert_eq!(h.placement(2).position(), [-0.5, 7.5, 0.]);
-    assert!(h.placement(1).placeable);
-    assert!(!h.placement(2).placeable);
+    assert_eq!(h.placement(nth(1)).position(), [3.5, 4.5, 3.]);
+    assert_eq!(h.placement(nth(2)).position(), [-0.5, 7.5, 0.]);
+    assert!(h.placement(nth(1)).placeable);
+    assert!(!h.placement(nth(2)).placeable);
 }
 
 #[test]
@@ -61,9 +64,29 @@ fn nested_preview_keeps_each_wall_plan_intact() {
     let mut h = Mock { nested: Some(Box::default()), ..Default::default() };
     build_wall_ghosts(&mut h, &[[1, 2], [3, 4]], &[0, 6], 12, Some(PlayerHandle::fixture(9)), 0., sim_world);
     let inner = h.nested.as_ref().unwrap();
-    assert_eq!(inner.placement(1).tile, [77, 88]);
+    assert_eq!(inner.placement(nth(1)).tile, [77, 88]);
     assert_eq!(inner.corners, [5]);
-    assert_eq!(h.placement(1).tile, [1, 2]);
-    assert_eq!(h.placement(2).tile, [3, 4]);
+    assert_eq!(h.placement(nth(1)).tile, [1, 2]);
+    assert_eq!(h.placement(nth(2)).tile, [3, 4]);
     assert_eq!(h.corners, [0, 6]);
+}
+
+#[test]
+fn a_preview_whose_class_is_missing_makes_no_ghost() {
+    let sim_world = &mut crate::World::new();
+    let player = Some(PlayerHandle::fixture(9));
+    let mut h = Mock::default();
+    // The mock knows no class 0.
+    create(&mut h, 0, player, 0.5, false, sim_world);
+    assert_eq!((h.count(), h.edits, h.changed), (0, 0, false));
+    create_gate(&mut h, 0.25, None, player, sim_world);
+    assert_eq!((h.count(), h.edits, h.turns.len()), (0, 0, 0));
+    build_wall_ghosts(&mut h, &[[4, 5], [5, 5]], &[1, 2], 0, player, 0., sim_world);
+    assert_eq!((h.count(), h.edits, h.corners.len()), (0, 0, 0));
+    assert!(!h.locked.get());
+    // The ghosts of the preview before are gone all the same.
+    create(&mut h, 7, player, 0.5, false, sim_world);
+    assert_eq!(h.count(), 1);
+    create(&mut h, 0, player, 0.5, false, sim_world);
+    assert_eq!(h.count(), 0);
 }

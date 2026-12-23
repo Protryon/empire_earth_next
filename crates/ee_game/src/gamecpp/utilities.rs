@@ -14,6 +14,7 @@ use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
 use super::P;
+use ee_sim::ids::UnitHandleKey;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -197,7 +198,7 @@ pub fn order_at_cursor(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     screen: &Ge2DPoint,
-    unit: P,
+    unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
     let point = point_unit_or_tile(*screen, true, sim_world).position;
@@ -209,30 +210,31 @@ pub fn make_click_effect(
     _owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,
     location: &Ge3DPoint,
-    u: P,
+    unit: impl UnitHandleKey,
     sim_world: &mut ee_sim::World,
 ) {
+    let unit = unit.key();
     let mut at = *location;
-    let graphic = if u == 0 {
+    let graphic = if unit.is_none() {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
         at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
         let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
-        let target = if crate::gamecpp::gameops_direct::has_tile_node(u, sim_world) {
-            crate::gamecpp::records::complex_of_in(u, sim_world)
+        let target = if crate::gamecpp::gameops_direct::has_tile_node(unit, sim_world) {
+            crate::gamecpp::records::complex_unit(unit, sim_world)
         } else {
-            u
+            unit
         };
         at = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
         graphic
     };
     let made = super::fx_world::create(
         graphic,
-        super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
+        super::fx_world::EffectSite::UnitToPoint { unit, at, goal_index: 0 },
         sim_world,
     );
-    let local = crate::gamecpp::map::local_player(sim_world);
+    let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
     if let Some(handle) = made {
         super::fx_world::set_local(handle, id as i32, sim_world);
@@ -243,9 +245,9 @@ pub fn make_click_effect(
 pub fn first_selected_unit(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     sim_world: &ee_sim::World,
-) -> Option<u64> {
-    let player = crate::gamecpp::map::local_player(sim_world);
-    super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
+) -> Option<ee_sim::ids::UnitHandle> {
+    let player = crate::gamecpp::map::local(sim_world);
+    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
 }
 
 /// A miss still has a position and may have a closest tile. Only a direct
@@ -258,14 +260,14 @@ pub(crate) struct GroundPick<'w, T> {
 
 fn resolve_ground_pick<T>(
     world: &ee_sim::World,
-    (key, position): (P, Option<T>),
-    closest: impl FnOnce() -> (P, T),
+    (key, position): (Option<ee_sim::ids::TileHandle>, Option<T>),
+    closest: impl FnOnce() -> (Option<ee_sim::ids::TileHandle>, T),
 ) -> GroundPick<'_, T> {
-    if let Some((position, tile)) = position.zip(world.tile_by_handle(key as u64)) {
+    if let Some((position, tile)) = position.zip(world.tile_by_handle(key)) {
         return GroundPick { hit: true, position, tile: Some(tile) };
     }
     let (key, position) = closest();
-    GroundPick { hit: false, position, tile: world.tile_by_handle(key as u64) }
+    GroundPick { hit: false, position, tile: world.tile_by_handle(key) }
 }
 
 pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
@@ -273,7 +275,7 @@ pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::Worl
 }
 
 pub(super) fn point_tile_xy_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
@@ -291,7 +293,7 @@ pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim:
 }
 
 pub(super) fn point_unit_or_tile_on(
-    map: P,
+    map: Option<ee_sim::ids::MapHandle>,
     screen: Ge2DPoint,
     water: bool,
     world: &ee_sim::World,
@@ -342,7 +344,9 @@ mod tests {
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
         world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
-        let pick = resolve_ground_pick(&world, (key as P, Some([2, 4])), || panic!("unexpected fallback"));
+        let pick = resolve_ground_pick(&world, (ee_sim::ids::TileHandle::from_u64(key), Some([2, 4])), || {
+            panic!("unexpected fallback")
+        });
         assert!(pick.hit);
         assert_eq!(pick.position, [2, 4]);
         assert_eq!(pick.tile.unwrap().as_handle(), key);
@@ -356,12 +360,13 @@ mod tests {
         map.reserve_tiles(1);
         let (_, key) = map.take_next_tile(3.0).unwrap();
         world.install_map(map);
-        let pick = resolve_ground_pick(&world, (0, Some([-1, 0])), || (key as P, [0, 0]));
+        let pick =
+            resolve_ground_pick(&world, (None, Some([-1, 0])), || (ee_sim::ids::TileHandle::from_u64(key), [0, 0]));
         assert!(!pick.hit);
         assert_eq!(pick.position, [0, 0]);
         assert_eq!(pick.tile.unwrap().height(), 3.0);
 
-        let empty = resolve_ground_pick(&world, (0, None), || (0, [3, 5]));
+        let empty = resolve_ground_pick(&world, (None, None), || (None, [3, 5]));
         assert!(!empty.hit);
         assert!(empty.tile.is_none());
         assert_eq!(empty.position, [3, 5]);

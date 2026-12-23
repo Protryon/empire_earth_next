@@ -2478,9 +2478,7 @@ impl CommandPass {
                 self.recipient = Some(ActionRecipient::Order { id, linked });
                 let action = request.resolve(|| {
                     let stats = step.key.and_then(|key| step.world.units().get(key)).and_then(|u| u.unit.mStats);
-                    step.world
-                        .upgrade(crate::ids::StatsHandle::opt_u64(stats))
-                        .map_or(0., |stats| stats.fields.mMaxVelocity)
+                    step.world.upgrade(stats).map_or(0., |stats| stats.fields.mMaxVelocity)
                 }) as i32;
                 if linked {
                     actor = super::rec::complex_of(step.world, actor);
@@ -3275,7 +3273,7 @@ pub mod game {
                 unit,
                 |u| {
                     let m = &u.physical_model.location.m;
-                    ([m[0][3], m[1][3], m[2][3]], crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                    ([m[0][3], m[1][3], m[2][3]], u.unit.mStats)
                 },
                 sim_world,
             )

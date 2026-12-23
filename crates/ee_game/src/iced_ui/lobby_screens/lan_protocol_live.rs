@@ -292,8 +292,9 @@ pub fn lannet_line() -> String {
         let settings = state.staging.as_ref().map_or_else(String::new, |room| {
             let o = crate::lobby::launch::options(&room.settings);
             format!(
-                " map_size {} resources {} unit_limit {} epoch_end {} variant {} wonders {}",
+                " map_size {} map_type {} resources {} unit_limit {} epoch_end {} variant {} wonders {}",
                 o.map_size.map_or(-1, i64::from),
+                o.map_type,
                 o.resources,
                 o.unit_limit,
                 o.epoch_end,

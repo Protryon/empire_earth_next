@@ -356,7 +356,12 @@ owner of the pointers' list is `ee_game`).
 
 At a6b911c930 (landing-b20 931f3da5e6 merged), on Linux: `ee_render` 684 tests, `ee_sim`'s for storm, weather, effects
 and environment 332, `ee_game`'s for `gamecpp`, preload, input and the fixture 436 (1 ignored), clippy of the workspace
-without warnings. PICTURES_PENDING
+without warnings.
+
+The core pictures of this slice and of step 1 below, as one program (a30a8f7c0e) against the one before them
+(20261223-164916 against 20261223-115853, scenes stone, industrial, middle and revealed): 20 of 21 pictures are the same
+byte for byte. `stone-volcano-later` differs in 1,495 bytes by 2 levels at most, which it does between runs of one
+program too (below). The editor's and the nano scenes have not been compared.
 
 ## The volcano's puffs vary by themselves
 
@@ -387,8 +392,8 @@ The upper puff had 10 forms in the 15 runs. The largest difference of a colour b
 The folders are gone; what is left is how the draws reach the renderer. One step a batch, each against its own base's
 pictures, and each commit says what a mod could do or no longer do after it.
 
-1. `gestate.rs`: `SurfaceType` goes, `StageOperation` becomes the texture load's own type, `TextAlignment` moves to its
-   users.
+1. Done. `gestate.rs`: `SurfaceType` and `StageOperation` are gone (a texture load says what it wants as the renderer's
+   own `TextureRequest` and `TextureStage`), `TextAlignment` is the scenario editor's.
 2. The recorders of `ee_game`'s `ro_models.rs` (`held`), which only exist outside the tests, move into `ee_render` with
    tests that run them.
 3. The raster table (`EeGfxRaster`, 16 function pointers) goes: a draw list's replay calls the recorders. The

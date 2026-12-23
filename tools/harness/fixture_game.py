@@ -10,6 +10,7 @@ fixture_driver.py's, shared with posix_game.py.
   python -I tools/harness/fixture_game.py --exercise tour [--play-seconds 120] [--input-check]
   python -I tools/harness/fixture_game.py --exercise ai-game --ai-players 2 --map-size Small --difficulty Hard \\
          --max-game-seconds 600 --time-factor 32 --no-render --seed 2 --pt-rate 40
+  python -I tools/harness/fixture_game.py --exercise screens --part menus|save|second
   python -I tools/harness/fixture_game.py --exercise random-game --play-seconds 20 --scroll-check \\
          --zoom-captures 50 100 200
   options: [--exe EXE] [--data TREE] [--out DIR] [--timeout S] [--config block.key=VALUE ...] [--slot K]
@@ -47,6 +48,14 @@ fixture_driver.py's, shared with posix_game.py.
                from the tree's Pacific campaign), the campaign named (the fixture's medit: the editor is model-backed) and saved, a new
                campaign, the saved one selected and opened again with its two scenarios, then its Back to the menus
                ("CAMPAIGN EDITOR PASS ...")
+  screens      the way through the screens of a single player game, by their own buttons, after random-game's start.
+               --part names one of three, each under five minutes ("SCREENS <part> PASS"):
+               menus   Escape opens the pause menu; its buttons; the settings and back; the chat log
+               save    a game saved, the question before it is overwritten (no, then yes) and the save loaded, the
+                       clock running on after each; then Exit game and the save in the single player menu's list
+               second  Exit game to the summary, the single player menu and the main menu; a second random map;
+                       Resign, which leaves the halted game on the screen; Exit game from there to the main menu
+               The chat log is opened by the fixture's event: a single player game has no button for it.
   ai-game      as game_session.py's ai-game: the lobby set up (the human idles in slot 0, N computers), Start, the
                civilization timer pre-empted, played until the game ends, --max-game-seconds of game time
                (outcome time-cap) or --play-seconds of wall time
@@ -532,6 +541,184 @@ def pause_scenario(g):
                 cancel_ct=hud['ct'], resumed_ct=resumed_at['ct'], resumed_server_pt=resumed_at['server_pt'])
 
 
+# the pause menu of a single player game
+PAUSE_BUTTONS = ['exit_game', 'game_settings', 'pause_unpause', 'play_saved_game', 'play_scenario', 'resign',
+                 'restart_game', 'return_to_game', 'save_game']
+SCREENS_SAVE = '4242'
+
+
+def screen_frame(g, name):
+    """A frame for the evidence only."""
+    try:
+        fixture_driver.capture_frame(g, name)
+    except RuntimeError as error:
+        g.note(f'CAPTURE {name} skipped: {error}')
+
+
+def clock_runs(g, what, runs=True, seconds=5):
+    """The game's ticks go on, or stand still, for `seconds`."""
+    before = g.state()['telemetry']['ticks']
+    time.sleep(seconds)
+    after = g.state()['telemetry']['ticks']
+    g.note(f'CLOCK {what}: tick {before} -> {after}')
+    if (after > before) != runs:
+        raise RuntimeError(f'{what}: the clock {"stands" if runs else "runs"} (tick {before} -> {after})')
+
+
+def saved_files():
+    """The stage's saved games: {name: (size, time)}. The loader ignores the case of `Data`."""
+    return {f.name: (f.stat().st_size, f.stat().st_mtime_ns)
+            for name in ('Data', 'data') for f in (STAGE / name / 'Saved Games').glob('*.ees')}
+
+
+def pause_menu(g):
+    press(g, None, GAME, 'hud_options', (PAUSE,), 'the pause menu')
+
+
+def back_to_game(g, what):
+    """The pause menu, if the screen before left it open, closed; the clock runs on."""
+    if g.state()['form'] == PAUSE:
+        press(g, None, PAUSE, 'return_to_game', (GAME,), 'the pause menu closed')
+    g.wait(lambda s: s['form'] == GAME, f'{what}: the game on top', 20)
+    clock_runs(g, what)
+
+
+def screens_menus(g):
+    seq = g.command(f'key {GAME} 1 80')   # Escape
+    g.wait(lambda s: s['command'] >= seq and s['form'] == PAUSE, 'the pause menu by Escape', 20)
+    wait_iced_synced(g, 'the pause menu')
+    buttons = sorted(w['key'] for w in g.state()['iced'].values())
+    if buttons != PAUSE_BUTTONS:
+        raise RuntimeError(f'the pause menu has {buttons}, not {PAUSE_BUTTONS}')
+    screen_frame(g, 'pause-menu')
+    press(g, None, PAUSE, 'game_settings', (SETTINGS,), 'the settings of a running game')
+    screen_frame(g, 'settings-in-game')
+    press(g, None, SETTINGS, 'cancel', (PAUSE, GAME), 'the settings closed')
+    back_to_game(g, 'after the settings')
+    seq = g.command(f'screenevent {GAME} {EV["mg_prev"]}')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == CHAT_LOG, 'the chat log', 60)
+    wait_iced_synced(g, 'the chat log')
+    screen_frame(g, 'chat-log')
+    press(g, None, CHAT_LOG, 'close', (GAME,), 'the chat log closed')
+    back_to_game(g, 'after the chat log')
+
+
+def save_screen(g):
+    """The save screen with the name typed in."""
+    pause_menu(g)
+    press(g, None, PAUSE, 'save_game', (SAVE_GAME,), 'the save screen')
+    click_widget(g, None, SAVE_GAME, 'save_name', 'the name of the save')
+    for code in (0, *map(ord, SCREENS_SAVE)):   # 0 empties the box
+        fixture_driver._command(g, f'itype {SAVE_GAME} {code}', ('iced-typed',), 'the name of the save')
+
+
+def save_written(g, before, what):
+    """Waits for a saved game that is new or changed since `before` and whose size has settled."""
+    end = time.monotonic() + 60
+    last = None
+    while time.monotonic() < end:
+        g.check_alive()
+        new = {n: v for n, v in saved_files().items() if v[0] and before.get(n) != v}
+        if new and new == last:
+            g.note(f'SAVED {what}: {new}')
+            return
+        last = new
+        time.sleep(1)
+    raise RuntimeError(f'{what}: no saved game was written')
+
+
+def screens_save(g):
+    before = saved_files()
+    save_screen(g)
+    click_widget(g, None, SAVE_GAME, 'save', 'Save')
+    save_written(g, before, 'the first save')
+    if f'{SCREENS_SAVE}.ees' not in saved_files():
+        raise RuntimeError(f'the saves are {sorted(saved_files())}, not {SCREENS_SAVE}.ees')
+    back_to_game(g, 'after the save')
+    before = saved_files()
+    for answer in ('no', 'ok'):
+        save_screen(g)
+        press(g, None, SAVE_GAME, 'save', (MESSAGE_BOX,), 'the question before the overwriting')
+        wait_iced_synced(g, 'the question')
+        screen_frame(g, f'overwrite-{answer}')
+        press(g, None, MESSAGE_BOX, answer, (SAVE_GAME, PAUSE, GAME), f'the overwriting: {answer}')
+        if answer == 'ok':
+            save_written(g, before, 'the overwriting')
+        else:
+            time.sleep(8)
+            if saved_files() != before:
+                raise RuntimeError('the save was overwritten after a no')
+        if g.state()['form'] == SAVE_GAME:
+            press(g, None, SAVE_GAME, 'cancel', (PAUSE, GAME), 'the save screen closed')
+        back_to_game(g, f'after the overwriting: {answer}')
+    pause_menu(g)
+    press(g, None, PAUSE, 'play_saved_game', (IN_GAME_LOAD,), 'the load screen of a running game')
+    listed(g, 'load-in-game')
+    seq = click_widget(g, None, IN_GAME_LOAD, 'load', 'Load')
+    g.wait(lambda s: s['command'] >= seq and s['form'] == SPLASH, 'the loading screen', 60)
+    g.wait(lambda s: s['form'] == GAME and s['telemetry'].get('map') and s['telemetry'].get('ticks'), 'the loaded game',
+           180)
+    fixture_driver.dismiss(g, g.state())
+    clock_runs(g, 'after the load')
+    screen_frame(g, 'loaded')
+    exit_game(g, 'the loaded game', MAIN)
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
+    press(g, None, SINGLE, 'load_game', (SP_LOAD,), 'the load screen of the menus')
+    listed(g, 'load-in-menus')
+    press(g, None, SP_LOAD, 'cancel', (SINGLE,), 'the load screen closed')
+
+
+def listed(g, frame):
+    """The save is the selected line of the load screen's list."""
+    wait_iced_synced(g, 'the list of saves')
+    screen_frame(g, frame)
+    selected, lines = ui_lists(g)[4]
+    if not 0 <= selected < len(lines) or SCREENS_SAVE not in lines[selected]:
+        raise RuntimeError(f'line {selected} of {lines} is selected, not {SCREENS_SAVE}')
+
+
+def exit_game(g, what, to=SINGLE):
+    """Exit game and its yes -> the summary -> the single player menu, from which the random map was started; with
+    `to` MAIN on to the main menu."""
+    pause_menu(g)
+    press(g, None, PAUSE, 'exit_game', (MESSAGE_BOX,), f'{what}: the question of Exit game')
+    press(g, None, MESSAGE_BOX, 'ok', (POST_GAME,), f'{what}: the summary', timeout=120)
+    wait_iced_synced(g, 'the summary')
+    screen_frame(g, f'{what.replace(" ", "-")}-summary')
+    st = press(g, None, POST_GAME, 'exit', (SINGLE,), f'{what}: the summary closed', timeout=120)
+    if st['stack'] != [MAIN, SINGLE]:
+        raise RuntimeError(f'{what}: the screens after the summary are {st["stack"]}, not {[MAIN, SINGLE]}')
+    if to == MAIN:
+        press(g, None, SINGLE, 'back', (MAIN,), 'back to the main menu')
+
+
+def screens_second(g):
+    exit_game(g, 'the first game', MAIN)
+    press(g, None, MAIN, 'single_player', (SINGLE,), 'single player')
+    press(g, None, SINGLE, 'random_map', (LOBBY,), 'the second random map')
+    time.sleep(5)   # local-server readiness and queued lobby updates
+    press(g, None, LOBBY, 'start_game', (GAME,), 'the second game', timeout=150)
+    g.wait(lambda s: s['telemetry'].get('map') and s['telemetry'].get('ticks', 0) >= TOUR_HALT_GAMEPLAY_PT,
+           'the second game runs', 180)
+    fixture_driver.civ_preempt(g)
+    fixture_driver.dismiss(g, g.state())
+    g.wait(lambda s: s['form'] == GAME, 'the HUD of the second game', 30)
+    clock_runs(g, 'the second game')
+    screen_frame(g, 'second-game')
+    pause_menu(g)
+    press(g, None, PAUSE, 'resign', (MESSAGE_BOX,), 'the question of Resign')
+    press(g, None, MESSAGE_BOX, 'ok', (GAME,), 'resigned')
+    time.sleep(5)   # the resignation is a message: it takes effect some ticks later
+    clock_runs(g, 'after the resignation', runs=False, seconds=15)
+    if g.state()['form'] != GAME:
+        raise RuntimeError(f'form {g.state()["form"]} after the resignation, not the game')
+    screen_frame(g, 'resigned')
+    exit_game(g, 'the resigned game', MAIN)
+
+
+SCREENS_PARTS = dict(menus=screens_menus, save=screens_save, second=screens_second)
+
+
 def tour(g, a, summary):
     results = summary['milestones']
     if a.exercise == 'tour':
@@ -577,6 +764,10 @@ def tour(g, a, summary):
     g.note('GAME LAUNCHED: world rendered; physics ticks advancing')
     if a.pause_scenario:
         summary['pause_scenario'] = pause_scenario(g)
+    if a.exercise == 'screens':
+        fixture_driver.focus_game(g)
+        SCREENS_PARTS[a.part](g)
+        g.note(f'SCREENS {a.part} PASS')
     if a.play_seconds:
         played = fixture_driver.play(g, a, ai_game=False)
         summary['play'] = {k: v for k, v in played.items() if k != 'samples'}
@@ -2416,7 +2607,7 @@ def run(a):
             summary['result'] = 'PASS'
         elif a.exercise == 'sp-shells':
             sp_shells(g, a, summary)
-        elif a.exercise in ('tour', 'random-game'):
+        elif a.exercise in ('tour', 'random-game', 'screens'):
             tour(g, a, summary)
         elif a.exercise == 'editor':
             editor(g, a, summary)
@@ -2455,7 +2646,7 @@ def run(a):
             pass
         summary['log'] = g.log_lines
         (out / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-    line = f'RESULT {summary["result"]} {a.exercise}'
+    line = f'RESULT {summary["result"]} {a.exercise}' + (f' {a.part}' if a.part else '')
     if a.exercise == 'ai-game' and 'outcome' in summary:
         line += (f' outcome {summary["outcome"]} PT {summary["final_pt"]} game_s {(summary["game_ms"] or 0) // 1000}'
                  f' units {[p["units"] for p in summary["players"]]} alive_computers {summary["alive_computers"]}'
@@ -2477,8 +2668,9 @@ def main():
     ap.add_argument('--out', help='the evidence directory (default build/fixture_game/<time>[-s<K>])')
     ap.add_argument('--slot', type=int, help='the harness slot (default EE_HARNESS_SLOT; tools/harness/slot.py)')
     ap.add_argument('--exercise', choices=['menu', 'sp-shells', 'tour', 'random-game', 'editor', 'ai-game', 'scenes',
-                                           'iced'],
+                                           'iced', 'screens'],
                     default='tour')
+    ap.add_argument('--part', choices=list(SCREENS_PARTS), help='screens: the part to run')
     ap.add_argument('--scenes', metavar='SET:SESSION',
                     help='scenes: the reference session to play (render_scenes.py SETS; tools/render_compare.py)')
     ap.add_argument('--timeout', type=float, default=1800, help='wall seconds the whole run may take')
@@ -2545,9 +2737,11 @@ def main():
         ap.error(f'--cast: unknown calamities {unknown} (known: {", ".join(fixture_driver.CALAMITIES)})')
     if a.pause_scenario and a.exercise not in ('tour', 'random-game'):
         ap.error('--pause-scenario needs --exercise tour or random-game')
+    if (a.exercise == 'screens') != bool(a.part):
+        ap.error(f'--exercise screens needs --part {"|".join(SCREENS_PARTS)}, and no other exercise takes it')
     if a.input_check and not a.play_seconds:
         ap.error('--input-check needs --play-seconds')
-    if a.exercise in ('tour', 'random-game') and a.play_seconds is None:
+    if a.exercise in ('tour', 'random-game', 'screens') and a.play_seconds is None:
         a.play_seconds = 0
     if a.exercise == 'iced' and a.seed is None:
         a.seed = 2

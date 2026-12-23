@@ -427,7 +427,7 @@ impl Driver {
                 ee_sim::units::placement::link_in(
                     &mut world,
                     UnitHandle::from_u64(handle).unwrap(),
-                    ee_sim::units::placement::HEAD,
+                    ee_sim::world::unit::Before::Head,
                 );
                 handle
             })

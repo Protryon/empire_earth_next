@@ -996,7 +996,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         let group = world.groups_mut().alloc(Default::default());
         player.objects.mActiveGroup = Some(group);
-        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
+        header.rts.mPlayers[1] = Some(world.name_player(&mut player));
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
         let class = ClassId::new(1);

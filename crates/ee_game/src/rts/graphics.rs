@@ -288,8 +288,6 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
 pub struct GraphicsWorker {
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
-    /// message 0x40a
-    pub mIsSlowPlayback: bool,
     /// message 0x502: the frame lock mode ([`crate::gamecpp::graphics`])
     pub(crate) lock_mode: i32,
     /// the changes asked of the scene since the last frame, in their order
@@ -312,7 +310,6 @@ impl GraphicsWorker {
     pub(crate) fn new(signals: Arc<GraphicsSignals>) -> Self {
         Self {
             mIsQuitting: false,
-            mIsSlowPlayback: false,
             lock_mode: 0,
             scene_changes: Vec::new(),
             signals,
@@ -530,7 +527,7 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, worker: &GraphicsWorker) {
     drop(leftovers);
 }
 
-/// `RTSGraphics::HandleMessage`: quit, pause and resume, the render objects, the slow playback flag.
+/// `RTSGraphics::HandleMessage`: quit, pause and resume, the render objects.
 pub fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
     match message {
         MESSAGE_QUIT => worker.mIsQuitting = true,
@@ -543,7 +540,6 @@ pub fn handle_message(worker: &mut GraphicsWorker, message: u32, first: usize) {
         }
         0x405 => drop(worker.mRenderObjects.pop()),
         0x406 => worker.mRenderObjects.clear(),
-        0x40a => worker.mIsSlowPlayback = first != 0,
         _ => {}
     }
 }
@@ -808,7 +804,7 @@ pub fn render_direct(worker: &mut GraphicsWorker, draw_mouse: bool, show_scene: 
 pub fn objects_pass_direct(system: &mut FrameSystem, worker: &mut GraphicsWorker, which: RenderPass) {
     let GraphicsWorker { session, mRenderObjects: objects, frame, .. } = worker;
     let (owner, session) = session.as_ref().expect("graphics session");
-    objects_pass(system, &mut Ffi, objects, frame.map != 0, which, |g, kind, pass| {
+    objects_pass(system, &mut Ffi, objects, frame.map.is_some(), which, |g, kind, pass| {
         crate::rts::render_objects::pass(g, frame, owner, session, kind, pass)
     })
 }
@@ -1051,10 +1047,9 @@ mod tests {
     fn messages_set_the_flags() {
         let mut f = worker();
         handle_message(&mut f, 0x403, 0);
-        handle_message(&mut f, 0x40a, 7);
         handle_message(&mut f, 0x401, 0);
         assert!(!f.signals.pause.paused());
-        assert!(f.mIsSlowPlayback && f.mIsQuitting);
+        assert!(f.mIsQuitting);
     }
 
     #[test]
