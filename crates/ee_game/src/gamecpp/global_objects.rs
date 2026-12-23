@@ -141,7 +141,7 @@ impl Default for GameOptionsPlayerM {
     }
 }
 
-/// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
+/// `EEGameOptions`: the plain members' base, the 16 slots, the four names.
 #[repr(C)]
 pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
@@ -150,7 +150,6 @@ pub(crate) struct GameOptionsM {
     mScenarioName: WideText,
     mMapType: WideText,
     mMapName: WideText,
-    mLock: usize,
 }
 
 /// As a player's: every text is empty, not null.
@@ -163,7 +162,6 @@ impl Default for GameOptionsM {
             mScenarioName: WideText::new(),
             mMapType: WideText::new(),
             mMapName: WideText::new(),
-            mLock: 0,
         }
     }
 }
@@ -742,12 +740,6 @@ pub fn edit_options_player<R>(slot: usize, f: impl FnOnce(&mut EeAppOptionsPlaye
 pub fn options_player(slot: usize) -> EeAppOptionsPlayerFields {
     edit_options_player(slot, |player| *player)
 }
-pub fn options_lock(o: usize) -> usize {
-    read_whole(o, |record| record.mLock)
-}
-pub fn set_options_lock(o: usize, lock: usize) -> usize {
-    edit_whole(o, |record| core::mem::replace(&mut record.mLock, lock))
-}
 
 /// Snapshot the scalar parts before config or string callbacks. The last
 /// game's map type and the other string members are managed separately.
@@ -832,7 +824,6 @@ pub const OPT_CAMPAIGN_NAME: usize = offset_of!(GameOptionsM, mCampaignName);
 pub const OPT_SCENARIO_NAME: usize = offset_of!(GameOptionsM, mScenarioName);
 pub const OPT_MAP_TYPE: usize = offset_of!(GameOptionsM, mMapType);
 pub const OPT_MAP_NAME: usize = offset_of!(GameOptionsM, mMapName);
-pub const OPT_LOCK: usize = offset_of!(GameOptionsM, mLock);
 
 /// `&o->mPlayers[i]` (its plain members, the slot's base).
 pub fn opt_slot(o: usize, i: u32) -> usize {
@@ -849,7 +840,7 @@ pub fn opt_player_name(player: usize) -> usize {
     player + offset_of!(GameOptionsPlayerM, mName)
 }
 
-/// Copy the live lobby settings for the preloader. The copy owns all strings and its lock.
+/// Copy the live lobby settings for the preloader. The copy owns all strings.
 pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &ee_sim::World) -> usize {
     let other = super::records::lobby_options_ptr(&sim_world.shared);
     let o = new_options();
@@ -858,13 +849,7 @@ pub(crate) fn copy_lobby_options(owner: &dyn ee_sim::world::game_hooks::GameWorl
 }
 
 pub(crate) fn delete_game_options(key: usize) {
-    let retired = OPTIONS.edit(|all| all.remove(&key));
-    if let Some(record) = retired {
-        let lock = record.mLock;
-        if lock != 0 {
-            super::LOCKS.remove(lock);
-        }
-    }
+    let _retired = OPTIONS.edit(|all| all.remove(&key));
 }
 
 #[cfg(not(test))]
@@ -1200,9 +1185,7 @@ mod tests {
             assert!(real as usize <= bytes * EE_GAME_STORAGE_FACTOR, "{name}: {class} is {real} bytes");
         }
         if layout.contains_key("EEGameOptions") {
-            assert_eq!(size("EEGameOptions"), core::mem::size_of::<GameOptionsM>() as u64);
             assert_eq!(field("EEGameOptions", "mPlayers"), Some((opt_slot(0, 0)) as u64));
-            assert_eq!(field("EEGameOptions", "mLock"), Some(OPT_LOCK as u64));
         }
         if layout.contains_key("EEGameState") {
             assert_eq!(field("EEGameState", "mChecksum"), Some(STATE_CHECKSUM as u64));

@@ -399,16 +399,6 @@ impl Drop for OwnedSpec {
     }
 }
 
-/// Locks or unlocks `gWorld.mLobbyOptions`'s write lock.
-pub(crate) fn entry_options_write_lock(lock: bool, shared: &ee_sim::world::game_hooks::SharedWorld) {
-    let l = ts_lock(global_objects::options_lock(records::lobby_options_ptr(shared)));
-    if lock {
-        l.write_lock();
-    } else {
-        l.write_unlock();
-    }
-}
-
 /// Allocates a new `FSFileSpec` handle.
 pub(crate) fn file_spec_new() -> FileHandle {
     ee_base::fs::path_obj::spec_object_new()
@@ -580,14 +570,6 @@ pub(crate) fn window_os_op(op: u8) {
     }
     #[cfg(test)]
     let _ = op;
-}
-
-static LOCKS: slots::Slots<ee_base::ts::ReadWriteLock> = slots::Slots::new();
-pub(super) fn new_lock() -> P {
-    LOCKS.insert(ee_base::ts::ReadWriteLock::new())
-}
-pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
-    LOCKS.get(lock).expect("live session lock")
 }
 
 /// The game window: None before it is made and after it is deleted.

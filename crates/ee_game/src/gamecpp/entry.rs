@@ -369,14 +369,14 @@ fn load_game(owner: &'static crate::sim_world::WorldCell, name: &[u8], sim_world
         }
     };
     if opened == ENTRY_OK {
-        super::entry_options_write_lock(true, &sim_world.shared);
+        owner.lobby_lock.write_lock();
         super::options::set_lobby_defaults(owner, super::records::lobby_options_ptr(&sim_world.shared), sim_world);
         crate::gamecpp::records::edit_lobby_options(&sim_world.shared, |r| r.mLoadType = 2);
         let map_type = super::records::world_handle(&sim_world.shared)
             + core::mem::offset_of!(gobj::WorldM, mLobbyOptions)
             + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &file_bytes);
-        super::entry_options_write_lock(false, &sim_world.shared);
+        owner.lobby_lock.write_unlock();
         crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
         super::entry_new_server(owner);
         if let Some(s) = super::net::global().server {

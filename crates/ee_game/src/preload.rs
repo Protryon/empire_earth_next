@@ -196,7 +196,7 @@ fn load_game(
         if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
         {
-            crate::gamecpp::state::set_default_scenario(&owner.shared());
+            crate::gamecpp::state::set_default_scenario(owner);
         }
         if clear_world {
             // `gGraphics->PostReleaseScene()`

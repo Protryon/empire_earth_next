@@ -828,7 +828,6 @@ fn load_game(
     // The destination owns every restored chunk and, on a reload,
     // the subsequent teardown and installation of the new game.
     let mut result = None;
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_lock();
     super::state::initialize(state);
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
         crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
@@ -854,7 +853,6 @@ fn load_game(
         let value = result.is_some();
         crate::gamecpp::records::edit_state(st, |r| r.mIsLoadedGame = value)
     };
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).write_unlock();
     result
 }
 

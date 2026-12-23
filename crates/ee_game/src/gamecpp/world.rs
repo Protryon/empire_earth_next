@@ -809,8 +809,6 @@ pub(crate) fn start_game(
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let mut moved = false;
     sim_world.stats_history = Default::default();
-    // SAFETY: the state's lock, made by its constructor
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_lock();
     crate::ui_runtime::ui_objects::ui_set_load_progress(0.5);
     super::options::assign(
         owner,
@@ -1001,7 +999,6 @@ pub(crate) fn start_game(
         super::persist_parts::with_pch(helper, |c| c.calamities = Some(list));
     }
     progress(26);
-    super::ts_lock(crate::gamecpp::records::state_record(st).mLock as P).read_unlock();
     super::music_io::request_intensity(1);
     #[cfg(not(test))]
     super::music_io::request_start();

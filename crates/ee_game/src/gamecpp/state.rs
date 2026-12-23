@@ -177,10 +177,6 @@ impl StagedGame {
 pub(crate) fn initialize(state: StagedGame) {
     let st = state.address();
     crate::gamecpp::records::edit_state(st, |t| {
-        if t.mLock == 0 {
-            // the state's read-write lock, made once (TSLockable's constructor until LLE/UI round 13)
-            t.mLock = super::new_lock() as _;
-        }
         t.mGameSpeed = 1.0;
         t.mMap = 0;
         t.mZoom = 1.0;
@@ -823,8 +819,9 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
 /// The lobby has its own lock. Finish the world edit before acquiring it.
 /// Dropping only the writer here used to let a UI command take the gate
 /// while the loader still held the store, blocking both on reacquisition.
-pub(crate) fn set_default_scenario(shared: &ee_sim::world::game_hooks::SharedWorld) {
-    super::entry_options_write_lock(true, shared);
+pub(crate) fn set_default_scenario(owner: &crate::sim_world::WorldCell) {
+    let shared = &owner.shared();
+    owner.lobby_lock.write_lock();
     // SAFETY: the lobby's options
     super::records::edit_lobby_options(shared, |lobby| lobby.mLoadType = 1);
     let mut full = b"ScenDefault".to_vec();
@@ -832,7 +829,7 @@ pub(crate) fn set_default_scenario(shared: &ee_sim::world::game_hooks::SharedWor
     let map_type =
         super::records::world_handle(shared) + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
     wstr::assign(map_type, &full);
-    super::entry_options_write_lock(false, shared);
+    owner.lobby_lock.write_unlock();
 }
 
 /// Create's C++ locals (made before the first call, as the C++'s were).
