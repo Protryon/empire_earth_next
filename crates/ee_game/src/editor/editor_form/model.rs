@@ -109,6 +109,8 @@ pub(crate) struct EditorModel {
     pub object_mode: crate::editor::editor_object::ObjectMode,
     pub trigger_area: crate::editor::editor_area::TriggerArea,
     pub panel: [f32; 4],
+    /// The mods' rows and controls.
+    pub mods: std::sync::Arc<crate::editor::editor_mods::ModPanel>,
 }
 
 /// A completed load hides the status while retaining the last text for label queries.

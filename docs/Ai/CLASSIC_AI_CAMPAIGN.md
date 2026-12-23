@@ -2,12 +2,21 @@
 
 ## Retesting close decisions
 
+[Remembering a retreat destination](CLASSIC_RETREAT_ROLLS.md)
+cut citizen deaths from 1,680 to 1,190 over twelve games
+on three exposed maps. With ordinary draws alone they
+rose from 342 to 343. The change also cost 81 extra
+soldiers over the twelve games. The fresh test uses
+the same rule without the Temple changes.
+
 [Clearing a dock](CLASSIC_DOCK_TIMING.md) after 90
 seconds raised mean fishing deliveries by minute 60
 from 468 to 1,671 on eight known stalls. Waiting three
 minutes also worked on every stall and avoided an
-unnecessary move on 1300 P1. Both timers still need
-independent comparisons on unselected maps.
+unnecessary move on 1300 P1. The [90-second screen](CLASSIC_DOCK_FRESH.md)
+found two long stalls and that slow launch on 128 maps.
+Deaths fell on ordinary draws alone and rose across four
+rolls. Keep the longer timer for a separate fresh test.
 
 [Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
 before buying emergency troops recovered a Bronze arrival.

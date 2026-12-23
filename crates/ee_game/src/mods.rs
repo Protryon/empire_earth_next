@@ -16,9 +16,22 @@ use ee_data::traits::{CivilizationMods, Retexture, TextureLayer};
 use ee_data::unit_roles::SetRoles;
 use ee_mods::manifest::{self, Mod};
 
+#[cfg(not(test))]
+pub(crate) mod editor;
 pub(crate) mod presentation;
 pub(crate) mod running;
 pub(crate) mod textures;
+
+/// The scenario editor for the handlers of what this machine shows, while it is open.
+fn open_editor(world: &ee_sim::World) -> Option<Box<dyn ee_mods::editor::Editor + '_>> {
+    #[cfg(not(test))]
+    return editor::open(world);
+    #[cfg(test)]
+    {
+        let _ = world;
+        None
+    }
+}
 
 /// Where the mods' media go in the forms the game reads, a folder for each mod, in the Mods folder.
 const IMPORTED: &str = ".imported";

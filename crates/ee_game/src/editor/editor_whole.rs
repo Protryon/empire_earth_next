@@ -22,6 +22,7 @@
 
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
+use ee_mods::editor::UnitPlace;
 use ee_sim::ids::{PlayerId, SavedUnitId};
 use ee_sim::units::map_save::GridHeader;
 use ee_sim::World;
@@ -78,6 +79,8 @@ pub trait ActionHost: PlacementHost {
     /// Fill the left or the right tech list with the lines `first..=last`.
     fn fill_tech_list(&mut self, left: bool, first: i32, last: i32, world: &mut World);
     fn rotate_selection(&mut self, yaw: f32, world: &mut World);
+    /// Put the units that can turn at their places, turned to their facings.
+    fn place_units_at(&mut self, places: &[UnitPlace], world: &mut World);
     /// `EESEADeleteUnit::Virtual4`'s deletion (`editor_actions::delete_units` over the selection's host).
     fn delete(&mut self, what: SeuDelete, world: &mut World);
     /// Highlight the rectangle left, top, right, bottom.
@@ -193,6 +196,10 @@ pub enum SewKind {
         gates: Vec<SewGate>,
     },
     PlaceUnit(SepPlace),
+    /// The units that a mod gave places.
+    PlaceUnitsAt {
+        places: Vec<UnitPlace>,
+    },
     MoveUnit(SepMove),
     DeleteUnit {
         id: SavedUnitId,
@@ -425,6 +432,7 @@ impl SewAction {
                 h.select_unit_type(world);
             }
             SewKind::PlaceUnit(place) => place.run(h, world),
+            SewKind::PlaceUnitsAt { places } => h.place_units_at(places, world),
             SewKind::MoveUnit(moving) => moving.run(h, world),
             SewKind::DeleteUnit { id, player } => {
                 if let Some(player) = *player {
@@ -774,6 +782,9 @@ mod tests {
         }
         fn store_tab(&mut self, _: &mut World) {
             self.note("store tab");
+        }
+        fn place_units_at(&mut self, places: &[UnitPlace], _: &mut World) {
+            self.note(format!("place {places:?}"));
         }
         fn in_editor(&self) -> bool {
             true

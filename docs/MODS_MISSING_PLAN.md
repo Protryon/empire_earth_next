@@ -1,6 +1,6 @@
 # The mod features still missing: plan
 
-Status (2026-12-23): stages 8 to 14 are done (of 13, what it says below), 15 is a plan. Stages 1 to 7 are done too
+Status (2026-12-23): stages 8 to 15 are done. Stages 1 to 7 are done too
 ([OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md) section 5); what works today is in [MODS.md](MODS.md). Compared
 with OpenEE64 `develop` 3bbb546d (2026-12-18).
 
@@ -10,8 +10,6 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 
 | Missing | What it is for | Public mods that use it |
 |---|---|---|
-| `refill`, `scroll_camera` and `string` of `ee.ui` | Smaller helps for a mod's screens | none |
-| 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
 | `ee.net`, `ee.machine` | NeoEE's CD key service | NeoEE |
 | Native modules, function overrides | Replacing the engine's C++ | none of the script mods |
 
@@ -88,8 +86,8 @@ the same tick on every machine. It is of size M alone, and useful with `command_
 ([MODS.md](MODS.md) "Commands").
 
 The core of `ee.ui` follows the first of the three ways below. **Built** ([MODS.md](MODS.md) "Screens"), with the
-alerts, top buttons and resources of the game's panels ("The game's panels"), but for the functions of the scenario
-editor. Mods also hear the game's own forms open and close, and open theirs over the menus.
+alerts, top buttons and resources of the game's panels ("The game's panels"). Mods also hear the game's own forms open
+and close, and open theirs over the menus.
 
 `ee.ui` describes screens as rows of the original toolkit's tables (`form`, `control`, a free place on a form). That
 toolkit is gone here; the screens are iced. Three ways:
@@ -110,7 +108,7 @@ Done ([MODS.md](MODS.md) "The civilization builder", "A unit's roles").
 
 ### Stage 15: scenario editor
 
-No public mod uses it, and it is as large as the screens. Leave it until someone asks.
+Done ([MODS.md](MODS.md), "The scenario editor").
 
 ## 3. Not planned
 
@@ -123,7 +121,7 @@ No public mod uses it, and it is as large as the screens. Leave it until someone
 
 ## 4. Order
 
-8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 on request.
+8, 9, 10, 11, then `ee.command` and the mod's own screens (13), 12, 14. Stage 15 is done.
 
 - 8 first: it is the only gap a public mod's content meets, and it is small.
 - 9 and 10 next: they make more mods possible with rules we already have as data, and keep the format from drifting.

@@ -4,7 +4,8 @@
 delays restored fishing on every old stall. The shorter
 delay brought in more food and more towns reached Bronze.
 A slow launch on a new map also triggered it unnecessarily.
-Use the independent coast screens before choosing a default.
+The [first independent screen](CLASSIC_DOCK_FRESH.md)
+found two long stalls and one slow launch in 128 openings.
 
 ## Does the release still work?
 
