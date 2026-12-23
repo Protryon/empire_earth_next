@@ -67,7 +67,8 @@ message, M about stage 3 (media), L about stage 5 (events), XL more than any sta
 ### Stage 10: API version and drift check
 
 Done: `ee_mods::API_VERSION`, and `tools/eedata/mod_names.txt` with part (d) of `eedata.py check` (docs/MODS.md "The
-API's version"). Not on the list: the members of `ee` and of its handles, which the tests of `ee_mods` use by name.
+API's version"). The members of `ee` are on the list; those of its handles are not: the tests of `ee_mods` use them by
+name.
 
 ### Stage 11: presentation
 
