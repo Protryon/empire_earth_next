@@ -454,3 +454,29 @@ fn a_mod_that_only_follows_a_form_of_the_games_has_its_scripts() {
     handlers.follow_game_forms(None, &[(number(&loaded, "Main Menu Screen"), 1)]);
     assert_eq!(handlers.take_log(), ["one: there"]);
 }
+
+#[test]
+fn a_form_over_the_whole_screen_covers_a_window_of_any_shape() {
+    let lua = r#"
+        ee.ui.form("Whole", { based_on = "Diplomacy Screen", left_offset = 0, right_offset = 1, top_offset = 0,
+            bottom_offset = 1 })
+        background "Whole: Diplomacy Background" {
+            left_offset_type = 0, left_offset = 0, right_offset_type = 3, right_offset = 0, attribute1 = 0,
+        }
+        ee.ui.form("Part", { based_on = "Diplomacy Screen", left_offset = 0.25, right_offset = 0.75 })
+        background "Part: Diplomacy Background" { attribute2 = 1 }
+    "#;
+    let loaded = run("whole", "", lua);
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    let [whole, part] = &loaded.screens.forms[..] else { panic!("{:?}", loaded.screens.forms) };
+    let wide = Window { width: 1536.0, height: 768.0, designed: (1024.0, 768.0) };
+    assert_eq!(whole.area(&wide), [0.0, 0.0, 1536.0, 768.0]);
+    let [left, _, right, _] = part.area(&wide);
+    assert_eq!((left, right), (512.0, 1024.0));
+    // a panel without its frame is a plain one
+    let ground = &whole.backgrounds[0];
+    assert_eq!(ground.kind, BackgroundKind::Plain);
+    let [left, _, right, _] = wide.area(&ground.place);
+    assert_eq!((left, right), (0.0, 1536.0));
+    assert_eq!(part.backgrounds[0].kind, BackgroundKind::Panel { large_corners: true });
+}

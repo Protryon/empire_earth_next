@@ -385,7 +385,12 @@ ee.on("command_buttons", function(unit) ee.ui.open("Market", { pause = true }) e
   (`texture`, `rect = { left, top, right, bottom }`), a `picture` of a unit, a technology or a button, a `text`, or an
   `area` that answers the pointer. It has `at`, `size`, `color`, `opacity`, `saturation`, `fill`, `round` and `name`; an
   area has a `tip`. Sizes are in the form's pixels, or in the window's with `pixels = true`. The mouse's wheel over the
-  art moves the slider that `wheel` names.
+  art moves the slider that `wheel` names. A `rect` is in the texture's own pixels, and the game's button pictures are
+  64 or 128 wide: `picture` takes the whole of one.
+- **Place:** a form keeps the shape that it was designed in, in the middle of the window. One whose offsets go from 0 to
+  1 covers a window of any shape. An offset of type 0 is measured from the window's left or top edge, of type 3 from its
+  right or bottom edge, of type 4 as a part of the design. A framed background has edges with `attribute1`, large
+  corners with `attribute2`, and is plain with neither.
 - `ee.ui.on(name, event, function)`: a control's events are `click`, `press`, `right_click`, `double_click`, `checked`,
   `unchecked`, `changed`, `enter` (in an edit box), `over` and `out`; a form's are `open`, `close`, `tick` (the game
   went on) and `command` (a command of the mod has run). The function gets the name, the event, and a slider's value or
