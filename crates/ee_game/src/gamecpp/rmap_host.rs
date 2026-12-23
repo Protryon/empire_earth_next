@@ -225,9 +225,11 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
     let mods = crate::mods::active();
     let directories = script_directories();
     let of_mods = mods.maps();
+    let rules = super::options::option_rules();
+    let left_out = |name: &[u8]| rules.maps_left_out.iter().any(|left| left.eq_ignore_ascii_case(name));
     let of_game = game_scripts().into_iter().filter(|file| {
         let name = &file[..file.len().saturating_sub(b".rmv".len())];
-        mods.has_map(name) && !of_mods.iter().any(|map| name.eq_ignore_ascii_case(map.as_bytes()))
+        !left_out(name) && !of_mods.iter().any(|map| name.eq_ignore_ascii_case(map.as_bytes()))
     });
     let files: Vec<Vec<u8>> = of_mods.iter().map(|map| format!("{map}.rmv").into_bytes()).chain(of_game).collect();
     let mut list = Vec::new();

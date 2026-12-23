@@ -35,6 +35,9 @@ pub enum KeyKind {
     UiManager,
     Archive,
     Campaign,
+    CalamityClass,
+    CalamityHelper,
+    Environment,
 }
 
 /// A key type whose values come from a [`KeyIssuer`].

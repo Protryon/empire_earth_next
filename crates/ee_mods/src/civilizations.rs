@@ -5,7 +5,6 @@
 use crate::database::{Database, TECH_TREE, UNITS};
 use crate::kinds::KindId;
 use crate::manifest::{find_file, Mod};
-use crate::map_size::MapSize;
 use crate::table::{ModTable, Serial, Value};
 use crate::things::{Arg, Done, Key, RowRef, Things, EPOCH_GIVEN};
 use crate::upgrade_line::{technology, BUTTONS};
@@ -31,10 +30,8 @@ pub struct Declarations {
     civilizations: Vec<Civilization>,
     /// The premade civilizations scripts have a handle of, by their files' names.
     named: Vec<String>,
-    /// The random maps that are not offered, by their scripts' names.
-    pub maps_left_out: Vec<String>,
-    /// The map sizes that scripts added (`map_size`), in the order the game numbers them.
-    pub map_sizes: Vec<MapSize>,
+    /// The map sizes that scripts added (`rules`): the mod's id, and the name.
+    pub map_sizes: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -170,16 +167,6 @@ impl Things {
             return Err(format!("ee.civilization(\"{file}\"): no premade civilization of that file"));
         }
         Ok(self.premade_handle(file))
-    }
-
-    /// `ee.leave_out_maps { "Mars", ... }`: random maps by their scripts' names.
-    pub fn leave_out_maps(&mut self, m: &Mod, maps: &Arg) -> Done<()> {
-        let what = "ee.leave_out_maps { \"a random map's name\", ... }";
-        simulation_only(m, "ee.leave_out_maps()")?;
-        table(maps, what)?;
-        let names: Option<Vec<String>> = places(maps).into_iter().map(Arg::text).collect();
-        self.declared.maps_left_out.extend(names.ok_or(what)?);
-        Ok(())
     }
 
     /// `civilization:tag("england")`

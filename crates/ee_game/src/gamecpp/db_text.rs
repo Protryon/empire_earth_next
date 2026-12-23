@@ -323,10 +323,13 @@ pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
 pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
     let mut rules = super::database::data().rules.clone();
     let res = with_content(br"db\", |c| rules.load(c));
-    crate::lobby::strings::set_map_sizes(rules.game_options.map_sizes.iter().map(|size| {
-        let title = u16::try_from(size.name_id).ok().and_then(ee_base::util::strings::resource_string);
-        title.unwrap_or_default().to_string()
-    }));
+    if crate::mods::table("gameoptions").is_some() {
+        let titles = rules.game_options.map_sizes.iter().map(|size| {
+            let title = u16::try_from(size.name_id).ok().and_then(ee_base::util::strings::resource_string);
+            title.unwrap_or_default().to_string()
+        });
+        crate::lobby::strings::set_map_sizes(titles.collect());
+    }
     super::database::edit(|data| data.rules = rules);
     if let Err(err) = res {
         let mut m = b"db\\".to_vec();

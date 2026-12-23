@@ -44,6 +44,13 @@ impl EditorRegistry {
         self.state().current.clone()
     }
 
+    /// The editor `form`, also while its resources are released, as long as it is the current one.
+    pub(crate) fn find(&self, form: FormKey) -> Option<Arc<EditorForm>> {
+        let state = self.state();
+        let current = || state.current.as_ref().filter(|editor| editor.shell() == form);
+        state.by_form.get(&form).or_else(current).cloned()
+    }
+
     /// The tab `page` of the editor `form`. A command without a form means the current editor, also while
     /// the world stack is still opening it.
     pub(crate) fn tab(&self, form: Option<FormKey>, page: EditorPage) -> Option<TabKey> {
@@ -113,6 +120,8 @@ mod tests {
                         assert!(core::ptr::eq(editor, released));
                         assert_eq!(registry.read(form(12), EditorForm::shell), None);
                         assert!(Arc::ptr_eq(&old.upgrade().unwrap(), &registry.current().unwrap()));
+                        assert!(core::ptr::eq(released, registry.find(form(12)).unwrap().as_ref()));
+                        assert!(registry.find(form(13)).is_none());
                         registry.register(form(12), Default::default());
                     })
                     .unwrap();
@@ -124,8 +133,9 @@ mod tests {
             .unwrap();
         assert!(old.upgrade().is_none());
         assert_eq!(registry.current().unwrap().shell(), form(12));
+        assert!(Arc::ptr_eq(&registry.find(form(12)).unwrap(), &registry.current().unwrap()));
         registry.destroy(form(12), |_| {}).unwrap();
-        assert!(registry.current().is_none());
+        assert!(registry.current().is_none() && registry.find(form(12)).is_none());
         assert_eq!(registry.destroy(form(12), |_| panic!("released twice")), None);
     }
 }

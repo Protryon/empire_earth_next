@@ -1,0 +1,27 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -219,8 +219,10 @@
+     -- (with the manifest's sees_all the odds count every raider, seen or not, as the classic's: ai.enemy_force; the
+     -- fighters still go for the raiders seen)
++    local force = #raiders
+     if memory.t.sees_all and ai.enemy_force ~= nil then
+         local n, ahp, aat = ai.enemy_force(attacker_player, x, y, MILITIA_RANGE)
+         if n ~= nil and n > 0 then
+             rhp, rat = ahp, aat
++            if targeted_retreat(memory) then force = math.max(force, n) end
+         end
+     end
+@@ -232,5 +234,5 @@
+     -- points cannot absorb the damage being dealt to field workers.
+     local remote = remote_raid(memory, victim)
+-    local army_only = memory.cp and memory.cp.era >= ERA.copper and #raiders > MAX_RAIDERS
++    local army_only = memory.cp and memory.cp.era >= ERA.copper and force > MAX_RAIDERS
+     -- A lone warship can bombard the shore. Citizens sent to fight
+     -- it bunch up at the water's edge. Keep them out of the attack
+@@ -264,5 +266,5 @@
+             local u = ai.unit(id)
+             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
+-                if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
++                if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
+                     hp, at = hp + (u.hp or 0), at + u.attack
+                 end

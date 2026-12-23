@@ -1726,12 +1726,9 @@ pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
             selection_text(list.selected.map(|i| i as u32))
         );
         #[cfg(not(test))]
-        for row in crate::editor::editor_players::tech::live::marks(
-            list,
-            side,
-            model.player_selector.index() as u32,
-            sim_world,
-        ) {
+        for row in
+            crate::editor::editor_players::tech::live::marks(list, side, model.player_selector.player(), sim_world)
+        {
             s += &format!(" {row}");
         }
         s += " ids";

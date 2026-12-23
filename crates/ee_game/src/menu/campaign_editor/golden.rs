@@ -61,9 +61,9 @@ struct Driver {
     password: Vec<u8>,
     last_error: Vec<u8>,
     list_ok: bool,
-    questions: Vec<(u32, Option<u32>)>,
+    questions: Vec<(CampaignEditorEvent, Option<CampaignEditorEvent>)>,
     messages: Vec<bool>,
-    posted: Vec<u32>,
+    posted: Vec<CampaignEditorEvent>,
     /// the screen's model, taking each control call as the fakes take it
     shadow: Model,
 }
@@ -212,7 +212,7 @@ impl CampaignEditorHost for Driver {
     }
     fn post_save_continuation(&mut self) {
         self.line(b"post null");
-        self.posted.push(EE_SCREENS_CE_SAVE_CONTINUED);
+        self.posted.push(CampaignEditorEvent::SaveContinued);
     }
     fn close_screen(&mut self) {
         self.line(b"closeform null");
@@ -327,11 +327,13 @@ impl CampaignEditorHost for Driver {
             format!("' 1 24 1 {}", (prompt != CampaignPrompt::Delete) as u8).as_bytes(),
         ]));
         self.questions.push(match prompt {
-            CampaignPrompt::Open => (EE_SCREENS_CE_SAVE_BEFORE_OPEN, Some(EE_SCREENS_CE_DISCARD_BEFORE_OPEN)),
-            CampaignPrompt::New => (EE_SCREENS_CE_SAVE_BEFORE_NEW, Some(EE_SCREENS_CE_DISCARD_BEFORE_NEW)),
-            CampaignPrompt::Main => (EE_SCREENS_CE_SAVE_BEFORE_MAIN, Some(EE_SCREENS_CE_SHOW_MAIN)),
-            CampaignPrompt::Editor => (EE_SCREENS_CE_SAVE_BEFORE_EDITOR, Some(EE_SCREENS_CE_SHOW_EDITOR)),
-            CampaignPrompt::Delete => (EE_SCREENS_CE_DELETE_YES, None),
+            CampaignPrompt::Open => (CampaignEditorEvent::SaveBeforeOpen, Some(CampaignEditorEvent::DiscardBeforeOpen)),
+            CampaignPrompt::New => (CampaignEditorEvent::SaveBeforeNew, Some(CampaignEditorEvent::DiscardBeforeNew)),
+            CampaignPrompt::Main => (CampaignEditorEvent::SaveBeforeMain, Some(CampaignEditorEvent::DiscardBeforeMain)),
+            CampaignPrompt::Editor => {
+                (CampaignEditorEvent::SaveBeforeEditor, Some(CampaignEditorEvent::DiscardBeforeEditor))
+            }
+            CampaignPrompt::Delete => (CampaignEditorEvent::DeleteYes, None),
         });
     }
     fn translate(&mut self, text: &[u8]) -> Vec<u8> {
@@ -450,21 +452,21 @@ impl EditorControls for Driver {
     }
 }
 
-const KINDS: [u32; 14] = [
-    EE_SCREENS_CE_OPEN,
-    EE_SCREENS_CE_CLOSE,
-    EE_SCREENS_CE_ADD_SCENARIO,
-    EE_SCREENS_CE_REMOVE_SCENARIO,
-    EE_SCREENS_CE_MOVE_UP,
-    EE_SCREENS_CE_MOVE_DOWN,
-    EE_SCREENS_CE_SAVE,
-    EE_SCREENS_CE_SELECTED,
-    EE_SCREENS_CE_PASSWORD,
-    EE_SCREENS_CE_DELETE,
-    EE_SCREENS_CE_NEW,
-    EE_SCREENS_CE_MAIN_SCREEN,
-    EE_SCREENS_CE_EDITOR,
-    EE_SCREENS_CE_NAME_CHANGED,
+const KINDS: [CampaignEditorEvent; 14] = [
+    CampaignEditorEvent::Open,
+    CampaignEditorEvent::Close,
+    CampaignEditorEvent::AddScenario,
+    CampaignEditorEvent::RemoveScenario,
+    CampaignEditorEvent::MoveUp,
+    CampaignEditorEvent::MoveDown,
+    CampaignEditorEvent::Save,
+    CampaignEditorEvent::SelectCampaign,
+    CampaignEditorEvent::Password,
+    CampaignEditorEvent::Delete,
+    CampaignEditorEvent::New,
+    CampaignEditorEvent::ToMain,
+    CampaignEditorEvent::ToEditor,
+    CampaignEditorEvent::NameChanged,
 ];
 
 /// The model beside the fakes: each of the events' calls on form 24's controls goes to the driver's fakes (which
@@ -536,7 +538,7 @@ fn replays_the_cpp_golden() {
         s.sync();
         match kind {
             0..=13 => {
-                let r = dispatch(&mut s, KINDS[kind as usize], sim_world).unwrap();
+                let r = dispatch(&mut s, KINDS[kind as usize], sim_world);
                 s.says(format!("result {r}"));
             }
             14 | 15 => {
@@ -547,7 +549,7 @@ fn replays_the_cpp_golden() {
                     let f = if kind == 14 { Some(yes) } else { no };
                     s.says(format!("answer {i} 24 {}", f.is_some() as u8));
                     if let Some(code) = f {
-                        dispatch(&mut s, code, sim_world).unwrap();
+                        dispatch(&mut s, code, sim_world);
                     }
                 }
             }
@@ -564,7 +566,7 @@ fn replays_the_cpp_golden() {
             }
             _ => {
                 for code in std::mem::take(&mut s.posted) {
-                    let r = dispatch(&mut s, code, sim_world).unwrap();
+                    let r = dispatch(&mut s, code, sim_world);
                     s.says(format!("posted result {r}"));
                 }
             }

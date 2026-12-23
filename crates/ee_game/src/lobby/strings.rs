@@ -25,10 +25,11 @@ impl LobbyStrings {
         self.texts.extend(all.map(|(at, name)| (key(at + 1), name)));
     }
 
-    /// Names the map sizes that mods add, after the game's own.
-    fn add_map_sizes(&mut self, names: &[String]) {
+    /// The map sizes' names in their order, for `MapSize1`..
+    fn set_map_sizes(&mut self, names: &[String]) {
         let key = |n: usize| ("GameOptionsCtrl".to_owned(), format!("MapSize{n}"));
-        self.texts.extend(names.iter().cloned().zip(OWN_MAP_SIZES + 1..).map(|(name, n)| (key(n), name)));
+        self.texts.retain(|k, _| !(1..=OWN_MAP_SIZES).any(|n| *k == key(n)));
+        self.texts.extend(names.iter().cloned().zip(1..).map(|(name, n)| (key(n), name)));
     }
 
     /// The number of texts.
@@ -47,17 +48,17 @@ const OWN_EPOCHS: usize = 15;
 /// The map sizes lobby.csv names.
 const OWN_MAP_SIZES: usize = 6;
 
-/// The names of the map sizes that mods add.
+/// The names of the map sizes when mods changed the game options.
 static MOD_MAP_SIZES: OnceLock<Vec<String>> = OnceLock::new();
 
-/// Names every map size of the rules, the game's first: before the first text is asked for.
-pub fn set_map_sizes(names: impl Iterator<Item = String>) {
-    let _ = MOD_MAP_SIZES.set(names.skip(OWN_MAP_SIZES).collect());
+/// Names the map sizes of the loaded rules, when mods changed these: before the first text is asked for.
+pub fn set_map_sizes(names: Vec<String>) {
+    let _ = MOD_MAP_SIZES.set(names);
 }
 
 /// The number of map sizes with a name.
 pub fn map_sizes() -> usize {
-    OWN_MAP_SIZES + MOD_MAP_SIZES.get().map_or(0, Vec::len)
+    MOD_MAP_SIZES.get().map_or(OWN_MAP_SIZES, Vec::len)
 }
 
 /// The names of the epochs when mods changed them.
@@ -110,7 +111,9 @@ pub fn strings() -> &'static LobbyStrings {
         if let Some(names) = MOD_EPOCHS.get() {
             strings.set_epochs(names);
         }
-        strings.add_map_sizes(MOD_MAP_SIZES.get().map_or(&[], Vec::as_slice));
+        if let Some(names) = MOD_MAP_SIZES.get() {
+            strings.set_map_sizes(names);
+        }
         strings
     })
 }
@@ -208,13 +211,17 @@ mod tests {
     }
 
     #[test]
-    fn mods_map_sizes_follow_the_games() {
+    fn mods_name_the_map_sizes() {
         for tag in ["en", "de"] {
             let mut s = load_lobby(language::language_root(), tag);
             let size = |s: &LobbyStrings, n: usize| s.get("GameOptionsCtrl", &format!("MapSize{n}")).map(str::to_owned);
             assert_eq!((size(&s, OWN_MAP_SIZES).is_some(), size(&s, OWN_MAP_SIZES + 1)), (true, None));
-            s.add_map_sizes(&["Enormous".to_string(), "Vast".to_string()]);
-            assert_eq!([7, 8, 9].map(|n| size(&s, n)), [Some("Enormous".to_string()), Some("Vast".to_string()), None]);
+            for count in [2, OWN_MAP_SIZES, OWN_MAP_SIZES + 2] {
+                let names: Vec<String> = (1..=count).map(|n| format!("size {n}")).collect();
+                s.set_map_sizes(&names);
+                let shown: Vec<String> = (1..).map_while(|n| size(&s, n)).collect();
+                assert_eq!(shown, names);
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 //! Technology lists use the same IDs for selection, transfers, the dependency marks and the replay.
 //! MSVC's sort order for duplicate labels is part of the scenario editor's behavior.
 
+use ee_sim::ids::PlayerId;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,7 @@ pub struct Request {
     #[cfg(not(test))]
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub filter: super::TechFilter,
-    pub player: u32,
+    pub player: PlayerId,
     pub by_epoch: bool,
     pub rebuild: Option<Lists>,
 }
@@ -60,7 +61,7 @@ impl Request {
         crate::editor::editor_world::traced(
             sim_world,
             super::EE_SCREENS_SEPL_OP_FILL_TECHS,
-            [self.filter as i32, self.player as i32, 0, 0],
+            [self.filter as i32, self.player.raw().into(), 0, 0],
             |world| live::fill(self.owner, self.filter, self.player, self.by_epoch, world),
         )
     }
@@ -137,6 +138,7 @@ fn sort_techs(techs: &mut [i32], keys: &dyn Fn(i32) -> Key, by_epoch: bool) {
 pub(crate) mod live {
     use super::*;
     use crate::editor::{editor_form_ffi as form, editor_players::TechFilter, editor_seplx};
+    use crate::tech_tree::objects::{player_tree, world_player};
     use crate::ui_host::{tech_direct as tech, ui14a_direct as tree};
 
     struct Row {
@@ -200,7 +202,7 @@ pub(crate) mod live {
     pub fn fill(
         owner: &crate::sim_world::WorldCell,
         filter: TechFilter,
-        player: u32,
+        player: PlayerId,
         by_epoch: bool,
         sim_world: &ee_sim::World,
     ) -> Lists {
@@ -208,11 +210,15 @@ pub(crate) mod live {
         rebuild(owner, ids, filter, by_epoch, sim_world)
     }
 
-    pub fn marks(list: &TechList, side: Side, player: u32, sim_world: &ee_sim::World) -> Vec<usize> {
+    fn tree_of(player: PlayerId, sim_world: &ee_sim::World) -> usize {
+        player_tree(world_player(player.raw().into(), sim_world), sim_world)
+    }
+
+    pub fn marks(list: &TechList, side: Side, player: PlayerId, sim_world: &ee_sim::World) -> Vec<usize> {
         if list.selected.is_none() {
             return Vec::new();
         }
-        let tree = tech::sh_player_tree(player, sim_world);
+        let tree = tree_of(player, sim_world);
         list.marks(|t, s| {
             let (t, s) = (i64::from(t), i64::from(s));
             match side {
@@ -237,7 +243,7 @@ pub(crate) mod live {
         let (_, owner, _) = form::building_tab(shell);
         let source = &lists[side as usize];
         let Some(moving) = source.ids.get(range.clone()).filter(|ids| !ids.is_empty()) else { return };
-        let tree = tech::sh_player_tree(player, sim_world);
+        let tree = tree_of(player, sim_world);
         let disable = side == Side::Enabled;
         let mut reached = false;
         for &id in moving {
@@ -251,7 +257,7 @@ pub(crate) mod live {
             source.neighbor(range, |id| (tree::sh_tree_obsoleted(tree, i64::from(id), sim_world) != 0) != disable);
         let other = side.other() as usize;
         let saved = lists[other].selected_id();
-        let mut rebuilt = fill(owner, filter, player + 1, by_epoch, sim_world);
+        let mut rebuilt = fill(owner, filter, player, by_epoch, sim_world);
         rebuilt[side as usize].restore(next);
         rebuilt[other].restore(saved);
         form::update_model(Some(shell), |state| state.tech_lists = rebuilt);

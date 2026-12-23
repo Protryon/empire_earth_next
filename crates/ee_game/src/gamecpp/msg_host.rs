@@ -230,6 +230,7 @@ impl Network<'_> {
                     super::cheats::apply(self.owner, plan, &self.shared.recording, sim_world);
                 }
             }
+            Some(AcceptedEdit::Mod(command)) => command.apply(sim_world),
             Some(AcceptedEdit::EndCinematic) => super::world::direct::end_cinematic(owner, sim_world),
             Some(AcceptedEdit::Resign(input)) => {
                 if let Some(result) = {
