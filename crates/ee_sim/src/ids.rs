@@ -322,7 +322,7 @@ macro_rules! trace_tags {
     };
 }
 #[cfg(test)]
-trace_tags!(GoalId, TechNodeId);
+trace_tags!(GoalId, PatrolGroupId, TechNodeId);
 
 macro_rules! define_opaque_handle {
     ($($(#[$meta:meta])* $name:ident $(= $kind:ident)?;)*) => {

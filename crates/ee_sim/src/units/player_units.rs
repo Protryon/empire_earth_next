@@ -775,12 +775,6 @@ impl From<PlayerHandle> for Roster {
     }
 }
 
-impl From<u64> for Roster {
-    fn from(player: u64) -> Self {
-        Self::Player(PlayerHandle::from_u64(player))
-    }
-}
-
 impl Roster {
     /// [`Self::resolve_key`] as an integer, 0 for no player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
