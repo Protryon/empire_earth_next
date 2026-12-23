@@ -188,6 +188,8 @@ pub trait SessHost {
     fn engine_choices(&self) -> u32;
     fn form_is_current(&self, form: i64) -> bool;
     fn send_to_slot(&self, slot: u8) -> u8;
+    /// Whether two clients' connections come from one machine.
+    fn same_address(&self, slot: u8, other: u8) -> bool;
     fn player_send_to(&self, slot: u8, sim_world: &crate::World) -> u8;
     fn default_player(&self) -> LobbyPlayer;
     fn incoming(&self) -> &LobbyPlayer;
@@ -397,6 +399,9 @@ impl Record {
 
 // ---- the server (EEServer.cpp) ----
 
+/// The seats of a launched match's players; its observers sit after them.
+const LAUNCHED_PLAYERS: i64 = 8;
+
 /// `EEServer::ProcessConnectionRequest`: refuses a wrong version or checksum, a closed game, a name in use or a full
 /// game; else gives the client a slot and sends it the options and players (the join request's player is
 /// `SessHost::incoming`).
@@ -515,7 +520,8 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
             s.player = s.h.load_slot(index as usize);
             let t = i64::from(s.player.fields.mType);
             if s.multiplayer() {
-                if t != 1 && t != 2 {
+                // (a player whose connection the host gave up can come back to the seat)
+                if t != 1 && t != 2 && (t != 3 || s.player.name.is_empty()) {
                     index += 1;
                     continue;
                 }
@@ -549,6 +555,23 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 break 'done;
             }
         }
+        // A client that got no answer connects again: the seat goes from its first connection to the new one, and
+        // nobody waits for the first any more. The seat of a player on another machine is taken.
+        let held = s.send_to(index);
+        if held != SLOT_NONE && i64::from(held) != slot {
+            if !s.h.same_address(held, slot as u8) {
+                s.h.respond(ConnectionReply {
+                    slot: slot as u8,
+                    error: CONNECTION_GAME_FULL as i32,
+                    send_to: slot as u8,
+                    lobby_slot: 0xff,
+                    unregister: true,
+                });
+                break 'done;
+            }
+            s.h.unregister(held);
+            s.h.erase_slot(index as u8);
+        }
         s.h.respond(ConnectionReply {
             slot: slot as u8,
             error: CONNECTION_ACCEPTED as i32,
@@ -577,6 +600,9 @@ pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, c
                 s.player.name.clone_from(&s.h.incoming().name);
             }
         } else {
+            if s.player.fields.mType == 3 {
+                s.player.fields.mType = if index < LAUNCHED_PLAYERS { 1 } else { 2 };
+            }
             s.player.fields.mIsReady = true;
         }
         s.h.insert_slot(index as u8, slot as u8);
@@ -647,7 +673,8 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
                 s.player.fields.mIsReady = false;
                 s.player.fields.mIsLocal = false;
                 s.player.fields.mType = 3;
-                if s.h.load_type() == 0 {
+                // (a launched match keeps the seat for a client that comes back: `connection_request`)
+                if s.h.load_type() == 0 && !(s.multiplayer() && booted) {
                     s.player.fields.mLoadedType = 3;
                     s.player.name.clear();
                     s.player.fields.mPing = 0.;
@@ -1702,6 +1729,10 @@ mod tests {
         fn send_to_slot(&self, slot: u8) -> u8 {
             self.slots[slot as usize]
         }
+        /// (each ten connections are one machine's)
+        fn same_address(&self, slot: u8, other: u8) -> bool {
+            slot / 10 == other / 10
+        }
         fn player_send_to(&self, _: u8, _sim_world: &crate::World) -> u8 {
             0
         }
@@ -1712,6 +1743,9 @@ mod tests {
             &self.incoming
         }
         fn load_slot(&self, slot: usize) -> LobbyPlayer {
+            if let Some((_, player)) = self.saved_player.as_ref().filter(|(saved, _)| *saved == slot) {
+                return player.clone();
+            }
             let mut p = LobbyPlayer::default();
             p.fields.mType = if self.open_slot == Some(slot) { 3 } else { 1 };
             p.fields.mSlot = slot as u32;
@@ -1853,9 +1887,14 @@ mod tests {
             self.slots = [SLOT_NONE; 16];
         }
         fn insert_slot(&mut self, lobby: u8, slot: u8) {
-            self.slots[lobby as usize] = slot;
+            // (as the server's seats: one that is held stays with its connection)
+            if self.slots[lobby as usize] == SLOT_NONE {
+                self.slots[lobby as usize] = slot;
+            }
         }
-        fn erase_slot(&mut self, _: u8) {}
+        fn erase_slot(&mut self, lobby: u8) {
+            self.slots[lobby as usize] = SLOT_NONE;
+        }
         fn remove_in_progress(&mut self, _: u8, _: bool, _: bool) {}
         fn start_game(&mut self) {}
         fn pause_game(&mut self) {}
@@ -2058,6 +2097,77 @@ mod tests {
             assert_eq!(h.responses.len(), answers, "{name}");
             assert!(h.responses.iter().all(|r| (r.error, r.lobby_slot) == (CONNECTION_ACCEPTED as i32, 1)));
         }
+    }
+
+    /// A launched match whose seats are free, and a request to join it as the player `name`.
+    fn launched() -> Script {
+        let mut h = script();
+        (h.version_match, h.multiplayer, h.slots) = (true, true, [SLOT_NONE; 16]);
+        h
+    }
+
+    fn asks(h: &mut Script, name: &str, slot: u8) {
+        h.incoming.name = name.into();
+        connection_request(&mut Session::new(h, true), i64::from(slot), 0);
+    }
+
+    /// The answer to a client's first request was lost, and it connects again.
+    #[test]
+    fn a_client_that_connects_again_gets_its_seat() {
+        let mut h = launched();
+        asks(&mut h, "Player 1", 7);
+        asks(&mut h, "Player 1", 8);
+        assert_eq!(h.slots[..3], [SLOT_NONE, 8, SLOT_NONE]);
+        assert_eq!(h.unregistered, Some(7), "nobody waits for the first connection");
+        assert_eq!(h.registered, Some(8));
+        assert!(h.responses.iter().all(|r| (r.error, r.lobby_slot) == (CONNECTION_ACCEPTED as i32, 1)));
+    }
+
+    #[test]
+    fn a_seat_is_not_given_to_another_machine() {
+        let mut h = launched();
+        asks(&mut h, "Player 0", SLOT_SERVER);
+        asks(&mut h, "Player 1", 7);
+        let seats = h.slots;
+        for name in ["Player 1", "Player 0"] {
+            asks(&mut h, name, 17);
+            assert_eq!((h.slots, h.unregistered), (seats, None), "{name}: the players stay");
+            let refusal = ConnectionReply {
+                slot: 17,
+                error: CONNECTION_GAME_FULL as i32,
+                send_to: 17,
+                lobby_slot: 0xff,
+                unregister: true,
+            };
+            assert_eq!(h.responses.last(), Some(&refusal), "{name}");
+        }
+    }
+
+    /// The host gave the silent connection up before the client connected again.
+    #[test]
+    fn a_client_that_was_given_up_can_come_back() {
+        for (name, seat, kind) in [("Player 1", 1, 1), ("Player 8", 8, 2)] {
+            let mut h = launched();
+            asks(&mut h, name, 7);
+            boot(&mut Session::new(&mut h, true), 7, true, false);
+            assert_eq!(h.slots, [SLOT_NONE; 16]);
+            assert_eq!(h.saved_player.as_ref().unwrap().1.fields.mType, 3, "the game can start without it");
+            asks(&mut h, name, 8);
+            assert_eq!(h.slots[seat], 8, "{name}");
+            let (_, player) = h.saved_player.unwrap();
+            assert_eq!((player.fields.mType, player.fields.mIsReady, player.name), (kind, true, name.into()));
+        }
+    }
+
+    /// A player who left has no seat any more.
+    #[test]
+    fn a_client_that_left_does_not_come_back() {
+        let mut h = launched();
+        asks(&mut h, "Player 1", 7);
+        boot(&mut Session::new(&mut h, true), 7, false, false);
+        asks(&mut h, "Player 1", 8);
+        assert_eq!(h.slots, [SLOT_NONE; 16]);
+        assert_eq!(h.responses.last().map(|r| r.error), Some(CONNECTION_GAME_FULL as i32));
     }
 
     #[test]

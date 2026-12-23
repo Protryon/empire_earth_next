@@ -213,6 +213,10 @@ impl SessHost for session_objs::Frame {
     fn send_to_slot(&self, slot: u8) -> u8 {
         session_objs::send_to_slot(self.comms, slot)
     }
+    fn same_address(&self, slot: u8, other: u8) -> bool {
+        let [first, second] = [slot, other].map(|slot| sd::client_address(self.comms, slot));
+        first.is_some() && first == second
+    }
     fn player_send_to(&self, slot: u8, sim_world: &ee_sim::World) -> u8 {
         session_objs::player_send_to_slot(slot, sim_world)
     }
