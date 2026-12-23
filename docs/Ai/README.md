@@ -22,6 +22,7 @@ to its own [result tables](results/).
 * [Pay for guards while saving for Bronze](CLASSIC_COPPER_GUARDS.md).
 * [Wait until the last soldier falls or cap the queue](CLASSIC_LAST_GUARD.md).
 * [Check Temple spending after losing a metal crew](CLASSIC_TEMPLE_ROLLS.md).
+* [Test whether repeated retreat orders cost lives](CLASSIC_RETREAT_ROLLS.md).
 * [See what one extra random draw changes](CLASSIC_RANDOM_DRAWS.md).
 * [Compare hospitals on 16 maps](CLASSIC_ROLL_COMPARISONS.md) and [test why some rolls do better](CLASSIC_ROLL_STRATEGIES.md).
 * [Read the third playtest](CLASSIC_GAME_3.md) and [what changed afterward](CLASSIC_SINCE_GAME3.md).
