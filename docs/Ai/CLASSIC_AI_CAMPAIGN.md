@@ -2,6 +2,13 @@
 
 ## Retesting close decisions
 
+[Holding 16 soldiers for another raid](CLASSIC_RAID_RETURN.md)
+cut three delays of 14–53 minutes to 51 seconds. All three
+new raids fled with zero hits. The combination with crew
+targeting won one extra game when timeouts were extended,
+but only one of four maps had a single order change. Keep
+the ordinary transfers to the main land force.
+
 [Eight fresh metal maps](CLASSIC_METAL_SUPPLY.md) changed
 the case for sending another scout. The ordinary player
 staffed three iron mines together in 23 of 24 games. On
@@ -16,7 +23,7 @@ gold deposits fell by 6,718. On one roll the main army took
 just two returning raiders to fill requests. The next raid
 left in 51 seconds. On three other runs it took eight or nine
 of the same party and the next raid waited 14 to 53 minutes.
-Test the targeting and the transfer separately.
+Check the targeting on fresh maps.
 
 [Training from surplus income](CLASSIC_REPLACEMENT_TRAINING.md)
 helped a town with long gaps in its army queue. With a

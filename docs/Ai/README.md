@@ -18,6 +18,7 @@ to its own [result tables](results/).
 * [Check for jobs at known mines before sending an explorer](CLASSIC_METAL_JOBS.md).
 * [Follow eight new maps from mine discovery through loss of production](CLASSIC_METAL_SUPPLY.md).
 * [Choose enemy mining crews and follow the raiders into their next group](CLASSIC_RAID_CONTACT.md).
+* [Keep returning raiders available through one more launch decision](CLASSIC_RAID_RETURN.md).
 * [Diagnose a dock stuck on one fishing boat](CLASSIC_DOCK_LAUNCH.md).
 * [Compare 90 seconds with three minutes before clearing the launch](CLASSIC_DOCK_TIMING.md).
 * [Check fishing launches on 128 fresh openings](CLASSIC_DOCK_FRESH.md).
