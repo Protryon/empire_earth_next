@@ -157,6 +157,20 @@ Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 
 - `mFirstUnit`, `mLastUnit`, `mViewedUnit` and `mSelectedViewedUnit` are `Option<UnitHandle>`, and so is the head of a unit bucket.
 - An order (`unit_order`) and a cast name their player, route and calamity class by `Option<PlayerHandle>`, `Option<PatrolGroupId>` and `Option<CalamityClassHandle>`. The wrappers of `units/host.rs` that held a number for each (`UnitRef`, `PlayerRef`, `PatrolRef`, `CalamityRef`) are gone.
 
+### Technologies: `TechNodeId`
+
+Lane `rust-nodes1`. A technology's node went through prices, payments, refunds, the build queue, research, insurance, split orders and the units' casts as `node: u64`, packed like a goal used to be. It is `TechNodeId` now, and `Option<TechNodeId>` where a unit or class may have none.
+
+```
+git grep -hP '\bnode: u64' HEAD -- crates/ee_sim/src | wc -l
+```
+
+75 before (`3e2c147bb3`), 0 after. Nothing behaves differently.
+
+- `Price::node` and `AffordQuote::node` are optional: a unit class without a technology has a price too.
+- `GoalId`, `PatrolGroupId` and `TechNodeId` share the test helpers `fixture`, `tag` and `tagged` (`trace_tags!` in `ids.rs`), so logs of invented numbers stay as they were.
+- A split order names its town by `TownHandle`, and a point of a route names its patrol group by `PatrolGroupId`.
+
 ### Declared changes: units/ without a unit
 
 No game path reaches these. Each is what the code does when a number that was never 0 in play is missing.
@@ -324,7 +338,7 @@ Lane `rust-handles2`. The files of `units/` that no other lane was changing at t
 - **Two kinds of "none".** A miner's mine is `Option<Option<UnitHandle>>`: without a mine nothing happens, with a mine that is gone the step still runs. A tile in `tile_sight::Change` is the same: not looked up yet, or looked up and missing.
 - **The map of a random map** (`rmap/object.rs`) and of an attack path (`combat/world.rs`) is `Option<MapHandle>`. The path search under it still takes the number.
 
-**What is next in `units/`**: the tech nodes that `cu_body.rs`, `build.rs` and `player.rs` pass as `node: u64` (`TechNodeId`, lane `rust-nodes1`), the maps in `uc_*`, the links in `placement.rs`, and the numbers of sounds and graphics in `audio.rs`, `host_fwd.rs` and `graphics_needed.rs`.
+**What is next in `units/`**: the maps in `uc_*`, the links in `placement.rs`, and the numbers of sounds and graphics in `audio.rs`, `host_fwd.rs` and `graphics_needed.rs`.
 
 | Declared change | Before | Now |
 |---|---|---|
