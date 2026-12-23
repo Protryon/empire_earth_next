@@ -1,0 +1,9 @@
+pair,seed,seat,policy,last_sample_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+rollpair,767,2,rollcall,9000017,,0,0,0,0,0,0,0,0,0,0,0,25,0,0,0,0,0,0,0,0,0,0,0,0
+rollpair,767,2,rollpair,9000017,6068735,0,0,0,0,0,0,0,0,0,0,3,19,3,136,0,3,0,0,3,0,3,136,84,0
+rollpair,773,2,rollcall,9000017,7689815,0,0,0,0,0,0,0,0,0,0,0,10,2,87,0,1,0,0,1,0,1,44,19,0
+rollpair,773,2,rollpair,9000017,7474355,0,0,0,0,0,0,0,0,0,0,2,10,2,55,0,1,0,0,1,0,1,24,18,0
+rollpair,780,1,rollcall,9000017,7977608,0,0,0,0,0,0,0,0,0,0,0,20,2,91,0,1,0,0,1,0,1,48,30,0
+rollpair,780,1,rollpair,9000017,5710148,0,0,0,0,0,0,0,0,0,0,3,17,4,132,0,2,0,1,1,0,4,132,85,2
+rollpair,792,1,rollcall,5460032,4797008,0,0,0,0,0,0,0,0,0,0,0,11,1,48,0,1,0,0,1,0,1,48,28,0
+rollpair,792,1,rollpair,5460032,4478948,0,0,0,0,0,0,0,0,0,0,2,10,2,90,0,2,0,0,2,0,2,90,59,0

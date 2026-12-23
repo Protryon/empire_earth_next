@@ -260,7 +260,7 @@ impl<R: Record> StartHost for R {
     fn physics_running(&mut self) -> bool {
         self.ask(Op::TimerRunning, &[]) != 0
     }
-    fn run_owed_ticks(&mut self) {
+    fn run_owed_ticks(&mut self, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::OwedTicks, &[]);
     }
     fn post_physics_init(&mut self) {
@@ -443,7 +443,7 @@ impl<R: Record> LoopHost for R {
     fn dispatch(&mut self, m: Posted, _: &mut World) {
         self.ask(Op::Handle, &[i64::from(m.message), m.first as i64, m.second as i64]);
     }
-    fn update_interface(&mut self, _: &mut World) {
+    fn update_interface(&mut self, _: &mut ReleasedWorld<'_>) {
         self.ask(Op::UpdateInterface, &[]);
     }
     fn free_camera(&mut self) -> bool {

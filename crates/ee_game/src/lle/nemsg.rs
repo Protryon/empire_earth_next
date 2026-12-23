@@ -252,6 +252,7 @@ pub(crate) fn xfer_export_size() -> u32 {
 pub(crate) fn message_io(
     owner: &'static crate::sim_world::WorldCell,
     recording: std::sync::Arc<ee_sim::app::capture::Recording>,
+    closing: crate::sim_world::Closing,
 ) -> MessageIo {
     MessageIo {
         export: export_msg_bytes,
@@ -263,7 +264,8 @@ pub(crate) fn message_io(
         transfer_data,
         set_transfer_data: copy_xfer_block,
         create_transfer_file: Box::new(move |name, size| {
-            owner.command(|world| crate::gamecpp::server::create_transfer_file(name, size, world))
+            let create = |world: &mut ee_sim::World| crate::gamecpp::server::create_transfer_file(name, size, world);
+            owner.command_until(&closing, create).flatten()
         }),
         file_name: |file| {
             let name = file.file_name();
@@ -375,7 +377,10 @@ mod tests {
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter {
-        QueueAdapter { services: Box::new(GameQueue), io: message_io(crate::sim_world::cell(), Default::default()) }
+        QueueAdapter {
+            services: Box::new(GameQueue),
+            io: message_io(crate::sim_world::cell(), Default::default(), Default::default()),
+        }
     }
 
     #[test]
@@ -384,7 +389,7 @@ mod tests {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let recording = Arc::downgrade(&session.recording);
         let retired = Arc::downgrade(&session);
-        let io = message_io(crate::sim_world::cell(), session.recording.clone());
+        let io = message_io(crate::sim_world::cell(), session.recording.clone(), Default::default());
         drop(session);
         assert!(retired.upgrade().is_none());
         assert!(recording.upgrade().is_some());

@@ -4,6 +4,7 @@
 
 use super::player_rest::{GameResult, ResultChange};
 use crate::app::teams_ffi;
+use crate::ids::PlayerHandle;
 use crate::ids::{PlayerId, ScenarioManagerId};
 use crate::world::{PlayerView, WorldView};
 use crate::World;
@@ -53,9 +54,9 @@ impl VictoryInput {
 /// connected driver publishes that departure before resuming the result.
 #[must_use]
 pub struct Resignation {
-    sender: u64,
+    sender: PlayerHandle,
     local: bool,
-    pub departed: Option<(u32, u64)>,
+    pub departed: Option<(u32, PlayerHandle)>,
 }
 
 impl Resignation {
@@ -63,7 +64,7 @@ impl Resignation {
     /// uses the ordinary departure and result phases without borrowing a
     /// network slot or depending on the local player's identity.
     #[cfg(not(test))]
-    pub(crate) fn computer(world: &mut World, sender: u64) -> Option<Self> {
+    pub(crate) fn computer(world: &mut World, sender: PlayerHandle) -> Option<Self> {
         world.player_by_handle(sender)?.computer()?;
         let input = WorldView::header_of(world).map(VictoryInput::from).unwrap_or(VictoryInput {
             enabled: false,
@@ -77,20 +78,20 @@ impl Resignation {
         Self::begin(world, sender, input)
     }
 
-    pub(crate) fn begin(world: &mut World, sender: u64, input: VictoryInput) -> Option<Self> {
+    pub(crate) fn begin(world: &mut World, sender: PlayerHandle, input: VictoryInput) -> Option<Self> {
         let source = world.player_by_handle(sender)?;
         if source.rts.mObserverMode {
             return None;
         }
         let slot = source.rts.mPlayerID;
-        let occupant = player(world, slot)?.handle();
+        let occupant = player(world, slot)?.key();
         let departed = input.departure(slot, LOST).record(world, occupant, slot).then_some((slot, occupant));
         Some(Self { sender, local: input.local(slot), departed })
     }
 
     /// Publish the departure before resolving the result. A resignation
     /// keeps the original sender even if the network slot has changed.
-    pub fn result(self) -> (u64, SeatResult) {
+    pub fn result(self) -> (PlayerHandle, SeatResult) {
         (self.sender, SeatResult::set(self.sender, LOST))
     }
 
@@ -116,7 +117,7 @@ impl Migration {
             return;
         }
         let seat = u32::from(self.seat);
-        let handle = player(world, seat).expect("active migration seat").handle();
+        let handle = player(world, seat).expect("active migration seat").key();
         input.departure(seat, LOST).record(world, handle, seat);
         if let Some(loss) = GameResult::prepare_for(world, handle, LOST, input.local(seat)) {
             loss.store(world);
@@ -131,7 +132,7 @@ impl Migration {
         if self.slot == u8::MAX && !occupant.observer() {
             return Some(SeatResult::Dropped(self.seat));
         }
-        let handle = occupant.handle();
+        let handle = occupant.key();
         world.player_by_handle_mut(handle)?.rts.mSlot = self.slot;
         None
     }
@@ -146,14 +147,14 @@ pub enum SeatResult {
 }
 
 impl SeatResult {
-    pub fn set(player: u64, state: i32) -> Self {
+    pub fn set(player: PlayerHandle, state: i32) -> Self {
         Self::Change { change: ResultChange::Request { player, state }, drop_seat: None }
     }
 
     pub fn advance(self, world: &mut World) -> Option<Self> {
         let (change, drop_seat) = match self {
             Self::Dropped(seat) => {
-                let handle = player(world, seat.into())?.handle();
+                let handle = player(world, seat.into())?.key();
                 (ResultChange::Request { player: handle, state: LOST }, Some(seat))
             }
             Self::Change { change, drop_seat } => (change, drop_seat),
@@ -162,7 +163,7 @@ impl SeatResult {
             return Some(Self::Change { change: ResultChange::Announced(message), drop_seat });
         }
         if let Some(seat) = drop_seat {
-            let handle = player(world, seat.into())?.handle();
+            let handle = player(world, seat.into())?.key();
             world.player_by_handle_mut(handle)?.rts.mSlot = u8::MAX;
         }
         None
@@ -209,7 +210,7 @@ impl OfflineVictory {
     pub fn player_result(self, world: &mut World, id: PlayerId, won: bool) -> bool {
         let slot = u32::from(id.raw());
         let Some(p) = player(world, slot).filter(|p| slot != 0 && !p.observer()) else { return false };
-        let handle = p.handle();
+        let handle = p.key();
         let input = self.input(world);
         let state = if won { WON } else { LOST };
         if let Some(message) = GameResult::prepare_for(world, handle, state, input.local(slot)) {
@@ -248,14 +249,14 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
     {
         super::player_econ::game::affordable(
             world,
-            p.handle(),
+            Some(p.key()),
             crate::cp::player_game::AffordQuery { node, unit_type, count: 1 },
         )
     }
     #[cfg(test)]
     {
         use super::player::{AffordQuote, PlayerQuery};
-        AffordQuote { node, unit_class: unit_type, count: 1 }.read(world, p.handle()).1
+        AffordQuote { node, unit_class: unit_type, count: 1 }.read(world, Some(p.key())).1
     }
 }
 
@@ -351,7 +352,7 @@ enum Phase {
 pub enum VictoryEvent<'a> {
     Departed {
         slot: u32,
-        player: u64,
+        player: PlayerHandle,
     },
     Announcement {
         slot: u32,
@@ -412,8 +413,8 @@ impl VictoryCheck {
                     && !can_recover(world, p)))
     }
 
-    fn depart(&mut self, world: &mut World, slot: u32, state: i32) -> Option<u64> {
-        let handle = player(world, slot)?.handle();
+    fn depart(&mut self, world: &mut World, slot: u32, state: i32) -> Option<PlayerHandle> {
+        let handle = player(world, slot)?.key();
         self.pending = Some((slot, state));
         self.input.departure(slot, state).record(world, handle, slot).then_some(handle)
     }
@@ -437,7 +438,7 @@ impl VictoryCheck {
         }
         loop {
             if let Some((slot, state)) = self.pending.take() {
-                if let Some(handle) = player(world, slot).map(|p| p.handle()) {
+                if let Some(handle) = player(world, slot).map(|p| p.key()) {
                     if let Some(message) = GameResult::prepare_for(world, handle, state, self.input.local(slot)) {
                         return VictoryEvent::Announcement { slot, message: self.announcement.insert(message) };
                     }

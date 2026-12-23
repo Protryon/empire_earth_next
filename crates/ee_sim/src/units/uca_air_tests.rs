@@ -659,7 +659,10 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     let mut world = crate::World::new();
     let attack = world.goals_mut().alloc(K::kGoalAttackUnit as u8, true, 0);
     world.goals_mut().get_mut(attack).unwrap().state =
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: 17, ..Default::default() });
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_raw(17),
+            ..Default::default()
+        });
     let mut plane = Box::new(Unit::new(true));
     plane.complex.mGoalState = Some(attack);
     let (id, unit) = world.units_mut().insert(plane, true);
@@ -670,7 +673,7 @@ fn returning_from_a_callback_reads_the_retained_order_or_the_new_one() {
     let old = world.goals_mut().get_mut(attack).unwrap();
     old.b1c = false;
     let GoalKind::AttackUnit(order) = &mut old.state else { panic!() };
-    order.target = 21;
+    order.target = crate::ids::UnitHandle::from_raw(21);
     let retained = FlightOrder::read(&world, (None, unit), Some(Some(attack)));
     assert_eq!((retained.target, retained.flag), (21, false));
     assert_eq!(FlightOrder::read(&world, (None, unit), None).goal, Some(next));
@@ -740,7 +743,10 @@ fn launch_and_route_refresh_aircraft_and_target_after_a_callback() {
     let (id, target) = world.units_mut().insert(enemy, true);
     let goal = world.goals_mut().alloc(K::kGoalAttackUnit as u8, false, 0);
     world.goals_mut().get_mut(goal).unwrap().state =
-        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target, ..Default::default() });
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
+            target: crate::ids::UnitHandle::from_u64(target),
+            ..Default::default()
+        });
     let mut actor = Box::new(Unit::new(true));
     actor.complex.mGoalState = Some(goal);
     actor.physical_model.location.m[0][3] = 4.;

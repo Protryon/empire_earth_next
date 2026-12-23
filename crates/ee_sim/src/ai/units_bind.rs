@@ -1361,6 +1361,7 @@ struct UnitReport {
 struct ComplexReport {
     handle: u64,
     position: [i32; 2],
+    power: Option<(i32, i32)>,
     built: bool,
     building: bool,
     pending: bool,
@@ -1381,6 +1382,7 @@ impl<'t> CommandSeat<'t> {
         let owner = u.player_in(world);
         let class = u.class_in(world)?;
         let resource = self.is_resource(u, owner, record.gaia);
+        let stats = (!resource).then(|| u.stats()).flatten();
         let complex = u.complex_unit_in(world).map(|c| {
             let relation = match owner {
                 Some(p) if p.key() == self.me.key() => Relation::Own,
@@ -1393,9 +1395,14 @@ impl<'t> CommandSeat<'t> {
             let pending = building && !c.is_built() && (u.tile_xy().0 == NO_TILE || u.tile_in(world).is_none());
             let action = action(&c, contained(world, &c), class, || c.goal_in(world));
             let at = c.location();
+            let power = stats.as_ref().and_then(|st| {
+                let maximum = st.power() as i32;
+                (maximum > 0 && matches!(relation, Relation::Own)).then(|| (c.power() as i32, maximum))
+            });
             ComplexReport {
                 handle: c.handle(),
                 position: [centi(at[0]), centi(at[1])],
+                power,
                 built: c.is_built(),
                 building,
                 pending,
@@ -1414,7 +1421,7 @@ impl<'t> CommandSeat<'t> {
             tile: u.tile_xy(),
             gaia: record.gaia,
             hp: u.hit_points() as i32,
-            stats: (!resource).then(|| u.stats()).flatten().map(|st| {
+            stats: stats.map(|st| {
                 [
                     st.max_hit_points() as i32,
                     um::lrintf(attack_of(&st)) as i32,
@@ -1451,7 +1458,7 @@ unit_fields! {
     Waiting c"waiting", Stalled c"stalled", Target c"target", Inside c"inside", Base c"base",
     CrossesForest c"crosses_forest", CrossesCliff c"crosses_cliff", Cargo c"cargo", Garrisoned c"garrisoned",
     Queue c"queue", Producing c"producing", Queued c"queued", Stance c"stance", Held c"held",
-    Attacker c"attacker",
+    Power c"power", PowerMax c"power_max", Attacker c"attacker",
 }
 
 /// A set of record fields.
@@ -1586,7 +1593,7 @@ fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, w
         r.int(Field::Speed, speed);
     }
     r.flag(Field::Armed, report.armed);
-    let Some(ComplexReport { handle, position: _, built, building, pending, action: mut act, relation }) =
+    let Some(ComplexReport { handle, position: _, power, built, building, pending, action: mut act, relation }) =
         report.complex
     else {
         return r;
@@ -1658,6 +1665,10 @@ fn record(l: LuaCtx<'_>, g: &CommandSeat<'_>, s: StateRef, report: UnitReport, w
     r.int(Field::Stance, f.stance);
     if own {
         r.text(Field::Held, if f.held { c"lua" } else { c"engine" });
+        if let Some((current, maximum)) = power {
+            r.int(Field::Power, current);
+            r.int(Field::PowerMax, maximum);
+        }
         if let Some(attacker) = attacker {
             r.int(Field::Attacker, attacker);
         }
@@ -2743,14 +2754,14 @@ fn lua_build(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let offer = s.command().execute(|sim_world| {
         crate::units::player::PlayerEdit::run(
             s.command().state().owner,
-            g.me_handle.0.raw_u64(),
+            g.me_handle.0,
             |edit| {
                 let class = class_at(edit.world, unit_type).filter(|c| is_building(c) || host_ops::land_building(c))?;
                 let player = edit.world.player_by_handle(g.me_handle.0);
                 let tech = edit.world.technology_of(player, class.unit_class());
                 let approved = crate::units::player_econ::game::approved_production(
                     edit.world,
-                    g.me_handle.0.raw_u64(),
+                    Some(g.me_handle.0),
                     (tech as i32, ee_data::known::unit::CITIZEN as _, 1),
                     true,
                     3,
@@ -3455,7 +3466,7 @@ fn lua_wall(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     count: 1,
                 };
                 crate::cp::player_game::free_epoch(world, player, query.node)
-                    || crate::units::player_econ::game::affordable(world, g.me_handle.0.raw_u64(), query)
+                    || crate::units::player_econ::game::affordable(world, Some(g.me_handle.0), query)
             });
         Some((unit_type, tech, tiles, affordable))
     });

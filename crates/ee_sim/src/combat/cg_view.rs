@@ -2,18 +2,18 @@
 #![cfg(not(test))]
 
 use crate::combat::world::ShotClass;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 /// `unit->SetTransformation(*m, true)` (its x and y are its last column).
 pub(crate) fn cg_set_transformation(
     owner: &dyn GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     m: &ee_base::math::types::GeTransformation,
     sim_world: &mut crate::World,
 ) {
     crate::units::u12a_small::set_transformation(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        unit,
+        UnitHandle::opt_u64(unit),
         &m.m,
         true,
         sim_world,

@@ -229,10 +229,13 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
     ) -> std::ops::ControlFlow<Option<PlayerHandle>, crate::units::player_rest::GameResult> {
         use std::ops::ControlFlow::{Break, Continue};
         let header = self.header.expect("active scenario");
-        let change = posted.unwrap_or_else(|| crate::units::player_rest::ResultChange::Request {
-            player: header.of(self.world).player_handle(slot).unwrap_or(0),
-            state,
-        });
+        let change = match posted {
+            Some(change) => change,
+            None => {
+                let Some(player) = header.of(self.world).player_key(slot) else { return Break(None) };
+                crate::units::player_rest::ResultChange::Request { player, state }
+            }
+        };
         if let Some(message) = change.advance(self.world) {
             return Continue(message);
         }
@@ -246,7 +249,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             scenario: view.game_options().get().mIsScenarioGame,
             time: view.game_time() as u32,
         };
-        if !departure.record(self.world, handle.raw_u64(), slot as u32) {
+        if !departure.record(self.world, handle, slot as u32) {
             return Break(None);
         }
         use crate::world::outputs::{MediaRequest, ScenarioNotice};
@@ -267,9 +270,9 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
             let tile = target.resolve(&records)?;
             let local = self.offline.map(|_| viewer.is_some_and(|id| id.index() == slot));
             let handle = if self.offline.is_some() {
-                self.world.player(crate::ids::PlayerId::from_index(slot)?)?.as_handle()
+                self.world.player(crate::ids::PlayerId::from_index(slot)?)?.handle()
             } else {
-                self.view().and_then(|view| view.player_handle(slot)).unwrap_or(0)
+                self.view()?.player_key(slot)?
             };
             *events = Some(crate::units::player_events::EventBatch::scenario_flare(handle, tile, local));
         }
@@ -825,7 +828,7 @@ impl super::objeval::Members for ObjectMembers<'_, '_, '_> {
     fn visible(&self, player: i32, id: i32) -> bool {
         let slot = self.edit.recipient(player).map(|p| p.key());
         let handle = super::unit_views::SavedUnit::resolve(self.edit.world, id as u32).handle;
-        crate::combat::leaves::seen_by_in(self.edit.world, handle, Some(PlayerHandle::opt_u64(slot)), false)
+        crate::combat::leaves::seen_by_in(self.edit.world, crate::ids::UnitHandle::from_u64(handle), Some(slot), false)
     }
 }
 
@@ -979,7 +982,7 @@ impl<'a> ScenarioRecords<'a> {
         ids: [u32; 2],
         stance: u32,
     ) -> Option<crate::units::player_diplomacy::WorldStance> {
-        let player = |id: u32| self.world.player(crate::ids::PlayerId::from_index(id as usize)?).map(|p| p.as_handle());
+        let player = |id: u32| self.world.player(crate::ids::PlayerId::from_index(id as usize)?).map(|p| p.handle());
         Some(crate::units::player_diplomacy::WorldStance {
             ids,
             players: [player(ids[0])?, player(ids[1])?],
@@ -1240,7 +1243,7 @@ impl ScenarioEdit<'_, '_> {
                 super::read_compose::pending_population(store, manager, source, pending_player, amount);
             }
             Change::AddTribute { received, resource, amount } => {
-                Tribute { resource, amount }.record_in(self.world, PlayerHandle::opt_u64(handle), received)
+                Tribute { resource, amount }.record_in(self.world, handle, received)
             }
             Change::StatisticAdd(index, value) => {
                 series(PlayerHandle::opt_u64(handle), index).raise_in(self.world, value)
@@ -1578,9 +1581,9 @@ impl ScenarioRecords<'_> {
                 };
                 let query = crate::units::player_views::TotalPopulation { pending: false, garrisoned: false };
                 #[cfg(not(test))]
-                let count = crate::units::player_econ::game::population_in(self.world, player.handle(), query);
+                let count = crate::units::player_econ::game::population_in(self.world, Some(player.key()), query);
                 #[cfg(test)]
-                let count = crate::units::player::PlayerQuery::read(query, self.world, player.handle());
+                let count = crate::units::player::PlayerQuery::read(query, self.world, Some(player.key()));
                 i64::from(count)
             }
             MapTileDry(x, y) => i64::from(super::object_reads::dry_tile(
@@ -1729,8 +1732,11 @@ impl ScenarioRecords<'_> {
             }
             if visible.as_ref().is_some_and(|players| {
                 players.iter().any(|&p| {
-                    crate::combat::leaves::preview_visibility(self.world, saved.handle, PlayerHandle::opt_u64(p))
-                        != (fields.mVisibleByCheck == 1)
+                    crate::combat::leaves::preview_visibility(
+                        self.world,
+                        crate::ids::UnitHandle::from_u64(saved.handle),
+                        p,
+                    ) != (fields.mVisibleByCheck == 1)
                 })
             }) {
                 return false;

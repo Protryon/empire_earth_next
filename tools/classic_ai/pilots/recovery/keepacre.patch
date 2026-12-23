@@ -1,0 +1,33 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1115,4 +1115,11 @@
+                     end
+                     if wanted > 0 and not rm.uses_fishing then
++                        local builders = {}
++                        for _, id in ipairs(ids) do
++                            local a = records[id]
++                            if a and a.action == "build" and a.target then
++                                builders[a.target] = (builders[a.target] or 0) + 1
++                            end
++                        end
+                         -- the unfinished farms: the citizens build them
+                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
+@@ -1120,7 +1127,15 @@
+                             if u == nil then break end
+                             if not R.tower_risk(memory, u, f) then
+-                                take()
+-                                ai.repair({u.id}, f.id)
+-                                wanted = wanted - 1
++                                local cost = U().cost(f.type).wood or 0
++                                local short = (f.hp or 0) <= 1 and view.stock.wood < cost
++                                local busy = (builders[f.id] or 0) > 0
++                                local wait = view.era >= ERA.copper and (busy and short)
++                                print(string.format("classic_lua plot.check site=%d at=%d,%d worker=%d from=%d,%d hp=%d price=%d short=%d n=%d wait=%d",
++                                    f.id, f.x, f.y, u.id, u.x, u.y, f.hp or 0, cost, short and 1 or 0, builders[f.id] or 0, wait and 1 or 0))
++                                if not wait then
++                                    take()
++                                    ai.repair({u.id}, f.id)
++                                    wanted = wanted - 1
++                                end
+                             end
+                         end

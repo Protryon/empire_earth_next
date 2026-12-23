@@ -26,6 +26,11 @@ impl Message for EeNeRecordObj {
 
 static RECORDS: Messages<EeNeRecordObj> = Messages::new(1);
 
+#[cfg(test)]
+pub(crate) fn is_live(m: usize) -> bool {
+    RECORDS.contains(m)
+}
+
 pub(super) fn is_engine_handle(id: usize) -> bool {
     id & 1 != 0
 }

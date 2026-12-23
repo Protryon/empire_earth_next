@@ -1445,7 +1445,7 @@ mod tests {
         let mut world = crate::World::new();
         let cp = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1456,7 +1456,7 @@ mod tests {
         world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
         assert!(!cp.held_for_reflex(&world, 42));
         world.ai_units_states_mut().get_mut(key).unwrap().reflex_held = true;
-        world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), cp.0.raw_u64());
+        world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), cp.0);
         assert!(cp.held_for_reflex(&world, 42));
         assert!(!cp.held_for_reflex(&world, 41));
         assert_eq!(cp.ensure_units(&mut world), key);
@@ -1474,7 +1474,7 @@ mod tests {
         let mut world = crate::World::new();
         let cp = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1497,7 +1497,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1530,7 +1530,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1553,7 +1553,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1574,7 +1574,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1594,7 +1594,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1614,7 +1614,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1636,7 +1636,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1657,7 +1657,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1679,7 +1679,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1705,8 +1705,7 @@ mod tests {
         let f = &mut p.computer_mut().unwrap().fields;
         f.mLists = Some(Box::default());
         f.lists_mut().kill.extend([1, 2, u32::MAX]);
-        let player =
-            crate::ai::CpHandle(crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(p)).unwrap());
+        let player = crate::ai::CpHandle(world.register_unplaced_player(p));
         world.unit_ids.register(1, 101);
         world.unit_ids.register(2, 202);
         let mut cursor = RetirePlayer::Delete;
@@ -1735,7 +1734,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1768,7 +1767,7 @@ mod tests {
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1789,7 +1788,7 @@ mod tests {
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1825,7 +1824,7 @@ mod tests {
         let mut world = crate::World::new();
         let me = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1850,7 +1849,7 @@ mod tests {
         let mut world = crate::World::new();
         let cp = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1872,7 +1871,7 @@ mod tests {
         let mut world = crate::World::new();
         let cp = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );
@@ -1915,7 +1914,7 @@ mod tests {
             let cp = player.computer_mut().unwrap();
             cp.fields.mActive = i != 2;
             cp.objects.strategy = Some(Default::default());
-            let handle = CpHandle(crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap());
+            let handle = CpHandle(world.name_player(&mut player));
             world.set_player(PlayerId::new(i).unwrap(), player);
             handles.push((handle, handle.ensure_units(&mut world)));
         }
@@ -1963,7 +1962,7 @@ mod tests {
         let mut world = crate::World::new();
         let player = crate::ai::CpHandle(
             crate::ids::PlayerHandle::from_u64(
-                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())),
+                world.register_unplaced_player(Box::new(crate::world::Player::new_computer())).raw_u64(),
             )
             .unwrap(),
         );

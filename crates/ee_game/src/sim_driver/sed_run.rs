@@ -10,7 +10,7 @@
 //! the queue after the first end, so the next step read the state before or after them depending on when the update
 //! came (the gates' flakes under load). After the round every such event is processed before the end.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::cell::Cell;
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -24,8 +24,10 @@ pub(crate) enum Act {
     Call { code: fn(usize), arg: usize },
 }
 
-/// The time TMGetTime answers on the UI thread for the next step.
-static CLOCK: AtomicI64 = AtomicI64::new(1000);
+thread_local! {
+    /// The time TMGetTime answered on the UI thread in its last step. Each step is a second later.
+    static CLOCK: Cell<i64> = const { Cell::new(1000) };
+}
 
 fn post(act: Act) {
     #[cfg(not(test))]
@@ -69,7 +71,8 @@ impl Act {
                 if waiting.upgrade().is_none() {
                     return;
                 }
-                pin(CLOCK.load(Ordering::SeqCst));
+                CLOCK.set(CLOCK.get() + 1000);
+                pin(CLOCK.get());
                 let result = super::sed_steps::execute(&words, owner, session, sim_world);
                 post(Self::Marker { left: 3, rounds: 1, reply, result });
             }
@@ -123,7 +126,6 @@ fn run_with(words: &[String], timeout: Duration, submit: impl FnOnce(Act)) -> St
 }
 
 pub(super) fn run(words: &[String]) -> Step {
-    CLOCK.fetch_add(1000, Ordering::SeqCst);
     run_with(words, Duration::from_secs(60), post)
 }
 

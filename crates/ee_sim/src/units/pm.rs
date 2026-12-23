@@ -38,7 +38,7 @@
     clippy::unnecessary_cast
 )]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge2DPoint, Ge3DLine, Ge3DPlane, Ge3DPoint, GeOrientation, GeTransformation, GeVector};
 use ee_base::math::um::{floor, um_arccos, um_arctan2};
@@ -473,10 +473,10 @@ impl MotionGoal {
         let mut out = Self { kind: record.kind, ..Self::default() };
         match &record.state {
             GoalKind::AttackUnit(attack) if record.kind == GOAL_ATTACK_UNIT => {
-                out.attack = AttackTarget::read(target.world, attack.target);
+                out.attack = AttackTarget::read(target.world, UnitHandle::opt_u64(attack.target));
             }
-            GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target != 0 => {
-                let pose = super::rec::unit_in(target.world, heal.target)
+            GoalKind::Heal(heal) if goal.is_kind(EEUnitGoalKind::kGoalHealUnit) && heal.target.is_some() => {
+                let pose = super::rec::unit_in(target.world, UnitHandle::opt_u64(heal.target))
                     .map(|u| u.physical_model.location)
                     .unwrap_or_default();
                 out.heal = Some(Ge3DPoint::new(pose.x(), pose.y(), 0.));

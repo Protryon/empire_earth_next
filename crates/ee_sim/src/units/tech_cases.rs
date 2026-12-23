@@ -6,7 +6,7 @@
 #[cfg(test)]
 use super::cu_records::Trace;
 use super::cu_records::{Query, RecordQuery};
-use crate::ids::{TechNodeId, TechTreeId, UnitClassHandle, UnitId};
+use crate::ids::{PlayerHandle, TechNodeId, TechTreeId, UnitClassHandle, UnitId};
 use crate::tech::nodes::BoundTree;
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
@@ -32,7 +32,7 @@ struct PlayerTechAvailable(i32);
 
 impl PlayerQuery for PlayerTechAvailable {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
         crate::tech::nodes::PlayerTechnology(self.0).read(world, player).is_some_and(|n| world.tech().is_available(n))
     }
 }
@@ -169,14 +169,14 @@ struct TechnologyClass(i32);
 
 struct Product {
     #[cfg(not(test))]
-    player: u64,
+    player: Option<crate::ids::PlayerHandle>,
     node: Option<TechNodeId>,
     class: Option<Option<UnitClassHandle>>,
 }
 
 impl PlayerQuery for TechnologyClass {
     type Output = Product;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player);
         let index = node.and_then(|n| world.tech().node_data(n)).map_or(0, |d| d.fields.mUnitClass);
         Product {
@@ -504,8 +504,9 @@ impl RecordQuery for ResearchOffer {
                 (rec::player_handle_in(world, u.rts.mPlayer), class.map_or(0, |c| c.fields.mUnitType as i32))
             })
             .unwrap_or_default();
-        let node =
-            crate::tech::nodes::PlayerTechnology(self.0 as i32).read(world, player).map_or(0, TechNodeId::to_raw);
+        let node = crate::tech::nodes::PlayerTechnology(self.0 as i32)
+            .read(world, PlayerHandle::from_u64(player))
+            .map_or(0, TechNodeId::to_raw);
         Offer { node, player, kind }
     }
     #[cfg(test)]
@@ -523,8 +524,8 @@ pub(super) fn citizen_tech_has_type(world: &crate::World, handle: u64) -> bool {
 
 #[cfg(not(test))]
 pub(crate) fn gate_plan(world: &crate::World, index: i32, technology: i32) -> super::ucb_gate::GatePlan {
-    let owner = super::rec::order_player(world, index as usize).map_or(0, |p| p.handle());
-    let Product { player, class, .. } = TechnologyClass(technology).query_in(world, owner);
+    let owner = super::rec::order_player(world, index as usize).map(|p| p.key());
+    let Product { player, class, .. } = TechnologyClass(technology).read(world, owner);
     // The old fallback reread the same negative class index as usize.
     // It cannot name a slot in the class table.
     let class = class.flatten();
@@ -540,14 +541,14 @@ pub(super) enum GateResearch {
 impl super::player::PlayerQuery for GateResearch {
     // No node is returned if placement must run first. It may update the tree.
     type Output = Option<TechNodeId>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         if matches!(self, Self::BeforePlacement)
             && world.editor.active
             && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
         {
             return None;
         }
-        let owner = world.player_id_of_addr(player as usize).and_then(|id| world.player(id));
+        let owner = world.player_id_of_addr(PlayerHandle::opt_raw(player)).and_then(|id| world.player(id));
         let tree = owner.and_then(|pl| pl.objects.mTechnologies);
         let node = tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32));
         Some(node.expect("a live tech node"))
@@ -581,7 +582,8 @@ pub(super) fn carrier_fighter(world: &crate::World, player: i32) -> Option<usize
 
 /// A missing technology drops the order. A missing class only disallows the node.
 pub(super) fn repair_technology(world: &mut crate::World, player: u64, tech: i32, check_class: bool) -> bool {
-    let Product { node: Some(node), class, .. } = TechnologyClass(tech).read(world, player) else {
+    let Product { node: Some(node), class, .. } = TechnologyClass(tech).read(world, PlayerHandle::from_u64(player))
+    else {
         return false;
     };
     if check_class && class.flatten().is_none() {
@@ -596,7 +598,7 @@ pub(super) struct TechnologyCalamity(pub i32);
 
 impl PlayerQuery for TechnologyCalamity {
     type Output = Option<(u32, Option<crate::tech::calamity_class::ClassSnapshot>)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
         let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
         let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
@@ -647,7 +649,7 @@ impl Caster {
         if owner == 0 {
             return None;
         }
-        let (index, class) = TechnologyCalamity(technology).read(world, owner)?;
+        let (index, class) = TechnologyCalamity(technology).read(world, PlayerHandle::from_u64(owner))?;
         Some(Self { origin: super::uu_cases::unit_position_in(world, source), index, class })
     }
 }
@@ -835,9 +837,9 @@ mod slot_tests {
         let mut owner = Box::new(crate::world::Player::new());
         owner.objects.mTechnologies = Some(tree);
         let player = world.register_unplaced_player(owner);
-        world.stage_player(slot, player as usize);
+        world.stage_player(slot, player.raw());
         let staged = ResearchOwner::read(&world, handle).unwrap();
-        assert_eq!(staged.player, player);
+        assert_eq!(staged.player, player.raw_u64());
         assert_eq!(staged.current(&world), Some((0, None)));
         world.install_player_from_handle(slot, player);
         let installed = ResearchOwner::read(&world, handle).unwrap();

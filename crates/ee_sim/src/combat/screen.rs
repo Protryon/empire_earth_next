@@ -5,6 +5,8 @@
 //! `EEGetHitDistanceSquared`'s arithmetic: the squared map distance from the unit (or a given point) to the target
 //! point.
 
+#[cfg(not(test))]
+use crate::ids::UnitHandle;
 use ee_base::math::types::Ge3DPoint;
 
 /// `EEFOFindNewTargetInMeleeRange`.
@@ -87,8 +89,8 @@ pub fn melee_screen(hit_points: i32, range: f32, distance: impl FnOnce() -> f32)
 pub fn ee_units_melee_screen(
     world_owner: &dyn crate::world::game_hooks::GameWorld,
     owner: &crate::app::capture::Recording,
-    unit: u64,
-    candidate: u64,
+    unit: Option<UnitHandle>,
+    candidate: Option<UnitHandle>,
     hit_points: i32,
     range: f32,
     sim_world: &mut crate::World,

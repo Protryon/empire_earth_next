@@ -26,6 +26,28 @@ def fall(t, unit="citizen", match="id=8", seat=1, owner=None):
 
 
 class RaidPartiesTests(unittest.TestCase):
+    def test_pushes_follow_upgrades_and_ignore_raid_logs(self):
+        lines = [
+            note(5, "classic_lua push.edge ready=900 top=30 all=90"),
+            note(5, "classic_lua push.sent id=6 phase=4 n=1 members=4"),
+            note(5, "classic_lua army.push sent=1 enemy=1"),
+            note(7, "classic_lua push.swap id=6 old=4 new=19"),
+            hit(8), fall(8),
+            hit(9, source=19), fall(9),
+            note(10, "classic_lua army.push back why=bled"),
+            note(12, "classic_lua army.push done back=1 why=home"),
+            *launch(t=13), hit(14), fall(14),
+            note(17, "classic_lua army.raid done ms=4 sent=3 back=0 why=gone"),
+            note(18, "classic_lua push.sent id=7 phase=4 n=1 members=4"),
+            note(18, "classic_lua army.push sent=1 enemy=1"),
+        ]
+        first, second = raid_parties.measure(lines, 2, 29, pushes=True)
+        self.assertEqual((first["aim"], first["swaps"], first["hits"], first["citizens"]), ("edge", 1, 1, 1))
+        self.assertEqual((first["flee_ms"], first["back"], first["why"]), (5, 1, "home"))
+        self.assertEqual((second["aim"], second["why"], second["duration_ms"]), ("ordinary", "cutoff", 11))
+        raid, = self.inspect(lines)
+        self.assertEqual((raid["at_ms"], raid["citizens"]), (13, 1))
+
     def inspect(self, lines, end=60):
         return list(raid_parties.measure(lines, 2, end))
 
