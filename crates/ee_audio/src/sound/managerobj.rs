@@ -35,16 +35,12 @@ pub type SoundPath = Option<Arc<dyn Fn(&str) -> Option<FileSpec> + Send + Sync>>
 pub struct SoundManagerId(NonZeroUsize);
 
 impl SoundManagerId {
-    /// The handle a raw value names (a game global holding a manager; 0: none).
+    /// The handle with this number (0: none), for a replay's answers.
     pub const fn from_raw(raw: usize) -> Option<Self> {
         match NonZeroUsize::new(raw) {
             Some(n) => Some(SoundManagerId(n)),
             None => None,
         }
-    }
-    /// The raw value, for a game global holding a manager (never 0).
-    pub const fn raw(self) -> usize {
-        self.0.get()
     }
 }
 
@@ -104,8 +100,8 @@ impl GamePace {
 /// The live managers by handle.
 #[derive(Default)]
 pub(crate) struct Managers {
-    /// the last handle given out (handles are never reused)
-    last: usize,
+    /// how many were made: a handle is never used again
+    made: usize,
     live: BTreeMap<SoundManagerId, Arc<Manager>>,
     current: Option<SoundManagerId>,
 }
@@ -113,8 +109,8 @@ pub(crate) struct Managers {
 impl Managers {
     /// A new handle for the manager, which becomes the current one.
     fn insert(&mut self, manager: Arc<Manager>) -> SoundManagerId {
-        self.last = self.last.checked_add(1).expect("ee_sound: sound manager handles exhausted");
-        let id = SoundManagerId::from_raw(self.last).expect("a handle past 0");
+        let id = SoundManagerId(NonZeroUsize::MIN.checked_add(self.made).expect("sound manager handles exhausted"));
+        self.made += 1;
         self.live.insert(id, manager);
         self.current = Some(id);
         id

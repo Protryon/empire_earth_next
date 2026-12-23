@@ -361,8 +361,10 @@ fn loaded_state(r: &mut Record, head: &CalamityHead, sim_world: &ee_sim::World) 
             | (f.mHasTargetLocation as u32) << 3
             | (f.mHasTargetUnit as u32) << 4,
     );
-    let held =
-        links.mTargetUnit.is_some() || links.mCasterUnit.is_some() || links.mSound != 0 || links.mSecondarySound != 0;
+    let held = links.mTargetUnit.is_some()
+        || links.mCasterUnit.is_some()
+        || links.mSound.is_some()
+        || links.mSecondarySound.is_some();
     r.u32(held as u32);
 }
 
@@ -628,7 +630,7 @@ fn start_state(
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
         r.f32(v);
     }
-    r.u32((links.mSound != 0) as u32 | ((links.mSecondarySound != 0) as u32) << 1);
+    r.u32(links.mSound.is_some() as u32 | (links.mSecondarySound.is_some() as u32) << 1);
     unit_state(r, links.mTargetUnit, sim_world);
     unit_state(r, links.mCasterUnit, sim_world);
     let (count, next_id) = (sim_world.contagions.helpers().len(), sim_world.contagions.next_id);

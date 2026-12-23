@@ -19,15 +19,15 @@ pub const OK: i32 = 0;
 pub struct ConductorId(pub(crate) MixerId);
 
 impl ConductorId {
-    /// The handle a raw value names (a view record holding a conductor; 0: none).
+    /// The handle with this number (0: none), for a replay's answers.
     pub const fn from_raw(raw: usize) -> Option<Self> {
         match MixerId::from_raw(raw) {
             Some(mixer) => Some(ConductorId(mixer)),
             None => None,
         }
     }
-    /// The raw value, for a record holding a conductor (never 0).
-    pub const fn raw(self) -> usize {
+    #[cfg(test)]
+    pub(crate) const fn raw(self) -> usize {
         self.0.raw()
     }
 }

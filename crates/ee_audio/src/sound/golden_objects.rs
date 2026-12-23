@@ -627,7 +627,7 @@ struct Replay {
     /// Each conductor's last reverb number, by its handle's raw value.
     reverbs: BTreeMap<usize, i64>,
     manager: Option<SoundManagerId>,
-    nodes: [usize; 8],
+    nodes: [Option<Node>; 8],
     seed: u64,
 }
 
@@ -755,11 +755,10 @@ fn status(m: Option<SoundManagerId>, f: impl FnOnce(SoundManagerId) -> Result<()
 }
 
 impl Replay {
-    fn set_node(&mut self, k: usize, n: usize) {
-        if self.nodes[k] != 0 {
-            node_dereference(self.nodes[k]);
+    fn set_node(&mut self, k: usize, n: Option<Node>) {
+        if let Some(old) = std::mem::replace(&mut self.nodes[k], n) {
+            old.dereference();
         }
-        self.nodes[k] = n;
     }
 
     /// Runs one line's call (its head is `head`) and returns the result text; `expected` is the driver's line.
@@ -838,7 +837,7 @@ impl Replay {
             "pool" => "-".into(),
             "nodes" => {
                 for k in 0..8 {
-                    self.set_node(k, 0);
+                    self.set_node(k, None);
                 }
                 "-".into()
             }
@@ -866,7 +865,7 @@ impl Replay {
                 let n = by_id(m, sample(2), None, play).flatten();
                 let id = match (m, n) {
                     (Some(m), Some(n)) => {
-                        self.set_node(k, n.0);
+                        self.set_node(k, Some(n));
                         m.node_instance_id(n);
                         instance_text(m.node_instance_id(n))
                     }
@@ -875,22 +874,21 @@ impl Replay {
                 format!("{} {id}", b(n.is_some()))
             }
             "deref" => {
-                self.set_node(i(1) as usize, 0);
+                self.set_node(i(1) as usize, None);
                 "-".into()
             }
             "refcopy" => {
                 let (k, j) = (i(1) as usize, i(2) as usize);
-                if self.nodes[k] != 0 && k != j {
-                    node_reference(self.nodes[k]);
-                    let n = self.nodes[k];
-                    self.set_node(j, n);
+                if let Some(n) = self.nodes[k].filter(|_| k != j) {
+                    n.reference();
+                    self.set_node(j, Some(n));
                 }
                 "-".into()
             }
             "getref" => {
                 let n = m.zip(instance(1)).and_then(|(m, id)| m.get_and_reference(id));
                 if let Some(n) = n {
-                    self.set_node(i(2) as usize, n.0);
+                    self.set_node(i(2) as usize, Some(n));
                 }
                 format!("{}", b(n.is_some()))
             }
@@ -901,7 +899,7 @@ impl Replay {
                 format!("{OK}")
             }
             "stopn" => {
-                if let (Some(m), Some(n)) = (m, Node::from_raw(self.nodes[i(1) as usize])) {
+                if let (Some(m), Some(n)) = (m, self.nodes[i(1) as usize]) {
                     m.stop_node(n, a[2] == "1");
                 }
                 format!("{OK}")
@@ -928,7 +926,7 @@ impl Replay {
                 )
             }
             "getn" => {
-                let mn = m.zip(Node::from_raw(self.nodes[i(1) as usize]));
+                let mn = m.zip(self.nodes[i(1) as usize]);
                 let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
                 let pitch = mn.and_then(|(m, n)| m.node_pitch(n)).unwrap_or(0.0);
                 let pan = mn.and_then(|(m, n)| m.node_pan(n)).unwrap_or(0.0);
@@ -949,7 +947,7 @@ impl Replay {
             op if op.starts_with("setn") => {
                 let which: u32 = op[4..].parse().unwrap();
                 // (the C++ node setters answered OK without a manager or a node)
-                let r = match (m, Node::from_raw(self.nodes[i(1) as usize])) {
+                let r = match (m, self.nodes[i(1) as usize]) {
                     (Some(m), Some(n)) => sound_code(match which {
                         0 => m.node_set_volume(n, h(a[2])),
                         1 => m.node_set_pan(n, h(a[2])),
@@ -1067,7 +1065,7 @@ impl Replay {
             }
             "vol" => bits(by_id(m, instance(1), 1.0, SoundManagerId::volume).unwrap_or(0.0)),
             "idn" => {
-                let mn = m.zip(Node::from_raw(self.nodes[i(1) as usize]));
+                let mn = m.zip(self.nodes[i(1) as usize]);
                 let sid = mn.and_then(|(m, n)| m.node_sample_id(n));
                 let id = mn.and_then(|(m, n)| m.node_instance_id(n));
                 format!("{} {}", instance_text(id), sample_text(sid))
@@ -1204,7 +1202,7 @@ impl Replay {
 
 /// Replays the golden text; panics at the first line that differs. Returns the number of lines.
 fn replay(text: &str, music: &str) -> usize {
-    let mut r = Replay { music: music.to_string(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
+    let mut r = Replay { music: music.to_string(), manager: None, nodes: [None; 8], seed: 0, reverbs: BTreeMap::new() };
     let mut n = 0;
     for line in text.lines() {
         n += 1;
@@ -1281,7 +1279,7 @@ fn manager_handles() {
     never.set_muted(true);
     assert_eq!(never.muted(), None);
 
-    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
+    let mut r = Replay { music: String::new(), manager: None, nodes: [None; 8], seed: 0, reverbs: BTreeMap::new() };
     w(|w| {
         w.fail_next = 0;
         w.busy.fill(0);
@@ -1327,7 +1325,7 @@ fn manager_handles() {
 
 fn menu_music_playback() {
     use crate::sound::menu_music;
-    let mut r = Replay { music: String::new(), manager: None, nodes: [0; 8], seed: 0, reverbs: BTreeMap::new() };
+    let mut r = Replay { music: String::new(), manager: None, nodes: [None; 8], seed: 0, reverbs: BTreeMap::new() };
     w(|w| {
         w.fail_next = 0;
         w.busy.fill(0);
