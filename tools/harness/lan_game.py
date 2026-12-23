@@ -1017,6 +1017,7 @@ def exercise_lan(a, info=None):
     finally:
         for g in ends:
             g.stop()
+        fixture_driver.fail_on_exit(summary, ends)
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
