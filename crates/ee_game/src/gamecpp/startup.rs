@@ -265,9 +265,8 @@ pub fn initialize_services(
         initialize_graphics(cell, sim_world);
         fp::round_to_nearest();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
-        let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
         let key_names = Some(100);
-        ee_base::input::system::initialize(window != 0, key_names, 250);
+        ee_base::input::system::initialize(super::game_window().is_some(), key_names, 250);
         fp::round_to_nearest();
         if !ee_gamecpp_startup_sounds(cell) {
             super::window_os_op(0);
@@ -322,7 +321,7 @@ fn shutdown_persistents(_: bool) {
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
-    super::ro_raster::media(graphics, ee_render::gfx::effect_batch::create_planes);
+    super::ro_raster::media(graphics, |l| ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene));
 }
 
 /// EELoadGameMedia: the status box's icons, the mini map's, the effects', the units', the sky's and the ground
@@ -331,7 +330,7 @@ pub fn load_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::load();
     super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::create_planes(l);
+        ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene);
         super::ro_units::ee_gamecpp_ru_load_media(l);
         super::ro_views::create_sky_model(l, &graphics.media().scene);
         ee_render::gfx::shadows::create_shadow_model(l);
@@ -343,7 +342,7 @@ pub fn unload_media(graphics: &ee_render::renderer::system::Graphics) {
     #[cfg(not(test))]
     crate::iced_ui::minimap_flare::unload();
     super::ro_raster::media(graphics, |l| {
-        ee_render::gfx::effect_batch::release_planes(l);
+        ee_render::gfx::effect_batch::release_planes(l, &graphics.media().scene);
         ee_render::gfx::ro_units::release_media(l);
         super::ro_views::release_sky_models(l, &graphics.media().scene);
         ee_render::gfx::shadows::release_shadow_model(l);
@@ -546,7 +545,7 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     crate::gamecpp::app_direct::world_write_lock(w, true);
     super::world::clear_g_world(owner, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
-    owner.physics().post_init();
+    owner.physics().init(sim_world);
     sim_world.world_record.mGameScreenActive = false;
     crate::gamecpp::app_direct::world_write_lock(w, false);
 }
@@ -588,7 +587,6 @@ pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_w
     graphics.access(|g| g.close_display());
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::app_direct_ops::delete_game_window(sim_world);
-    ee_render::gfx::effect_batch::release_vertices();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -660,7 +658,6 @@ pub fn change_screen(
     sim_world: &mut ee_sim::World,
 ) {
     let graphics = owner.graphics();
-    ee_render::gfx::effect_batch::release_vertices();
     graphics.access(|g| g.close_display());
     open_display(&graphics);
     set_video_mode(&graphics, [width, height], sim_world);

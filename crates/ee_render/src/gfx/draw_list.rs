@@ -17,7 +17,6 @@
 use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
 
-use crate::geval::viewport::GeViewport;
 use crate::gfx::effect_batch::BatchRecorder;
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
@@ -34,6 +33,7 @@ use crate::gfx::raster_direct::RasterTables;
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::scene_state::{FogAttributes, SceneState};
 use crate::renderer::world2d::BarSlot;
+use ee_sim::geom::viewport::GeViewport;
 
 /// How a list answers `fog_factor` (`GetFogFactor`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,7 +65,7 @@ pub struct SceneReads {
     pub camera_inverse: GeTransformation,
     pub camera_yaw: f32,
     pub camera_pitch: f32,
-    /// the standing plane model (`effect_batch::plane_model(true)`)
+    /// the standing plane model (`GameScene::effect_plane`)
     pub standing_plane: EeGfxModel,
     /// what the lighting set-ups read (the environment's colours and intensities, the light fade, the sun ...)
     pub lighting: EeGfxLightingInputs,
@@ -1187,7 +1187,7 @@ impl DrawItem {
             DrawItem::FogRange(start, end) => format!("fog range {start} {end}"),
             DrawItem::AmbientIntensity(v) => format!("ambient intensity {v}"),
             DrawItem::GroupColor { object, color: c, part } => {
-                format!("group {} {} {} {} {part}", object.handle(), c.red, c.green, c.blue)
+                format!("group {} {} {} {} {part}", object.handle().raw(), c.red, c.green, c.blue)
             }
             DrawItem::SubModelOffset { model, scale } => format!("offset {} {scale}", log_id(*model)),
             DrawItem::BarSet { slot, rect, colors } => {

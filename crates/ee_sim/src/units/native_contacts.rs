@@ -36,7 +36,11 @@ pub(super) fn repair_contacts(world: &mut World, unit: UnitId, saved: &NativeCom
     }
     // Same reverse prepend and duplicate suppression as dop_file::restore_loaded_contacts.
     for peer in contacts.into_iter().rev() {
-        cu_cargo::add_contact_in(world, handle, peer);
+        cu_cargo::add_contact_in(
+            world,
+            crate::ids::UnitHandle::from_u64(handle),
+            crate::ids::UnitHandle::from_u64(peer),
+        );
     }
     Ok(())
 }

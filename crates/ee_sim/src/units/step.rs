@@ -12,6 +12,7 @@
 
 pub(crate) use super::cu_records::FinalRelease;
 use super::rec::UnitRef;
+use crate::ids::{UnitHandle, UnitHandleKey};
 
 /// `UpdateReloadTimer` / `UpdateTargetSearchTimer`: a timer above 0 counted down by the tick, not below 0; `None`
 /// when it is not above 0 (the C++ returns without a write).
@@ -93,9 +94,9 @@ pub fn regenerate_power(r: &EeUnitsPowerUnit, inp: &EeUnitsPowerIn) -> EeUnitsPo
 /// Commands name live units by registry ID. Resolve them under the same
 /// borrow as the step so an action cannot race replacement of the mapping.
 pub(crate) enum StepUnit {
-    Handle(u64),
+    Handle(Option<UnitHandle>),
     /// A simple unit or building may hold a separate complex record.
-    ComplexOf(u64),
+    ComplexOf(Option<UnitHandle>),
     Live(u32),
     /// Saved effects reference the player's hash bucket, not the live registry.
     Saved(u32),
@@ -104,9 +105,9 @@ pub(crate) enum StepUnit {
     Retained(crate::ids::UnitId),
 }
 
-impl From<u64> for StepUnit {
-    fn from(handle: u64) -> Self {
-        Self::Handle(handle)
+impl<H: UnitHandleKey> From<H> for StepUnit {
+    fn from(handle: H) -> Self {
+        Self::Handle(handle.key())
     }
 }
 
@@ -114,7 +115,7 @@ impl From<u64> for StepUnit {
 /// A step must finish before any gameplay callbacks can run.
 pub(crate) struct UnitStep<'w> {
     pub world: &'w mut crate::World,
-    pub handle: u64,
+    pub handle: Option<UnitHandle>,
     pub key: Option<crate::ids::UnitId>,
     pub id: u32,
     pub capture: bool,
@@ -126,7 +127,7 @@ impl<'w> UnitStep<'w> {
         let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
         let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
         let key = row.map(|(key, _)| key);
-        Self { world, handle: unit.handle, key, id, capture }
+        Self { world, handle: UnitHandle::from_u64(unit.handle), key, id, capture }
     }
 
     /// The step of a unit named by its handle, or resolved earlier in its update. A resolved unit that has gone
@@ -138,13 +139,13 @@ impl<'w> UnitStep<'w> {
 
     /// This step's unit for a later phase, or for a query under the same borrow.
     pub(crate) fn unit(&self) -> UnitRef {
-        UnitRef { handle: self.handle, id: self.key }
+        UnitRef { handle: UnitHandle::opt_u64(self.handle), id: self.key }
     }
 
     pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {
         let capture = world.shared.recording.active();
         let row = world.units().get(key);
-        let (handle, id) = row.map_or((0, 0), |u| (u.as_handle(), u.rts.mUnitID));
+        let (handle, id) = row.map_or((None, 0), |u| (u.key(), u.rts.mUnitID));
         let key = row.map(|_| key);
         Self { world, handle, key, id, capture }
     }
@@ -154,19 +155,19 @@ impl<'w> UnitStep<'w> {
         let handle = match unit.into() {
             StepUnit::Retained(key) => return Self::retained(world, key),
             StepUnit::Handle(handle) => handle,
-            StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
-            StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
+            StepUnit::ComplexOf(handle) => super::rec::complex_of(world, handle),
+            StepUnit::Saved(id) => UnitHandle::from_u64(super::uu_cases::saved_order_unit(world, id)),
             StepUnit::SavedComplex(id) => {
                 use super::unit_queries::{SavedComplex, UnitAddress};
                 SavedComplex(id).handle(world)
             }
-            StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+            StepUnit::Live(id) => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
         };
         Self::for_tick(world, handle)
     }
 
     #[cfg(test)]
-    pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
+    pub(super) fn live<R>(handle: impl Into<UnitRef>, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
         crate::world::game_hooks::with_world_mut(|world| apply(UnitStep::for_tick(world, handle)))
     }
 }
@@ -488,11 +489,11 @@ mod tests {
         {
             let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));
 
-            assert_eq!(step.handle, 0);
+            assert_eq!(step.handle, None);
             assert_eq!(step.retain(), None);
             assert_eq!(step.world.units().holders(key), holders);
         }
-        assert_eq!(UnitStep::resolve(&mut world, StepUnit::SavedComplex(10)).handle, 0);
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::SavedComplex(10)).handle, None);
         assert_eq!(UnitStep::resolve(&mut world, StepUnit::Live(10)).key, Some(key));
     }
 
@@ -504,12 +505,12 @@ mod tests {
         site.unit.mComplexUnit = Some(key);
         let (_, mine) = world.units_mut().insert(site, false);
         {
-            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine));
+            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(UnitHandle::from_u64(mine)));
 
-            assert_eq!((step.key, step.handle), (Some(key), handle));
+            assert_eq!((step.key, step.handle), (Some(key), crate::ids::UnitHandle::from_u64(handle)));
             step.world.units_mut().remove(key).unwrap();
         }
-        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine)).handle, 0);
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(UnitHandle::from_u64(mine))).handle, None);
     }
 
     #[test]
@@ -528,7 +529,7 @@ mod tests {
         {
             let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
 
-            assert_eq!((step.key, step.handle, step.id), (None, 0, 0));
+            assert_eq!((step.key, step.handle, step.id), (None, None, 0));
         }
     }
 

@@ -485,7 +485,7 @@ impl PmHost for Game<'_> {
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
+            crate::ids::UnitHandle::from_u64(obj),
             a as i64,
             b as i64,
             paused,
@@ -497,7 +497,7 @@ impl PmHost for Game<'_> {
         if let Some(action) = change.run(self.owner, sim_world) {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                obj,
+                crate::ids::UnitHandle::from_u64(obj),
                 i64::from(action),
                 sim_world,
             );

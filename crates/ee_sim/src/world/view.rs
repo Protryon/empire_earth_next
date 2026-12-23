@@ -9,7 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::world::game_hooks::{Access, GameWorld, Host, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -1197,7 +1197,7 @@ impl<'t> GroupView<'t> {
     }
     /// `GetUnit(i)`'s handle (an `EEComplexUnit*`; 0 past the end, where the C++ read past it)
     pub fn unit_handle(&self, i: usize) -> u64 {
-        self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied()).unwrap_or(0)
+        UnitHandle::opt_u64(self.token.inspect(|w| w.groups().get_raw(self.handle)?.units.get(i).copied()))
     }
     /// `GetFirstUnit()`'s handle (0 when empty)
     pub fn first_unit_handle(&self) -> u64 {
@@ -1205,6 +1205,7 @@ impl<'t> GroupView<'t> {
     }
     /// `Contains(unit)` (`EEGroup`'s: the first equal pointer in `mUnits`)
     pub fn contains(&self, unit: u64) -> bool {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return false };
         self.token.inspect(|w| w.groups().get_raw(self.handle).map(|g| g.units.contains(&unit))).unwrap_or(false)
     }
 }

@@ -9,9 +9,9 @@
 
 use super::step::UnitStep;
 use super::tech_cases::{queued_node, CurrentResearch};
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::cu_body::{CuHost, ProductionNotice};
-use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query};
+use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, LinkedUnit, Query};
 use ee_data::mod_events::SimEvent;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
@@ -29,7 +29,7 @@ const ACTION_IDLE: i64 = 5000;
 /// `ee_units_uu_find_placement`'s arguments (the point is the origin: the callers' `thePoint(0, 0, 0)`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Placement {
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub x: u32,
     pub y: u32,
     pub size: i32,
@@ -50,7 +50,7 @@ impl Placement {
     ) -> bool {
         let request = crate::units::uc_produce::FindPlacement {
             point: [0.; 3],
-            unit: self.unit,
+            unit: UnitHandle::opt_u64(self.unit),
             class: None,
             x: self.x,
             y: self.y,
@@ -82,7 +82,7 @@ struct HeroLimit;
 impl crate::units::cu_records::RecordQuery for HeroLimit {
     type Value = Option<i32>;
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if super::player::Scenario::enabled(world, crate::world::WorldView::header_of(world)) {
             return None;
         }
@@ -108,7 +108,7 @@ impl crate::units::cu_records::RecordQuery for HeroLimit {
 struct HeroClass(i32);
 impl crate::units::cu_records::RecordQuery for HeroClass {
     type Value = bool;
-    fn resolve(self, world: &crate::World, _unit: u64) -> bool {
+    fn resolve(self, world: &crate::World, _unit: Option<UnitHandle>) -> bool {
         u16::try_from(self.0)
             .ok()
             .and_then(|id| world.class(crate::ids::ClassId::new(id)))
@@ -139,7 +139,7 @@ enum Eligibility {
 impl crate::units::cu_records::RecordQuery for ResearchAdmission {
     type Value = Eligibility;
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Eligibility {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Eligibility {
         let node = super::tech_cases::nd(self.0).expect("live node");
         if !world.tech().fields(node).mIsAllowed {
             return Eligibility::Disallowed;
@@ -203,7 +203,7 @@ impl HeroSlot {
     }
 
     #[cfg(test)]
-    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, sim_world: &mut crate::World) {
+    fn apply(self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, node: u64, sim_world: &mut crate::World) {
         let index = long(h.node_unit_class(unit, node, sim_world));
         if index <= 0 {
             return;
@@ -256,7 +256,13 @@ impl Refund {
     }
 
     #[cfg(test)]
-    fn release(self, h: &mut (impl CuHost + ?Sized), unit: u64, node: u64, sim_world: &mut crate::World) -> bool {
+    fn release(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        unit: Option<UnitHandle>,
+        node: u64,
+        sim_world: &mut crate::World,
+    ) -> bool {
         if self == Self::Cancel {
             h.set_node_allowed(unit, node, true, sim_world);
             HeroSlot::Release.apply(h, unit, node, sim_world);
@@ -285,7 +291,7 @@ enum Tail {
 
 impl crate::units::cu_records::RecordQuery for QueueTail {
     type Value = Tail;
-    fn resolve(self, world: &crate::World, unit: u64) -> Tail {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Tail {
         match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.mBuildQueue.last()) {
             Some(entry) => Tail::Technology(i64::from(entry.mTechnology)),
             None => Tail::Empty((self.changed && !world.shared.shutting_down()).then(ProductionNotice::new)),
@@ -322,7 +328,7 @@ impl Jit {
         use std::ops::ControlFlow;
         if self.refunded {
             Change::Field(Field::PopQueue).apply(step.world, step.handle);
-        } else if let Some(current) = CurrentResearch::read(step.world, step.handle) {
+        } else if let Some(current) = CurrentResearch::read(step.world, UnitHandle::opt_u64(step.handle)) {
             let node = current.handle();
             if node != 0 {
                 self.changed |= Refund::Jit.release_in(&mut step, node);
@@ -331,7 +337,7 @@ impl Jit {
         match (QueueTail { changed: self.changed }).resolve(step.world, step.handle) {
             Tail::Empty(notice) => ControlFlow::Break(notice),
             Tail::Technology(id) => {
-                let node = queued_node(step.world, step.handle, id as i32);
+                let node = queued_node(step.world, UnitHandle::opt_u64(step.handle), id as i32);
                 if node != 0 {
                     self.changed |= Refund::Jit.release_in(&mut step, node);
                 }
@@ -344,7 +350,7 @@ impl Jit {
 
 /// `UpdateJITManufacturing()`: the current research and the whole build queue released and refunded (the queue
 /// from the back).
-pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     #[cfg(not(test))]
     ProductionQueue::Jit(Jit::default()).run(h, unit, sim_world);
     #[cfg(test)]
@@ -374,13 +380,18 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crat
 }
 
 #[cfg(test)]
-pub(super) fn release_queued_hero<H: CuHost + ?Sized>(h: &mut H, unit: u64, node: u64, sim_world: &mut crate::World) {
+pub(super) fn release_queued_hero<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    node: u64,
+    sim_world: &mut crate::World,
+) {
     HeroSlot::Release.apply(h, unit, node, sim_world);
 }
 
 impl UnitStep<'_> {
     pub(super) fn release_current_hero(&mut self) -> Option<CurrentResearch> {
-        let current = CurrentResearch::read(self.world, self.handle)?;
+        let current = CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle))?;
         if current.handle() != 0 {
             HeroSlot::Release.apply_node(self, current.handle());
         }
@@ -388,7 +399,7 @@ impl UnitStep<'_> {
     }
 
     fn cancel_order(&mut self, technology: i64) -> u64 {
-        let node = queued_node(self.world, self.handle, technology as i32);
+        let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), technology as i32);
         Refund::Cancel.release_in(self, node);
         node
     }
@@ -495,14 +506,15 @@ impl CancellationQueue for UnitStep<'_> {
         {
             return None;
         }
-        let node = CurrentResearch::read(self.world, self.handle).map_or(0, |current| current.handle());
+        let node =
+            CurrentResearch::read(self.world, UnitHandle::opt_u64(self.handle)).map_or(0, |current| current.handle());
         Refund::Cancel.release_in(self, node);
         Some(node)
     }
 }
 
 #[cfg(test)]
-impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, u64) {
+impl<H: CuHost + ?Sized> CancellationQueue for (&mut H, Option<UnitHandle>) {
     fn cancel_front(&mut self) -> Option<u64> {
         let sim_world = &mut crate::World::new();
         let (h, unit) = self;
@@ -587,11 +599,11 @@ impl Cancellation {
     }
 
     #[cfg(not(test))]
-    fn run(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+    fn run(self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         ProductionQueue::Cancel(self).run(h, unit, sim_world);
     }
     #[cfg(test)]
-    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+    fn run(mut self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         loop {
             let refund = self.advance((&mut *h, unit));
             match refund {
@@ -627,7 +639,7 @@ enum Outcome {
 #[cfg(not(test))]
 struct QueueTrace {
     record: crate::app::capture_record::Record,
-    unit: u64,
+    unit: Option<UnitHandle>,
     size: Option<u32>,
 }
 
@@ -711,7 +723,7 @@ impl ProductionQueue {
             }
             super::cu_body::refund_order(world, unit, node, 1.);
             if matches!(refund, RefundTarget::Current(_)) {
-                break Outcome::StopResearch(unit);
+                break Outcome::StopResearch(UnitHandle::opt_u64(unit));
             }
         };
         let trace = trace.map(|record| {
@@ -765,17 +777,17 @@ pub(super) fn queue_order(h: &mut impl CuHost, unit: u32, technology: i32, front
     );
 }
 
-pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn cancel_queued_production<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     Cancellation::Queued.run(h, unit, sim_world);
 }
 
-pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn toggle_jit<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     Cancellation::Current.run(h, unit, sim_world);
 }
 
 pub fn remove_research<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     technology: i64,
     remove_all: i64,
     sim_world: &mut crate::World,
@@ -794,7 +806,7 @@ impl UnitStep<'_> {
         if i64::from(new) == TECH_NONE {
             self.change(Change::Field(Field::ProductionTime(0)));
         } else {
-            let node = queued_node(self.world, self.handle, new);
+            let node = queued_node(self.world, UnitHandle::opt_u64(self.handle), new);
             if node != 0 {
                 HeroSlot::Reserve.apply_node(&mut self, node);
             }
@@ -807,14 +819,18 @@ impl UnitStep<'_> {
 /// entries of `technology` renamed (or, for no new technology, dropped), from the back.
 pub fn replace_research<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     technology: i64,
     new: i64,
     sim_world: &mut crate::World,
 ) {
     let (technology, new) = (long(technology), long(new));
     #[cfg(not(test))]
-    super::tech_cases::ResearchChange::Replace { technology, new }.run(h.world_owner(), unit, sim_world);
+    super::tech_cases::ResearchChange::Replace { technology, new }.run(
+        h.world_owner(),
+        UnitHandle::opt_u64(unit),
+        sim_world,
+    );
     #[cfg(test)]
     {
         let replace_current = long(h.read_record(unit, Query::Research, sim_world)) == technology;
@@ -852,7 +868,7 @@ pub fn replace_research<H: CuHost + ?Sized>(
 /// paid; a technology (no unit class, not kind 3) is no longer allowed.
 pub fn queue_research<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     technology: i64,
     front: bool,
     sim_world: &mut crate::World,
@@ -919,25 +935,32 @@ impl Stow {
             },
         }
     }
-    pub(super) fn apply(self, world: &mut crate::World, unit: u64, cargo: u64) {
+    pub(super) fn apply(self, world: &mut crate::World, unit: Option<UnitHandle>, cargo: Option<UnitHandle>) {
         let reason = self.reason(|| {
             let class = super::rec::unit_and_class_in(world, unit).and_then(|(_, c)| c);
             (class.is_some_and(|c| c.fields.is_transport()), Query::Class(ClassField::UnitType).get(world, unit))
         });
         if let Some(reason) = reason {
-            super::player_lists::set_reason_in(world, cargo, reason);
+            super::player_lists::set_reason_in(world, UnitHandle::opt_u64(cargo), reason);
         }
         if matches!(self, Self::Load { preserve_population: false }) {
-            super::uck_dispatch::adjust_population(world, unit, cargo, false);
+            super::uck_dispatch::adjust_population(world, UnitHandle::opt_u64(unit), UnitHandle::opt_u64(cargo), false);
         }
     }
-    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, sim_world: &mut crate::World) {
+    fn finish(
+        self,
+        h: &mut (impl CuHost + ?Sized),
+        unit: Option<UnitHandle>,
+        cargo: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         #[cfg(not(test))]
         super::cu_misc::board_passenger(h, unit, cargo, self, sim_world);
         #[cfg(test)]
         {
             use super::cu_records::Trace;
-            let info = h.record(Trace::OffMapInfo, unit, cargo, 0, 0, &mut [0.; 4], sim_world) as u64;
+            let info =
+                h.record(Trace::OffMapInfo, unit, UnitHandle::opt_u64(cargo), 0, 0, &mut [0.; 4], sim_world) as u64;
             if info == 0 {
                 return;
             }
@@ -948,7 +971,7 @@ impl Stow {
                 )
             });
             if let Some(reason) = reason {
-                h.record(Trace::SetOffMapReason, 0, info, i64::from(reason), 0, &mut [0.; 4], sim_world);
+                h.record(Trace::SetOffMapReason, None, info, i64::from(reason), 0, &mut [0.; 4], sim_world);
             }
         }
     }
@@ -958,8 +981,8 @@ impl Stow {
 /// taken, it is aboard (referenced, contained), off the map with its reason, the class told; else 7.
 pub fn load_cargo<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
-    cargo: u64,
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
     ignore_room: bool,
     arg3: bool,
     sim_world: &mut crate::World,
@@ -972,7 +995,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(
 }
 
 /// Tells the mods what a carrier took aboard or set down. Cargo that is lost with it, or dies aboard, is not set down.
-fn announce_cargo(event: SimEvent, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+fn announce_cargo(event: SimEvent, unit: Option<UnitHandle>, cargo: Option<UnitHandle>, sim_world: &mut crate::World) {
     if sim_world.hears(event) {
         let cargo = sim_world.script_unit(cargo);
         sim_world.announce_unit(event, unit, &[cargo]);
@@ -982,17 +1005,17 @@ fn announce_cargo(event: SimEvent, unit: u64, cargo: u64, sim_world: &mut crate:
 enum AdmissionRequest {
     Ready(Admission),
     /// Resolve the new base object’s aircraft link during the capacity check.
-    Fighter(u64),
+    Fighter(Option<UnitHandle>),
 }
 
 impl AdmissionRequest {
     /// Return the affected unit on success. An adjustment changes only
     /// the carrier. Boarding also prepares the passenger for map removal.
-    fn begin(self, mut step: UnitStep<'_>) -> Option<u64> {
+    fn begin(self, mut step: UnitStep<'_>) -> Option<Option<UnitHandle>> {
         let admission = match self {
             Self::Ready(request) => request,
             Self::Fighter(created) => {
-                Admission::Load { cargo: super::rec::complex_handle_in(step.world, created), ignore_room: true }
+                Admission::Load { cargo: super::rec::complex_of(step.world, created), ignore_room: true }
             }
         };
         if !admission.update(&mut step) {
@@ -1011,16 +1034,21 @@ impl AdmissionRequest {
     }
 }
 
-fn retain_passenger(step: &mut UnitStep<'_>, cargo: u64) {
+fn retain_passenger(step: &mut UnitStep<'_>, cargo: Option<UnitHandle>) {
     UnitStep::for_tick(step.world, cargo).retain();
-    if Query::Container.get(step.world, cargo) as u64 != step.handle {
+    if LinkedUnit::Container.get(step.world, cargo) != step.handle {
         Change::Link(Link::Container, step.handle).apply(step.world, cargo);
         step.retain();
     }
 }
 
 #[cfg(not(test))]
-pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64, sim_world: &mut crate::World) {
+pub(super) fn load_fighter(
+    h: &mut impl CuHost,
+    unit: Option<UnitHandle>,
+    created: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     if let Some(cargo) = TransferStep::Admit(AdmissionRequest::Fighter(created)).run(
         h.world_owner(),
         unit,
@@ -1031,11 +1059,17 @@ pub(super) fn load_fighter(h: &mut impl CuHost, unit: u64, created: u64, sim_wor
     }
 }
 
-fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool, sim_world: &mut crate::World) {
+fn finish_load(
+    h: &mut (impl CuHost + ?Sized),
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
+    arg3: bool,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
     {
         h.reference_other(unit, cargo, sim_world);
-        if h.read_peer(unit, cargo, Query::Container, sim_world) as u64 != unit {
+        if h.read_peer(unit, cargo, LinkedUnit::Container, sim_world) != unit {
             h.write_peer(unit, cargo, Change::Link(Link::Container, unit), sim_world);
             h.reference_unit(unit, sim_world);
         }
@@ -1053,7 +1087,12 @@ fn finish_load(h: &mut (impl CuHost + ?Sized), unit: u64, cargo: u64, arg3: bool
 
 /// `GarrisonUnit(cargo)`: when its weight fits the garrison, it joins (weight and population), leaves the map
 /// (reason 7), dies and counts as a dead unit.
-pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) -> bool {
+pub fn garrison_unit<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) -> bool {
     if !Admission::Garrison(cargo).apply(h, unit, sim_world) {
         return false;
     }
@@ -1068,7 +1107,7 @@ pub fn garrison_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_w
 /// `AddGarrison(amount, population)`: the weight added (never below 0) and the population set, if it fits.
 pub fn add_garrison<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     amount: i64,
     population: i64,
     sim_world: &mut crate::World,
@@ -1078,7 +1117,7 @@ pub fn add_garrison<H: CuHost + ?Sized>(
 
 /// A replacement starts with its class garrison. Admit only the excess
 /// and clear the source even if the replacement lacks room for it.
-pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: u64) {
+pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: Option<UnitHandle>) {
     use super::rec;
     let (amount, population) = rec::unit_and_class_in(step.world, step.handle)
         .map(|(_, class)| {
@@ -1094,13 +1133,13 @@ pub(super) fn take_over_load(step: &mut UnitStep<'_>, other: u64) {
 /// The capacity decision and its stores are atomic with respect to host
 /// callbacks. Map removal and death handling follow it.
 enum Admission {
-    Load { cargo: u64, ignore_room: bool },
-    Garrison(u64),
+    Load { cargo: Option<UnitHandle>, ignore_room: bool },
+    Garrison(Option<UnitHandle>),
     Adjust { amount: i32, population: i32 },
 }
 
 impl Admission {
-    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> bool {
+    fn apply(self, _h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
         #[cfg(not(test))]
         {
             TransferStep::Admit(AdmissionRequest::Ready(self))
@@ -1157,18 +1196,18 @@ impl Admission {
 
 trait AdmissionRecords {
     fn read(&mut self, query: Query) -> i32;
-    fn cargo(&mut self, unit: u64, query: Query) -> i32;
-    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32);
+    fn cargo(&mut self, unit: Option<UnitHandle>, query: Query) -> i32;
+    fn garrison_weight(&mut self, cargo: Option<UnitHandle>) -> (i32, i32);
     fn store(&mut self, change: Change);
 }
 impl AdmissionRecords for super::step::UnitStep<'_> {
     fn read(&mut self, query: Query) -> i32 {
         long(query.get(self.world, self.handle))
     }
-    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+    fn cargo(&mut self, unit: Option<UnitHandle>, query: Query) -> i32 {
         long(query.get(self.world, unit))
     }
-    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+    fn garrison_weight(&mut self, cargo: Option<UnitHandle>) -> (i32, i32) {
         let weight = self.cargo(cargo, Query::Class(ClassField::Weight));
         (weight, weight)
     }
@@ -1178,16 +1217,16 @@ impl AdmissionRecords for super::step::UnitStep<'_> {
 }
 
 #[cfg(test)]
-impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
+impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, Option<UnitHandle>) {
     fn read(&mut self, query: Query) -> i32 {
         let sim_world = &mut crate::World::new();
         long(self.0.read_record(self.1, query, sim_world))
     }
-    fn cargo(&mut self, unit: u64, query: Query) -> i32 {
+    fn cargo(&mut self, unit: Option<UnitHandle>, query: Query) -> i32 {
         let sim_world = &mut crate::World::new();
         long(self.0.read_peer(self.1, unit, query, sim_world))
     }
-    fn garrison_weight(&mut self, cargo: u64) -> (i32, i32) {
+    fn garrison_weight(&mut self, cargo: Option<UnitHandle>) -> (i32, i32) {
         let weight = Query::Class(ClassField::Weight);
         (self.cargo(cargo, weight), self.cargo(cargo, weight))
     }
@@ -1200,8 +1239,8 @@ impl<H: CuHost + ?Sized> AdmissionRecords for (&mut H, u64) {
 /// Each kill may change the manifest and replacement lists. Account for
 /// that death before choosing the next passenger from the live tail.
 pub(super) enum CargoLoss {
-    Garrison(u64),
-    Passengers { killed: Option<u64> },
+    Garrison(Option<UnitHandle>),
+    Passengers { killed: Option<Option<UnitHandle>> },
 }
 
 impl CargoLoss {
@@ -1217,7 +1256,7 @@ impl CargoLoss {
         }
     }
 
-    pub(super) fn advance(&self, step: UnitStep<'_>) -> Option<u64> {
+    pub(super) fn advance(&self, step: UnitStep<'_>) -> Option<Option<UnitHandle>> {
         use super::cu_records::RecordQuery;
         if let Some(count) = self.count(|swap| swap.resolve(step.world, step.handle)) {
             count.apply(step.world, step.handle);
@@ -1226,17 +1265,17 @@ impl CargoLoss {
             return None;
         }
         let units = step.world.units();
-        let tail = units.get_by_handle(step.handle)?.complex.mCargo.last()?;
-        Some(units.handle_of_opt(*tail))
+        let tail = *units.get_by_handle(step.handle)?.complex.mCargo.last()?;
+        Some(tail.and_then(|id| units.key_of(id)))
     }
 
     #[cfg(not(test))]
-    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+    fn finish(self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         super::cu_world::UnitRelease::Cargo { loss: self, dying: false }.run_release(h, unit.into(), sim_world);
     }
 
     #[cfg(test)]
-    fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) {
+    fn finish(mut self, h: &mut (impl CuHost + ?Sized), unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         loop {
             let next = {
                 if let Some(count) = self.count(|swap| h.read_record(unit, swap, sim_world)) {
@@ -1246,7 +1285,7 @@ impl CargoLoss {
                     return;
                 }
                 let last = h.read_record(unit, Query::CargoCount, sim_world) - 1;
-                Some(h.read_record(unit, Query::Cargo(last as u32 as usize), sim_world) as u64)
+                Some(h.read_record(unit, LinkedUnit::Cargo(last as u32 as usize), sim_world))
             };
             let Some(cargo) = next else { return };
             h.kill_unit(cargo, sim_world);
@@ -1256,7 +1295,7 @@ impl CargoLoss {
 }
 
 /// `KillCargo()`: every cargo unit killed (from the back) and counted in its player's statistics.
-pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     CargoLoss::Passengers { killed: None }.finish(h, unit, sim_world);
 }
 
@@ -1264,12 +1303,12 @@ pub fn kill_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crat
 /// search from the back, even when several slots refer to the same passenger.
 #[derive(Clone, Copy)]
 enum CargoIndex {
-    First(u64),
-    Last(u64),
+    First(Option<UnitHandle>),
+    Last(Option<UnitHandle>),
 }
 
 impl CargoIndex {
-    fn find(self, count: usize, mut at: impl FnMut(usize) -> u64) -> Option<usize> {
+    fn find(self, count: usize, mut at: impl FnMut(usize) -> Option<UnitHandle>) -> Option<usize> {
         match self {
             Self::First(handle) => (0..count).find(|&i| at(i) == handle),
             Self::Last(handle) => (0..count).rev().find(|&i| at(i) == handle),
@@ -1279,10 +1318,10 @@ impl CargoIndex {
 
 impl crate::units::cu_records::RecordQuery for CargoIndex {
     type Value = Option<usize>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let units = world.units();
         let slots = &units.get_by_handle(unit)?.complex.mCargo;
-        self.find(slots.len(), |i| units.handle_of_opt(slots[i]))
+        self.find(slots.len(), |i| units.key_of(slots[i]?))
     }
     #[cfg(test)]
     fn recorded(
@@ -1291,7 +1330,7 @@ impl crate::units::cu_records::RecordQuery for CargoIndex {
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
         let count = Query::CargoCount.recorded(None, &mut read);
-        self.find(count.try_into().ok()?, |i| Query::Cargo(i).recorded(None, &mut read) as u64)
+        self.find(count.try_into().ok()?, |i| LinkedUnit::Cargo(i).recorded(None, &mut read))
     }
 }
 
@@ -1304,12 +1343,17 @@ enum Removal {
 }
 
 impl Removal {
-    fn apply(self, step: &mut UnitStep<'_>, cargo: u64) -> Option<bool> {
+    fn apply(self, step: &mut UnitStep<'_>, cargo: Option<UnitHandle>) -> Option<bool> {
         use super::cu_records::RecordQuery;
         let index = match self {
             Self::Release => {
                 let index = CargoIndex::Last(cargo).resolve(step.world, step.handle)?;
-                super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
+                super::uck_dispatch::adjust_population(
+                    step.world,
+                    UnitHandle::opt_u64(step.handle),
+                    UnitHandle::opt_u64(cargo),
+                    true,
+                );
                 index
             }
             Self::Unload(index) => index,
@@ -1319,9 +1363,14 @@ impl Removal {
 
     /// A passenger invalidation names only the passenger. Resolve its
     /// current container in the edit that removes its last matching slot.
-    fn remove_from(self, step: &mut UnitStep<'_>, transport: Option<u64>, cargo: u64) -> Option<(u64, bool)> {
-        let unit = transport.unwrap_or_else(|| Query::Container.get(step.world, cargo) as u64);
-        if transport.is_none() && unit == 0 {
+    fn remove_from(
+        self,
+        step: &mut UnitStep<'_>,
+        transport: Option<Option<UnitHandle>>,
+        cargo: Option<UnitHandle>,
+    ) -> Option<(Option<UnitHandle>, bool)> {
+        let unit = transport.unwrap_or_else(|| LinkedUnit::Container.get(step.world, cargo));
+        if transport.is_none() && unit.is_none() {
             return None;
         }
         let retained = if transport.is_some() {
@@ -1336,10 +1385,10 @@ impl Removal {
     fn finish(
         self,
         h: &mut (impl CuHost + ?Sized),
-        transport: Option<u64>,
-        cargo: u64,
+        transport: Option<Option<UnitHandle>>,
+        cargo: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> Option<(u64, bool)> {
+    ) -> Option<(Option<UnitHandle>, bool)> {
         let unit = transport?;
         let index = match self {
             Self::Release => {
@@ -1350,18 +1399,23 @@ impl Removal {
             Self::Unload(index) => index,
         };
         let retained = h.write_record(unit, Change::UnloadCargo { cargo, index }, sim_world);
-        h.notice_if_selected(unit, 0, sim_world);
+        h.notice_if_selected(unit, None, sim_world);
         Some((unit, retained))
     }
 }
 
 /// Unloading leaves the slot in place while transformation and activity
 /// callbacks run. Dead passengers do not change the population.
-fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (u64, bool) {
-    let cargo = Query::Cargo(index).get(step.world, step.handle) as u64;
+fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (Option<UnitHandle>, bool) {
+    let cargo = LinkedUnit::Cargo(index).get(step.world, step.handle);
     let alive = long(Query::HitPoints.get(step.world, cargo)) > 0;
     if alive {
-        super::uck_dispatch::adjust_population(step.world, step.handle, cargo, true);
+        super::uck_dispatch::adjust_population(
+            step.world,
+            UnitHandle::opt_u64(step.handle),
+            UnitHandle::opt_u64(cargo),
+            true,
+        );
     }
     (cargo, alive)
 }
@@ -1369,19 +1423,19 @@ fn prepare_unload(step: &mut UnitStep<'_>, index: usize) -> (u64, bool) {
 /// Each phase completes under the transport borrow until a destructor
 /// needs to run. It sees the old link and room before the replacement.
 pub(super) enum CargoTransfer {
-    Replace { old: u64, new: u64 },
-    Relink { old: u64, new: u64 },
+    Replace { old: Option<UnitHandle>, new: Option<UnitHandle> },
+    Relink { old: Option<UnitHandle>, new: Option<UnitHandle> },
 }
 
 /// A replacement keeps its original carrier across passenger and container
 /// destructors. The old passenger's live container is read after its release.
 pub(super) struct PassengerReplacement {
-    carrier: u64,
+    carrier: Option<UnitHandle>,
     phase: TransferStep,
 }
 
 impl PassengerReplacement {
-    pub(super) fn new(carrier: u64, transfer: CargoTransfer) -> Self {
+    pub(super) fn new(carrier: Option<UnitHandle>, transfer: CargoTransfer) -> Self {
         Self { carrier, phase: TransferStep::Begin(transfer) }
     }
 
@@ -1400,7 +1454,7 @@ impl PassengerReplacement {
 /// release. Other callers only need the retained handle or the part link.
 enum TransferEnd<'a> {
     Plain,
-    CheckPart(u64),
+    CheckPart(Option<UnitHandle>),
     Land { yaw: f32, orders: &'a mut super::ucb_release::ReleaseOrders },
 }
 
@@ -1410,29 +1464,29 @@ enum TransferStep {
     StartUnload { index: usize, location: [[f32; 4]; 4] },
     OnGround { passenger: Landing, location: [[f32; 4]; 4] },
     Begin(CargoTransfer),
-    Remove { transport: Option<u64>, cargo: u64, kind: Removal },
+    Remove { transport: Option<Option<UnitHandle>>, cargo: Option<UnitHandle>, kind: Removal },
     Unload(Landing, UnloadPhase),
-    ReleaseUnloaded { cargo: u64, retained: bool },
-    Unloaded(Option<u64>),
-    ReleaseReplaced { old: u64, index: usize, new: u64 },
-    ReleasePassenger { cargo: u64, swap: Option<Swap> },
-    ReleaseContainer { cargo: u64, swap: Option<Swap> },
-    Detach { cargo: u64, swap: Option<Swap> },
-    Relink { index: usize, new: u64 },
-    Attach(u64),
+    ReleaseUnloaded { cargo: Option<UnitHandle>, retained: bool },
+    Unloaded(Option<Option<UnitHandle>>),
+    ReleaseReplaced { old: Option<UnitHandle>, index: usize, new: Option<UnitHandle> },
+    ReleasePassenger { cargo: Option<UnitHandle>, swap: Option<Swap> },
+    ReleaseContainer { cargo: Option<UnitHandle>, swap: Option<Swap> },
+    Detach { cargo: Option<UnitHandle>, swap: Option<Swap> },
+    Relink { index: usize, new: Option<UnitHandle> },
+    Attach(Option<UnitHandle>),
     Done,
 }
 
 enum TransferCallback {
-    Place { cargo: u64, location: [[f32; 4]; 4], lift: Option<f32> },
+    Place { cargo: Option<UnitHandle>, location: [[f32; 4]; 4], lift: Option<f32> },
     Release(super::cu_records::FinalRelease),
     Panel(crate::world::ui_posts::IconRefresh),
-    Idle(u64),
+    Idle(Option<UnitHandle>),
 }
 
 #[derive(Clone, Copy)]
 struct Landing {
-    cargo: u64,
+    cargo: Option<UnitHandle>,
     index: usize,
 }
 
@@ -1476,7 +1530,7 @@ impl Landing {
 struct Swap {
     index: usize,
     room: i32,
-    new: u64,
+    new: Option<UnitHandle>,
 }
 
 impl CargoTransfer {
@@ -1484,7 +1538,7 @@ impl CargoTransfer {
     pub(super) fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> bool {
         let end = match self {
@@ -1526,10 +1580,10 @@ impl TransferStep {
     fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         end: TransferEnd<'_>,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitHandle>> {
         Transfer::Single(self).run(owner, unit, end, sim_world)
     }
 
@@ -1537,7 +1591,7 @@ impl TransferStep {
         mut self,
         mut step: UnitStep<'_>,
         end: &mut TransferEnd<'_>,
-    ) -> std::ops::ControlFlow<Option<u64>, (Self, TransferCallback)> {
+    ) -> std::ops::ControlFlow<Option<Option<UnitHandle>>, (Self, TransferCallback)> {
         use super::cu_records::FinalRelease;
         use std::ops::ControlFlow;
         loop {
@@ -1581,13 +1635,13 @@ impl TransferStep {
                     use UnloadPhase::*;
                     let Landing { cargo, index } = passenger;
                     let remove = Self::Remove { transport: Some(step.handle), cargo, kind: Removal::Unload(index) };
-                    let container = || Query::Container.get(step.world, cargo) as u64;
+                    let container = || LinkedUnit::Container.get(step.world, cargo);
                     match phase {
                         Placed => {
-                            if Query::PreviousPart.get(step.world, cargo) == 0 {
+                            if LinkedUnit::PreviousPart.get(step.world, cargo).is_none() {
                                 let on_map =
                                     Query::TileX.get(step.world, cargo) as i32 != super::eu_body::OFF_MAP as i32;
-                                crate::app::active_ffi::queue_unit_in(step.world, cargo, on_map);
+                                crate::app::active_ffi::queue_unit_in(step.world, UnitHandle::opt_u64(cargo), on_map);
                             }
                             self = Self::Unload(passenger, CheckIdle);
                             continue;
@@ -1597,7 +1651,7 @@ impl TransferStep {
                         }
                         ClearBeforeIdle | CheckIdle => {
                             if matches!(phase, ClearBeforeIdle) {
-                                Change::Link(Link::Container, 0).apply(step.world, cargo);
+                                Change::Link(Link::Container, None).apply(step.world, cargo);
                             }
                             self = Self::Unload(passenger, AfterIdle);
                             if passenger.needs_idle(step.world) {
@@ -1611,7 +1665,7 @@ impl TransferStep {
                         }
                         AfterIdle | ClearAfterIdle => {
                             if matches!(phase, ClearAfterIdle) {
-                                Change::Link(Link::Container, 0).apply(step.world, cargo);
+                                Change::Link(Link::Container, None).apply(step.world, cargo);
                             }
                             self = remove;
                             continue;
@@ -1628,7 +1682,9 @@ impl TransferStep {
                     } else {
                         Self::ReleasePassenger { cargo, swap: None }
                     };
-                    if let Some(panel) = super::player_units::selected_panel_in(step.world, unit, 0) {
+                    if let Some(panel) =
+                        super::player_units::selected_panel_in(step.world, UnitHandle::opt_u64(unit), 0)
+                    {
                         return ControlFlow::Continue((self, TransferCallback::Panel(panel)));
                     }
                     continue;
@@ -1641,8 +1697,8 @@ impl TransferStep {
                     if let TransferEnd::Land { yaw, orders } = end {
                         **orders = super::ucb_release::ReleaseOrders::landed(
                             step.world,
-                            step.handle,
-                            retained.unwrap_or_default(),
+                            UnitHandle::opt_u64(step.handle),
+                            UnitHandle::opt_u64(retained.unwrap_or_default()),
                             *yaw,
                         );
                     }
@@ -1650,11 +1706,11 @@ impl TransferStep {
                 }
                 Self::ReleasePassenger { cargo, swap } => (cargo, Self::ReleaseContainer { cargo, swap }),
                 Self::ReleaseContainer { cargo, swap } => {
-                    let carrier = Query::Container.get(step.world, cargo) as u64;
+                    let carrier = LinkedUnit::Container.get(step.world, cargo);
                     (carrier, Self::Detach { cargo, swap })
                 }
                 Self::Detach { cargo, swap } => {
-                    Change::Link(Link::Container, 0).apply(step.world, cargo);
+                    Change::Link(Link::Container, None).apply(step.world, cargo);
                     if let Some(Swap { index, new, room }) = swap {
                         step.change(Change::Link(Link::CargoAt(index), new));
                         step.change(Change::Field(Field::CargoRoom(room)));
@@ -1667,7 +1723,7 @@ impl TransferStep {
                 Self::Relink { index, new } => {
                     step.change(Change::Link(Link::CargoAt(index), new));
                     UnitStep::for_tick(step.world, new).retain();
-                    let carrier = Query::Container.get(step.world, new) as u64;
+                    let carrier = LinkedUnit::Container.get(step.world, new);
                     if carrier == step.handle {
                         self = Self::Done;
                         continue;
@@ -1682,9 +1738,7 @@ impl TransferStep {
                 }
                 Self::Done => {
                     return ControlFlow::Break(match *end {
-                        TransferEnd::CheckPart(old)
-                            if Query::PreviousPart.get(step.world, step.handle) as u64 == old =>
-                        {
+                        TransferEnd::CheckPart(old) if LinkedUnit::PreviousPart.get(step.world, step.handle) == old => {
                             Some(old)
                         }
                         _ => None,
@@ -1700,14 +1754,19 @@ impl TransferStep {
 }
 
 /// `ReleaseCargo(cargo)`: the cargo taken off the list (the class told, its weight given back), released.
-pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+pub fn release_cargo<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     release_passenger(h, Some(unit), cargo, sim_world);
 }
 
 pub(super) fn release_passenger<H: CuHost + ?Sized>(
     h: &mut H,
-    transport: Option<u64>,
-    cargo: u64,
+    transport: Option<Option<UnitHandle>>,
+    cargo: Option<UnitHandle>,
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
@@ -1724,13 +1783,19 @@ pub(super) fn release_passenger<H: CuHost + ?Sized>(
         let Some((unit, _)) = Removal::Release.finish(h, transport, cargo, sim_world) else { return };
         h.dereference(unit, cargo, sim_world);
         h.unit_container_dereference(cargo, sim_world);
-        h.write_peer(unit, cargo, Change::Link(Link::Container, 0), sim_world);
+        h.write_peer(unit, cargo, Change::Link(Link::Container, None), sim_world);
     }
 }
 
 /// `ReplaceCargo(old, new)`: `new` takes `old`'s place aboard (the room adjusted, never below 0).
 #[cfg(test)]
-pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64, sim_world: &mut crate::World) {
+pub fn replace_cargo<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    old: Option<UnitHandle>,
+    new: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     let index = h.read_record(unit, CargoIndex::First(old), sim_world);
     let cost = long(h.read_peer(unit, new, Query::Class(ClassField::Weight), sim_world));
     let Some(index) = index else { return };
@@ -1743,13 +1808,13 @@ pub fn replace_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u6
     h.write_record(unit, Change::Field(Field::CargoRoom(room)), sim_world);
     h.dereference(unit, old, sim_world);
     h.unit_container_dereference(old, sim_world);
-    h.write_peer(unit, old, Change::Link(Link::Container, 0), sim_world);
+    h.write_peer(unit, old, Change::Link(Link::Container, None), sim_world);
     h.write_record(unit, Change::Link(Link::CargoAt(index), new), sim_world);
     let room = room.wrapping_sub(cost);
     h.write_record(unit, Change::Field(Field::CargoRoom(room)), sim_world);
     h.write_record(unit, Change::Field(Field::CargoRoom(if room > 0 { room } else { 0 })), sim_world);
     h.reference_other(unit, new, sim_world);
-    if h.read_peer(unit, new, Query::Container, sim_world) as u64 != unit {
+    if h.read_peer(unit, new, LinkedUnit::Container, sim_world) != unit {
         h.write_peer(unit, new, Change::Link(Link::Container, unit), sim_world);
         h.reference_unit(unit, sim_world);
     }
@@ -1761,21 +1826,26 @@ fn citizen(category: i64) -> bool {
 
 /// `if (c->mContainer) c->mContainer->Dereference(); c->mContainer = NULL;`
 #[cfg(test)]
-fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) {
-    if h.read_peer(unit, cargo, Query::Container, sim_world) != 0 {
+fn drop_container<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
+    if h.read_peer(unit, cargo, LinkedUnit::Container, sim_world).is_some() {
         h.unit_container_dereference(cargo, sim_world);
     }
-    h.write_peer(unit, cargo, Change::Link(Link::Container, 0), sim_world);
+    h.write_peer(unit, cargo, Change::Link(Link::Container, None), sim_world);
 }
 
 #[cfg(not(test))]
 pub(super) fn unload_by_id(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     id: i64,
     location: &[[f32; 4]; 4],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     TransferStep::Passenger { id, location: *location }
         .run(owner, unit, TransferEnd::Plain, sim_world)
         .unwrap_or_default()
@@ -1784,12 +1854,12 @@ pub(super) fn unload_by_id(
 #[cfg(not(test))]
 pub(super) fn release_from_building(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     id: u32,
     location: &[[f32; 4]; 4],
     yaw: f32,
     sim_world: &mut crate::World,
-) -> (u64, super::ucb_release::ReleaseOrders) {
+) -> (Option<UnitHandle>, super::ucb_release::ReleaseOrders) {
     let mut orders = super::ucb_release::ReleaseOrders::Return;
     let end = TransferEnd::Land { yaw, orders: &mut orders };
     let cargo = TransferStep::Passenger { id: i64::from(id), location: *location }.run(owner, unit, end, sim_world);
@@ -1801,11 +1871,11 @@ pub(super) fn release_from_building(
 /// references it, else 0.
 pub fn unload_cargo_at<H: CuHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     index: i64,
     location: &[[f32; 4]; 4],
     sim_world: &mut crate::World,
-) -> u64 {
+) -> Option<UnitHandle> {
     #[cfg(not(test))]
     {
         TransferStep::StartUnload { index: index as u32 as usize, location: *location }
@@ -1815,7 +1885,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
     #[cfg(test)]
     {
         let (cargo, alive) = {
-            let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize), sim_world) as u64;
+            let cargo = h.read_record(unit, LinkedUnit::Cargo(index as u32 as usize), sim_world);
             (cargo, long(h.read_peer(unit, cargo, Query::HitPoints, sim_world)) > 0)
         };
         if alive {
@@ -1856,7 +1926,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(
         if retained {
             cargo
         } else {
-            0
+            None
         }
     }
 }
@@ -1885,18 +1955,18 @@ pub(super) fn transport_handle(cls: &crate::world::UnitClass) -> Option<UnitClas
 #[derive(Debug, PartialEq, Eq)]
 pub struct RoomCheck {
     pub(super) class: Option<UnitClassHandle>,
-    pub(super) complex: u64,
+    pub(super) complex: Option<UnitHandle>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Passenger {
     index: i64,
-    cargo: u64,
+    cargo: Option<UnitHandle>,
     check: Option<RoomCheck>,
 }
 
 impl Passenger {
-    pub(crate) fn aboard(world: &crate::World, carrier: u64, cargo: u64) -> Option<Self> {
+    pub(crate) fn aboard(world: &crate::World, carrier: Option<UnitHandle>, cargo: Option<UnitHandle>) -> Option<Self> {
         use super::cu_records::RecordQuery;
         UnloadSlot::LastMatch(cargo).resolve(world, carrier)
     }
@@ -1905,7 +1975,7 @@ impl Passenger {
     fn can_unload(
         self,
         h: &mut (impl CuHost + ?Sized),
-        unit: u64,
+        unit: Option<UnitHandle>,
         transport: bool,
         sim_world: &mut crate::World,
     ) -> bool {
@@ -1916,26 +1986,26 @@ impl Passenger {
 #[derive(Clone, Copy)]
 enum UnloadSlot {
     At(usize),
-    LastMatch(u64),
+    LastMatch(Option<UnitHandle>),
 }
 
 impl crate::units::cu_records::RecordQuery for UnloadSlot {
     type Value = Option<Passenger>;
 
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let units = world.units();
         let carrier = units.get_by_handle(unit)?;
         let slots = &carrier.complex.mCargo;
         let index = match self {
             Self::At(i) => i,
-            Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.handle_of_opt(slots[i]))?,
+            Self::LastMatch(handle) => CargoIndex::Last(handle).find(slots.len(), |i| units.key_of(slots[i]?))?,
         };
-        let cargo = units.handle_of_opt(*slots.get(index)?);
+        let cargo = slots.get(index)?.and_then(|id| units.key_of(id));
         let check =
             carrier.unit.mUnitClass.and_then(|id| world.class(id)).filter(|class| class.fields.is_transport()).map(
                 |class| RoomCheck {
                     class: transport_handle(class),
-                    complex: units.handle_of_opt(units.get_by_handle(cargo).and_then(|u| u.unit.mComplexUnit)),
+                    complex: units.get_by_handle(cargo).and_then(|u| units.key_of(u.unit.mComplexUnit?)),
                 },
             );
         Some(Passenger { index: index as i64, cargo, check })
@@ -1948,7 +2018,7 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
         let (index, cargo) = match self {
-            Self::At(i) => (i as i64, Query::Cargo(i).recorded(None, &mut read) as u64),
+            Self::At(i) => (i as i64, LinkedUnit::Cargo(i).recorded(None, &mut read)),
             Self::LastMatch(handle) => {
                 let index = CargoIndex::Last(handle).recorded(None, &mut read)? as i64;
                 (index, handle)
@@ -1965,7 +2035,7 @@ impl crate::units::cu_records::RecordQuery for UnloadSlot {
 struct UnloadStart;
 impl super::cu_records::RecordQuery for UnloadStart {
     type Value = bool;
-    fn resolve(self, world: &crate::World, unit: u64) -> bool {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> bool {
         super::rec::unit_and_class_in(world, unit)
             .and_then(|(_, c)| c)
             .is_some_and(|c| c.fields.is_transport() && transport_handle(c).is_some())
@@ -1985,7 +2055,7 @@ pub(super) struct UnloadFailure {
 }
 impl super::cu_records::RecordQuery for UnloadFailure {
     type Value = Option<i32>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let (carrier, class) = super::rec::unit_and_class_in(world, unit)?;
         if carrier.complex.mCargo.is_empty() {
             return None;
@@ -2012,7 +2082,7 @@ impl super::cu_records::RecordQuery for UnloadFailure {
 /// all come from the same carrier generation before the placement callback.
 #[derive(Clone, Copy)]
 struct UnloadSearch {
-    cargo: u64,
+    cargo: Option<UnitHandle>,
     transport: bool,
     at: Option<(i64, i64, bool)>,
 }
@@ -2043,7 +2113,7 @@ impl UnloadSearch {
 }
 impl super::cu_records::RecordQuery for UnloadSearch {
     type Value = Option<Placement>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if long(Query::HitPoints.get(world, self.cargo)) <= 0 {
             return None;
         }
@@ -2059,7 +2129,7 @@ impl super::cu_records::RecordQuery for UnloadSearch {
     #[cfg(test)]
     fn recorded(self, _: Option<u64>, mut read: impl FnMut(super::cu_records::Trace, u64, i64) -> i64) -> Self::Value {
         use super::cu_records::Trace;
-        if long(Query::HitPoints.recorded(Some(self.cargo), &mut read)) <= 0 {
+        if long(Query::HitPoints.recorded(Some(UnitHandle::opt_u64(self.cargo)), &mut read)) <= 0 {
             return None;
         }
         let range = if self.transport {
@@ -2077,25 +2147,25 @@ impl super::cu_records::RecordQuery for UnloadSearch {
 #[derive(Clone, Copy)]
 struct UnloadWalk {
     index: Option<i64>,
-    arrival: Option<u64>,
+    arrival: Option<Option<UnitHandle>>,
 }
 
 enum UnloadAction {
     #[cfg(not(test))]
     Arrival(super::uu_cases::Attachment),
     #[cfg(test)]
-    Arrival(u64),
+    Arrival(Option<UnitHandle>),
     Passenger(Passenger),
     Done,
 }
 
 impl super::cu_records::RecordQuery for UnloadWalk {
     type Value = UnloadAction;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         if let Some(cargo) = self.arrival {
             if Query::Class(ClassField::UnitType).get(world, unit) == UNIT_TYPE_TELEPORTER {
                 #[cfg(not(test))]
-                let cargo = super::uu_cases::Attachment::capture(world, cargo);
+                let cargo = super::uu_cases::Attachment::capture(world, UnitHandle::opt_u64(cargo));
                 return UnloadAction::Arrival(cargo);
             }
         }
@@ -2133,16 +2203,16 @@ enum Manifest {
         at: (i64, i64, bool),
         transport: Option<bool>,
     },
-    Evacuate(std::vec::IntoIter<u64>),
+    Evacuate(std::vec::IntoIter<Option<UnitHandle>>),
     Stored {
-        first: Option<u64>,
+        first: Option<Option<UnitHandle>>,
     },
     #[cfg(not(test))]
     NoPower([i32; 2]),
 }
 
 impl Manifest {
-    fn next(&mut self, world: &crate::World, unit: u64) -> UnloadAction {
+    fn next(&mut self, world: &crate::World, unit: Option<UnitHandle>) -> UnloadAction {
         use super::cu_records::RecordQuery;
         match self {
             Self::Tile { walk, transport, .. } => {
@@ -2162,8 +2232,9 @@ impl Manifest {
                     return UnloadAction::Done;
                 }
                 let cargo = crate::world::UnitView::from_world_handle(world, unit).map_or(0, |u| u.cargo_handle(0));
-                *first = Some(cargo);
-                Passenger::aboard(world, unit, cargo).map_or(UnloadAction::Done, UnloadAction::Passenger)
+                *first = Some(UnitHandle::from_u64(cargo));
+                Passenger::aboard(world, unit, UnitHandle::from_u64(cargo))
+                    .map_or(UnloadAction::Done, UnloadAction::Passenger)
             }
             #[cfg(not(test))]
             Self::NoPower(_) => UnloadAction::Done,
@@ -2171,7 +2242,7 @@ impl Manifest {
     }
 
     #[cfg(not(test))]
-    fn failure(&self, world: &mut crate::World, unit: u64) -> Option<super::player_events::EventBatch> {
+    fn failure(&self, world: &mut crate::World, unit: Option<UnitHandle>) -> Option<super::player_events::EventBatch> {
         use super::{
             cu_records::RecordQuery,
             player_events::{EventBatch, UnitAlert},
@@ -2179,7 +2250,7 @@ impl Manifest {
         match *self {
             Self::Tile { transport: Some(transport), .. } => {
                 let text = UnloadFailure { transport }.resolve(world, unit)?;
-                Some(EventBatch::unit(world, unit, UnitAlert::Text(text)))
+                Some(EventBatch::unit(world, UnitHandle::opt_u64(unit), UnitAlert::Text(text)))
             }
             Self::NoPower([x, y]) => {
                 let player = world.player_key(super::rec::unit_in(world, unit)?.rts.mPlayer?)?;
@@ -2191,7 +2262,7 @@ impl Manifest {
 
     /// Remember a teleporter arrival only for the tile walk. The initial
     /// matrix is a value so aircraft altitude changes cannot leak to the next search.
-    fn placed(&mut self, cargo: u64, index: usize, location: [[f32; 4]; 4]) -> TransferStep {
+    fn placed(&mut self, cargo: Option<UnitHandle>, index: usize, location: [[f32; 4]; 4]) -> TransferStep {
         if let Self::Tile { walk, .. } = self {
             walk.arrival = Some(cargo);
         }
@@ -2202,9 +2273,9 @@ impl Manifest {
     fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitHandle>> {
         Transfer::Manifest(self).run(owner, unit, TransferEnd::Plain, sim_world)
     }
 }
@@ -2228,7 +2299,7 @@ struct CargoPass {
 #[cfg(not(test))]
 enum Callback {
     Transfer(TransferCallback),
-    Search { placement: Placement, cargo: u64, index: usize },
+    Search { placement: Placement, cargo: Option<UnitHandle>, index: usize },
     Arrival(super::uu_cases::Attachment),
     Event(super::player_events::EventBoundary),
     Publish,
@@ -2239,9 +2310,9 @@ impl CargoPass {
     fn advance(
         &mut self,
         world: &mut crate::World,
-        unit: u64,
+        unit: Option<UnitHandle>,
         end: &mut TransferEnd<'_>,
-    ) -> std::ops::ControlFlow<Option<u64>, Callback> {
+    ) -> std::ops::ControlFlow<Option<Option<UnitHandle>>, Callback> {
         use std::ops::ControlFlow::{Break, Continue};
         loop {
             if let Some(current) = self.phase.take() {
@@ -2300,10 +2371,10 @@ impl Transfer {
     fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         mut end: TransferEnd<'_>,
         sim_world: &mut crate::World,
-    ) -> Option<u64> {
+    ) -> Option<Option<UnitHandle>> {
         use std::ops::ControlFlow::{Break, Continue};
         let (manifest, phase) = match self {
             Self::Single(step) => (None, Some(step)),
@@ -2349,13 +2420,19 @@ impl TransferCallback {
                 if let Some(height) = lift {
                     location[2][3] += height;
                 }
-                super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
+                super::u12a_small::game::set_transformation_of(
+                    owner,
+                    UnitHandle::opt_u64(cargo),
+                    &location,
+                    true,
+                    sim_world,
+                );
             }
             Self::Release(last) => last.finish(owner, sim_world),
             Self::Panel(panel) => panel.deliver(sim_world),
             Self::Idle(cargo) => {
                 super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
-                super::uck_kinds::game::current_action(owner, cargo, false, sim_world);
+                super::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(cargo), false, sim_world);
             }
         }
     }
@@ -2364,17 +2441,17 @@ impl TransferCallback {
 #[cfg(not(test))]
 pub(super) fn unload_stored(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     sim_world: &mut crate::World,
-) -> u64 {
-    Manifest::Stored { first: None }.run(owner, unit, sim_world).unwrap_or(0)
+) -> Option<UnitHandle> {
+    Manifest::Stored { first: None }.run(owner, unit, sim_world).unwrap_or(None)
 }
 
 #[cfg(not(test))]
 pub(super) fn evacuate(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
-    passengers: Vec<u64>,
+    unit: Option<UnitHandle>,
+    passengers: Vec<Option<UnitHandle>>,
     sim_world: &mut crate::World,
 ) {
     if !passengers.is_empty() {
@@ -2385,7 +2462,7 @@ pub(super) fn evacuate(
 #[cfg(not(test))]
 pub(super) fn no_power(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     tile: [i32; 2],
     sim_world: &mut crate::World,
 ) {
@@ -2397,7 +2474,7 @@ pub(super) fn no_power(
 #[cfg(not(test))]
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: i64,
     y: i64,
     corners: bool,
@@ -2412,7 +2489,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
     h: &mut H,
-    unit: u64,
+    unit: Option<UnitHandle>,
     x: i64,
     y: i64,
     corners: bool,
@@ -2426,7 +2503,15 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
         walk.arrival = None;
         let passenger = match action {
             UnloadAction::Arrival(target) => {
-                h.record(super::cu_records::Trace::TeleportInEffect, unit, target, 0, 0, &mut [0.; 4], sim_world);
+                h.record(
+                    super::cu_records::Trace::TeleportInEffect,
+                    unit,
+                    UnitHandle::opt_u64(target),
+                    0,
+                    0,
+                    &mut [0.; 4],
+                    sim_world,
+                );
                 continue;
             }
             UnloadAction::Done => break,
@@ -2454,14 +2539,14 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(
 /// A live passenger needs a placement search. Dead passengers still
 /// occupy a slot and must be released outside the roster borrow.
 pub(crate) struct ImmediateUnload {
-    cargo: u64,
+    cargo: Option<UnitHandle>,
     index: i64,
     placement: Option<Placement>,
 }
 
 impl ImmediateUnload {
     #[cfg(not(test))]
-    pub(crate) fn prepare(world: &mut crate::World, unit: u64, passenger: Passenger) -> Option<Self> {
+    pub(crate) fn prepare(world: &mut crate::World, unit: Option<UnitHandle>, passenger: Passenger) -> Option<Self> {
         use super::cu_records::RecordQuery;
         let transport = UnloadStart.resolve(world, unit);
         Self::prepare_at(world, unit, passenger, transport, None)
@@ -2470,7 +2555,7 @@ impl ImmediateUnload {
     #[cfg(not(test))]
     fn prepare_at(
         world: &mut crate::World,
-        unit: u64,
+        unit: Option<UnitHandle>,
         passenger: Passenger,
         transport: bool,
         at: Option<(i64, i64, bool)>,
@@ -2478,7 +2563,14 @@ impl ImmediateUnload {
         use super::cu_records::RecordQuery;
         let Passenger { cargo, index, check } = passenger;
         if let Some(check) = check {
-            if !transport || !super::ucn_noted::has_room_in(world, check.class, unit, check.complex) {
+            if !transport
+                || !super::ucn_noted::has_room_in(
+                    world,
+                    check.class,
+                    UnitHandle::opt_u64(unit),
+                    UnitHandle::opt_u64(check.complex),
+                )
+            {
                 return None;
             }
         }
@@ -2486,14 +2578,19 @@ impl ImmediateUnload {
         Some(Self { cargo, index, placement })
     }
 
-    pub(crate) fn run(self, h: &mut (impl CuCargoHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> bool {
+    pub(crate) fn run(
+        self,
+        h: &mut (impl CuCargoHost + ?Sized),
+        unit: Option<UnitHandle>,
+        sim_world: &mut crate::World,
+    ) -> bool {
         self.place(h, unit, &mut identity(), sim_world)
     }
 
     fn place(
         self,
         h: &mut (impl CuCargoHost + ?Sized),
-        unit: u64,
+        unit: Option<UnitHandle>,
         matrix: &mut [[f32; 4]; 4],
         sim_world: &mut crate::World,
     ) -> bool {
@@ -2511,7 +2608,12 @@ impl ImmediateUnload {
 
 /// `UnloadCargoNow(cargo)`: unload next to the transport or release a dead passenger.
 #[cfg(test)]
-fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, sim_world: &mut crate::World) -> bool {
+fn unload_cargo_now<H: CuCargoHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    cargo: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) -> bool {
     let transport = h.read_record(unit, UnloadStart, sim_world);
     let Some(passenger) = h.read_record(unit, UnloadSlot::LastMatch(cargo), sim_world) else { return false };
     let index = passenger.index;
@@ -2525,16 +2627,16 @@ fn unload_cargo_now<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, s
 #[derive(Clone, Copy)]
 struct BuildTarget;
 impl crate::units::cu_records::RecordQuery for BuildTarget {
-    type Value = Option<u64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+    type Value = Option<Option<UnitHandle>>;
+    fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let id = crate::units::rec::unit_in(world, unit)?.complex.mGoalState?;
         let goal = world.goals().get(id)?;
         if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalBuildRepair as u8 {
             return None;
         }
         Some(match &goal.state {
-            crate::world::GoalKind::Build(b) => b.target(),
-            _ => 0,
+            crate::world::GoalKind::Build(b) => UnitHandle::from_u64(b.target()),
+            _ => None,
         })
     }
     #[cfg(test)]
@@ -2544,7 +2646,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
         mut read: impl FnMut(crate::units::cu_records::Trace, u64, i64) -> i64,
     ) -> Self::Value {
         use crate::units::cu_records::Trace;
-        (read(Trace::GoalIsBuild, 0, 0) != 0).then(|| read(Trace::BuildGoalTarget, 0, 0) as u64)
+        (read(Trace::GoalIsBuild, 0, 0) != 0).then(|| UnitHandle::from_u64(read(Trace::BuildGoalTarget, 0, 0) as u64))
     }
 }
 
@@ -2552,7 +2654,7 @@ impl crate::units::cu_records::RecordQuery for BuildTarget {
 /// existing entry without taking another holder.
 trait BuildQueue {
     fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value;
-    fn hold(&mut self, target: u64);
+    fn hold(&mut self, target: Option<UnitHandle>);
     fn edit(&mut self, change: Change);
 
     fn save_current(&mut self) {
@@ -2562,7 +2664,7 @@ trait BuildQueue {
         }
     }
 
-    fn prioritize(&mut self, target: u64) {
+    fn prioritize(&mut self, target: Option<UnitHandle>) {
         let at = self.query(Query::BuildQueueIndex(target));
         if at < 0 {
             self.hold(target);
@@ -2573,7 +2675,7 @@ trait BuildQueue {
         self.edit(Change::Field(Field::ClearShiftQueued));
     }
 
-    fn append(&mut self, target: u64) {
+    fn append(&mut self, target: Option<UnitHandle>) {
         if self.query(Query::BuildQueueIndex(target)) < 0 {
             self.hold(target);
             self.edit(Change::Link(Link::AppendTarget, target));
@@ -2585,7 +2687,7 @@ impl BuildQueue for UnitStep<'_> {
     fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
         query.resolve(self.world, self.handle)
     }
-    fn hold(&mut self, target: u64) {
+    fn hold(&mut self, target: Option<UnitHandle>) {
         UnitStep::for_tick(self.world, target).retain();
     }
     fn edit(&mut self, change: Change) {
@@ -2594,12 +2696,12 @@ impl BuildQueue for UnitStep<'_> {
 }
 
 #[cfg(test)]
-impl<H: CuHost + ?Sized> BuildQueue for (&mut H, u64) {
+impl<H: CuHost + ?Sized> BuildQueue for (&mut H, Option<UnitHandle>) {
     fn query<Q: crate::units::cu_records::RecordQuery>(&mut self, query: Q) -> Q::Value {
         let sim_world = &mut crate::World::new();
         self.0.read_record(self.1, query, sim_world)
     }
-    fn hold(&mut self, target: u64) {
+    fn hold(&mut self, target: Option<UnitHandle>) {
         let sim_world = &mut crate::World::new();
         self.0.reference_other(self.1, target, sim_world);
     }
@@ -2614,7 +2716,7 @@ impl<H: CuHost + ?Sized> BuildQueue for (&mut H, u64) {
 /// edit that retains the target or saves the interrupted repair.
 #[derive(Clone, Copy)]
 pub(super) enum BuildOrder {
-    Direct { unit: u64, target: u64 },
+    Direct { unit: Option<UnitHandle>, target: Option<UnitHandle> },
     Live { unit: u32, target: u32 },
     Linked { part: u32, target: u32 },
 }
@@ -2627,8 +2729,8 @@ enum BuildAction {
 }
 
 struct Repair {
-    worker: u64,
-    target: u64,
+    worker: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     finished: Option<(super::goals::QueuePass, Option<super::goals::Callback>)>,
 }
 
@@ -2644,18 +2746,12 @@ impl BuildOrder {
 
     fn prepare(self, step: UnitStep<'_>, action: BuildAction) -> Option<Repair> {
         let part = step.handle;
-        let worker = if matches!(self, Self::Linked { .. }) {
-            if part == 0 {
-                return None;
-            }
-            super::rec::complex_handle_in(step.world, part)
-        } else {
-            part
-        };
+        let worker =
+            if matches!(self, Self::Linked { .. }) { super::rec::complex_of(step.world, Some(part?)) } else { part };
         let target = match self {
             Self::Direct { target, .. } => target,
             Self::Live { target, .. } | Self::Linked { target, .. } => {
-                super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64
+                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(step.world, target) as u64)
             }
         };
         let mut queue = UnitStep::for_tick(step.world, worker);
@@ -2675,7 +2771,7 @@ impl BuildOrder {
                         return Some(Repair { worker, target, finished: None });
                     }
                 }
-                let finished = super::goals::QueuePass::begin_finished(queue.world, worker);
+                let finished = super::goals::QueuePass::begin_finished(queue.world, UnitHandle::opt_u64(worker));
                 Some(Repair { worker, target, finished: Some(finished) })
             }
             BuildAction::Prioritize => {
@@ -2711,7 +2807,7 @@ impl BuildOrder {
                 action = BuildAction::AfterDelivery;
                 continue;
             };
-            pass.resume(h.world_owner(), worker, callback, sim_world);
+            pass.resume(h.world_owner(), UnitHandle::opt_u64(worker), callback, sim_world);
             interrupt_worker(h, worker, sim_world);
             action = BuildAction::Prioritize;
         }
@@ -2720,7 +2816,12 @@ impl BuildOrder {
 
 /// `OrderRepair(target)`: save the current target before interrupting its goal.
 /// The callbacks may change the queue, so resolve the target's index afterwards.
-pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
+pub fn order_repair<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
     {
         (&mut *h, unit).save_current();
@@ -2731,14 +2832,19 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_w
     #[cfg(not(test))]
     BuildOrder::Direct { unit, target }.repair(h, sim_world);
 }
-fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+fn interrupt_worker<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     h.clear_goals(unit, sim_world);
     h.start_action(unit, ACTION_IDLE, sim_world);
     h.action_changed(unit, sim_world);
 }
 
 /// `AddBuildTarget(target)`: append unless already queued.
-pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, sim_world: &mut crate::World) {
+pub fn add_build_target<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
     (h, unit).append(target);
     #[cfg(not(test))]
@@ -2746,7 +2852,7 @@ pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64, s
 }
 
 /// `AddContact(other)`: `other` added to the contacts unless there.
-pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
+pub(super) fn add_contact_in(world: &mut crate::World, unit: Option<UnitHandle>, other: Option<UnitHandle>) {
     if Query::ContactMissing(other).get(world, unit) != 0 {
         super::step::UnitStep::for_tick(world, other).retain();
         Change::Field(Field::AddContact(other)).apply(world, unit);
@@ -2754,7 +2860,12 @@ pub(super) fn add_contact_in(world: &mut crate::World, unit: u64, other: u64) {
 }
 
 #[cfg(test)]
-pub fn add_contact<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, sim_world: &mut crate::World) {
+pub fn add_contact<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: Option<UnitHandle>,
+    other: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     if h.read_record(unit, Query::ContactMissing(other), sim_world) != 0 {
         h.reference_other(unit, other, sim_world);
         h.write_record(unit, Change::Field(Field::AddContact(other)), sim_world);

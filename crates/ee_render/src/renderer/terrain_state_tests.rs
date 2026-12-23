@@ -50,17 +50,9 @@ fn a_texture_set_holds_its_textures_by_slot() {
     set.set(0, 0, tex(7));
     assert_eq!(set.texture_at(1, 2), tex(8));
     // GetTexture is the tile's slot: (x / coverage) % width, (y / coverage) % height
-    assert_eq!(texture_of_key(set.texture(9, 8)), set.texture_at(0, 2));
+    assert_eq!(set.texture(9, 8), set.texture_at(0, 2));
     set.set(0, 0, None);
     assert_eq!(set.texture_at(0, 0), None);
-}
-
-#[test]
-fn a_texture_key_is_its_raw_id_and_none_is_zero() {
-    assert_eq!(texture_key(None), 0);
-    assert_eq!(texture_key(tex(42)), 42);
-    assert_eq!(texture_of_key(42), tex(42));
-    assert_eq!(texture_of_key(0), None);
 }
 
 #[test]
@@ -98,7 +90,7 @@ fn the_water_state_reads_the_set_and_recolours_underwater_points() {
     terrain.set_z(x, y, -0.5);
     r.set_global_water_state(&mut terrain, id, 0, 40, 2.0);
     assert_eq!(r.global_water_set(), id);
-    assert_eq!(r.water_animation, vec![100, 101, 102, 110, 111, 112]);
+    assert_eq!(r.water_animation, [100, 101, 102, 110, 111, 112].map(tex));
     let index = terrain_mesh::water_color_index(0.5, -0.5, 3);
     assert_eq!(terrain.point(x, y).color_table_index as u32, colors[index as usize]);
     let grid = terrain_water::water_texture_indices(6);
@@ -133,12 +125,12 @@ fn a_frame_lists_its_materials_by_texture() {
     assert_eq!(r.visible_rows().len(), r.plan().rows.len() / 3);
     assert!(!r.visible_rows().is_empty());
     assert_eq!(r.visible_bottom_left(), (r.plan().bottom_left_x, r.plan().bottom_left_y));
-    // the map: one entry per texture, in key order, at its first index
+    // the map: one entry per texture, in id order, at its first index
     let entries = r.material_map_in_order();
-    let keys: Vec<usize> = entries.iter().map(|&(t, _)| texture_key(t)).collect();
+    let keys: Vec<u64> = entries.iter().map(|&(t, _)| TextureOrder::Id.key(t)).collect();
     assert!(!entries.is_empty() && keys.windows(2).all(|w| w[0] < w[1]));
     for &(t, i) in &entries {
-        assert_eq!(r.terrain_materials.iter().position(|&m| m == texture_key(t)), Some(i as usize));
+        assert_eq!(r.terrain_materials.iter().position(|&m| m == t), Some(i as usize));
     }
     // the fog of war writes the visible points' visibility
     r.update_fog_of_war(&terrain, true);
@@ -157,7 +149,7 @@ fn the_water_animation_steps_by_whole_periods() {
     let id = r.register_texture_set(Some(texture_set(2, 1)));
     terrain.register_color_set(&[1]);
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
-    r.water_materials = vec![0, 0];
+    r.water_materials = vec![None; 2];
     let mut clock = WaterClock::At(1000);
     r.update_water_animation(&mut clock, 1099);
     assert_eq!(r.water_animation_frame, 0, "not a whole period yet");
@@ -166,7 +158,7 @@ fn the_water_animation_steps_by_whole_periods() {
     assert_eq!(clock, WaterClock::At(1300));
     // each material shows frame (frame + i) % 2 of the set's row 1 (its slot: row 1 % height 1)
     assert_eq!(r.water_textures(), [tex(110), tex(100)]);
-    assert_eq!(r.water_animation, [110, 100]);
+    assert_eq!(r.water_animation, [tex(110), tex(100)]);
 }
 
 #[test]
@@ -175,7 +167,7 @@ fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
     let id = r.register_texture_set(Some(texture_set(2, 1)));
     terrain.register_color_set(&[1]);
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
-    r.water_materials = vec![0, 0];
+    r.water_materials = vec![None; 2];
     // a history: the shared clock at 1050 and this map's frame at 1
     let mut scene = crate::renderer::scene_state::SceneState::default();
     scene.terrain_water = WaterClock::At(1050);
@@ -192,9 +184,9 @@ fn space_cliff_textures_are_kept_until_replaced() {
     let mut r = TerrainRender::new();
     r.set_space_cliff_textures(&[tex(5), tex(6)]);
     assert_eq!(r.space_cliff_texture_count(), 2);
-    assert_eq!(r.space_cliff_textures, [5, 6]);
+    assert_eq!(r.space_cliff_textures, [tex(5), tex(6)]);
     r.set_space_cliff_textures(&[tex(7)]);
-    assert_eq!(r.space_cliff_textures, [7]);
+    assert_eq!(r.space_cliff_textures, [tex(7)]);
 }
 
 /// A tile's texture slot tiles the set's grid by its coverage.

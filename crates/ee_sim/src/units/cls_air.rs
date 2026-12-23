@@ -25,7 +25,7 @@
     clippy::field_reassign_with_default
 )]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu_tiles::Tile;
@@ -319,7 +319,7 @@ pub struct RunwayStart {
 }
 impl RunwayStart {
     pub(super) fn begin(mut step: super::step::UnitStep<'_>, class: Option<UnitClassHandle>, landing: bool) -> Self {
-        let mut start = Self::read(step.world, step.handle, class, landing);
+        let mut start = Self::read(step.world, crate::ids::UnitHandle::opt_u64(step.handle), class, landing);
         step.drop_path();
         if landing {
             start.speeds = turn_speeds_in(step.world, super::rec::unit_in(step.world, step.handle));
@@ -464,7 +464,7 @@ impl WaypointState {
         let (world, unit) = (source.world, source.handle);
         use super::uu::PlacementReader;
         let z = match check {
-            AltitudeCheck::Animal => super::uu_cases::View(world).transform(unit).m[2][3],
+            AltitudeCheck::Animal => super::uu_cases::View(world).transform(UnitHandle::opt_u64(unit)).m[2][3],
             _ => super::unit_geom::position_of_in(world, unit)[2],
         };
         let Some(u) = source.unit() else { return Self::default() };
@@ -691,7 +691,7 @@ pub(super) fn landing_condition(
         TRIGGER_FLIGHT_TIME_ALARM => {
             use super::uu::PlacementReader;
             let tile = super::rec::tile_handle_in(world, plane.and_then(|u| u.rts.mTile));
-            let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
+            let z = super::uu_cases::View(world).transform(UnitHandle::opt_u64(source.handle)).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
                 && plane.is_none_or(|u| u.complex.mFlightTime == 0)
         }

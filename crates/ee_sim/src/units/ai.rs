@@ -428,7 +428,7 @@ impl Effect {
             Effect::Camouflage(action) => {
                 crate::units::cu_misc::update_camouflage(
                     &mut crate::units::cu_body::game::Game::for_owner(owner),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     crate::units::cu_misc::CamouflageCommand::Script(action),
                     sim_world,
                 );

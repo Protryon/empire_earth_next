@@ -186,7 +186,7 @@ pub trait GoalHost {
         #[cfg(not(test))]
         return crate::units::cu_world::can_reach_tile(
             &mut crate::units::cu_body::game::Game::for_owner(self.session()),
-            UnitHandle::opt_u64(unit),
+            unit,
             tile[0].into(),
             tile[1].into(),
             sim_world,
@@ -198,7 +198,7 @@ pub trait GoalHost {
         #[cfg(not(test))]
         crate::units::cu_small::release_heal_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.session()),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
         #[cfg(test)]
@@ -511,7 +511,7 @@ impl GoalMutation for GoalPatch {
                     return None;
                 }
             };
-            if let Some(release) = crate::units::step::FinalRelease::take(world, UnitHandle::opt_u64(old)) {
+            if let Some(release) = crate::units::step::FinalRelease::take(world, old) {
                 return Some((release, next));
             }
             self = next;

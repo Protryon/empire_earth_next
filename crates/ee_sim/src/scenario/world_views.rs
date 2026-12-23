@@ -1138,7 +1138,7 @@ impl<'a> ScenarioRecords<'a> {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit.raw_u64()))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of
@@ -1151,7 +1151,7 @@ impl<'a> ScenarioRecords<'a> {
 
     #[cfg(not(test))]
     pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> u64 {
-        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+        crate::ids::UnitHandle::opt_u64(crate::units::group_obj::find_unit_with_flags(self.world, group, flags))
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {

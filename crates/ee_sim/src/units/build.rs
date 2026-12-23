@@ -276,7 +276,7 @@ impl Build {
         let player = crate::world::UnitView::from_world_handle(world, worker)
             .and_then(|u| u.player_in(world))
             .map_or(0, |p| p.handle());
-        Change::Field(Field::Paid).apply(world, outer);
+        Change::Field(Field::Paid).apply(world, crate::ids::UnitHandle::from_u64(outer));
         Some(player)
     }
 }
@@ -537,7 +537,7 @@ impl Build {
         if self.worker_counted {
             BuilderChange::Leave.update(world, target);
         }
-        super::FinalRelease::take(world, target)
+        super::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(target))
     }
 }
 
@@ -589,7 +589,12 @@ impl BuildingCheck {
         let outer = site.outer;
         if let Some((target_type, plan)) = site.new_building {
             let player = plan.finish(host.world_owner(), sim_world).player;
-            super::cu_body::game::complete_researched(host.world_owner(), (player, outer), target_type, sim_world);
+            super::cu_body::game::complete_researched(
+                host.world_owner(),
+                (crate::ids::PlayerHandle::from_u64(player), crate::ids::UnitHandle::from_u64(outer)),
+                target_type,
+                sim_world,
+            );
         }
         let end = super::tech_cases::ResearchChange::FinishProduction { technology: None };
         if end.run(host.world_owner(), unit, sim_world).expect("a unit handle") != Some(goal) {
@@ -2451,7 +2456,7 @@ pub(crate) mod tests {
         let GoalEffect::Final(release) = (Some(second), GoalUpdate::Delete).prepare_in(&mut world) else {
             panic!("last holder must yield to unit teardown")
         };
-        assert_eq!(release.unit, target);
+        assert_eq!(release.unit, crate::ids::UnitHandle::from_u64(target));
         assert!(matches!(world.goals().get(second).unwrap().state, GoalKind::Empty));
         assert_eq!(world.units().get(key).unwrap().complex.mNumBuilders, 0);
         // LastDereference keeps the final holder visible through model cleanup.

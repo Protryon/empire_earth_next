@@ -2,6 +2,7 @@
 
 use super::effect_types::AttributeChange;
 use super::unit_change::{ChangePhase, FollowUp, UnitIdentity, UnitMutation};
+use crate::ids::UnitHandle;
 /// Stance changes that need no gameplay callback. The selected part must be
 /// alive, while the changes themselves belong to its complex root.
 #[derive(Clone, Copy)]
@@ -400,7 +401,11 @@ mod live {
     impl super::UnitMutation for FaceGround {
         type Output = ();
         fn apply(self, world: &mut crate::World, part: u64) {
-            crate::units::cu_more::place_on_ground(world, crate::units::step::StepUnit::ComplexOf(part), self.0);
+            crate::units::cu_more::place_on_ground(
+                world,
+                crate::units::step::StepUnit::ComplexOf(crate::ids::UnitHandle::from_u64(part)),
+                self.0,
+            );
         }
     }
 
@@ -579,7 +584,7 @@ mod live {
                         // Clearing goals can replace the unit. Resolve its location afterwards.
                         crate::units::cu_life::clear_goals(
                             &mut Game::for_owner(self.scene.owner()),
-                            complex,
+                            crate::ids::UnitHandle::from_u64(complex),
                             0,
                             sim_world,
                         );
@@ -718,7 +723,7 @@ pub enum MemberEffect {
 pub(super) enum MemberAction {
     Clear(u32),
     Start(u32, i32),
-    Airport(u32, (u64, i64)),
+    Airport(u32, (Option<UnitHandle>, i64)),
     Kill(u64, bool),
 }
 
@@ -935,7 +940,11 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
     });
     assert_eq!(
         actions,
-        [MemberAction::Clear(saved), MemberAction::Start(saved, 5000), MemberAction::Airport(saved, (held, 1))]
+        [
+            MemberAction::Clear(saved),
+            MemberAction::Start(saved, 5000),
+            MemberAction::Airport(saved, (UnitHandle::from_u64(held), 1))
+        ]
     );
     assert!(!arena.inspect(|world| world.units().get(id).unwrap().complex.mIsCommandable));
     assert!(arena.inspect(|world| world.units().get(id).unwrap().complex.mIsDisabled));
@@ -1115,15 +1124,15 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let part = world.units().handle_of(id).unwrap();
         world.unit_ids.register(saved, part as usize);
         let unit = SavedComplex(saved).handle(world);
-        assert_eq!(unit, world.units().handle_of(root).unwrap());
-        assert_ne!(unit, part);
+        assert_eq!(unit, UnitHandle::from_u64(world.units().handle_of(root).unwrap()));
+        assert_ne!(unit, UnitHandle::from_u64(part));
     });
     let (group, root_handle) = owner.update(|world| {
         use crate::units::group_obj;
-        use crate::world::group::GroupKind;
-        let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
-        let part = world.units().handle_of(id).unwrap();
-        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units = vec![part, 0, part];
+        let group = group_obj::new_active_group(world, None);
+        let part = world.units().key_of(id).unwrap();
+        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
+            vec![part, crate::ids::UnitHandle::fixture(999), part];
         (group, world.units().handle_of(root).unwrap())
     });
     owner.update(|sim_world| {

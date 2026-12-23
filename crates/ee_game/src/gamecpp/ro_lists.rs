@@ -13,7 +13,6 @@ use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::rfil::{
     EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, ObjectSlot, UnitSlot,
 };
-use ee_render::renderer::terrain_state::texture_key;
 use ee_render::renderer::textures::AnimatedTextureId;
 
 /// One render map: its entries and whether they are in their order.
@@ -46,7 +45,7 @@ impl<S: Copy> Map<S> {
     /// The entries by texture id, equal textures in insertion order (a multimap's order).
     fn ordered(&mut self) -> EeGfxRfilPairs<S> {
         if !self.sorted {
-            Arc::make_mut(&mut self.pairs).sort_by_key(|p| texture_key(p.texture));
+            Arc::make_mut(&mut self.pairs).sort_by_key(|p| p.texture.map_or(0, |t| t.to_raw()));
             self.sorted = true;
         }
         self.pairs.clone()
@@ -231,7 +230,6 @@ pub fn with_view<R>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_render::renderer::terrain_state::texture_of_key;
 
     #[test]
     fn empty_frame_has_no_storage_or_selections() {
@@ -246,7 +244,7 @@ mod tests {
     fn a_map_is_in_texture_order_with_equal_textures_in_insertion_order() {
         let mut map = Map::default();
         for (key, slot) in [(30, 1), (10, 2), (30, 3), (10, 4), (20, 5)] {
-            map.insert(texture_of_key(key), UnitSlot(slot));
+            map.insert(AnimatedTextureId::from_raw(key), UnitSlot(slot));
         }
         map.insert(None, UnitSlot(6));
         let reader = map.ordered();

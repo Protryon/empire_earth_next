@@ -14,17 +14,16 @@
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use crate::gfx::effect_state::SaveVersion;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
 use parking_lot::Mutex;
 use std::sync::Arc;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 
-use crate::gfx::effect_arena as arena;
 use crate::gfx::effect_common::{EeGfxEffectFile, File};
 use crate::gfx::effect_manager::{self, ManagerHost, StoreAccess};
-use crate::gfx::effect_obj::{self as obj, EffectId};
+use crate::gfx::effect_obj::{self as obj, EffectId, EffectLink, EffectRef};
 use crate::gfx::effect_reads::EffectUnit;
 use crate::gfx::effect_state::{self, EeGfxDamagedTick, EffectFile};
 use crate::gfx::goal_markers::{EeGfxGoalMarkers, GoalQueries, MarkerType};
@@ -66,17 +65,6 @@ pub struct EeGfxManagerWorld {
     pub save_version: SaveVersion,
 }
 
-static WORLD: parking_lot::RwLock<Option<&'static EeGfxManagerWorld>> = parking_lot::RwLock::new(None);
-
-/// Registers the manager's world (once; later registrations replace it: the tests').
-pub fn register_manager_world(world: &'static EeGfxManagerWorld) {
-    *WORLD.write() = Some(world);
-}
-
-pub(crate) fn mworld() -> &'static EeGfxManagerWorld {
-    WORLD.read().expect("ee_gfx: the effect manager's world is registered (fx_world.rs)")
-}
-
 /// An entry point's arguments (the manager's `Create*` methods): the graphic effect, the units, the points, the
 /// transformation, the line, the tiles (x, y pairs) and the unit effect's flags.
 #[derive(Clone, Copy, Debug)]
@@ -84,9 +72,9 @@ pub struct EeGfxEffectArgs<'a> {
     pub entry: EffectEntry,
     /// an `EEGraphicEffect*`
     pub graphic_effect: Option<GraphicEffectId>,
-    /// the unit (`EEUnit*`) and, between units, the other one
-    pub unit: u64,
-    pub to_unit: u64,
+    /// the unit and, between units, the other one
+    pub unit: Option<UnitHandle>,
+    pub to_unit: Option<UnitHandle>,
     /// the point, and between points or from a unit, the end
     pub at: Ge3DPoint,
     pub to: Ge3DPoint,
@@ -105,8 +93,8 @@ impl Default for EeGfxEffectArgs<'_> {
         EeGfxEffectArgs {
             entry: EffectEntry::Unit,
             graphic_effect: None,
-            unit: 0,
-            to_unit: 0,
+            unit: None,
+            to_unit: None,
             at: Ge3DPoint::default(),
             to: Ge3DPoint::default(),
             transformation: GeTransformation::IDENTITY,
@@ -139,10 +127,6 @@ impl StoreAccess for Store<'_> {
     }
 }
 
-fn ep(e: effect_store::EffectKey) -> EffectId {
-    EffectId::from_key(e).expect("an effect's store key")
-}
-
 /// The effects as the manager calls them (the file and the save's versions for `Load` and `Save`).
 struct Objects<'a> {
     token: EffectScope<'a>,
@@ -157,21 +141,16 @@ impl<'a> Objects<'a> {
     }
 }
 
-/// `f` over a live effect's record.
-fn record<R>(e: effect_store::EffectKey, f: impl FnOnce(&mut effect_state::EeGfxEffectRecord) -> R) -> R {
-    obj::with_record(ep(e), f).expect("a live effect")
-}
-
 impl ManagerHost for Objects<'_> {
     fn kind(&mut self, e: effect_store::EffectKey) -> EffectKind {
-        record(e, |r| r.kind)
+        self.m.record(e, |r| r.kind)
     }
     fn handle(&mut self, e: effect_store::EffectKey) -> u32 {
-        record(e, |r| r.handle)
+        self.m.record(e, |r| r.handle)
     }
     fn loaded_registration(&mut self, e: effect_store::EffectKey) -> (u32, Option<effect_store::tracer::Projectile>) {
         use effect_store::tracer::{ProjectileClock, ShotFlight};
-        arena::with(ep(e), |fx| {
+        self.m.live(e).with(|fx| {
             let r = &fx.record;
             let clock = ProjectileClock::admit(
                 r.kind.graphic(),
@@ -193,22 +172,22 @@ impl ManagerHost for Objects<'_> {
         })
     }
     fn set_handle(&mut self, e: effect_store::EffectKey, handle: u32) {
-        record(e, |r| r.handle = handle)
+        self.m.record(e, |r| r.handle = handle)
     }
     fn saved(&mut self, e: effect_store::EffectKey) -> bool {
-        record(e, |r| r.saved)
+        self.m.record(e, |r| r.saved)
     }
     fn set_saved(&mut self, e: effect_store::EffectKey, saved: bool) {
-        record(e, |r| r.saved = saved)
+        self.m.record(e, |r| r.saved = saved)
     }
     fn reference(&mut self, e: effect_store::EffectKey) {
-        ep(e).reference()
+        self.m.live(e).reference()
     }
     fn release(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) {
-        ep(e).release(sim_world)
+        self.m.live(e).release(sim_world)
     }
     fn set_up(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> i32 {
-        ep(e).set_up(self.token, sim_world)
+        self.m.live(e).set_up(self.token, sim_world)
     }
     fn step(
         &mut self,
@@ -216,37 +195,37 @@ impl ManagerHost for Objects<'_> {
         tick: effect_store::EffectTick,
         sim_world: &mut ee_sim::World,
     ) -> i32 {
-        step(self.token, ep(e), tick, sim_world)
+        step(self.token, self.m.live(e), tick, sim_world)
     }
     fn repair(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> i32 {
-        let result = ep(e).repair(self.token, sim_world);
+        let result = self.m.live(e).repair(self.token, sim_world);
         if result == 0 {
-            self.m.refresh_attachment(ep(e));
+            self.m.refresh_attachment(self.m.live(e));
         }
         result
     }
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
-        let g = self.token.graphic(arena::with(ep(e), |fx| fx.head.graphic_effect));
+        let g = self.token.graphic(self.m.live(e).with(|fx| fx.head.graphic_effect));
         // (unsigned long)mDetailLevel > gEffectDetail
         let fields = g.fields();
         !ee_sim::world::graphic_effects::GraphicKind(fields.mKind).is_area_icon()
             && fields.mDetailLevel as u32 > self.token.session.graphic_effects.detail()
     }
     fn new_loaded(&mut self, kind: EffectKind, sim_world: &ee_sim::World) -> effect_store::EffectKey {
-        EffectId::new_loaded((obj::world().regions)(sim_world), self.m.units, self.m.graphics.clone(), kind)
-            .map_or(0, EffectId::key)
+        EffectRef::new_loaded((self.token.effects().world().regions)(sim_world), self.m.units, &self.m.graphics, kind)
+            .map_or(0, |e| e.id().key())
     }
     fn load<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F, sim_world: &mut ee_sim::World) -> i32 {
         // the manager's own file (the one `file` wraps)
         let file = self.file.expect("the manager's file");
-        ep(e).load(self.token, file, self.version, sim_world)
+        self.m.live(e).load(self.token, file, self.version, sim_world)
     }
     fn save<F: EffectFile>(&mut self, e: effect_store::EffectKey, _file: &mut F, sim_world: &mut ee_sim::World) -> i32 {
         let file = self.file.expect("the manager's file");
-        ep(e).save(self.token, file, self.version, sim_world)
+        self.m.live(e).save(self.token, file, self.version, sim_world)
     }
     fn goals_update(&mut self, sim_world: &mut ee_sim::World) {
-        self.m.goals.lock().update_in(self.token, mworld().goals, sim_world);
+        self.m.goals.lock().update_in(self.token, self.token.effects().manager_world().goals, sim_world);
     }
     fn goals_load<F: EffectFile>(&mut self, _file: &mut F) -> i32 {
         0
@@ -256,19 +235,19 @@ impl ManagerHost for Objects<'_> {
     }
 }
 
-impl EffectId {
+impl<'a> EffectRef<'a> {
     /// A load-time effect of a saved kind (the original's Load switch: `effect_kinds.rs`; none for a kind without
     /// one).
     pub fn new_loaded(
         regions: Option<obj::EffectRegionsId>,
         units: &'static obj::SharedOwner,
-        graphics: std::sync::Arc<crate::gfx::raster::Graphics>,
+        graphics: &'a std::sync::Arc<crate::gfx::raster::Graphics>,
         kind: EffectKind,
-    ) -> Option<EffectId> {
+    ) -> Option<Self> {
         if !kind.loadable() {
             return None;
         }
-        let e = EffectId::new(regions, units, graphics);
+        let e = EffectRef::new(regions, units, graphics);
         e.begin(kind);
         Some(e)
     }
@@ -280,7 +259,7 @@ struct DamageChildren<'a> {
     world: &'a mut ee_sim::World,
     token: EffectScope<'a>,
     /// the controller's unit and graphic effect
-    unit: u64,
+    unit: Option<UnitHandle>,
     graphic_effect: Option<GraphicEffectId>,
 }
 
@@ -294,10 +273,10 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
             tag_point: index as i32,
             ..EeGfxEffectArgs::default()
         };
-        current(self.world).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
+        current(self.token, self.world).and_then(|m| m.create_in(self.token, &args, None, self.world).1).unwrap_or(0)
     }
     fn destroy(&mut self, handle: u32) {
-        if let Some(m) = current(self.world) {
+        if let Some(m) = current(self.token, self.world) {
             m.destroy(handle);
         }
     }
@@ -305,8 +284,13 @@ impl crate::gfx::effect_state::DamagedHost for DamageChildren<'_> {
 
 /// `Step`: the damage controller's (one child per damage tag point, more as the health drops; 7 when it ends), the
 /// others' by their class.
-fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick, sim_world: &mut ee_sim::World) -> i32 {
-    let (kind, units, unit, graphic_effect, finished) = arena::with(e, |fx| {
+fn step(
+    token: EffectScope<'_>,
+    e: EffectRef<'_>,
+    tick: effect_store::EffectTick,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    let (kind, units, unit, graphic_effect, finished) = e.with(|fx| {
         (fx.record.kind, obj::units_of(fx), fx.head.unit, fx.head.graphic_effect, fx.record.damaged.finished)
     });
     if kind != obj::kind::DAMAGED {
@@ -321,22 +305,26 @@ fn step(token: EffectScope<'_>, e: EffectId, tick: effect_store::EffectTick, sim
         }
         return result;
     }
-    let tick = (mworld().damaged_tick)(units, token, graphic_effect, unit.id(), finished, sim_world);
+    let tick =
+        (token.effects().manager_world().damaged_tick)(units, token, graphic_effect, unit.id(), finished, sim_world);
     let mut host = DamageChildren { world: sim_world, token, unit: unit.handle(), graphic_effect };
     // the children are other effects: the controller stays borrowed for its step
-    arena::with(e, |fx| crate::gfx::effect_common::damaged_step(&mut fx.record, &tick, &mut host))
+    e.with(|fx| crate::gfx::effect_common::damaged_step(&mut fx.record, &tick, &mut host))
 }
 
 // ---- the goal markers' effects
 
 /// The game's manager (none between games).
-pub(crate) fn current(world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    (mworld().current)(world)
+pub(crate) fn current(token: EffectScope<'_>, world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
+    (token.effects().manager_world().current)(world)
 }
 
-/// The effect under `handle` on the game's manager.
-fn find_current(handle: u32, world: &ee_sim::World) -> Option<EffectId> {
-    current(world)?.find(handle)
+/// `f` on the effect under `handle` on the game's manager.
+fn with_current(handle: u32, token: EffectScope<'_>, world: &ee_sim::World, f: impl FnOnce(EffectRef<'_>)) {
+    let Some(m) = current(token, world) else { return };
+    if let Some(id) = m.find(handle) {
+        f(m.effect(id));
+    }
 }
 
 /// The graphic effects of the markers (ee/EEGraphicEffect.h): the basic marching line, the waypoint indicator and
@@ -351,7 +339,7 @@ pub(super) fn goal_create(
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> u32 {
-    let Some(m) = current(sim_world) else { return 0 };
+    let Some(m) = current(token, sim_world) else { return 0 };
     let mut handle = 0u32;
     if let Some(&effect) = GOAL_EFFECTS.get(marker.index()) {
         let g = token.session.graphic_effects.id(effect);
@@ -362,38 +350,39 @@ pub(super) fn goal_create(
         }
     }
     if let Some(e) = m.find(handle) {
-        obj::with_record(e, |r| {
-            r.saved = false;
-            r.local_only = true;
-            r.player = player as i32;
-        });
+        m.effect(e).set_local_to(player as i32);
     }
     handle
 }
 
-pub(super) fn goal_destroy(handle: u32, world: &ee_sim::World) {
-    if let Some(m) = current(world) {
+pub(super) fn goal_destroy(token: EffectScope<'_>, world: &ee_sim::World, handle: u32) {
+    if let Some(m) = current(token, world) {
         m.destroy(handle);
     }
 }
 
 /// A line's effect to its ends (`SetFrom`, `SetTo`), its transformation at `from` (`MoveToTransformation`).
-pub(super) fn goal_move_line(world: &ee_sim::World, handle: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
-    let Some(e) = find_current(handle, world) else { return };
-    let (from, to) = (*from, *to);
-    e.set_end(false, from);
-    e.set_end(true, to);
-    let mut t = GeTransformation::IDENTITY;
-    t.m[0][3] = from.x;
-    t.m[1][3] = from.y;
-    t.m[2][3] = from.z;
-    e.set_transformation(t);
+pub(super) fn goal_move_line(
+    token: EffectScope<'_>,
+    world: &ee_sim::World,
+    handle: u32,
+    from: &Ge3DPoint,
+    to: &Ge3DPoint,
+) {
+    with_current(handle, token, world, |e| {
+        let (from, to) = (*from, *to);
+        e.set_end(false, from);
+        e.set_end(true, to);
+        let mut t = GeTransformation::IDENTITY;
+        t.m[0][3] = from.x;
+        t.m[1][3] = from.y;
+        t.m[2][3] = from.z;
+        e.set_transformation(t);
+    });
 }
 
-pub(super) fn goal_move_icon(world: &ee_sim::World, handle: u32, to: &Ge3DPoint) {
-    if let Some(e) = find_current(handle, world) {
-        e.set_location(*to);
-    }
+pub(super) fn goal_move_icon(token: EffectScope<'_>, world: &ee_sim::World, handle: u32, to: &Ge3DPoint) {
+    with_current(handle, token, world, |e| e.set_location(*to));
 }
 
 // ---- the manager's interface
@@ -422,8 +411,64 @@ impl EeGfxEffectManager {
 
     /// Copy the visual identity before any callback can alter the store.
     /// A caller retaining it across updates must first acquire a reference.
-    pub fn visual(&self, handle: u32) -> Option<EffectId> {
-        self.find(handle)
+    pub fn visual(&self, handle: u32) -> Option<EffectLink> {
+        Some(EffectLink::new(&self.graphics.media().effects, self.find(handle)?))
+    }
+
+    /// The effect `id` names among the manager's.
+    pub fn effect(&self, id: EffectId) -> EffectRef<'_> {
+        self.graphics.media().effects.at(id)
+    }
+
+    /// The effect under a store key.
+    fn live(&self, e: effect_store::EffectKey) -> EffectRef<'_> {
+        self.effect(EffectId::from_key(e).expect("an effect's store key"))
+    }
+
+    /// `f` over a live effect's record.
+    fn record<R>(&self, e: effect_store::EffectKey, f: impl FnOnce(&mut effect_state::EeGfxEffectRecord) -> R) -> R {
+        obj::with_record(self.live(e), f).expect("a live effect")
+    }
+
+    /// A game action's target marker; its handle (none: none made).
+    pub fn target_marker(
+        &self,
+        world: &WorldRead,
+        unit: Option<UnitHandle>,
+        at: Ge3DPoint,
+        index: u32,
+        sim_world: &mut ee_sim::World,
+    ) -> Option<u32> {
+        let resources = self.session();
+        let token = EffectScope { graphics: &self.graphics, world, session: &resources };
+        let args = EeGfxEffectArgs {
+            entry: EffectEntry::UnitToPoint,
+            graphic_effect: resources.graphic_effects.id(index),
+            unit,
+            at,
+            transformation: GeTransformation { m: [[0.; 4]; 4] },
+            ..Default::default()
+        };
+        self.create_in(token, &args, None, sim_world).1
+    }
+
+    /// The kind of the effect under `handle`.
+    pub fn kind(&self, handle: u32) -> Option<EffectKind> {
+        obj::with_record(self.effect(self.find(handle)?), |r| r.kind)
+    }
+
+    /// The fire under `handle` ends at its next step (none there: nothing).
+    pub fn finish_damaged(&self, handle: u32) {
+        if let Some(id) = self.find(handle) {
+            obj::with_record(self.effect(id), |r| r.damaged.finished = true);
+        }
+    }
+
+    /// The effect under `handle` shown only to `player` and left out of the saves (none there: nothing).
+    pub fn set_local(&self, handle: u32, player: i32) {
+        if let Some(id) = self.find(handle) {
+            self.effect(id).set_local_to(player);
+        }
     }
 
     /// The effects manager retains the environment across editor resets
@@ -448,7 +493,7 @@ impl EeGfxEffectManager {
         self.clear(world, sim_world);
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
-        self.goals.lock().clear_in(token, mworld().goals, sim_world);
+        self.goals.lock().clear_in(token, token.effects().manager_world().goals, sim_world);
     }
 
     /// The detail test and the living units an entry point's kind needs, then the effect made, set up and
@@ -475,7 +520,7 @@ impl EeGfxEffectManager {
             EffectUnit { token, handle: args.unit, id: None }.with_views(sim_world, |views| {
                 let world = views.world;
                 let from = views.source();
-                let to = UnitView::from_world_handle(world, args.to_unit);
+                let to = UnitView::from_world_handle(world, UnitHandle::opt_u64(args.to_unit));
                 let plan = effect_store::unit_plan(args.entry, kind, detail_ok, from.as_ref(), to.as_ref());
                 let geometry = if plan.create {
                     effect_ctor::geometry(world, args.entry, &g, from.as_ref(), to.as_ref())
@@ -499,11 +544,12 @@ impl EeGfxEffectManager {
         icon: ee_sim::world::effects::AreaIcon,
         sim_world: &mut ee_sim::World,
     ) {
-        let unit = EffectUnit { token, handle: icon.unit, id: Some(icon.source) };
+        let unit = EffectUnit { token, handle: UnitHandle::from_u64(icon.unit), id: Some(icon.source) };
         if !unit.with_views(sim_world, |views| views.source().and_then(|u| u.unit_id()) == Some(icon.source)) {
             return;
         }
-        let args = EeGfxEffectArgs { unit: icon.unit, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
+        let args =
+            EeGfxEffectArgs { unit: unit.handle, graphic_effect: Some(icon.graphic_effect), ..Default::default() };
         let fields = token.graphic(args.graphic_effect).fields();
         if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
             return;
@@ -534,7 +580,7 @@ impl EeGfxEffectManager {
         let result = effect_manager::create(
             &mut Store(self),
             &mut Objects::of(token, self),
-            e.key(),
+            e.id().key(),
             saved,
             reserved,
             projectile,
@@ -655,24 +701,25 @@ impl EeGfxEffectManager {
         self.capture_states(token, sim_world);
     }
 
-    fn refresh_attachment(&self, effect: EffectId) {
+    fn refresh_attachment(&self, effect: EffectRef<'_>) {
         let (kind, handle, attachment, target) =
-            arena::with(effect, |fx| (fx.record.kind, fx.record.handle, fx.head.unit.id(), fx.head.target.id()));
+            effect.with(|fx| (fx.record.kind, fx.record.handle, fx.head.unit.id(), fx.head.target.id()));
         let mut store = self.store.lock();
         if ee_sim::world::graphic_effects::GraphicKind(kind.0).is_area_icon() {
-            store.bind_icon(effect.key(), handle, attachment);
+            store.bind_icon(effect.id().key(), handle, attachment);
         } else {
-            store.rebind_projectile(effect.key(), attachment, target);
+            store.rebind_projectile(effect.id().key(), attachment, target);
         }
     }
 
     /// `ReplaceUnit`: every effect on `old` moves to `new`.
-    pub fn replace_unit(&self, old: u64, new: u64, sim_world: &mut ee_sim::World) {
+    pub fn replace_unit(&self, old: UnitHandle, new: UnitHandle, sim_world: &mut ee_sim::World) {
         let mut e = self.first();
-        while let Some(effect) = e {
+        while let Some(id) = e {
+            let effect = self.effect(id);
             effect.replace_unit(old, new, sim_world);
             self.refresh_attachment(effect);
-            e = self.next(effect);
+            e = self.next(id);
         }
     }
 
@@ -689,9 +736,9 @@ impl EeGfxEffectManager {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
         let mut e = self.first();
-        while let Some(effect) = e {
-            e = self.next(effect);
-            effect.elevation_changed(token, left, top, right, bottom, sim_world);
+        while let Some(id) = e {
+            e = self.next(id);
+            self.effect(id).elevation_changed(token, left, top, right, bottom, sim_world);
         }
     }
 
@@ -700,8 +747,9 @@ impl EeGfxEffectManager {
         if !recording.active() {
             return;
         }
-        let words =
-            crate::gfx::ffi_mesh::capture_words(&self.store.lock(), &|e| record(e, |r| (r.kind.0 as u32, r.handle)));
+        let words = crate::gfx::ffi_mesh::capture_words(&self.store.lock(), &|e| {
+            self.record(e, |r| (r.kind.0 as u32, r.handle))
+        });
         recording.commit(EFMU, &capture_payload(&words, &[]));
     }
 
@@ -709,7 +757,7 @@ impl EeGfxEffectManager {
     /// handle order its handle, kind, player, local-only and saved flags and a saved effect's own Save bytes,
     /// folded into the count, the length and an FNV-1a 64.
     fn capture_states(&self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) {
-        let w = mworld();
+        let w = token.effects().manager_world();
         let recording = &token.session.recording;
         if !recording.active() {
             return;
@@ -721,18 +769,18 @@ impl EeGfxEffectManager {
         loop {
             let Some((handle, e)) = self.store.lock().at_or_after(cursor) else { break };
             cursor = u64::from(handle) + 1;
-            let (kind, player, local_only, saved) = record(e, |r| (r.kind, r.player, r.local_only, r.saved));
+            let (kind, player, local_only, saved) = self.record(e, |r| (r.kind, r.player, r.local_only, r.saved));
             f.write_u32(handle);
             f.write_i32(kind.0);
             f.write_i32(player);
             f.write_bool(local_only);
             f.write_bool(saved);
             if saved {
-                ep(e).save(token, &file, w.save_version, sim_world);
+                self.live(e).save(token, &file, w.save_version, sim_world);
             }
             count += 1;
         }
-        let bytes = memory_bytes(&file);
+        let bytes = memory_bytes(w, &file);
         (w.memory_file_free)(file.context);
         let hash = fnv(FNV_START, &bytes);
         let words =
@@ -741,21 +789,15 @@ impl EeGfxEffectManager {
     }
 }
 
-/// A local click effect is visible only to one player and excluded from saves.
-/// A failed creation or an expired handle has no effect to update.
-pub fn set_local(world: &ee_sim::World, handle: u32, player: i32) {
-    if let Some(effect) = find_current(handle, world) {
-        set_local_to(effect, player);
+impl EffectRef<'_> {
+    /// `EEEffect::SetLocalTo(player)`: the effect shown only to `player` and left out of the saves (gone: nothing).
+    fn set_local_to(self, player: i32) {
+        obj::with_record(self, |state| {
+            state.saved = false;
+            state.local_only = true;
+            state.player = player;
+        });
     }
-}
-
-/// `EEEffect::SetLocalTo(player)`: the effect shown only to `player` and left out of the saves (gone: nothing).
-pub fn set_local_to(effect: EffectId, player: i32) {
-    obj::with_record(effect, |state| {
-        state.saved = false;
-        state.local_only = true;
-        state.player = player;
-    });
 }
 
 // ---- TEST ONLY: the captures (tools/sim_capture.py EFMU, EFST)
@@ -779,38 +821,15 @@ pub(crate) fn fnv(mut hash: u64, data: &[u8]) -> u64 {
 pub(crate) const FNV_START: u64 = 0xcbf29ce484222325;
 
 /// A memory file's bytes (TEST ONLY).
-pub(crate) fn memory_bytes(f: &EeGfxEffectFile) -> Vec<u8> {
-    (mworld().memory_file_data)(f.context)
-}
-
-/// A game action's target marker, resolved against the same manager that will draw it; its handle (none: no
-/// manager, or none made).
-pub fn target_marker(
-    world: &WorldRead,
-    unit: u64,
-    at: Ge3DPoint,
-    index: u32,
-    sim_world: &mut ee_sim::World,
-) -> Option<u32> {
-    let m = current(sim_world)?;
-    let resources = m.session();
-    let token = EffectScope { graphics: &m.graphics, world, session: &resources };
-    let args = EeGfxEffectArgs {
-        entry: EffectEntry::UnitToPoint,
-        graphic_effect: resources.graphic_effects.id(index),
-        unit,
-        at,
-        transformation: GeTransformation { m: [[0.; 4]; 4] },
-        ..Default::default()
-    };
-    m.create_in(token, &args, None, sim_world).1
+pub(crate) fn memory_bytes(w: &EeGfxManagerWorld, f: &EeGfxEffectFile) -> Vec<u8> {
+    (w.memory_file_data)(f.context)
 }
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
 pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs, sim_world: &mut ee_sim::World) -> i32 {
-    current(sim_world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
+    current(token, sim_world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
 }
 
 #[cfg(test)]
 #[path = "manager_obj_tests.rs"]
-mod tests;
+pub(crate) mod tests;

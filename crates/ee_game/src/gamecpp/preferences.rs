@@ -354,7 +354,7 @@ pub fn init_defaults() {
     set_text(d + gobj::SET_WON_NET_PASSWORD, false, b"");
 }
 
-// The renderer's and the mixer's settings (ee_render gx, ee_audio mixer: their C ABI).
+// The renderer's and the mixer's settings.
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
