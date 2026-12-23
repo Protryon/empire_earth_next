@@ -1,7 +1,7 @@
 //! Start and address the scenario editor load worker. The scheduler owns the
-//! native thread, the worker owns its inbox, and the UI holds only a queue id.
+//! native thread, the worker owns its inbox, and the UI holds the queue's sending end.
 
-use crate::editor::editor_selt::queue::{self, Command, Inbox, LoaderId};
+use crate::editor::editor_selt::queue::{self, Command, Loader};
 use crate::editor::editor_selt::LoadJob;
 use ee_base::ts::{MessageThread, ThreadPriority, SCHEDULER};
 use std::sync::Arc;
@@ -20,9 +20,8 @@ impl Drop for Worker {
 pub(crate) fn new(
     owner: &'static crate::sim_world::WorldCell,
     preview: Arc<ee_sim::app::ghosts::GhostPreview>,
-) -> Option<LoaderId> {
-    let inbox = Inbox::new();
-    let id = inbox.id();
+) -> Option<Loader> {
+    let (loader, inbox) = queue::open();
     let (start, ready) = std::sync::mpsc::sync_channel::<Worker>(0);
     let run = move || {
         let Ok(worker) = ready.recv() else { return };
@@ -39,7 +38,7 @@ pub(crate) fn new(
     if start.send(Worker(thread)).is_err() {
         return None;
     }
-    Some(id)
+    Some(loader)
 }
 
 /// Post to the live editor's load thread.
@@ -50,13 +49,13 @@ pub(crate) fn post_editor(job: LoadJob) {
 /// Flush pending work before the scripted editor reads loaded names and tech trees.
 pub(crate) fn drain_editor_queue() {
     if let Some(loader) = crate::editor::editor_form_ffi::shown_load_thread() {
-        queue::drain(loader);
+        loader.drain();
     }
 }
 
 /// Without a worker the job is dropped, with what it holds.
-pub(crate) fn post(loader: Option<LoaderId>, job: LoadJob) {
+pub(crate) fn post(loader: Option<Loader>, job: LoadJob) {
     if let Some(loader) = loader {
-        let _ = queue::send(loader, Command::Job(job));
+        let _ = loader.send(Command::Job(job));
     }
 }

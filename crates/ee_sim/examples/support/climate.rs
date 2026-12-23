@@ -1,13 +1,13 @@
 //! Small standalone terrain and weather for the offline match replay.
 //! The match owns the clock, random stream and effect ID sequence.
 use ee_sim::app::storm::{StormKind, StormSchedule, StormState};
-use ee_sim::ids::PlayerId;
+use ee_sim::ids::{EnvironmentHandle, PlayerId};
 use ee_sim::units::tick_driver::{offline, WeatherManager};
 use ee_sim::world::{game_hooks::WorldStore, Map};
 use ee_sim::World;
 use std::io;
 
-pub(super) const MANAGER: usize = 1;
+pub(super) const MANAGER: EnvironmentHandle = EnvironmentHandle::from_raw(1).unwrap();
 
 pub(super) fn install_map(world: &mut World) {
     let mut map = Box::new(Map::new(1.));

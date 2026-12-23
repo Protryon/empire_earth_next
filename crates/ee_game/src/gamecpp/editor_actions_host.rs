@@ -58,11 +58,10 @@ pub(crate) fn renew_managers(owner: &crate::sim_world::WorldCell, sim_world: &mu
     }
     let Some(effects) = super::fx_world::current(sim_world) else { return };
     let environment = effects.environment();
-    let old = sim_world.world_record.mEnvironmentManager as P;
     let manager = super::weather::new_manager(environment, sim_world);
-    sim_world.world_record.mEnvironmentManager = manager;
-    super::weather::install_manager(owner, manager as P, sim_world);
-    if old != 0 {
+    let old = sim_world.world_record.mEnvironmentManager.replace(manager);
+    super::weather::install_manager(owner, manager, sim_world);
+    if let Some(old) = old {
         crate::gamecpp::delete_environment(owner, old, sim_world);
     }
 }

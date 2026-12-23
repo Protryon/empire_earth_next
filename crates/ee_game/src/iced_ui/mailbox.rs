@@ -193,6 +193,9 @@ pub(super) struct Mailbox {
     /// last HUD snapshot sent from the UI thread (for change detection)
     #[cfg_attr(test, allow(dead_code))]
     pub(super) last_hud: Option<hud::Snapshot>,
+    /// the mini map's ping
+    #[cfg(not(test))]
+    pub(super) minimap_flare: Option<super::minimap_flare::Sprite>,
     /// logical rectangles occupied by visible HUD panels (for center-viewport pass-through hit testing)
     pub(super) hud_hit_rects: Vec<Rectangle>,
     /// whether a mouse press started over a HUD panel (so the matching release goes to iced, not the 3D world)

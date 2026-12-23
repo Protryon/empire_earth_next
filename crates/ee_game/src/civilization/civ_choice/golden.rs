@@ -38,26 +38,15 @@ struct World {
     upgrades: Vec<u32>,
     multi: bool,
     player: u32,
-    posted: VecDeque<u32>,
+    posted: VecDeque<CivChoiceEvent>,
     civs_style: Style,
     stats_style: Style,
     stats_points: bool,
     stats_only: bool,
 }
 
-const SCREEN_NAMES: [(u32, u32); 7] = [
-    (EE_SCREENS_PDCS_OPEN, 8961),
-    (EE_SCREENS_PDCS_CLOSE, 8962),
-    (EE_SCREENS_PDCS_SELECT, 8963),
-    (EE_SCREENS_PDCS_OK, 8964),
-    (EE_SCREENS_PDCS_CANCEL, 8965),
-    (EE_SCREENS_PDCS_CLEAR, 8966),
-    (EE_SCREENS_PDCS_LOAD, 8967),
-];
-fn screen(code: u32) -> String {
-    let low = code & 0xffff;
-    assert!(SCREEN_NAMES.iter().any(|&(c, n)| c == low && n == low));
-    format!("screen {low}")
+fn screen(event: CivChoiceEvent) -> String {
+    format!("screen {}", event.number() & 0xffff)
 }
 
 impl World {
@@ -117,7 +106,7 @@ fn binding(input: ChoiceInput) -> String {
 }
 
 impl CivChoiceHost for World {
-    fn bind(&mut self, input: ChoiceInput, event: u32) {
+    fn bind(&mut self, input: ChoiceInput, event: CivChoiceEvent) {
         // (a hot key's line ends with its other events and its flags)
         let rest = match input {
             ChoiceInput::Enter | ChoiceInput::KeypadEnter => " null null null 0 0",
@@ -210,7 +199,7 @@ impl CivChoiceHost for World {
     fn message(&mut self, text: &[u8], _: &mut ee_sim::World) {
         self.out.push(format!("  message '{}' 1 0 0 1", s(text)));
     }
-    fn post(&mut self, event: u32, _: &mut ee_sim::World) {
+    fn post(&mut self, event: CivChoiceEvent, _: &mut ee_sim::World) {
         self.out.push(format!("  post {} 0", screen(event)));
         self.posted.push_back(event);
     }
@@ -242,18 +231,18 @@ fn golden_civ_choice() {
     let mut posted_runs = 0;
     for (n, case) in cases.iter().enumerate() {
         let event = match case[0].split(' ').nth(2).unwrap() {
-            "open" => EE_SCREENS_PDCS_OPEN,
-            "close" => EE_SCREENS_PDCS_CLOSE,
-            "select" => EE_SCREENS_PDCS_SELECT,
-            "ok" => EE_SCREENS_PDCS_OK,
-            "cancel" => EE_SCREENS_PDCS_CANCEL,
-            "clear" => EE_SCREENS_PDCS_CLEAR,
+            "open" => CivChoiceEvent::Open,
+            "close" => CivChoiceEvent::Close,
+            "select" => CivChoiceEvent::Select,
+            "ok" => CivChoiceEvent::Ok,
+            "cancel" => CivChoiceEvent::Cancel,
+            "clear" => CivChoiceEvent::Clear,
             other => panic!("no event {other}"),
         };
         w.read_state(case[1]);
         w.out.clear();
-        let result = dispatch(&mut w, &mut state, event, sim_world).unwrap();
-        w.out.push(format!("  result {result}"));
+        dispatch(&mut w, &mut state, event, sim_world);
+        w.out.push("  result 0".into());
         // the posted events, run where the driver ran them (a state line before a run redraws the state)
         let mut i = 2 + w.out.len();
         while i < case.len() && !case[i].starts_with("  after") {
@@ -265,9 +254,9 @@ fn golden_civ_choice() {
             }
             assert_eq!(case[i], "  run posted", "case {n}");
             w.out.push(case[i].to_string());
-            let code = w.posted.pop_front().unwrap();
-            let posted = dispatch(&mut w, &mut state, code, sim_world).unwrap();
-            w.out.push(format!("  posted result {posted}"));
+            let event = w.posted.pop_front().unwrap();
+            dispatch(&mut w, &mut state, event, sim_world);
+            w.out.push("  posted result 0".into());
             posted_runs += 1;
             i = 2 + w.out.len();
         }

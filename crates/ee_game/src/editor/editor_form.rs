@@ -13,7 +13,7 @@
 
 use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_groups::{EditorPage, TabKey};
-use crate::editor::editor_selt::queue::LoaderId;
+use crate::editor::editor_selt::queue::Loader;
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::hud::main_game::MainGameEvent;
 use crate::ui_runtime::cpp_events::ScreenEvent;
@@ -296,9 +296,9 @@ pub(crate) trait TabHost {
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub(crate) trait EditorFormHost: TabHost {
     fn release_action(&mut self, action: usize, sim_world: &mut ee_sim::World);
-    /// Make the tab `tab`, whose controls take the logical rows from `index`.
-    fn make_tab(&mut self, tab: TabKey, index: &mut u32, sim_world: &mut ee_sim::World);
-    fn delete_tab(&mut self, tab: TabKey, sim_world: &mut ee_sim::World);
+    /// Make the tab `page` of `editor`, whose controls take the logical rows from `index`.
+    fn make_tab(&mut self, editor: &EditorForm, page: EditorPage, index: &mut u32, sim_world: &mut ee_sim::World);
+    fn delete_tab(&mut self, editor: &EditorForm, page: EditorPage, sim_world: &mut ee_sim::World);
     /// The active player changed: the unit and technology tabs follow.
     fn player_changed(&mut self, sim_world: &mut ee_sim::World);
 
@@ -310,7 +310,7 @@ pub(crate) trait EditorFormHost: TabHost {
     fn show_cargo(&mut self, tab: TabKey, shown: bool, sim_world: &mut ee_sim::World);
     fn show_status(&mut self, tab: TabKey, unit: Option<UnitHandle>, sim_world: &mut ee_sim::World);
 
-    fn post_to_loader(&mut self, loader: Option<LoaderId>, post: LoadPost);
+    fn post_to_loader(&mut self, loader: Option<Loader>, post: LoadPost);
     /// Whether the user interface is in the scenario editor.
     fn in_editor(&mut self) -> bool;
     /// `Open`'s camera: the editor camera mode, the units refreshed, no sight updates, the editor's turn.
@@ -350,7 +350,7 @@ pub(crate) trait EditorFormHost: TabHost {
         #[cfg(not(test))] owner: &'static crate::sim_world::WorldCell,
         preview: std::sync::Arc<ee_sim::app::ghosts::GhostPreview>,
         sim_world: &mut ee_sim::World,
-    ) -> Option<LoaderId>;
+    ) -> Option<Loader>;
     /// The action behind Quick Save and Quick Load.
     fn quick_action(&mut self) -> GameAction;
     /// The live unit with the id `id`.
@@ -379,10 +379,12 @@ pub struct EditorForm {
     /// The action scrolling the map at the window's edges.
     edge_scroll: AtomicUsize,
     /// The load thread, from the form's opening to its exit.
-    load_thread: Mutex<Option<LoaderId>>,
+    load_thread: Mutex<Option<Loader>>,
     /// The form owns one quick-save file action, shared by Quick Save and Quick Load.
     quick_action: Mutex<Option<GameAction>>,
     pub(crate) model: SharedEditorModel,
+    #[cfg(not(test))]
+    pub(super) tabs: crate::editor::editor_groups_ffi::Tabs,
     #[cfg(not(test))]
     pub(crate) shortcuts: Mutex<crate::input::hud_shortcuts::Groups>,
     /// the selected units' ids (`mSelectedUnits`, in its order)
@@ -416,6 +418,8 @@ impl EditorForm {
             session,
             model: SharedEditorModel::default(),
             #[cfg(not(test))]
+            tabs: Default::default(),
+            #[cfg(not(test))]
             shortcuts: Mutex::default(),
             quick_action: Mutex::default(),
             edge_scroll: AtomicUsize::default(),
@@ -444,11 +448,11 @@ impl EditorForm {
         self.edge_scroll.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn load_thread(&self) -> Option<LoaderId> {
-        *self.load_thread.lock().unwrap_or_else(|e| e.into_inner())
+    pub(crate) fn load_thread(&self) -> Option<Loader> {
+        self.load_thread.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    fn set_load_thread(&self, loader: Option<LoaderId>) {
+    fn set_load_thread(&self, loader: Option<Loader>) {
         *self.load_thread.lock().unwrap_or_else(|e| e.into_inner()) = loader;
     }
 
@@ -577,7 +581,7 @@ impl EditorForm {
         // Their two holes remain part of the script's stable index space.
         *index += 2;
         for page in EditorPage::ALL {
-            h.make_tab(self.tab(page), index, sim_world);
+            h.make_tab(self, page, index, sim_world);
         }
     }
 
@@ -585,7 +589,7 @@ impl EditorForm {
     pub(crate) fn destroy<H: EditorFormHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
         h.release_action(self.edge_scroll(), sim_world);
         for page in EditorPage::ALL {
-            h.delete_tab(self.tab(page), sim_world);
+            h.delete_tab(self, page, sim_world);
         }
         drop(self.quick_action.lock().unwrap_or_else(|e| e.into_inner()).take());
     }

@@ -7,7 +7,7 @@ use crate::editor::editor_events::{EditorEvent, QuickFile};
 use crate::editor::editor_form::*;
 use crate::editor::editor_form_host::{Host, Stage};
 use crate::editor::editor_groups::{EditorPage, TabKey};
-use crate::editor::editor_selt::queue::LoaderId;
+use crate::editor::editor_selt::queue::Loader;
 use ee_sim::ids::UnitHandle;
 
 static EDITORS: registry::EditorRegistry = registry::EditorRegistry::new();
@@ -45,6 +45,11 @@ pub(crate) fn construct_editor(
 /// The reader must not call the host or reenter the registry.
 fn read_editor<T>(shell: Option<FormKey>, read: impl FnOnce(&EditorForm) -> T) -> Option<T> {
     EDITORS.read(shell?, read)
+}
+
+/// The editor `shell`, also while it is being destroyed, as long as it is still the current one.
+pub(super) fn editor(shell: FormKey) -> Option<std::sync::Arc<EditorForm>> {
+    EDITORS.find(shell)
 }
 
 /// During construction the editor is registered but the manager may still point at a different form.
@@ -379,7 +384,7 @@ pub(crate) fn shown_edge_scroll() -> usize {
     read_editor(crate::ui_runtime::ui_objects::editor_form(), EditorForm::edge_scroll).unwrap_or_default()
 }
 
-pub(crate) fn shown_load_thread() -> Option<LoaderId> {
+pub(crate) fn shown_load_thread() -> Option<Loader> {
     read_editor(crate::ui_runtime::ui_objects::editor_form(), EditorForm::load_thread).flatten()
 }
 
@@ -524,7 +529,7 @@ pub(crate) fn current_edge_scroll() -> usize {
     EDITORS.current().map_or(0, |form| form.edge_scroll())
 }
 
-pub(crate) fn current_load_thread() -> Option<LoaderId> {
+pub(crate) fn current_load_thread() -> Option<Loader> {
     EDITORS.current()?.load_thread()
 }
 
