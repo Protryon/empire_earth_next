@@ -582,18 +582,18 @@ impl CameraHost for CameraIoHost<'_> {
     fn hidden(&mut self, id: u32, sim_world: &ee_sim::World) -> bool {
         let Some((unit, owner)) = self.read_active(
             id,
-            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.map_or(0, |pid| world.player_handle(pid)))),
+            |world, unit| Some((unit.as_handle(), unit.rts.mPlayer.and_then(|id| world.player_key(id)))),
             sim_world,
         ) else {
             return false;
         };
-        let current = super::records::PublishedWorld::from_world(sim_world).current() as u64;
-        current != 0
+        let current = super::records::PublishedWorld::from_world(sim_world).current();
+        current.is_some()
             && owner != current
             && !ee_sim::combat::cg_query::is_seen_by_for(
                 self.owner,
                 ee_sim::ids::UnitHandle::from_u64(unit),
-                ee_sim::ids::PlayerHandle::from_u64(current),
+                current,
                 true,
                 sim_world,
             )

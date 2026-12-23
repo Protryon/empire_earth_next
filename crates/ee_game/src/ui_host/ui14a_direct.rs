@@ -557,7 +557,7 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
     }
 }
@@ -567,7 +567,7 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
     }
 }
@@ -577,7 +577,7 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+    if let Some(player) = world.at(player as i64) {
         ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
     }
 }

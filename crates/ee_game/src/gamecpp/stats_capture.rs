@@ -78,14 +78,14 @@ pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim
     }
     let players = sim_world.rts_record.mNumPlayers;
     r.u32(players as u32);
-    let roster: Vec<_> = (0..players).map(|i| super::records::player_at(sim_world, i as usize) as u64).collect();
+    let roster: Vec<_> = (0..players).map(|i| super::records::player_in(sim_world, i as usize)).collect();
     {
         let world = &*sim_world;
         for handle in roster {
-            if handle == 0 {
+            let Some(handle) = handle else {
                 r.u32(0);
                 continue;
-            }
+            };
             r.u32(1);
             let pl = world.player_by_handle(handle).expect("statistics capture player");
             for k in 2..7 {

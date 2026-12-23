@@ -17,7 +17,7 @@ use std::panic::Location;
 
 /// Runs `f` on `player->GetTechTree()`'s record.
 fn with_player_tree<R>(player: usize, f: impl FnOnce(&EeTechTreeFields) -> R, sim_world: &ee_sim::World) -> R {
-    to::with_tree(to::player_tree(player as _, sim_world), f, sim_world)
+    to::with_tree(to::player_tree(player, sim_world), f, sim_world)
 }
 
 /// The computer player's flags in the order of the editor's AI page.

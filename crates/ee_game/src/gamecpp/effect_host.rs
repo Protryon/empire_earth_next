@@ -538,7 +538,7 @@ pub(super) fn damaged_tick(
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {
-            let viewer = crate::gamecpp::map::local_player(sim_world);
+            let viewer = crate::gamecpp::map::local(sim_world);
             tick.hidden = !super::map::player_is_ally(viewer, owner, sim_world);
         }
     }

@@ -16,7 +16,7 @@ use ee_sim::astar::cm_file;
 use ee_sim::astar::cm_io;
 use ee_sim::astar::pm::{CFile, LoadedPaths, SavedPart};
 use ee_sim::cp::player_game::{experiment_timers, resource_state};
-use ee_sim::ids::{MapHandle, UnitHandle, UnitId};
+use ee_sim::ids::{MapHandle, PlayerHandle, UnitHandle, UnitId};
 use ee_sim::save_versions::*;
 use ee_sim::units::group_host::{ee_units_groups_save_active, read_active_groups};
 use ee_sim::units::world_save::*;
@@ -558,7 +558,7 @@ impl WorldHost for PwCtx<'_> {
         let u = unit.raw();
         let r = crate::gamecpp::records::with_unit(u, |rec| rec.rts, sim_world);
         let class = super::records::unit_class(u, sim_world);
-        let pl = super::records::unit_player(u, sim_world);
+        let pl = super::records::owner_of(u, sim_world);
         let f = crate::gamecpp::records::with_unit(u, |rec| rec.unit, sim_world);
         let mut ghost = EeUnitsWorldGhost {
             id: r.mUnitID as u32,
@@ -567,7 +567,7 @@ impl WorldHost for PwCtx<'_> {
             } else {
                 u32::MAX
             },
-            player: if pl != 0 { super::records::player_rts(pl, sim_world).mPlayerID as u32 } else { u32::MAX },
+            player: pl.map_or(u32::MAX, |pl| super::records::player_rts(pl, sim_world).mPlayerID as u32),
             hit_points: f.mHitPoints as i32,
             tile_x: r.mTileX as i32,
             tile_y: r.mTileY as i32,
@@ -626,11 +626,8 @@ fn gather_ghosts(
     let players = roster.count;
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
-            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-        } else {
-            0
-        };
+        let mut u = pl
+            .map_or(0, |pl| super::records::with_player(pl, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world));
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
             if cx != 0 {
@@ -646,11 +643,8 @@ fn gather_ghosts(
     }
     for p in 0..players as u64 {
         let pl = roster.at(p as i64);
-        let mut u = if pl != 0 {
-            super::records::with_player(pl, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-        } else {
-            0
-        };
+        let mut u = pl
+            .map_or(0, |pl| super::records::with_player(pl, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world));
         while u != 0 {
             let cx = crate::gamecpp::records::complex_of(u, sim_world);
             if cx != 0 {
@@ -695,8 +689,8 @@ fn gather_ghosts(
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
-fn tree_ids(pl: P, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
-    let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl, sim_world) } else { 0 };
+fn tree_ids(pl: Option<PlayerHandle>, sim_world: &ee_sim::World) -> (P, Vec<i32>) {
+    let tree = crate::tech_tree::objects::player_tree(pl, sim_world);
     let ids = if tree != 0 { crate::tech_tree::host::node_ids(tree, sim_world) } else { Vec::new() };
     (tree, ids)
 }

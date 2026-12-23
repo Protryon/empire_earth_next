@@ -442,7 +442,7 @@ pub fn sc_dsu_has_sound() -> bool {
 
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    records::current_player_in(sim_world)
+    PlayerHandle::opt_raw(records::current_player_in(sim_world))
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
@@ -633,7 +633,7 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
-    let Some(player) = PlayerHandle::from_raw(current_player(sim_world)) else { return };
+    let Some(player) = records::current_player_in(sim_world) else { return };
     ee_sim::units::selection::update_selection(
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
         player,
@@ -858,14 +858,14 @@ pub fn pgs_campaign_set_description(text: EeScreensShimText) {
 pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
     // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
     // world's players (whose names, civilizations and colours the view wants) are installed
-    (index < 17).then(|| records::player_at(sim_world, index as usize)).and_then(PlayerHandle::from_raw)
+    (index < 17).then(|| records::player_in(sim_world, index as usize)).flatten()
 }
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player.raw_u64(), sim_world)).unwrap_or_default(),
+        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player, sim_world)).unwrap_or_default(),
     );
 }
 
@@ -873,18 +873,15 @@ pub fn gt_player_name_of(player: PlayerHandle, out: EeScreensShimOut, sim_world:
 pub fn gt_player_civilization(player: PlayerHandle, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner
-            .map(|_o| crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world))
-            .unwrap_or_default(),
+        &owner.map(|_o| crate::civilization::profile::Text::Civilization.read(player, sim_world)).unwrap_or_default(),
     );
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
-    p != 0
-        && crate::ui_runtime::ui_objects::ui()
-            .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))
+    records::player_in(sim_world, index as usize).is_some_and(|player| {
+        crate::ui_runtime::ui_objects::ui().is_some_and(|_ui| records::player_is_human(player, sim_world))
+    })
 }
 
 /// `EEGetPlayerColor(player)`'s channel `k`.

@@ -102,14 +102,8 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], sim_world: &mut ee_sim::W
             sim_world,
         )),
         // the state dump's (dump.rs)
-        O::DmUnitPlayerId => {
-            let pl = rec::unit_player(p, sim_world);
-            if pl == 0 {
-                -1
-            } else {
-                crate::gamecpp::records::player_rts(pl, sim_world).mPlayerID as i64
-            }
-        }
+        O::DmUnitPlayerId => rec::owner_of(p, sim_world)
+            .map_or(-1, |pl| crate::gamecpp::records::player_rts(pl, sim_world).mPlayerID as i64),
         O::DmWorldFirstUnit => {
             rec::read_unit_in(rec::UnitKey::FirstPlaced, |_, u| Some(u.as_handle() as i64), sim_world)
                 .unwrap_or_default()

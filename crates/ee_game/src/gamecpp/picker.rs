@@ -189,12 +189,12 @@ impl PickHost for Walk {
         sim_world: &ee_sim::World,
     ) -> Option<(Self::Candidate, EeGfxPickFindUnit)> {
         let key = super::records::UnitKey::message(id, sim_world)?;
-        let gaia = super::records::player_at(sim_world, 0) as u64;
+        let gaia = super::records::player_in(sim_world, 0);
         super::records::read_unit_in(
             key,
             |world, u| {
                 let class = &world.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class").fields;
-                let owner = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                let owner = u.rts.mPlayer.and_then(|id| world.player_key(id));
                 let facts = EeGfxPickUnit {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
@@ -211,7 +211,7 @@ impl PickHost for Walk {
                 };
                 Some((
                     Candidate {
-                        ally: super::map::player_is_ally(super::map::local_player(world), owner as P, world),
+                        ally: super::map::player_is_ally(super::map::local(world), owner, world),
                         id: world.units().id_of_handle(u.as_handle())?,
                         land_building: ee_sim::units::cls_dispatch::is_land_building(class.mCategory as usize),
                     },
@@ -230,7 +230,7 @@ impl PickHost for Walk {
     }
 
     fn group_nonempty(&mut self, sim_world: &ee_sim::World) -> bool {
-        let player = crate::gamecpp::map::local_player(sim_world);
+        let player = crate::gamecpp::map::local(sim_world);
         super::message::with_selected_members(player, |members| !members.is_empty(), sim_world)
     }
 

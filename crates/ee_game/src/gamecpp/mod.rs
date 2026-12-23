@@ -207,12 +207,13 @@ pub mod rast;
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_sim::ids::{PlayerHandle, PlayerKey};
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
 
 /// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
-pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
+pub fn pcolor(pl: impl PlayerKey, sim_world: &ee_sim::World) -> [f32; 3] {
     let c = records::with_player(pl, |p| p.objects.mColor, sim_world);
     [c.red, c.green, c.blue]
 }
@@ -289,7 +290,7 @@ pub(crate) fn brush_highlight_shown() -> bool {
 }
 
 /// Sets player `pl`'s color and shade color from the player color table at `color_index`.
-pub(crate) fn set_player_color(pl: P, color_index: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn set_player_color(pl: PlayerHandle, color_index: usize, sim_world: &mut ee_sim::World) {
     let c = database::data().player_color(color_index, 0);
     records::with_player_mut(
         pl,
@@ -329,8 +330,8 @@ pub(crate) fn calamity_save(
 }
 
 /// `player->GetName()`: the player's name (empty for no player).
-pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
-    crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
+pub fn player_name(pl: impl PlayerKey, sim_world: &ee_sim::World) -> Vec<u8> {
+    crate::civilization::profile::Text::Name.read(pl, sim_world)
 }
 
 /// A record its owner names by key and frees when it goes.
@@ -657,7 +658,7 @@ pub(crate) fn unit_id(unit: P, sim_world: &ee_sim::World) -> i64 {
 }
 
 /// `player->GetPlayerID()`.
-pub(crate) fn player_id(pl: P, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn player_id(pl: impl PlayerKey, sim_world: &ee_sim::World) -> i64 {
     i64::from(records::player_id(pl, sim_world))
 }
 
@@ -789,9 +790,9 @@ pub(crate) fn ui_editor_clear_selection(sim_world: &mut ee_sim::World) {
 }
 
 /// Sets a player's civilization name from the text at `name` and marks it modified.
-pub(crate) fn pl_civ_set_name(pl: P, name: P, sim_world: &mut ee_sim::World) {
+pub(crate) fn pl_civ_set_name(pl: Option<PlayerHandle>, name: P, sim_world: &mut ee_sim::World) {
     let name = wstr::bytes(name);
-    crate::civilization::profile::Change::Civilization(&name).apply(pl as u64, sim_world);
+    crate::civilization::profile::Change::Civilization(&name).apply(pl, sim_world);
 }
 
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).

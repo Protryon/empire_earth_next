@@ -62,8 +62,8 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            let cur = crate::gamecpp::map::local_player(sim_world);
-            if cur != 0 {
+            let cur = crate::gamecpp::map::local(sim_world);
+            if cur.is_some() {
                 let slot = crate::lle::nemsg::originating_slot(c.h as usize);
                 let by_slot = gc::world::player_by_slot(slot, sim_world);
                 i64::from(by_slot == cur)
@@ -84,9 +84,7 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            i64::from(
-                gc::map::Sight::capture(gc::map::local_player(sim_world), sim_world).seen(c.h as usize, sim_world),
-            )
+            i64::from(gc::map::Sight::capture(gc::map::local(sim_world), sim_world).seen(c.h as usize, sim_world))
         }
         Op::CanDelete => {
             if c.h == 0 {

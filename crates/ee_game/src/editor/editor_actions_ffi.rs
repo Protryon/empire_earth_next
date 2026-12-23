@@ -17,7 +17,7 @@ use crate::editor::editor_form_ffi;
 use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
 use crate::gamecpp::map::terrain_in;
 use crate::gamecpp::mrecord::{self, EeGamecppMrValue};
-use crate::gamecpp::records::{player_at, unit_handle_opt_in, with_unit_in};
+use crate::gamecpp::records::{player_in, unit_handle_opt_in, with_unit_in};
 use crate::lle::nemsg;
 use crate::sim_world::WorldCell;
 
@@ -45,9 +45,9 @@ fn remove(owner: &WorldCell, id: UnitId, world: &mut World) {
         world.units_mut().get_mut(id).expect("live editor unit").unit.mResourceAmount = 0;
     }
     kill(owner, unit, world);
-    let player = crate::gamecpp::records::unit_player_in(unit as usize, world);
+    let player = crate::gamecpp::records::owner_of(unit, world);
     if let Some(unit) = ee_sim::ids::UnitHandle::from_u64(unit) {
-        player_units::kill_unit(owner, player as u64, unit, false, world);
+        player_units::kill_unit(owner, player, unit, false, world);
     }
 }
 
@@ -97,15 +97,8 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
     }
     fn plant(&mut self, class: ClassId, tile: [i32; 2], world: &mut World) {
-        let player = player_at(world, 0);
-        if ee_sim::units::uu_ffi::can_build_at(
-            self.owner(),
-            ee_sim::ids::PlayerHandle::from_u64(player as u64),
-            class.raw().into(),
-            tile,
-            false,
-            world,
-        ) {
+        let player = player_in(world, 0);
+        if ee_sim::units::uu_ffi::can_build_at(self.owner(), player, class.raw().into(), tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = world.unit_classes().handle_at(class.index());
             ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
@@ -198,8 +191,8 @@ impl SelectionHost for Selection<'_> {
         world.units().id_of_handle(unit as u64)
     }
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
-        let player = player_at(world, player.index());
-        let unit = player_units::player_unit_in(world, ee_sim::ids::PlayerHandle::from_raw(player)?, id.raw())?;
+        let player = player_in(world, player.index());
+        let unit = player_units::player_unit_in(world, player?, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }
     fn pick(&mut self, rectangle: GeRectangle, class: Option<ClassId>, world: &World) -> Vec<SavedUnitId> {

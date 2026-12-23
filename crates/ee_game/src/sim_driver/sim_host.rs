@@ -8,6 +8,7 @@
 
 use crate::gamecpp as gc;
 
+use ee_sim::ids::PlayerHandle;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -365,14 +366,22 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
     crate::gamecpp::database::data().entry(id)
 }
 
+/// The first unit of the player's list (0: no player or no unit).
+fn first_unit(player: Option<PlayerHandle>, sim_world: &ee_sim::World) -> usize {
+    let read = |player| {
+        crate::gamecpp::records::with_player(
+            player,
+            |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
+            sim_world,
+        )
+    };
+    player.map_or(0, read)
+}
+
 /// The player's first living building (0: none).
 fn first_building(player: u32, sim_world: &mut ee_sim::World) -> usize {
-    let p = crate::tech_tree::objects::world_player(player as i64, sim_world);
-    let mut u = if p != 0 {
-        crate::gamecpp::records::with_player(p, |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world)
-    } else {
-        0
-    };
+    let p = crate::tech_tree::objects::published_player(player as i64, sim_world);
+    let mut u = first_unit(p, sim_world);
     while u != 0 {
         if crate::gamecpp::records::with_unit(u, |rec| rec.unit.mComplexUnit.is_some(), sim_world)
             && (crate::gamecpp::records::with_unit(u, |rec| rec.unit.mHitPoints, sim_world) as i64) as i32 > 0
@@ -392,9 +401,9 @@ pub fn flare(
     player: u32,
     sim_world: &mut ee_sim::World,
 ) -> EeSimDriverSpot {
-    let human = crate::gamecpp::map::local_player(sim_world);
+    let human = crate::gamecpp::map::local(sim_world);
     let spot = first_building(player, sim_world);
-    let Some(human) = ee_sim::ids::PlayerHandle::from_raw(human).filter(|_| spot != 0) else {
+    let Some(human) = human.filter(|_| spot != 0) else {
         return EeSimDriverSpot::default();
     };
     owner.update_in(sim_world, |world| {
@@ -445,16 +454,8 @@ pub fn volcano_boulders(sim_world: &mut ee_sim::World) -> Vec<u32> {
     let boulder = EEUnitTypeID::kUnitTypeVolcanoProjectile as i64;
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[], sim_world) {
-        let p = crate::tech_tree::objects::world_player(i, sim_world);
-        let mut u = if p != 0 {
-            crate::gamecpp::records::with_player(
-                p,
-                |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
-                sim_world,
-            )
-        } else {
-            0
-        };
+        let p = crate::tech_tree::objects::published_player(i, sim_world);
+        let mut u = first_unit(p, sim_world);
         while u != 0 {
             if h(O::UnitType, u, &[], sim_world) == boulder {
                 out.push(gc::unit_id(u, sim_world) as u32);
@@ -539,17 +540,9 @@ fn combat_capture_sweep(
 }
 
 /// The list search keeps missiles and torpedoes but excludes priests.
-fn armed_units(player: usize, sim_world: &mut ee_sim::World) -> Vec<usize> {
+fn armed_units(player: PlayerHandle, sim_world: &mut ee_sim::World) -> Vec<usize> {
     let mut all = Vec::new();
-    let mut u = if player != 0 {
-        crate::gamecpp::records::with_player(
-            player,
-            |p| ee_sim::ids::UnitHandle::opt_raw(p.objects.mFirstUnit),
-            sim_world,
-        )
-    } else {
-        0
-    };
+    let mut u = first_unit(Some(player), sim_world);
     while u != 0 {
         let c = crate::gamecpp::records::complex_of(u, sim_world);
         if c != 0
@@ -581,10 +574,8 @@ fn list_search_sweep(
 ) {
     capture_only(recording, tag(b"CBSL"));
     for p in 1..h(O::NumPlayers, 0, &[], sim_world) {
-        let player = crate::tech_tree::objects::world_player(p, sim_world);
-        if player == 0 {
-            continue;
-        }
+        let player = crate::tech_tree::objects::published_player(p, sim_world);
+        let Some(player) = player else { continue };
         let all = armed_units(player, sim_world);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
@@ -746,7 +737,7 @@ fn missile_sweep(
                 {
                     break;
                 }
-                let owner = crate::gamecpp::records::unit_player(a, sim_world);
+                let owner = crate::gamecpp::records::owner_of(a, sim_world);
                 let tile = crate::gamecpp::records::with_unit(a, |unit| [unit.rts.mTileX, unit.rts.mTileY], sim_world);
                 let player = gc::player_id(owner, sim_world) as i32;
                 let created = ee_sim::ids::UnitHandle::opt_raw(ee_sim::units::uck_dispatch::game::create_unit(
@@ -814,7 +805,7 @@ fn missile_sweep(
                 }
                 // onto the map, as the next tick's EEPhysics::FlushWorld puts a launched shot
                 ee_sim::units::placement::flush_in(arena, sim_world);
-                if let Some(owner) = ee_sim::ids::PlayerHandle::from_raw(owner) {
+                if let Some(owner) = owner {
                     ee_sim::units::player_units::add_pending_units(arena, owner, false, true, sim_world);
                 }
                 let mut t = 0;
@@ -873,8 +864,7 @@ pub fn sight_capture_sweep(
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
-        let player = crate::gamecpp::records::player_at(sim_world, p as usize);
-        let player = ee_sim::ids::PlayerHandle::from_raw(player);
+        let player = crate::gamecpp::records::player_in(sim_world, p as usize);
         if player.is_none() {
             continue;
         }
@@ -888,7 +878,7 @@ pub fn sight_capture_sweep(
         sight_near_in(arena, player, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, (n - 1) as usize));
+        let last = crate::gamecpp::records::player_in(sim_world, (n - 1) as usize);
         if let Some(last) = last {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }

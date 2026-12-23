@@ -9,12 +9,12 @@ use crate::editor::editor_whole::{SewActionRef, SewGate, SewKind, SewWall};
 use crate::editor::editor_world::{class_filters, traced, traced_at};
 use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::gamecpp::ghost_preview::PlacementOwner;
-use crate::gamecpp::records::{player_at, try_with_unit_class_in, try_with_unit_in, unit_class_in, unit_player_in};
+use crate::gamecpp::records::{owner_of, player_in, try_with_unit_class_in, try_with_unit_in, unit_class_in};
 use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -106,12 +106,12 @@ impl<'a> Host<'a> {
 
     fn choice<'w>(&self, player: PlayerId, line: usize, world: &'w ee_sim::World) -> Choice<'w> {
         use crate::tech_tree::objects::{get, player_tree};
-        let player = player_at(world, player.index()) as usize;
+        let player = player_in(world, player.index());
         let class = self.class_id(line).and_then(|class| world.class(class));
         let technology = class.map_or(TECH_NONE, |c| c.fields.mTechnology);
         Choice {
-            player: (player != 0)
-                .then(|| crate::gamecpp::player_id(player, world))
+            player: player
+                .map(|player| crate::gamecpp::player_id(player, world))
                 .and_then(|id| PlayerId::from_index(id as usize)),
             class,
             node: get(player_tree(player, world), technology, world),
@@ -161,12 +161,12 @@ impl<'a> Host<'a> {
             return;
         };
         let gate = self.tools.gate.snapshot();
-        let player = player_at(sim_world, gate.player as u32 as usize);
+        let player = player_in(sim_world, gate.player as u32 as usize);
         ee_sim::units::ghost_make::create_gate(
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            PlayerHandle::from_raw(player),
+            player,
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.
@@ -287,8 +287,8 @@ impl UnitHost for Host<'_> {
             let gate = &self.tools.gate;
             if let Some(technology) = try_with_unit_class_in(unit, |c| c.fields.mTechnology, world) {
                 gate.set(|tool| tool.technology = technology);
-                let player = unit_player_in(unit, world);
-                if player != 0 {
+                let player = owner_of(unit, world);
+                if player.is_some() {
                     let node = get(player_tree(player, world), technology, world).expect("the tree's tech node");
                     let wall_type = unit_class(node, 0, world);
                     gate.set(|tool| tool.wall_type = wall_type);
@@ -312,7 +312,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = PlayerHandle::from_raw(player_at(world, gate.player as u32 as usize));
+            let player = player_in(world, gate.player as u32 as usize);
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }

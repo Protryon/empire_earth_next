@@ -6,6 +6,7 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
+use ee_sim::ids::PlayerHandle;
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
@@ -354,7 +355,7 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
         ticks_to_process as i32
     ));
     let roster = gc::records::PublishedWorld::from_world(sim_world);
-    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
+    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i))).collect();
     let (players, searches, casts) = {
         let world = &*sim_world;
         (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world), dump_calamities(world))
@@ -372,7 +373,7 @@ pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &m
 
 /// Sample active queues, player chains and AI synchronization data from
 /// the same generation. File writes occur after the read ends.
-fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+fn roster_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String {
     use std::fmt::Write;
     let mut text = String::new();
     for (list, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"])
@@ -392,14 +393,12 @@ fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
 /// Keep the published order for both sections. During loading the saved
 /// fields belong to the published allocation, but the epoch comes from
 /// the player installed at its slot.
-fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+fn player_dump(world: &ee_sim::World, slots: &[Option<PlayerHandle>]) -> String {
     use ee_sim::world::PlayerView;
     let mut s = String::new();
     let mut chains = String::new();
     for (i, &handle) in slots.iter().enumerate() {
-        if handle == 0 {
-            continue;
-        }
+        let Some(handle) = handle else { continue };
         let p = world.player_by_handle(handle).expect("published dump player");
         let epoch = PlayerView::from_world_handle(world, handle)
             .and_then(|view| view.player().objects.mTechnologies)
@@ -686,13 +685,13 @@ mod tests {
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
-        let text = player_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
+        let text = player_dump(&world, &[None, Some(first), None, Some(last)]);
         assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 4);
         assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
         assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
-        let snapshot = roster_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
+        let snapshot = roster_dump(&world, &[None, Some(first), None, Some(last)]);
         assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
     }
 

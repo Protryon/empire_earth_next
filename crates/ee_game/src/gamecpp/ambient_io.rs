@@ -248,8 +248,8 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
     if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
         return;
     }
-    let local = crate::gamecpp::map::local_player(sim_world);
-    let owner = crate::gamecpp::records::unit_player(u, sim_world);
+    let local = crate::gamecpp::map::local(sim_world);
+    let owner = crate::gamecpp::records::owner_of(u, sim_world);
     let id = super::records::player_id(owner, sim_world) as usize;
     let enemies = super::records::player_saved(local, sim_world).mEnemies;
     if owner == local || enemies[id] == 0 {
@@ -264,11 +264,7 @@ pub(super) fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::W
         super::records::UnitKey::Handle(u),
         |world, unit| {
             let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
-            Some(ee_sim::units::player_lists::town_contains_in(
-                world,
-                ee_sim::ids::PlayerHandle::from_raw(local)?,
-                point,
-            ))
+            Some(ee_sim::units::player_lists::town_contains_in(world, local?, point))
         },
         sim_world,
     )

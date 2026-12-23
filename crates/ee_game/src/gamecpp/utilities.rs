@@ -232,7 +232,7 @@ pub fn make_click_effect(
         super::fx_world::EffectSite::UnitToPoint { unit: ee_sim::ids::UnitHandle::from_raw(u), at, goal_index: 0 },
         sim_world,
     );
-    let local = crate::gamecpp::map::local_player(sim_world);
+    let local = crate::gamecpp::map::local(sim_world);
     let id = super::records::player_rts(local, sim_world).mPlayerID;
     super::fx_world::set_local(made.handle.unwrap_or(0), id as i32, sim_world);
 }
@@ -242,7 +242,7 @@ pub fn first_selected_unit(
     _owner: &dyn ee_sim::world::game_hooks::GameWorld,
     sim_world: &ee_sim::World,
 ) -> Option<u64> {
-    let player = crate::gamecpp::map::local_player(sim_world);
+    let player = crate::gamecpp::map::local(sim_world);
     super::message::with_selected_members(player, |members| members.first().map(|unit| unit.raw_u64()), sim_world)
 }
 
