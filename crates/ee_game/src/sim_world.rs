@@ -692,6 +692,24 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
+/// A World this thread is not holding. Only [`Self::command`] lends the World, and it borrows this value mutably for
+/// as long as the edit lasts. Code that waits for a thread that needs the World itself (the physics' last tick, the
+/// network's workers, the media loader) takes a `&mut ReleasedWorld`, so calling it from inside an edit does not
+/// compile.
+pub struct ReleasedWorld<'a>(&'a WorldCell);
+
+impl<'a> ReleasedWorld<'a> {
+    pub(crate) fn new(owner: &'a WorldCell) -> Self {
+        assert!(!is_locked_on_current_thread(), "this thread still holds the World");
+        Self(owner)
+    }
+
+    #[track_caller]
+    pub(crate) fn command<R>(&mut self, edit: impl FnOnce(&mut World) -> R) -> R {
+        self.0.command(edit)
+    }
+}
+
 impl WorldCell {
     #[cfg(not(test))]
     pub(crate) fn can_pump_events(&self) -> bool {
