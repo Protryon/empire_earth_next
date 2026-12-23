@@ -71,7 +71,7 @@ class WindowFocus(unittest.TestCase):
                 ctypes.cast(focus, ctypes.POINTER(ctypes.c_ulong))[0] = wid
 
             x.XGetInputFocus.side_effect = current
-            fg._focus_xvfb_game(x, None, 42)
+            fixture_driver.focus_xvfb_game(x, None, 42)
         x.XQueryTree.assert_not_called()
         x.XSetInputFocus.assert_not_called()
 
@@ -85,7 +85,7 @@ class WindowFocus(unittest.TestCase):
         x.XGetInputFocus.side_effect = pointer_root
         x.XInternAtom.return_value = 0
         with self.assertRaisesRegex(RuntimeError, 'cannot identify'):
-            fg._focus_xvfb_game(x, None, 42)
+            fixture_driver.focus_xvfb_game(x, None, 42)
         x.XSetInputFocus.assert_not_called()
 
 

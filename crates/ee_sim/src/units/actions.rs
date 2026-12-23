@@ -1729,7 +1729,7 @@ mod tests {
         citizen.unit.mUnitClass = Some(cid);
         citizen.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         w.units_mut().name(&mut citizen);
-        citizen.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
+        citizen.unit.mStats = Some(stats);
         citizen.unit.mResourceAmount = 12;
         citizen.complex.mContainer = Some(crate::ids::UnitId::from_parts(9, 1));
         citizen.complex.mHerd = crate::ids::HerdHandle::from_raw(1);

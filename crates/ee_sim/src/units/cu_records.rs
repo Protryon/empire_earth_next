@@ -2126,7 +2126,7 @@ mod tests {
         upgrade.fields.mConversionResistance = 1.;
         let stats = world.register_upgrade(upgrade);
         let mut record = Box::new(Unit::new(true));
-        record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
+        record.unit.mStats = Some(stats);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
         assert_eq!(FloatField::Range.resolve(&world, UnitHandle::from_u64(unit)), 9.25);

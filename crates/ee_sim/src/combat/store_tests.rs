@@ -263,7 +263,7 @@ fn no_stats_object_leaves_the_stats_fields_zero() {
 
 #[test]
 fn world_store_reads_unit_class_stats_and_players_directly() {
-    use crate::ids::{ClassId, PlayerId, StatsHandle};
+    use crate::ids::{ClassId, PlayerId};
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
 
     let mut w = crate::World::new();
@@ -311,7 +311,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     unit1.rts.mTileY = 25;
     unit1.unit.mHitPoints = 180;
     unit1.unit.mUnitClass = Some(cid);
-    unit1.unit.mStats = StatsHandle::from_raw(stats_handle as usize);
+    unit1.unit.mStats = Some(stats_handle);
     unit1.complex.mIsBuilt = true;
     unit1.complex.mIsCloakable = true;
     unit1.complex.mIsCloaked = true;
@@ -331,7 +331,7 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     unit2.rts.mTileY = 26;
     unit2.unit.mHitPoints = 90;
     unit2.unit.mUnitClass = Some(cid);
-    unit2.unit.mStats = StatsHandle::from_raw(stats_handle as usize);
+    unit2.unit.mStats = Some(stats_handle);
     let (uid2, u2_handle) = w.units_mut().insert(unit2, false);
     w.units_mut().get_mut(uid2).unwrap().unit.mComplexUnit = Some(uid2);
 

@@ -9,6 +9,7 @@ use super::graphic_effects::{GraphicEffectId, GraphicKind};
 #[cfg(test)]
 use super::outputs::MediaRequest;
 use super::outputs::Output;
+use crate::ids::UnitHandle;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::random::URandom;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -82,16 +83,16 @@ impl EffectHandle {
 }
 
 /// Where an entry point puts the effect: one variant per `EEEffectManager::Create*` method, with its arguments.
-/// Units are their handles.
+/// A unit that is `None` or gone makes no effect.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EffectPlace<'a> {
     /// `CreateUnitEffect`: on a unit (the light glow keeps its unit; the particle emitter's tag point; the command
     /// confirmation's goal queue)
-    Unit { unit: u64, keeps_unit: bool, tag_point: i32, goal_index: u32 },
+    Unit { unit: Option<UnitHandle>, keeps_unit: bool, tag_point: i32, goal_index: u32 },
     /// `CreateEffectBetweenUnits`: from a unit to a unit
-    BetweenUnits { from: u64, to: u64 },
+    BetweenUnits { from: Option<UnitHandle>, to: Option<UnitHandle> },
     /// `CreateEffect`: from a unit to a point
-    UnitToPoint { unit: u64, at: Ge3DPoint, goal_index: u32 },
+    UnitToPoint { unit: Option<UnitHandle>, at: Ge3DPoint, goal_index: u32 },
     /// `CreatePlacedEffect`: at a point
     Placed { at: Ge3DPoint },
     /// Scatter impact variants or renew a nearby shell hole immediately.
@@ -132,7 +133,7 @@ pub const EFFECT_NOT_MADE: i32 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AreaIcon {
     pub source: crate::ids::UnitId,
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub kind: GraphicKind,
     pub graphic_effect: GraphicEffectId,
     pub reserved: Option<EffectHandle>,
@@ -157,14 +158,14 @@ impl EffectRequest<'_> {
     ) -> Option<(super::effect_store::EffectPlan, Option<AreaIcon>)> {
         use super::effect_store::{unit_plan, EffectEntry};
         let (entry, from, to) = match self.place {
-            EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, 0),
+            EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, None),
             EffectPlace::BetweenUnits { from, to } => (EffectEntry::BetweenUnits, from, to),
-            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, 0),
-            EffectPlace::Placed { .. } => (EffectEntry::Placed, 0, 0),
-            EffectPlace::Transformation(_) => (EffectEntry::Transformation, 0, 0),
-            EffectPlace::Line(_) => (EffectEntry::Line, 0, 0),
-            EffectPlace::Between { .. } => (EffectEntry::Between, 0, 0),
-            EffectPlace::Weather { .. } => (EffectEntry::Weather, 0, 0),
+            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, None),
+            EffectPlace::Placed { .. } => (EffectEntry::Placed, None, None),
+            EffectPlace::Transformation(_) => (EffectEntry::Transformation, None, None),
+            EffectPlace::Line(_) => (EffectEntry::Line, None, None),
+            EffectPlace::Between { .. } => (EffectEntry::Between, None, None),
+            EffectPlace::Weather { .. } => (EffectEntry::Weather, None, None),
             EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         };
         if one_shot && entry != EffectEntry::Unit {
@@ -189,7 +190,7 @@ impl EffectRequest<'_> {
         );
         let icon = (icon && plan.create).then(|| AreaIcon {
             source: source.and_then(|view| view.unit_id()).expect("admitted icon source"),
-            unit: from,
+            unit: from.expect("admitted icon source"),
             kind,
             graphic_effect: self.graphic_id().expect("an admitted icon has a graphic effect"),
             reserved: None,
@@ -281,7 +282,7 @@ mod tests {
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
         let attachment = EffectRequest {
             graphic_effect: table.fixture(fields, 0) as u64,
-            place: EffectPlace::Unit { unit: 42, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit { unit: UnitHandle::from_u64(42), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
         let placed_request = placed(owner, 1);
@@ -302,14 +303,14 @@ mod tests {
         let mut world = crate::World::new();
         let mut source = Box::new(crate::world::Unit::new(true));
         source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        let (id, unit) = world.units_mut().insert(source, false);
+        let (id, unit) = world.units_mut().insert_unit(source, false);
         let table = world.shared.graphic_effects.clone();
         table.set_detail(0);
         let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
         let graphic_effect = table.fixture(fields, 0);
         let request = EffectRequest {
             graphic_effect: graphic_effect as u64,
-            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            place: EffectPlace::Unit { unit: Some(unit), keeps_unit: false, tag_point: 0, goal_index: 0 },
         };
         assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
         world.emit_effect(request);
@@ -319,7 +320,7 @@ mod tests {
         let retained = world.create_effect(request).handle;
         assert_eq!(retained, EffectHandle(1));
         let source = world.units_mut().remove(id).unwrap().unit;
-        let (replacement, reused) = world.units_mut().insert(source, false);
+        let (replacement, reused) = world.units_mut().insert_unit(source, false);
         assert_eq!(unit, reused);
         assert_ne!(id, replacement);
         let icon = AreaIcon {

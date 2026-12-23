@@ -1470,7 +1470,7 @@ mod tests {
             line.next_piece(&world, world.map_by_handle(handle as u64).unwrap(), None, 1).unwrap();
         assert_eq!((tile, corner, profile.handle), ([1, 1], 0, Some(original)));
         assert_eq!(line.tiles, [[1, 1], [2, 1]]);
-        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(913);
+        world.map_mut().unwrap().tile_mut(2, 1).unwrap().add_unit_raw(crate::ids::UnitHandle::fixture(913));
         assert!(line.next_piece(&world, world.map().unwrap(), None, 1).is_none());
         assert!(line.existing.is_empty());
     }

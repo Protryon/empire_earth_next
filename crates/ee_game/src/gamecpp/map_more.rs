@@ -296,8 +296,8 @@ impl Terrain for RaiseTiles<'_> {
             return;
         };
         tile.set_height(height);
-        for unit in tile.units().to_vec() {
-            ee_sim::units::cu_more::game::place_unit_on_ground(world, ee_sim::ids::UnitHandle::from_u64(unit));
+        for unit in tile.unit_snapshot() {
+            ee_sim::units::cu_more::game::place_unit_on_ground(world, Some(unit));
         }
     }
     fn update_water(&mut self, x: i32, y: i32) {

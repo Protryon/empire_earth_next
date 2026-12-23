@@ -2,6 +2,7 @@
 //! supplies class definitions and the AI script.
 use super::{climate::Climate, opponent::Opponent, physics::WORKER, Driver};
 use ee_sim::ids::PlayerHandle;
+use ee_sim::ids::UnitHandle;
 use ee_sim::netmsg::bodies::replay::Cursor;
 use ee_sim::units::tick_driver::offline::{
     ComputerSeat, Inputs, MatchArchive, MatchSections, MatchUnits, Outcome, Roster, Seat, Server, Step, UnitArchive,
@@ -93,7 +94,12 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         placement::link_in(world, handle, after as usize);
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
-        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(handle);
+        world
+            .map_mut()
+            .unwrap()
+            .tile_mut(i64::from(x), i64::from(y))
+            .unwrap()
+            .add_unit_raw(UnitHandle::from_u64(handle).unwrap());
         (world.player_handle(owner), handle)
     });
     let refs = player::refs_of(driver.store.as_ref(), PlayerHandle::from_u64(player)).unwrap();
@@ -149,7 +155,7 @@ fn check_walk(world: &ee_sim::World, tick: u32, destination: [f32; 3]) {
     let actor = world.units().get_by_saved(WORKER).expect("registered worker");
     let tile = actor.rts.mTile.expect("worker on terrain");
     let map = world.map().unwrap();
-    assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.as_handle()]);
+    assert_eq!(map.tile_at_pos(tile).unwrap().units(), &[actor.key().unwrap()]);
     assert_eq!(tile.x, destination[0] as u16);
     let y = actor.physical_model.location.m[1][3];
     assert_eq!(tile.y, y.floor() as u16, "worker tile at tick {tick}");

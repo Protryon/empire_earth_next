@@ -24,7 +24,7 @@ struct World {
     forests: Vec<Forest>,
     ai: SavedSchedule,
     ai_restore: Option<(usize, SavedSchedule)>,
-    tiles: Vec<Vec<u64>>,
+    tiles: Vec<Vec<UnitHandle>>,
     players: Vec<Vec<u64>>,
     ghosts: Vec<u64>,
     after: Vec<Pending>,
@@ -116,7 +116,7 @@ impl WorldHost for World {
             },
             OrderSection::Tiles => SavedOrder::Tiles(
                 TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize])
-                    .ids(|u| self.unit_id(u)),
+                    .ids(|u| self.unit_id(u.raw_u64())),
             ),
             OrderSection::Regions => SavedOrder::Regions(vec![2, 3, 2, 7, u32::MAX, 5, 0]),
             OrderSection::Players => SavedOrder::Players(
@@ -183,7 +183,9 @@ fn sample() -> World {
         steps: [vec![unit(2), unit(5)], vec![unit(9)], vec![]],
         forests: vec![(0x900, 1200, vec![(1, 2), (1, 3)]), (0x901, 0, vec![(4, 4)]), (0x902, 3400, vec![(8, -1)])],
         ai: SavedSchedule { next_player: 1, next_time: 4500 },
-        tiles: vec![vec![], vec![unit(5), unit(2)], vec![unit(9)], vec![unit(2), 0, unit(9)]],
+        tiles: [vec![], vec![5, 2], vec![9], vec![2, u32::MAX.into(), 9]]
+            .map(|ids| ids.into_iter().map(|id| UnitHandle::from_u64(unit(id)).unwrap()).collect())
+            .into(),
         players: vec![vec![], vec![unit(2), unit(0x82), unit(5)]],
         ghosts: vec![unit(40), unit(41)],
         ..Default::default()
@@ -546,6 +548,31 @@ fn ghost_creation_requires_a_live_class_and_player() {
 }
 
 #[test]
+fn ghost_keeps_its_last_tile_for_sight_without_occupying_it() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 4;
+    map.reserve_tiles(1);
+    map.reset_grid(16);
+    let (slot, _) = map.take_next_tile(0.0).unwrap();
+    map.set_grid_slot(2, 1, Some(slot));
+    world.install_map(map);
+    let pos = Some(crate::ids::TilePos::new(2, 1));
+    for (id, is_complex, tile_x, tile_y, expected) in
+        [(42, true, 2, 1, pos), (43, false, 2, 1, pos), (44, true, -10000, -10000, None), (45, true, 1, 2, None)]
+    {
+        let u = Box::new(crate::world::Unit::new(is_complex));
+        let (_, handle) = world.units_mut().insert(u, false);
+        let record = EeUnitsWorldGhost { id, is_complex, tile_x, tile_y, ..Default::default() };
+        record.apply(&mut world, handle);
+        let u = world.units().get_by_handle(handle).unwrap();
+        assert_eq!(u.rts.mTile, expected, "ghost {id}");
+        assert!(!u.rts.mIsValid);
+    }
+    assert!(world.map().unwrap().tile(2, 1).unwrap().is_units_empty());
+}
+
+#[test]
 fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     let mut world = crate::World::new();
     let mut u = Box::new(crate::world::unit::Unit::new(true));
@@ -660,8 +687,9 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
         map.set_grid_slot(x, y, Some(index));
     }
     let tile = map.tile_by_grid_index_mut(1).unwrap();
-    tile.add_unit_raw(second);
-    tile.add_unit_raw(first);
+    for unit in [second, first] {
+        tile.add_unit_raw(UnitHandle::from_u64(unit).unwrap());
+    }
     map.init_unit_regions(2, 1);
     let table = map.unit_regions_mut().unwrap();
     table.add(0, 0, crate::ids::UnitHandle::from_u64(first));
@@ -885,7 +913,7 @@ fn improved_stats_preserve_damage_rounding_after_the_load_replays_the_levels() {
         let key = w.register_upgrade(upgrade);
         let mut player = Box::new(Player::new());
         player.objects.upgrades = vec![0; id.index() + 1];
-        player.objects.upgrades[id.index()] = key;
+        player.objects.upgrades[id.index()] = key.raw_u64();
         w.set_player(seat, player);
         (w, key)
     };

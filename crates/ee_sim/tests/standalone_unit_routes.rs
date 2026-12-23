@@ -1079,7 +1079,7 @@ fn active_gatherer_restores_capacity_and_last_resource_once_then_releases_both()
 }
 
 fn building_content(w: &mut World, time: i32) {
-    use ee_sim::{ids::StatsHandle, world::UnitClassUpgrade};
+    use ee_sim::world::UnitClassUpgrade;
     worker_content(w, true);
     let mut site = UnitClass::new();
     site.fields.mIsComplex = 1;
@@ -1104,11 +1104,11 @@ fn building_content(w: &mut World, time: i32) {
         let handle = w.register_upgrade(stats);
         let upgrades = &mut w.player_mut(unit.player().unwrap()).unwrap().objects.upgrades;
         upgrades.resize(20, 0);
-        upgrades[kind as usize] = handle;
+        upgrades[kind as usize] = handle.raw_u64();
         if let Some(id) = w.units().id_by_saved(unit) {
             let row = w.units_mut().get_mut(id).unwrap();
             row.unit.mUnitClass = Some(class);
-            row.unit.mStats = StatsHandle::from_u64(handle);
+            row.unit.mStats = Some(handle);
         }
     }
 }
@@ -1932,7 +1932,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         link_in(&mut source, original, HEAD);
         source.units_mut().add_holder(key);
         let map = source.map_mut().unwrap();
-        map.tile_mut(3, 3).unwrap().add_unit_raw(original);
+        map.tile_mut(3, 3).unwrap().add_unit_raw(UnitHandle::from_u64(original).unwrap());
         map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(original));
         let cx = &mut source.units_mut().get_mut(key).unwrap().complex;
         cx.mCommand = ActionHandle::from_u64(command);
@@ -1964,7 +1964,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         let rebound = ship.as_handle();
         assert_ne!(original, rebound);
         let map = target.map().unwrap();
-        assert_eq!(map.tile(3, 3).unwrap().units(), &[rebound]);
+        assert_eq!(map.tile(3, 3).unwrap().units(), ee_sim::ids::UnitHandle::list(vec![rebound]));
         assert_eq!(
             map.unit_regions_ref().unwrap().region(0, 0).unwrap(),
             &[ee_sim::ids::UnitHandle::from_u64(rebound)]
@@ -2138,8 +2138,8 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         let stats = world.register_upgrade(stats);
         let upgrades = &mut world.player_mut(owner()).unwrap().objects.upgrades;
         upgrades.resize(19, 0);
-        upgrades[18] = stats;
-        StatsHandle::from_u64(stats).unwrap()
+        upgrades[18] = stats.raw_u64();
+        stats
     }
     let mut source = prepared_after(0);
     let stats = equip(&mut source, 2);

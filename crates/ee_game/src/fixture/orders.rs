@@ -678,9 +678,8 @@ fn selected(worker: &'static crate::sim_world::WorldCell, ids: &[i64]) -> bool {
                 WorldView::from_world(world).and_then(|w| w.current_player()).and_then(|p| p.selected_group(&token))
             {
                 for i in 0..g.len() {
-                    let h = g.unit_handle(i);
-                    if h != 0 {
-                        group.push(id_of(&token, h));
+                    if let Some(unit) = g.unit_key(i) {
+                        group.push(id_of(&token, unit.raw_u64()));
                     }
                 }
             }
