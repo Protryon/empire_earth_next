@@ -564,3 +564,131 @@ Record early purchases, changes to the time without soldiers
 under threat, losses over ten minutes, the timing of Bronze,
 land workers, income and combat. Count purchases prevented by
 the cap. Only a separate block of unseen maps can test generality.
+
+## When a missing iron crew releases gold
+
+In the exposure screen, losing the iron crew on 1238 P2
+and 1240 P1 could release savings for a Temple despite
+the presence of gold miners. Try the narrow version of
+the [old idle Temple rule](CLASSIC_BRONZE_QUEUES.md)
+specifically when gold is still staffed, no iron miners
+remain and both metals are below the Bronze price.
+Repeat the original Temple experiment on those two maps
+and 1228 P1 with both sets of four offsets. Compare
+direct payments, ten minutes of citizen deaths, gold
+deliveries, the number and type of paid troops and the
+time to Bronze. Keep both sets of probes on the original
+controls. Do not extend their results to newly selected
+maps without retesting any combined policy.
+
+At this age all ordinary land troops in the standard
+tech tree need either iron or gold. A large wood and
+food surplus alone cannot buy them. The Market building
+requires the Market civilization power and the WWI age
+in [the tree](../../data/db/dbtechtree.csv). A scripted
+currency exchange would bypass that requirement here.
+
+## Pay only from the faster resource
+
+On 1240 P1 both guard rules turned the one Bronze arrival
+into a miss. Try the [income idea](CLASSIC_INCOME.md) for
+emergency defenders only on 1228 P1, 1240 P1 and 1238 P2.
+Keep every normal purchase, the existing threat test, the
+idle-producer requirement, food for two citizens, and the
+requirement to receive twice each price below the reserve.
+
+With fewer than four soldiers in Copper, allow a longer
+refill only when a *different* resource already takes at
+least as many income periods to cover its own deficit.
+Compare each charged resource's remaining shortfall after
+the order with the other resource's deficit before the
+order. If there is no positive measured income on either
+resource, do not use it as evidence of spare production.
+Use the same four offsets as the other guard tests.
+
+Verify each exception against the logged income, prices and
+stocks. Check the ten-minute danger window, the timing of
+Bronze and later defense next to the two earlier rules. A
+later withdrawal can still release the rest of the savings,
+and income can change between decisions. These are selected
+trouble spots from the development panel.
+
+## Keep an active training line during a withdrawal
+
+On 1240 P1 with the synchronized emergency guards, the town
+had 525 iron left despite spending gold for guards. A large
+evacuation left neither metal staffed at minute 94. The town
+paid 510 iron for 17 Spearmen in just over 16 seconds.
+Revisit the [older queue test](CLASSIC_BRONZE_QUEUES.md)
+specifically during the minute after a home evacuation.
+
+Keep the unit in production and allow a second one behind
+it. Protect the saved amount only when a required mine is
+unstaffed and the order would use that metal below the full
+Bronze reserve. Limit land soldiers only. Leave citizens,
+Temples, boats, training from surplus and all other cases
+alone. No refunds. Compare against the matching control
+with ordinary emergency spending, with the earlier guards
+and with the synchronized guards. Start with 1240 offset
+zero for each. Use all four offsets on all three exposed
+maps on a version which actually prevents a deep queue.
+
+Measure spending over 30 and 120 seconds, the soldiers
+available, later mining, deaths, actual Bronze payments
+and final outcomes. Check the clock even when losing the
+mine would prevent the town advancing with either rule.
+
+## Distinguish a slow launch from a blocked one
+
+The first new intervention on 1300 P1 brought the second
+boat forward only half a minute. The first boat in that
+game had met the conditions for more than 90 seconds but
+under three minutes before the next one appeared. Test
+twice the original wait. Keep the same assignment window
+relative to the scheduled departure. Run all eight old
+stalls and 1300 at offset zero first. Check whether the
+rule is inactive on 1300, and whether the launch succeeds
+on the stalls with less early fishing time lost than leaving
+them blocked. Keep this separate from the frozen 90-second
+comparison on 1289–1416.
+
+If the three-minute wait still frees launches, compare the
+later departure at the other three offsets on all eight
+stalls, including any failure. Then test it on a fresh
+block of 128 starts (1417–1544), using the same seat rule,
+clocks, prefix verification and follow-ups as the first
+coast screen. Do not pool the screens as independent tests
+of a single rule.
+
+## Buy only when the last guard falls
+
+In the earlier-guard test on 1228, three of the four first
+purchases occurred when Classic counted no soldiers. On 1240
+and 1238 the first changes were while one to three soldiers
+remained. Try the same relaxation with zero soldiers only.
+Keep the same three maps and all offsets, including every game
+with no new order. Look for savings in the ten minutes after
+the first change, later protection and the Bronze loss on 1240.
+This threshold comes from seeing these games. Require a new
+test if it looks useful.
+
+## Repeat earlier training on new maps
+
+On all three known failures, the version with fewer than
+four soldiers and no cap on emergency starts improved
+the minimum score and the maximum citizen death toll.
+It also produced fewer Bronze arrivals and more fallen
+soldiers. Select this exact version, `garrison`, to test on
+1545–1560 with the ordinary alternating seat rule and offsets
+0, 1, 5, 10. Use hospital Classic on both sides, playing
+from Prehistoric through minute 150, then follow one-sided
+timeouts through 300 as usual.
+
+Count payment times, changed games and ten minutes of threat
+and combat after the first change. Include quiet games when
+evaluating the worst citizen toll, deposits after losses,
+workers, military trade, strength and Bronze. Keep the cases
+with real changes visible separately. If there are fewer than
+four active maps, increase the sample by another consecutive
+16 before considering any default. Keep the zero-soldier
+variant and the withdrawal test out of this comparison.
