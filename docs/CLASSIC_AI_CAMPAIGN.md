@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Repeated trips to a blocked town
+
+Classic now [paces attempts to fill an upgrade](CLASSIC_UPGRADE_TRIPS.md)
+when citizens keep starting near the entrance and occupancy stalls.
+On two blocked sites, accepted orders after the first pause fell from
+779 to 37. The same 34 workers deposited 1,081 resources in ten
+minutes versus 274, with one extra death. Both sites remained blocked.
+All 16 further Pre games kept the original ticks.
+
 ## Guards at striking distance
 
 The [guard targeting experiment](CLASSIC_GUARD_TARGETS.md) increased

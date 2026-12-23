@@ -1,0 +1,18 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -441,4 +441,15 @@
+     if not trip.retry then
+         print(string.format("classic_lua promote.wait id=%d room=%d orders=%d first=%d", u.id, room, trip.orders, trip.first))
++        for _, near in ipairs(ai.units{category = "building", near = {u.x,u.y,10}}) do
++            local b = ai.unit(near)
++            print(string.format("classic_lua promote.site id=%d loc=%d,%d cls=%s built=%d", b.id,b.x,b.y,b.type,b.built and 1 or 0))
++        end
++        local groups = {}
++        for _, near in ipairs(ai.units{category = "citizen", near = {u.x,u.y,10}}) do
++            local b = ai.unit(near)
++            local k = string.format("at=%d,%d what=%s target=%d",b.x,b.y,b.action or "none",b.target or -1)
++            groups[k] = (groups[k] or 0) + 1
++        end
++        for k, n in pairs(groups) do print(string.format("classic_lua promote.here n=%d %s", n, k)) end
+         trip.retry = view.time + 60000
+     end
