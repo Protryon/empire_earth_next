@@ -130,7 +130,7 @@ pub fn fixture_direct(
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
+            if sim_world.rts_record.mMap == 0 {
                 0
             } else {
                 rec::world_map_rts(sim_world).mSize as i64
@@ -146,7 +146,7 @@ pub fn fixture_direct(
             .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
         Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
             .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
-            .map_or(0, |&unit| unit as i64),
+            .map_or(0, |&unit| unit.raw_u64() as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0
@@ -300,7 +300,7 @@ pub(super) fn ally(
 ) {
     let Some(other) = PlayerHandle::from_raw(other) else { return };
     let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
-    let has_map = gc::records::world_rts(&sim_world.shared).mMap != 0;
+    let has_map = sim_world.rts_record.mMap != 0;
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,

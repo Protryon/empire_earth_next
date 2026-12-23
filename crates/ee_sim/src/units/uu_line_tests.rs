@@ -35,7 +35,7 @@ impl Mock {
         self.world.units_mut().get_by_handle_mut(h).unwrap()
     }
     pub fn tag(&mut self, n: u32) -> Tag {
-        let tag = (crate::geom::model_handle::ModelHandle::new(1, std::num::NonZeroU32::MIN), n);
+        let tag = (crate::geom::catalog::ModelId::from_raw(1).unwrap(), n);
         self.part.points.push(tag);
         self.part.tag_count = Some(self.part.points.len());
         tag

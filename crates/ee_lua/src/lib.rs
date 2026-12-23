@@ -14,6 +14,7 @@ pub use ffi::{
     LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TLIGHTUSERDATA, LUA_TNIL, LUA_TNUMBER,
     LUA_TSTRING, LUA_TTABLE, LUA_TTHREAD, LUA_TUSERDATA,
 };
+pub use stack::Scalar;
 use std::{
     any::Any,
     ffi::{c_char, c_void, CStr},
@@ -139,6 +140,10 @@ impl<'a> Context<'a> {
     }
     pub fn copy_bytes(self, bytes: &[u8]) -> &'a [u8] {
         self.data.strings.alloc_slice_copy(bytes)
+    }
+    /// Working memory of the running job: a raised error skips no destructor, as there is none.
+    pub fn alloc_slice<T: Copy>(self, items: impl ExactSizeIterator<Item = T>) -> &'a mut [T] {
+        self.data.strings.alloc_slice_fill_iter(items)
     }
     fn copy_str(self, text: &CStr) -> &'a CStr {
         CStr::from_bytes_with_nul(self.data.strings.alloc_slice_copy(text.to_bytes_with_nul())).unwrap()

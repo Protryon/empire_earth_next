@@ -71,7 +71,6 @@ mod imp {
     use ee_base::ustring::startup_path;
 
     use super::super::global_objects as gobj;
-    use super::super::records as rec;
     use super::super::{wstr, P};
 
     /// cbindgen:ignore
@@ -180,10 +179,10 @@ mod imp {
                 0
             }
             AppCmd::WSetEffectManager(mgr) => {
-                let old = rec::world_fields(&sim_world.shared).mEffectManager as P;
+                let old = sim_world.world_record.mEffectManager as P;
                 crate::sim_world::WorldScope::outputs(sim_world)
                     .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), old, sim_world));
-                rec::with_world_fields_mut(&sim_world.shared, |r| r.mEffectManager = mgr);
+                sim_world.world_record.mEffectManager = mgr;
                 // the state transfers its unique, live manager slot here
                 if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
                     active.activate();
@@ -191,7 +190,7 @@ mod imp {
                 0
             }
             AppCmd::WCreateMiniMap(minimap) => {
-                let map = rec::world_rts(&sim_world.shared).mMap;
+                let map = sim_world.rts_record.mMap;
                 crate::rts::minimap::install(minimap, sim_world);
                 super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
                 0
@@ -291,7 +290,7 @@ mod imp {
         }
     }
     pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        st_delete_scenario(owner, crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
+        st_delete_scenario(owner, sim_world.world_record.mScenarioManager, sim_world);
     }
     pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
         exec(AppCmd::WCreateMiniMap(minimap), sim_world);

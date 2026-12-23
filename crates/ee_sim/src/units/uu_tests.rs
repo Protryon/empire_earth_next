@@ -294,7 +294,7 @@ impl SearchTerrain for Mock {
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.position(obj)
     }
-    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries<Option<UnitHandle>>) -> bool {
+    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
         self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }
@@ -474,9 +474,7 @@ impl UuHost for Mock {
         (self.unit(obj, sim_world), false)
     }
     fn part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle> {
-        let Some(index) = self.parts.iter().position(|&piece| UnitHandle::from_u64(piece) == complex) else {
-            return None;
-        };
+        let index = self.parts.iter().position(|&piece| UnitHandle::from_u64(piece) == complex)?;
         let neighbor = if next { index + 1 } else { index.wrapping_sub(1) };
         UnitHandle::from_u64(self.parts.get(neighbor).copied().unwrap_or(0))
     }

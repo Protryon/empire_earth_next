@@ -14,15 +14,13 @@ use std::sync::Arc;
 #[cfg(not(test))]
 impl crate::tech::area_records::AreaRecords {
     pub(crate) fn object_media(&self, owner: &dyn GameWorld, handle: usize, load: bool, sim_world: &mut crate::World) {
-        load_object(owner, &self.graphics, &self.graphic_effects, &self.sounds, handle, load, sim_world)
+        load_object(owner, &self.graphic_effects, &self.sounds, handle, load, sim_world)
     }
 }
 
-/// Resolve graphics, sound samples and graphic effects in the owning
-/// catalogs. Release each library lock before I/O.
+/// Resolve graphics, sound samples and graphic effects in the owning catalogs.
 pub(crate) fn load_object(
     owner: &dyn GameWorld,
-    graphics: &crate::geom::graphic_store::GraphicLibrary,
     effects: &crate::world::graphic_effects::GraphicEffects,
     sounds: &crate::units::audio::Sounds,
     handle: usize,
@@ -32,10 +30,10 @@ pub(crate) fn load_object(
     if handle == 0 {
         return;
     }
-    if let Some(graphic) = graphics.lookup(handle) {
+    if let Some(graphic) = sim_world.graphics().lookup(handle).cloned() {
         graphic.load_media(owner, load, sim_world);
     } else if !sounds.try_load_media(owner, handle, load, sim_world) {
-        effects.load(owner, graphics, handle, load, false, sim_world);
+        effects.load(owner, handle, load, false, sim_world);
     }
 }
 
@@ -488,7 +486,7 @@ impl GroupCue {
                 }
                 (unit, true)
             }
-            Self::ScenarioOrder(group) => (*world.groups().get_raw(group)?.units.first()?, false),
+            Self::ScenarioOrder(group) => ((*world.groups().get_raw(group)?.units.first()?).raw_u64(), false),
         };
         // Missing upgrades in saved groups and scenario orders do not consume a turn.
         let stats = world.units().get_by_handle(unit)?.unit.mStats;
@@ -874,6 +872,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use std::sync::Mutex;
 
     #[test]
@@ -1303,7 +1302,8 @@ mod tests {
         use crate::world::{Group, Unit, UnitClassUpgrade};
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), true);
-        let group = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
+        let group =
+            world.groups_mut().alloc(Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         assert_eq!(GroupCue::ScenarioOrder(group.to_raw()).resolve(&mut world), Some(0));
         let upgrade = world.register_upgrade(UnitClassUpgrade::new(None));
         let links = &mut world.upgrade_mut(upgrade).unwrap().links;

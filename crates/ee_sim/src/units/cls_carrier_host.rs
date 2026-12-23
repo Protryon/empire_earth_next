@@ -2,7 +2,7 @@
 
 #![cfg(not(test))]
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use ee_base::math::types::Ge3DPoint;
 
 use super::unit_queries::UnitQueries;
@@ -227,10 +227,10 @@ pub(super) fn dock_target(step: &mut super::step::UnitStep<'_>) -> Ge3DPoint {
 
 fn flight_in(world: &crate::World, UnitQueries { class, unit }: UnitQueries) -> cr::FlightCommand {
     let cruise = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
-    let unit_type = super::rec::unit_and_class_in(world, unit)
+    let unit_type = super::rec::unit_and_class_in(world, UnitHandle::opt_u64(unit))
         .and_then(|(_, class)| class)
         .map_or(0, |c| u64::from(c.fields.mUnitType));
-    cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, unit), unit_type }
+    cr::FlightCommand { cruise, command: super::cls_air::flight_command(world, UnitHandle::opt_u64(unit)), unit_type }
 }
 
 /// The aircraft position precedes path removal. A missing deck still clears
@@ -246,7 +246,7 @@ pub(super) fn approach(
     step.drop_path();
     let target = UnitQueries { unit: carrier, class: None };
     let deck = carrier_tag(target.resolve(step.world), crate::ids::UnitHandle::opt_u64(unit), 0)?;
-    let aircraft = UnitQueries { unit: crate::ids::UnitHandle::opt_u64(unit), class };
+    let aircraft = UnitQueries { unit, class };
     let flight = flight_in(step.world, aircraft);
     let center = super::uu_cases::View(step.world).transform(crate::ids::UnitHandle::from_u64(carrier));
     Some(flight.landing(center, deck, Ge3DPoint::new(x, y, z), steep, |braking| {
@@ -278,12 +278,7 @@ pub(super) fn launch(mut step: super::step::UnitStep<'_>, class: Option<UnitClas
             (point, point)
         }
     };
-    cr::DeckLaunch {
-        center,
-        start,
-        end,
-        flight: flight_in(step.world, UnitQueries { unit: crate::ids::UnitHandle::opt_u64(unit), class }),
-    }
+    cr::DeckLaunch { center, start, end, flight: flight_in(step.world, UnitQueries { unit, class }) }
 }
 
 pub(super) fn away_from_goal(world: &crate::World, unit: u64) -> bool {

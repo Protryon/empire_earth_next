@@ -433,7 +433,7 @@ fn repair_saves_the_interrupted_target_before_refreshing_live_goal_links() {
         let record = world.units_mut().get_mut(worker).unwrap();
         record.complex.mGoalState = Some(linked);
         record.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit,
+            unit: UnitHandle::from_u64(unit),
             goals: vec![Some(current)],
             ..Default::default()
         }));

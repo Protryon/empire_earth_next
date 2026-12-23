@@ -163,7 +163,7 @@ impl super::uu::SearchTerrain for super::uu_cases::View<'_> {
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         crate::units::unit_geom::position_of_in(self.0, obj)
     }
-    fn crosses_trees(&mut self, actor: UnitQueries<Option<UnitHandle>>) -> bool {
+    fn crosses_trees(&mut self, actor: UnitQueries) -> bool {
         let t = actor.resolve(self.0);
         t.dispatch().is_some_and(|d| crate::units::cls_answers::can_move_on_terrain(&d.class.fields, t.stats(), 0xe))
     }
@@ -327,9 +327,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         super::uu_note::event(self.0, words);
     }
     fn group_unit(&mut self, group: u64, index: i32) -> Option<UnitHandle> {
-        UnitHandle::from_u64(
-            self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied().unwrap_or(0),
-        )
+        self.0.groups().get_raw(group).and_then(|g| g.units.get(index as usize)).copied()
     }
     fn line_of_sight(&mut self, complex: Option<UnitHandle>) -> f32 {
         let u = crate::world::UnitView::from_world_handle(self.0, complex).expect("a live unit");

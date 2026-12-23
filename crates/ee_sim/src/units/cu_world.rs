@@ -329,7 +329,7 @@ impl SightChange {
             to.1 as i32 as f32 + offset,
             radius,
         ];
-        Some(SightPlan::Circle { player: player, path })
+        Some(SightPlan::Circle { player, path })
     }
 }
 

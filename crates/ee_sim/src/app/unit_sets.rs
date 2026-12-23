@@ -482,11 +482,11 @@ mod tests {
         world.unit_classes_mut().insert(id, class);
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(uid).unwrap().unit.mUnitClass = Some(id);
-        assert!(UnitMembership { unit, index: 0 }.resolve(&world));
+        assert!(UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
         let removed = world.units_mut().remove(uid).unwrap();
         for unit in [0, unit] {
-            assert!(!UnitMembership { unit, index: 0 }.resolve(&world));
-            assert!(UnitMembership { unit, index: 1 }.resolve(&world));
+            assert!(!UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 0 }.resolve(&world));
+            assert!(UnitMembership { unit: crate::ids::UnitHandle::from_u64(unit), index: 1 }.resolve(&world));
         }
         drop(removed);
     }

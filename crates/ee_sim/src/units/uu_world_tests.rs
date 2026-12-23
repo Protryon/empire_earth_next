@@ -173,7 +173,7 @@ impl SearchTerrain for World {
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3] {
         self.position(obj)
     }
-    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries<Option<UnitHandle>>) -> bool {
+    fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
         self.can_move_on_terrain(actor.class, actor.unit, 0xe)
     }
 }

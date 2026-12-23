@@ -1124,15 +1124,15 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         let part = world.units().handle_of(id).unwrap();
         world.unit_ids.register(saved, part as usize);
         let unit = SavedComplex(saved).handle(world);
-        assert_eq!(unit, world.units().handle_of(root).unwrap());
-        assert_ne!(unit, part);
+        assert_eq!(unit, UnitHandle::from_u64(world.units().handle_of(root).unwrap()));
+        assert_ne!(unit, UnitHandle::from_u64(part));
     });
     let (group, root_handle) = owner.update(|world| {
         use crate::units::group_obj;
-        use crate::world::group::GroupKind;
-        let group = group_obj::new_in(world, GroupKind::Active, 0, 0);
-        let part = world.units().handle_of(id).unwrap();
-        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units = vec![part, 0, part];
+        let group = group_obj::new_active_group(world, None);
+        let part = world.units().key_of(id).unwrap();
+        world.groups_mut().get_raw_mut(group.to_raw()).unwrap().units =
+            vec![part, crate::ids::UnitHandle::fixture(999), part];
         (group, world.units().handle_of(root).unwrap())
     });
     owner.update(|sim_world| {

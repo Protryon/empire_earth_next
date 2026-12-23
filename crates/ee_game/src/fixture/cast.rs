@@ -67,8 +67,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
     }
     owner.command(|sim_world| {
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
-        let Some(world) = scope.view() else { return };
-        if crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper).is_none() {
+        let Some(world) = scope.header() else { return };
+        if crate::gamecpp::persist_parts::calamity_owner(sim_world.world_record.mCalamityHelper).is_none() {
             return;
         }
         for row in 0..sim_world.calamity_classes.class_count() {
@@ -76,16 +76,18 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
             if i64::from(class.kind as u32) != class_enum {
                 continue;
             }
-            let Some(caster) = caster(owner, &world, sim_world).filter(|_| world.map_handle().is_some()) else {
+            let Some(caster) =
+                caster(owner, &world.of(sim_world), sim_world).filter(|_| world.of(sim_world).map_handle().is_some())
+            else {
                 result = "no-caster";
                 break;
             };
             let camera = Call::new(Op::Camera).run(owner, sim_world);
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
-            let player = world.in_arena(sim_world).current_player().map_or(0, |p| p.id());
+            let player = world.of(sim_world).in_arena(sim_world).current_player().map_or(0, |p| p.id());
             let destination = match target_kind(class.kind) {
-                EE_CALAMITY_TARGET_UNIT => target(owner, &world, x, y, sim_world).map(CastTarget::Unit),
+                EE_CALAMITY_TARGET_UNIT => target(owner, &world.of(sim_world), x, y, sim_world).map(CastTarget::Unit),
                 EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
                 _ => Some(CastTarget::Global),
             };

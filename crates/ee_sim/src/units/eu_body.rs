@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 
 /// the off-map tile
 pub(super) const OFF_MAP: i64 = -10000;
@@ -225,7 +225,10 @@ impl MoveEdit {
                 // Adding tiles only retains references. Within a region
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
-                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit, class });
+                super::uck_dispatch::add_to_tiles(
+                    world,
+                    super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
+                );
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }

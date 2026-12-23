@@ -409,7 +409,10 @@ impl PlacementBatch {
         }
         while let Some(entry) = self.next(w) {
             let PlacementEntry { unit, class, .. } = entry;
-            super::uck_dispatch::add_to_tiles(w, super::unit_queries::UnitQueries { unit, class });
+            super::uck_dispatch::add_to_tiles(
+                w,
+                super::unit_queries::UnitQueries { unit: crate::ids::UnitHandle::from_u64(unit), class },
+            );
             let Some(u) = w.units().get_by_handle(unit) else {
                 continue;
             };

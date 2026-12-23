@@ -4,6 +4,7 @@
 
 #![cfg(not(test))]
 
+use crate::ids::UnitHandle;
 use crate::units::cu_body::game::Game;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
@@ -383,7 +384,7 @@ impl Loader for Context<'_> {
                 let q = match queue {
                     Some(queue) => queue,
                     None => ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
-                        unit: ctx.unit,
+                        unit: UnitHandle::from_u64(ctx.unit),
                         ..Default::default()
                     }),
                 };

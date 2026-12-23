@@ -23,9 +23,9 @@ pub enum GroupKind {
 #[derive(Debug, Default)]
 pub struct Group {
     /// Owning player handle (`EEPlayer*` during transition).
-    pub player: u64,
-    /// Referenced formation handle (`EEFormation*`).
-    pub formation: u64,
+    pub player: Option<crate::ids::PlayerHandle>,
+    /// The group holds one reference to its formation.
+    pub formation: Option<crate::ids::FormationHandle>,
     /// Or'ed kind flags of the group's units' classes.
     pub kind_flags: i32,
     /// A selection's hot-key group handle (`usize::MAX` / index during load before `RepairPointers`).
@@ -45,7 +45,9 @@ pub struct Group {
     /// Reference count (`UReferenceCounter`, starts at 1).
     pub references: u32,
     /// Member unit handles (in group order).
-    pub units: Vec<u64>,
+    pub units: Vec<crate::ids::UnitHandle>,
+    /// The saved ids of the members of a loaded group, until its pointers are repaired.
+    pub saved_units: Vec<u32>,
     /// Per-unit-type member counts.
     pub type_counts: BTreeMap<i64, i64>,
     /// Pending group path requests keyed by path id.
@@ -124,17 +126,22 @@ impl Groups {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn groups_arena_alloc_lookup_and_stale_key() {
         let mut groups = Groups::new();
         assert!(groups.is_empty());
-        let id =
-            groups.alloc(Group { kind: GroupKind::Active, references: 1, units: vec![10, 20], ..Default::default() });
+        let id = groups.alloc(Group {
+            kind: GroupKind::Active,
+            references: 1,
+            units: vec![UnitHandle::fixture(10), UnitHandle::fixture(20)],
+            ..Default::default()
+        });
         assert_eq!(groups.len(), 1);
         let raw = id.to_raw();
         assert_ne!(raw, 0);
-        assert_eq!(groups.get_raw(raw).unwrap().units, vec![10, 20]);
+        assert_eq!(groups.get_raw(raw).unwrap().units, UnitHandle::known([10, 20]));
         assert_eq!(groups.get(id).unwrap().kind, GroupKind::Active);
         assert!(groups.remove(id).is_some());
         assert!(groups.get(id).is_none());
@@ -146,21 +153,22 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn group_members_and_goals_are_scoped_to_the_arena_generation() {
+    use crate::ids::UnitHandle;
     use crate::units::group_obj::{detached, free_detached, members};
     let mut a = crate::World::new();
     let mut b = crate::World::new();
-    let stale = detached(&mut a, &[3, 4]);
-    let other = detached(&mut b, &[9, 8]);
+    let stale = detached(&mut a, &[UnitHandle::fixture(3), UnitHandle::fixture(4)]);
+    let other = detached(&mut b, &[UnitHandle::fixture(9), UnitHandle::fixture(8)]);
     assert_eq!(stale, other);
     free_detached(&mut a, stale);
-    let current = detached(&mut a, &[1, 7]);
+    let current = detached(&mut a, &[UnitHandle::fixture(1), UnitHandle::fixture(7)]);
     assert_eq!(stale.index(), current.index());
     assert_ne!(stale.gen(), current.gen());
     assert!(members(&a, stale).is_empty());
     assert!(a.groups_mut().get_mut(stale).is_none());
     assert!(a.groups_mut().remove(stale).is_none());
     assert!(GroupId::from_raw(0).is_none());
-    assert_eq!(members(&a, current), [1, 7]);
+    assert_eq!(members(&a, current), UnitHandle::known([1, 7]));
     assert_eq!(a.groups().get(current).unwrap().goal, None);
-    assert_eq!(members(&b, other), [9, 8]);
+    assert_eq!(members(&b, other), UnitHandle::known([9, 8]));
 }

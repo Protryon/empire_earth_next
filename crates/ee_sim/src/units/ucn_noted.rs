@@ -8,7 +8,7 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
-use crate::ids::{PlayerHandle, UnitClassHandle};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
 
@@ -166,11 +166,11 @@ pub(super) fn can_unload_at(
         CaptureTag::CanUnloadAt,
         |n, w| {
             if n.is_on() {
-                n.c(w, class).u(w, transport).i(i64::from(x)).i(i64::from(y));
+                n.c(w, class).u(w, UnitHandle::opt_u64(transport)).i(i64::from(x)).i(i64::from(y));
             }
             let mut view = TransportView::new(w, sim_world);
             let cls = view.class(class);
-            tr::can_unload_at(&mut view, cls, transport, x, y, sim_world)
+            tr::can_unload_at(&mut view, cls, UnitHandle::opt_u64(transport), x, y, sim_world)
         },
         sim_world,
     );
@@ -210,7 +210,7 @@ pub(super) fn filter_order(
             let class =
                 target.unit().and_then(|u| w.class(u.unit.mUnitClass?)).and_then(super::cu_cargo::transport_handle);
             let mut rejected = Vec::new();
-            filter_in(n, w, class, &mut kept, target.handle, &mut rejected);
+            filter_in(n, w, class, &mut kept, UnitHandle::opt_u64(target.handle), &mut rejected);
             (super::uh_body::ids_of(w, &kept), super::uh_body::ids_of(w, &rejected))
         },
         sim_world,
@@ -291,9 +291,19 @@ pub(super) fn rendezvous_tiles(
         CaptureTag::FindRendezvousTiles,
         class,
         |n, w| {
-            n.c(w, class).ul(w, units).u(w, transport);
+            n.c(w, class).ul(w, units).u(w, UnitHandle::opt_u64(transport));
         },
-        |map, cls| tr::rendezvous_tiles(map, cls, units, transport, &mut carrier, &mut passenger, sim_world),
+        |map, cls| {
+            tr::rendezvous_tiles(
+                map,
+                cls,
+                units,
+                UnitHandle::opt_u64(transport),
+                &mut carrier,
+                &mut passenger,
+                sim_world,
+            )
+        },
         sim_world,
     );
     n.t(carrier).t(passenger);
@@ -315,9 +325,9 @@ pub(super) fn unload_tiles(
         CaptureTag::FindUnloadTiles,
         class,
         |n, w| {
-            n.c(w, class).u(w, transport).t(destination);
+            n.c(w, class).u(w, UnitHandle::opt_u64(transport)).t(destination);
         },
-        |map, cls| tr::Unload::read(map, cls, transport, destination, &mut out, sim_world),
+        |map, cls| tr::Unload::read(map, cls, UnitHandle::opt_u64(transport), destination, &mut out, sim_world),
         sim_world,
     );
     if let Some(plan) = plan {
@@ -382,7 +392,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: Option<UnitClassHandl
     if n.is_on() {
         n.c(world, class).u(world, unit).u(world, cargo);
     }
-    let room = k::Room::read(world, UnitQueries { class, unit }, cargo);
+    let room = k::Room::read(world, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, cargo);
     let fits = room.fits(
         world,
         |world, player| {
@@ -438,13 +448,18 @@ pub(super) fn return_to_airport(
         owner,
         CaptureTag::LandableReturnToAirport,
         |n, w| {
-            n.c(w, class).s(w, unit);
+            n.c(w, class).s(w, UnitHandle::opt_u64(unit));
         },
         sim_world,
     );
-    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(owner, class, unit, sim_world) != 0;
+    let r = crate::units::cls_carrier_host::ee_units_cr_return_to_airport(
+        owner,
+        class,
+        UnitHandle::opt_u64(unit),
+        sim_world,
+    ) != 0;
     n.i(i64::from(r));
-    ResultNote::State(unit).commit(owner, n, sim_world);
+    ResultNote::State(UnitHandle::opt_u64(unit)).commit(owner, n, sim_world);
     r
 }
 
@@ -468,15 +483,20 @@ pub(super) fn bomb_on_target(
         CaptureTag::IsBombOnTarget,
         |n, world| {
             if n.is_on() {
-                n.c(world, class).s(world, unit);
+                n.c(world, class).s(world, UnitHandle::opt_u64(unit));
             }
             let model = super::host_fwd::UnitModel::linked(world, super::rec::unit_in(world, unit));
-            (super::uca_air::BombLaunch::read(world, class, unit), model)
+            (super::uca_air::BombLaunch::read(world, class, UnitHandle::opt_u64(unit)), model)
         },
         sim_world,
     );
     let launch = launch.with_weapon_tag(model);
-    let r = super::uca_air::bomb_on_target(&mut super::uc_body::game::Game::for_owner(owner), unit, launch, sim_world);
+    let r = super::uca_air::bomb_on_target(
+        &mut super::uc_body::game::Game::for_owner(owner),
+        UnitHandle::opt_u64(unit),
+        launch,
+        sim_world,
+    );
     n.i(i64::from(r));
     n.commit(sim_world);
     r
@@ -492,11 +512,11 @@ pub(super) fn next_flight_state(
         owner,
         CaptureTag::GetNextFlightState,
         |n, w| {
-            n.c(w, class).s(w, unit);
+            n.c(w, class).s(w, UnitHandle::opt_u64(unit));
         },
         sim_world,
     );
-    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit, sim_world);
+    let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, UnitHandle::opt_u64(unit), sim_world);
     n.i(i64::from(r));
     n.commit(sim_world);
     r
@@ -617,9 +637,9 @@ pub(super) fn away_from_goal(
         CaptureTag::IsAwayFromGoal,
         |n, w| {
             if n.is_on() {
-                n.c(w, class).s(w, unit).home(w, unit);
+                n.c(w, class).s(w, UnitHandle::opt_u64(unit)).home(w, UnitHandle::opt_u64(unit));
             }
-            super::cls_carrier_host::away_from_goal(w, unit)
+            super::cls_carrier_host::away_from_goal(w, UnitHandle::opt_u64(unit))
         },
         sim_world,
     );
@@ -864,9 +884,9 @@ pub(super) fn has_gather_point(
         CaptureTag::HasGatherPoint,
         |n, w| {
             if n.is_on() {
-                n.c(w, class).u(w, unit).u(w, resource);
+                n.c(w, class).u(w, UnitHandle::opt_u64(unit)).u(w, resource);
             }
-            super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), unit, resource)
+            super::citizen::has_gather_point(&mut super::citizen_host::Arena(w), UnitHandle::opt_u64(unit), resource)
         },
         sim_world,
     );
@@ -889,9 +909,9 @@ pub(super) fn can_load(
         CaptureTag::CanLoad,
         class,
         |n, w| {
-            n.c(w, class).u(w, transport).u(w, unit);
+            n.c(w, class).u(w, UnitHandle::opt_u64(transport)).u(w, unit);
         },
-        |map, cls| tr::Boarding::read(map, cls, transport, unit, sim_world),
+        |map, cls| tr::Boarding::read(map, cls, UnitHandle::opt_u64(transport), unit, sim_world),
         sim_world,
     );
     let r = boarding.finish(&mut ClsGame::new(owner), sim_world);
@@ -913,9 +933,9 @@ pub(super) fn can_unload_near(
         CaptureTag::CanUnloadNear,
         class,
         |n, w| {
-            n.c(w, class).u(w, transport).u(w, cargo).t(unload).t(first).t(destination);
+            n.c(w, class).u(w, UnitHandle::opt_u64(transport)).u(w, cargo).t(unload).t(first).t(destination);
         },
-        |map, cls| tr::Trial::read(map, cls, transport, cargo, unload, first, destination),
+        |map, cls| tr::Trial::read(map, cls, UnitHandle::opt_u64(transport), cargo, unload, first, destination),
         sim_world,
     );
     let r = trial.is_some_and(|trial| trial.run(&mut ClsGame::new(owner), sim_world));
@@ -1100,7 +1120,7 @@ pub fn turn_gate_part(
 
 /// Resolve both effect posts in capture order before sampling either position.
 pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &crate::world::Unit) -> [u64; 2] {
-    let query = UnitQueries { class: Some(class.as_handle()), unit: gate.as_handle() };
+    let query = UnitQueries { class: Some(class.as_handle()), unit: gate.key() };
     [GatePart::FirstPost, GatePart::SecondPost].map(|part| gate_part(world, query, part))
 }
 
@@ -1108,8 +1128,8 @@ pub fn gate_posts(world: &crate::World, class: &crate::world::UnitClass, gate: &
 /// the last linked, 0 the one before it, 3 and 1 the fourth and second parts; 0 for another index).
 pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }: UnitQueries, part: GatePart) -> u64 {
     let mut n = note(world, CaptureTag::GatePart);
-    n.c(world, class).u(world, gate).i(part as i64);
-    let part = crate::units::uc_rest::gate_parts(world, gate)[part as usize];
+    n.c(world, class).u(world, UnitHandle::opt_u64(gate)).i(part as i64);
+    let part = crate::units::uc_rest::gate_parts(world, UnitHandle::opt_u64(gate))[part as usize];
     n.u(world, part);
     n.commit(world);
     part
@@ -1120,5 +1140,5 @@ pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }:
 /// `FireShot(unit)`: the world plan's shot (ee_combat world.rs fire_shot over the world host), then its CBXA record
 /// with the shot's target.
 pub(crate) fn fire_shot(owner: &dyn GameWorld, UnitQueries { class, unit }: UnitQueries, sim_world: &mut crate::World) {
-    crate::combat::world::ShotTrigger::Direct { class }.run(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    crate::combat::world::ShotTrigger::Direct { class }.run(owner, unit, sim_world);
 }

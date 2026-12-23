@@ -118,7 +118,7 @@ fn handle(unit: u64) -> Option<UnitHandle> {
 
 /// The player in a slot of the world as the older record calls take it.
 fn player_in_slot(index: usize, world: &World) -> usize {
-    records::player_at(&world.shared, index)
+    records::player_at(world, index)
 }
 
 impl SelectHost for CommandContext<'_> {
@@ -174,7 +174,7 @@ impl OrderHost for CommandContext<'_> {
         crate::lle::nemsg::release(message.get());
     }
     fn reset_saved_group(&mut self, world: &mut World) {
-        let player = records::current_player_in(&world.shared) as u64;
+        let player = records::current_player_in(world) as u64;
         let time = records::PhysicsStatus::of(world).game_ms as u32;
         crate::gamecpp::world_stats::record_context(world).saved_group_reset(
             world,
@@ -196,7 +196,7 @@ impl OrderHost for CommandContext<'_> {
             manager_obj::target_marker(scope.token(), unit, Ge3DPoint { x, y, z }, effect as u32, world)
         });
         // no effect was made: 0 is none's handle
-        manager_obj::set_local(&ee_sim::world::WorldRead::borrowed(world), made.unwrap_or(0), player as i32);
+        manager_obj::set_local(world, made.unwrap_or(0), player as i32);
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {
@@ -220,19 +220,19 @@ impl OrderHost for CommandContext<'_> {
         selected_group(world).map_or(0, |group| group_obj::count_units_of_kind(world, group, category as i64) as usize)
     }
     fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::unit_at(world, selected_group(world)?, index))
+        group_obj::unit_at(world, selected_group(world)?, index)
     }
     fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64 {
         selected_group(world).map_or(0, |group| group_obj::unit_type_count(world, group, unit_type))
     }
     fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::find_unit_of_category(world, selected_group(world)?, category as i64))
+        group_obj::find_unit_of_category(world, selected_group(world)?, category as i64)
     }
     fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32))
+        group_obj::find_unit_with_flags(world, selected_group(world)?, kind as u32)
     }
     fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool {
-        selected_group(world).is_some_and(|group| group_obj::contains(world, group, UnitHandle::opt_u64(unit)))
+        selected_group(world).is_some_and(|group| group_obj::contains(world, group, unit))
     }
     fn group_enters_forest(&mut self, world: &World) -> bool {
         const FOREST: usize = 4;
@@ -241,13 +241,14 @@ impl OrderHost for CommandContext<'_> {
     fn group_center(&mut self, world: &World) -> [f32; 2] {
         let mut bounds = [0.0; 4];
         if selected_group(world).is_some() {
-            let player = current_player(world).map_or(0, |player| player.handle());
-            group_obj::selected_bounds(world, player, &mut bounds);
+            if let Some(player) = current_player(world) {
+                group_obj::selected_bounds(world, player.key(), &mut bounds);
+            }
         }
         game_actions_host::bounds_center(bounds)
     }
     fn group_first_id(&mut self, world: &World) -> u32 {
-        let first = selected_group(world).map_or(0, |group| group_obj::first_unit(world, group));
+        let first = selected_group(world).and_then(|group| group_obj::first_unit(world, group));
         world.units().get_by_handle(first).map_or(0, |unit| unit.rts.mUnitID)
     }
     fn first_selected(&mut self, world: &World) -> Option<UnitHandle> {
@@ -306,20 +307,15 @@ impl OrderHost for CommandContext<'_> {
         unit_view(unit, world).is_some_and(|unit| unit.is_built())
     }
     fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool {
-        let player = records::current_player_in(&world.shared) as u64;
+        let player = records::current_player_in(world) as u64;
         self.owner.is_some_and(|owner| {
-            ee_sim::combat::cg_query::is_seen_by_for(
-                owner,
-                UnitHandle::from_u64(unit.raw_u64()),
-                PlayerHandle::from_u64(player),
-                true,
-                world,
-            )
+            ee_sim::combat::cg_query::is_seen_by_for(owner, Some(unit), PlayerHandle::from_u64(player), true, world)
         })
     }
     fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool {
         let player = WorldView::from_world(world).and_then(|world| world.current_player_handle()).unwrap_or(0);
-        self.owner.is_some() && ee_sim::units::uu_ffi::footprint_visible_in(world, unit.raw_u64(), player)
+        self.owner.is_some()
+            && ee_sim::units::uu_ffi::footprint_visible_in(world, Some(unit), PlayerHandle::from_u64(player))
     }
     fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey> {
         TileKey::new(unit_view(unit, world)?.tile()?.handle() as usize)
@@ -346,7 +342,7 @@ impl OrderHost for CommandContext<'_> {
         self.owner.is_some_and(|owner| ee_units_lf_can_heal(owner, healer, patient, world) != 0)
     }
     fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32> {
-        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, UnitHandle::opt_u64(farm))[..] {
+        match ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm)[..] {
             [site] => Some(records::with_unit(site as usize, |unit| unit.rts.mUnitID, world)),
             _ => None,
         }
@@ -493,7 +489,7 @@ impl CalamityHost for CommandContext<'_> {
         active_group(world).map_or(0, |group| group_obj::len(world, group))
     }
     fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle> {
-        handle(group_obj::unit_at(world, active_group(world)?, index))
+        group_obj::unit_at(world, active_group(world)?, index)
     }
 }
 
@@ -542,7 +538,7 @@ impl ViewHost for CommandContext<'_> {
         *map::terrain_in(world).planes()
     }
     fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]> {
-        let player = records::current_player_in(&world.shared) as u64;
+        let player = records::current_player_in(world) as u64;
         let next = ee_sim::units::player::with_player_mut_in(world, player, |player| {
             player.events.events.as_deref_mut().and_then(ee_sim::units::player_events::ee_units_events_next)
         });
@@ -631,8 +627,8 @@ impl game_actions_host::Promotion for Promoted<'_> {
     fn client_state(&mut self) -> ClientState {
         let physics = WorldView::from_world(self.world).and_then(|world| world.physics());
         ClientState {
-            turns: net::global().get(EeNetCommsField::CtsProcessed) as u32,
-            tick: physics.map_or(0, |physics| physics.mCurrentTick) as u32,
+            turns: net::global().get(EeNetCommsField::CtsProcessed),
+            tick: physics.map_or(0, |physics| physics.mCurrentTick),
             selection: session_objs::with_current_client(|client| client.mFastSelectionID),
         }
     }
@@ -647,7 +643,7 @@ impl game_actions_host::Promotion for Promoted<'_> {
         self.owner.physics().clear_server_messages();
         net::global().set(EeNetCommsField::IsMultiplayerSession, 1);
         if let Some(server) = net::global().server {
-            let player = records::world_fields(&self.world.shared).mCurrentPlayer as u8;
+            let player = self.world.world_record.mCurrentPlayer as u8;
             server.set_send_to_slot_for_player(player, NESlot::kSlotServer as u8).ok();
         }
         if let Some(player) = current_player(self.world).map(|player| player.handle()) {
@@ -685,9 +681,9 @@ impl SessionHost for CommandContext<'_> {
     fn user_paused(&mut self, world: &World) -> bool {
         WorldView::from_world(world).is_some_and(|world| world.user_paused())
     }
-    fn set_user_paused(&mut self, paused: bool, world: &World) {
+    fn set_user_paused(&mut self, paused: bool, world: &mut World) {
         pause_server_game(paused);
-        records::with_world_fields_mut(&world.shared, |r| r.mUserPaused = paused);
+        world.world_record.mUserPaused = paused;
     }
 
     fn valid_name(&mut self, _: SessionName, text: &[u8]) -> bool {
@@ -747,7 +743,7 @@ impl SessionHost for CommandContext<'_> {
     }
     fn detected_count(&mut self) -> u32 {
         // no live client has detected nothing
-        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0) as u32
+        net::global().client.and_then(|client| client.detected_game_count()).unwrap_or(0)
     }
     fn detected_game(&mut self, index: u32) -> Option<DetectedGame> {
         let game = net::global().client?.detected_game(index).ok()?;
@@ -825,13 +821,13 @@ impl SessionHost for CommandContext<'_> {
             client.set_my_send_to_slot(NESlot::kSlotNone as u8).ok();
         }
         let turns = i64::from(session.get(EeNetCommsField::CtsProcessed));
-        let player = i64::from(records::world_fields(&world.shared).mCurrentPlayer);
+        let player = i64::from(world.world_record.mCurrentPlayer);
         let kind = ee_net::msgid::NEMessageID::kNetMessageClientReconnectionRequest as u8;
         let request = crate::lle::netrecord::new_filled(kind, &[turns, player], &[]);
         session.local_input(request, NESlot::kSlotNone as u8).ok();
     }
-    fn clear_lag(&mut self, world: &World) {
-        records::with_world_fields_mut(&world.shared, |r| r.mLagStatus = 0);
+    fn clear_lag(&mut self, world: &mut World) {
+        world.world_record.mLagStatus = 0;
     }
 }
 

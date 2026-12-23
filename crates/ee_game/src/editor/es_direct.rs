@@ -452,7 +452,7 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
 pub fn lobby_copy() -> usize {
-    slots::LOBBY_COPY.get()
+    slots::kept().lobby_copy
 }
 
 pub fn lobby_copy_exists() -> bool {
@@ -460,22 +460,22 @@ pub fn lobby_copy_exists() -> bool {
 }
 
 pub fn sc_dsu_clear() {
-    slots::DEBUG_SOUND.set(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
+    set_debug_sound(ee_sim::world::unit_class_fields::SoundObjectHandle::NONE)
 }
 
 pub fn sc_dsu_unit_clear() {
-    slots::DSU_UNIT.set(0)
+    slots::keep(|k| k.debug_unit = 0)
 }
 
 pub fn sc_dsu_has_sound() -> bool {
-    !slots::DEBUG_SOUND.get().is_null()
+    !slots::kept().debug_sound.is_null()
 }
 
 // ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
 
 /// `gWorld.GetCurrentPlayer()`.
 pub fn current_player(sim_world: &ee_sim::World) -> usize {
-    records::current_player_in(&sim_world.shared)
+    records::current_player_in(sim_world)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetSelectedGroup()->GetFormation()->GetType()`.
@@ -608,7 +608,7 @@ pub fn uh_is_campaign(sim_world: &ee_sim::World) -> bool {
 
 /// `gWorld.mScenarioManager != NULL`.
 pub fn uh_has_scenario(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager != 0
+    sim_world.world_record.mScenarioManager != 0
 }
 
 /// `(EEUnit*)gWorld.mUnits.mFirst`.
@@ -661,7 +661,7 @@ fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
 pub fn sc_dsu_first_selected(sim_world: &ee_sim::World) -> bool {
     let unit = crate::gamecpp::utilities::first_selected_unit(records::user_interface().owner, sim_world);
     if let Some(unit) = unit {
-        slots::DSU_UNIT.set(unit as usize);
+        slots::keep(|k| k.debug_unit = unit as usize);
     }
     unit.is_some()
 }
@@ -704,10 +704,11 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
 // ---- the selection
 
 pub fn sc_hk_update_selection(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
+    let Some(player) = ee_sim::ids::PlayerHandle::from_raw(current_player(sim_world)) else { return };
     ee_sim::units::selection::update_selection(
         &mut ee_sim::units::group_host::GameGroups::for_owner(owner),
-        current_player(sim_world) as u64,
-        0,
+        player,
+        None,
         true,
         sim_world,
     );
@@ -962,7 +963,7 @@ pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
     if index < 17 {
         // the world's players, not the game state's list: a loaded scenario's state entries can be absent while the
         // world's players (whose names, civilizations and colours the view wants) are installed
-        records::player_at(&sim_world.shared, index as usize)
+        records::player_at(sim_world, index as usize)
     } else {
         0
     }
@@ -988,7 +989,7 @@ pub fn gt_player_civilization(player: usize, out: EeScreensShimOut, sim_world: &
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
 pub fn player_is_human(index: u32, sim_world: &ee_sim::World) -> bool {
-    let p = crate::gamecpp::records::player_at(&sim_world.shared, index as usize) as u64;
+    let p = crate::gamecpp::records::player_at(sim_world, index as usize) as u64;
     p != 0
         && crate::ui_runtime::ui_objects::ui()
             .is_some_and(|_ui| crate::gamecpp::records::player_is_human(p as usize, sim_world))
@@ -1438,13 +1439,13 @@ pub fn cem_password(o: EeScreensShimOut) {
 
 /// `dsu->mComplexUnit != NULL`.
 pub fn sc_dsu_has_complex(sim_world: &ee_sim::World) -> bool {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_unit_in(unit, |u| u.unit.mComplexUnit.is_some(), sim_world)
 }
 
 /// `dsu->mComplexUnit->mUnitClass`'s links record.
 fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
-    let unit = slots::DSU_UNIT.get();
+    let unit = slots::kept().debug_unit;
     crate::gamecpp::records::with_class(
         crate::gamecpp::records::unit_complex_class(unit, sim_world),
         |c| c.links,
@@ -1454,7 +1455,7 @@ fn dsu_class(sim_world: &ee_sim::World) -> ee_sim::world::unit_class_fields::EeU
 
 /// `EEScratch<EESoundObject*>(kScratchDebugSound) = sound`.
 fn set_debug_sound(sound: ee_sim::world::unit_class_fields::SoundObjectHandle) {
-    slots::DEBUG_SOUND.set(sound)
+    slots::keep(|k| k.debug_sound = sound)
 }
 
 pub fn sc_dsu_sound1(sim_world: &ee_sim::World) {

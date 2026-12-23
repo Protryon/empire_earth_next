@@ -325,9 +325,10 @@ fn volcano_build(
     record.bounding_radius = radius;
     if result == 0 {
         // `GetMaterial(0)->SetTexture(mGraphicObject's texture 0)`
-        let texture = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, head(e).graphic_object as usize)
-            .as_ref()
-            .and_then(|g| g.texture(0));
+        let texture =
+            ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), head(e).graphic_object as usize)
+                .as_ref()
+                .and_then(|g| g.texture(0));
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
     result
@@ -338,7 +339,7 @@ fn farm_drop_site(ask: &EeGfxEffectAsk, world: &ee_sim::World) -> Option<(i32, i
     let units = world.units();
     let source = units.get_by_handle(ask.head().unit.handle())?;
     let farm = units.handle_of(source.unit.mComplexUnit?)?;
-    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, farm);
+    let sites = ee_sim::units::uu_ffi::farm_drop_sites_in(world, ee_sim::ids::UnitHandle::from_u64(farm));
     let first = units.get_by_handle(*sites.first()?)?;
     let site = units.get(first.unit.mComplexUnit?)?;
     Some((site.rts.mTileX, site.rts.mTileY))
@@ -462,7 +463,7 @@ fn confirm_goal(ask: &EeGfxEffectAsk, queue: u32, [tx, ty]: [i32; 2], sim_world:
         return EeGfxConfirmGoal::NoUnit;
     };
     if let Some(goal) = goal {
-        if !can_stand_on_in(ask.owner, [tx, ty], cx, sim_world)
+        if !can_stand_on_in(ask.owner, [tx, ty], ee_sim::ids::UnitHandle::from_u64(cx), sim_world)
             && tile(sim_world, tx, ty).is_some_and(|tile| {
                 ee_sim::world::UnitView::from_world_handle(sim_world, unit as u64)
                     .and_then(|u| u.player_in(sim_world))
@@ -564,7 +565,7 @@ pub(super) fn damaged_tick(
         .expect("live damaged unit");
         let kind =
             ee_render::gfx::effect_reads::TagKind(token.graphic(token.graphic(geff).linked(0)).fields().mTagPointKind);
-        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(&token.session.graphics, model)
+        tick.tag_count = ee_render::gfx::effect_reads::Gobj::of(token.session.graphics.active(), model)
             .and_then(|g| g.tag_points(animation as usize, kind))
             .map_or(1, |list| list.len() as u32);
         if let Some(owner) = cloaked_owner {
@@ -776,6 +777,7 @@ pub(super) fn doppelganger(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_sim::ids::UnitHandle;
 
     #[test]
     fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
@@ -806,7 +808,9 @@ mod tests {
         worker.push_owned_goal_queue(Box::default());
         worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
         let (key, handle) = world.units_mut().insert(worker, false);
-        let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
+        let group = world
+            .groups_mut()
+            .alloc(ee_sim::world::Group { units: vec![UnitHandle::from_u64(handle).unwrap()], ..Default::default() });
         let segment = |world: &ee_sim::World, goal: u32| {
             let step = Markers.goal(
                 group,
@@ -848,7 +852,10 @@ mod tests {
             unit.unit.mUnitClass = Some(key);
             world.units_mut().insert(unit, false).1
         });
-        let group = world.groups_mut().alloc(ee_sim::world::Group { units: units.to_vec(), ..Default::default() });
+        let group = world.groups_mut().alloc(ee_sim::world::Group {
+            units: units.map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()).to_vec(),
+            ..Default::default()
+        });
         assert_eq!(Markers.unit(group, 0, &world).unit_type, 1);
         world.groups_mut().get_mut(group).unwrap().units.swap(0, 1);
         assert_eq!(Markers.unit(group, 0, &world).unit_type, 2);

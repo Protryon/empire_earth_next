@@ -153,17 +153,8 @@ pub fn can_heal_target<H: LfHost + ?Sized>(
     target: impl UnitAddress,
     sim_world: &crate::World,
 ) -> bool {
-    let (result, record) = h.read_line(
-        |w| {
-            can_heal_in(
-                w,
-                UnitHandle::from_u64(unit.handle(w)),
-                UnitHandle::from_u64(target.handle(w)),
-                h.active_capture(w),
-            )
-        },
-        sim_world,
-    );
+    let (result, record) =
+        h.read_line(|w| can_heal_in(w, unit.handle(w), target.handle(w), h.active_capture(w)), sim_world);
     if let Some(r) = record {
         h.commit(&r);
     }

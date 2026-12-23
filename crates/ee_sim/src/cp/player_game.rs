@@ -1141,12 +1141,15 @@ impl GoalCallback {
         sim_world: &mut crate::World,
     ) {
         match self {
-            Self::Leave(group) => crate::units::group_obj::remove_unit(
-                &mut crate::units::group_host::GameGroups::for_owner(owner),
-                group,
-                unit,
-                sim_world,
-            ),
+            Self::Leave(group) => {
+                let Some(unit) = crate::ids::UnitHandle::from_u64(unit) else { return };
+                crate::units::group_obj::remove_unit(
+                    &mut crate::units::group_host::GameGroups::for_owner(owner),
+                    group,
+                    unit,
+                    sim_world,
+                )
+            }
             Self::Passenger(complex) => {
                 pw::clear_goals(owner, complex, sim_world);
                 pw::start_action(owner, complex, ops::ACTION_IDLE, sim_world);

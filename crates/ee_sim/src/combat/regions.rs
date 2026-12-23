@@ -154,6 +154,15 @@ impl EeCombatUnitRegions {
         out
     }
 
+    /// The units of [`Self::values`] in no particular order, a unit in two regions twice.
+    pub fn under(&self, [left, top, right, bottom]: [i32; 4]) -> impl Iterator<Item = Option<UnitHandle>> + '_ {
+        let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
+        (min_x.max(0)..=max_x)
+            .flat_map(move |x| (min_y.max(0)..=max_y).filter_map(move |y| self.region(x as u32, y as u32)))
+            .flatten()
+            .copied()
+    }
+
     /// `CollectValues(tiles, values, std::less)`: [`Self::values`] sorted by handle (the original's pointer order)
     /// without duplicates.
     pub fn collect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {

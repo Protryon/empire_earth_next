@@ -623,7 +623,7 @@ fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
     assert!(world.formations.is_empty());
     let new = formation_new_in(&mut world, 1);
     formation_dereference_in(&mut world, old);
-    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
+    assert_eq!(world.formations.snapshot(new.unwrap()).unwrap().1, 1);
 }
 
 #[test]
@@ -778,7 +778,7 @@ fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
     for time in [87, 88] {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: time,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(Regrowth::begin(&mut world, crate::ids::UnitHandle::from_u64(tree), None).is_some(), time == 88);
         assert_eq!(world.gameplay_seed() == 1, time == 87);
@@ -903,6 +903,6 @@ fn groups_that_shared_a_formation_share_it_after_a_load() {
         assert!([ids[1], ids[3]].iter().all(|&id| formation(&loaded, id) != shared));
         assert_eq!(*formation_fields_in(&loaded, shared) == fields, kept);
         // The groups hold the only references.
-        assert_eq!(loaded.formations.snapshot(shared).unwrap().1, if kept { 3 } else { 1 });
+        assert_eq!(loaded.formations.snapshot(shared.unwrap()).unwrap().1, if kept { 3 } else { 1 });
     }
 }

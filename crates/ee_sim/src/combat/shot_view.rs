@@ -169,7 +169,7 @@ impl PostFire {
 
 impl Shot<'_> {
     pub(super) fn source(&self) -> UnitQueries {
-        UnitQueries { unit: UnitHandle::opt_u64(self.unit), class: self.class }
+        UnitQueries { unit: self.unit, class: self.class }
     }
     pub(super) fn flight(&self, sim_world: &crate::World) -> Flight {
         crate::units::rec::with_world_unit_in(self.owner, self.unit, |w, _, u| Flight::from_unit(w, u), sim_world)
@@ -493,7 +493,7 @@ impl Shot<'_> {
     pub(super) fn fire(&self, sim_world: &mut crate::World) {
         crate::units::ucn_noted::fire_shot(
             self.owner,
-            crate::units::unit_queries::UnitQueries { class: self.class, unit: UnitHandle::opt_u64(self.unit) },
+            crate::units::unit_queries::UnitQueries { class: self.class, unit: self.unit },
             sim_world,
         );
     }
@@ -532,18 +532,10 @@ impl Shot<'_> {
             true,
             sim_world,
         );
-        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(
-            self.owner,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::goals::CombatOrder::SwitchToGround { point, previous }.assign(self.owner, self.unit, sim_world);
     }
     pub(super) fn attack_ground(&self, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(
-            self.owner,
-            UnitHandle::opt_u64(self.unit),
-            sim_world,
-        );
+        crate::units::goals::CombatOrder::Ground { point, flag: false }.assign(self.owner, self.unit, sim_world);
     }
     pub(super) fn base_action(&self, sim_world: &mut crate::World) {
         self.action.expect("shot action").run(
@@ -836,9 +828,7 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
-        let mut live = crate::World::new();
-        let records = crate::world::WorldView::fixture(&header).fixture_records().records;
-        let published = crate::world::view::PublishedWorld::new(records, &live.shared);
+        let published = crate::world::WorldView::fixture(&header).fixture_records();
         owner.update(|w| {
             w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);
@@ -849,15 +839,17 @@ mod tests {
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 16);
-        live.set_physics_rate(10, 1.);
-        live.publish_clock();
+        owner.update(|w| {
+            w.set_physics_rate(10, 1.);
+            w.publish_clock();
+        });
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 116);
-        live.retire_clock();
+        owner.update(crate::World::retire_clock);
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))

@@ -1,42 +1,40 @@
-//! Plain screen state. Each static fixes the type at the declaration site.
+//! Plain screen state of the UI thread.
 //! Handle lifetimes still belong to the UI flow that created the object.
 use ee_base::fs::path_obj::FsPath;
 use ee_sim::world::unit_class_fields::SoundObjectHandle;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::cell::Cell;
 
-pub(crate) struct Handle(AtomicUsize);
-impl Handle {
-    const fn new() -> Self {
-        Self(AtomicUsize::new(0))
-    }
-    pub(crate) fn get(&self) -> usize {
-        self.0.load(Ordering::Acquire)
-    }
-    pub(crate) fn set(&self, value: usize) {
-        self.0.store(value, Ordering::Release);
-    }
+/// What the screens keep between calls. Each part is used by one sequence of screen calls.
+#[derive(Clone, Copy)]
+pub(crate) struct Kept {
+    /// The random map options' copy of the game options, 0 before the first.
+    pub(crate) lobby_copy: usize,
+    /// The unit the debug sound panel has selected, 0 for none.
+    pub(crate) debug_unit: usize,
+    /// The sound of that unit's class or model.
+    pub(crate) debug_sound: SoundObjectHandle,
 }
-macro_rules! handles {
-    ($($name:ident),* $(,)?) => {$(pub(crate) static $name: Handle = Handle::new();)*};
-}
-handles!(LOBBY_COPY, DSU_UNIT);
 
-/// A value a screen keeps between calls.
-pub(crate) struct Slot<T>(Mutex<T>);
-impl<T: Copy + Default> Slot<T> {
-    fn lock(&self) -> std::sync::MutexGuard<'_, T> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-    pub(crate) fn get(&self) -> T {
-        *self.lock()
-    }
-    pub(crate) fn set(&self, value: T) {
-        *self.lock() = value;
-    }
+impl Kept {
+    const NONE: Kept = Kept { lobby_copy: 0, debug_unit: 0, debug_sound: SoundObjectHandle::NONE };
 }
-/// The unit model sound the debug screen has selected.
-pub(crate) static DEBUG_SOUND: Slot<SoundObjectHandle> = Slot(Mutex::new(SoundObjectHandle::NONE));
+
+thread_local! {
+    static KEPT: Cell<Kept> = const { Cell::new(Kept::NONE) };
+}
+
+pub(crate) fn kept() -> Kept {
+    #[cfg(not(test))]
+    crate::ui_runtime::ui_objects::check_ui_thread("the screens' kept values");
+    KEPT.get()
+}
+
+pub(crate) fn keep(change: impl FnOnce(&mut Kept)) {
+    let mut kept = kept();
+    change(&mut kept);
+    KEPT.set(kept);
+}
+
 // Reset and the picker enumerate synchronously on the UI thread. Keep
 // the paths on that thread with their result lists and drop the copied
 // directory specs at the end of each enumeration.
@@ -69,15 +67,12 @@ mod tests {
     }
 
     #[test]
-    fn setting_a_handle_changes_only_its_own_slot() {
-        let a = Handle::new();
-        let b = Handle::new();
-        assert_eq!(a.get(), 0);
-        a.set(10);
-        b.set(11);
-        assert_eq!(a.get(), 10);
-        a.set(0);
-        assert_eq!(a.get(), 0);
-        assert_eq!(b.get(), 11);
+    fn keeping_a_value_changes_only_that_value() {
+        keep(|k| k.lobby_copy = 10);
+        keep(|k| k.debug_unit = 11);
+        assert_eq!((kept().lobby_copy, kept().debug_unit), (10, 11));
+        keep(|k| k.lobby_copy = 0);
+        assert_eq!((kept().lobby_copy, kept().debug_unit), (0, 11));
+        assert!(kept().debug_sound.is_null());
     }
 }

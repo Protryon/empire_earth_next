@@ -464,9 +464,7 @@ impl WaypointState {
         let (world, unit) = (source.world, source.handle);
         use super::uu::PlacementReader;
         let z = match check {
-            AltitudeCheck::Animal => {
-                super::uu_cases::View(world).transform(crate::ids::UnitHandle::from_u64(unit)).m[2][3]
-            }
+            AltitudeCheck::Animal => super::uu_cases::View(world).transform(unit).m[2][3],
             _ => super::unit_geom::position_of_in(world, unit)[2],
         };
         let Some(u) = source.unit() else { return Self::default() };
@@ -693,7 +691,7 @@ pub(super) fn landing_condition(
         TRIGGER_FLIGHT_TIME_ALARM => {
             use super::uu::PlacementReader;
             let tile = super::rec::tile_handle_in(world, plane.and_then(|u| u.rts.mTile));
-            let z = super::uu_cases::View(world).transform(crate::ids::UnitHandle::from_u64(source.handle)).m[2][3];
+            let z = super::uu_cases::View(world).transform(source.handle).m[2][3];
             z != super::rec::TileSource::Handle(tile).in_world(world).map_or(0., |t| t.height())
                 && plane.is_none_or(|u| u.complex.mFlightTime == 0)
         }

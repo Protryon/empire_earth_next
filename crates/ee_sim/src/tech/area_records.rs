@@ -458,13 +458,10 @@ impl AreaMedia {
         sim_world: &mut crate::World,
     ) {
         match self {
-            Self::Effect(effect, load) => {
-                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false, sim_world)
-            }
+            Self::Effect(effect, load) => records.graphic_effects.load(owner, effect.raw(), load, false, sim_world),
             Self::Object(object, load) => {
                 crate::units::upgrade_media::load_object(
                     owner,
-                    &records.graphics,
                     &records.graphic_effects,
                     &records.sounds,
                     object.raw(),

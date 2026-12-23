@@ -80,7 +80,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3,198 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3036 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 
@@ -116,7 +116,16 @@ To delete at the end:
 - The stored player lists (`EeUnitsPlayerLists`, the allies and the sight sharers) still hold `u64` keys, because saves and tests write 0 and stale entries into them. They convert at the edge.
 - A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`, 519 with the player files of `units/`, 398 with the groups and the selection, 387 with the active group's planner.
+
+### Groups and the selection
+
+- `Group.player` is an `Option<PlayerHandle>`: a detached group has no owner. `Group.units` is a `Vec<UnitHandle>`. A group being loaded keeps its saved unit ids in a field of their own, `saved_units`, until the links are repaired. They used to share `units`, so an id could be read as a handle.
+- A member can still be stale, but never 0. Old tests wrote 0 for a member that is gone; they now use `UnitHandle::fixture(999)`.
+- `first_unit`, `unit_at`, `member_at` and the `find_unit*` functions return `Option<UnitHandle>`. `UnitHandle::known([..])` gives the tests' expected lists.
+- The formations take their members as `&[UnitHandle]`. A formation has a handle of its own, `FormationHandle`, so it cannot be passed for a unit.
+- In the active group's planner (`ag*.rs`) a command to a unit takes a `UnitHandle`. A slot, a target and a container are `Option<UnitHandle>`: they can be missing.
+- An order that names a unit without a complex unit adds nothing and the list goes on. `?` in such a loop would drop the rest of a player's selection message (`an_explicit_list_goes_on_after_a_unit_without_a_complex_unit`).
 
 ### Declared changes: calls without a player
 
@@ -129,6 +138,14 @@ The scenario:
 | A stance order whose sender slot is empty | Panicked ("live player") | Does nothing |
 | A stance order whose target slot is empty | Changed the sender's stance toward itself, because 0 meant "this player" | Does nothing |
 | A game result for an empty slot | Panicked ("game result player") | Ends that step without a result |
+
+The groups and the selection:
+
+| Case | Before | Now |
+|---|---|---|
+| A formation order (`netmsg/accepted.rs`) without a player | Panicked ("formation player") | Does nothing |
+| Deselecting a unit that has no owner (`uu_body.rs`, `cu_fwd_view.rs`, `actions/effects.rs`) | Read the selection of player 0: no groups and no view | Does nothing |
+| A selection order whose sender slot is empty | Read the selection of player 0 | Does nothing |
 
 `ee_game`, where the old call did something:
 
@@ -152,6 +169,7 @@ The scenario:
 | `editor_selt_ffi.rs` `all_media`, unloading | "live player for mLists" | Does nothing |
 | `editor_selt_ffi.rs` `remove_killed_units` | "unit owner" | Does nothing |
 | `editor_whole_ffi.rs` `plan_wall` | "the tree's tech node" | The same panic, before the new `expect` |
+| `ui15a_direct.rs` `selected_group_take_formation` without a local player | "formation player" | Does nothing |
 | `rts/world.rs` `player_checksum` | "checksum player" | Does nothing. Its caller skips empty slots |
 
 `ee_game`, where the old call did nothing or answered "no", as now:
@@ -161,6 +179,7 @@ The scenario:
 - `player_unit_in` (`hud_views.rs`, `editor_actions_ffi.rs`, `rts/world.rs`, `records.rs`): no unit.
 - `town_contains_in` (`ambient_io.rs`) and `has_human_ally` (`state.rs`): false.
 - `register_areas`, `assign_herds`, `assign_towns` (`ui14a_direct.rs`) and `refresh_town_groups_in` (`ui_game_calls.rs`): no areas.
+- `sc_hk_update_selection` (`es_direct.rs`), `selected_bounds` (`game_actions_ffi.rs`, `cu_direct.rs`) and the acknowledgement (`message.rs`): no selection.
 - `EventBatch::flare` (`message.rs`) and `EventBatch::message` (`ui15a_direct.rs`): no player with an event list.
 - `refresh_terrain_visibility` (`world.rs`, twice), `remove_ally` (`persist_save.rs`) and `Departure::record` (`world.rs`): nothing to change.
 - `player_clear`, `flare` (`sim_host.rs`), `notify_loaded`, `kill_all`, `restart_towns_in`, `restore_patrols`, `kill_stranded_units`, `player_alloc::delete`, `load_player`, `add_pending` (`editor_whole_ffi.rs`) and `update_population_limit`: the old code already tested for 0 before the call.

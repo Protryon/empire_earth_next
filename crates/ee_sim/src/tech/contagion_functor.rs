@@ -185,7 +185,8 @@ impl ContagionFunctor {
     }
 
     pub fn can_infect_in(&self, world: &crate::World, unit: u64) -> bool {
-        crate::units::UnitMembership { unit, index: self.fields.mUnitSet as usize }.resolve(world)
+        crate::units::UnitMembership { unit: UnitHandle::from_u64(unit), index: self.fields.mUnitSet as usize }
+            .resolve(world)
     }
 
     pub fn update(&mut self, elapsed: f32, calamity: &mut super::calamity_record::EeCalamityFields) {
@@ -197,7 +198,7 @@ impl ContagionFunctor {
     }
 }
 
-use crate::ids::UnitId;
+use crate::ids::{UnitHandle, UnitId};
 use crate::units::step::UnitStep;
 use crate::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 use crate::World;
@@ -472,7 +473,7 @@ mod live {
         cu_world::clear_build_targets(&mut game, crate::ids::UnitHandle::from_u64(unit), sim_world);
         crate::units::cu_small::clear_actor_queues(
             &mut game,
-            crate::units::goals::QueueActor::Listed { unit, complex_only: true },
+            crate::units::goals::QueueActor::Listed { unit: UnitHandle::from_u64(unit), complex_only: true },
             sim_world,
         );
         cu_misc::cancel_goals(owner, unit.into(), 0, true, sim_world);

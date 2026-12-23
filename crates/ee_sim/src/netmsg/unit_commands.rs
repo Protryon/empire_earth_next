@@ -38,7 +38,7 @@ impl Replaced {
         let source = request.unit;
         let unit = crate::units::uu_body::game::replace_for_owner(owner, request, sim_world);
         if !packed {
-            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player: player };
+            let site = crate::units::uu_world::ClearanceSite::Unpack { source, replacement: unit, player };
             crate::units::uu_ffi::step_aside_in(owner, site, sim_world);
         }
         Self { unit: crate::ids::UnitHandle::opt_u64(unit), packed }

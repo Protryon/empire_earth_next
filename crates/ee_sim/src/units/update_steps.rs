@@ -1,6 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -81,7 +81,7 @@ impl LiveTick<'_> {
 }
 impl LiveUpdate<'_> {
     fn by_handle(&self) -> UnitQueries {
-        UnitQueries { unit: self.queries.unit.handle, class: self.queries.class }
+        UnitQueries { unit: UnitHandle::from_u64(self.queries.unit.handle), class: self.queries.class }
     }
 
     fn note(&self, op: i32, a: i64, b: i64, world: &crate::World) {

@@ -293,7 +293,7 @@ fn resetting_waypoints_and_queues_detaches_goals_before_destruction() {
         panic!()
     };
     assert_eq!((remaining, u.goal_queue_count()), (1, 2));
-    assert_eq!(queue.unit, u.as_handle());
+    assert_eq!(queue.unit, UnitHandle::from_u64(u.as_handle()));
     assert!(matches!(QueueCleanup::pop(&mut u, remaining), QueueCleanup::Excess(_, 0)));
     assert_eq!(u.goal_queue_count(), 1);
 }
@@ -892,7 +892,7 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     use crate::units::{cu_small::ModelPlacement, step::UnitStep};
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    let old = crate::geom::model_handle::ModelHandle::from_raw(1 << 32 | 9);
+    let old = crate::geom::catalog::ModelId::from_raw(9);
     unit.physical_model.model = old;
     unit.physical_model.frame = 4;
     unit.physical_model.scale = 0.5;
@@ -900,7 +900,6 @@ fn reset_keeps_the_old_model_until_release_and_finishes_only_on_the_same_generat
     let (key, handle) = world.units_mut().insert(unit, true);
     let reset =
         PendingModelRelease::begin(UnitStep::new(&mut world, handle, false), Default::default(), false).unwrap();
-    assert_eq!(reset.previous, old);
     assert_eq!(world.units().get(key).unwrap().physical_model.model, old);
     assert!(matches!(reset.finish(&mut world, ModelPlacement::cleared(), 2), QueueCleanup::Done));
     let u = world.units().get(key).unwrap();
@@ -973,13 +972,12 @@ fn free_parts_releases_model_before_verification_and_skips_a_reused_slot() {
     use crate::units::{cu_small::ModelPlacement, eu_more, step::UnitStep};
     let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
-    let old = crate::geom::model_handle::ModelHandle::from_raw(1 << 32 | 9);
+    let old = crate::geom::catalog::ModelId::from_raw(9);
     unit.physical_model.model = old;
     unit.complex.mTurretAngles.push(0.2);
     unit.rts.mIsValid = true;
     let (key, handle) = world.units_mut().insert(unit, true);
     let pending = PendingModelRelease::free_parts(UnitStep::new(&mut world, handle, false));
-    assert_eq!(pending.previous, old);
     let u = world.units().get(key).unwrap();
     assert!(u.complex.mTurretAngles.is_empty());
     assert_eq!(u.physical_model.model, old);

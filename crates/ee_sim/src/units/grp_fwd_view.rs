@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::ffi::UnitLookup;
 use crate::units::{
     uh_body::OrderAction,
@@ -47,7 +47,7 @@ impl crate::units::uh_body::game::UhGame<'_> {
             |order| {
                 crate::units::uh_body::accepts_delivery(
                     order.world,
-                    order.handle,
+                    UnitHandle::opt_u64(order.handle),
                     order.target(site),
                     check_load.then_some(unit),
                 )

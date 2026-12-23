@@ -373,10 +373,12 @@ impl PreparedOrder {
                     sim_world,
                 );
                 let (command, attack) = match order {
-                    Special::Attack { target, .. } => (CombatOrder::Attack { target, flag: true }, true),
+                    Special::Attack { target, .. } => {
+                        (CombatOrder::Attack { target: crate::ids::UnitHandle::from_u64(target), flag: true }, true)
+                    }
                     Special::Location(point) => (CombatOrder::ForcedMove(point), false),
                 };
-                command.assign(owner, actor, sim_world);
+                command.assign(owner, crate::ids::UnitHandle::from_u64(actor), sim_world);
                 cu_body::special_order_action(owner, crate::ids::UnitHandle::from_u64(actor), attack, sim_world);
                 7
             }

@@ -159,7 +159,7 @@ impl<'w> UnitStep<'w> {
             StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
             StepUnit::SavedComplex(id) => {
                 use super::unit_queries::{SavedComplex, UnitAddress};
-                UnitHandle::from_u64(SavedComplex(id).handle(world))
+                SavedComplex(id).handle(world)
             }
             StepUnit::Live(id) => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
         };

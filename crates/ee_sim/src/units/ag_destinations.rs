@@ -8,6 +8,7 @@ use crate::astar::{
     continent_grid::TilePoint,
     world_view::search_terrain,
 };
+use crate::ids::UnitHandle;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 
@@ -69,7 +70,7 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
         if origin == target {
             continue;
         }
-        let Some(j) = slots.iter().position(|s| s.unit != 0 && tile(s) == origin) else { continue };
+        let Some(j) = slots.iter().position(|s| s.unit.is_some() && tile(s) == origin) else { continue };
         let Some(other) = crate::world::UnitView::from_world_handle(world, slots[j].unit) else { continue };
         if !other.is_complex() || unit.class_id() != other.class_id() {
             continue;
@@ -100,8 +101,8 @@ pub(super) fn keep_berths(world: &crate::World, slots: &mut [Slot]) {
             continue;
         }
         let mut view = super::uu_cases::View(world);
-        if super::uu::can_stand_at(&mut view, target, crate::ids::UnitHandle::from_u64(slots[j].unit))
-            && super::uu::can_stand_at(&mut view, origin, crate::ids::UnitHandle::from_u64(slots[i].unit))
+        if super::uu::can_stand_at(&mut view, target, slots[j].unit)
+            && super::uu::can_stand_at(&mut view, origin, slots[i].unit)
         {
             let handle = slots[i].unit;
             slots[i].unit = slots[j].unit;
@@ -133,9 +134,7 @@ pub(super) fn fit_fleet(world: &crate::World, slots: &mut [Slot], click: [f32; 3
     // A single ship may be on an unclassified tile near the border.
     // Grow from the click and let adjust check each mover's own region.
     let target = [click[0].floor() as i32, click[1].floor() as i32];
-    let open = |p: Tile| {
-        super::uu::can_stand_at(&mut super::uu_cases::View(world), p, crate::ids::UnitHandle::from_u64(slots[0].unit))
-    };
+    let open = |p: Tile| super::uu::can_stand_at(&mut super::uu_cases::View(world), p, slots[0].unit);
     let origin = if open(target) {
         target
     } else if let Some(near) = nearest(target, target, 8, open) {
@@ -241,8 +240,8 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
                     continue;
                 }
                 let mut view = super::uu_cases::View(world);
-                if super::uu::can_stand_at(&mut view, p, crate::ids::UnitHandle::from_u64(slots[j].unit))
-                    && super::uu::can_stand_at(&mut view, q, crate::ids::UnitHandle::from_u64(slots[i].unit))
+                if super::uu::can_stand_at(&mut view, p, slots[j].unit)
+                    && super::uu::can_stand_at(&mut view, q, slots[i].unit)
                 {
                     let unit = slots[i].unit;
                     slots[i].unit = slots[j].unit;
@@ -266,7 +265,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
     let mut taken = BTreeSet::new();
     for index in 0..slots.len() {
         let slot = &slots[index];
-        if slot.unit == 0 {
+        if slot.unit.is_none() {
             continue;
         }
         let Some(unit) = crate::world::UnitView::from_world_handle(world, slot.unit) else { continue };
@@ -298,9 +297,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         // A* can finish beside a blocked tile. Avoid assigning that tile as
         // the final land slot in the first place. The placement query honors
         // passable gates, foundations and the mover's terrain upgrades.
-        let standable = |pt| {
-            super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, crate::ids::UnitHandle::from_u64(slot.unit))
-        };
+        let standable = |pt| super::uu::can_stand_at(&mut super::uu_cases::View(world), pt, slot.unit);
         let grid = search_terrain(world);
         let area = |[x, y]: [i32; 2]| grid.map_or(0, |g| region_id_at_in(world, g, TilePoint { x, y }, region));
         let (x, y) = unit.tile_xy();
@@ -311,6 +308,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         let occupied = |[x, y]: Tile| {
             map.tile(x.into(), y.into()).is_some_and(|t| {
                 t.units().iter().any(|&id| {
+                    let id = UnitHandle::from_u64(id);
                     id != slot.unit
                         && moving.as_ref().is_none_or(|units| !units.contains(&id))
                         && world.units().get_by_handle(id).is_some_and(|other| {
@@ -343,7 +341,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
         }
         // Reserve even the slots later in the formation before moving the first member.
         if taken.is_empty() {
-            taken.extend(slots.iter().filter(|s| s.unit != 0).map(tile));
+            taken.extend(slots.iter().filter(|s| s.unit.is_some()).map(tile));
         }
         // Do not route through the crowded slot to find a replacement on
         // its far side. Keep searching around it for the nearest free tile.
@@ -501,7 +499,7 @@ mod tests {
             u.rts.mTileY = 5;
             u.unit.mUnitClass = Some(id);
             let (_, unit) = world.units_mut().insert(u, true);
-            Slot { unit, position: [7.5, 5.5, 0.0], heading: 1.0 }
+            Slot { unit: UnitHandle::from_u64(unit), position: [7.5, 5.5, 0.0], heading: 1.0 }
         });
         (world, slots)
     }
@@ -534,7 +532,7 @@ mod tests {
                     ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
                     ship.unit.mUnitClass = class;
                     let (_, unit) = world.units_mut().insert(ship, true);
-                    Slot { unit, position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
+                    Slot { unit: UnitHandle::from_u64(unit), position: [20.5, 20.5 - i as f32, 0.], heading: 1. }
                 })
                 .collect();
             fit_fleet(&world, &mut fleet, [20.5, 20.5, 0.]);
@@ -814,14 +812,14 @@ mod tests {
         slots[1].position = [7.875, 5.25, 0.];
         slots[2].position = [8.5, 5.25, 0.];
         let mut group = slots.to_vec();
-        group.push(Slot { unit: extra, position: [8.5, 4.625, 0.], heading: 1. });
+        group.push(Slot { unit: UnitHandle::from_u64(extra), position: [8.5, 4.625, 0.], heading: 1. });
         for (slot, y) in group[1..].iter().zip([5, 4, 6]) {
             let u = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
             u.rts.mTileX = 7;
             u.rts.mTileY = y;
             u.unit.mHitPoints = 10;
             u.complex.mIsCollidable = 1;
-            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit);
+            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(UnitHandle::opt_u64(slot.unit));
         }
         let planned = group.clone();
         adjust(&world, &mut group, true);

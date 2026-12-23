@@ -50,12 +50,6 @@ pub(super) enum NodeEdit {
 }
 
 impl NodeEdit {
-    #[cfg(not(test))]
-    pub(super) fn clear(model: super::cu_life::PendingModelRelease) -> Self {
-        let cleared = model.clear_model();
-        Self::Cleared(model, cleared)
-    }
-
     pub(super) fn apply(self, mut step: super::step::UnitStep<'_>, last: bool, retire_base: bool) -> NodeRelease {
         let unit = step.handle;
         let key = match self {

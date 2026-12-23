@@ -161,7 +161,7 @@ fn gather_next_tree<H: GtHost + ?Sized>(
         h.prepare(unit, resource, true, sim_world);
         return None;
     }
-    let Some((mut walk, mut probe)) = h.map(|map| Walk::start(map, unit, resource), sim_world) else { return None };
+    let (mut walk, mut probe) = h.map(|map| Walk::start(map, unit, resource), sim_world)?;
     loop {
         let available = h.has_gather_point(unit, probe, sim_world);
         match h.map(
@@ -302,7 +302,7 @@ pub(crate) mod game {
         fn has_gather_point(&mut self, unit: Option<UnitHandle>, probe: Probe, sim_world: &crate::World) -> bool {
             crate::units::ucn_noted::has_gather_point(
                 self.owner,
-                crate::units::unit_queries::UnitQueries { class: probe.class, unit: UnitHandle::opt_u64(unit) },
+                crate::units::unit_queries::UnitQueries { class: probe.class, unit },
                 UnitHandle::opt_u64(probe.tree),
                 sim_world,
             )

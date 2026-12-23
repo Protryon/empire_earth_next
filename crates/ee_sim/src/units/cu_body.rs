@@ -41,7 +41,7 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub struct AnimationModel {
     pub(super) handle: u64,
     #[cfg(not(test))]
-    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
 
 impl AnimationModel {
@@ -53,7 +53,7 @@ impl AnimationModel {
         Self {
             handle: graphic,
             #[cfg(not(test))]
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
         }
     }
 }
@@ -64,7 +64,7 @@ impl AnimationModel {
         if self.handle == 0 {
             return None;
         }
-        self.graphics.fields(self.handle)
+        self.graphics.fields(self.handle).copied()
     }
 }
 
@@ -1437,11 +1437,7 @@ pub fn kill<H: CuHost + ?Sized>(
 /// `for (i = 0; i < mGoalQueues.size(); i++) ClearGoalQueue(i)` (the size asked each pass)
 fn clear_goal_queues<H: CuHost + ?Sized>(h: &mut H, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
     #[cfg(not(test))]
-    super::cu_small::clear_actor_queues(
-        h,
-        super::goals::QueueActor::Listed { unit: UnitHandle::opt_u64(unit), complex_only: false },
-        sim_world,
-    );
+    super::cu_small::clear_actor_queues(h, super::goals::QueueActor::Listed { unit, complex_only: false }, sim_world);
     #[cfg(test)]
     super::cu_small::clear_all_goal_queues(h, unit, sim_world);
 }
@@ -1819,9 +1815,7 @@ struct Product {
 
 impl Product {
     fn admit(t: super::unit_queries::Target<'_>, node: u64) -> Option<Self> {
-        let Some((_, class, scale)) =
-            super::tech_cases::ProductStats(node).resolve(t.world, UnitHandle::from_u64(t.handle))
-        else {
+        let Some((_, class, scale)) = super::tech_cases::ProductStats(node).resolve(t.world, t.handle) else {
             return Some(Self { scale: 1., citizen: false });
         };
         Self::admit_class(t, class, scale)
@@ -2413,12 +2407,12 @@ enum ActionRecipient {
 }
 
 impl super::unit_queries::UnitAddress for ActionRecipient {
-    fn handle(self, world: &crate::World) -> u64 {
+    fn handle(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
             Self::Saved(id) => super::unit_queries::SavedComplex(id).handle(world),
-            Self::Order { id, .. } => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
-            Self::Part(part) => UnitHandle::opt_u64(super::rec::complex_of(world, part)),
-            Self::Actor(unit) => UnitHandle::opt_u64(unit),
+            Self::Order { id, .. } => UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, id)),
+            Self::Part(part) => super::rec::complex_of(world, part),
+            Self::Actor(unit) => unit,
         }
     }
 }
@@ -2428,8 +2422,10 @@ impl ActionRecipient {
         use super::unit_queries::UnitAddress;
         let handle = self.handle(world);
         match self {
-            Self::Order { .. } if handle == 0 => None,
-            Self::Order { linked: true, .. } => Some(super::uck_kinds::ActionChange::for_part(world, handle)),
+            Self::Order { .. } if handle.is_none() => None,
+            Self::Order { linked: true, .. } => {
+                Some(super::uck_kinds::ActionChange::for_part(world, UnitHandle::opt_u64(handle)))
+            }
             _ => Some(super::uck_kinds::ActionChange::for_unit(world, handle)),
         }
     }

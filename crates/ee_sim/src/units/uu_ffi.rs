@@ -349,7 +349,7 @@ impl ResourceSearch {
         let spots = ResourceSpots::collect(&mut reader, resource, &mut tiles, step.world);
         let mut units = Vec::new();
         let occupants = UnitsOn::collect(&mut reader, &tiles, &mut units, step.world);
-        Some(Some(Self { resource: resource, tiles, spots, units, occupants }))
+        Some(Some(Self { resource, tiles, spots, units, occupants }))
     }
 
     pub(super) fn record(self, world: &crate::World) -> (Option<UnitHandle>, Vec<u64>) {

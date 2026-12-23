@@ -61,8 +61,8 @@ impl ChecksumParts {
         let groups = if flags & (0x200 | 0x40) != 0 {
             use super::group_obj::PlayerGroups;
             match view {
-                Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.handle()), flags),
-                None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.as_handle()), flags),
+                Some(view) => PlayerGroups::sync_checksum(world, view.published_players().map(|p| p.key()), flags),
+                None => PlayerGroups::sync_checksum(world, world.players().map(|(_, p)| p.handle()), flags),
             }
         } else {
             0
@@ -117,6 +117,7 @@ impl ChecksumParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     #[test]
     fn replay_distinguishes_equal_sums_with_different_random_inputs() {
@@ -156,7 +157,10 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mUnitID = 19;
         let handle = world.units_mut().insert(unit, true).1;
-        let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
+        let active = world.groups_mut().alloc(crate::world::group::Group {
+            units: vec![UnitHandle::from_u64(handle).unwrap()],
+            ..Default::default()
+        });
         p.objects.mActiveGroup = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
         world.restore_gameplay_seed(9);

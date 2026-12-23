@@ -111,7 +111,7 @@ pub(crate) fn saved_order_unit(world: &World, id: u32) -> Option<UnitHandle> {
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
 /// header may point at a staged player, so use the actual slot in mPlayers.
 pub fn world_unit_in(w: &World, id: u32) -> Option<UnitHandle> {
-    let Some(view) = crate::world::WorldView::header_of(w) else { return None };
+    let view = crate::world::WorldView::header_of(w)?;
     world_unit_in_view(w, view, id)
 }
 
@@ -120,7 +120,7 @@ pub(crate) fn world_unit_in_view(w: &World, view: crate::world::WorldView<'_>, i
     if index as u64 >= view.num_players() {
         return None;
     }
-    let Some(player) = view.in_arena(w).player(index) else { return None };
+    let player = view.in_arena(w).player(index)?;
     let bucket = player.player().buckets[id as usize & 0x7f];
     UnitHandle::from_u64(crate::units::player_units::find_bucket_unit(w.units(), bucket, id) as u64)
 }
@@ -227,14 +227,14 @@ impl View<'_> {
 
 impl Records for View<'_> {
     fn top_point(&mut self, unit: Option<UnitHandle>) -> Option<[f32; 3]> {
-        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+        self.0.graphics().top_point(self.graphic_handle(unit))
     }
     fn box_top(&mut self, unit: Option<UnitHandle>) -> [f32; 3] {
         let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: Option<UnitHandle>, player: Option<PlayerHandle>) -> u32 {
         use crate::units::player::PlayerQuery;
@@ -266,7 +266,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).map_or(0, |u| u.unit.mResourceAmount as i32)
     }
     fn complex(&mut self, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-        unit_in(self.0, unit).map_or(None, |u| u.unit.mComplexUnit.and_then(|id| self.0.units().key_of(id)))
+        unit_in(self.0, unit).and_then(|u| u.unit.mComplexUnit.and_then(|id| self.0.units().key_of(id)))
     }
     fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
         PlayerHandle::from_u64(player_handle_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer)) as u64)

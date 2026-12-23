@@ -68,7 +68,7 @@ fn unload_point(world: &World, goal: Option<crate::ids::GoalId>) -> [f32; 3] {
 #[derive(Clone, Copy)]
 pub(crate) struct MarkerOrder {
     pub group: crate::ids::GroupId,
-    pub target: u64,
+    pub target: Option<crate::ids::UnitHandle>,
     pub player_id: u32,
     pub command: i32,
     pub queue: i32,
@@ -86,7 +86,7 @@ impl MarkerOrder {
         use MarkerPlacement::*;
         let mut out = Vec::new();
         let Some(members) = world.groups().get(group) else { return out };
-        if members.formation == 0 || members.units.is_empty() {
+        if members.formation.is_none() || members.units.is_empty() {
             return out;
         }
         let formation = crate::units::group_obj::marker_formation(world, group);
@@ -137,7 +137,7 @@ impl MarkerOrder {
                         return out;
                     }
                 }
-                _ if target != 0 => {
+                _ if target.is_some() => {
                     if kind == Kind::kGoalBuildRepair as u8
                         || kind == Kind::kGoalGather as u8
                         || kind == Kind::kGoalLoadGarrison as u8
@@ -182,6 +182,7 @@ impl MarkerOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::location::EeUnitsLocationGoal;
     use crate::world::{outputs::Output, Group};
 
@@ -199,7 +200,11 @@ mod tests {
         unit.owned_goal_queue_mut(1).unwrap().goals.push(Some(goal));
         let (id, handle) = world.units_mut().insert(unit, false);
         let formation = crate::formations::units::formation_new_in(&mut world, 0);
-        let group = world.groups_mut().alloc(Group { formation, units: vec![handle], ..Default::default() });
+        let group = world.groups_mut().alloc(Group {
+            formation,
+            units: vec![UnitHandle::from_u64(handle).unwrap()],
+            ..Default::default()
+        });
         (world, group, id, handle, goal)
     }
 
@@ -210,7 +215,8 @@ mod tests {
         let current = world.groups_mut().alloc(group);
         assert_eq!(stale.index(), current.index());
         assert_ne!(stale.gen(), current.gen());
-        let markers = |group| MarkerOrder { group, target: 0, player_id: 4, command: 0xba, queue: 1 }.collect(&world);
+        let markers =
+            |group| MarkerOrder { group, target: None, player_id: 4, command: 0xba, queue: 1 }.collect(&world);
         assert!(markers(stale).is_empty());
         assert_eq!(markers(current).len(), 1);
     }
@@ -221,7 +227,7 @@ mod tests {
         let count = world.goals().counter();
         let before = world.units().get(id).unwrap().owned_goal_queue(1).unwrap().clone();
         for _ in 0..2 {
-            MarkerOrder { group, target: 0, player_id: 4, command: 0xba, queue: 1 }.publish(&mut world);
+            MarkerOrder { group, target: None, player_id: 4, command: 0xba, queue: 1 }.publish(&mut world);
         }
         let mut delayed = world.take_outputs().unwrap();
         delayed.pop().unwrap();
@@ -244,7 +250,9 @@ mod tests {
     #[test]
     fn delayed_target_cannot_follow_a_reused_unit_slot() {
         let (mut world, group, id, handle, _) = fixture();
-        let markers = MarkerOrder { group, target: handle, player_id: 7, command: 0xba, queue: 1 }.collect(&world);
+        let markers =
+            MarkerOrder { group, target: UnitHandle::from_u64(handle), player_id: 7, command: 0xba, queue: 1 }
+                .collect(&world);
         let MarkerPlacement::TargetUnit(target) = markers[0].placement else { panic!("target marker") };
         assert_eq!(world.units().handle_of(target), Some(handle));
         world.units_mut().remove(id);
@@ -255,9 +263,9 @@ mod tests {
     #[test]
     fn unload_markers_keep_formation_filter_and_limit() {
         let (mut world, group, id, handle, _) = fixture();
-        world.groups_mut().get_mut(group).unwrap().units = vec![handle; 12];
+        world.groups_mut().get_mut(group).unwrap().units = vec![UnitHandle::from_u64(handle).unwrap(); 12];
         assert_eq!(
-            MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world),
+            MarkerOrder { group, target: None, player_id: 3, command: 0xbb, queue: 1 }.collect(&world),
             vec![
                 GroupMarker {
                     player_id: 3,
@@ -268,6 +276,6 @@ mod tests {
             ]
         );
         world.units_mut().get_mut(id).unwrap().complex.mFormationSlot = 15;
-        assert!(MarkerOrder { group, target: 0, player_id: 3, command: 0xbb, queue: 1 }.collect(&world).is_empty());
+        assert!(MarkerOrder { group, target: None, player_id: 3, command: 0xbb, queue: 1 }.collect(&world).is_empty());
     }
 }

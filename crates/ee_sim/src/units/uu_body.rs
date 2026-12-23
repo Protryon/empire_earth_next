@@ -2134,8 +2134,7 @@ pub mod game {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
             let class = self.read_site(|r| r.unit_class(unit), sim_world);
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
-                let gate =
-                    crate::units::unit_queries::UnitQueries { unit: UnitHandle::opt_u64(unit), class: class.handle };
+                let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,
                     gate,
@@ -2193,10 +2192,11 @@ pub mod game {
             refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
+            let Some(player) = source.player else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-                PlayerHandle::opt_u64(source.player),
-                UnitHandle::opt_u64(source.complex),
+                player,
+                source.complex,
                 sim_world,
             );
         }
@@ -2210,9 +2210,10 @@ pub mod game {
         ) {
             use crate::units::{group_host::GameGroups, group_obj};
             let mut groups = GameGroups::for_owner(self.owner);
+            let Some(unit) = replacement.unwrap_or(unit) else { return };
             match replacement {
-                Some(new) => group_obj::add(&mut groups, group, UnitHandle::opt_u64(new), sim_world),
-                None => group_obj::remove_unit(&mut groups, group, UnitHandle::opt_u64(unit), sim_world),
+                Some(_) => group_obj::add(&mut groups, group, unit, sim_world),
+                None => group_obj::remove_unit(&mut groups, group, unit, sim_world),
             }
         }
 

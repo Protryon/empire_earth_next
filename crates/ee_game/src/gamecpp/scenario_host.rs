@@ -72,10 +72,8 @@ pub(crate) fn present_camera(
                 camera.cinematic_mode(zoom, sim_world);
             }
             for (unit, duration) in keys {
-                let unit = ({
-                    let world = &*sim_world;
-                    ee_sim::units::uu_cases::world_unit_in(world, unit.raw())
-                }) as usize;
+                let unit = ee_sim::units::uu_cases::world_unit_in(sim_world, unit.raw());
+                let unit = ee_sim::ids::UnitHandle::opt_raw(unit);
                 let offset = owner.camera.edit_fields(|fields| fields.mEndOffset);
                 let focus = super::camera_host::unit_point_in(owner, super::records::UnitKey::Handle(unit), sim_world);
                 let key = ee_sim::scenario::media_effects::camera_key(
@@ -266,7 +264,7 @@ fn move_camera_to_start(
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
-    let start = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
+    let start = sim_world.rts_record.mLine.start;
     let zoom = camera_io::scenario_controls(owner).map_or(0., |camera| camera.zoom());
     let speed = gobj::with_settings(|p| p.mSideScrollSpeed);
     let moved = {
@@ -275,7 +273,7 @@ fn move_camera_to_start(
         ee_sim::scenario::manager_compose::move_camera_to_start(&mut m.fields, [start.x, start.y], zoom, speed)
     };
     if let Some([x, y]) = moved {
-        let mut location = crate::gamecpp::records::world_rts(&sim_world.shared).mLine.start;
+        let mut location = sim_world.rts_record.mLine.start;
         location.x = x;
         location.y = y;
         camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_location(location, false, true, sim_world);
@@ -302,7 +300,7 @@ pub(crate) fn update_manager(
         owner,
         shared,
         header.of(sim_world).game_speed(),
-        shared.clock.saved().mTickSeconds,
+        sim_world.saved_physics().mTickSeconds,
     )
     .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
@@ -328,7 +326,7 @@ pub(crate) fn release_media(
     } {
         crate::gamecpp::player_class_media(
             owner,
-            player_at(&sim_world.shared, media.mPlayer as u32 as usize),
+            player_at(sim_world, media.mPlayer as u32 as usize),
             media.mUnitClass,
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
             sim_world,

@@ -2,7 +2,7 @@
 //! owned values so the world borrow ends before actions, sounds or effects run.
 
 use crate::combat::captured::FormulaTrace;
-use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::rec::UnitRef;
 use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
 
@@ -712,10 +712,10 @@ pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 
 
 /// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
-    models: crate::geom::model_library::ModelReader,
+    models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
-    model: Option<crate::geom::model_handle::ModelHandle>,
+    model: Option<crate::geom::catalog::ModelId>,
     frame: u32,
     built: Option<crate::world::unit::ModelVolumes>,
 }
@@ -723,7 +723,7 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            models: world.shared.models.clone(),
+            models: world.graphics().models().clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
@@ -739,7 +739,7 @@ impl SoundView {
             None => self
                 .model
                 .and_then(|id| self.models.info(id))
-                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, viewport, *ortho)),
+                .is_some_and(|info| frame_visible(&self.location, self.scale, info, self.frame, viewport, *ortho)),
         }
     }
 }
@@ -770,8 +770,7 @@ fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = super::uu_body::linked_graphic(world, u, class);
     let sounds = world
-        .shared
-        .graphics
+        .graphics()
         .part(graphic.raw() as u64, u.complex.mAnimation as usize, crate::geom::graphic::Tags::Count)
         .sounds;
     sounds.into_iter().find(|&s| s != 0 && audio.catalog.sample_id(s as usize).unwrap_or(u32::MAX) == sample)
@@ -1107,7 +1106,11 @@ pub trait UcHost {
     }
     #[cfg(test)]
     fn assign_projectile_goal(&mut self, shot: u64, target: u64, point: [f32; 3], sim_world: &mut crate::World) {
-        crate::units::goals::CombatOrder::Launch { target, point }.assign(self.action_owner(), shot, sim_world);
+        crate::units::goals::CombatOrder::Launch { target: UnitHandle::from_u64(target), point }.assign(
+            self.action_owner(),
+            UnitHandle::from_u64(shot),
+            sim_world,
+        );
     }
     #[cfg(test)]
     fn death_sound(&mut self, unit: u64) -> crate::units::audio::Cue {
@@ -2267,7 +2270,7 @@ pub(crate) mod game {
         fn fire_shot(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             crate::units::ucn_noted::fire_shot(
                 self.records.owner,
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 sim_world,
             );
         }

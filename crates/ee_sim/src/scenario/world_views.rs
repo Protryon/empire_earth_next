@@ -1141,7 +1141,7 @@ impl<'a> ScenarioRecords<'a> {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit.raw_u64()))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of
@@ -1154,7 +1154,7 @@ impl<'a> ScenarioRecords<'a> {
 
     #[cfg(not(test))]
     pub(super) fn group_worker(&self, group: crate::ids::GroupId, flags: u32) -> u64 {
-        crate::units::group_obj::find_unit_with_flags(self.world, group, flags)
+        crate::ids::UnitHandle::opt_u64(crate::units::group_obj::find_unit_with_flags(self.world, group, flags))
     }
 
     pub(super) fn group_slot(&self, group: Option<crate::ids::GroupId>, index: u32) -> super::group_orders::GroupSlot {
@@ -1889,6 +1889,8 @@ impl ScenarioRecords<'_> {
 pub(crate) struct ScenarioContext<'w> {
     pub(super) inputs: super::round::OfflineInputs<'w>,
     pub(super) offline_speed: Option<f32>,
+    /// The speed and daylight of the scene's own World when the scene was made, for a capture that finds another one.
+    pub(super) offline_clock: (Option<f32>, bool),
     /// The live physics driver supplies this at scenario admission. Legacy
     /// standalone saves reconstruct it from tick duration and speed.
     pub(super) physics: Option<super::entry::ScenarioPhysics>,
@@ -2043,12 +2045,9 @@ fn capture_clock(
     use crate::scenario::sm_capture::CaptureClock;
     if let (Some(input), Some(shared)) = (scene.offline, scene.shared) {
         // A serializer can replace the session. Only the matching World
-        // owns this scene's clock, otherwise follow its retained publication.
-        let (speed, running) = if std::ptr::eq(shared, world.shared.as_ref()) {
-            (world.standalone_speed(), world.saved_physics().mTimeOfDayRuns)
-        } else {
-            shared.clock.standalone_daylight()
-        };
+        // owns this scene's clock, otherwise use the copy taken with the scene.
+        let own = std::ptr::eq(shared, world.shared.as_ref());
+        let (speed, running) = if own { world.standalone_daylight() } else { scene.offline_clock };
         return CaptureClock {
             time: input.time_of_day,
             speed: scene.offline_speed.or(speed).unwrap_or_default(),

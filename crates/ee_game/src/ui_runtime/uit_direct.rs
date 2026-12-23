@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use crate::gamecpp::records::{self, read_unit_in, UnitKey};
+use ee_sim::ids::UnitHandle;
 
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: usize) -> (f32, f32) {
@@ -318,7 +319,8 @@ pub(crate) fn mg_rally_powers(
             let has = |power: EECivPowerID| ee_sim::units::player_civ::has_power(world.data(), p, power as i32);
             RallyPowers {
                 fanaticism: has(EECivPowerID::kCivPowerFanaticism)
-                    && ee_sim::units::UnitMembership { unit: unit as u64, index: 0x2f }.resolve(world),
+                    && ee_sim::units::UnitMembership { unit: UnitHandle::from_u64(unit as u64), index: 0x2f }
+                        .resolve(world),
                 jit: has(EECivPowerID::kCivPowerJustInTimeManufacturing) && can_rally(world, unit),
                 jit_on: p.fields.mJITManufacturing,
             }
@@ -425,14 +427,14 @@ macro_rules! world_query {
 }
 
 /// `gWorld.mGameScreenActive = active` (the world's record).
-fn set_game_screen_active(active: bool, sim_world: &ee_sim::World) {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mGameScreenActive = active);
+fn set_game_screen_active(active: bool, sim_world: &mut ee_sim::World) {
+    sim_world.world_record.mGameScreenActive = active;
 }
 
-pub(crate) fn ug_screen_active(active: bool, sim_world: &ee_sim::World) {
+pub(crate) fn ug_screen_active(active: bool, sim_world: &mut ee_sim::World) {
     set_game_screen_active(active, sim_world)
 }
-pub(crate) fn uim_screen_active(sim_world: &ee_sim::World) {
+pub(crate) fn uim_screen_active(sim_world: &mut ee_sim::World) {
     set_game_screen_active(true, sim_world)
 }
 

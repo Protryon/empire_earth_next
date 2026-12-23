@@ -264,6 +264,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
@@ -287,7 +288,7 @@ mod tests {
         unit.rts.mPlayer = Some(slot);
         let (id, handle) = world.units_mut().insert(unit, false);
         let group = world.groups_mut().alloc(Default::default());
-        world.groups_mut().get_mut(group).unwrap().units.push(handle);
+        world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);

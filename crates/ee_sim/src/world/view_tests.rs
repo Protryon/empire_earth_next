@@ -5,6 +5,7 @@ use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{ClassView, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::ids::UnitHandle;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use std::rc::Rc;
 
@@ -270,7 +271,7 @@ fn published_influence_is_replaced_without_reusing_other_sessions() {
     map.rts.mSize = 18;
     header.rts.mMap = world.install_map(map) as usize;
     header.rts.mNumPlayers = 2;
-    world.published_rts = Some(WorldView::fixture(&header).fixture_records());
+    world.publish(WorldView::fixture(&header).fixture_records());
     world.create_influence_table();
     let table = world.live_influence.as_mut().unwrap();
     assert_eq!((table.players(), table.region_size()), (2, 9));
@@ -308,7 +309,7 @@ fn reading_handles_and_following_links_does_not_require_a_published_world() {
     let sim_world = &mut crate::World::new();
     let f = fixture(sim_world);
     let published = read_token();
-    assert!(published.view().is_none());
+    assert!(published.header().is_none());
     let handle = published.with_unit(f.soldier_id, |u| u.handle()).unwrap();
     drop(published);
     super::view::RecordRead::scope_for(&crate::units::atc::Fixture, |records| {
@@ -663,7 +664,10 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
 #[test]
 fn group_and_stats_links() {
     let (g, empty) = crate::world::game_hooks::with_world_mut(|w| {
-        (crate::units::group_obj::detached(w, &[0x1000, 0x2000]), crate::units::group_obj::detached(w, &[]))
+        (
+            crate::units::group_obj::detached(w, &[UnitHandle::fixture(0x1000), UnitHandle::fixture(0x2000)]),
+            crate::units::group_obj::detached(w, &[]),
+        )
     });
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mSelectedGroup = Some(g);
@@ -792,7 +796,7 @@ fn bucket_cast_checks_the_entry_not_its_complex_link_or_allocation() {
     player.buckets[7].count = 1;
     record.rts.mPlayers[1] = owner.register_unplaced_player(player).raw();
     record.rts.mNumPlayers = 2;
-    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    owner.publish(WorldView::fixture(&record).fixture_records());
 
     assert_eq!(UnitQuery::WorldId(id).resolve(&owner), Some(handle));
     assert_eq!(super::unit::UnitKey::PlayerBucket(id).resolve(&owner).unwrap().0, part);
@@ -811,7 +815,7 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     record.options.mIsScenarioGame = true;
     let mut owner = crate::World::new();
     let standalone = crate::World::new();
-    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    owner.publish(WorldView::fixture(&record).fixture_records());
     let view = WorldView::from_world(&owner).unwrap();
     let identity = view.handle();
     assert_ne!(identity, 0);
@@ -824,7 +828,7 @@ fn rts_binding_survives_game_clear_and_stays_with_its_owner() {
     assert_eq!(super::view::game_variant_id(&standalone), 0);
     owner.clear();
     assert_eq!(WorldView::from_world(&owner).unwrap().handle(), identity);
-    assert!(read_token().view().is_none());
+    assert!(read_token().header().is_none());
 }
 
 #[test]
@@ -833,7 +837,7 @@ fn shared_data_uses_each_worlds_selected_variant() {
     let mut record = FakeWorld::default();
     record.options.mVariant = 1;
     let mut game = crate::World::new();
-    game.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    game.publish(WorldView::fixture(&record).fixture_records());
     let mut standalone = crate::World::new();
     let mut data = SimulationData::default();
     data.variants.push(EeDataGameVariantFields { mWorkTimeFactor: 1.0, ..Default::default() });
@@ -859,11 +863,11 @@ fn published_variant_zero_overrides_an_installed_nonzero_selection() {
     world.standalone_options =
         Some(crate::app::options_fields::EeAppOptionsFields { mVariant: 4, ..Default::default() });
     assert_eq!(super::view::game_variant_id(&world), 4);
-    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    world.publish(WorldView::fixture(&record).fixture_records());
     assert_eq!(super::view::game_variant_id(&world), 0);
     world.set_game_variant(3);
     assert_eq!(super::view::game_variant_id(&world), 0);
-    world.published_rts = None;
+    world.publication = None;
     assert_eq!(super::view::game_variant_id(&world), 3);
     world.clear();
     assert!(world.standalone_options.is_none());
@@ -878,8 +882,8 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     b.rts.mNumPlayers = 8;
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    first.published_rts = Some(WorldView::fixture(&a).fixture_records());
-    second.published_rts = Some(WorldView::fixture(&b).fixture_records());
+    first.publish(WorldView::fixture(&a).fixture_records());
+    second.publish(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::resolve(&first, handle).unwrap();
     assert_eq!(player.player_handle().raw_u64(), handle.raw_u64());
@@ -891,7 +895,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
         use crate::cp::Selection;
         let seat = cp.select_in(world).map(|(player, _)| PlayerView::from_player(player));
         let publication = super::view::WorldPublication::for_player(seat);
-        publication.read().view().map(|view| view.num_players())
+        publication.view_in(world).map(|view| view.num_players())
     };
     assert_eq!(read(&first, player), Some(3));
     assert_eq!(read(&second, player), None);
@@ -921,7 +925,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
     assert!(!b.game_options().get().mIsScenarioGame);
     assert!(!a.lobby_options().get().mIsScenarioGame);
     assert!(b.lobby_options().get().mIsScenarioGame);
-    assert!(read_token().view().is_none());
+    assert!(read_token().header().is_none());
 }
 
 #[test]
@@ -958,7 +962,7 @@ fn rebuilding_regions_uses_published_slots_and_reverse_herd_then_town_order() {
     record.rts.mPlayers[2] = owner.register_unplaced_player(second).raw();
     record.rts.mPlayers[0] = owner.register_unplaced_player(first).raw();
     record.rts.mNumPlayers = 3;
-    owner.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    owner.publish(WorldView::fixture(&record).fixture_records());
     let mut manager = EeAStarCmRecord::new();
     manager.last_serial = 50;
     assert!(manager.restore_loaded_in(&mut owner, &[0; 8]).is_none());
@@ -981,7 +985,7 @@ fn ai_checksum_follows_the_published_roster_of_the_supplied_arena() {
     record.rts.mNumPlayers = 2;
     record.rts.mPlayers[1] = world.player_by_handle(handle).unwrap().as_handle() as usize;
     assert_eq!(crate::ai::checksum(&world), 0);
-    world.published_rts = Some(WorldView::fixture(&record).fixture_records());
+    world.publish(WorldView::fixture(&record).fixture_records());
     assert_eq!(crate::ai::checksum(&world), 15);
     assert_eq!(crate::ai::checksum(&crate::World::new()), 0);
 }
@@ -1008,7 +1012,10 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = saved;
             let (id, handle) = world.units_mut().insert(unit, true);
-            let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle], ..Default::default() });
+            let group = world.groups_mut().alloc(crate::world::Group {
+                units: vec![UnitHandle::from_u64(handle).unwrap()],
+                ..Default::default()
+            });
             (id, handle, group.to_raw())
         })
     };
@@ -1037,11 +1044,13 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
 
 #[test]
 #[should_panic(expected = "unit and group views require a world owner")]
-fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
+fn a_token_for_outputs_shows_the_header_but_cannot_follow_arena_links() {
     let mut game = FakeWorld::default();
     game.rts.mNumPlayers = 2;
-    let token = WorldRead::records_only(&WorldView::fixture(&game).fixture_records());
-    assert_eq!(token.view().unwrap().num_players(), 2);
+    let mut world = crate::World::new();
+    game.publish_in(&mut world);
+    let token = WorldRead::for_outputs(&world);
+    assert_eq!(token.view_in(&world).unwrap().num_players(), 2);
     let _ = token.with_unit(1_u64, |_| ());
 }
 
@@ -1049,8 +1058,7 @@ fn a_timing_publication_exposes_settings_but_cannot_follow_arena_links() {
 #[should_panic(expected = "nested World access on same thread")]
 fn a_concrete_read_token_still_checks_each_leaf_borrow() {
     let store = crate::world::game_hooks::WorldStore::default();
-    let game = FakeWorld::default();
-    let token = WorldRead::from_store(&store, &WorldView::fixture(&game).fixture_records());
+    let token = WorldRead::from_store(&store);
     store.inspect(|_| {
         let _ = token.with_unit(1_u64, |_| ());
     });
@@ -1062,7 +1070,7 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     let mut world = crate::World::new();
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 37_500,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert_eq!(world.game_time_ms(), 0);
     assert_eq!(world.simulation_time_ms(), 0);
@@ -1076,14 +1084,14 @@ fn installed_time_is_explicit_and_never_replaces_a_live_header() {
     world.set_standalone_rate(4, 1.);
     assert_eq!(world.game_time_ms(), 37_500);
     assert!(world.standalone_match());
-    world.published_rts = Some(WorldView::fixture(&header).fixture_records());
+    world.publish(WorldView::fixture(&header).fixture_records());
     assert!(!world.standalone_match());
     assert_eq!(world.simulation_time_ms(), 37_500);
     assert_eq!(world.game_time_ms(), 0);
-    world.published_rts = None;
+    world.publication = None;
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 37_750,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert_eq!(world.game_time_ms(), 37_750);
 }
@@ -1107,7 +1115,7 @@ fn a_script_command_draws_on_its_world_without_tick_authority() {
 
     let store = Rc::new(WorldStore::default());
     let weak = Rc::downgrade(&store);
-    let token = WorldRead::unpublished().publication().read_for_vm(&weak);
+    let token = super::view::WorldPublication::none().read_for_vm(&weak);
     let vm: &dyn GameWorld = &weak;
     let command = token.script_command(vm).unwrap();
     let owner: &dyn GameWorld = &command;
@@ -1131,6 +1139,6 @@ fn script_commands_reject_another_arenas_player_binding() {
 
     let original = Rc::new(WorldStore::default());
     let replacement = Rc::new(WorldStore::default());
-    let token = WorldRead::unpublished().publication().read_for_vm(&Rc::downgrade(&original));
+    let token = super::view::WorldPublication::none().read_for_vm(&Rc::downgrade(&original));
     let _command = token.script_command(&Rc::downgrade(&replacement));
 }

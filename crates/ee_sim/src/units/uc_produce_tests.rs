@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -112,9 +112,9 @@ impl Production for Mock {
         sim_world: &mut crate::World,
     ) {
         if i64::from(self.class_profile(product.class, sim_world).domains) & MOVEMENT_SEA != 0 {
-            self.aligned.push(product.unit);
+            self.aligned.push(UnitHandle::opt_u64(product.unit));
         }
-        self.cloaked.push(product.unit);
+        self.cloaked.push(UnitHandle::opt_u64(product.unit));
     }
     fn production_site(
         &mut self,
@@ -124,7 +124,7 @@ impl Production for Mock {
     ) -> ProductionSite {
         ProductionSite {
             domains: self.class_profile(made, sim_world).domains,
-            tile: self.tile_coords(producer.unit, sim_world),
+            tile: self.tile_coords(UnitHandle::opt_u64(producer.unit), sim_world),
             size: self.class_profile(producer.class, sim_world).tile_size,
             human: false,
         }
@@ -224,16 +224,17 @@ impl Production for Mock {
             return None;
         }
         if !self.aircraft {
-            let queue =
-                if product.family == FAMILY_HELICOPTER && self.unit_type_id(unit, sim_world) != UNIT_TYPE_NAVY_YARD {
-                    2
-                } else {
-                    1
-                };
+            let queue = if product.family == FAMILY_HELICOPTER
+                && self.unit_type_id(UnitHandle::opt_u64(unit), sim_world) != UNIT_TYPE_NAVY_YARD
+            {
+                2
+            } else {
+                1
+            };
             return Some(ProductionRoute::Place {
                 queue,
                 rings: 5,
-                orientation: match self.first_queued_goal(unit, queue, sim_world) {
+                orientation: match self.first_queued_goal(UnitHandle::opt_u64(unit), queue, sim_world) {
                     None => Orientation::None,
                     Some(first) => Orientation::Goal { first, face: true },
                 },
@@ -242,12 +243,12 @@ impl Production for Mock {
         let boarding = if product.traffic == 0 {
             Boarding::Local { capacity: 8, room: 3 }
         } else {
-            assert_eq!((unit, product.traffic), (1, 2));
+            assert_eq!((unit, product.traffic), (Some(UnitHandle::fixture(1)), 2));
             Boarding::Airport(TrafficLoad { control: crate::ids::AtcId::from_raw(1 << 32 | 2), used: 4, capacity: 8 })
         };
         boarding
             .fits(product.weight, |control| {
-                assert_eq!((unit, control), (1, crate::ids::AtcId::from_raw(1 << 32 | 2)));
+                assert_eq!((unit, control), (Some(UnitHandle::fixture(1)), crate::ids::AtcId::from_raw(1 << 32 | 2)));
                 self.free_checks += 1;
                 3
             })
@@ -701,16 +702,26 @@ fn producer_uses_the_requested_controller_and_preserves_its_generation() {
     product.fields.mWeight = 5;
     let made = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), product);
     assert_eq!(
-        ProductionRoute::read(&world, UnitQueries { unit: producer, class: None }, Some(made), (6, 10), |_| panic!(
-            "over population limit"
-        )),
+        ProductionRoute::read(
+            &world,
+            UnitQueries { unit: UnitHandle::from_u64(producer), class: None },
+            Some(made),
+            (6, 10),
+            |_| panic!("over population limit")
+        ),
         None
     );
     assert_eq!(
-        ProductionRoute::read(&world, UnitQueries { unit: producer, class: None }, Some(made), (5, 10), |id| {
-            assert_eq!(id, Some(control));
-            5
-        }),
+        ProductionRoute::read(
+            &world,
+            UnitQueries { unit: UnitHandle::from_u64(producer), class: None },
+            Some(made),
+            (5, 10),
+            |id| {
+                assert_eq!(id, Some(control));
+                5
+            }
+        ),
         Some(ProductionRoute::Aboard)
     );
     world.atcs_mut().remove(control);
@@ -744,9 +755,13 @@ fn producer_capacity_comes_from_its_class_and_current_cargo_room() {
     ));
     assert!(Boarding::read(&world, producer, None).is_none());
     let read = |population| {
-        ProductionRoute::read(&world, UnitQueries { unit: producer, class: None }, Some(made), (population, 50), |_| {
-            panic!("local hold")
-        })
+        ProductionRoute::read(
+            &world,
+            UnitQueries { unit: UnitHandle::from_u64(producer), class: None },
+            Some(made),
+            (population, 50),
+            |_| panic!("local hold"),
+        )
     };
     assert_eq!(read(47), None);
     assert_eq!(read(46), Some(ProductionRoute::Aboard));
@@ -771,9 +786,13 @@ fn helicopter_order_uses_the_live_navy_yard_class() {
     product.fields.mFamily = FAMILY_HELICOPTER as u32;
     let made = world.unit_classes_mut().insert(ClassId::new(1), product);
     let read = |world: &crate::World| {
-        ProductionRoute::read(world, UnitQueries { unit, class: None }, Some(made), (0, i32::MAX), |_| {
-            panic!("ground placement")
-        })
+        ProductionRoute::read(
+            world,
+            UnitQueries { unit: UnitHandle::from_u64(unit), class: None },
+            Some(made),
+            (0, i32::MAX),
+            |_| panic!("ground placement"),
+        )
     };
     assert_eq!(
         read(&world),
@@ -837,7 +856,8 @@ fn airport_attack_faces_the_live_container_and_ground_search_uses_updated_tiles(
         Orientation::read(&world, Some(class), Some(location)),
         Orientation::Goal { first: location, face: false }
     );
-    let site = ProductionSite::read(&world, UnitQueries { unit: target, class: Some(class) }, None);
+    let site =
+        ProductionSite::read(&world, UnitQueries { unit: UnitHandle::from_u64(target), class: Some(class) }, None);
     assert_eq!((site.tile[1], site.size), (7, 4));
 }
 
@@ -861,7 +881,7 @@ fn spawn_alignment_resumes_with_the_class_and_position_after_movement() {
     ship.fields.mDomains = 4;
     let class = world.unit_classes_mut().insert(slot, ship);
     let (key, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-    let product = UnitQueries { unit, class: Some(class) };
+    let product = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
     let mut alignment = SpawnAlignment::Ship;
     assert!(alignment.next_transform(&world, product, identity()).is_some());
 

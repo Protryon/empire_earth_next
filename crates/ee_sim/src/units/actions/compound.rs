@@ -210,8 +210,18 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
-            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
+            live::start_action(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                i64::from(super::ACTION_IDLE),
+                sim_world,
+            );
+            crate::units::uck_kinds::game::current_action(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                false,
+                sim_world,
+            );
         }
     }
     pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
@@ -225,7 +235,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_rest::find_target_near(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
@@ -254,7 +264,7 @@ impl ActionReads<'_> {
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
                 self.owner,
-                self.host.unit,
+                crate::ids::UnitHandle::opt_u64(self.host.unit),
                 sim_world,
             );
             if storage != 0 {

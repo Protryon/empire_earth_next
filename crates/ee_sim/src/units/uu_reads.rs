@@ -135,14 +135,14 @@ pub fn current_lead_unit_id(world: &crate::World) -> i64 {
         return -1;
     };
     let Some(p) = world.player_by_handle(player) else { return 0 };
-    let unit_id = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
+    let unit_id = |handle: crate::ids::UnitHandle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
     let first = world
         .groups()
         .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
         .and_then(|g| g.units.first())
         .map(|&u| unit_id(u));
-    let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
-    lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
+    let viewed = crate::ids::UnitHandle::from_raw(p.objects.mSelectedViewedUnit.raw());
+    lead_unit_id(first, viewed.map(unit_id)).map_or(-1, i64::from)
 }
 
 /// A volcano clears the footprint before installation. For an even size,

@@ -5,7 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::astar::cm_query::PathRegion;
-use crate::ids::{AreaHandle, UnitClassHandle};
+use crate::ids::{AreaHandle, UnitClassHandle, UnitHandle};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::units::cls_air::{self as air, FlightHost};
@@ -517,13 +517,16 @@ impl ConditionAction {
 }
 
 impl CondHost for ClsGame<'_> {
-    type TriggerRecords<'w> = &'w crate::World;
+    type TriggerRecords<'w> = cond::Records<'w>;
     fn assess<R>(&mut self, decision: impl FnOnce(&mut Self::TriggerRecords<'_>) -> R, sim_world: &crate::World) -> R {
-        super::uu_cases::read_records_in(self.owner, |view| decision(&mut view.0), sim_world)
+        super::uu_cases::read_records_in(self.owner, |view| decision(&mut cond::Records::new(view.0)), sim_world)
     }
 
-    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::TriggerState, sim_world: &mut crate::World) -> bool {
-        active.evaluation.expect("prepared active goal").invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0
+    fn invoke_goal(&mut self, unit: u64, event: u32, active: cond::ActiveGoal, sim_world: &mut crate::World) -> bool {
+        match active.trigger {
+            cond::GoalTrigger::Answered(answer) => answer,
+            cond::GoalTrigger::Call(call) => call.invoke_in(self.owner, (unit, u64::from(event)), sim_world) != 0,
+        }
     }
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
         crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world)
@@ -611,10 +614,10 @@ impl CondHost for ClsGame<'_> {
         ConditionAction::Launch(clearance).run(self, unit, sim_world)
     }
     fn bomb_on_target(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) -> bool {
-        super::ucn_noted::bomb_on_target(self.owner, UnitQueries { class, unit }, sim_world)
+        super::ucn_noted::bomb_on_target(self.owner, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, sim_world)
     }
     fn away_from_goal(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &crate::World) -> bool {
-        super::ucn_noted::away_from_goal(self.owner, UnitQueries { class, unit }, sim_world)
+        super::ucn_noted::away_from_goal(self.owner, UnitQueries { class, unit: UnitHandle::from_u64(unit) }, sim_world)
     }
 }
 

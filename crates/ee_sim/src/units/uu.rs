@@ -168,10 +168,10 @@ pub(crate) fn unit_record(world: &crate::World, obj: Option<UnitHandle>) -> EeUn
         cx: complex.as_ref().map(|c| UuComplexFields::from_fields(c.complex_fields())),
         class_fields: class.as_ref().map(|c| c.unit_class().fields),
         class_obj: class.as_ref().map(|c| c.handle()),
-        complex: complex.map_or(None, |c| UnitHandle::from_u64(c.handle())),
+        complex: complex.and_then(|c| UnitHandle::from_u64(c.handle())),
         own_foundation: u.is_complex() && u.complex_fields().mIsFoundation,
         foundation: complex.is_some_and(|c| c.is_complex() && c.complex_fields().mIsFoundation),
-        player: player.as_ref().map_or(None, |p| PlayerHandle::from_u64(p.handle())),
+        player: player.as_ref().and_then(|p| PlayerHandle::from_u64(p.handle())),
         tile: u.tile_in(world).map_or(0, |t| t.handle()),
         player_id: player.as_ref().map_or(-1, |p| p.id() as i32),
         on_map: u8::from(u.has_tile_node()),
@@ -386,13 +386,8 @@ pub trait PlacementReader {
             .map(|(x, y)| [x, y])
             .collect()
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries<Option<UnitHandle>>, terrain: i32) -> bool;
-    fn terrain_allows(
-        &mut self,
-        at: Tile,
-        tile: u64,
-        actor: super::unit_queries::UnitQueries<Option<UnitHandle>>,
-    ) -> bool;
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool;
+    fn terrain_allows(&mut self, at: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool;
     fn water_flag(&mut self, at: Tile) -> i32;
     fn naval_obstacle(&mut self, at: Tile) -> bool;
     fn airport_facing(&mut self, at: Tile) -> i32;
@@ -432,12 +427,7 @@ pub trait PlacementReader {
 }
 
 impl PlacementReader for super::uu_cases::View<'_> {
-    fn terrain_allows(
-        &mut self,
-        [x, y]: Tile,
-        tile: u64,
-        actor: super::unit_queries::UnitQueries<Option<UnitHandle>>,
-    ) -> bool {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
         if self.0.map().is_some_and(|m| crate::terrain::ground::is_edge_tile(&m.rts, x, y)) {
             return false;
         }
@@ -446,7 +436,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
             .map_or(0, |t| crate::world::TileView::from_tile(t).terrain_type() as i32);
         self.moves_on(actor, terrain)
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries<Option<UnitHandle>>, terrain: i32) -> bool {
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
         let target = actor.resolve(self.0);
         target
             .dispatch()
@@ -509,7 +499,7 @@ impl PlacementReader for super::uu_cases::View<'_> {
             || self.sees_tile(tile, player)
     }
     fn linked_part(&mut self, complex: Option<UnitHandle>, next: bool) -> Option<UnitHandle> {
-        let Some(u) = super::rec::unit_in(self.0, complex) else { return None };
+        let u = super::rec::unit_in(self.0, complex)?;
         UnitHandle::from_u64(self.0.units().handle_of_opt(if next {
             u.complex.mNextPart
         } else {
@@ -594,12 +584,7 @@ impl<H: UuHost> PlacementReader for H {
     fn obstruction_line(&mut self, capture: &super::uu_line::CombatCapture, from: Tile, to: Tile) -> Vec<Tile> {
         self.tile_line(capture, from, to, false, true)
     }
-    fn terrain_allows(
-        &mut self,
-        [x, y]: Tile,
-        tile: u64,
-        actor: super::unit_queries::UnitQueries<Option<UnitHandle>>,
-    ) -> bool {
+    fn terrain_allows(&mut self, [x, y]: Tile, tile: u64, actor: super::unit_queries::UnitQueries) -> bool {
         let sim_world = &mut crate::World::new();
         if self.is_edge_tile(x, y, sim_world) {
             return false;
@@ -607,7 +592,7 @@ impl<H: UuHost> PlacementReader for H {
         let terrain = self.tile_terrain(tile);
         self.moves_on(actor, terrain)
     }
-    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries<Option<UnitHandle>>, terrain: i32) -> bool {
+    fn moves_on(&mut self, actor: super::unit_queries::UnitQueries, terrain: i32) -> bool {
         self.can_move_on_terrain(actor.class, actor.unit, terrain)
     }
     fn water_flag(&mut self, [x, y]: Tile) -> i32 {
@@ -757,7 +742,7 @@ pub trait SearchTerrain: PlacementReader {
         (unit.on_map(), [unit.tile_x(), unit.tile_y()])
     }
     fn unit_point(&mut self, obj: Option<UnitHandle>) -> [f32; 3];
-    fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries<Option<UnitHandle>>) -> bool;
+    fn crosses_trees(&mut self, actor: super::unit_queries::UnitQueries) -> bool;
 }
 
 pub trait SearchHost: UuHost {

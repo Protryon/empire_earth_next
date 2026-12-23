@@ -574,7 +574,7 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     assert!(pending.first.1.is_none());
     let session = Arc::downgrade(&world.shared);
     assert!(Arc::ptr_eq(&pending.recording, &world.shared.recording));
-    assert!(pending.publication.read().view().is_none());
+    assert!(pending.publication.header().is_none());
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);

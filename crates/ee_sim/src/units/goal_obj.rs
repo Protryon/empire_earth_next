@@ -711,7 +711,7 @@ impl<U: super::unit_queries::UnitAddress> GoalMutation for UnloadOrder<U> {
         if !world.goals().executes_orders() {
             return (goal, None);
         }
-        (goal, super::unload::prepare_in(world, (goal, transport), self.tile))
+        (goal, super::unload::prepare_in(world, (goal, UnitHandle::opt_u64(transport)), self.tile))
     }
 }
 
@@ -831,6 +831,29 @@ impl GoalOrder {
     }
 }
 
+/// A goal's answer to a trigger when its record and the units it names hold it: no search, no recorded query and no
+/// change to the world. `None` leaves the trigger to [`GoalAction::Evaluate`], which gives the same answers.
+fn known_answer(world: &World, goal: &crate::world::Goal, unit: &crate::world::Unit, event: u32) -> Option<bool> {
+    use super::rust_goal::{base_condition, GOAL_PATROL};
+    use crate::world::GoalKind;
+    #[cfg(test)]
+    if !world.goals().executes_orders() {
+        return None;
+    }
+    let trigger = i64::from(event);
+    match (goal.kind, &goal.state) {
+        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, trigger),
+        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(trigger),
+        (GOAL_PATROL, _) => Some(base_condition(trigger)),
+        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(trigger) => {
+            Some(base_condition(trigger))
+        }
+        // The combat conditions are recorded.
+        (kind, _) if !world.shared.recording.active() => crate::combat::goals::known_answer(kind, event),
+        _ => None,
+    }
+}
+
 /// Keep the saved goal identity even when its generation has expired. Callers
 /// take only owned condition fields or a prepared operation out of the borrow.
 pub(super) struct GoalLink<'w> {
@@ -871,10 +894,15 @@ impl<'w> GoalLink<'w> {
         self.record.and_then(crate::units::location::movement_of)
     }
 
-    pub(super) fn evaluate(&self, unit: u64, event: u32) -> GoalCall {
-        GoalRecord::from_base(self.world, self.id, self.record)
-            .prepare_targeted(self.id, GoalAction::Evaluate, Some((unit, u64::from(event))))
-            .2
+    /// The goal's answer to a trigger of `unit`, or the call that finds it.
+    pub(super) fn evaluate(&self, unit: &crate::world::Unit, event: u32) -> super::cls_condition::GoalTrigger {
+        use super::cls_condition::GoalTrigger;
+        if let Some(answer) = self.record.and_then(|goal| known_answer(self.world, goal, unit, event)) {
+            return GoalTrigger::Answered(answer);
+        }
+        let targets = Some((unit.as_handle(), u64::from(event)));
+        let record = GoalRecord::from_base(self.world, self.id, self.record);
+        GoalTrigger::Call(record.prepare_targeted(self.id, GoalAction::Evaluate, targets).2)
     }
 
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
@@ -2424,7 +2452,10 @@ mod tests {
                 let (id, handle) = w.units_mut().insert(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
                 u_mut.unit.mComplexUnit = Some(id);
-                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: handle, ..Default::default() }));
+                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                    unit: UnitHandle::from_u64(handle),
+                    ..Default::default()
+                }));
                 handle
             });
             (cell, unit)

@@ -68,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
-    ctx.members(sim_world).get(i as usize).copied().unwrap_or(0) as usize
+    ctx.members(sim_world).get(i as usize).map_or(0, |unit| unit.raw())
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
@@ -412,10 +412,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
-    send(
-        M::kMessageEndCinematic,
-        &[V::float(crate::gamecpp::records::world_fields(&sim_world.shared).mSavedGameSpeed)],
-    );
+    send(M::kMessageEndCinematic, &[V::float(sim_world.world_record.mSavedGameSpeed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
     send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
@@ -673,7 +670,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -686,7 +683,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -1048,7 +1045,7 @@ pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::add_cloak_effect(ui.owner, ee_sim::ids::UnitHandle::from_u64(unit as u64), sim_world)
     }
 }
 pub(crate) fn pt_researched(unit: usize, sim_world: &ee_sim::World) -> i64 {
@@ -1396,7 +1393,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(&sim_world.shared, gate.player as usize) as u64,
+        r::player_at(sim_world, gate.player as usize) as u64,
         sim_world,
     )
 }

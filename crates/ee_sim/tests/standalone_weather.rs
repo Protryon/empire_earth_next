@@ -239,7 +239,6 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
     use ee_sim::units::tick_driver::{CivilizationInputs, TickDriver, WeatherManager};
 
     let session = Session::new();
-    let shared = session.store.shared();
     let mut snow = StormState { fields: new_fields(STORM_SNOW), ..Default::default() };
     snow.fields.mState = 7;
     snow.fields.mNextMoveTime = 1000;
@@ -249,12 +248,12 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
         world.storms.add_state(3, 22, snow);
     });
 
-    assert_eq!(shared.clock.saved().mTickTime, 500.);
+    assert_eq!(session.store.inspect(|world| world.saved_physics()).mTickTime, 500.);
     session.store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved {
             mGameClock: 0.,
             mTicksToProcess: 5,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     reseed(&session.store, 17);
@@ -308,13 +307,13 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
             .store
             .update(|sim_world| paths.after_weather(sim_world).after_area(sim_world).update_units(None, sim_world));
         capture.unwrap();
-        let (completion, ai) = session
-            .store
-            .update(|sim_world| units.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
+        let (completion, ai) = session.store.update(|sim_world| {
+            units.after_effects(sim_world).after_calamities(sim_world).after_log(false, &0, sim_world)
+        });
         assert!(ai.is_none());
         session.store.update(|sim_world| completion.finish(time + 1, sim_world));
     }
-    assert_eq!(shared.clock.saved().mNumTicksDone, 5);
+    assert_eq!(session.store.inspect(|world| world.saved_physics()).mNumTicksDone, 5);
     assert!(session.store.update(World::take_outputs).is_none());
 }
 
@@ -379,7 +378,7 @@ fn deadlines_follow_the_explicit_rate_of_each_standalone_session() {
         let mut schedule = StormSchedule { interval: 100, max_storms: 0, ..Default::default() };
         scene.advance(1, 0, &mut schedule);
         assert_eq!(schedule.next_step, expected);
-        assert_eq!(scene.store.shared().clock.saved().mTickTime, 500.);
+        assert_eq!(scene.store.inspect(|world| world.saved_physics()).mTickTime, 500.);
     }
 }
 
@@ -558,7 +557,7 @@ mod offline_weather {
                     mGameClock: time,
                     mTicksToProcess: ticks,
                     mTimeOfDayRuns: true,
-                    ..world.shared.clock.saved()
+                    ..world.saved_physics()
                 })
             });
             let climate = Climate::install(&store, None).unwrap();
@@ -587,15 +586,14 @@ mod offline_weather {
         fn checkpoint(&self) -> Self {
             let bytes = self.climate.save(&self.store).unwrap();
             let store = Rc::new(WorldStore::new(World::new()));
-            let target = store.shared();
-            let saved = self.store.shared().clock.saved();
+            let saved = self.store.inspect(|world| world.saved_physics());
             store.update(|world| world.install_legacy_physics(saved));
             reseed(&store, seed(&self.store));
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
                 store.update(|world| world.set_standalone_rate(3, 1.5));
             }
-            assert_eq!(target.clock.saved(), saved);
+            assert_eq!(store.inspect(|world| world.saved_physics()), saved);
             assert_eq!(seed(&store), seed(&self.store));
             assert_eq!(climate.save(&store).unwrap(), bytes);
             Self { store, climate, time_of_day: self.time_of_day, yaw: self.yaw }
@@ -687,9 +685,10 @@ mod offline_weather {
                 }
             }
             assert_eq!(live.observation(), replay.observation());
-            let a = live.store.shared();
-            let b = replay.store.shared();
-            assert_eq!(a.clock.saved(), b.clock.saved());
+            assert_eq!(
+                live.store.inspect(|world| world.saved_physics()),
+                replay.store.inspect(|world| world.saved_physics())
+            );
             assert_eq!(seed(&live.store), seed(&replay.store));
             assert_eq!(live.store.update(World::take_outputs), replay.store.update(World::take_outputs));
             // First after request completion, then after a move on a non-due tick.
@@ -698,7 +697,7 @@ mod offline_weather {
                 assert_eq!(live.schedule(), replay.schedule());
             }
         }
-        assert_eq!(live.store.shared().clock.saved().mNumTicksDone, 100);
+        assert_eq!(live.store.inspect(|world| world.saved_physics()).mNumTicksDone, 100);
         assert_eq!(next_effect(&live.store), 3);
         assert_eq!(next_effect(&replay.store), 3);
         assert!(live.tick().is_none());
@@ -801,7 +800,7 @@ fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
     let _ = live.store.update(World::take_outputs);
     live.store.update(|world| world.restore_gameplay_seed(438));
     live.store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 12, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 12, ..world.saved_physics() })
     });
     live.store.update(|world| world.storms.install_manager(1));
     let schedule = StormSchedule { max_storms: 0, ..Default::default() };
@@ -1181,7 +1180,7 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     live.update(|world| roster.install(world)).unwrap();
     live.update(|world| {
         world.set_standalone_rate(1, 1.);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.saved_physics() })
     });
     reseed(&live, 27);
     live.update(|world| world.storms.install_manager(1));
@@ -1267,7 +1266,7 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
                 mTicksToProcess: 1,
                 mTimeOfDayRuns: true,
                 mTimeOfDayStep: 0.125,
-                ..world.shared.clock.saved()
+                ..world.saved_physics()
             });
         });
         let mut file = MemoryBuffer::new(128, true, 1);

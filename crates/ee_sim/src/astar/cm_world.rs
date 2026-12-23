@@ -135,7 +135,7 @@ mod tests {
         }
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: i32::MAX,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
         assert!(tree.created(&mut world, Some(created)).is_none());
@@ -149,7 +149,7 @@ mod tests {
         let (mut world, forest, unit) = fixture();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: 50,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         cm_io::set_forest_next_renewal_in(&mut world, forest, 50);
         assert!(Regrowth::begin(&mut world, unit, None).is_none());
@@ -162,7 +162,7 @@ mod tests {
         world.draw();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: 17_123,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         let mut expected = URandom::new(world.gameplay_seed());
         let renewal = 17_123 + expected.generate_int(125_000, 275_000);

@@ -1111,7 +1111,7 @@ where
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record(sim_world);
                 let Some(sample) = wait.finish(owner, sim_world) else { return Some(Ok(None)) };
-                self.stage = ClaimStage::Detach(Some(WaitingSearch { old: old, units, sample }));
+                self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
             }
             ClaimCall::Wake(unit, waiting) => {
                 #[cfg(not(test))]
@@ -1440,7 +1440,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(
 ) {
     let index = index as u32;
     let (unit, _) = super::goals::QueuePass::abandon(index as usize).run_for(h.world_owner(), source, sim_world);
-    finish_queue_clear(h, UnitHandle::from_u64(unit), index, sim_world);
+    finish_queue_clear(h, unit, index, sim_world);
 }
 
 #[cfg(test)]

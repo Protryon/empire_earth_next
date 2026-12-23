@@ -1,7 +1,7 @@
 //! Live aircraft interactions. Each goal, path, animation or traffic call runs
 //! after any unit and class reads that supply its arguments have finished.
 use super::*;
-use crate::ids::{AtcId, GoalId, UnitClassHandle};
+use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
 use crate::units::eu_more::UnitRecords;
 
 use crate::units::rust_goal::*;
@@ -292,7 +292,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
     fn return_to_airport(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
         ucn_noted::return_to_airport(
             self.records.owner,
-            crate::units::unit_queries::UnitQueries { class, unit },
+            crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
             sim_world,
         );
     }

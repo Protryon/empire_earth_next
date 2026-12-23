@@ -380,13 +380,13 @@ fn installed_target_search_snapshots_only_its_regions_and_the_tick_permutation()
     world.set_standalone_rate(2, 1.);
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mTickRandom: 9,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     let source = SearchGrid::read(&world, area);
     world.map_mut().unwrap().unit_regions_mut().unwrap().add(2, 1, UnitHandle::from_raw(15));
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mTickRandom: 2,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
 
     let grid = source.regions().unwrap();
