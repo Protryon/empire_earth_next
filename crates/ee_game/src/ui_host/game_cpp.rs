@@ -177,8 +177,11 @@ impl ShimArg for crate::ui_runtime::ui_objects::QueuedDialog {}
 #[cfg(test)]
 impl ShimArg for crate::ui_runtime::ui_thread::LobbyUpdate {}
 #[cfg(test)]
+impl ShimArg for CivQuestion {}
+#[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
+use crate::civilization::civ_whole::CivQuestion;
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
@@ -1759,7 +1762,7 @@ shims! {
     fn cbh_sound_unload(sound: u32) = civ_direct::cbh_sound_unload;
     fn cbh_sound_play(sound: u32) = civ_direct::cbh_sound_play;
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
-    fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) = civ_direct2::cbh_question;
+    fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
     fn cbh_f_volume() = civ_direct2::cbh_f_volume;
     fn cbh_f_directory(text: EeScreensShimText) = civ_direct2::cbh_f_directory;

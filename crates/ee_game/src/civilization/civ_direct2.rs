@@ -7,6 +7,7 @@ use ee_base::fs::spec::FileSpec;
 use ee_base::fs::{self, FileHandle};
 use ee_base::ustring::startup_path;
 
+use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimFileOut, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_base::fs::ResultCode as _;
@@ -311,14 +312,11 @@ pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     shim_out(out, &ee_data::text::quote_text(raw_bytes(&text)));
 }
 
-pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
+pub(crate) fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) {
     use crate::menu::dialog::request::{Answer, Question, Request};
-    if answer > 2 {
-        return;
-    }
     let b = raw_bytes(&text);
     let line = ee_base::ustring::until_nul(b);
-    let yes = Question::Civilization { which: i64::from(answer), form };
+    let yes = Question::Civilization { question, form };
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
