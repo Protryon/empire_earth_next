@@ -38,6 +38,11 @@ removed 212 repetitions and five redirects in 16 full
 games. Classic added four more Town Centers and finished
 with ten more workers but lost 59 more citizens in combat
 and deposited 10,577 less. The change is experimental.
+A [narrower rule](CLASSIC_CAPITOL_CREWS.md#preserve-the-first-destination)
+prevented all five redirects. It left orders to the same
+building alone. Only four maps changed, with 17 fewer citizen
+deaths and 118 more soldiers at the end. All four belonged
+to the six games used to select the rule.
 
 ## Simulator timing
 
