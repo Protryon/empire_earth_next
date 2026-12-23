@@ -243,7 +243,8 @@ pub trait SessHost {
     fn set_slot(&mut self, player: PlayerHandle, slot: u8, sim_world: &mut crate::World);
     fn set_firewall(&mut self, player: PlayerHandle, behind: bool, sim_world: &mut crate::World);
     fn set_player_name(&mut self, player: PlayerHandle, m: u64, world: &mut crate::World);
-    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut crate::World);
+    /// Player `index` back in the game as `slot`, if its seat waits for it ([`take_waiting_seat`]).
+    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut crate::World) -> bool;
     fn remove_player(&mut self, index: u32, sim_world: &mut crate::World);
     fn execute_selection(&mut self, m: u64, sim_world: &mut crate::World);
 
@@ -810,6 +811,16 @@ fn communications_tick<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_wor
     }
 }
 
+/// A player who comes back after a change of host gets the seat of a human who has none yet. The new host took the
+/// players' numbers away when it took over, so a computer's seat, its own and one already taken again stay.
+pub fn take_waiting_seat(player: &mut crate::world::Player, slot: u8) -> bool {
+    let waits = !player.objects.mHumanPlayer.is_null() && player.rts.mSlot == SLOT_NONE;
+    if waits {
+        player.rts.mSlot = slot;
+    }
+    waits
+}
+
 /// `EEServer::ProcessSystemMessage`: ping answers (sent on as quality stats), communications ticks, join requests,
 /// disconnections (the player removed), reconnections; load/save and lag messages execute.
 pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
@@ -845,7 +856,9 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
         NE_RECONNECTION_REQUEST => {
             let player = s.h.value(m, 1);
             let origin = s.h.origin(m);
-            s.h.reconnect(player, origin, sim_world);
+            if !s.h.reconnect(player, origin, sim_world) {
+                s.h.unregister(origin);
+            }
         }
         MSG_NEW_EDICT_ENACTED => {}
         MSG_LOAD_OR_SAVE | MSG_LAG_STATUS => {
@@ -1807,7 +1820,10 @@ mod tests {
         fn set_slot(&mut self, _: PlayerHandle, _: u8, _sim_world: &mut crate::World) {}
         fn set_firewall(&mut self, _: PlayerHandle, _: bool, _sim_world: &mut crate::World) {}
         fn set_player_name(&mut self, _: PlayerHandle, _: u64, _: &mut crate::World) {}
-        fn reconnect(&mut self, _: usize, _: u8, _sim_world: &mut crate::World) {}
+        fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut crate::World) -> bool {
+            let id = crate::ids::PlayerId::from_index(index);
+            id.and_then(|id| sim_world.player_mut(id)).is_some_and(|player| take_waiting_seat(player, slot))
+        }
         fn remove_player(&mut self, _: u32, _sim_world: &mut crate::World) {}
         fn execute_selection(&mut self, m: u64, _sim_world: &mut crate::World) {
             self.events.push(Event::Selection(m));
@@ -2049,6 +2065,34 @@ mod tests {
         let mut h = script();
         h.message_type = super::super::bodies::t::PATH_TO;
         assert!(filter_input(&mut Session::new(&mut h, true), 77, |_| panic!("unexpected world edit")));
+    }
+
+    /// Player 1 is the new host, 2 and 3 were in the game, 4 is a computer.
+    #[test]
+    fn a_returning_player_gets_only_a_seat_that_waits() {
+        use crate::ids::PlayerId;
+        let mut world = crate::World::new();
+        for (index, slot, human) in
+            [(1, SLOT_SERVER, true), (2, SLOT_NONE, true), (3, SLOT_NONE, true), (4, SLOT_NONE, false)]
+        {
+            let mut player = Box::new(crate::world::Player::new());
+            player.rts.mSlot = slot;
+            if human {
+                player.objects.mHumanPlayer = crate::ids::HumanPlayerHandle::from_raw(1);
+            }
+            assert!(world.set_player(PlayerId::new(index).unwrap(), player).is_none());
+        }
+        // (the player asked for, the connection, whether it is taken)
+        for (index, slot, taken) in
+            [(1, 0, false), (4, 0, false), (2, 0, true), (2, 1, false), (3, 1, true), (0, 2, false), (99, 2, false)]
+        {
+            let mut h = script();
+            (h.message_type, h.origin, h.values[1]) = (NE_RECONNECTION_REQUEST, slot, index);
+            system_message(&mut Session::new(&mut h, true), 77, &mut world);
+            assert_eq!(h.unregistered, (!taken).then_some(slot), "player {index}, connection {slot}");
+        }
+        let slots = [1, 2, 3, 4].map(|i| world.player(PlayerId::new(i).unwrap()).unwrap().rts.mSlot);
+        assert_eq!(slots, [SLOT_SERVER, 0, 1, SLOT_NONE]);
     }
 
     #[test]

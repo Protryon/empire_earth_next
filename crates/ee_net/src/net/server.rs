@@ -1175,6 +1175,7 @@ impl<H: ServerHost> Server<H> {
                 let _l = self.sct_lock.lock();
                 if self.reconnect_count.load(SeqCst) < self.wait_for_reconnects_time.load(SeqCst)
                     && self.game_state.load(SeqCst) == STATE_OPEN
+                    && !self.mm().is_registered(connection)
                 {
                     self.mm().register_slot(self.msg_slot(m));
                     if self.host.msg_get(m, RECONNECTION_REQUEST_CT) < self.lowest_reconnect_ct.load(SeqCst) {
@@ -1190,6 +1191,10 @@ impl<H: ServerHost> Server<H> {
                     let _ = self.mm().send_to(response, slot, true);
                     self.host.process_system_message(m);
                     self.host.msg_dereference(m);
+                    // the game took the seat away again: it was not the player's to have
+                    if !self.mm().is_registered(slot) {
+                        return;
+                    }
                     let count = self.reconnect_count.fetch_add(1, SeqCst).wrapping_add(1);
                     if count == self.wait_for_reconnects_time.load(SeqCst) {
                         self.comms.set(BaseField::NumHumanPlayers, (count as u8).wrapping_add(1) as u32);

@@ -416,13 +416,13 @@ impl SessHost for session_objs::Frame {
         let bytes = super::mrecord::string(m as P);
         super::records::with_player_mut(player, |p| p.names.mHumanName.assign_bytes(&bytes), sim_world);
     }
-    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) {
+    fn reconnect(&mut self, index: usize, slot: u8, sim_world: &mut ee_sim::World) -> bool {
         let _world = super::WorldReadGuard::acquire();
-        super::records::with_player_mut(
-            crate::gamecpp::records::player_in(sim_world, index),
-            |p| p.rts.mSlot = slot,
-            sim_world,
-        );
+        if index >= sim_world.rts_record.mNumPlayers as usize {
+            return false;
+        }
+        let Some(player) = crate::gamecpp::records::player_in(sim_world, index) else { return false };
+        super::records::with_player_mut(player, |p| ee_sim::netmsg::session::take_waiting_seat(p, slot), sim_world)
     }
     fn remove_player(&mut self, index: u32, sim_world: &mut ee_sim::World) {
         use ee_sim::units::player_diplomacy::Departure;
