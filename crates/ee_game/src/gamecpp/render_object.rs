@@ -293,8 +293,8 @@ pub fn frame_clocks_and_camera(
     let now = now();
     let elapsed = now.wrapping_sub(last) as f32;
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let manager = sim_world.world_record.mEnvironmentManager as P;
-    let wind = sim_world.environments.get(manager).expect("live weather").mWind;
+    let weather = sim_world.world_record.mEnvironmentManager.and_then(|manager| sim_world.environments.get(manager));
+    let wind = weather.expect("live weather").mWind;
     let (grid, zoom) = frame_scene.clocks(|c| {
         c.scene_last = Some(now);
         (c.grid_phase, c.letterbox_zoom)

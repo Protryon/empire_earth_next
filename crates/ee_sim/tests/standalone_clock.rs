@@ -4,6 +4,11 @@ use ee_sim::units::physics_tick::PhysicsTick;
 use ee_sim::{world::restore::Restorable, World};
 use std::rc::Rc;
 
+/// The weather manager a test numbers so.
+fn weather_key(number: usize) -> ee_sim::ids::EnvironmentHandle {
+    ee_sim::ids::EnvironmentHandle::from_raw(number).expect("0 is no handle")
+}
+
 #[test]
 fn resumes_debt_and_timer_phase_with_independent_random_streams() {
     let mut live = World::new();
@@ -176,7 +181,7 @@ fn turn_checkpoint_keeps_the_next_daylight_action_and_owed_tick() {
     for cut in 0..bytes.len() {
         assert!(Server::restore_turn(&restored, &bytes[..cut], None).is_err());
     }
-    assert!(Server::restore_turn(&restored, &bytes, Some((1, 4))).is_err());
+    assert!(Server::restore_turn(&restored, &bytes, Some((weather_key(1), 4))).is_err());
     let mut resumed = Server::restore_turn(&restored, &bytes, None).unwrap();
     restored.inspect(|w| assert_eq!((w.collision_settings, w.collision_period()), (settings, 7)));
     assert_eq!(resumed.checkpoint_turn(&restored).unwrap(), bytes);

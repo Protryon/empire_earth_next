@@ -114,9 +114,9 @@ pub struct EeWorldFields {
     pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
     pub mScenarioManager: usize,
-    pub mEnvironmentManager: usize,
+    pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     /// the saved calamities (its +0xc is the contagion manager)
-    pub mCalamityHelper: usize,
+    pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
     /// all 1
     pub mUB30: [i32; 10],
     /// 2
@@ -179,9 +179,9 @@ pub struct EeGameStateFields {
     /// `Create`: new EEMap
     pub mMap: usize,
     pub mScenarioManager: usize,
-    pub mEnvironmentManager: usize,
+    pub mEnvironmentManager: Option<crate::ids::EnvironmentHandle>,
     pub mEffectManager: usize,
-    pub mCalamityHelper: usize,
+    pub mCalamityHelper: Option<crate::ids::CalamityHelperHandle>,
     /// `Init`: 1.0
     pub mZoom: f32,
     /// `Init`: 0.35
@@ -303,9 +303,9 @@ impl Default for EeGameStateFields {
         Self {
             mMap: 0,
             mScenarioManager: 0,
-            mEnvironmentManager: 0,
+            mEnvironmentManager: None,
             mEffectManager: 0,
-            mCalamityHelper: 0,
+            mCalamityHelper: None,
             mZoom: 0.0,
             mTimeOfDay: 0.0,
             mGameSpeed: 0.0,
@@ -356,8 +356,8 @@ impl Default for EeWorldFields {
             mEffectManager: 0,
             mReservedInfluenceTable: 0,
             mScenarioManager: 0,
-            mEnvironmentManager: 0,
-            mCalamityHelper: 0,
+            mEnvironmentManager: None,
+            mCalamityHelper: None,
             mUB30: [0; 10],
             mUB58: 0,
             mReservedAreaIds: [0; 2],
