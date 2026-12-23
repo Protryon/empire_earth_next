@@ -1783,7 +1783,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
             &mut io,
             sim_world
         )) as u64,
-        installed
+        installed.raw_u64()
     );
     assert_eq!(&io.i[..2], &[17, 24]);
     assert_eq!(
