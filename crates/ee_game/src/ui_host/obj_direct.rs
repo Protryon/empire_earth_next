@@ -4,6 +4,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::GeRectangle;
 use ee_base::plat_winit::GameWindow;
 
@@ -115,25 +116,20 @@ pub(crate) fn view_bottom() -> f32 {
 // ---- the game UI manager's forms (`EEUIManager`'s record: ui_objects.rs)
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
-fn main_form() -> usize {
-    crate::ui_runtime::ui_objects::main_game_word()
+fn main_form() -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::main_game_form()
 }
 
-pub(crate) fn uim_main_form() -> usize {
+pub(crate) fn uim_main_form() -> Option<FormKey> {
     main_form()
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
-pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> usize {
-    crate::ui_runtime::ui_objects::manager_for(manager)
-        .map_or(0, |m| crate::ui_runtime::world_form::FormKey::word(m.editor_form()))
+pub(crate) fn um_editor_form(manager: crate::ui_runtime::ui_objects::ManagerKey) -> Option<FormKey> {
+    crate::ui_runtime::ui_objects::manager_for(manager)?.editor_form()
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> crate::hud::main_form::HotKeyMode {
-    let f = main_form();
-    if f == 0 {
-        return Default::default();
-    }
-    crate::hud::main_form_fields::with_fields(f, |r| r.mHotKeyMode).unwrap_or_default()
+    crate::hud::main_form_fields::with_fields(main_form(), |r| r.mHotKeyMode).unwrap_or_default()
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
@@ -161,13 +157,13 @@ pub(crate) fn release_arrow(
 /// The main game form's events and actions released (its destructor's).
 macro_rules! mfb_release {
     ($($name:ident: $field:ident),*) => {$(
-        pub(crate) fn $name(form: usize) {
+        pub(crate) fn $name(form: Option<FormKey>) {
             drop(crate::hud::main_form_fields::with_objects(form, |r| core::mem::take(&mut r.$field)))
         }
     )*};
 }
 /// The edge scroll's slot is shared with the graphics thread (`main_form_fields::with_scroll`).
-pub(crate) fn mfb_scroll_dereference(form: usize) {
+pub(crate) fn mfb_scroll_dereference(form: Option<FormKey>) {
     drop(crate::hud::main_form_fields::with_scroll(form, core::mem::take))
 }
 mfb_release!(

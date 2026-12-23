@@ -14,8 +14,7 @@ pub(crate) struct SavedGroup {
 
 fn face(c: &mut (impl Cpp + ?Sized), unit: Option<UnitHandle>, sim_world: &ee_sim::World) -> SavedGroup {
     let Some(unit) = unit else { return SavedGroup::default() };
-    let button = c.unit_stats_button(unit, sim_world);
-    SavedGroup { occupied: true, icon_id: (button != 0).then(|| c.mg_object_id(button) as i32) }
+    SavedGroup { occupied: true, icon_id: c.unit_stats_icon(unit, sim_world) }
 }
 
 /// Hotkeys use the current selection before the simulation has processed a newly saved group.
@@ -27,7 +26,7 @@ pub(crate) fn refresh(
     sim_world: &ee_sim::World,
 ) -> bool {
     let Some(group) = control.checked_sub(CTL_CONTROL_GROUP_FIRST) else { return false };
-    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world) == 0 {
+    if group >= CTL_CONTROL_GROUP_COUNT as u32 || c.current_player(sim_world).is_none() {
         return false;
     }
     let unit =
@@ -53,7 +52,7 @@ pub(crate) fn hud_saved_group_click(
             c.send_saved_group_clear(group);
         }
         c.mf_play_sound(EESoundID::kSoundButton2);
-    } else if c.current_player(sim_world) != 0 {
+    } else if c.current_player(sim_world).is_some() {
         if click.double {
             if occupied {
                 c.send_saved_group_select(group, true);

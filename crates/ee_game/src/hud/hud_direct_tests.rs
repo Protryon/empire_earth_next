@@ -136,7 +136,8 @@ fn the_status_box_starts_with_no_assigned_attribute_slots() {
 #[test]
 fn replacing_a_group_preserves_only_in_flight_status_updates() {
     use crate::hud::main_form_fields::EEUIFMGMainGroup;
-    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner: 0, status: Default::default() });
+    let owner = crate::ui_runtime::world_form::FormKey::from_word(1).unwrap();
+    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner, status: Default::default() });
     let mut group = make_group();
     let previous = std::sync::Arc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
@@ -173,7 +174,7 @@ fn the_main_game_events_use_the_form_record() {
         crate::sim_world::cell(),
         Default::default(),
     );
-    let key = form.get();
+    let key = Some(form);
     with_fields(key, |fields| fields.mUIState = MouseMode::Wall);
     assert_eq!(ui_state(key), MouseMode::Wall);
     lock_cursor(key, true);
@@ -182,9 +183,9 @@ fn the_main_game_events_use_the_form_record() {
     lock_cursor(key, false);
     assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
     // no form: nothing is read or written
-    assert_eq!(ui_state(0), MouseMode::Normal);
-    lock_cursor(0, true);
-    set_main_panel(0, MainPanel::Unit);
+    assert_eq!(ui_state(None), MouseMode::Normal);
+    lock_cursor(None, true);
+    set_main_panel(None, MainPanel::Unit);
     assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, MainPanel::Statistics)));
     crate::ui_runtime::world_form::get(form).unwrap().unregister();
     assert_eq!(ui_state(key), MouseMode::Normal);

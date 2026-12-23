@@ -186,3 +186,59 @@ for name in draw keeptrial keepmore camp997 keep997 draw997 defense997; do
     cmp "$work/$name.csv" "docs/classic_pressure_$name.csv"
 done
 ```
+
+## How often should a moving guard receive its attack order?
+
+In four games we [traced the guard's previous target](../tools/classic_ai/pilots/recovery/aimwatch.patch)
+when it still selected the same enemy. The trace was limited to land
+army and reserve groups on defence with the full post search enabled.
+All four observers matched the original replay through their cutoff.
+
+| Seed and seat | From minute 45 to | Moving | Attacking a different target | Idle |
+|---|---:|---:|---:|---:|
+| 997 P1 | 91 | 1,012 | 318 | 3 |
+| 1005 P1 | 98 | 1,373 | 237 | 27 |
+| 1002 P2 | 104 | 113 | 29 | 2 |
+| 1007 P2 | 98 | 1,285 | 550 | 0 |
+
+These are decisions. A single soldier can account for many of them.
+All 3,783 moves reported a target of `-1`. A moving soldier could
+be pursuing an old command or walking for another reason. Trusting the
+group's chosen enemy during the walk makes a difference to the fight.
+
+| [Change from normal](classic_pressure_guardapproach.csv) | Citizen combat deaths | Workers left | Soldiers left | Soldier deaths | Deposits | Military exchange |
+|---|---:|---:|---:|---:|---:|---:|
+| Skip the order only when the move shows the chosen enemy | 0 | 0 | 0 | 0 | 0 | 0 |
+| Repeat while moving only during every third game second | +82 | −115 | −16 | −46 | −9,835 | −1,230 |
+| Repeat while moving only within weapon range plus two tiles | +34 | −82 | −18 | −31 | −11,492 | +1,570 |
+
+The latter two saved 36 citizens on 1002 each. On 997 they lost
+87 and 59 extra citizens respectively. Both left smaller armies.
+Keep the live orders. A better test would examine **which enemy**
+pulls a guard away from a threatened worker.
+
+To repeat, use the same `reef` controls and `alert_branch` as above.
+
+```bash
+group_base 47154a0c78
+exe=$bin/ee-sim-47154a0c78
+args=()
+for spec in '997 1 91' '1005 1 98' '1002 2 104' '1007 2 98'; do
+    read -r n seat stop <<<"$spec"
+    for tag in aimwatch aimorder aimpace aimclose; do
+        out=$work/aim/$tag/$n
+        alert_branch "$reef/selfplan/$n" "$out" "$tag" "$seat" 2700000 "$((stop*60))"
+        if [[ $tag == aimwatch ]]; then
+            cmp -n "$(wc -c <"$out/ticks")" "$out/ticks" "$reef/selfplan/$n/resume-2700000/ticks"
+            awk '/guard.repeat / {for(i=1;i<=NF;i++)if($i~/^action=/)a[$i]++}
+                 /guard.repeat .*action=move/ && !/target=-1 / {exit 1}
+                 END {for(k in a)print k,a[k]}' "$out/game.log"
+        else
+            args+=(--trial "$tag" "$out")
+        fi
+    done
+done
+python3 -I tools/classic_ai/territory_rows.py --deposits --withdrawals --fishing \
+    "${args[@]}" >"$work/guardapproach.csv"
+cmp "$work/guardapproach.csv" docs/classic_pressure_guardapproach.csv
+```

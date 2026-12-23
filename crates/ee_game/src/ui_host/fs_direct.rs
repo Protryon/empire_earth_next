@@ -180,12 +180,6 @@ fn the_lobby_keeps_its_last_save() {
     }
 }
 
-// ---- the game's other objects the screens make and delete (the game host's makers, gamecpp)
-
-/// `static_cast<EEAction*>(new EEARemovePlayer(slot))`.
-pub(crate) fn remove_player_new(slot: u8) -> usize {
-    crate::gamecpp::app_direct::remove_player_action(slot, false)
-}
 /// `gDataPath->FindFile(UString(file), spec)`: the file found on the data path (its name cut at its first NUL).
 pub(crate) fn find_data_file(file: &[u8]) -> fs::Result<FileHandle> {
     let found =

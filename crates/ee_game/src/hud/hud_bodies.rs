@@ -7,9 +7,10 @@
 use crate::ui_host::game_cpp::Cpp;
 #[cfg(test)]
 use crate::ui_host::game_cpp::{EeScreensShimPtrOut, Fake};
+use crate::ui_runtime::world_form::FormKey;
 
 /// `EEUIFMainGame::CreateGroup(index)`: the main panel group (0) or one of the five Rust groups.
-pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: u32) {
+pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>, index: u32) {
     // only the main panel needs a registered object
     if index == 0 {
         c.mfb_group_main(form);
@@ -18,7 +19,7 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
 
 /// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the six
 /// panel groups, the poll and the unit hack deleted.
-pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
+pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>) {
     c.mfb_release_grab_scroll();
     c.mfb_scroll_dereference(form);
     c.mfb_mouse_click_dereference(form);
@@ -88,20 +89,20 @@ mod tests {
     #[test]
     fn the_groups() {
         let mut fake = Fake::default();
-        main_create_group(&mut fake, 9, 0);
-        main_create_group(&mut fake, 9, 5);
-        main_create_group(&mut fake, 9, 6);
-        assert_eq!(fake.calls(), "mfb_group_main(9)");
+        main_create_group(&mut fake, FormKey::from_word(9), 0);
+        main_create_group(&mut fake, FormKey::from_word(9), 5);
+        main_create_group(&mut fake, FormKey::from_word(9), 6);
+        assert_eq!(fake.calls(), "mfb_group_main(Some(FormKey(9)))");
     }
 
     #[test]
     fn the_destructor_deletes_every_group() {
         let mut fake = Fake::default();
-        main_destroy(&mut fake, 9);
+        main_destroy(&mut fake, FormKey::from_word(9));
         let calls = fake.calls();
         assert!(calls.starts_with("mfb_release_grab_scroll()\n"));
-        assert!(calls.contains("mfb_group_delete(9)\nmfb_poll_delete(9)"));
-        assert!(calls.ends_with("mfb_unit_hack_delete(9)"));
+        assert!(calls.contains("mfb_group_delete(Some(FormKey(9)))\nmfb_poll_delete(Some(FormKey(9)))"));
+        assert!(calls.ends_with("mfb_unit_hack_delete(Some(FormKey(9)))"));
     }
 
     #[test]

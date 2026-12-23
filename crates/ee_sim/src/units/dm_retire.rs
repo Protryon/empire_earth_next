@@ -16,7 +16,7 @@ impl<'a> Retirement<'a> {
     }
 }
 
-impl RecordUpdate for &mut Retirement<'_> {
+impl RecordUpdate<u64> for &mut Retirement<'_> {
     type Output = Option<FinalRelease>;
 
     fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {

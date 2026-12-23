@@ -14,7 +14,8 @@ use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
-use crate::ui_runtime::{ui_objects, world_form, world_stack};
+use crate::ui_runtime::world_form::{self, FormKey};
+use crate::ui_runtime::{ui_objects, world_stack};
 use ee_audio::sound::managerobj::{current as sound_manager, SampleId};
 use ee_sim::World;
 
@@ -25,7 +26,7 @@ pub(crate) struct Host<'a, 'scope, C: Cpp> {
 }
 
 impl<'scope, C: Cpp> Host<'_, 'scope, C> {
-    fn form(&self) -> usize {
+    fn form(&self) -> Option<FormKey> {
         self.rec.o.mForm
     }
     /// A read of the form's record; the default for a form that is gone.
@@ -152,7 +153,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.write(|r| r.mRefreshGroup = wanted);
     }
     fn refresh_main_form(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }
     fn ui_state(&mut self) -> MouseMode {
         self.read(|r| r.mUIState)
@@ -233,10 +234,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_update_cursor(self.rec, world);
     }
     fn is_current(&mut self) -> bool {
-        world_form::FormKey::word(world_stack::current_key()) == self.form()
+        world_stack::current_key() == self.form()
     }
     fn is_visible(&mut self) -> bool {
-        world_stack::is_visible(world_form::FormKey::from_word(self.form()))
+        world_stack::is_visible(self.form())
     }
     fn redraw_controls(&mut self) {
         crate::frame::request_redraw();
@@ -282,7 +283,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the previews
 
     fn pick_under_mouse(&mut self, world: &mut World) -> Picked {
-        if self.c.mf_pick(self.rec, world) == 0 {
+        if !self.c.mf_pick(self.rec, world) {
             Picked::Nothing
         } else if self.c.mf_picked_is_wall(self.rec, world) {
             Picked::Wall
@@ -382,8 +383,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.gv_is_server()
     }
     fn unpause(&mut self) {
-        let server = self.c.server_dynamic();
-        self.c.server_unpause(server);
+        self.c.server_unpause();
         self.c.post_pause_information(false);
     }
     fn has_teams(&mut self, world: &mut World) -> bool {
@@ -431,14 +431,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the dialog message
 
     fn has_message_text(&mut self) -> bool {
-        self.form() != 0 && hud_model::has_control(HudControl::DialogMessage.id())
+        self.form().is_some() && hud_model::has_control(HudControl::DialogMessage.id())
     }
     fn show_message_text(&mut self) {
         self.c.mf_info_set_text(self.rec);
         hud_model::record_visible(HudControl::DialogMessage.id(), true);
     }
     fn has_message_portrait(&mut self) -> bool {
-        self.form() != 0 && hud_model::has_control(HudControl::DialogPortrait.id())
+        self.form().is_some() && hud_model::has_control(HudControl::DialogPortrait.id())
     }
     fn message_has_button(&mut self, world: &mut World) -> bool {
         self.c.mf_info_has_button(self.rec, world)
@@ -628,7 +628,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the form opened, activated and closed
 
     fn base_activate(&mut self) {
-        if let Some(form) = world_form::get_by_key(self.form()) {
+        if let Some(form) = world_form::find(self.form()) {
             form.activate();
         }
     }
@@ -636,7 +636,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.cancel_drags();
     }
     fn base_open(&mut self) {
-        if let Some(form) = world_form::get_by_key(self.form()) {
+        if let Some(form) = world_form::find(self.form()) {
             form.open();
         }
     }
@@ -655,7 +655,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_mouse_position(x, y);
     }
     fn post_ui_render_object(&mut self) {
-        if self.c.graphics() != 0 {
+        if self.c.has_graphics() {
             self.c.gfx_clear_render_objects();
             self.c.gfx_push_ui_render_object();
         }

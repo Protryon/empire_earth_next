@@ -64,22 +64,22 @@ impl MainGameHost for Form {
         game_calls::string(id)
     }
     fn ui_state(&mut self) -> MouseMode {
-        hud_direct::ui_state(self.word())
+        hud_direct::ui_state(self.0)
     }
     fn ghosts(&mut self, world: &ee_sim::World) -> u32 {
         game_view::ghost_count(world)
     }
     fn unlock_cursor(&mut self) {
-        hud_direct::lock_cursor(self.word(), false);
+        hud_direct::lock_cursor(self.0, false);
     }
     fn show_cancel(&mut self, shown: bool) {
         hud_model::record_visible(hud::CTL_CANCEL_UI_MODE, shown);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }
     fn set_main_panel(&mut self, panel: MainPanel) {
-        hud_direct::set_main_panel(self.word(), panel);
+        hud_direct::set_main_panel(self.0, panel);
     }
     fn clock_mode(&mut self) -> ClockMode {
         hud_model::clock_mode(None)
@@ -116,13 +116,13 @@ impl MainGameHost for Form {
     }
 
     fn clear_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_ghosts(&mut Ffi, self.word(), world);
+        game_calls::mg_clear_ghosts(&mut Ffi, self.0, world);
     }
     fn clear_gate_ghosts(&mut self, world: &mut ee_sim::World) {
-        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.word(), world);
+        game_calls::mg_clear_gate_ghosts(&mut Ffi, self.0, world);
     }
     fn set_ui_state(&mut self, mode: MouseMode, world: &mut ee_sim::World) {
-        game_calls::mg_set_ui_state(&mut Ffi, self.word(), mode, world);
+        game_calls::mg_set_ui_state(&mut Ffi, self.0, mode, world);
     }
     fn reset_pointer(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_pointer(&mut Ffi, crate::rts::mouse::PointerShape::Normal);
@@ -134,13 +134,13 @@ impl MainGameHost for Form {
         game_calls::mg_show_dialog(&mut Ffi) as i32
     }
     fn set_entity_group(&mut self, group: ControlGroup, world: &mut ee_sim::World) {
-        game_calls::mg_entity_group(&mut Ffi, self.word(), group, world);
+        game_calls::mg_entity_group(&mut Ffi, self.0, group, world);
     }
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World) {
         game_calls::mg_shift(&mut Ffi, pressed, world);
     }
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32 {
-        game_calls::mg_to_editor(&mut Ffi, self.word(), world, event_owner()) as i32
+        game_calls::mg_to_editor(&mut Ffi, self.0, world, event_owner()) as i32
     }
     fn quick_save(&mut self, _world: &mut ee_sim::World) {
         game_calls::mg_quick_save(&mut Ffi);
@@ -171,7 +171,7 @@ impl MainGameHost for Form {
     fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World) {
         game_calls::mg_set_formation(&mut Ffi, formation, world);
     }
-    fn post_user_pause(&mut self, world: &mut ee_sim::World) {
-        game_calls::go_user_pause(&mut Ffi, world);
+    fn post_user_pause(&mut self) {
+        game_calls::go_user_pause(&mut Ffi);
     }
 }

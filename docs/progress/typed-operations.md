@@ -356,7 +356,7 @@ The Units tab ran live on `04ab73a31a`, with real button presses: placing, lasso
 December 23, on `rust-ops2-menus`, `rust-ops2-scen`, `rust-ops2-hud` and `rust-ops2-kinds`.
 
 - A screen's event is a value of its screen's own enum, and `MenuEvent` (`menu/menu_event.rs`) holds any of them: the front menus, options, settings, chat, chat log, diplomacy, load and save, campaigns, scenario introduction, campaign editor, post-game summary and sound debug panel. A question keeps the event of each answer the same way. The macro `screen_events!` writes an enum with its numbers.
-- The civilization choice and builder, the lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
+- The lobby and the scenario editor still send numbers (`MenuEvent::Numbered`). When they have enums too, that variant and `From<u32>` can go. The numbers themselves stay at the edges: the live tests' commands, EE-SIM and the recorded cases.
 - The interface builds its messages with the simulation's list of message kinds. It had its own copy of 37.
 - The mouse cursor's unit kinds (`UnitKinds`), the main form's groups of controls (`ControlGroup`), its two menus over the unit's panel (`UnitMenu`), how hidden units show, the camera's zoom mode and a player's resources (`Resource`) have types.
 - So do the settings' lists of values (`ValueList`), the slots a random map starts with (`StartSlot`), the summary's tab kept in the preferences and the sounds of the HUD's buttons (`EESoundID`).

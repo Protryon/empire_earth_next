@@ -9,6 +9,7 @@
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::str_direct;
+use crate::ui_runtime::world_form::FormKey;
 
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -33,15 +34,15 @@ pub(crate) fn su_pick(
 ) -> Option<ee_sim::ids::UnitHandle> {
     ee_sim::ids::UnitHandle::from_raw(pick_at_mouse(owner, 0, sim_world))
 }
-/// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
-pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> usize {
+/// Keeps the unit under the pointer in the call; whether there is one.
+pub(crate) fn mf_pick(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
         rec.o.mPicked = None;
-        return 0;
+        return false;
     };
     let u = pick_at_mouse(owner, 0, sim_world);
     rec.o.mPicked = crate::gamecpp::records::arena_unit_id_in(u as u64, sim_world);
-    u
+    u != 0
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> bool {
     let Some(owner) = rec.owner.or(rec.scope.owner) else {
@@ -135,11 +136,11 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
     }
 }
 
-fn rec_form(rec: &FormCallHead) -> usize {
+fn rec_form(rec: &FormCallHead) -> Option<FormKey> {
     rec.o.mForm
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
-    if let Some(form) = crate::ui_runtime::world_form::get_by_key(rec_form(rec)) {
+    if let Some(form) = crate::ui_runtime::world_form::find(rec_form(rec)) {
         form.set_tooltip_shadow(value);
     }
 }

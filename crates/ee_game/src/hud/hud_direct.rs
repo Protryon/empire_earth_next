@@ -5,6 +5,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::ustring::ByteText;
 use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
@@ -48,7 +49,7 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
-    pub mForm: usize,
+    pub(crate) mForm: Option<FormKey>,
     pub mPicked: Option<ee_sim::ids::UnitId>,
     pub mMessage: Option<std::sync::Arc<ee_sim::scenario::elements::EESMDialogMessage>>,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
@@ -165,15 +166,15 @@ impl BoxCallHead {
 
 // The main game form's record (`main_form_fields`), `form` the event's. Without the record nothing is read or written.
 
-pub(crate) fn ui_state(form: usize) -> MouseMode {
+pub(crate) fn ui_state(form: Option<FormKey>) -> MouseMode {
     crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or_default()
 }
 
-pub(crate) fn lock_cursor(form: usize, locked: bool) {
+pub(crate) fn lock_cursor(form: Option<FormKey>, locked: bool) {
     crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
 }
 
-pub(crate) fn set_main_panel(form: usize, panel: crate::hud::main_form::MainPanel) {
+pub(crate) fn set_main_panel(form: Option<FormKey>, panel: crate::hud::main_form::MainPanel) {
     crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = panel);
 }
 

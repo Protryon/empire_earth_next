@@ -110,7 +110,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         set_formation(formation: i32, _world: &mut ee_sim::World) =
             EE_SCREENS_GAME_MG_SET_FORMATION, formation as u32, 0, |_| ();
         set_shift(pressed: bool, _world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_SHIFT, pressed as u32, 0, |_| ();
-        post_user_pause(_world: &mut ee_sim::World) = EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, |_| ();
+        post_user_pause() = EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, |_| ();
         enter_editor(_world: &mut ee_sim::World) -> i32 = EE_SCREENS_GAME_MG_TO_EDITOR, 0, 0, |r| r as i32;
         quick_save(_world: &mut ee_sim::World) = EE_SCREENS_GAME_MG_QUICK_SAVE, 0, 0, |_| ();
         dump_media(replace: bool, leaks: bool, _world: &mut ee_sim::World) -> i32 =

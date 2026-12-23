@@ -2,6 +2,8 @@
 //! release the lock before a game callback can replace either record.
 #![allow(non_snake_case)]
 
+use crate::ui_runtime::world_form::FormKey;
+use core::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -23,7 +25,8 @@ pub(crate) struct RustMainGameForm {
     // The UI creates the developer tool. World activation fills its lists on another thread.
     unit_hack: Mutex<Option<Box<crate::hud::unit_hack_calls::UnitHackState>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
-    pub(crate) group_key: AtomicUsize,
+    /// The command panel's key, 0 for none.
+    group_key: AtomicUsize,
 }
 
 impl RustMainGameForm {
@@ -47,6 +50,10 @@ impl RustMainGameForm {
         }
     }
 
+    pub(crate) fn panel(&self) -> Option<PanelKey> {
+        NonZeroUsize::new(self.group_key.load(Ordering::Acquire)).map(PanelKey)
+    }
+
     /// Release the actions now, on the UI thread: another thread may hold the form a little longer.
     pub(crate) fn retire(&self) {
         let actions = core::mem::take(&mut *self.actions.lock().unwrap_or_else(|e| e.into_inner()));
@@ -55,35 +62,38 @@ impl RustMainGameForm {
 }
 
 /// A simulation-driven mode change may terminate a live placement.
-pub(crate) fn wall(form: usize) -> Option<Placement<EeScreensBuildWallFields>> {
-    Some(crate::ui_runtime::world_form::get_by_key(form)?.hud.as_ref()?.wall.clone())
+pub(crate) fn wall(form: Option<FormKey>) -> Option<Placement<EeScreensBuildWallFields>> {
+    Some(crate::ui_runtime::world_form::find(form)?.hud.as_ref()?.wall.clone())
 }
 
-pub(crate) fn gate(form: usize) -> Option<Placement<EeScreensBuildGateFields>> {
-    Some(crate::ui_runtime::world_form::get_by_key(form)?.hud.as_ref()?.gate.clone())
+pub(crate) fn gate(form: Option<FormKey>) -> Option<Placement<EeScreensBuildGateFields>> {
+    Some(crate::ui_runtime::world_form::find(form)?.hud.as_ref()?.gate.clone())
 }
 
-pub(crate) fn with_fields<R>(form: usize, f: impl FnOnce(&mut EeScreensMainFormFields) -> R) -> Option<R> {
+pub(crate) fn with_fields<R>(form: Option<FormKey>, f: impl FnOnce(&mut EeScreensMainFormFields) -> R) -> Option<R> {
     with_registered_fields(form, |fields, _, _| f(fields))
 }
 
 /// Retain the same session across a form call, even if reentry replaces the HUD.
 pub(crate) fn with_registered_fields<R>(
-    form: usize,
+    form: Option<FormKey>,
     f: impl FnOnce(
         &mut EeScreensMainFormFields,
         &'static crate::sim_world::WorldCell,
         &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     ) -> R,
 ) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let state = crate::ui_runtime::world_form::find(form)?;
     let hud = state.hud.as_ref()?;
     let mut fields = hud.fields.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut fields, hud.owner, &hud.session))
 }
 
-pub(crate) fn with_poll<R>(form: usize, f: impl FnOnce(&mut Option<ee_base::time::TimePoll>) -> R) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+pub(crate) fn with_poll<R>(
+    form: Option<FormKey>,
+    f: impl FnOnce(&mut Option<ee_base::time::TimePoll>) -> R,
+) -> Option<R> {
+    let state = crate::ui_runtime::world_form::find(form)?;
     let mut poll = state.hud.as_ref()?.poll.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut poll))
 }
@@ -91,75 +101,88 @@ pub(crate) fn with_poll<R>(form: usize, f: impl FnOnce(&mut Option<ee_base::time
 /// The edge scroll's slot (`mScroll`), shared by the UI thread that makes it and the graphics thread whose CopyData
 /// updates it. Keep `f` short: it runs under the slot's lock.
 pub(crate) fn with_scroll<R>(
-    form: usize,
+    form: Option<FormKey>,
     f: impl FnOnce(&mut crate::gamecpp::game_actions_cpp_host::GameAction) -> R,
 ) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let state = crate::ui_runtime::world_form::find(form)?;
     let mut scroll = state.hud.as_ref()?.scroll.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut scroll))
 }
 
 /// A local-player simulation update can rebuild command shortcuts.
 pub(crate) fn with_shortcuts<R>(
-    form: usize,
+    form: Option<FormKey>,
     f: impl FnOnce(&mut Option<Box<crate::input::hud_shortcuts::Groups>>) -> R,
 ) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let state = crate::ui_runtime::world_form::find(form)?;
     let mut shortcuts = state.hud.as_ref()?.shortcuts.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut shortcuts))
 }
 
 /// Keep the lock only for the transfer. The tool's callbacks may reenter or replace the HUD.
 pub(crate) fn with_unit_hack_slot<R>(
-    form: usize,
+    form: Option<FormKey>,
     f: impl FnOnce(&mut Option<Box<crate::hud::unit_hack_calls::UnitHackState>>) -> R,
 ) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let state = crate::ui_runtime::world_form::find(form)?;
     let mut slot = state.hud.as_ref()?.unit_hack.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut slot))
 }
 
 /// The HUD's actions. Take or share an action first: its record is not used under this lock.
-pub(crate) fn with_objects<R>(form: usize, f: impl FnOnce(&mut EeScreensMainFormObjects) -> R) -> Option<R> {
-    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+pub(crate) fn with_objects<R>(form: Option<FormKey>, f: impl FnOnce(&mut EeScreensMainFormObjects) -> R) -> Option<R> {
+    let state = crate::ui_runtime::world_form::find(form)?;
     let mut actions = state.hud.as_ref()?.actions.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut actions))
 }
 
 /// A reference to the action `slot` picks, `None` while there is none.
 pub(crate) fn action(
-    form: usize,
+    form: Option<FormKey>,
     slot: fn(&EeScreensMainFormObjects) -> &crate::gamecpp::game_actions_cpp_host::GameAction,
 ) -> Option<crate::gamecpp::game_actions_cpp_host::GameAction> {
     with_objects(form, |actions| slot(actions).share()).filter(|action| action.handle() != 0)
 }
 
-/// Only the identity travels through legacy command callbacks. Replacing a
-/// group gives it a fresh identity even if the allocator reuses memory.
-pub(crate) fn main_group_key(form: usize) -> usize {
-    crate::ui_runtime::world_form::get_by_key(form)
-        .and_then(|f| f.hud.as_ref().map(|hud| hud.group_key.load(Ordering::Acquire)))
-        .unwrap_or(0)
+/// A command panel, distinct from the one that replaces it on the same form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PanelKey(NonZeroUsize);
+
+impl PanelKey {
+    fn fresh() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        Self(NonZeroUsize::new(NEXT.fetch_add(1, Ordering::Relaxed)).expect("panel identity space exhausted"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn numbered(number: usize) -> Self {
+        Self(NonZeroUsize::new(number).unwrap())
+    }
 }
 
-pub(crate) fn replace_group(form: usize, create: bool) {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let Some(state) = crate::ui_runtime::world_form::get_by_key(form) else { return };
+/// The form's command panel, if it has one. A panel that replaces another gets a new key.
+pub(crate) fn main_group_key(form: Option<FormKey>) -> Option<PanelKey> {
+    crate::ui_runtime::world_form::find(form)?.hud.as_ref()?.panel()
+}
+
+pub(crate) fn replace_group(form: Option<FormKey>, create: bool) {
+    let Some(state) = crate::ui_runtime::world_form::find(form) else { return };
     let Some(hud) = state.hud.as_ref() else { return };
     let mut slot = hud.group.lock().unwrap_or_else(|e| e.into_inner());
-    let key = if create { NEXT.fetch_add(1, Ordering::Relaxed) } else { 0 };
-    *slot = create.then(|| EEUIFMGMainGroup { owner: form, fields: Default::default(), status: Default::default() });
+    let key = create.then(PanelKey::fresh);
+    *slot =
+        create.then(|| EEUIFMGMainGroup { owner: state.key(), fields: Default::default(), status: Default::default() });
     if let Some(group) = slot.as_ref() {
         hud.owner.ui.register_panel(&group.fields.mReset);
     }
-    hud.group_key.store(key, Ordering::Release);
+    hud.group_key.store(key.map_or(0, |key| key.0.get()), Ordering::Release);
 }
 
-pub(crate) fn with_group<R>(key: usize, f: impl FnOnce(&mut EEUIFMGMainGroup) -> R) -> Option<R> {
+pub(crate) fn with_group<R>(key: PanelKey, f: impl FnOnce(&mut EEUIFMGMainGroup) -> R) -> Option<R> {
     let state = crate::ui_runtime::world_form::group_owner(key)?;
     let hud = state.hud.as_ref()?;
     let mut group = hud.group.lock().unwrap_or_else(|e| e.into_inner());
-    if hud.group_key.load(Ordering::Acquire) != key {
+    if hud.panel() != Some(key) {
         return None;
     }
     Some(f(group.as_mut()?))
@@ -202,7 +225,7 @@ pub struct EeScreensMainFormObjects {
 #[allow(clippy::upper_case_acronyms)]
 pub(crate) struct EEUIFMGMainGroup {
     pub(crate) fields: EeScreensMainGroupFields,
-    pub(crate) owner: usize,
+    pub(crate) owner: FormKey,
     pub(crate) status: StatusFields,
 }
 
@@ -255,7 +278,7 @@ mod tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let address = form.get();
+        let address = Some(form);
         with_poll(address, |slot| {
             assert!(slot.is_none());
             slot.insert(ee_base::time::TimePoll::new(200)).start_at(at(10));
@@ -284,11 +307,11 @@ mod tests {
         use crate::commands::game_actions::ActionKind;
         use crate::gamecpp::game_actions_cpp_host::{with_fields as action, GameAction};
         use ee_base::math::types::GeRectangle;
-        let set_edges = |address: usize, right: f32, bottom: f32| {
+        let set_edges = |address: Option<FormKey>, right: f32, bottom: f32| {
             let handle = with_scroll(address, |slot| slot.handle()).unwrap();
             action(handle, |r| r.data.edges = GeRectangle { bottom, left: 0.0, right, top: 0.0 }).unwrap();
         };
-        let graphics_edges = |address: usize| {
+        let graphics_edges = |address: Option<FormKey>| {
             std::thread::spawn(move || {
                 let scroll = with_scroll(address, |slot| slot.share()).expect("the HUD's scroll slot");
                 (scroll.handle(), action(scroll.handle(), |r| r.data.edges))
@@ -301,7 +324,7 @@ mod tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let address = form.get();
+        let address = Some(form);
         assert_eq!(with_scroll(address, |slot| slot.handle()), Some(0));
         drop(with_scroll(address, |slot| core::mem::replace(slot, GameAction::new(ActionKind::Scroll))));
         set_edges(address, 1023.0, 767.0);
@@ -331,8 +354,8 @@ mod tests {
             crate::sim_world::cell(),
             session.clone(),
         );
-        let address = form.get();
-        assert_eq!(main_group_key(address), 0);
+        let address = Some(form);
+        assert_eq!(main_group_key(address), None);
         assert_eq!(wall(address).unwrap().snapshot().start.x, -99.0);
         assert_eq!(gate(address).unwrap().snapshot().tile_x, -99);
         let placement = gate(address).unwrap();
@@ -347,23 +370,23 @@ mod tests {
         assert_eq!(with_shortcuts(address, |keys| keys.is_none()), Some(true));
         let scope = crate::sim_world::WorldScope::read();
         let mut call = crate::hud::hud_direct::FormCallHead::new(&scope);
-        call.o.mForm = form.get();
+        call.o.mForm = Some(form);
         assert_eq!(call.with_fields(|fields| fields.mMediaID), Some(0));
         assert!(call.owner.is_some());
         assert!(call.session.is_some());
         replace_group(address, true);
-        let first = main_group_key(address);
+        let first = main_group_key(address).unwrap();
         let old_reset = with_group(first, |g| g.fields.mReset.clone()).unwrap();
         old_reset.set(false);
         let status = with_group(first, |g| {
-            assert_eq!(g.owner, address);
+            assert_eq!(g.owner, form);
             g.fields.mMode = PanelMode::Market;
             g.status.clone()
         })
         .unwrap();
         replace_group(address, true);
         assert!(with_registered_fields(address, |_, _, live| std::sync::Arc::ptr_eq(live, &session)).unwrap());
-        let second = main_group_key(address);
+        let second = main_group_key(address).unwrap();
         assert_ne!(first, second);
         with_group(second, |g| g.fields.mReset.set(false)).unwrap();
         crate::sim_world::cell().ui.reset_panel();
@@ -377,7 +400,7 @@ mod tests {
         assert!(with_group(second, |_| ()).is_none());
         crate::ui_runtime::world_form::get(form).unwrap().unregister();
         let mut stale = crate::hud::hud_direct::FormCallHead::new(&scope);
-        stale.o.mForm = form.get();
+        stale.o.mForm = Some(form);
         assert!(stale.with_fields(|_| ()).is_none());
         let mut host = crate::ui_host::game_cpp::Fake::default();
         let direction =
@@ -407,7 +430,7 @@ mod tests {
             crate::sim_world::cell(),
             Default::default(),
         );
-        let key = form.get();
+        let key = Some(form);
         assert!(action(key, |o| &o.mBuild).is_none());
         with_objects(key, |o| o.mBuild = GameAction::new(ActionKind::Build)).unwrap();
         // a call that holds the action goes on without the slot

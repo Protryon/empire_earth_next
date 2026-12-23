@@ -289,7 +289,7 @@ pub trait MainGameHost {
     fn send(&mut self, message: MainGameMessage, world: &mut ee_sim::World) -> i32;
     fn set_formation(&mut self, formation: i32, world: &mut ee_sim::World);
     fn set_shift(&mut self, pressed: bool, world: &mut ee_sim::World);
-    fn post_user_pause(&mut self, world: &mut ee_sim::World);
+    fn post_user_pause(&mut self);
     fn enter_editor(&mut self, world: &mut ee_sim::World) -> i32;
     fn quick_save(&mut self, world: &mut ee_sim::World);
     /// Loads that save; the text is shown when its file is missing.
@@ -455,7 +455,7 @@ pub fn dispatch<H: MainGameHost + ?Sized>(h: &mut H, event: MainGameEvent, sim_w
         MainGameEvent::QuickLoad(save) => load_and_save(h, Some(save), sim_world),
         MainGameEvent::Pause => {
             if h.ticks_processed(sim_world) > 0 && h.is_server(sim_world) {
-                h.post_user_pause(sim_world);
+                h.post_user_pause();
             }
         }
         MainGameEvent::Escape => {

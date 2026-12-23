@@ -311,6 +311,9 @@ pub(crate) trait LoopHost: StartHost {
     fn updating(&mut self) -> bool;
     /// The headless simulation runs.
     fn headless(&mut self) -> bool;
+    /// The headless simulation's pause: until a signal is posted, or for the time after which the loop looks at the
+    /// rest again.
+    fn wait_signal(&mut self);
     /// The oldest signal of the queue.
     fn receive(&mut self) -> Option<UiSignal>;
     /// One window event handled. It also runs the interface's own pass, without which no screen has a widget.
@@ -344,7 +347,8 @@ fn dispatch_queued(h: &mut impl LoopHost, signal: UiSignal, world: &mut Released
 
 /// `EEUserInterface::Run` (0x2779b8): the UI thread until it quits (its result 0). Each pass takes every queued
 /// signal, handles them in order, updates the interface (when updating and not quitting)
-/// and the free camera (by the real time since the last pass), then sleeps 1 ms (20 under the headless simulation).
+/// and the free camera (by the real time since the last pass), then sleeps 1 ms (the headless
+/// simulation waits for a signal).
 pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) -> i64 {
     // (the original's function static, set on its first call: the thread runs once)
     let mut last = h.time();
@@ -390,8 +394,11 @@ pub(crate) fn run(h: &mut impl LoopHost, owner: &crate::sim_world::WorldCell) ->
             owner.command(|world| h.update_camera(seconds, world));
             last = time;
         }
-        let pause = if h.headless() { 20 } else { 1 };
-        h.sleep(pause);
+        if h.headless() {
+            h.wait_signal();
+        } else {
+            h.sleep(1);
+        }
     }
     0
 }

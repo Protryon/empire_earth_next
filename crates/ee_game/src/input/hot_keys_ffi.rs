@@ -48,10 +48,8 @@ impl HotKeyHost for Shortcut<'_> {
             world,
         );
     }
-    fn player_event(&mut self, world: &mut ee_sim::World) {
-        let action = Ffi.player_event_new();
-        Ffi.post_action(action, world);
-        Ffi.action_dereference(action, world);
+    fn player_event(&mut self, _: &mut ee_sim::World) {
+        Ffi.post_player_event();
     }
     fn shift_value(&mut self) -> i32 {
         super::input_direct::key_shift_value()

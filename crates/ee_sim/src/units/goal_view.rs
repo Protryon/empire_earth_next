@@ -3,7 +3,7 @@
 #![cfg(not(test))]
 
 use super::{audio::Cue, cu_records::RecordQuery, rec};
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::world::game_hooks::GameWorld;
 
 pub(super) use super::goal_split::RESOURCE_ANY;
@@ -35,7 +35,7 @@ impl SitePhase {
             && crate::world::UnitView::from_world_handle(world, building)
                 .and_then(|u| u.class_in(world))
                 .is_some_and(|c| c.unit_type() as i64 == UNIT_TYPE_WALL_SPACE)
-            && super::tech_cases::technology_available(world, player, TECH_WALL_SPACE)
+            && super::tech_cases::technology_available(world, PlayerHandle::from_u64(player), TECH_WALL_SPACE)
         {
             return Some(Self::AfterWall);
         }
@@ -128,7 +128,7 @@ impl FoundationEffect {
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Part { unit, child } => {
-                super::unit_calls::game::install_model(owner, unit.raw_u64(), false, sim_world);
+                super::unit_calls::game::install_model(owner, unit, false, sim_world);
                 if child {
                     show_sight(owner, unit, sim_world);
                     super::cu_small::show_finished_part(

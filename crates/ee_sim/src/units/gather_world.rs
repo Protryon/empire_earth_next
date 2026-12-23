@@ -350,7 +350,7 @@ impl ResourceSite for &crate::World {
         (worker.class_in(self).map(|c| c.handle()), (x as i32, y as i32))
     }
     fn squared_distance_to_unit(&mut self, complex: Option<UnitHandle>, other: Option<UnitHandle>) -> f32 {
-        super::unit_geom::distance_squared_to_unit_of_in(self, UnitHandle::opt_u64(complex), UnitHandle::opt_u64(other))
+        super::unit_geom::distance_squared_to_unit_of_in(self, complex, other)
     }
     fn resource_spots(&mut self, resource: Option<UnitHandle>) -> Vec<(i32, i32)> {
         super::uu_direct::resource_spots(self, resource).into_iter().map(|[x, y]| (x, y)).collect()
@@ -396,7 +396,7 @@ impl GatherSpace {
             let category = class.map_or(0, |c| c.fields.mCategory as i32);
             if category != CATEGORY_LAND_CITIZEN
                 && category != CATEGORY_NAVAL_CITIZEN
-                && !super::unit_calls::unit_is_passable_by(world, unit, class, worker.raw_u64())
+                && !super::unit_calls::unit_is_passable_by(world, unit, class, Some(worker))
             {
                 self.block();
             }

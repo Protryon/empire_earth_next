@@ -556,6 +556,30 @@ local function find_tower_site(view, memory, class)
     return choke_tower_site(view, memory, class)
 end
 
+-- A site can fit eight fields that the workers will all avoid.
+-- Check the same influence cells as the workers. At the edge of
+-- a cell, some of the planting positions can still be usable.
+local function fields_blocked(x, y)
+    -- A raid can move on before the fields open. Check for a known
+    -- armed building in the influence cells around the proposed site.
+    local held = false
+    for _, m in ipairs(ai.memory{enemy = true, armed = true, buildings = true}) do
+        if math.abs(m.x // 9 - x // 9) <= 1 and math.abs(m.y // 9 - y // 9) <= 1 then
+            held = true
+            break
+        end
+    end
+    if not held then return false end
+    for dy = -2, 2, 2 do
+        for dx = -2, 2, 2 do
+            if (dx ~= 0 or dy ~= 0) and not R.enemy_near(x + dx, y + dy) then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 -- Prefer a full ring near town. Search farther only when the inner ring
 -- cannot fit seven fields. The engine checks the actual planting sites.
 local function find_granary_site(view, memory, backup)
@@ -576,6 +600,7 @@ local function find_granary_site(view, memory, backup)
     local claim = memory.t.personality.claim_range and R.claim_range(memory) or R.CLAIM_MAX
     local limit = math.min(30, claim * 7 // 10)
     local x, y, plots
+    local blocked = false
     local function search(lo, hi, margin)
         local sx, sy, n = R.find_site(C.granary, tx, ty, {
             min = lo, max = hi, margin = margin, safe = true, farms = true,
@@ -583,8 +608,11 @@ local function find_granary_site(view, memory, backup)
         -- An older executable can accept the options and return only x,y.
         -- Keep its first valid site without reporting a made-up plot count.
         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
-                and (not backup or not R.enemy_near(sx, sy))
                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+            if R.enemy_near(sx, sy) and (backup or fields_blocked(sx, sy)) then
+                blocked = true
+                return
+            end
             x, y, plots = sx, sy, n
         end
     end
@@ -606,6 +634,13 @@ local function find_granary_site(view, memory, backup)
         -- On a cramped coast try the exact footprints without an extra
         -- border. A miss lets start_building expand a small claim.
         search(4, limit, false)
+        if blocked and not x then
+            -- A large site under attack can hide a smaller safe one.
+            for lo = 4, limit, 5 do
+                search(lo, math.min(lo + 4, limit), false)
+                if (plots or 0) >= 7 or R.site_budget_spent() then break end
+            end
+        end
         if plots and plots < 4 then
             if claim < R.CLAIM_MAX then return nil end
             local wait

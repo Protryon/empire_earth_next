@@ -3,7 +3,7 @@
 
 use crate::hud::command_panel::{Command, PanelMode};
 use crate::hud::hud_views;
-use crate::hud::main_form_fields::{with_fields, with_group};
+use crate::hud::main_form_fields::{with_fields, with_group, PanelKey};
 use crate::hud::main_group::{self, BuildQueue, GroupHost, HotKeyStep, MissingFace, PanelUnit, UnitTraits};
 use crate::hud::main_group_calls;
 use crate::hud::status_button::CommandTarget;
@@ -11,12 +11,13 @@ use crate::iced_ui::hud_model;
 use crate::input::hud_shortcuts::live::Shortcuts;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::World;
 
 pub(crate) struct Panel {
-    group: usize,
+    group: PanelKey,
     /// The main game form's key.
-    form: usize,
+    form: FormKey,
 }
 
 impl main_group_calls::CommandPanel for Panel {
@@ -27,7 +28,7 @@ impl main_group_calls::CommandPanel for Panel {
 
 impl Panel {
     /// `None` while the form has no such group.
-    pub(crate) fn of_group(group: usize) -> Option<Self> {
+    pub(crate) fn of_group(group: PanelKey) -> Option<Self> {
         with_group(group, |g| g.owner).map(|form| Self { group, form })
     }
 
@@ -84,7 +85,7 @@ impl GroupHost for Panel {
     }
 
     fn ui_state(&mut self) -> MouseMode {
-        with_fields(self.form, |fields| fields.mUIState).unwrap_or_default()
+        with_fields(Some(self.form), |fields| fields.mUIState).unwrap_or_default()
     }
     fn in_cinematic(&mut self, world: &World) -> bool {
         hud_views::in_cinematic(world)
@@ -216,7 +217,7 @@ impl GroupHost for Panel {
         });
     }
     fn remove_command_hot_keys(&mut self) {
-        Shortcuts::for_owner(self.form).clear(2);
+        Shortcuts::for_owner(Some(self.form)).clear(2);
     }
     fn has_hot_key(&mut self, command: Command) -> bool {
         Ffi.mg_object_has_hot_key(command.button())
@@ -242,12 +243,12 @@ impl GroupHost for Panel {
 }
 
 /// The group's selected unit, `None` without a group.
-pub(crate) fn selected_unit(group: usize, world: &World) -> Option<PanelUnit> {
+pub(crate) fn selected_unit(group: PanelKey, world: &World) -> Option<PanelUnit> {
     main_group::selected_unit(&mut Panel::of_group(group)?, world)
 }
 
 /// A network message refreshes the shown unit and its buttons together.
-pub(crate) fn show_selected_commands(group: usize, world: &mut World) {
+pub(crate) fn show_selected_commands(group: PanelKey, world: &mut World) {
     if let Some(mut panel) = Panel::of_group(group) {
         let unit = main_group::selected_unit(&mut panel, world);
         panel.show_commands(unit, world);

@@ -134,11 +134,6 @@ pub(crate) fn cbh_multiplayer() -> bool {
     n.comms.is_some() && n.get(EeNetCommsField::IsMultiplayerSession) != 0
 }
 
-/// `gCommunications->GetIsMultiplayerSession()` (the civilization files' host).
-pub(crate) fn civf_multiplayer() -> bool {
-    cbh_multiplayer()
-}
-
 /// `gSoundManager->Load(name, 0, 1)`.
 pub(crate) fn cbh_sound_load(name: EeScreensShimText) -> u32 {
     let Some(m) = sound_manager() else { return 0 };

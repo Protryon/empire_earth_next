@@ -49,7 +49,6 @@ struct View {
 pub(crate) type EditorCiv = Arc<Mutex<crate::civilization::EeGameCivFields>>;
 
 /// A form instance, distinct from the database ID shared by its replacements.
-/// Only legacy event payloads carry a plain word, with zero meaning no form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct FormKey(NonZeroUsize);
 
@@ -96,8 +95,9 @@ pub(crate) fn get(key: FormKey) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&key).cloned()
 }
 
-pub(crate) fn get_by_key(word: usize) -> Option<Arc<WorldForm>> {
-    get(FormKey::from_word(word)?)
+/// The live form of an optional key: `None` also for a form that is gone.
+pub(crate) fn find(form: Option<FormKey>) -> Option<Arc<WorldForm>> {
+    get(form?)
 }
 
 #[cfg(test)]
@@ -119,18 +119,9 @@ pub(crate) fn register_hud(
     key
 }
 
-pub(crate) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
-    if key == 0 {
-        return None;
-    }
-    FORMS
-        .lock()
-        .unwrap()
-        .values()
-        .find(|state| {
-            state.hud.as_ref().is_some_and(|hud| hud.group_key.load(std::sync::atomic::Ordering::Acquire) == key)
-        })
-        .cloned()
+/// The form that has the command panel `key` now.
+pub(crate) fn group_owner(key: crate::hud::main_form_fields::PanelKey) -> Option<Arc<WorldForm>> {
+    FORMS.lock().unwrap().values().find(|state| state.hud.as_ref().and_then(|hud| hud.panel()) == Some(key)).cloned()
 }
 
 pub(crate) fn editor_civ(form: FormKey) -> Option<EditorCiv> {

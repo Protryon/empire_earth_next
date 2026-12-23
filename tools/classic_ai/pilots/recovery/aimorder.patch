@@ -1,0 +1,26 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -505,5 +505,5 @@
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands)
++local function fight(g, recs, cands, home)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+@@ -610,5 +610,7 @@
+             taken[keep.u.id] = (taken[keep.u.id] or 0) + 15
+             fire[keep.u.id] = (fire[keep.u.id] or 0) + (u.attack or 0)
+-            if g.aims[u.id] ~= keep.u.id or u.action ~= "attack" then
++            -- A guard can already have this goal while approaching.
++            local chasing = home and u.action == "move" and u.target == keep.u.id
++            if g.aims[u.id] ~= keep.u.id or (u.action ~= "attack" and not chasing) then
+                 by_target[keep.u.id] = by_target[keep.u.id] or {}
+                 local list = by_target[keep.u.id]
+@@ -969,5 +971,6 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
+-    local fighting, land = fight(g, recs, cands)
++    local home = full_post and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++    local fighting, land = fight(g, recs, cands, home)
+     if fighting > 0 then
+         set_state(g, "fighting")

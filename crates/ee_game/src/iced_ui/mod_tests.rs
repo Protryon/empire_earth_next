@@ -1241,7 +1241,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl crate::menu::main_game_options::OptionsHost for RealStringHost {
         fn pause(&mut self) {}
         fn return_to_editor(&mut self) {}
-        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn toggle_user_pause(&mut self) {}
         fn request_pause(&mut self) {}
         fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
         fn show_briefing(&mut self, _: &mut ee_sim::World) {}
