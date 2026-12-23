@@ -20,10 +20,9 @@ use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::ClassView;
 
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
+use crate::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::graphic_store::GraphicTable;
 use ee_sim::geom::model_handle::ModelHandle;
-
-use crate::renderer::textures::AnimatedTextureId;
 
 /// The record's tag ('RFIL').
 pub const EE_GFX_RFIL_TAG: u32 = 0x4c49_4652;
@@ -72,6 +71,8 @@ pub type EeGfxRfilPairs<S> = std::sync::Arc<Vec<EeGfxRfilPair<S>>>;
 #[derive(Clone, Debug)]
 pub struct EeGfxListUnit {
     pub head: EeGfxFillUnit,
+    /// The texture with a mod's layers on it, in place of the graphic object's.
+    pub texture: Option<AnimatedTextureId>,
     pub inner_collision_sphere: f32,
     pub class_scale: f32,
     pub air: bool,
@@ -96,6 +97,7 @@ impl Default for EeGfxListUnit {
         };
         EeGfxListUnit {
             head,
+            texture: None,
             inner_collision_sphere: 0.0,
             class_scale: 0.0,
             air: false,

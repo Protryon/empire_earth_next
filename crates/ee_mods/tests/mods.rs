@@ -582,6 +582,60 @@ fn traits_name_units_and_epochs_as_the_game_numbers_them() {
 }
 
 #[test]
+fn texture_layers_are_a_trait_s_a_tag_s_or_every_player_s() {
+    use ee_data::traits::LayerMode;
+    let layers = r##"
+        local E = ee.epochs
+        ee.trait("dark", { tags = { "egypt" }, texture_layers = { "Skin", color = "#8D5524" } })
+        ee.trait("two", { texture_layers = { { "skin", mode = "tone", colour = { 1, 2, 255 }, from = E.bronze },
+                                             { "cloth-2", units = { "x06 Samurai" }, ages = { E.dark, E.stone } } } })
+        ee.civilization_tag("china"):texture_layer("skin", { color = "ffffff", mode = "scale" })
+        for _, wrong in ipairs {
+            { "../skin" }, { "" }, { 5 }, { "skin", 5 }, { "skin", { mode = "tone" } }, { "skin", { mode = "glow" } },
+            { "skin", { color = "red" } }, { "skin", { color = { 1, 2 } } }, { "skin", { color = { 1, 2, 256 } } },
+            { "skin", { from = E.dark, to = E.stone } }, { "skin", { ages = {} } }, { "skin", { size = 2 } },
+            { "skin", { units = { "No Such" } } }, { "skin", { units = {} } }, { "skin", { "cloth", "skin" } },
+            { "skin", { from = E.dark, ages = { E.stone } } },
+        } do
+            assert(not pcall(ee.texture_layer, wrong[1], wrong[2]), _)
+        end
+    "##;
+    let everyone = r#"ee.texture_layer("Dirt") ee.texture_layer("dirt", { mode = "multiply", to = ee.epochs.paleo })"#;
+    let mods = mods_folder("layers", &[("one", "", layers), ("two", "Kind=cosmetic", everyone)]);
+    let mut options = options(mods.clone());
+    options.media = Some(mods.join(".imported"));
+    fs::create_dir_all(mods.join("two/Data/Layers/Dirt")).unwrap();
+    let picture = [0x10, 0x20, 0x30, 0x80];
+    let frame = ee_base::png::PngFrame { width: 1, height: 1, channels: 4, pixels: picture.to_vec() };
+    let Ok(png) = ee_base::png::frame_to_png(&frame, None) else { panic!("no PNG") };
+    fs::write(mods.join("two/Data/Layers/Dirt/Bear@1.PNG"), &png).unwrap();
+    let loaded = load(&game_data(), &options).unwrap();
+    assert!(loaded.left_out.is_empty() && loaded.texts.is_empty(), "{:?}", loaded.log);
+
+    let traits = &loaded.civilizations.traits;
+    let said = |t: usize| {
+        let of = |l: &ee_data::traits::TextureLayer| (l.name.clone(), l.mode, l.color, l.units.len(), l.epochs.clone());
+        traits[t].layers.iter().map(of).collect::<Vec<_>>()
+    };
+    let all: Vec<i32> = (0..=14).collect();
+    assert_eq!(said(0), [("skin".into(), LayerMode::Recolor, Some([0x8d, 0x55, 0x24]), 0, all.clone())]);
+    assert_eq!(
+        said(1),
+        [
+            ("skin".into(), LayerMode::Tone, Some([1, 2, 255]), 0, all[3..].to_vec()),
+            ("cloth-2".into(), LayerMode::Paint, None, 1, vec![1, 4]),
+        ]
+    );
+    assert_eq!(said(2), [("skin".into(), LayerMode::Scale, Some([255; 3]), 0, all.clone())]);
+    let dirt: Vec<_> = loaded.layers.iter().map(|l| (l.name.as_str(), l.mode, l.epochs.len())).collect();
+    assert_eq!(dirt, [("dirt", LayerMode::Paint, 15), ("dirt", LayerMode::Multiply, 1)]);
+
+    // its pictures come in as they are, a frame of a picture that has no first one too
+    let media = loaded.running[1].media.as_ref().unwrap();
+    assert_eq!(fs::read(media.folder.join("layers/dirt/bear@1.png")).unwrap(), png);
+}
+
+#[test]
 fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     let trait_of = "ee.trait('A', { tags = { 'japan' }, replace_unit = { 'Inf04 - Phalanx', 'x04 Chinese Pikeman' } })";
     let mods = [

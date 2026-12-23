@@ -951,9 +951,13 @@ fn fill_live(
             }
             let head = with_pools(|p| p.units[pool_index as usize].head);
             let (opacity, animation, transformation) = (head.opacity, head.animation, head.transformation);
+            let own = graphic.texture(animation as usize);
+            let layered =
+                super::texture_layers::texture_for(head.player_id, head.unit_class_index as i32, own, sim_world);
+            with_pools(|p| p.units[pool_index as usize].texture = layered);
             super::picker::add_unit(camera, unit, &transformation, opacity, sim_world);
             let slot = UnitSlot(pool_index);
-            insert_unit(layer, graphic.texture(animation as usize), slot);
+            insert_unit(layer, layered.or(own), slot);
             if complex != 0 && !is_foundation {
                 insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
             }
@@ -1145,7 +1149,10 @@ fn fill_doppelganger_unit(
     });
     super::picker::add_unit(camera, unit, &t, 1.0, sim_world);
     let slot = UnitSlot(unit_count());
-    insert_unit(layer, graphic.texture(0), slot);
+    let own = graphic.texture(animation as usize);
+    let layered = super::texture_layers::texture_for(image.owner as i32, class.kind as i32, own, sim_world);
+    with_pools(|p| p.units[slot.0 as usize].texture = layered);
+    insert_unit(layer, layered.or(graphic.texture(0)), slot);
     insert_unit(Layer::Shadow, graphic.shadow_texture(), slot);
     set_unit_count(slot.0 + 1);
 }
@@ -1182,6 +1189,10 @@ fn fill_ghost_records(
         record.unit.head.current_frame = frame;
         record.unit.head.next_frame = frame;
         record.unit.head.animation = (g.mAnimation as i64) as i32;
+        let own = Gobj::of(owner.shared().graphics.active(), source)
+            .and_then(|graphic| graphic.texture(record.unit.head.animation as usize));
+        record.unit.texture =
+            super::texture_layers::texture_for(g.mPlayer.raw() as i32, unit_type as i32, own, sim_world);
         record.unit.head.source2 = GraphicObjectHandle::NONE;
         record.unit.head.is_fogged = false;
         record.unit.head.scale = sim_world.upgrade(upgrade as u64).expect("ghost stats").fields.mScale;
@@ -1359,6 +1370,7 @@ pub fn fill_render_lists(
     clear_lists();
     unload_ghost_records();
     with_pools(|p| p.label_unit = None);
+    super::texture_layers::begin_frame(g.renderer().texture_library(), sim_world);
     let free_camera = camera.free();
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
     let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P, sim_world: &mut ee_sim::World| {

@@ -16,7 +16,6 @@ A mod that uses one of these is refused by name, so nothing here fails silently.
 | `ee.civ_builder`, a unit's `roles` | A mod's upgrades in the civilization builder | none |
 | 9 presentation events (`command_buttons`, `can_gather`, `unit_opacity`, `selection_card`, ...) | What one player sees | none |
 | `ee.retexture`, `ee.camera_shape`, `ee.sound` | Looks and diagnostics | none |
-| `ee.texture_layer`, `player:texture_layer`, `Data/Layers` | One texture recoloured or painted by civilization | none |
 | `ee.ui` (about 35 functions), `ee.command` | A mod's own screens, and orders from them to the game | none |
 | 20 `editor_*` events, `ee.editor_actions`, `ee.ui.editor_*` | Scenario editor tools | none |
 | `ee.store` | Values kept on this computer between games | NeoEE, for its lobby key |
@@ -71,6 +70,10 @@ hole of its own.
 Order of use: `command_buttons` and `can_gather` first, then `unit_opacity`, the unit bar's three, then the camera's
 two and `frame_shown`. Events asked each frame are asked once for each unit and frame, and cost nothing without a
 handler.
+
+### Stage 12: texture layers
+
+**Built** ([MODS.md](MODS.md) "Texture layers"). `ee.retexture`, which OpenEE64 draws in the same place, is in stage 11.
 
 ### Stage 13: commands and screens
 

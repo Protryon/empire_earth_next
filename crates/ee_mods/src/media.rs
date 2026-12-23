@@ -19,8 +19,12 @@ const CONVERSION: u32 = 1;
 const LISTING: &str = "imported.txt";
 /// The folders of `Data` a mod may have files in, each with the forms it takes: the best first, for a file that is
 /// there in more than one.
-const KINDS: [(&str, &[&str]); 3] =
-    [("models", &["glb", "gltf", "cem", BUFFER]), ("textures", &["png", "tga", "sst"]), ("sounds", &["wav", "mp3"])];
+const KINDS: [(&str, &[&str]); 4] = [
+    ("models", &["glb", "gltf", "cem", BUFFER]),
+    ("textures", &["png", "tga", "sst"]),
+    ("sounds", &["wav", "mp3"]),
+    ("layers", &["png"]),
+];
 
 /// A glTF's buffer: not a file of its own, but the mod has changed when it has.
 const BUFFER: &str = "bin";

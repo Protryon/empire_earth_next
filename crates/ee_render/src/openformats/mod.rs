@@ -2,6 +2,7 @@
 //! decoder lives in `ee_models`; this layer provides file resolution.
 
 pub mod find;
+pub mod layers;
 pub mod model_info;
 pub mod screenshot;
 

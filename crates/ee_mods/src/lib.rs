@@ -40,7 +40,7 @@ use civilizations::Declarations;
 use database::Database;
 pub use database::Source;
 use ee_data::mod_events::{EventSet, Property};
-use ee_data::traits::CivilizationMods;
+use ee_data::traits::{CivilizationMods, TextureLayer};
 pub use emit::Texts;
 pub use game::{Change, Game, GameKind, PlayerFacts, PlayerNumber, Resource, TechnologyFacts};
 pub use handlers::{Handlers, Scripts};
@@ -86,6 +86,8 @@ pub struct Loaded {
     pub strings: Vec<ModString>,
     /// What the mods say of civilizations.
     pub civilizations: CivilizationMods,
+    /// The texture layers of every player.
+    pub layers: Vec<TextureLayer>,
     /// The random maps that are not offered, by their scripts' names.
     pub maps_left_out: Vec<String>,
     /// The scripts, for the games to come: None when no mod has a handler, a command or a property.
@@ -195,6 +197,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let texts = Arc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
     let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
+    let layers = civilizations::resolve_layers(&db, &declared, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));
     }
@@ -225,6 +228,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         texts,
         strings: given,
         civilizations,
+        layers,
         maps_left_out,
         scripts,
         properties,
