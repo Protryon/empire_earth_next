@@ -3,8 +3,6 @@
 use super::{ActionNote, ActionReads};
 use crate::ids::UnitHandle;
 #[cfg(not(test))]
-use crate::ids::UnitHandle;
-#[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
 use crate::units::{uai_fwd_view as live, ucn_noted};
