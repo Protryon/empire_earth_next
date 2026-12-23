@@ -1,0 +1,13 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -486,6 +486,10 @@
+         end
+         local rm = R.state(memory)
++        -- Once the whole crew has orders to enter, a removal for
++        -- promotion cannot be evidence of an unsafe wood line.
++        local reassigned = status == "ok" and sent == #ids
+         for _, cid in ipairs(ids) do
+             R.remove_gatherer(rm, cid)
++            if reassigned and rm.cutting then rm.cutting[cid] = nil end
+         end
+     end

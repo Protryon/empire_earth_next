@@ -219,3 +219,28 @@ bug, in the wait for the media loader.
 again there and the game stopped (1d609c9de3, fixed in ee83d20bd0). `head` now gives a copy without a way to write to
 it, and `edit_head` changes the effect's own. Three tests step
 an emitter, an impact and rain through the game's own answers.
+
+An emitter's test fails with "RefCell already borrowed" when `head` lends again, and passes with the copy.
+
+## Uploads outside the texture tables' lock
+
+The first use of a texture read its file, built its MIP chain and uploaded it while it held the lock that every loader
+needs. `TextureLibrary::named` and `TextureLibrary::views` now hold it only to look a texture up and to put the finished
+one in. When two threads load one name, the first texture stays.
+
+How long threads waited for the tables and how long one of them held them, with a test-only log around the lock, in
+two windowed games each (seed 5, two computer players, Small, 480 game seconds at twice the speed, software driver):
+
+| Build | Two loader threads waited, all together | Longest wait | Longest hold by the graphics thread |
+|---|---|---|---|
+| Without the lock change and this slice | 260 ms and 246 ms | 52 ms and 51 ms | 130 ms and 109 ms |
+| With both | 0 and 0 | 0 | below 0.1 ms |
+
+The loader threads asked about 595 times a game. A third thread never waited in either build. With both changes the
+graphics thread waited once for 32 ms in one game, although no thread held the tables longer than 0.1 ms: most likely
+the busy machine had taken a thread off its processor.
+
+Pictures, 0246f1ec3c against the same base without the lock change and this slice: the 9 stone frames and the 8 of the
+revealed map agree (largest channel difference 6). Against 036d9fe1d9 all 27 core frames agree but three taken after the
+game had run on (stone-later-mid, stone-volcano-later, map-home-later): people and lava rocks are in another phase. The
+base without these two changes differs from 036d9fe1d9 in the same three.
