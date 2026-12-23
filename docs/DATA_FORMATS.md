@@ -2626,6 +2626,7 @@ and the scenario editor's lists, `EEGameState::Create`, `EERandomMap`, `EEToHitT
     unit_limit: {minimum: unit_limit_range.L, maximum: unit_limit_range.L2, step: 50, default: unit_limit_default.L}
     wonders_for_victory: {maximum: wonders_for_victory_max.L, default: 3}
     defeat_without_recovery: true      # out with no citizens, no other units and no built town centre or capitol
+    maps_left_out: []                  # random maps that are not offered, by their scripts' names ("Large Planets")
 
 (`unit_limit` and `wonders_for_victory` are block mappings in the file.) `defeat_without_recovery` (new) defeats a
 player who cannot come back: no citizens, no other mobile units, and no finished town centre or capitol with a

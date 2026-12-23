@@ -8,9 +8,7 @@ use crate::ui_host::game_cpp::Cpp;
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
 pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
     c.gfx_post_pause();
-    while !c.gfx_paused() {
-        c.sleep(1);
-    }
+    c.gfx_wait_paused(true);
 }
 
 pub(crate) fn start_graphics<C: Cpp + ?Sized>(c: &mut C) {

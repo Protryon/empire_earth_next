@@ -423,6 +423,30 @@ end
 -- early_town_centers). On island and planets maps a town centre hires its garrison (citizens trained for the room)
 -- and any available citizen fills it, a gatherer too
 
+-- Repeated orders can strand most of a crew outside one blocked
+-- entrance. Track each upgrade separately and reset on any progress.
+local function promotion_trip(view, memory, u, room)
+    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return end
+    local civ = M.state(memory)
+    local key = u.type == C.town_center and "fortress_trip" or "settlement_trip"
+    local trip = civ[key]
+    if not trip or trip.id ~= u.id or trip.room ~= room then
+        trip = {id = u.id, room = room, orders = 0, near = 0}
+        civ[key] = trip
+    end
+    -- A distant crew can still be walking. Count only orders that
+    -- start near the entrance as evidence of a blocked approach.
+    if trip.near < 20 or view.time - trip.first < 120000 then return trip end
+    -- Even a long walk to the only possible town takes priority.
+    if u.type ~= C.town_center and #ai.units{type = C.town_center, built = true, limit = 1} == 0
+            and #ai.units{type = C.capitol, built = true, limit = 1} == 0 then return trip end
+    if not trip.retry then
+        print(string.format("classic_lua promote.wait id=%d room=%d orders=%d first=%d", u.id, room, trip.orders, trip.first))
+        trip.retry = view.time + 60000
+    end
+    return trip, view.time < trip.retry
+end
+
 local function fill_garrison(view, memory, id)
     local u = R.unit(id)
     if u == nil then
@@ -479,7 +503,18 @@ local function fill_garrison(view, memory, id)
                 if assigned[cid] and assigned[cid] ~= id then return end
             end
         end
+        local trip, wait = promotion_trip(view, memory, u, room)
+        if wait then return end
         local status, _, sent = ai.garrison(ids, id)
+        if trip and status == "ok" and sent > 0 then
+            local lead = R.unit(ids[1])
+            if lead and R.d2(lead.x, lead.y, u.x, u.y) <= 10 * 10 then
+                trip.near = trip.near + 1
+            end
+            trip.orders = trip.orders + 1
+            trip.first = trip.first or view.time
+            if trip.retry then trip.retry = view.time + 60000 end
+        end
         if assigned then
             if status ~= "ok" or sent == 0 then return end
             for _, cid in ipairs(ids) do assigned[cid] = id end

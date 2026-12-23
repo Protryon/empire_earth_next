@@ -1,5 +1,6 @@
 //! The db tables as the running mods have left them: each is read when a script first asks for it.
 
+use crate::rules::Document;
 use crate::table::{ModTable, Row, Serial};
 use ee_data::content::{Content, Index, Reader};
 use ee_data::node::{Kind, Node};
@@ -15,12 +16,20 @@ pub const UNITS: &str = "dbobjects";
 
 pub struct Database {
     content: Content,
+    source: Source,
     pub tables: BTreeMap<&'static str, ModTable>,
+    /// The rules documents that scripts have read, by name.
+    pub rules: BTreeMap<&'static str, Document>,
+    /// What a changed rules document is checked over: the ids of the tables' rows as they are then.
+    pub checks: Content,
 }
 
 /// What a failed mod's scripts changed is undone with this.
 #[derive(Clone)]
-pub struct Snapshot(BTreeMap<&'static str, ModTable>);
+pub struct Snapshot {
+    tables: BTreeMap<&'static str, ModTable>,
+    rules: BTreeMap<&'static str, Document>,
+}
 
 pub fn failure_text(e: &ee_data::text::Failure) -> String {
     String::from_utf8_lossy(&e.text).into_owned()
@@ -51,38 +60,40 @@ pub fn epoch_name(label: &str) -> String {
 
 impl Database {
     pub fn new(source: &Source) -> Database {
-        Database { content: Content::new(reader(source)), tables: BTreeMap::new() }
+        let content = || Content::new(reader(source));
+        let (tables, rules) = (BTreeMap::new(), BTreeMap::new());
+        Database { content: content(), source: source.clone(), tables, rules, checks: content() }
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        Snapshot(self.tables.clone())
+        Snapshot { tables: self.tables.clone(), rules: self.rules.clone() }
     }
 
     /// The tables as they were, but for those only read since, which need no second read.
     pub fn restore(&mut self, snapshot: Snapshot) {
-        let mut tables = snapshot.0;
+        let mut tables = snapshot.tables;
         for (name, t) in std::mem::take(&mut self.tables) {
             if !t.changed {
                 tables.entry(name).or_insert(t);
             }
         }
         self.tables = tables;
+        self.rules = snapshot.rules;
+        self.checks = Content::new(reader(&self.source));
     }
 
-    /// The tables marked as changed, whose marks go: what is marked after this, the next mod changed.
+    /// The tables and rules documents marked as changed, whose marks go: what is marked after this, the next mod changed.
     pub fn take_changed(&mut self) -> Vec<&'static str> {
-        let changed = self.tables.values_mut().filter(|t| t.changed);
-        changed
-            .map(|t| {
-                t.changed = false;
-                t.spec.name
-            })
-            .collect()
+        let tables = self.tables.iter_mut().map(|(name, t)| (*name, &mut t.changed));
+        let marks = tables.chain(self.rules.iter_mut().map(|(name, d)| (*name, &mut d.changed)));
+        marks.filter_map(|(name, changed)| std::mem::take(changed).then_some(name)).collect()
     }
 
     pub fn add_changed(&mut self, names: &[&'static str]) {
         for name in names {
-            self.tables.get_mut(name).expect("a changed table is read").changed = true;
+            let table = self.tables.get_mut(name).map(|t| &mut t.changed);
+            let changed = table.or_else(|| self.rules.get_mut(name).map(|d| &mut d.changed));
+            *changed.expect("what is changed is read") = true;
         }
     }
 
@@ -155,8 +166,7 @@ impl Database {
 
     /// The civilization attributes' levels by id (civbuilder.yaml), which dbcivilization's text names them by.
     pub fn attributes(&mut self) -> Result<BTreeMap<Vec<u8>, i64>, String> {
-        let doc = self.document("civbuilder")?;
-        let listed = doc.as_ref().and_then(|d| d.find(b"attributes")).map_or(&[][..], |l| &l.items);
+        let listed = self.rules("civbuilder")?.node.find(b"attributes").map_or(&[][..], |l| &l.items);
         let level = |a: &Node| std::str::from_utf8(&a.find(b"level")?.text).ok()?.trim().parse().ok();
         Ok(listed.iter().filter_map(|a| Some((a.find(b"id")?.text.to_vec(), level(a)?))).collect())
     }

@@ -26,13 +26,11 @@ pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut
     UI.forget(rec);
 }
 
-/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for (1 ms sleeps) until it
-/// is not paused.
+/// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for until it is not
+/// paused.
 pub fn ee_screens_ui_resume_graphics() {
     crate::ui_host::gfx_direct::post_resume();
-    while crate::ui_runtime::uit_direct::ui_graphics_paused() {
-        ee_base::plat_core::time::sleep(1);
-    }
+    crate::rts::graphics::wait_paused(false);
 }
 
 /// Editor tools post the form's key. Its civilization is resolved only at

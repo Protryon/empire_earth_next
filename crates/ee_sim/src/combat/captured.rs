@@ -303,7 +303,7 @@ fn slice_bytes<T: CaptureBytes>(values: &[T]) -> Vec<u8> {
     out
 }
 
-pub(crate) fn bytes_of<T: CaptureBytes>(value: &T) -> Vec<u8> {
+pub(crate) fn bytes_of<T: CaptureBytes + ?Sized>(value: &T) -> Vec<u8> {
     let mut out = Vec::with_capacity(std::mem::size_of_val(value));
     value.write_capture_bytes(&mut out);
     out
@@ -332,16 +332,14 @@ impl FormulaTrace {
         self.0.clone()
     }
 
-    pub(super) fn record_bytes(&self, tag: u32, input: &[u8], output: &[u8]) {
-        if let Some(owner) = &self.0 {
-            owner.commit(tag, &payload(input, &[], output));
-        }
+    pub(super) fn record(&self, name: &[u8; 4], input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
+        self.record_tag(u32::from_le_bytes(*name), input, output);
     }
 
-    pub(super) fn record<I: CaptureBytes, O: CaptureBytes>(&self, name: &[u8; 4], input: &I, output: &O) {
+    /// The bytes are built only for a recording that is there.
+    pub(super) fn record_tag(&self, tag: u32, input: &dyn CaptureBytes, output: &dyn CaptureBytes) {
         if let Some(owner) = &self.0 {
-            let (i, o) = (bytes_of(input), bytes_of(output));
-            owner.commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
+            owner.commit(tag, &payload(&bytes_of(input), &[], &bytes_of(output)));
         }
     }
 }
