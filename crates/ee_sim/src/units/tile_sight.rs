@@ -5,7 +5,7 @@
 //! Two players share a visibility word. The count uses the low byte of the
 //! player's 16-bit half, but increment and decrement operate on the word.
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TileHandle};
 use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
 use crate::world::{view::Header, PlayerView, WorldView};
@@ -14,7 +14,7 @@ use crate::World;
 /// Tile visibility is tested against the published player, which can still
 /// be staged during setup. A missing tile never counts, even with sees-all.
 #[derive(Clone, Copy)]
-pub(crate) struct VisibleTile(pub u64);
+pub(crate) struct VisibleTile(pub Option<TileHandle>);
 
 fn above(tile: &crate::world::map::Tile, player: &crate::world::Player, threshold: u32) -> bool {
     tile.visibility(player.raw_id() as usize) > threshold || player.rts.mSeesAll
@@ -26,22 +26,27 @@ impl crate::units::player::PlayerQuery for VisibleTile {
         let Some(player) = world.player_by_handle(player) else {
             return false;
         };
-        crate::world::view::TileView::from_world_handle(world, self.0)
+        crate::world::view::TileView::from_world_handle(world, TileHandle::opt_u64(self.0))
             .is_some_and(|tile| above(tile.as_tile(), player, 0))
     }
 }
 
 impl VisibleTile {
-    pub(super) fn for_owner(self, world: &crate::World, unit: u64) -> bool {
+    pub(super) fn for_owner(self, world: &crate::World, unit: impl crate::ids::UnitHandleKey) -> bool {
         use crate::units::{player::PlayerQuery, rec};
         let owner = rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer);
-        self.read(world, PlayerHandle::from_u64(rec::player_handle_in(world, owner)))
+        self.read(world, owner.and_then(|id| world.player(id)).map(|player| player.handle()))
     }
 }
 
 /// The explored test permits sees-all, whereas the raw count test always
 /// examines the tile words and defaults to slot zero for an absent player.
-pub(crate) fn sees_tile_in(world: &crate::World, player: u64, [x, y]: [i32; 2], explored: bool) -> bool {
+pub(crate) fn sees_tile_in(
+    world: &crate::World,
+    player: Option<PlayerHandle>,
+    [x, y]: [i32; 2],
+    explored: bool,
+) -> bool {
     let Some(tile) = world.map().and_then(|map| map.tile(i64::from(x as u32), i64::from(y as u32))) else {
         return false;
     };
@@ -121,7 +126,7 @@ pub fn sight_rings() -> &'static [Ring; 33] {
     &RINGS
 }
 
-fn player_id(world: &World, player: u64) -> usize {
+fn player_id(world: &World, player: Option<PlayerHandle>) -> usize {
     world.player_by_handle(player).map_or(0, |p| p.raw_id() as usize)
 }
 
@@ -132,9 +137,9 @@ fn set_visibility(tile: &mut crate::world::Tile, id: usize, value: u32) {
     }
 }
 
-fn first_sighting(world: &mut World, player: u64) {
+fn first_sighting(world: &mut World, player: Option<PlayerHandle>) {
     use crate::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
-    if player == 0 {
+    if player.is_none() {
         return;
     }
     let editor = world.editor.active;
@@ -154,7 +159,7 @@ fn first_sighting(world: &mut World, player: u64) {
     }
 }
 
-fn change_count(w: &mut World, tile: u64, player: u64, on: bool, track_first: bool) {
+fn change_count(w: &mut World, tile: TileHandle, player: Option<PlayerHandle>, on: bool, track_first: bool) {
     let id = player_id(w, player);
     let count = w
         .map_for_tile(tile)
@@ -180,22 +185,23 @@ fn change_count(w: &mut World, tile: u64, player: u64, on: bool, track_first: bo
     }
 }
 
-pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 2]) -> u64 {
+pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 2]) -> Option<TileHandle> {
     let map = match view {
         Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
         None => world.map(),
     };
-    map.and_then(|m| m.tile(x.into(), y.into())).map_or(0, crate::world::Tile::as_handle)
+    map.and_then(|m| m.tile(x.into(), y.into())).and_then(|tile| TileHandle::from_u64(tile.as_handle()))
 }
 
-pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> u64 {
-    match view {
-        Some(view) => view.current_player_handle().unwrap_or(0),
-        None => WorldView::from_world(world).and_then(|v| v.current_player_handle()).unwrap_or(0),
-    }
+pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> Option<PlayerHandle> {
+    let current = match view {
+        Some(view) => view.current_player_handle(),
+        None => WorldView::from_world(world)?.current_player_handle(),
+    };
+    current.and_then(PlayerHandle::from_u64)
 }
 
-pub(super) fn shows(world: &World, local: u64, player: u64) -> bool {
+pub(super) fn shows(world: &World, local: Option<PlayerHandle>, player: Option<PlayerHandle>) -> bool {
     if local == player {
         return true;
     }
@@ -207,12 +213,12 @@ pub(super) fn shows(world: &World, local: u64, player: u64) -> bool {
 /// Cache the viewer decision for one sweep only. The map and destination
 /// tile, unlike the viewer, must be resolved again after every notification.
 pub(super) struct SweepView {
-    player: u64,
+    player: Option<PlayerHandle>,
     visible: Option<bool>,
 }
 
 impl SweepView {
-    pub fn new(player: u64) -> Self {
+    pub fn new(player: Option<PlayerHandle>) -> Self {
         Self { player, visible: None }
     }
 
@@ -229,38 +235,47 @@ enum Recipient {
 }
 
 pub(super) struct Change {
-    player: u64,
-    tile: Option<u64>,
+    player: Option<PlayerHandle>,
+    /// Outside: not looked up yet. Inside: there is no such tile.
+    tile: Option<Option<TileHandle>>,
     pub at: [i32; 2],
     pub on: bool,
     next: Recipient,
 }
 
 impl Change {
-    pub fn count_only(on: bool, tile: u64, player: u64) -> Self {
+    pub fn count_only(on: bool, tile: Option<TileHandle>, player: Option<PlayerHandle>) -> Self {
         Self { player, tile: Some(tile), at: [-1, -1], on, next: Recipient::CountOnly }
     }
-    pub fn player(on: bool, shared: bool, player: u64, tile: Option<u64>, at: [i32; 2]) -> Self {
+    pub fn player(
+        on: bool,
+        shared: bool,
+        player: Option<PlayerHandle>,
+        tile: Option<Option<TileHandle>>,
+        at: [i32; 2],
+    ) -> Self {
         Self { player, tile, at, on, next: Recipient::Owner { shared } }
     }
 
     /// Advance to the next doppelganger callback, skipping nonsharing allies.
     /// Sample the original alliance count only after the owner's callback.
-    pub fn advance(&mut self, w: &mut World, header: Option<Header>) -> Option<(u64, u64)> {
+    pub fn advance(&mut self, w: &mut World, header: Option<Header>) -> Option<(TileHandle, Option<PlayerHandle>)> {
         self.advance_count(w, header, true)
     }
 
     /// Loading already restored the exploration statistics. Rebuild the
     /// visibility counts and reveal images without awarding a first sighting.
-    pub(super) fn restore_next(&mut self, world: &mut World) -> Option<(u64, u64)> {
+    pub(super) fn restore_next(&mut self, world: &mut World) -> Option<(TileHandle, Option<PlayerHandle>)> {
         self.advance_count(world, None, false)
     }
 
-    fn advance_count(&mut self, w: &mut World, header: Option<Header>, track_first: bool) -> Option<(u64, u64)> {
-        let tile = *self.tile.get_or_insert_with(|| tile_at(w, header.map(|header| header.of(w)), self.at));
-        if tile == 0 {
-            return None;
-        }
+    fn advance_count(
+        &mut self,
+        w: &mut World,
+        header: Option<Header>,
+        track_first: bool,
+    ) -> Option<(TileHandle, Option<PlayerHandle>)> {
+        let tile = (*self.tile.get_or_insert_with(|| tile_at(w, header.map(|header| header.of(w)), self.at)))?;
         let (recipient, first) = match std::mem::replace(&mut self.next, Recipient::Done) {
             Recipient::CountOnly => {
                 change_count(w, tile, self.player, self.on, false);
@@ -282,7 +297,7 @@ impl Change {
                     w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally))
                 })?;
                 self.next = if i == 0 { Recipient::Done } else { Recipient::Allies { remaining: Some(i) } };
-                (ally, false)
+                (PlayerHandle::from_u64(ally), false)
             }
             Recipient::Done => return None,
         };
@@ -292,7 +307,7 @@ impl Change {
     /// A sweep resolves its tile exactly once, even if callbacks later
     /// change the map. A missing tile has no display notification.
     pub fn has_tile(&self) -> bool {
-        self.tile.is_some_and(|tile| tile != 0)
+        self.tile.flatten().is_some()
     }
 
     pub fn done(&self) -> bool {
@@ -302,8 +317,8 @@ impl Change {
 
 #[derive(Clone, Copy)]
 pub(super) enum MapPass {
-    Fog(u64),
-    Explore(u64),
+    Fog(Option<PlayerHandle>),
+    Explore(Option<PlayerHandle>),
     PrepareSave,
 }
 
@@ -334,8 +349,10 @@ impl MapPass {
                 let ids: Vec<_> = (1..map.player_count() as usize)
                     .map(|i| {
                         let player = match header {
-                            Some(header) => header.of(w).player_handle(i).unwrap_or(0),
-                            None => crate::ids::PlayerId::from_index(i).map_or(0, |id| w.player_handle(id)),
+                            Some(header) => header.of(w).player_handle(i).and_then(PlayerHandle::from_u64),
+                            None => crate::ids::PlayerId::from_index(i)
+                                .and_then(|id| w.player(id))
+                                .map(|player| player.handle()),
                         };
                         player_id(w, player)
                     })

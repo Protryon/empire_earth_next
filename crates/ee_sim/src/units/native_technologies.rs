@@ -46,7 +46,7 @@ impl NativeSetup {
             // Saved counts already include units and alerts. Keep exploration
             // but clear their contributions before restoring either source.
             if self.world.map().is_some_and(|map| id.index() < map.player_count() as usize) {
-                crate::units::tile_sight::MapPass::Fog(handle.raw_u64()).run(&mut self.world, None);
+                crate::units::tile_sight::MapPass::Fog(Some(handle)).run(&mut self.world, None);
             }
             plan.push((handle, bound));
         }

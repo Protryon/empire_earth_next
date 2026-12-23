@@ -174,7 +174,7 @@ pub mod game {
         }
     }
     pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool, sim_world: &mut crate::World) {
-        crate::units::sight_host::complex_sight(owner, unit, None, on, sim_world);
+        crate::units::sight_host::complex_sight(owner, crate::ids::UnitHandle::from_u64(unit), None, on, sim_world);
     }
     pub fn clear(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
         cu_life::UnitReset::clear(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);

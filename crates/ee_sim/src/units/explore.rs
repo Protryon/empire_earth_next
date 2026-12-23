@@ -236,7 +236,9 @@ pub(super) fn screened(world: &crate::World, unit: UnitHandle, (x, y): (i32, i32
         let h = m.mL195610;
         x + y == m.mL195608 || y - x == h || x + y == m.mL19560C || x - y == h
     });
-    if border || crate::units::tile_sight::VisibleTile(tile.handle()).for_owner(world, unit.raw_u64()) {
+    if border
+        || crate::units::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile.handle())).for_owner(world, unit)
+    {
         return true;
     }
     let u = crate::world::UnitView::from_world_handle(world, unit);

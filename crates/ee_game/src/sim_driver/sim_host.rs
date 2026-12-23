@@ -853,24 +853,25 @@ pub fn sight_capture_sweep(
     let n = gc::map::num_players(sim_world) as u32;
     for p in 1..n {
         let player = crate::gamecpp::records::player_at(sim_world, p as usize);
-        if player == 0 {
+        let player = ee_sim::ids::PlayerHandle::from_raw(player);
+        if player.is_none() {
             continue;
         }
         use ee_sim::units::tile_sight_host::sight_near_in;
         let shared = |[x, y]: [f32; 2]| [x + 2.0, y - 1.0];
         for point in points {
-            sight_near_in(arena, player as u64, point, radius, false, true, sim_world);
-            sight_near_in(arena, player as u64, shared(point), radius * 0.5, true, true, sim_world);
-            sight_near_in(arena, player as u64, point, radius, false, false, sim_world);
+            sight_near_in(arena, player, point, radius, false, true, sim_world);
+            sight_near_in(arena, player, shared(point), radius * 0.5, true, true, sim_world);
+            sight_near_in(arena, player, point, radius, false, false, sim_world);
         }
-        sight_near_in(arena, player as u64, shared(points[0]), radius * 0.5, true, false, sim_world);
+        sight_near_in(arena, player, shared(points[0]), radius * 0.5, true, false, sim_world);
     }
     if n > 1 {
-        let last = crate::gamecpp::records::player_at(sim_world, (n - 1) as usize);
-        if let Some(last) = ee_sim::ids::PlayerHandle::from_raw(last) {
+        let last = ee_sim::ids::PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, (n - 1) as usize));
+        if let Some(last) = last {
             ee_sim::units::tile_sight_host::explore_unseen_in(arena, last, sim_world);
         }
-        ee_sim::units::tile_sight_host::fog_seen_in(arena, last as u64, sim_world);
+        ee_sim::units::tile_sight_host::fog_seen_in(arena, last, sim_world);
     }
     // two full cycles of the checksum's 64 x 64 windows
     let bands = (map_size + 63) / 64;

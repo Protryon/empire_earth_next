@@ -129,7 +129,7 @@ impl tr::TransportMap for TransportView<'_> {
     }
     fn tile_visible_to(&mut self, tile: u64, player: Option<PlayerHandle>) -> bool {
         use crate::units::player::PlayerQuery;
-        crate::units::tile_sight::VisibleTile(tile).query_in(self.world, player)
+        crate::units::tile_sight::VisibleTile(crate::ids::TileHandle::from_u64(tile)).query_in(self.world, player)
     }
     fn tile_location(&mut self, x: i32, y: i32) -> Ge3DPoint {
         point(self.world.map().and_then(|m| m.tile_location(x, y)).unwrap_or_default())

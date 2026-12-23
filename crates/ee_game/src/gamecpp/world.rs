@@ -951,9 +951,10 @@ pub(crate) fn start_game(
                             super::app_direct::mesh_reference_tile(sim_world, x, y, true);
                             for p in 1..num_players(sim_world) {
                                 use ee_sim::units::tile_sight_host as ts;
-                                let pl = player(p, sim_world) as u64;
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, true, sim_world);
-                                ts::player_sight_in(owner, pl, tile as u64, [x, y], false, false, sim_world);
+                                let pl = PlayerHandle::from_raw(player(p, sim_world));
+                                let tile = ee_sim::ids::TileHandle::from_raw(tile);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, true, sim_world);
+                                ts::player_sight_in(owner, pl, tile, [x, y], false, false, sim_world);
                             }
                             x += 1;
                         }
@@ -1175,7 +1176,7 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, sim_world: &m
             && (super::records::player_rts(pl, sim_world).mPlayerID as i64)
                 < map_players(sim_world.staged_game.fields.mMap as P, sim_world)
         {
-            ee_sim::units::tile_sight_host::fog_seen_in(owner, pl as u64, sim_world);
+            ee_sim::units::tile_sight_host::fog_seen_in(owner, PlayerHandle::from_raw(pl), sim_world);
         }
         #[cfg(not(test))]
         startup.apply_saved(owner, sim_world.world_record.mLoadingSavedGame, sim_world);
