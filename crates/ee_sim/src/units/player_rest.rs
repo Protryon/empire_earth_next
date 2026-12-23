@@ -44,7 +44,7 @@ trait FootprintRecords {
     /// The building tile and extent, unless its class needs no footprint clearance.
     fn footprint(&mut self, building: UnitHandle) -> Option<Footprint>;
     /// Resolve the complex unit and check its movement class together. Exclude the building itself.
-    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle>;
+    fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle>;
     /// the unit utilities (uu_ffi.rs, with their captures' notes): `EEUnitsInRectangle` into the vector `units`,
     /// `EEBlockRing(0, ..)` into the vector `tiles`, `EECanStandOn`
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>);
@@ -517,7 +517,7 @@ impl Clearance {
                 }
             }
             let occupant = self.units.next()?;
-            let Some(unit) = records.movable_complex(occupant, self.building) else { continue };
+            let Some(unit) = records.movable_complex(UnitHandle::from_u64(occupant), self.building) else { continue };
             if let Some(point) = records.advance_outside(unit, self.bounds) {
                 return Some((unit, FootprintTarget::Waypoint(point)));
             }

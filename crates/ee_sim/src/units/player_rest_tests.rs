@@ -82,8 +82,8 @@ impl FootprintRecords for World {
         self.observe(SetManagerContains, 0, 5, SET_NO_FOOTPRINT);
         Some(Footprint { x, y, size: 2 })
     }
-    fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle> {
-        UnitHandle::from_u64(u).filter(|&u| u != building && u.raw() != 0x66)
+    fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
+        u.filter(|&u| u != building && u.raw() != 0x66)
     }
     fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
         self.refs.push(('r', bounds[2] as u64));

@@ -1782,7 +1782,6 @@ impl PlayerMutation for RestoreRoster {
                     || pw::can_move_on(world, &u, ops::TERRAIN_CLIFF as i32),
                 )
                 .then(|| u.key())
-                .flatten()
             })
             .collect();
         crate::units::player_lists::append_stranded(world, self.player, stranded);
