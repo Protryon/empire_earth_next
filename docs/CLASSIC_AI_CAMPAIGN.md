@@ -286,6 +286,17 @@ the army's deadline.
 
 ## Raid targets and losses
 
+In [seven costly withdrawals](CLASSIC_RAID_RETURNS.md)
+the first move straight toward home saved 30 of the
+45 soldiers who died after recall. In six full games
+from Prehistoric the Copper version saved 225 soldiers
+overall. The loss of 69 extra citizens came almost
+entirely from one map. Separate checks across 32 games
+found 2,959 of 4,179 citizen combat deaths occurred
+while moving. Of these, 2,017 had no friendly soldier
+within ten tiles. We kept the current raid orders and
+started checking the response before workers are hit.
+
 Classic logs the soldiers in each party from Copper onward.
 The [raid report](CLASSIC_RAID_TARGETS.md) links those members
 to combat hits and individual deaths. Seven groups
