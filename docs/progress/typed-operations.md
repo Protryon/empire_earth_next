@@ -227,7 +227,7 @@ The reads of the game got tests of their own (`game_view_tests.rs`, `game_view_g
 
 ### Screenshots without the interface
 
-Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it.
+Shift, Control and Alt with F9 take a picture without the interface: the screen, or the whole map. Since iced draws the interface into each frame, those pictures showed it, and a map had the top bar in every tile. The live run of the fifth round's fix showed it; before that fix these keys hung the game. The capture now carries whether it shows the interface to the frames drawn for it. Without the interface the game's view fills the window for that one picture and then goes back; otherwise the place of the bars would show an older frame.
 
 ### Statics
 
