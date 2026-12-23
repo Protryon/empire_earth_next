@@ -89,7 +89,7 @@ fn try_release_scene(owner: &crate::sim_world::WorldCell) -> bool {
 pub(crate) fn release_scene_and_wait(owner: &crate::sim_world::WorldCell) {
     let graphics = crate::rts::graphics::GraphicsId::current();
     let asked = graphics.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x504, (0, 0)).is_ok());
-    super::render_to::post_queue_barrier_and_wait(graphics);
+    crate::rts::graphics::wait_for_queue();
     while asked && super::render_object::scene_initialised(owner) {
         ee_base::plat_core::time::sleep(1);
     }
@@ -133,11 +133,7 @@ pub fn ee_gamecpp_gfx_handle_message(
         0x505 => screenshot(owner, g, p1, session),
         0x501 => {}
         0x502 => g.lock_mode = p1 as i32,
-        0x50a => {
-            if let Some(done) = &g.signals.queue_done {
-                done.set();
-            }
-        }
+        crate::rts::graphics::MESSAGE_MARK => g.signals.marks.reach(p1),
         _ => crate::rts::graphics::handle_message(g, message, p1),
     }
 }

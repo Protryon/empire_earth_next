@@ -8,7 +8,7 @@
 
 use super::camera_io::CameraIoHost;
 use crate::frame::FrameGuard;
-use crate::rts::graphics::{GraphicsId, GraphicsWorker};
+use crate::rts::graphics::GraphicsWorker;
 use crate::sim_world::{WorldCell, WorldScope};
 use ee_base::ts::Event;
 use std::collections::BTreeMap;
@@ -180,20 +180,6 @@ fn height_of(r: &GeRectangle) -> f32 {
 /// A rectangle's whole pixels: left, top, right, bottom, the fractions cut.
 fn pixels(r: &GeRectangle) -> [i32; 4] {
     [r.left as i32, r.top as i32, r.right as i32, r.bottom as i32]
-}
-
-/// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
-    #[cfg(not(test))]
-    {
-        let Some(state) = g.and_then(crate::rts::graphics::signals) else { return };
-        let Some(done) = &state.queue_done else { return };
-        if g.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x50a, (0, 0)).is_ok()) {
-            done.wait();
-        }
-    }
-    #[cfg(test)]
-    let _ = g;
 }
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip, with or without the `interface`, tried

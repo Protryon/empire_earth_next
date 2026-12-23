@@ -58,8 +58,3 @@ pub fn post_resume() {
 pub fn release_scene(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     crate::gamecpp::render_object::release_scene(owner, sim_world);
 }
-
-/// `EEGraphics::PostMessage50AAndWait` on gGraphics.
-pub fn wait_50a() {
-    crate::gamecpp::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-}
