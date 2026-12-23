@@ -432,18 +432,18 @@ fn chunks(path: &std::path::Path, save: &[u8], catalog: Option<&Catalog>, source
         }
         for (state, _) in &linked.pending().players {
             let player = linked.player(state.staged.player.player).unwrap();
-            let patrols = &player.lists.as_deref().unwrap()[ee_sim::units::player_lists::PlayerList::Patrols];
+            let patrols = &player.lists.as_deref().unwrap().patrols;
             assert_eq!(patrols.len(), state.patrols.len());
             for (&group, saved) in patrols.iter().zip(&state.patrols) {
                 for &point in &saved.ids {
                     let unit = linked.unit(ee_sim::ids::SavedUnitId::new(point)).unwrap();
-                    assert_eq!(unit.complex.mPatrolGroup.unwrap().to_raw(), group);
+                    assert_eq!(unit.complex.mPatrolGroup, Some(group));
                 }
             }
             let id = state.staged.player.player;
             let player = ee_sim::world::PlayerView::from_player(player);
-            assert_eq!(player.herds_len(), state.herds.len());
-            assert_eq!(player.towns_len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
+            assert_eq!(player.herds().len(), state.herds.len());
+            assert_eq!(player.towns().len(), roster.towns.players.get(&u32::from(id.raw())).map_or(0, Vec::len));
             for (base, complex) in &state.staged.units {
                 let Some(cx) = complex else { continue };
                 let unit = linked.unit(base.id).unwrap();

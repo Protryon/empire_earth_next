@@ -82,7 +82,7 @@ impl Trace {
                     continue;
                 }
                 let id = u.id();
-                let alive = u.hit_points() > 0 && u.container_handle() == 0;
+                let alive = u.hit_points() > 0 && u.container_key().is_none();
                 // Active goal skips temporary formation waypoints.
                 let goal = u
                     .active_goal_in(world)

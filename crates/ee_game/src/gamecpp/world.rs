@@ -170,7 +170,7 @@ fn drop_queued(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &mut
 
 /// Give the player's units their models.
 fn install_unit_models(owner: &crate::sim_world::WorldCell, player: P, sim_world: &mut ee_sim::World) {
-    let mut unit = super::records::with_player(player, |p| p.objects.mFirstUnit, sim_world).raw();
+    let mut unit = super::records::with_player(player, |p| UnitHandle::opt_raw(p.objects.mFirstUnit), sim_world);
     while let Some(handle) = UnitHandle::from_raw(unit) {
         ee_sim::units::unit_calls::game::restore_model(owner, handle, sim_world);
         unit = crate::gamecpp::records::unit_next(unit, sim_world);
@@ -556,7 +556,7 @@ pub(crate) fn publish_departure(
     sim_world: &mut ee_sim::World,
 ) {
     mark_options_out(id, sim_world);
-    notify_departure(owner, player.raw() as P, sim_world);
+    notify_departure(owner, player.raw(), sim_world);
 }
 
 fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut ee_sim::World) {
@@ -1346,7 +1346,7 @@ mod tests {
                 model_tree::ModelTree,
             },
             ids::{ClassId, PlayerId},
-            units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+            units::kinds::EE_OBJECT_COMPLEX_UNIT,
             world::{unit_class_fields::GraphicObjectHandle, Player, Unit, UnitClass, UnitClassUpgrade},
         };
         const FOUNDATION_1: usize = 0x136;
@@ -1402,7 +1402,7 @@ mod tests {
             for pair in units.windows(2) {
                 world.units_mut().get_mut(pair[0].0).unwrap().rts.mNext = Some(pair[1].0);
             }
-            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitPtrHandle::from_raw(units[0].1 as usize);
+            world.player_mut(seat).unwrap().objects.mFirstUnit = UnitHandle::from_u64(units[0].1);
 
             let start = world.player_handle(seat);
             install_unit_models(owner, start as P, world);

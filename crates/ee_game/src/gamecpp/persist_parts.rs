@@ -1236,7 +1236,6 @@ mod tests {
 
     #[test]
     fn failed_seat_publishes_sight_for_the_loaded_prefix_only() {
-        use ee_sim::units::player_lists::PlayerList;
         let owner = crate::sim_world::WorldCell::isolated();
         let [first, second] = owner.update(std::panic::Location::caller(), |world| {
             [1, 2].map(|id| {
@@ -1278,7 +1277,7 @@ mod tests {
         owner.inspect(std::panic::Location::caller(), |world| {
             for (me, other) in [(first, second), (second, first)] {
                 let lists = world.player_by_handle(me as u64).unwrap().lists.as_ref().unwrap();
-                assert_eq!(lists[PlayerList::Allies], [other as u64]);
+                assert_eq!(lists.allies, ee_sim::ids::PlayerHandle::from_raw(other).as_slice());
             }
         });
     }

@@ -121,8 +121,7 @@ impl PreySearch {
             PlayerHandle::from_u64(fields.mPlayer).and_then(|p| super::Owner::Installed(p).select_in(world))
         {
             let p = crate::world::PlayerView::from_player(owner);
-            for i in (0..p.herds_len()).rev() {
-                let handle = HerdHandle::from_u64(p.herd_handle(i));
+            for &handle in p.herds().iter().rev() {
                 if handle == hunter {
                     continue;
                 }
@@ -1765,7 +1764,6 @@ mod tests {
 
     #[test]
     fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
-        use crate::units::player_lists::PlayerList;
         use std::ops::ControlFlow::{Break, Continue};
         let mut w = crate::World::new();
         let mut animal = |x: f32| {
@@ -1789,7 +1787,7 @@ mod tests {
         record.mContinent = 4;
         record.mLists.units = vec![10];
         let mut player = Box::new(crate::world::Player::new());
-        player.lists.get_or_insert_default()[PlayerList::Herds] = vec![prey.raw_u64()];
+        player.lists.get_or_insert_default().herds = vec![Some(prey)];
         let fields = crate::cp::herd::EeHerdFields {
             mPlayer: w.name_player(&mut player).raw_u64(),
             mLeader: 8,
@@ -2069,7 +2067,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(member, false);
         world.unit_ids.register(17, handle.raw());
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[17].first = handle.raw();
+        player.buckets[17].first = Some(handle);
         player.buckets[17].count = 1;
         world.set_player(slot, player);
         let before = world.units().holders(key).unwrap();

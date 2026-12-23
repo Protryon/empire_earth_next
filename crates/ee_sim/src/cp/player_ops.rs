@@ -884,7 +884,7 @@ mod tests {
             Some(std::sync::Arc::new(super::super::placement::EeCpPlacementObj::new(PlayerHandle::fixture(1))));
         p.objects.mTechnologies = Some(crate::ids::TechTreeId::from_parts(0, 1));
         let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
+        p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, Some(false)).unwrap().computer().unwrap().fields.mIsStarted);
@@ -915,7 +915,7 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mLists = Some(Box::default());
         let (_, unit) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit.raw());
+        p.objects.mFirstUnit = Some(unit);
         let player = w.register_unplaced_player(p);
         let mut cursor = TurnCursor::default();
         assert!(cursor.begin_in(&mut w, player, None).is_some());
@@ -1050,7 +1050,7 @@ mod tests {
         world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
         let mut p = Box::new(crate::world::Player::new_computer());
         p.computer_mut().unwrap().fields.mActive = false;
-        p.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(handle.raw());
+        p.objects.mFirstUnit = Some(handle);
         let player = world.register_unplaced_player(p);
         let active = |w: &crate::World| w.player_by_handle(player).unwrap().computer().unwrap().fields.mActive;
         #[derive(Clone, Default)]
@@ -1261,7 +1261,7 @@ mod tests {
         let (first, a) = insert(33, Some(class));
         let (missing, _) = insert(8, None);
         let (last, b) = insert(-7, Some(class));
-        owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(a.raw());
+        owner.objects.mFirstUnit = Some(a);
         w.units_mut().get_mut(first).unwrap().rts.mNext = Some(missing);
         w.units_mut().get_mut(missing).unwrap().rts.mNext = Some(last);
         w.set_player(crate::ids::PlayerId::new(2).unwrap(), Box::new(owner));

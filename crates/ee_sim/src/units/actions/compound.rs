@@ -27,21 +27,18 @@ fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> 
     world.units().get(part?.complex.mNextPart?)
 }
 
-fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> u64 {
+fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<UnitHandle> {
     let first = next_part(world, gate);
-    (if second { next_part(world, first) } else { first }).map_or(0, crate::world::Unit::as_handle)
+    (if second { next_part(world, first) } else { first }).and_then(crate::world::Unit::key)
 }
 
 fn start_doors(
     sim_world: &mut crate::World,
-    select: impl Fn(bool, &crate::World) -> u64,
-    mut start: impl FnMut(u64, &mut crate::World),
+    select: impl Fn(bool, &crate::World) -> Option<UnitHandle>,
+    mut start: impl FnMut(UnitHandle, &mut crate::World),
 ) {
     for second in [false, true] {
-        let part = select(second, sim_world);
-        if part == 0 {
-            break;
-        }
+        let Some(part) = select(second, sim_world) else { break };
         start(part, sim_world);
     }
 }
@@ -183,17 +180,15 @@ impl ActionReads<'_> {
                 .inspect_target(
                     |t| {
                         t.inspect_class(|world, unit, _| {
-                            Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
+                            Some(world.units().key_of_opt(unit.complex_fields().mNextPart))
                         })
                     },
                     sim_world,
                 )
-                .unwrap_or_default();
-            if part == 0 {
-                return;
-            }
+                .flatten();
+            let Some(part) = part else { return };
             self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
-            live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+            live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             // Starting the part can replace its link or class.
             self.host
                 .inspect_link(
@@ -340,7 +335,7 @@ impl ActionReads<'_> {
             sim_world,
             |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
             |part, sim_world| {
-                live::start_action(self.owner, UnitHandle::from_u64(part), i64::from(action), sim_world);
+                live::start_action(self.owner, Some(part), i64::from(action), sim_world);
             },
         );
     }
@@ -435,19 +430,19 @@ mod tests {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
-        assert_eq!(started, [a.raw_u64(), c.raw_u64()]);
+        assert_eq!(started, [a, c]);
         started.clear();
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
-        assert_eq!(started, [b.raw_u64()]);
+        assert_eq!(started, [b]);
         start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
     }
 
     #[test]
     fn kill_chain_queues_each_link_once_with_the_original_player() {
-        use crate::units::{player_lists::PlayerList, step::UnitStep};
+        use crate::units::step::UnitStep;
         let mut world = crate::World::new();
         let player = crate::ids::PlayerId::new(1).unwrap();
         let mut owner = Box::new(crate::world::Player::new());
@@ -463,10 +458,7 @@ mod tests {
         world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
         kill_chain(&mut UnitStep::for_tick(&mut world, a));
-        assert_eq!(
-            world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed],
-            [a.raw_u64(), b.raw_u64(), c.raw_u64()]
-        );
+        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap().killed, [a, b, c]);
         assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 

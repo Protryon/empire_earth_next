@@ -107,7 +107,8 @@ pub struct Config {
     pub budget: i64,
     pub read: Option<ReadFn>,
     pub(crate) write: Option<WriteFn>,
-    /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step.
+    /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step. The tests'
+    /// setting: a game looks itself, at the steps `NextState::memory_check_due` names.
     pub check_memory: bool,
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
@@ -1389,9 +1390,9 @@ impl LuaHost {
         v
     }
 
-    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value. Only a memory
-    /// that is not plain data is converted, for the message with its path.
-    fn check_memory(&mut self) -> bool {
+    /// Whether the memory is plain data, which a save can hold: `get_memory`'s answer and status without building the
+    /// value. Only a memory that is not plain data is converted, for the message with its path.
+    pub(super) fn check_memory(&mut self) -> bool {
         if self.is_open() {
             let memory = self.host().memory;
             let ctx = self.ctx();
@@ -1778,6 +1779,58 @@ mod tests {
                 assert_eq!(host.status(), Status::Ok);
                 assert_eq!(text(&host.get_memory().unwrap()), "{kept=1}");
             }
+        }
+    }
+
+    /// In a game a bad memory lies there until the next look, up to `MEMORY_CHECK_STEPS` steps later.
+    #[test]
+    fn unchecked_bad_memory_harms_no_step_before_the_next_check() {
+        for (chunk, error) in [
+            (
+                "memory.plan = {next = print}",
+                "memory.plan.next: a function (only integers, strings, booleans and tables)",
+            ),
+            // a cycle with many ways round it: only a walk that ends at the first repeat comes back
+            ("for i = 1, 40 do memory[i] = memory end memory.plan = {memory, memory}", ": a cycle"),
+        ] {
+            let source = format!(
+                "local n = 0
+                local function use(memory)
+                    for _, v in each(memory) do assert(v ~= nil) end
+                    assert(memory.kept == 1 and #ai.keys(memory) > 1)
+                end
+                return {{
+                    init = function(view, memory) memory.kept = 1 end,
+                    step = function(view, memory)
+                        n = n + 1
+                        if n == 1 then {chunk} end
+                        use(memory)
+                        -- garbage enough to have the collector walk the memory
+                        local t = {{}} for i = 1, 5000 do t[i] = {{i}} end
+                        return {{{{verb = 'x', n = n}}}}
+                    end,
+                    micro = function(view, memory) use(memory) end,
+                }}"
+            );
+            let mut settings = config(9);
+            settings.read = Some(Box::new(move |_: &str| Some(source.clone().into_bytes())));
+            let mut host = LuaHost::new(settings, None);
+            assert!(host.load(None, Some(c"game"), false), "{}", c_text(host.error()));
+            let reports =
+                |host: &LuaHost| host.status() == Status::BadValue && host.error().ends_with(error.as_bytes());
+            let view = Input::Value(Rc::new(Value::Nil));
+            let (mut out, mut found) = (Value::Nil, false);
+            assert!(host.entry(None, c"init", true, &view, 0, &mut out, &mut found) && host.check_memory());
+            for n in 1..=crate::ai::next_state::MEMORY_CHECK_STEPS {
+                assert!(host.entry(None, c"step", false, &view, 0, &mut out, &mut found), "{}", c_text(host.error()));
+                assert_eq!(text(&out), format!("[{{n={n},verb=\"x\"}}]"), "{chunk}");
+                assert!(host.entry(None, c"micro", true, &view, 0, &mut out, &mut found) && found, "{chunk}");
+                // a save in between reports it and leaves the script as it was
+                let mut saved = Vec::new();
+                assert!(!host.save_memory(&mut saved) && saved.is_empty(), "{chunk}");
+                assert!(reports(&host), "{chunk}: {}", c_text(host.error()));
+            }
+            assert!(!host.check_memory() && reports(&host), "{chunk}: {}", c_text(host.error()));
         }
     }
 

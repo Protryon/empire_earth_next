@@ -510,7 +510,7 @@ impl SightWalk {
     fn next(&mut self, world: &crate::World) -> Option<UnitHandle> {
         let mut handle = match self.previous {
             None => crate::units::player::with_player_in(world, resolve_player(world, Roster::Slot(self.slot)), |p| {
-                UnitHandle::from_raw(p.objects.mFirstUnit.raw())
+                p.objects.mFirstUnit
             })?,
             Some(previous) => world.units().get_by_handle(previous)?.rts.mNext.and_then(|id| world.units().key_of(id)),
         };
@@ -1080,8 +1080,7 @@ mod tests {
             let mut other = Box::new(Unit::new(false));
             other.rts.mNext = Some(id);
             let (_, head) = w.units_mut().insert_unit(other, false);
-            w.player_by_handle_mut(player).unwrap().objects.mFirstUnit =
-                crate::units::player_objects::UnitPtrHandle::from_raw(head.raw());
+            w.player_by_handle_mut(player).unwrap().objects.mFirstUnit = Some(head);
             target
         });
         let session = Session { owner };

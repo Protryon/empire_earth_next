@@ -372,9 +372,7 @@ impl GoalMutation for PlanDestination {
     fn prepare_in(self, world: &mut crate::World) -> Destination {
         let mut update = self.0;
         let a = GoalRecord::in_world(world, update.goal).attack();
-        let moving = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(a.target))
-            .resolve(world)
-            .is_some_and(|(_, u)| u.complex.mVelocity > 0.);
+        let moving = rec::UnitKey::ComplexOf(a.target).resolve(world).is_some_and(|(_, u)| u.complex.mVelocity > 0.);
         let complex = super::reads::stored_complex(world, a.target).unwrap_or_else(|| rec::complex_of(world, a.target));
         if moving {
             let [x, y, z] = update.location.map(f32::from_bits);

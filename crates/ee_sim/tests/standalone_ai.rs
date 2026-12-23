@@ -945,10 +945,7 @@ fn fresh_seats_apply_installed_difficulty_and_civilization_once() {
 #[test]
 fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
     use ee_sim::{
-        ai::next_game::schedule,
-        cp::placement::EeCpPlacementObj,
-        units::{player_objects::UnitPtrHandle, world_save::SavedSchedule},
-        world::Unit,
+        ai::next_game::schedule, cp::placement::EeCpPlacementObj, units::world_save::SavedSchedule, world::Unit,
     };
     let mut header = Box::<Header>::default();
     header.options.mEpochEnd = 1;
@@ -987,7 +984,7 @@ fn restored_strategy_uses_installed_resources_and_commits_the_same_actions() {
             unit.unit.mHitPoints = 10;
             let (_, head) = world.units_mut().insert(unit, false);
             let p = world.player_mut(slot).unwrap();
-            p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
             p.objects.mTechnologies = Some(tree);
             p.saved.mResourceCaps[5] = 10_000;
             p.saved.mResourceCaps[3] = 0;
@@ -1109,12 +1106,11 @@ fn resource_on_map(world: &mut World) -> u64 {
 }
 
 fn install_resource(world: &mut World) -> u64 {
-    use ee_sim::units::player_objects::UnitPtrHandle;
     let handle = resource_on_map(world);
     let neutral = world.player_mut(PlayerId::new(0).unwrap()).unwrap();
-    neutral.buckets[7].first = handle as usize;
+    neutral.buckets[7].first = ee_sim::ids::UnitHandle::from_u64(handle);
     neutral.buckets[7].count = 1;
-    neutral.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    neutral.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
     neutral.objects.mLastUnit = neutral.objects.mFirstUnit;
     handle
 }
@@ -1377,7 +1373,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let (key, handle) = world.units_mut().insert_unit(unit, false);
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let bucket = &mut world.player_mut(other).unwrap().buckets[7];
-            bucket.first = handle.raw();
+            bucket.first = Some(handle);
             bucket.count = 1;
             let mut attacker = Box::new(Unit::new(true));
             attacker.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
@@ -1394,7 +1390,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let (soldier, own) = world.units_mut().insert(attacker, false);
             world.units_mut().get_mut(soldier).unwrap().unit.mComplexUnit = Some(soldier);
             let bucket = &mut world.player_mut(me).unwrap().buckets[1];
-            bucket.first = own as usize;
+            bucket.first = ee_sim::ids::UnitHandle::from_u64(own);
             bucket.count = 1;
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 9;
@@ -2196,7 +2192,6 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
     use ee_sim::{
         ids::{ClassId, TilePos},
         unit_ids::{EEUnitCategory, EEUnitTypeID},
-        units::player_lists::PlayerList,
         world::{UnitClass, UnitClassUpgrade},
     };
     let seat = PlayerId::new(1).unwrap();
@@ -2232,7 +2227,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
         run_order_probe(&store, player, accepted);
         store.inspect(|world| {
             let owner = world.player(seat).unwrap();
-            let routes = &owner.lists.as_deref().unwrap()[PlayerList::Patrols];
+            let routes = &owner.lists.as_deref().unwrap().patrols;
             if !accepted {
                 assert!(routes.is_empty());
                 assert!(world.patrol_groups().is_empty());
@@ -2242,7 +2237,7 @@ fn installed_patrol_checks_every_point_before_creating_route_units() {
             assert_eq!(routes.len(), 1);
             let positions: Vec<_> = world
                 .patrol_groups()
-                .get(ee_sim::ids::PatrolGroupId::from_raw(routes[0]).unwrap())
+                .get(routes[0])
                 .unwrap()
                 .points()
                 .iter()
@@ -3323,7 +3318,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
     use ee_data::world_constants::EEWorldConstant::kWorldUnitImprovementPointsMax;
     use ee_sim::{
         ids::ClassId,
-        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        units::kinds::EE_OBJECT_COMPLEX_UNIT,
         world::{unit_class_fields::UpgradeDataHandle, Unit, UnitClass, UnitClassUpgrade},
     };
     let mut header = Box::<Header>::default();
@@ -3380,9 +3375,9 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
             world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
             let p = world.player_mut(slot).unwrap();
             p.rts.mSlot = 8;
-            p.buckets[1].first = handle as usize;
+            p.buckets[1].first = ee_sim::ids::UnitHandle::from_u64(handle);
             p.buckets[1].count = 1;
-            p.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             p.objects.mLastUnit = p.objects.mFirstUnit;
             p.objects.mTechnologies = Some(tree);
             p.objects.upgrades = vec![0, upgrade.raw_u64()];
@@ -3405,7 +3400,7 @@ fn lua_chooses_and_pays_for_an_improvement_from_installed_tech_records() {
 fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() {
     use ee_sim::{
         ids::ClassId,
-        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        units::kinds::EE_OBJECT_COMPLEX_UNIT,
         world::{Unit, UnitClass},
     };
     let mut header = Box::<Header>::default();
@@ -3430,7 +3425,7 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
                 let (key, handle) = world.units_mut().insert(unit, false);
                 world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
                 let bucket = &mut world.player_mut(slot).unwrap().buckets[index as usize];
-                bucket.first = handle as usize;
+                bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
                 bucket.count = 1;
                 (key, handle)
             });
@@ -3439,8 +3434,8 @@ fn installed_orders_hold_live_units_and_restore_selection_after_locking_gates() 
             world.units_mut().get_mut(last).unwrap().rts.mPrevious = Some(first);
             let p = world.player_mut(slot).unwrap();
             p.rts.mSlot = 8;
-            p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
-            p.objects.mLastUnit = UnitPtrHandle::from_raw(tail as usize);
+            p.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(head);
+            p.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(tail);
             [first, last]
         });
         (store, units)
@@ -3546,8 +3541,6 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
         units::{
             game_over::OfflineVictory,
             kinds::EE_OBJECT_COMPLEX_UNIT,
-            player_lists::PlayerList,
-            player_objects::UnitPtrHandle,
             tick_driver::offline::{advance, Inputs as TickInputs, Scripts},
         },
         world::{Map, Unit, UnitClass},
@@ -3602,8 +3595,8 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             // An offline round ends the match when no active human remains.
             owner.kind.mKind = ee_sim::units::player_kind::EeUnitsPlayerKindTag::Human;
             owner.lists = Some(Box::default());
-            owner.lists.as_deref_mut().unwrap()[PlayerList::Wonders].push(handle);
-            owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            owner.lists.as_deref_mut().unwrap().wonders.push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
+            owner.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             owner.objects.mLastUnit = owner.objects.mFirstUnit;
             owner.objects.mTechnologies = Some(tree);
             if published {
@@ -3670,7 +3663,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
 fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_roster() {
     use ee_sim::{
         ids::ClassId,
-        units::{kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle},
+        units::kinds::EE_OBJECT_COMPLEX_UNIT,
         world::{Unit, UnitClass, UnitClassUpgrade},
     };
     for sees_all in [false, true] {
@@ -3703,7 +3696,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
             let mut enemy = Box::new(Player::new());
             enemy.rts.mPlayerID = 5;
             enemy.lists = Some(Box::default());
-            enemy.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+            enemy.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
             enemy.objects.mLastUnit = enemy.objects.mFirstUnit;
             world.set_player(slot, enemy);
             world.initialize_player_groups(slot);
@@ -3729,10 +3722,7 @@ fn hidden_enemy_reports_require_the_manifest_permission_even_on_an_installed_ros
 
 #[test]
 fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
-    use ee_sim::units::{
-        player_body::game::{LoadedPlayerRepair, RepairProgress},
-        player_lists::PlayerList,
-    };
+    use ee_sim::units::player_body::game::{LoadedPlayerRepair, RepairProgress};
 
     for points in [0, 1] {
         let mut world = World::new();
@@ -3744,8 +3734,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         player.fields.mNumHeroes = 3;
         player.lists = Some(Box::default());
         let lists = player.lists.as_deref_mut().unwrap();
-        lists[PlayerList::LoadedIds].push(9);
-        lists[PlayerList::SiteIds].push(10);
+        lists.loaded_ids.push(9);
+        lists.site_ids.push(10);
         let handle = world.name_player(&mut player);
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, player);
@@ -3766,8 +3756,8 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
                     store.inspect(|world| {
                         let p = world.player_by_handle(handle).unwrap();
                         let lists = p.lists.as_deref().unwrap();
-                        assert!(lists[PlayerList::LoadedIds].is_empty());
-                        assert_eq!(lists[PlayerList::SiteIds], [10]);
+                        assert!(lists.loaded_ids.is_empty());
+                        assert_eq!(lists.site_ids, [10]);
                         assert_eq!(p.saved.mPopulationCount, 8);
                         assert_eq!(world.groups().get_raw(active).unwrap().saved_group, 2);
                     });
@@ -3781,7 +3771,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         assert_eq!(blinks, points);
         store.inspect(|world| {
             let p = world.player_by_handle(handle).unwrap();
-            assert!(p.lists.as_deref().unwrap()[PlayerList::SiteIds].is_empty());
+            assert!(p.lists.as_deref().unwrap().site_ids.is_empty());
             assert_eq!(p.saved.mPopulationCount, 0);
             assert_eq!(p.fields.mNumHeroes, 0);
             assert_eq!(world.groups().get_raw(active).unwrap().saved_group, saved);

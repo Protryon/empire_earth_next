@@ -176,7 +176,7 @@ mod tests {
             part.unit.mComplexUnit = Some(complex);
             let handle = part.as_handle();
             let bucket = &mut world.player_mut(owner).unwrap().buckets[(id & 127) as usize];
-            bucket.first = handle as usize;
+            bucket.first = crate::ids::UnitHandle::from_u64(handle);
             bucket.count = 1;
         }
         let slot = &mut world.units_mut().get_mut(carrier).unwrap().complex;

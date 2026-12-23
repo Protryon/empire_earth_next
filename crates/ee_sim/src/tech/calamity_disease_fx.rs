@@ -91,7 +91,7 @@ pub(super) struct Scatter {
 impl Scatter {
     fn prepare(world: &World, step: &UnitSpell<'_>) -> Self {
         let tiles = tiles(world, step);
-        let caster = UnitKey::ComplexOf(UnitHandle::opt_u64(step.links.mCasterUnit));
+        let caster = UnitKey::ComplexOf(step.links.mCasterUnit);
         let from = caster.resolve(world).map_or(step.links.mTargetLocation, |(_, unit)| {
             let t = &unit.physical_model.location;
             Ge3DPoint::new(t.x(), t.y(), t.z())

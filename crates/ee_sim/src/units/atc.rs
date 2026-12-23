@@ -378,13 +378,8 @@ impl Delivery {
             Self::Last(unit, last) => {
                 #[cfg(not(test))]
                 {
-                    let handle = sim_world.units().handle_of_opt(Some(unit));
-                    super::cu_fwd_view::finish_release(
-                        owner,
-                        crate::ids::UnitHandle::from_u64(handle),
-                        last,
-                        sim_world,
-                    );
+                    let handle = sim_world.units().key_of(unit);
+                    super::cu_fwd_view::finish_release(owner, handle, last, sim_world);
                 }
                 #[cfg(test)]
                 let _ = (unit, last);

@@ -456,11 +456,7 @@ fn native_running_block_preserves_history_repair_and_allocator_through_replay() 
 fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     use ee_data::tables::SimulationData;
     use ee_sim::{
-        astar::cm_host,
-        cp::herd::NO_UNIT,
-        ids::PlayerId,
-        units::{player_lists::PlayerList, tick_driver::offline::UnitArchive},
-        world::Player,
+        astar::cm_host, cp::herd::NO_UNIT, ids::PlayerId, units::tick_driver::offline::UnitArchive, world::Player,
     };
     let gaia = PlayerId::new(0).unwrap();
     let setup = |world: &mut World| {
@@ -491,7 +487,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     group.mTarget = NO_UNIT;
     group.mGrazeAreaID = 2;
     source.area_ids.herd = 8;
-    source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds].push(h.raw_u64());
+    source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(h));
     grid.last_serial = 41;
     grid.tables_mut().add_area(41, h);
     pm::install_standalone(&mut source, grid);
@@ -509,8 +505,8 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     assert_eq!(terrain.tables().area(41), None);
     check_queries(&destination, &terrain);
     UnitArchive::decode(&saved).unwrap().install(&mut destination).unwrap();
-    let restored = destination.player(gaia).unwrap().lists.as_ref().unwrap()[PlayerList::Herds][0];
-    assert_ne!(restored, h.raw_u64());
+    let restored = destination.player(gaia).unwrap().lists.as_ref().unwrap().herds[0].unwrap();
+    assert_ne!(restored, h);
     assert_eq!(cm_io::area_bytes(&destination, restored), area);
     let recaptured = UnitArchive::capture(&destination).unwrap();
     assert_eq!(recaptured.encode().unwrap(), saved);
