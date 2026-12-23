@@ -2,11 +2,13 @@
 
 ## Simulator timing
 
-On [two longer replays](CLASSIC_REPLAY_TIMING.md) from
-minute 45 the earlier simulator changes improved throughput
-by 31.7%. Four late saves comparing `340e483175` with
-`6b139ebb8a` showed a 0.17% difference. All 93,808
-communication checks matched across both studies.
+On [four late saves](CLASSIC_REPLAY_TIMING.md), `1b1cb2f7f6`
+improved simulation throughput 1.47% over `6b139ebb8a`.
+Average peak memory fell from 189 to 165 MiB. The previous
+comparison with `340e483175` showed a 0.17% difference.
+Earlier simulator changes helped 31.7% on two longer games
+from minute 45. All 163,408 communication checks matched
+across the three studies.
 
 ## Attacking a working mine
 
