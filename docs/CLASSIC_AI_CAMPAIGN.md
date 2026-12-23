@@ -1,5 +1,29 @@
 # Classic AI campaign
 
+## Keeping workers on the job under tower cover
+
+From Copper, [towers can handle a small raid](CLASSIC_TOWER_CREWS.md)
+when they can reach and damage every attacker. Soldiers still
+intercept. In the first changed fights across 16 new games, the
+30 workers spared from combat deposited 1,077 resources instead
+of 809 over the next ten minutes or until the cutoff. The towns
+lost 22 citizens in that time, down from 52. By the end they
+had lost five fewer citizens and 41 fewer soldiers overall.
+The opponent's deposits rose by more than ours, military exchange
+fell by 13,495 and the sole defeat came sooner. Outcomes were
+unchanged. We kept the dispatch change for its immediate benefit.
+
+## Assaults on exposed towers
+
+[Pricing only the nearest tower and its covering defenses](CLASSIC_TOWER_ASSAULTS.md)
+turned a timeout into a win on 1046. Across four extended games it
+cost 118 extra soldiers. With the newer Classic, a previous win on
+1073 became a timeout. Earlier withdrawal also lost the win on 1046.
+We kept all three experiments off. In a separate test, giving siege
+weapons individual firing positions helped one Catapult finish four
+towers 23 seconds sooner. Only two of ten parties had a ranged siege
+weapon with them.
+
 ## Estimating enemy strength
 
 Classic now [uses the visible enemy's attack](CLASSIC_VISIBLE_WEAPONS.md)
