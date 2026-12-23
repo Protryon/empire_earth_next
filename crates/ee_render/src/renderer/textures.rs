@@ -61,7 +61,7 @@ impl Image {
         let source: Vec<u32> =
             self.rgba.as_chunks::<4>().0.iter().map(|&[r, g, b, a]| u32::from_le_bytes([b, g, r, a])).collect();
         copy_with_filter(
-            &crate::renderer::filter::FormatOps(crate::gestate::PixelFormatId::A8R8G8B8),
+            &crate::renderer::filter::FormatOps(ee_data::pixel::PixelFormatId::A8R8G8B8),
             rect(self.width, self.height),
             rect(width, height),
             self.width,
@@ -111,7 +111,7 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
     use crate::renderer::filter::{copy_with_filter, Rect};
     use ee_data::pixel;
-    const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
+    const A4R4G4B4: ee_data::pixel::PixelFormatId = ee_data::pixel::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
         image.rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);

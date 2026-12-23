@@ -977,14 +977,14 @@ impl Snapshot {
                 if caption.visible {
                     detail_controls.push(DetailControl {
                         id: 0x96a + index as u32,
-                        kind: if caption.alignment == Some(ee_render::gestate::TextAlignment::Right) {
+                        kind: if caption.alignment == Some(crate::editor::editor_tscreen::TextAlignment::Right) {
                             DetailControlKind::RightLabel
                         } else {
                             DetailControlKind::Label
                         },
                         rect: caption.rect.map(|v| v as f32),
                         text: String::from_utf8_lossy(&caption.text).into_owned(),
-                        centered: caption.alignment == Some(ee_render::gestate::TextAlignment::Center),
+                        centered: caption.alignment == Some(crate::editor::editor_tscreen::TextAlignment::Center),
                         checked: false,
                         selected: None,
                         lines: Vec::new(),
