@@ -455,7 +455,13 @@ pub fn choose_civilization(
     waterless: bool,
     space: bool,
 ) -> Option<CivilizationFile> {
-    let list = civilizations(world.tech().era(epoch), waterless, space);
+    let mut list = civilizations(world.tech().era(epoch), waterless, space);
+    // (a mod may have taken one out; with no table at all, as in tests, they are all there)
+    let there = world.tech().civ_tables().premade_civilizations();
+    list.retain(|&own| {
+        let file = CP_CIVILIZATIONS[own].trim_end_matches('\0').as_bytes();
+        there.is_empty() || there.iter().any(|c| crate::tech::civ::c_bytes(&c.mFileName).eq_ignore_ascii_case(file))
+    });
     let mods = world.data().civilizations.clone();
     let count = list.len() + mods.for_computers(epoch).count();
     if count == 0 {

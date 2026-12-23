@@ -14,12 +14,10 @@ fn options_string(key: &str) -> String {
     strings::strings().get("GameOptionsCtrl", key).map(str::to_owned).unwrap_or_default()
 }
 
-/// The Starting Epoch column's text (the epoch's name below 16, else empty).
+/// The Starting Epoch column's text (empty for no epoch of the game's).
 pub(super) fn starting_epoch_text(o: &GameOptions) -> String {
-    match o.get(GameOption::StartEpoch) {
-        v @ 0..=15 => options_string(&format!("Epoch{}", v + 1)),
-        _ => String::new(),
-    }
+    let epoch = u64::from(o.get(GameOption::StartEpoch)) + 1;
+    options_string(&format!("Epoch{epoch}"))
 }
 
 /// The Map Type column's text (a random map's generator, else the second game type's name).

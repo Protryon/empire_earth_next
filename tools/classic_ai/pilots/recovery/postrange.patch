@@ -1,0 +1,17 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -950,5 +950,13 @@
+         end
+     end
+-    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    local radius = g.task == "defend" and 6 or M.ENGAGE
++    -- When the group stands exactly on its post, the two circles
++    -- have the same centre but the post can cover more ground.
++    if g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
++        and view.era >= require("lib.era").copper and cx == g.x and cy == g.y and g.radius > radius then
++        print(string.format("classic_lua guard.atpost id=%d r=%d", g.id, g.radius))
++        radius = g.radius
++    end
++    local cands = candidates(g, cx, cy, radius)
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

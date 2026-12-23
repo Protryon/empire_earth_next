@@ -167,10 +167,19 @@ impl Database {
 
     // ---- the epochs' chain
 
-    /// The first epoch's row: the one no other leads to.
+    /// The first epoch's row: the one no other leads to. An epoch out of the chain is such a one too, but it leads to
+    /// none.
     fn first_epoch(tree: &ModTable) -> Option<usize> {
-        let first = tree.epochs().find(|&i| epoch_before(tree, tree.number(i, "mID")).is_none());
-        first
+        let heads = || tree.epochs().filter(|&i| epoch_before(tree, tree.number(i, "mID")).is_none());
+        let leads =
+            |i: &usize| next_of(tree, *i) != tree.number(*i, "mID") && epoch_row(tree, next_of(tree, *i)).is_some();
+        heads().find(leads).or_else(|| heads().next())
+    }
+
+    /// Whether an epoch stands alone, as `unlink_epoch` leaves it.
+    fn is_unlinked(tree: &ModTable, row: usize) -> bool {
+        let number = tree.number(row, "mID");
+        next_of(tree, row) == number && epoch_before(tree, number).is_none()
     }
 
     /// Takes the epoch out of the chain: what led to it leads to what it led to, and its own next is itself.
@@ -179,6 +188,7 @@ impl Database {
         let row = tree.find_serial(epoch).ok_or("the epoch was removed")?;
         let (number, next) = (tree.number(row, "mID"), next_of(tree, row));
         if let Some(before) = epoch_before(tree, number) {
+            let next = if next == number { tree.number(before, "mID") } else { next };
             tree.set_number(before, "mNextEpoch", next);
         }
         tree.set_number(row, "mNextEpoch", number);
@@ -209,8 +219,8 @@ impl Database {
         Ok(())
     }
 
-    /// The epochs' numbers in the chain's order; an error when it does not hold every epoch, which this game's
-    /// data cannot say.
+    /// The epochs' numbers in the chain's order. An epoch that `unlink_epoch` took out is left out of the game; an
+    /// error when another is not in the chain.
     pub fn chain(tree: &ModTable) -> Result<Vec<i64>, String> {
         let mut chain = Vec::new();
         let mut at = Self::first_epoch(tree);
@@ -218,10 +228,12 @@ impl Database {
             chain.push(tree.number(row, "mID"));
             at = epoch_row(tree, next_of(tree, row));
         }
-        match tree.epochs().find(|&i| !chain.contains(&tree.number(i, "mID"))) {
+        let lost = |&i: &usize| !chain.contains(&tree.number(i, "mID")) && !Self::is_unlinked(tree, i);
+        let lost = tree.epochs().find(lost);
+        match lost {
             None => Ok(chain),
             Some(row) => Err(format!(
-                "the epoch {} is not in the epochs' order: this game cannot leave an epoch out yet",
+                "the epoch {} is not in the epochs' order: epoch:remove() leaves one out",
                 epoch_name(&tree.row_name(row))
             )),
         }
