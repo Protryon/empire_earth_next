@@ -2,6 +2,7 @@
 //! Once a pending save is handed off, subsequent presses are ignored until
 //! the save form activates again. Save completion can arrive synchronously.
 
+use crate::iced_ui::ScreenId;
 use std::cell::RefCell;
 
 use ee_sim::World;
@@ -114,12 +115,6 @@ pub const EE_SCREENS_TEXT_LOAD_SCENARIO_NAME: u32 = 0x43; // gLoadScenarioName; 
 pub const EE_SCREENS_TEXT_FILE_LIST: u32 = 0x44; // put (form << 16 | control, extension\0directory\0name): the fill
 
 // the forms, controls and strings (ee/EEUIManager.h, ee/EEStringIDs.h)
-const SL_FORM_SAVE: u32 = 3;
-const SL_FORM_LOAD: u32 = 4;
-const SL_FORM_SP_LOAD: u32 = 13;
-const SL_FORM_INTRO: u32 = 19;
-const SL_FORM_SCENARIO_LOAD: u32 = 20;
-const SL_FORM_GAME_OPTIONS: u32 = 28;
 const SL_LIST: u32 = 4; // the save, load and single player load forms' file list
 const SL_SCENARIO_LIST: u32 = 3; // the scenario load form's
 const SL_NAME_BOX: u32 = 5; // the save form's name edit box
@@ -195,13 +190,13 @@ pub(crate) trait SaveLoadHost {
     type Save;
     // ---- the screens
 
-    fn open_screen(&mut self, id: u32, world: &mut World);
+    fn open_screen(&mut self, screen: ScreenId, world: &mut World);
     fn close_screen(&mut self);
-    fn push(&mut self, form: u32, world: &mut World);
+    fn push(&mut self, screen: ScreenId, world: &mut World);
     /// The form in the current one's place.
-    fn swap(&mut self, form: u32, world: &mut World);
+    fn swap(&mut self, screen: ScreenId, world: &mut World);
     fn pop(&mut self, world: &mut World);
-    fn current_form_is(&mut self, form: u32) -> bool;
+    fn current_form_is(&mut self, screen: ScreenId) -> bool;
     fn open_saved_main_form(&mut self, world: &mut World);
     /// The form the in-game load was made for: the scenario editor's before the game screen, else the main game form.
     fn cancel_load(&mut self, world: &World);
@@ -213,11 +208,11 @@ pub(crate) trait SaveLoadHost {
 
     /// The typed line of an edit box of the event's form.
     fn typed(&mut self, control: u32) -> Vec<u8>;
-    fn set_box(&mut self, form: u32, control: u32, text: &[u8]);
-    /// The selected line of a list, of the event's form without `form`.
-    fn selected(&mut self, form: Option<u32>, control: u32) -> Option<Vec<u8>>;
+    fn set_box(&mut self, screen: ScreenId, control: u32, text: &[u8]);
+    /// The selected line of a list, of the event's form without `screen`.
+    fn selected(&mut self, screen: Option<ScreenId>, control: u32) -> Option<Vec<u8>>;
     /// The files of `directory` with `extension` into a list, the file `name` selected when it is there.
-    fn fill(&mut self, form: u32, control: u32, directory: &[u8], extension: &[u8], name: &[u8]);
+    fn fill(&mut self, screen: ScreenId, control: u32, directory: &[u8], extension: &[u8], name: &[u8]);
     /// The question before the selected file of a list of the event's form is deleted.
     fn ask_delete(&mut self, control: u32, text: &[u8]);
 
@@ -303,9 +298,9 @@ fn last_name(host: &mut impl SaveLoadHost, world: &mut World) -> Vec<u8> {
 }
 
 /// A file list filled with the files of `kind`, `name` selected when listed.
-fn fill(host: &mut impl SaveLoadHost, form: u32, control: u32, kind: FileKind, name: &[u8], world: &mut World) {
+fn fill(host: &mut impl SaveLoadHost, screen: ScreenId, control: u32, kind: FileKind, name: &[u8], world: &mut World) {
     let extension = host.extension(kind, world);
-    host.fill(form, control, kind.directory(), &extension, name);
+    host.fill(screen, control, kind.directory(), &extension, name);
 }
 
 fn delete(host: &mut impl SaveLoadHost, control: u32, world: &mut World) {
@@ -371,7 +366,7 @@ fn selected_file(
 
 /// The in-game options are the current form, which a load or save screen takes the place of.
 fn over_options(host: &mut impl SaveLoadHost, world: &World) -> bool {
-    !host.free_camera(world) && host.current_form_is(SL_FORM_GAME_OPTIONS)
+    !host.free_camera(world) && host.current_form_is(ScreenId::PauseMenu)
 }
 
 /// One of the screens' events. No lock is held across a host call.
@@ -401,26 +396,26 @@ pub(crate) fn dispatch(
                 if over_options(host, world) {
                     host.pop(world);
                 }
-                host.swap(SL_FORM_LOAD, world);
+                host.swap(ScreenId::InGameLoad, world);
                 host.pause_server();
                 let name = last_name(host, world);
-                fill(host, SL_FORM_LOAD, SL_LIST, kind, &name, world);
+                fill(host, ScreenId::InGameLoad, SL_LIST, kind, &name, world);
             }
         }
         SaveLoadEvent::OpenSave(kind) => {
             if over_options(host, world) {
-                host.swap(SL_FORM_SAVE, world);
+                host.swap(ScreenId::SaveGame, world);
             } else {
-                host.push(SL_FORM_SAVE, world);
+                host.push(ScreenId::SaveGame, world);
             }
             host.pause_server();
             let name = last_name(host, world);
-            fill(host, SL_FORM_SAVE, SL_LIST, kind, &name, world);
+            fill(host, ScreenId::SaveGame, SL_LIST, kind, &name, world);
             state.borrow_mut().saved = false;
         }
         SaveLoadEvent::ShowSelected => {
-            if let Some(name) = host.selected(Some(SL_FORM_SAVE), SL_LIST) {
-                host.set_box(SL_FORM_SAVE, SL_NAME_BOX, &name);
+            if let Some(name) = host.selected(Some(ScreenId::SaveGame), SL_LIST) {
+                host.set_box(ScreenId::SaveGame, SL_NAME_BOX, &name);
             }
         }
         SaveLoadEvent::CancelSave => host.close_screen(),
@@ -432,11 +427,11 @@ pub(crate) fn dispatch(
         }
         SaveLoadEvent::SavedGames(PickerEvent::Fill) => {
             let name = last_name(host, world);
-            fill(host, SL_FORM_SP_LOAD, SL_LIST, FileKind::SavedGame, &name, world);
+            fill(host, ScreenId::LoadSave, SL_LIST, FileKind::SavedGame, &name, world);
         }
         SaveLoadEvent::Scenarios(PickerEvent::Fill) => {
             let name = host.last_name(FileKind::Scenario, world);
-            fill(host, SL_FORM_SCENARIO_LOAD, SL_SCENARIO_LIST, FileKind::Scenario, &name, world);
+            fill(host, ScreenId::ScenarioPicker, SL_SCENARIO_LIST, FileKind::Scenario, &name, world);
         }
         SaveLoadEvent::SavedGames(PickerEvent::Load) => {
             // the selected saved game validated and loaded in a new local server (the host reports an invalid one)
@@ -449,7 +444,7 @@ pub(crate) fn dispatch(
             let kind = FileKind::Scenario;
             let Some((_, file)) = selected_file(host, SL_SCENARIO_LIST, kind, world) else { return };
             if host.load_intro(&file, kind.load_directory(), world) {
-                host.open_screen(SL_FORM_INTRO, world);
+                host.open_screen(ScreenId::ScenarioIntro, world);
             } else {
                 message(host, SL_IDS_SAVE_GAME_ISNT_VALID, world);
             }
