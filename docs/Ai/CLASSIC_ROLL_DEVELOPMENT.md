@@ -129,3 +129,113 @@ the transfer, death, hits, exploration, early metal assignments,
 both armies, income and game outcomes. If the transfer misses a
 different group, address the underlying competition for the unit
 before testing a new version on fresh maps.
+
+## Measuring what the dog reveals
+
+The first problem cases showed more discoveries but few local
+ones. The ordinary supply report starts at Copper. For the ten
+cases above and the next block, repeat the opening to minute
+45 with the [map observer](../../tools/classic_ai/pilots/recovery/roll-map.patch).
+Sample the player's current information on a roughly 30-second
+clock. Compare all simulation ticks and game events with the same
+opening without the observer. Strip only the survey receipt and
+the optional roster print. An earlier probe used a missing Lua
+function on 1219. Neither failed test is in the results.
+
+Count distinct mines reported by 30 and 45 minutes, those within
+24 tiles of the starting town, and mines with at least one
+assignment at a sample. The 24 tiles separate the nearby deposits
+from the enemy cluster on 1219. Count samples with the dog
+exploring, and deaths by goal and enemy. Distinguish an explorer
+discovering distant mines from a town getting more iron. These
+comparisons test what the whole player knows after changing
+exploration. Any unit can uncover a patch.
+
+For the dog handoff alone, use 1257–1272 with ordinary draws
+from Prehistoric, alternating P1 and P2 as in the [protocol](CLASSIC_ROLL_PROTOCOL.md).
+Keep all games, including a start without a competing group.
+The test is whether the army stops giving the scout new attack
+orders after handoff, whether exploration and discovery improve
+on average, and whether extra scouting causes material harm to
+the town. Measure order changes, deliveries, age times, survival,
+military exchange, worker losses and workers and troops left.
+Extend one-sided timeouts. Look at weak games separately.
+
+For a promising handoff, freeze before opening 1273–1288.
+Test both seats separately at offsets 0, 1, 5 and 10. Average
+within seats and then within maps. Check each policy against its
+own first Copper transition since the change happens before
+Copper. Keep the original pilot and baseline scripts unchanged
+for this comparison. A direct bug fix can be useful even if we
+cannot establish a change in win rate. Require a clean record
+after handoff, evidence of extra exploration and a review of
+any economic, casualty or outcome regression before promotion.
+Do not use these cases to tune a radius or a spending threshold.
+
+## A town with no defenders while saving for Copper
+
+On 1135 P1 the scout handoff exposed a Stone collapse. At
+minute 50, Classic reported zero land soldiers, a visible threat
+of 5,111 and 881 food, 621 gold and 1,039 iron. The first barracks
+held until minute 66.5. This town was saving for Copper. The
+[emergency order](CLASSIC_DEFENDER_INCOME.md) begins in Copper.
+
+On the handoff version of 1135 P1, and the ordinary controls
+on 1217 P2, 1219 P2 and 1220 P2 that never reached Copper,
+compare two policies at offset zero. Leave the opponents as in
+the original tests. Start in Prehistoric with the same 150-minute
+budget. Audit the first successful payment, available income,
+force size before and after, deaths, food deliveries, Copper,
+army losses and the final position. Repeat across the other
+rolls if a case reaches Copper with the help of a new order.
+
+* [Aid](../../tools/classic_ai/pilots/recovery/roll-aid.patch)
+  extends the existing emergency purchase to Stone with the
+  same limits. A town outmatched with fewer than eight soldiers
+  can buy one requested defender from an idle producer if it has
+  no military unit in training. It must be far from paying for
+  the next epoch on at least one resource, and able to refill
+  each reserve it spends within one income period.
+* [Watchman](../../tools/classic_ai/pilots/recovery/roll-watchman.patch)
+  keeps the same limits except for the refill time in Stone with
+  fewer than four troops. Require income of at least twice each
+  price that would cut into reserves, and leave the food for
+  two citizens. The danger is continually buying one fighter
+  at a time with food the town needs to recover.
+
+Use Stone with the standard opening on land only. This trial
+checks a response to the observed problem. The handoff still
+faces its independent test on its own.
+
+## Follow the first scout through the third patch
+
+In the initial sample, a search at or below twelve metal
+workers preserved all six runs with at least 18 workers on
+each metal. On the shortage cases it sometimes skipped a useful
+survey while thirteen or fourteen miners were assigned. Test
+[Third](../../tools/classic_ai/pilots/recovery/roll-third.patch)
+with the same Clear route when the current need is positive
+and fewer than three full crews are assigned to that metal.
+Use the same five shortage cases at 0 and 5 and two well-supplied
+cases at 0, 5 and 10. These maps motivated the test. Look for
+three staffed patches by minute 90, new sites actually staffed,
+deliveries and guard losses. The control and all policies must
+use a shared clock. Keep the earlier screen intact.
+
+## Can a closer worker preserve a damaged wall?
+
+The earlier wall trial protected workers but sometimes lost
+buildings. On 1124 and 1135 repeat the four offsets, comparing
+the original response, waiting and [Help](../../tools/classic_ai/pilots/recovery/roll-help.patch).
+For 1221, 1223 and 1224 use offsets 0, 5 and 10, including
+all quiet pairs on those maps. Replay the passive wall observer
+against each new control. Count accepted trips and the workers
+they exposed. Track the first disputed wall, deaths elsewhere
+and any cost to production, especially wood.
+
+Only after deciding to wait on a distant idle worker, try one
+reachable woodcutter within eight tiles on the side away from
+the visible attacker. Skip workers with an attacker of their
+own. Update the job list only on an accepted order. The likely
+failure modes are finding no one nearby, losing a more useful
+worker or interrupting construction by delaying wood deliveries.
