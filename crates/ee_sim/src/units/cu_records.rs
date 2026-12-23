@@ -573,7 +573,7 @@ impl Query {
             }
             Self::InUnitSet(index) => {
                 return i64::from(
-                    crate::units::UnitMembership { unit: UnitHandle::from_u64(handle), index: index as usize }
+                    crate::units::UnitMembership { unit: handle, index: index as usize }
                         .resolve(world),
                 );
             }
