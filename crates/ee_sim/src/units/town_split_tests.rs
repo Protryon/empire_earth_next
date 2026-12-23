@@ -6,7 +6,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct World {
     context_player: u64,
-    towns: Vec<u64>,
+    towns: Vec<Option<TownHandle>>,
     fields: HashMap<u64, EeTownFields>,
     registered: Vec<u64>,
     deleted: Vec<u64>,
@@ -56,7 +56,7 @@ impl TownSplitHost for &mut World {
     fn debug(&mut self, _: &str) {}
     fn snapshot(&self, owner: PlayerHandle, index: usize) -> SavedTown {
         assert_eq!(owner.raw(), 0x100);
-        saved_town(&self.fields[&self.towns[index]], vec![(5, 6)])
+        saved_town(&self.fields[&self.towns[index].unwrap().raw_u64()], vec![(5, 6)])
     }
     fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
         edit(self.fields.get_mut(&town).unwrap());
@@ -81,19 +81,23 @@ impl TownSplitHost for &mut World {
     fn file(&mut self) -> impl FilePrims + SaveIo {
         NoFile
     }
-    fn read_towns<R>(&self, p: PlayerHandle, read: impl FnOnce(&[u64]) -> R) -> R {
+    fn read_towns<R>(&self, p: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R {
         assert_eq!(p.raw(), 0x100);
         read(&self.towns)
     }
-    fn edit_towns(&mut self, p: PlayerHandle, edit: impl FnOnce(&mut Vec<u64>)) {
+    fn edit_towns(&mut self, p: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>)) {
         assert_eq!(p.raw(), 0x100);
         edit(&mut self.towns)
     }
 }
 
+fn town_slots<const N: usize>(towns: [u64; N]) -> Vec<Option<TownHandle>> {
+    towns.map(TownHandle::from_u64).to_vec()
+}
+
 #[test]
 fn a_town_is_read_by_slot_of_the_world_player() {
-    let mut w = World { towns: vec![0x10, 0], ..Default::default() };
+    let mut w = World { towns: town_slots([0x10, 0]), ..Default::default() };
     w.fields.insert(0x10, EeTownFields { mTownID: 42, mNumWonders: 9, mNearWater: true, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     assert_eq!(s.occupied(1), [0]);
@@ -107,7 +111,7 @@ fn a_town_is_read_by_slot_of_the_world_player() {
 
 #[test]
 fn repairing_a_saved_slot_replaces_counters_but_keeps_its_continent() {
-    let mut w = World { context_player: 0x100, towns: vec![1], ..Default::default() };
+    let mut w = World { context_player: 0x100, towns: town_slots([1]), ..Default::default() };
     w.fields.insert(1, EeTownFields { mContinent: 7, ..Default::default() });
     let mut s = TownSplit::new(&mut w);
     let counters = [-1, 12, 13, 14, 15, 16, 17, 18];
@@ -129,7 +133,7 @@ fn made_towns_are_committed_in_order_or_discarded() {
     assert!(s.stage(0, &io));
     s.commit(0);
     assert!(s.made.is_empty());
-    assert_eq!(s.h.towns, vec![1, 2]);
+    assert_eq!(s.h.towns, town_slots([1, 2]));
     assert_eq!(s.h.registered, [1, 2]);
     assert_eq!(s.h.fields[&1].mContinent, 3);
     assert_eq!(s.h.fields[&2].mValue, 11);
@@ -140,10 +144,10 @@ fn made_towns_are_committed_in_order_or_discarded() {
 
 #[test]
 fn the_order_is_the_slots_and_the_primitives_are_the_file() {
-    let mut w = World { context_player: 0x100, towns: vec![0x10, 0x20, 0x30], ..Default::default() };
+    let mut w = World { context_player: 0x100, towns: town_slots([0x10, 0x20, 0x30]), ..Default::default() };
     let mut s = TownSplit::new(&mut w);
     s.reorder(0, &[2, 0]);
-    assert_eq!(s.h.towns, vec![0x30, 0x10]);
+    assert_eq!(s.h.towns, town_slots([0x30, 0x10]));
     assert_eq!(s.read_long(&mut 0), 7);
     let mut read = 0;
     assert_eq!(s.read_bytes(&mut [0; 4], &mut read), 0);
@@ -152,7 +156,6 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
 
 #[test]
 fn saved_slot_reads_the_matching_fields_and_hull() {
-    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
@@ -161,7 +164,7 @@ fn saved_slot_reads_the_matching_fields_and_hull() {
     record.town.mTownID = 31;
     record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
     owner.lists = Some(Box::default());
-    owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
+    owner.lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     let handle = world.register_unplaced_player(owner);
     let row = TownRepair::new(&mut world, handle).snapshot(0, 1);
     assert_eq!(row.id, 31);
@@ -179,7 +182,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
         let (_, herd) = world.areas_mut().alloc_herd(9);
         world.areas_mut().herd_fields_mut(herd).unwrap().mID = 17;
         player.lists = Some(Box::default());
-        player.lists.as_mut().unwrap()[PlayerList::Herds].push(herd.raw_u64());
+        player.lists.as_mut().unwrap().herds.push(Some(herd));
         world.set_player(slot, player);
         (world.player_handle(slot), herd)
     };
@@ -187,7 +190,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let (owner, herd) = install(&mut source);
     let (_, town) = source.towns_mut().alloc_town(owner);
     source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
-    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(town.raw_u64());
+    slots_mut(&mut source, PlayerHandle::from_u64(owner).unwrap()).push(Some(town));
     let mut record = EeAStarCmRecord::new();
     record.last_serial = 101;
     for (handle, serial) in [(crate::ids::AreaRef::Town(town), 43), (crate::ids::AreaRef::Herd(herd), 22)] {
@@ -195,7 +198,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
         record.tables_mut().add_area(serial, handle);
     }
     let encoded = cm_io::write_regions_in(&source, &record);
-    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town.raw_u64()) };
+    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town) };
     assert!(archive(&source).1.is_empty());
     source.set_standalone_rate(2, 1.);
     assert_eq!(archive(&source).1, vec![vec![], vec![saved.clone()]]);
@@ -209,10 +212,7 @@ fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
     let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
     assert!(status.all_player_areas_matched());
     restored.finish_region_restore(status);
-    assert_eq!(
-        restored.tables().area(43).map(crate::ids::AreaRef::raw_u64),
-        Some(slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0])
-    );
+    assert_eq!(restored.tables().area(43), slots(&dst, PlayerHandle::from_u64(owner).unwrap())[0].map(Into::into));
     assert_eq!(restored.tables().area(22), Some(herd.into()));
     assert_eq!(restored.last_serial, 101);
 }
@@ -230,11 +230,11 @@ fn town_restart_recomputes_saved_flags_across_empty_slots() {
         fields.mNearWater = true;
         fields.mNearMapEdge = true;
         fields.mContinent = 0;
-        town.raw_u64()
+        town
     });
-    slots_mut(&mut world, owner).extend([towns[0], 0, towns[1]]);
+    slots_mut(&mut world, owner).extend([Some(towns[0]), None, Some(towns[1])]);
     restart(&mut world, owner);
-    assert_eq!(slots(&world, owner), &[towns[0], 0, towns[1]]);
+    assert_eq!(slots(&world, owner), &[Some(towns[0]), None, Some(towns[1])]);
     for (index, town) in towns.into_iter().enumerate() {
         let fields = &world.towns().get(town).unwrap().town;
         assert_eq!(fields.mTownID, index as i32 + 10);

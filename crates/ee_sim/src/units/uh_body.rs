@@ -113,7 +113,7 @@ pub trait UhHost: PlacementServices + UnitOrders {
     /// The node's class and command metadata in one manager lookup.
     fn technology_calamity(
         &mut self,
-        player: u64,
+        player: Option<PlayerHandle>,
         technology: i32,
         sim_world: &crate::World,
     ) -> Option<crate::tech::calamity_class::ClassSnapshot>;
@@ -231,18 +231,13 @@ pub fn goal_patrol_add_point<H: UhHost + ?Sized>(
 
 impl Target<'_> {
     #[cfg(not(test))]
-    pub(super) fn sender_id(&self, player: u64) -> u32 {
+    pub(super) fn sender_id(&self, player: Option<PlayerHandle>) -> u32 {
         crate::world::PlayerView::from_world_handle(self.world, player).map_or(0, |p| p.id())
     }
 
-    pub(super) fn rally_attack(&self, id: u32, viewer: u64, aircraft: Option<u32>) -> bool {
+    pub(super) fn rally_attack(&self, id: u32, viewer: Option<PlayerHandle>, aircraft: Option<u32>) -> bool {
         let world = self.world;
-        let seen = crate::combat::leaves::seen_by_in(
-            world,
-            self.handle,
-            Some(crate::ids::PlayerHandle::from_u64(viewer)),
-            true,
-        );
+        let seen = crate::combat::leaves::seen_by_in(world, self.handle, Some(viewer), true);
         rally_targetable(world, id, UnitHandle::opt_u64(self.handle), seen)
             && aircraft.is_none_or(|actor| {
                 let Some(target) = world.command_member(id).and_then(|u| u.class_in(world)) else {
@@ -410,12 +405,11 @@ pub(super) fn farm_id(world: &crate::World, resource: u64) -> u32 {
 /// `ee_units_host_calamity_of`: the technology's calamity class (EEMCastCalamity), its enum and cast-by-all flag.
 pub fn calamity_of<H: UhHost + ?Sized>(
     h: &mut H,
-    player: u64,
+    player: Option<PlayerHandle>,
     technology: i32,
     sim_world: &crate::World,
-) -> (u64, i32, bool) {
-    h.technology_calamity(player, technology, sim_world)
-        .map_or((0, 0, false), |c| (crate::ids::CalamityClassHandle::opt_u64(c.handle), c.kind, c.cast_by_all))
+) -> (Option<crate::ids::CalamityClassHandle>, i32, bool) {
+    h.technology_calamity(player, technology, sim_world).map_or((None, 0, false), |c| (c.handle, c.kind, c.cast_by_all))
 }
 
 /// Delivered goods use the live RTS registry, while the amount carried by
@@ -594,19 +588,12 @@ pub(crate) mod game {
     impl UhHost for UhGame<'_> {
         fn technology_calamity(
             &mut self,
-            player: u64,
+            player: Option<PlayerHandle>,
             technology: i32,
             sim_world: &crate::World,
         ) -> Option<crate::tech::calamity_class::ClassSnapshot> {
             use crate::units::player::PlayerQuery;
-            if player == 0 {
-                return None;
-            }
-            (|world: &crate::World| {
-                crate::units::tech_cases::TechnologyCalamity(technology)
-                    .read(world, crate::ids::PlayerHandle::from_u64(player))?
-                    .1
-            })(sim_world)
+            crate::units::tech_cases::TechnologyCalamity(technology).read(sim_world, Some(player?))?.1
         }
 
         fn create_on_ground(
@@ -618,7 +605,9 @@ pub(crate) mod game {
         ) -> u64 {
             let class = crate::units::rec::ClassRef::at(unit_type as usize)
                 .unwrap_or(crate::units::rec::ClassRef::Handle(None));
-            crate::units::uck_dispatch::game::create_on_ground(self.0, class, player, point, sim_world)
+            UnitHandle::opt_u64(crate::units::uck_dispatch::game::create_on_ground(
+                self.0, class, player, point, sim_world,
+            ))
         }
         fn pg_new_with_point(
             &mut self,

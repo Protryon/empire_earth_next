@@ -204,8 +204,14 @@ fn alloc_map_base(
 ) -> (P, std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>) {
     let mut map = Box::new(ee_sim::world::Map::new(0.40824828f32));
     let mut render = ee_render::renderer::terrain_state::TerrainRender::new();
+    // The ground's shades, which only drawing reads: one pattern per game, so that its saves are equal (the original
+    // took the clock). Mixed, or the shades would follow the heights, a fractal of the same seed.
     // MAPC and MMPX captures pin the visual seed even when the variable is empty.
-    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::current_time() };
+    let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() {
+        1
+    } else {
+        crate::ui_runtime::ui_objects::ui().map_or(0, |ui| ui.seed()) ^ 0x5bd1_e995
+    };
     map.terrain = ee_sim::terrain::TerrainField::new(seed);
     // The empty constructor sets the default before Initialize resets it.
     // The grid constructor installs its explicit terrain after Initialize.

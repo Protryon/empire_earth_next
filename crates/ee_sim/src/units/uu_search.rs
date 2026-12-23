@@ -783,9 +783,7 @@ pub mod game {
             rec::unit_in(self.0, t).map_or((0, 0), |u| (u.rts.mTileX, u.rts.mTileY))
         }
         fn position(&self, t: Option<UnitHandle>) -> (f32, f32) {
-            let (_, u) = rec::UnitKey::ComplexOf(UnitHandle::opt_u64(t))
-                .resolve(self.0)
-                .expect("a candidate with a complex unit");
+            let (_, u) = rec::UnitKey::ComplexOf(t).resolve(self.0).expect("a candidate with a complex unit");
             let p = &u.physical_model.location;
             (p.x(), p.y())
         }
@@ -877,7 +875,8 @@ pub mod game {
                 UnitHandle::from_u64(complex),
                 Some(crate::ids::PlayerHandle::from_u64(player)),
                 true,
-            ) && (mode == TargetMode::Region || !uck_dispatch::part_left_out_in(w, Some(class), complex)))
+            ) && (mode == TargetMode::Region
+                || !uck_dispatch::part_left_out_in(w, Some(class), UnitHandle::from_u64(complex))))
             .then_some(class)
         }
         fn stats(&self, unit: Option<UnitHandle>) -> EeCombatSearchIn {
@@ -940,10 +939,7 @@ pub mod game {
         ) -> bool {
             // Flight reachability may change the gate before the part test.
             !cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(self.owner), unit, t, sim_world)
-                && self.read(
-                    |data| !uck_dispatch::part_left_out_in(data.0, Some(class), UnitHandle::opt_u64(t)),
-                    sim_world,
-                )
+                && self.read(|data| !uck_dispatch::part_left_out_in(data.0, Some(class), t), sim_world)
         }
         fn can_convert(
             &mut self,

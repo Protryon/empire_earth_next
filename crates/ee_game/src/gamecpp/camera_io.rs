@@ -844,9 +844,13 @@ mod reading_tests {
                     });
                     let (uid, handle) = w.units_mut().insert(unit, false);
                     w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
-                    w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()
-                        [ee_sim::units::player_lists::PlayerList::Pending]
-                        .push(handle);
+                    w.player_by_handle_mut(player)
+                        .unwrap()
+                        .lists
+                        .as_mut()
+                        .unwrap()
+                        .pending
+                        .push(ee_sim::ids::UnitHandle::from_u64(handle).unwrap());
                     out.push(handle as usize);
                 }
                 (player, out)

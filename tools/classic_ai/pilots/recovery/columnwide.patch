@@ -1,0 +1,17 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4593,5 +4593,6 @@
+             a.cit_seen[e.player], view.epoch, e.epoch or 0, ahead and " ahead" or ""))
+     end
+-    if not ahead or short then
++    local column = not ahead or short
++    if column then
+         if not surplus or tower_foe == 0 or #ids < 60 then return end
+         local strongest = 0
+@@ -4623,5 +4624,5 @@
+                      home_x = view.town_x, home_y = view.town_y})
+     G.add(a, g, take)
+-    g.cover_max = o.cover_max
++    g.cover_max = column and 1 or o.cover_max
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     local cols = ai.get(take, {"hp", "attack"})

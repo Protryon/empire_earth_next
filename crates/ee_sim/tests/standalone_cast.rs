@@ -99,7 +99,7 @@ impl Session {
             unit.complex.mProductionTime = 123;
             let (key, handle) = world.units_mut().insert_unit(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];
-            bucket.first = handle.raw();
+            bucket.first = Some(handle);
             bucket.count = 1;
             key
         });
@@ -356,7 +356,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         unit.rts.mPlayer = Some(seat);
         let (key, handle) = world.units_mut().insert(unit, false);
         let bucket = &mut player.buckets[id as usize & 127];
-        bucket.first = handle as usize;
+        bucket.first = ee_sim::ids::UnitHandle::from_u64(handle);
         bucket.count = 1;
         key
     });
@@ -863,7 +863,6 @@ fn cloaking_owns_its_generated_area_until_expiry_or_teardown() {
 
 #[test]
 fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
-    use ee_sim::units::player_objects::UnitPtrHandle;
     use ee_sim::world::{
         effects::{EffectPlace, EffectRequest},
         outputs::Output,
@@ -886,8 +885,8 @@ fn capitol_cloak_skips_dead_roster_members_and_emits_once_on_the_caster() {
         let last = other.as_handle();
         let player = world.player_mut(PlayerId::new(1).unwrap()).unwrap();
         player.rts.mUnitCount = 2;
-        player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-        player.objects.mLastUnit = UnitPtrHandle::from_raw(last as usize);
+        player.objects.mFirstUnit = ee_sim::ids::UnitHandle::from_u64(handle);
+        player.objects.mLastUnit = ee_sim::ids::UnitHandle::from_u64(last);
         handle
     });
     session.cast_global();
@@ -1492,7 +1491,6 @@ fn hurricane_fixture(publish: bool) -> (Session, ClassId) {
 
 #[test]
 fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
-    use ee_sim::units::player_lists::PlayerList;
     let (session, id) = hurricane_fixture(true);
     let seat = PlayerId::new(1).unwrap();
     session.cast_disaster();
@@ -1502,11 +1500,11 @@ fn hurricane_spawns_one_built_storm_and_tracks_it_without_a_renderer() {
     session.store.inspect(|world| assert_eq!(world.unit_count(), 3));
     session.advance_casts(1.);
     let storm = session.store.inspect(|world| {
-        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap()[PlayerList::Pending];
+        let pending = &world.player(seat).unwrap().lists.as_deref().unwrap().pending;
         assert_eq!(pending.len(), 1);
         let (key, unit) =
             world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(id)).expect("spawned hurricane");
-        assert_eq!(pending[0], unit.as_handle());
+        assert_eq!(pending[0].raw_u64(), unit.as_handle());
         assert_eq!(unit.rts.mPlayer, Some(seat));
         assert_eq!(unit.unit.mComplexUnit, Some(key));
         assert!(unit.complex.mIsBuilt);

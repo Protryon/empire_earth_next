@@ -592,7 +592,7 @@ pub(super) fn sight_in(
     }
     Sight::Visible(crate::units::tile_sight::sees_tile_in(
         world,
-        player.raw_u64(),
+        Some(player),
         [record.tile_x, record.tile_y],
         explored,
     ))
@@ -604,7 +604,7 @@ pub(super) fn footprint_seen(
     tiles: impl IntoIterator<Item = [i32; 2]>,
     explored: bool,
 ) -> bool {
-    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, player.raw_u64(), at, explored))
+    tiles.into_iter().any(|at| crate::units::tile_sight::sees_tile_in(world, Some(player), at, explored))
 }
 
 /// Include the footprint capture in the same read as the single-tile test.

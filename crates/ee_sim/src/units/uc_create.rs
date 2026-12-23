@@ -191,12 +191,12 @@ fn add_pending(
 ) {
     let lists =
         world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live player for mLists");
-    lists[crate::units::player_lists::PlayerList::Pending].push(UnitHandle::opt_u64(unit));
+    lists.pending.extend(unit);
     if let Some(id) = world.units().id_of_handle(unit) {
         world.units_mut().add_holder(id);
     }
     if let Some(creator) = place_after {
-        crate::units::placement::Change::Queue(creator).apply_in(world, UnitHandle::opt_u64(unit));
+        crate::units::placement::Change::Queue(UnitHandle::from_u64(creator)).apply_in(world, unit);
     }
 }
 
@@ -212,7 +212,7 @@ impl CreationEvent {
         use crate::units::{cu_fwd_view, uck_dispatch::game::unit_created};
         match self {
             Self::ComplexCreated(unit) => {
-                unit_created(host, class, UnitHandle::opt_u64(unit), sim_world);
+                unit_created(host, class, unit, sim_world);
             }
             Self::Publish(publication) => {
                 let Some(Airport { plan, player, foundation, unit, keep }) =
@@ -1584,13 +1584,13 @@ impl DeathMedia {
                 return Self::Effect(effect);
             }
         }
-        let sound = super::audio::UnitCue::Death.handle(world, UnitHandle::opt_u64(unit));
+        let sound = super::audio::UnitCue::Death.handle(world, unit);
         if sound == 0 {
             return Self::Done;
         }
         let params = super::uck_dispatch::SpatialSound::read(
             world,
-            UnitHandle::opt_u64(unit),
+            unit,
             crate::units::unit_queries::DispatchClass::Given(class),
         )
         .parameters(world, sound);
@@ -1607,7 +1607,7 @@ pub fn unit_died<H: PlacementHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, UnitHandle::opt_u64(unit), sim_world);
+    super::uck_dispatch::game::create_death_class(h.placement_owner(), class, unit, sim_world);
     #[cfg(test)]
     h.place_death_class(class, unit);
     let mut after_effect = false;

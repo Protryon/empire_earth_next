@@ -48,7 +48,7 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
                 let requests = match requests {
                     SelectionMembers::Pick { group, ids } => {
                         if picked.is_none() {
-                            let result = super::ffi::Selection::Pick(player.raw_u64()).read(world, ids);
+                            let result = super::ffi::Selection::Pick(player).read(world, ids);
                             let ready = result.into_unrecorded()?;
                             indices = 0..ready.len();
                             picked = Some(ready);
@@ -576,7 +576,7 @@ impl super::step::UnitStep<'_> {
     pub(super) fn install_view(mut self, player: PlayerHandle) {
         let unit = self.handle;
         super::player::with_player_mut_in(self.world, player, |p| {
-            p.objects.mViewedUnit = super::player_objects::RtsUnitHandle::from_raw(UnitHandle::opt_raw(unit));
+            p.objects.mViewedUnit = unit;
         });
         if unit.is_some() {
             self.retain();
@@ -624,7 +624,8 @@ impl Speaker {
             });
         }
         let unit = UnitHandle::opt_u64(self.resolve(world));
-        crate::units::upgrade_media::GroupCue::Command { unit, cue }.queue_in(world, player.raw_u64());
+        crate::units::upgrade_media::GroupCue::Command { unit: UnitHandle::from_u64(unit), cue }
+            .queue_in(world, player.raw_u64());
     }
 
     pub(super) fn play(self, h: &mut impl SelectionHost, player: PlayerHandle, sim_world: &mut crate::World) {
@@ -879,17 +880,16 @@ fn installing_a_view_publishes_the_same_unit_it_retains() {
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     let count = world.units().holders(id).unwrap();
     UnitStep::for_tick(&mut world, handle).install_view(player);
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw() as u64, handle);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, UnitHandle::from_u64(handle));
     assert_eq!(world.units().holders(id), Some(count + 1));
     UnitStep::for_tick(&mut world, 0).install_view(player);
-    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit.raw(), 0);
+    assert_eq!(world.player_by_handle(player).unwrap().objects.mViewedUnit, None);
     assert_eq!(world.units().holders(id), Some(count + 1));
 }
 
 #[test]
 fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effects() {
     use crate::ids::{ClassId, PlayerId, TileNodeHandle};
-    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, group::GroupKind, view_tests::FakeWorld, WorldView};
 
     let mut world = crate::World::new();
@@ -919,7 +919,7 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     world.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
     let mut pl = Box::new(crate::world::Player::new());
     let player = world.name_player(&mut pl);
-    pl.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    pl.objects.mFirstUnit = crate::ids::UnitHandle::from_u64(handle);
     let selected = go::new_in(&mut world, GroupKind::Selected, player, 0);
     world.groups_mut().get_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
     pl.objects.mSelectedGroup = Some(selected);
@@ -964,13 +964,12 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
 
 #[test]
 fn view_replacement_preserves_the_group_and_releases_before_installing() {
-    use super::player_objects::RtsUnitHandle;
     let mut world = crate::World::new();
     let (_, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let (id, next) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(7, 1));
-    pl.objects.mViewedUnit = RtsUnitHandle::from_raw(old as usize);
+    pl.objects.mViewedUnit = crate::ids::UnitHandle::from_u64(old);
     let player = world.register_unplaced_player(pl);
     let mut change = ViewReplacement::new(player, UnitHandle::from_u64(next));
     assert_eq!(change.advance(&mut world).unwrap_err().unit, UnitHandle::from_u64(old));

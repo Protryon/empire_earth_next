@@ -1,5 +1,82 @@
 # Classic AI campaign
 
+## How far can one roll move the result?
+
+On the same opening, advancing just P2’s random stream by zero
+through ten draws left 7 to 70 troops by minute 150. Changing only
+the world stream left 2 to 153. All unchanged controls repeated.
+The [controlled Copper study](CLASSIC_RANDOM_DRAWS.md) also holds
+the next draw fixed to isolate which unit the AI favored. Use the
+same offsets in both arms and compare independent maps before
+attributing a final score to the policy.
+
+## One hospital near the guard
+
+In regular games Classic now requests one hospital and tries to
+build it near town. Across 32 maps visits ending at 90% health
+rose from 40 to 113 with 183 fewer starts. Armies were smaller
+at the shared cutoffs. The [decision and follow-up games](CLASSIC_TOWN_DEFENDERS.md)
+cover the tradeoffs and why the extra emergency purchases remain
+experimental.
+
+## Paid ships and an undefended town
+
+In [eight endangered towns](CLASSIC_EMERGENCY_QUEUES.md) a
+second price check below four troops prevented long stretches
+with nobody on defense. Citizens killed in combat fell from
+618 to 533 and deposits rose 16,429. In 16 fresh games only
+1198 changed. On the High map a pair of frigates at one dock
+also held up land replacements. Ignoring ships for that check
+allowed eight extra orders in the one-hospital replay.
+
+## Independent hospital and raid tests
+
+In [16 new games and six extensions](CLASSIC_HOME_HOSPITALS.md)
+the home hospital again brought more guards back to 90% HP.
+With a limit of one, 48 visits ended healthy, up from 28, while
+starts fell from 104 to 17. Two apparent outcome changes went
+away with more time. On 1200 the win took 43 minutes longer.
+Across 32 maps the short first move out of a raid left exactly
+as many soldiers dead after recall. Keep normal routing.
+
+## Where guards can heal
+
+In 16 Prehistoric starts, guards used two of 110 hospitals
+started by their towns. [Checking the footprint near home](CLASSIC_HOSPITAL_SITES.md)
+and asking for one hospital put 102 guards into treatment.
+There were 65 visits ending at 90% health or higher, up from
+12. The result of every game stayed the same. Only eight towns
+deposited more, so the next check uses a fresh set of maps.
+
+## The first step after a raid
+
+Of 929 soldiers lost on 251 raids, 165 died after orders to
+withdraw. They killed only 19 soldiers during the escape.
+[Taking the first step toward home](CLASSIC_RAID_EXITS.md)
+from Copper onward left 123 extra soldiers in 16 games and
+won one more game. Deaths after recall rose by five and the raids
+killed 47 fewer metal workers. This order needs a second test.
+
+## Large armies outside fortified towns
+
+In six [unfinished rematches](CLASSIC_LATE_ASSAULTS.md) there
+were 1,321 checks with at least 20 candidates for a town attack.
+None met the strength requirement including all known defenses.
+Counting the strongest building alone let more parties leave.
+One rule cut the opponent on 1161 down to five workers, but 1160
+lost 73 more citizens at home. No additional game finished and
+the changes remain experimental.
+
+## The game 3 rematch through four hours
+
+Classic through `a0f71d8ec4` reached Dark as Rome on the High
+map where playtest Classic stalled in Copper. With the seats
+reversed on 16 Low maps it won five, lost four and left 23 games
+unfinished. In the [same-seat comparisons](CLASSIC_GAME3_REMATCH.md)
+citizen combat deaths fell 34% and deposits fell 17%. Wood
+accounted for 85% of the drop in deposits. The playtest version
+still led in strength in 14 of the 23 unfinished games.
+
 ## Temple orders after a mine evacuation
 
 The [training receipts](CLASSIC_MINE_QUEUES.md) show how easily

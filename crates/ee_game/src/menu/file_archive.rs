@@ -8,35 +8,41 @@ use ee_data::keys::KeyIssuer;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::sync::Mutex;
 
 ee_data::issued_keys! {
-    /// A temporary archive, on the thread that made it.
+    /// A temporary archive, on the thread that made it. Another thread's archive may have the same number.
     pub(crate) ArchiveKey = Archive;
 }
 
+struct Archives {
+    keys: KeyIssuer<ArchiveKey>,
+    live: BTreeMap<ArchiveKey, Rc<RefCell<ArchiveFile>>>,
+}
+
 thread_local! {
-    static ARCHIVES: RefCell<BTreeMap<ArchiveKey, Rc<RefCell<ArchiveFile>>>> = const { RefCell::new(BTreeMap::new()) };
+    static ARCHIVES: RefCell<Archives> =
+        const { RefCell::new(Archives { keys: KeyIssuer::new(), live: BTreeMap::new() }) };
 }
 
 pub(crate) fn create(spec: Option<&FileSpec>) -> ArchiveKey {
-    static KEYS: Mutex<KeyIssuer<ArchiveKey>> = Mutex::new(KeyIssuer::new());
-    let id = KEYS.lock().unwrap_or_else(|e| e.into_inner()).issue();
     let record = Rc::new(RefCell::new(ArchiveFile::new(spec)));
-    ARCHIVES.with_borrow_mut(|archives| archives.insert(id, record));
-    id
+    ARCHIVES.with_borrow_mut(|archives| {
+        let id = archives.keys.issue();
+        archives.live.insert(id, record);
+        id
+    })
 }
 
 /// Release the table borrow before calling the file system. A nested operation
 /// can open another archive or retire a handle while its record is still in use.
 pub(crate) fn with<R>(id: ArchiveKey, f: impl FnOnce(&mut ArchiveFile) -> R) -> R {
-    let archive = ARCHIVES.with_borrow(|archives| archives.get(&id).cloned()).expect("live archive");
+    let archive = ARCHIVES.with_borrow(|archives| archives.live.get(&id).cloned()).expect("live archive");
     let mut record = archive.borrow_mut();
     f(&mut record)
 }
 
 pub(crate) fn delete(id: ArchiveKey) {
-    drop(ARCHIVES.with_borrow_mut(|archives| archives.remove(&id)));
+    drop(ARCHIVES.with_borrow_mut(|archives| archives.live.remove(&id)));
 }
 
 #[cfg(test)]
@@ -57,7 +63,7 @@ mod tests {
             delete(first);
             assert_eq!(a.get_tag(b"name"), Some(&b"one"[..]));
         });
-        assert!(ARCHIVES.with_borrow(|archives| archives.is_empty()));
+        assert!(ARCHIVES.with_borrow(|archives| archives.live.is_empty()));
         delete(first);
     }
 }

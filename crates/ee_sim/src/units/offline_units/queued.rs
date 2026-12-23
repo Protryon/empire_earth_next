@@ -460,7 +460,12 @@ impl QueuedGoals {
                     }
                     Body::Attack(a) => {
                         let attacker = world.units().handle_of(key).unwrap();
-                        GoalKind::AttackUnit(a.bind(world, ids, attacker, prior.is_none()))
+                        GoalKind::AttackUnit(a.bind(
+                            world,
+                            ids,
+                            crate::ids::UnitHandle::from_u64(attacker),
+                            prior.is_none(),
+                        ))
                     }
                 };
                 *world.goals_mut().get_mut(id).expect("owned goal") = Goal {

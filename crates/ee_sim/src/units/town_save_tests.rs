@@ -251,7 +251,6 @@ fn aborting_a_restore_drops_its_towns_before_the_next_game() {
 #[test]
 fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     use crate::astar::cm::EeAStarCmRecord;
-    use crate::units::player_lists::PlayerList;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
 
     let mut header = Box::new(FakeWorld::default());
@@ -267,7 +266,7 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     record.town.mTownID = 42;
     record.town.mContinent = 7;
     record.town.mNumWonders = 3;
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town.raw_u64()]);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().towns.extend([None, Some(town)]);
     header.rts.mNumPlayers = 2;
     header.rts.mPlayers[1] = player.raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -289,13 +288,13 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     corrupt.id = 43;
     corrupt.area.push(0);
     pending.players.get_mut(&1).unwrap().push(corrupt);
-    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].clear();
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().towns.clear();
     world.area_ids.town = 2;
     world.pending_towns = Some(std::sync::Arc::new(pending.clone()));
     let (made, diagnostic) = repair_in(&mut world, player, false);
     assert!(!made);
     assert!(diagnostic.unwrap().contains("43"));
-    assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Towns].is_empty());
+    assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap().towns.is_empty());
     assert_eq!(world.area_ids.town, 2);
 
     pending.players.get_mut(&1).unwrap().pop();
@@ -303,11 +302,11 @@ fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
     world.continent_record = Some(std::sync::Arc::new(manager));
     assert_eq!(repair_in(&mut world, player, false), (true, None));
     let manager = world.continent_record.take().unwrap();
-    let list = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Towns];
+    let list = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap().towns;
     assert_eq!(list.len(), 1);
     let restored = list[0];
     let record = world.towns().get(restored).unwrap();
-    assert_eq!(manager.tables().area(record.area.area.serial).map(crate::ids::AreaRef::raw_u64), Some(restored));
+    assert_eq!(manager.tables().area(record.area.area.serial), restored.map(crate::ids::AreaRef::Town));
     assert_eq!((record.town.mTownID, record.town.mContinent, record.town.mNumWonders), (42, 7, 3));
     world.towns_mut().get_mut(restored).unwrap().town.mTownID = 11;
     assert_eq!(repair_in(&mut world, player, true), (true, None));

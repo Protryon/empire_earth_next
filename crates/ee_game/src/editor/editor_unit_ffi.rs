@@ -14,7 +14,7 @@ use crate::input::mouse_modes::UnitTools;
 use crate::ui_host::game_cpp::{Cpp as _, EditorKey, Ffi};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::math::types::Ge2DPoint;
-use ee_sim::ids::{ClassId, PlayerId, SavedUnitId, UnitHandle};
+use ee_sim::ids::{ClassId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle};
 use ee_sim::units::ucb_gate::{self, game::OwnedGate};
 use ee_sim::world::UnitClass;
 
@@ -170,7 +170,7 @@ impl<'a> Host<'a> {
             &mut crate::gamecpp::ghost_preview::footprint(self.owner, &self.session.ghost_units),
             0.0,
             ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-            ee_sim::ids::PlayerHandle::from_raw(player),
+            PlayerHandle::from_raw(player),
             sim_world,
         );
         // The preview can turn the gate from the direction of the wall it was found on.
@@ -328,7 +328,7 @@ impl UnitHost for Host<'_> {
     fn clear_gate_highlights(&mut self, sim_world: &mut ee_sim::World) {
         traced(sim_world, EE_SCREENS_SEUN_OP_GATE_HIGHLIGHTS, [0; 4], |world| {
             let gate = self.tools.gate.snapshot();
-            let player = player_at(world, gate.player as u32 as usize) as u64;
+            let player = PlayerHandle::from_raw(player_at(world, gate.player as u32 as usize));
             ucb_gate::clear_gate_highlights(&mut OwnedGate(self.owner), player, i64::from(gate.wall_type), world);
         });
     }

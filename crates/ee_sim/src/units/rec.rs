@@ -35,7 +35,7 @@ pub(crate) fn complex_handle_in(w: &crate::World, handle: u64) -> u64 {
 
 /// The complex unit of `unit`, when both are still in the arena.
 pub(crate) fn complex_of(w: &crate::World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
-    UnitKey::ComplexOf(unit?.raw_u64()).resolve(w)?.1.key()
+    UnitKey::ComplexOf(unit).resolve(w)?.1.key()
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` without a handle or if it is not in `Units`.
@@ -95,7 +95,7 @@ pub fn with_world_unit_in<R>(
     sim_world: &crate::World,
 ) -> Option<R> {
     let key = key.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
+    if matches!(key, UnitKey::Handle(None) | UnitKey::ComplexOf(None)) {
         return None;
     }
     key.resolve(sim_world).map(|(id, u)| read(sim_world, id, u))
@@ -110,7 +110,7 @@ pub(crate) fn with_world_unit<R>(
     read: impl FnOnce(&crate::World, crate::ids::UnitId, &Unit) -> R,
 ) -> Option<R> {
     let key = key.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
+    if matches!(key, UnitKey::Handle(None) | UnitKey::ComplexOf(None)) {
         return None;
     }
     crate::world::game_hooks::with_world(|w| key.resolve(w).map(|(id, u)| read(w, id, u)))

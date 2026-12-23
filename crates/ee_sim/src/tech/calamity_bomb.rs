@@ -17,13 +17,13 @@ use crate::world::game_hooks::GameWorld;
 const LOGIC_BOMB: i32 = 0x1c;
 
 pub(super) fn protected(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(UnitHandle::opt_u64(target))
+    UnitKey::ComplexOf(target)
         .resolve(world)
         .is_some_and(|(_, unit)| unit.complex.mIsDisabled && matches!(unit.complex.mDisabledReason, 0x1a | 0x1c))
 }
 
 pub(super) fn dead(world: &crate::World, target: Option<UnitHandle>) -> bool {
-    UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
+    UnitKey::ComplexOf(target).resolve(world).is_some_and(|(_, unit)| unit.unit.mHitPoints <= 0)
 }
 
 /// Only the initial disable requires a living unit. Even if the flag was
@@ -48,7 +48,7 @@ impl Disable {
     pub(super) fn advance(self, world: &mut crate::World, target: Option<UnitHandle>) -> Option<Callback> {
         let (head, pending) = match self {
             Disable::Begin => {
-                let (key, complex) = UnitKey::ComplexOf(UnitHandle::opt_u64(target)).resolve(world)?;
+                let (key, complex) = UnitKey::ComplexOf(target).resolve(world)?;
                 if complex.unit.mHitPoints <= 0 {
                     return None;
                 }
@@ -110,7 +110,7 @@ impl Callback {
                         crate::unit_ids::EEUnitActionID::kActionOpen as i64,
                         sim_world,
                     );
-                    uck_kinds::game::current_action(owner, head.unit.raw_u64(), false, sim_world);
+                    uck_kinds::game::current_action(owner, Some(head.unit), false, sim_world);
                 }
                 Disable::Open(head)
             }
@@ -153,7 +153,7 @@ impl RestorePause {
                 #[cfg(test)]
                 owner.observe_phase(sim_world);
                 #[cfg(not(test))]
-                uck_kinds::game::action_changed_in(owner, class, UnitHandle::opt_u64(unit), sim_world);
+                uck_kinds::game::action_changed_in(owner, class, unit, sim_world);
                 #[cfg(test)]
                 let _ = (owner, class, unit);
                 Restore::Wonder
@@ -229,7 +229,6 @@ mod tests {
 
     #[test]
     fn restoration_registers_the_relinked_wonder_and_disable_releases_only_its_holder() {
-        use crate::units::player_lists::PlayerList;
         use crate::world::Player;
 
         let mut world = crate::World::new();
@@ -294,7 +293,7 @@ mod tests {
             assert_eq!(world.units().holders(original), Some(1));
             assert_eq!(world.units().holders(replacement), Some(2));
             let player = world.player(seat).unwrap();
-            assert_eq!(player.lists.as_ref().unwrap()[PlayerList::Wonders], [handle.raw_u64()]);
+            assert_eq!(player.lists.as_ref().unwrap().wonders, [handle]);
             assert!(player.fields.mAreaConversion);
             assert_eq!(player.fields.mWonderState.counts[&77], 1);
         }
@@ -304,7 +303,7 @@ mod tests {
         assert_eq!(world.units().holders(original), Some(1));
         assert_eq!(world.units().holders(replacement), Some(1));
         let player = world.player(seat).unwrap();
-        assert!(player.lists.as_ref().unwrap()[PlayerList::Wonders].is_empty());
+        assert!(player.lists.as_ref().unwrap().wonders.is_empty());
         assert!(!player.fields.mAreaConversion);
         assert!(player.fields.mWonderState.counts.is_empty());
     }

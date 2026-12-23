@@ -396,7 +396,8 @@ pub(super) fn apply_selection(
             // The UI and camera callbacks may have changed the selection.
             ({
                 let world = &mut *sim_world;
-                ee_sim::units::upgrade_media::GroupCue::SavedSelection(unit as u64).queue_in(world, pl as u64)
+                ee_sim::units::upgrade_media::GroupCue::SavedSelection(ee_sim::ids::UnitHandle::from_u64(unit as u64))
+                    .queue_in(world, pl as u64)
             });
         }
     }
@@ -536,9 +537,7 @@ pub fn msg_start_loading(
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
-    if !crate::lobby::launch::defer_join_loading() {
-        crate::ui_runtime::ui_objects::ui_post_start_loading();
-    }
+    crate::ui_runtime::ui_objects::ui_post_start_loading();
 }
 
 /// The simulation only returns a rejection for the local owner. Even a

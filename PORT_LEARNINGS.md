@@ -48997,3 +48997,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Why:** the game keeps a pointer of its own and moves it by the relative motion it receives, times the sensitivity.
 - **Fix:** place the pointer with the fixture (`fixture_driver.pointer`), then send the button by XTest, as
   `window_smoke.py` does. For a drag, place it again at each step while the button is down.
+
+## A script printed "exit 0" for tests that failed (2026-12-23)
+
+- **Seen:** `echo "$(date) tests exit $?"` after a failed `cargo test` printed 0.
+- **Why:** the shell runs `$(date)` first, and `$?` is then the exit code of `date`.
+- **Fix:** save it at once (`r=$?`), and read the test output's own `test result` lines as well.

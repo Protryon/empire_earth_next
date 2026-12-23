@@ -823,3 +823,28 @@ mintarms mintline +
 minthalf mintline +
 mintgate payline +
 mintgap mintgate +
+peakwatch - army@a0f71d8ec4 +
+pushcolumn - army@a0f71d8ec4 +
+columnstay pushcolumn +
+columnwide pushcolumn +
+columnlight columnstay +
+columnreserve columnlight +
+wingwatch - lib/groups@a0f71d8ec4 +
+farraid - lib/groups@a0f71d8ec4 +
+raidspread - lib/groups@a0f71d8ec4 +
+raidhead - lib/groups@a0f71d8ec4 +
+raidfirst - lib/groups@a0f71d8ec4 +
+raidlate - lib/groups@a0f71d8ec4 +
+wardmap - build@a0f71d8ec4 +
+towncare wardmap +
+wardtight towncare +
+wardlimit wardmap civ@a0f71d8ec4 +
+wardpair wardmap civ@a0f71d8ec4 +
+wardfit wardtight +
+wardhome wardfit civ@a0f71d8ec4 +
+wardlive wardfit +
+wardsolo wardhome +
+lastfour payline +
+linewatch - army@a0f71d8ec4 +forcewatch
+paidtypes payline +
+dockfour lastfour +

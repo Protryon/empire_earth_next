@@ -121,8 +121,7 @@ impl PreySearch {
             PlayerHandle::from_u64(fields.mPlayer).and_then(|p| super::Owner::Installed(p).select_in(world))
         {
             let p = crate::world::PlayerView::from_player(owner);
-            for i in (0..p.herds_len()).rev() {
-                let handle = HerdHandle::from_u64(p.herd_handle(i));
+            for &handle in p.herds().iter().rev() {
                 if handle == hunter {
                     continue;
                 }
@@ -1204,7 +1203,7 @@ pub mod game {
                     action,
                     sim_world,
                 );
-                crate::units::uck_kinds::game::current_action(owner, handle, false, sim_world);
+                crate::units::uck_kinds::game::current_action(owner, UnitHandle::from_u64(handle), false, sim_world);
                 return true;
             }
             if goal.is_some() {
@@ -1495,13 +1494,12 @@ pub mod game {
             let created = crate::units::uck_dispatch::game::create_unit(
                 self.owner,
                 plan.class,
-                0,
+                None,
                 plan.tile,
                 plan.player,
                 false,
                 sim_world,
-            ) as u64;
-            let created = UnitHandle::from_u64(created);
+            );
             // Creation can reenter AssignHerds. Validate the resulting object
             // and initialize its scale and timers in one world edit.
             let young = self.notify(Newborn { class: plan.class, created, growth: plan.growth, now }, sim_world);
@@ -1766,7 +1764,6 @@ mod tests {
 
     #[test]
     fn prey_search_keeps_the_leader_but_rechecks_the_roster_after_final_release() {
-        use crate::units::player_lists::PlayerList;
         use std::ops::ControlFlow::{Break, Continue};
         let mut w = crate::World::new();
         let mut animal = |x: f32| {
@@ -1790,7 +1787,7 @@ mod tests {
         record.mContinent = 4;
         record.mLists.units = vec![10];
         let mut player = Box::new(crate::world::Player::new());
-        player.lists.get_or_insert_default()[PlayerList::Herds] = vec![prey.raw_u64()];
+        player.lists.get_or_insert_default().herds = vec![Some(prey)];
         let fields = crate::cp::herd::EeHerdFields {
             mPlayer: w.name_player(&mut player).raw_u64(),
             mLeader: 8,
@@ -2070,7 +2067,7 @@ mod tests {
         let (key, handle) = world.units_mut().insert_unit(member, false);
         world.unit_ids.register(17, handle.raw());
         let mut player = Box::new(crate::world::Player::new());
-        player.buckets[17].first = handle.raw();
+        player.buckets[17].first = Some(handle);
         player.buckets[17].count = 1;
         world.set_player(slot, player);
         let before = world.units().holders(key).unwrap();

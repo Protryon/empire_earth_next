@@ -188,12 +188,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         sim_world: &mut crate::World,
     ) -> bool {
         let mut out = [0.0f32; 2];
-        let r = crate::units::landing::random_point_ahead_in(
-            self.world_owner(),
-            UnitHandle::opt_u64(unit),
-            &mut out,
-            sim_world,
-        );
+        let r = crate::units::landing::random_point_ahead_in(self.world_owner(), unit, &mut out, sim_world);
         point[0] = out[0];
         point[1] = out[1];
         r
@@ -210,7 +205,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         add_unit_ref_in(self.world_owner(), other, sim_world);
     }
     fn action_changed(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::current_action(self.world_owner(), UnitHandle::opt_u64(unit), false, sim_world);
+        crate::units::uck_kinds::game::current_action(self.world_owner(), unit, false, sim_world);
     }
     fn unit_action_changed(
         &mut self,
@@ -218,7 +213,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         other: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) {
-        crate::units::uck_kinds::game::current_action(self.world_owner(), UnitHandle::opt_u64(other), false, sim_world);
+        crate::units::uck_kinds::game::current_action(self.world_owner(), other, false, sim_world);
     }
     fn unit_taken(&mut self, unit: Option<UnitHandle>, suppress: bool, sim_world: &mut crate::World) {
         OwnedLiveUnit { owner: self.world_owner(), unit }.taken(suppress, sim_world);
@@ -254,7 +249,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game<'
         .unwrap_or_default()
     }
     fn sight_on_here(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
-        sight(self.world_owner(), UnitHandle::opt_u64(unit), None, true, sim_world);
+        sight(self.world_owner(), unit, None, true, sim_world);
     }
     fn dereference(&mut self, _unit: Option<UnitHandle>, other: Option<UnitHandle>, sim_world: &mut crate::World) {
         release_unit_ref_in(self.world_owner(), other, sim_world);
@@ -291,11 +286,7 @@ impl Relocation for OwnedLiveUnit<'_> {
             }
         }
         if let Some(from) = sight_origin {
-            super::cu_world::SightChange::Move { from, to: (x, y) }.run(
-                self.owner,
-                UnitHandle::opt_u64(unit),
-                sim_world,
-            );
+            super::cu_world::SightChange::Move { from, to: (x, y) }.run(self.owner, unit, sim_world);
         }
     }
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool {
@@ -328,22 +319,16 @@ impl Relocation for OwnedLiveUnit<'_> {
             return false;
         };
         if !same_region {
-            game::region_membership(
-                self.owner,
-                class,
-                UnitHandle::opt_u64(unit),
-                crate::cp::influence::InfluenceChange::Leave,
-                sim_world,
-            );
+            game::region_membership(self.owner, class, unit, crate::cp::influence::InfluenceChange::Leave, sim_world);
         }
-        game::remove_from_tiles(self.owner, UnitHandle::opt_u64(unit), sim_world);
+        game::remove_from_tiles(self.owner, unit, sim_world);
         same_region
     }
     fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World) {
         crate::units::uck_dispatch::game::region_membership(
             self.owner,
             class,
-            UnitHandle::opt_u64(self.unit),
+            self.unit,
             crate::cp::influence::InfluenceChange::Enter(to.0 as i32, to.1 as i32),
             sim_world,
         );
@@ -502,7 +487,7 @@ impl UnitLife for OwnedLiveUnit<'_> {
                         release.finish(self.owner, sim_world);
                     }
                     // Off-map removal can run a destructor before sight changes.
-                    sight(self.owner, UnitHandle::opt_u64(unit), None, false, sim_world);
+                    sight(self.owner, unit, None, false, sim_world);
                     Stage::Reveal(tile)
                 }
                 Pause::Hide(tile, prepared, at) => {

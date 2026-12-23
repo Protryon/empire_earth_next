@@ -86,7 +86,7 @@ pub fn geometry_in<R>(
     project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
 ) -> Option<R> {
     let key = unit.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(0)) {
+    if matches!(key, UnitKey::Handle(None) | UnitKey::ComplexOf(None)) {
         return None;
     }
     let (id, _) = key.resolve(world)?;
@@ -171,7 +171,7 @@ mod tests {
         let (id, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let (part, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle.raw_u64());
+        let key = UnitKey::ComplexOf(Some(handle));
         assert_eq!(key.resolve(&world).unwrap().0, part);
         world.units_mut().remove(part);
         let (replacement, _) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
@@ -188,7 +188,7 @@ mod tests {
         unit.physical_model.location.m[0][3] = 7.25;
         let (part, _) = w.units_mut().insert_unit(unit, false);
         w.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(part);
-        let key = UnitKey::ComplexOf(handle.raw_u64());
+        let key = UnitKey::ComplexOf(Some(handle));
         assert_eq!(position_of_in(&w, key)[0], 7.25);
         w.units_mut().remove(part);
         let _ = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false).0;
@@ -304,7 +304,7 @@ mod tests {
         // `_in` and `_for` helpers read strictly from the supplied world/owner.
         first.inspect(|w| {
             // A null unit must short-circuit before borrowing the owner again.
-            assert_eq!(geometry_for(first, UnitKey::ComplexOf(0), |_, _| Some(()), w), None);
+            assert_eq!(geometry_for(first, UnitKey::ComplexOf(None), |_, _| Some(()), w), None);
             assert_eq!(position_of_in(w, cx_a), [1.0, 2.0, 3.0]);
             assert_eq!(position_of_in(w, simple_a), [4.5, 6.5, 0.0]);
             assert_eq!(distance_squared_to_unit_of_in(w, cx_a, simple_a), 25.0);
@@ -320,11 +320,11 @@ mod tests {
         });
 
         assert_eq!(
-            first.update(|sim_world| position_of_for(first, UnitKey::ComplexOf(cx_a.raw_u64()), sim_world)),
+            first.update(|sim_world| position_of_for(first, UnitKey::ComplexOf(Some(cx_a)), sim_world)),
             [1.0, 2.0, 3.0]
         );
         assert_eq!(
-            second.update(|sim_world| position_of_for(second, UnitKey::ComplexOf(cx_b.raw_u64()), sim_world)),
+            second.update(|sim_world| position_of_for(second, UnitKey::ComplexOf(Some(cx_b)), sim_world)),
             [10.0, 20.0, 30.0]
         );
         assert_eq!(

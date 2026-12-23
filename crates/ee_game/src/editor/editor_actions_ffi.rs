@@ -118,7 +118,7 @@ impl SeaHost for Host<'_> {
         ) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
-            ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, 0, tile, player, false, world);
+            ee_sim::units::uck_dispatch::game::create_unit(self.owner(), class, None, tile, player, false, world);
         }
     }
     fn cliffs(&mut self, r: SeaRect, world: &mut World) {

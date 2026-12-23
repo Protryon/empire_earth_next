@@ -165,15 +165,13 @@ pub fn dispatch_window_events() {
     SCHEDULER.dispatch()
 }
 
-/// The thread system's start: its shutdown registered with the engine's shutdown list, then the calling (main)
-/// thread registered.
+/// The thread system's start: the calling (main) thread registered. Its end is [`shutdown`].
 pub fn initialize() {
-    crate::util::system::register_shutdown(shutdown);
     SCHEDULER.initialize();
 }
 
 /// The thread system's shutdown: unregisters the calling thread.
-pub fn shutdown(_forced: bool) {
+pub fn shutdown() {
     SCHEDULER.shutdown()
 }
 
