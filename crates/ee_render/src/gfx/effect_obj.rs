@@ -18,7 +18,7 @@
 
 use crate::gfx::effect_arena::{self as arena, LiveEffects};
 use crate::gfx::effect_reads::{graphic_handle, EffectScope, GraphicEffectId};
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -74,7 +74,6 @@ pub(crate) mod kind {
 }
 
 /// `Step`'s and `RepairPointers`' "remove me".
-const REMOVE: i32 = 7;
 /// The tag of a 2D part at the effect's own position.
 const OWN_POSITION: u32 = 10000;
 /// The saved id of no unit (`USavedPointer`'s -1).
@@ -338,7 +337,7 @@ pub struct EeGfxEffectAnswers3D {
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<(i32, i32)>,
     pub farm_set_variant: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, variant: i32, sim_world: &mut ee_sim::World),
     pub farm_doppelganger_any: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> bool,
-    pub farm_doppelganger: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> i32,
+    pub farm_doppelganger: fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, sim_world: &ee_sim::World) -> Option<bool>,
     pub farm_opacity: fn(
         token: crate::gfx::effect_reads::EffectScope<'_>,
         ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
@@ -726,22 +725,22 @@ fn tile_visible(
 }
 
 impl EeGfxEffectRecord {
-    /// The base queues: 10 (skip) for an effect shown only to another player; with `in_view` also off the map, on a tile
+    /// The base queues: unseen for an effect shown only to another player; with `in_view` also off the map, on a tile
     /// the current player does not see (the 3D kinds' tile test) unless the camera is free, or with its bounding sphere
-    /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation); else 0.
+    /// out of view (`EEEffect2D::Queue` at its position, `EEEffect3D::Queue` at its translation).
     pub fn base_queue(
         &mut self,
         token: EffectScope<'_>,
         ask: &EeGfxEffectAsk,
         in_view: bool,
         sim_world: &ee_sim::World,
-    ) -> i32 {
+    ) -> OpResult {
         let w = ask.effect.world();
         if self.local_only && self.player != ask.tick.unwrap_or_else(|| (w.tick)(token, sim_world)).viewer {
-            return 10;
+            return Err(Stop::Unseen);
         }
         if !in_view {
-            return 0;
+            return Ok(());
         }
         let is_2d = ask.head().is_2d;
         let at = if is_2d {
@@ -752,17 +751,17 @@ impl EeGfxEffectRecord {
         let at = self.display_position(at);
         let (x, y) = (um::floor(at.x) as i64, um::floor(at.y) as i64);
         let Some(seen) = (w.tile_seen)([x, y], sim_world) else {
-            return 10;
+            return Err(Stop::Unseen);
         };
         let seen = if is_2d { seen } else { tile_visible(token, ask, self, [x, y], seen, sim_world) };
         if !seen && !token.session.camera.free() {
-            return 10;
+            return Err(Stop::Unseen);
         }
         let radius = self.bounding_radius;
         if !(w.in_view)(&at, radius) {
-            return 10;
+            return Err(Stop::Unseen);
         }
-        0
+        Ok(())
     }
 }
 
@@ -1053,7 +1052,7 @@ impl EffectRef<'_> {
         if !(l <= a.right) || !(r >= a.left) || !(t <= a.bottom) || !(b >= a.top) {
             return;
         }
-        call_op(token, self, EeGfxEffect3DOp::Rebuild, EffectArg::None, sim_world);
+        let _ = call_op(token, self, EeGfxEffect3DOp::Rebuild, EffectArg::None, sim_world);
     }
 }
 
@@ -1104,7 +1103,7 @@ impl EffectRef<'_> {
     ) -> Result<()> {
         let k = self.with(|fx| fx.record.kind);
         if k == kind::CONFIRMATION {
-            return Error::check(call_op(token, self, EeGfxEffect3DOp::Load, EffectArg::None, sim_world));
+            return Ok(());
         }
         let mut loaded = EeGfxEffectLoaded::default();
         let _ = self.with(|fx| effect_state::load_base(&mut fx.record, f, &mut loaded));
@@ -1159,7 +1158,7 @@ impl EffectRef<'_> {
         let (k, position, drawn) =
             self.with(|fx| (fx.record.kind, fx.record.position, fx.record.particle.draw_position));
         if k == kind::CONFIRMATION {
-            return Error::check(call_op(token, self, EeGfxEffect3DOp::Save, EffectArg::None, sim_world));
+            return Ok(());
         }
         if k == kind::PARTICLE_2D && position != drawn {
             self.set_position(drawn);
@@ -1197,19 +1196,19 @@ fn repair_line(ends: [EffectUnitSlot; 2], lookup: impl Fn(u32) -> Option<UnitHan
 }
 
 impl EffectRef<'_> {
-    /// `RepairPointers`: the saved unit id back to the unit (7 when it is gone) and the map region joined (not the
+    /// `RepairPointers`: the saved unit id back to the unit (ended when it is gone) and the map region joined (not the
     /// command confirmation's), then the tracer beam's target, the marching line's ends, the kind's own, or the light
     /// glow's set-up again.
-    pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
+    pub fn repair(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> OpResult {
         let (units, k) = self.with(|fx| (fx.units as &EffectOwner, fx.record.kind));
         if k == kind::CONFIRMATION {
             return call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None, sim_world);
         }
-        let mut res = 0;
+        let mut lost = false;
         let id = self.with(|fx| fx.head.unit.saved_value());
         let (unit, unit_id) = if id == NO_UNIT_SAVED { (None, None) } else { units.restore_effect_unit(id, sim_world) };
         if id != NO_UNIT_SAVED && unit.is_none() {
-            res = REMOVE;
+            lost = true;
         }
         let (regions, tile, is_2d, target, ends) = self.with(|fx| {
             fx.head.unit = EffectUnitSlot::held(unit, unit_id);
@@ -1218,27 +1217,27 @@ impl EffectRef<'_> {
         });
         self.join_list(regions, tile.0 as i64, tile.1 as i64);
         if is_2d {
-            return if k == kind::LIGHT_GLOW && res == 0 {
+            return if lost {
+                Err(Stop::Ended)
+            } else if k == kind::LIGHT_GLOW {
                 call_op(token, self, EeGfxEffect3DOp::SetUp, EffectArg::None, sim_world)
             } else {
-                res
+                Ok(())
             };
         }
         if k == kind::TRACER_BEAM {
-            let (target, target_id) = if res == 0 && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
+            let (target, target_id) = if !lost && target != EffectUnitSlot::Saved(NO_UNIT_SAVED) {
                 let restored = units.restore_effect_unit(target.saved_value(), sim_world);
-                if restored.0.is_none() {
-                    res = REMOVE;
-                }
+                lost = restored.0.is_none();
                 restored
             } else {
                 (None, None)
             };
             self.with(|fx| fx.head.target = EffectUnitSlot::held(target, target_id));
-            return res;
+            return if lost { Err(Stop::Ended) } else { Ok(()) };
         }
         if k == kind::MARCHING_LINE {
-            let repaired = if res == 0 {
+            let repaired = if !lost {
                 if ends.iter().any(|end| end.saved_value() != 0) {
                     // Neither endpoint owns its unit. Resolve both against one view of this effect's arena.
                     #[cfg(not(test))]
@@ -1255,8 +1254,8 @@ impl EffectRef<'_> {
             };
             self.with(|fx| [fx.head.from_unit, fx.head.to_unit] = repaired);
         }
-        if res != 0 {
-            res
+        if lost {
+            Err(Stop::Ended)
         } else {
             call_op(token, self, EeGfxEffect3DOp::Repair, EffectArg::None, sim_world)
         }
@@ -1479,7 +1478,7 @@ pub(super) fn a_base_queue_3d(
     ask: &EeGfxEffectAsk,
     r: &mut EeGfxEffectRecord,
     sim_world: &ee_sim::World,
-) -> i32 {
+) -> OpResult {
     r.base_queue(token, ask, true, sim_world)
 }
 pub(super) fn a_effect_queue(
@@ -1487,7 +1486,7 @@ pub(super) fn a_effect_queue(
     ask: &EeGfxEffectAsk,
     r: &mut EeGfxEffectRecord,
     sim_world: &ee_sim::World,
-) -> i32 {
+) -> OpResult {
     r.base_queue(token, ask, false, sim_world)
 }
 /// pushes the effect on render queue `index` under its graphic effect's object's texture for `gScreenIndex`
@@ -1505,11 +1504,11 @@ pub(super) fn a_queue_screen(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index
     ask.pending_queues.borrow_mut().push((index, texture));
 }
 /// the graphic object is `GetGraphicObject()`
-pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> i32 {
-    let Some(media) = ask.media_setup(token) else { return 10 };
+pub(super) fn a_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk, sim_world: &mut ee_sim::World) -> Result<()> {
+    let Some(media) = ask.media_setup(token) else { return Err(Error::BeyondEnd) };
     let object = GraphicObjectHandle::from_raw(media.select(sim_world));
     ask.edit_head(|head| head.graphic_object = object);
-    0
+    Ok(())
 }
 /// the graphic object is the graphic effect's own (not `GetGraphicObject`)
 pub(super) fn a_own_media(token: EffectScope<'_>, ask: &EeGfxEffectAsk) {
@@ -1598,7 +1597,7 @@ pub(super) fn place(
     graphic_effect: Option<GraphicEffectId>,
     at: Ge3DPoint,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Placed,
@@ -1615,7 +1614,7 @@ fn line_effect(
     start: Ge3DPoint,
     direction: GeVector,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     let args = EeGfxEffectArgs {
         entry: ee_sim::world::effect_store::EffectEntry::Line,
@@ -1636,7 +1635,7 @@ pub(super) fn a_line(
     sim_world: &mut ee_sim::World,
 ) {
     let (start, direction) = (*start, *direction);
-    line_effect(token, linked(token, ask, if which == 1 { 0 } else { 1 }), start, direction, sim_world);
+    let _ = line_effect(token, linked(token, ask, if which == 1 { 0 } else { 1 }), start, direction, sim_world);
 }
 /// the linked effect 1 placed at `point`, when there is one
 pub(super) fn a_place_linked(
@@ -1646,7 +1645,7 @@ pub(super) fn a_place_linked(
     sim_world: &mut ee_sim::World,
 ) {
     if let g @ Some(_) = linked(token, ask, 0) {
-        place(token, g, *point, sim_world);
+        let _ = place(token, g, *point, sim_world);
     }
 }
 /// the linked effect 1 placed at `point`: the placement's result
@@ -1655,7 +1654,7 @@ pub(super) fn a_spawn(
     ask: &EeGfxEffectAsk,
     point: &Ge3DPoint,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     place(token, linked(token, ask, 0), *point, sim_world)
 }
 /// a line effect of the linked effect 1 from `start` along `direction`: its result
@@ -1665,18 +1664,13 @@ pub(super) fn a_emitter_line(
     start: &Ge3DPoint,
     direction: &Ge3DPoint,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     let (start, d) = (*start, *direction);
     line_effect(token, linked(token, ask, 0), start, GeVector { x: d.x, y: d.y, z: d.z }, sim_world)
 }
 /// the multi-effect's linked effect `index` (1..3) through its constructor's entry point (on its unit, at its
 /// point, along its line: the ask's argument)
-pub(super) fn a_create_linked(
-    token: EffectScope<'_>,
-    ask: &EeGfxEffectAsk,
-    index: u32,
-    sim_world: &mut ee_sim::World,
-) -> i32 {
+pub(super) fn a_create_linked(token: EffectScope<'_>, ask: &EeGfxEffectAsk, index: u32, sim_world: &mut ee_sim::World) {
     use crate::gfx::manager_obj::{create_current, EeGfxEffectArgs};
     use ee_sim::world::effect_store::EffectEntry;
     let g = linked(token, ask, index as usize - 1);
@@ -1696,7 +1690,7 @@ pub(super) fn a_create_linked(
             args.unit = if let EffectArg::Unit(unit) = arg { unit } else { None };
         }
     }
-    create_current(token, &args, sim_world)
+    let _ = create_current(token, &args, sim_world);
 }
 pub(crate) fn decal_host(token: EffectScope<'_>) -> crate::gfx::effect_placement::EeGfxDecalHost<'_> {
     crate::gfx::effect_placement::EeGfxDecalHost { token }
@@ -1844,7 +1838,7 @@ pub fn call_op(
     op: EeGfxEffect3DOp,
     arg: EffectArg,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     call_at(token, e, op, arg, (e.world().tick)(token, sim_world), None, sim_world).0
 }
 
@@ -1853,7 +1847,7 @@ pub(super) fn step_at(
     e: EffectRef<'_>,
     tick: EeGfxEffectTick,
     sim_world: &mut ee_sim::World,
-) -> Result<(i32, Option<Ge3DPoint>), DamageController> {
+) -> Result<(OpResult, Option<Ge3DPoint>), DamageController> {
     e.with(|fx| {
         if fx.record.kind == kind::DAMAGED {
             return Err(DamageController {
@@ -1930,17 +1924,17 @@ fn call_at(
     tick: EeGfxEffectTick,
     system: Option<&mut System>,
     sim_world: &mut ee_sim::World,
-) -> (i32, Option<Ge3DPoint>) {
+) -> (OpResult, Option<Ge3DPoint>) {
     let result = e.try_with(|fx| {
         if op == EeGfxEffect3DOp::Queue && fx.head.references == 0 {
-            return (REMOVE, None);
+            return (Err(Stop::Ended), None);
         }
         call_in(token, e, fx, op, arg, tick, system, sim_world)
     });
     // Queue traversal works on a copy of each region. A concurrent manager
     // update may already have retired an entry from that copy.
     if op == EeGfxEffect3DOp::Queue {
-        result.unwrap_or((REMOVE, None))
+        result.unwrap_or((Err(Stop::Ended), None))
     } else {
         result.expect("a live effect")
     }
@@ -1957,7 +1951,7 @@ fn call_in(
     tick: EeGfxEffectTick,
     system: Option<&mut System>,
     sim_world: &mut ee_sim::World,
-) -> (i32, Option<Ge3DPoint>) {
+) -> (OpResult, Option<Ge3DPoint>) {
     let w = e.world();
     let ask = lend(e, fx, op, arg, Some(tick));
     let (unit, graphic_effect, is_2d) = {
@@ -2022,7 +2016,7 @@ fn file_op(
 
 impl EffectRef<'_> {
     /// `SetUp`.
-    pub fn set_up(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> i32 {
+    pub fn set_up(self, token: EffectScope<'_>, sim_world: &mut ee_sim::World) -> OpResult {
         call_op(token, self, EeGfxEffect3DOp::SetUp, EffectArg::None, sim_world)
     }
 }
@@ -2229,7 +2223,8 @@ pub fn queues_fill(system: &mut System, token: EffectScope<'_>, rows: &[[i32; 3]
                 if e.try_with(|fx| fx.record.local_only && fx.record.player != frame.viewer).unwrap_or(true) {
                     continue;
                 }
-                call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame, Some(&mut *system), sim_world);
+                let _ =
+                    call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, frame, Some(&mut *system), sim_world);
             }
         }
     }
@@ -2247,16 +2242,16 @@ impl crate::gfx::effect_2d::Effect2DHost for DrawQueuedHost<'_> {
     fn effect_random(&self) -> std::sync::Arc<crate::gfx::effect_state::EffectRandom> {
         unreachable!("snapshot drawing cannot advance simulation effects")
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         debug_assert!(false, "DrawPass2..6 invoked 2D base_queue");
-        0
+        Ok(())
     }
     fn queue(&mut self, _: u32) {
         debug_assert!(false, "DrawPass2..6 invoked 2D queue");
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         debug_assert!(false, "DrawPass2..6 invoked 2D load_media");
-        0
+        Ok(())
     }
     fn frames(&mut self, index: u32) -> EeGfxFrames {
         self.queued.graphic_object.as_ref().map(|g| g.frames(index as usize)).unwrap_or_default()
@@ -2345,16 +2340,16 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
     fn create_line(&mut self, _: &Ge3DPoint, _: &GeVector, _: u32) {
         debug_assert!(false, "DrawPass2..6 invoked 3D create_line");
     }
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
         debug_assert!(false, "DrawPass2..6 invoked 3D base_queue");
-        0
+        Ok(())
     }
     fn queue(&mut self, _: u32) {
         debug_assert!(false, "DrawPass2..6 invoked 3D queue");
     }
-    fn load_media(&mut self) -> i32 {
+    fn load_media(&mut self) -> Result<()> {
         debug_assert!(false, "DrawPass2..6 invoked 3D load_media");
-        0
+        Ok(())
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::loaded(self.queued.graphic_object.as_ref().and_then(|g| g.shared_model()))
@@ -2401,9 +2396,9 @@ fn draw_queued_effect(system: &mut System, queued: &QueuedEffect, op: EeGfxEffec
     let mut host = DrawQueuedHost { queued, world, ground_cursor: 0 };
     world.raster.drawn_in(system, op.draws(), |l| {
         if queued.is_2d {
-            effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
+            let _ = effect_2d::effect2d(op, &mut record, &queued.facts, &mut host, l);
         } else {
-            effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l);
+            let _ = effect_rising::effect3d(op, &mut record, &queued.facts, &mut host, l);
         }
     });
 }

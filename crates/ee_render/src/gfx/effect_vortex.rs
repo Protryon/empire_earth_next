@@ -14,7 +14,7 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_orbit::EeGfxOrbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect2DVortex`.
@@ -38,7 +38,7 @@ pub fn vortex<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     match op {
         // 0xe777f at the point (the C++ put it in `start`): age 0, frame 0, no orbitals
@@ -49,11 +49,11 @@ pub fn vortex<H: Effect2DHost>(
                 r.position = p;
             }
             h.move_to_position(r);
-            0
+            Ok(())
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
         EeGfxEffect3DOp::SetUp => {
-            let res = h.object_media();
+            let media = h.object_media();
             {
                 let s = &mut r.sprite;
                 s.age = 0.0;
@@ -61,22 +61,20 @@ pub fn vortex<H: Effect2DHost>(
                 s.draw_angle = 0.1;
                 r.bounding_radius = g.size;
             }
-            res
+            Ok(media?)
         }
         // 0xe787e: the frame, age, spin and position for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue(r);
-            if res == 0 {
-                {
-                    let s = &mut r.sprite;
-                    s.draw_frame = s.frame;
-                    s.draw_age = s.age;
-                    s.draw_angle = s.angle;
-                    s.draw_position = r.position;
-                }
-                h.queue(3);
+            h.base_queue(r)?;
+            {
+                let s = &mut r.sprite;
+                s.draw_frame = s.frame;
+                s.draw_age = s.age;
+                s.draw_angle = s.angle;
+                s.draw_position = r.position;
             }
-            res
+            h.queue(3);
+            Ok(())
         }
         // 0xe7949: the graphic's model 0.2 above the point with its orbitals posed, fading over the last tenth of life
         EeGfxEffect3DOp::DrawPass5 => {
@@ -106,9 +104,9 @@ pub fn vortex<H: Effect2DHost>(
             if s.draw_age >= 0.9 {
                 x.model_opacity(model, (1.0 - s.draw_age) * 10.0);
             }
-            let res = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.model_opacity(model, 1.0);
-            res
+            Ok(())
         }
         // 0xe7c57: ages and spins; follows a unit with a complex unit; the orbitals turn; 7 once over
         EeGfxEffect3DOp::Step => {
@@ -122,7 +120,7 @@ pub fn vortex<H: Effect2DHost>(
                 s.age
             };
             if !(age <= 1.0) {
-                return 7;
+                return Err(Stop::Ended);
             }
             if g.has_unit && h.has_complex() {
                 let l = h.unit_location();
@@ -133,9 +131,9 @@ pub fn vortex<H: Effect2DHost>(
             for i in 0..count.max(0) as usize {
                 orbitals(r).list[i].update(g.tick_seconds);
             }
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -148,7 +146,7 @@ pub fn vortex_file<H: Effect2DHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     if load {
-        h.object_media();
+        let _ = h.object_media();
         let count = h.orbital_count();
         r.orbit.count = count as i32;
         let o = orbitals(r);

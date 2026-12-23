@@ -70,7 +70,7 @@ fn a_replay_logs_what_direct_calls_logged() {
     let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0), fog);
     l.model_transform(m, &t);
     l.model_scale(m, value);
-    assert_eq!(l.model_draw(m, 1.0), 0);
+    l.model_draw(m, 1.0);
     l.sprite(SpriteKind::Ground, &Ge3DPoint::new(1.0, 2.0, 3.0), EeGfxColor::default(), 0.5, 2.0, 1.0, 1.0, 0.0);
     l.set_fog(fog);
     // the lines the rasterizer trait logged for the same calls made directly
@@ -124,7 +124,7 @@ fn quiet_table() -> EeGfxRaster {
         frame_view: |_| (GeViewport::default(), false),
         draw_text: |_, _, _, _, _| {},
         load_texture: |_, _, _| EeGfxTexture::NONE,
-        screen_line: |_, _, _, _, _, _, _| 0,
+        screen_line: |_, _, _, _, _, _, _| {},
         texture_32bit: || true,
         bar_set: |_, _, _, _| {},
         bar_draw: |_, _| {},

@@ -14,9 +14,10 @@ use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_reads::TagKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
-use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord};
+use crate::gfx::effect_state::{aged_step, load_aged, save_aged, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
+use ee_sim::world::effect_store::lifetime::AgeStep;
 
 /// The shockwave's virtuals.
 ///
@@ -28,13 +29,13 @@ pub fn shockwave<H: Effect2DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0xe6192 on a unit
         EeGfxEffect3DOp::Create => {
             r.aged.draw_age = 0.0;
-            0
+            Ok(())
         }
         // 0xe61e2 at a point (the C++ put it in the record's `sprite.start`): `SetPosition`
         EeGfxEffect3DOp::CreateAt => {
@@ -43,7 +44,7 @@ pub fn shockwave<H: Effect2DHost>(
                 r.position = r.sprite.start;
             }
             h.move_to_position(r);
-            0
+            Ok(())
         }
         // 0xe6259: a unit's at one of its kind 4 tag points; the radius; the media
         EeGfxEffect3DOp::SetUp => {
@@ -53,16 +54,14 @@ pub fn shockwave<H: Effect2DHost>(
                 h.move_to_position(r);
             }
             r.bounding_radius = g.size;
-            h.object_media()
+            Ok(h.object_media()?)
         }
         // `EEEffect2D::Queue`, then the draw copy and render queue 4
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                r.aged.draw_age = r.aged.age;
-                h.queue(4);
-            }
-            result
+            h.base_queue(r)?;
+            r.aged.draw_age = r.aged.age;
+            h.queue(4);
+            Ok(())
         }
         // 0xe6383
         EeGfxEffect3DOp::DrawPass6 => {
@@ -90,16 +89,18 @@ pub fn shockwave<H: Effect2DHost>(
             let value = x.fog_factor(&p, fog);
             let light = if age < 0.5 { value } else { (1.0 - age) * value * 2.0 };
             x.set_ambient(EeGfxColor { red: light, green: light, blue: light });
-            let result = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.set_fog(fog);
-            result
+            Ok(())
         }
         // 0xe65e2
         EeGfxEffect3DOp::Step => {
-            let mut tile = [0; 2];
-            aged_step(r, g.tick_seconds, g.duration, &mut tile)
+            if aged_step(r, g.tick_seconds, g.duration) == AgeStep::Finished {
+                return Err(Stop::Ended);
+            }
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -112,7 +113,7 @@ pub fn shockwave_file<H: Effect2DHost, F: FileIo>(
     h: &mut H,
 ) -> Result<()> {
     if load {
-        h.object_media();
+        let _ = h.object_media();
         load_aged(r, f)
     } else {
         save_aged(r, f)

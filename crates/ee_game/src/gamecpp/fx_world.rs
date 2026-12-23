@@ -170,13 +170,6 @@ fn args<'a>(entry: EffectEntry, graphic: Option<GraphicEffectId>) -> EeGfxEffect
     }
 }
 
-/// What an entry made: the manager's result (0 without a manager) and the new effect's handle.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Made {
-    pub result: i32,
-    pub handle: Option<u32>,
-}
-
 /// Where an entry puts its effect (EEEffectManager's `Create*` methods).
 #[derive(Clone, Copy, Debug)]
 pub enum EffectSite<'a> {
@@ -192,8 +185,9 @@ pub enum EffectSite<'a> {
     Weather(&'a [[i32; 2]]),
 }
 
-/// The entry for the graphic effect `graphic` at `site` on the game's manager (none: nothing made).
-pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world: &mut ee_sim::World) -> Made {
+/// The entry for the graphic effect `graphic` at `site` on the game's manager: the new effect's handle, none when none
+/// was made.
+pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world: &mut ee_sim::World) -> Option<u32> {
     let a = match site {
         EffectSite::Unit { unit, keeps_unit, goal_index } => {
             EeGfxEffectArgs { unit, keeps_unit, goal_index, ..args(EffectEntry::Unit, graphic) }
@@ -207,10 +201,10 @@ pub fn create(graphic: Option<GraphicEffectId>, site: EffectSite<'_>, sim_world:
         EffectSite::Placed(at) => EeGfxEffectArgs { at, ..args(EffectEntry::Placed, graphic) },
         EffectSite::Weather(tiles) => weather_args(tiles, graphic),
     };
-    let Some(m) = current(sim_world) else { return Made::default() };
-    let (result, handle) =
+    let m = current(sim_world)?;
+    let (_, handle) =
         crate::sim_world::WorldScope::outputs(sim_world).apply(|scope| m.create(scope.token(), &a, None, sim_world));
-    Made { result, handle }
+    handle
 }
 
 /// DestroyEffect: the effect with `handle` (none without a manager).

@@ -444,19 +444,17 @@ impl Ask<'_> {
             t.read(sim_world, |_, u| u.id())
         }
     }
-    /// A marching line's end unit's id for a save (-1: none)
-    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> i32 {
+    /// A marching line's end unit's id for a save
+    pub fn march_unit_id(&self, end: crate::gfx::effect_rising::LineEnd, sim_world: &ee_sim::World) -> Option<u32> {
         use crate::gfx::effect_rising::LineEnd;
-        match self.head(|h| {
+        let unit = self.head(|h| {
             match end {
                 LineEnd::From => h.from_unit,
                 LineEnd::To => h.to_unit,
             }
             .handle()
-        }) {
-            None => -1,
-            Some(u) => self.unit.with_views(sim_world, |v| v.unit(u).id() as i32),
-        }
+        })?;
+        Some(self.unit.with_views(sim_world, |v| v.unit(unit).id()))
     }
     /// The marching line's ends: its end units' positions, else the points
     pub fn march_ends(&self, from: &Ge3DPoint, to: &Ge3DPoint, sim_world: &ee_sim::World) -> [Ge3DPoint; 2] {
@@ -879,7 +877,7 @@ impl Ask<'_> {
                     tags::scale(&mut t, p.scale);
                     if let Some(index) = graphic.as_ref().and_then(|g| g.turret_part(&list, tag)) {
                         let mut part = identity();
-                        facts.follow_result = if index.is_some() { 0 } else { 3 };
+                        facts.tag_missing = index.is_none();
                         if let Some(i) = index {
                             let yaw = c.read(sim_world, |_, c| turret_angle(&c, i));
                             part.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);

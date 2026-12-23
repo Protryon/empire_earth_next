@@ -4,15 +4,13 @@
 //! can enqueue work and create more effects in this same manager.
 
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::tracer::Projectile;
 use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
-/// `Step`'s and `RepairPointers`' "remove me".
-const REMOVE: i32 = 7;
 /// The store, borrowed for one operation at a time.
 pub trait StoreAccess {
     fn with<R>(&mut self, f: impl FnOnce(&mut EffectStore) -> R) -> R;
@@ -32,9 +30,9 @@ pub trait ManagerHost {
     fn reference(&mut self, e: EffectPtr);
     /// `EEEffect::Release` (may delete the effect)
     fn release(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World);
-    fn set_up(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> i32;
-    fn step(&mut self, e: EffectPtr, tick: EffectTick, sim_world: &mut ee_sim::World) -> i32;
-    fn repair(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> i32;
+    fn set_up(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> OpResult;
+    fn step(&mut self, e: EffectPtr, tick: EffectTick, sim_world: &mut ee_sim::World) -> OpResult;
+    fn repair(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> OpResult;
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
     /// a load-time effect of a saved kind (0: a kind that has none)
@@ -43,7 +41,6 @@ pub trait ManagerHost {
     fn save<F: FileIo>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> Result<()>;
     fn goals_update(&mut self, sim_world: &mut ee_sim::World);
     fn goals_load<F: FileIo>(&mut self, file: &mut F) -> Result<()>;
-    fn goals_repair(&mut self) -> i32;
 }
 
 /// `AddEffect`: the effect first in the list, indexed under a new handle (`new_handle`) or its own, referenced.
@@ -70,7 +67,7 @@ pub fn remove_effect<S: StoreAccess, H: ManagerHost>(
     h.release(e, sim_world);
 }
 
-/// The registration of an entry point's new effect (null: none, 0): unsaved when the plan says so, set up, added
+/// The registration of an entry point's new effect (null: none): unsaved when the plan says so, set up, added
 /// under a new handle even when the set-up fails; returns the set-up's result and the handle (`None`: no effect).
 pub fn create<S: StoreAccess, H: ManagerHost>(
     s: &mut S,
@@ -80,9 +77,9 @@ pub fn create<S: StoreAccess, H: ManagerHost>(
     reserved: Option<u32>,
     projectile: Option<Projectile>,
     sim_world: &mut ee_sim::World,
-) -> (i32, Option<u32>) {
+) -> (OpResult, Option<u32>) {
     if e == 0 {
-        return (0, None);
+        return (Ok(()), None);
     }
     if !saved {
         h.set_saved(e, false);
@@ -105,26 +102,22 @@ pub fn clear<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &m
     }
 }
 
-/// `RepairPointers`: each effect in handle order repairs its pointers; one whose unit is gone (7) or that is above
-/// the detail setting is released, removed and unindexed; the walk stops at another error. Then the goal markers'.
-pub fn repair<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
-    let mut result = 0;
+/// `RepairPointers`: each effect in handle order repairs its pointers; one whose unit is gone or that is above the
+/// detail setting is released, removed and unindexed; the walk stops at another error.
+pub fn repair<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &mut ee_sim::World) -> OpResult {
     let mut cursor: u64 = 0;
-    while result == 0 {
-        let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) else { break };
+    while let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) {
         cursor = handle as u64 + 1;
-        result = h.repair(e, sim_world);
-        if result == REMOVE || h.above_detail(e) {
+        let repaired = h.repair(e, sim_world);
+        if repaired == Err(Stop::Ended) || h.above_detail(e) {
             h.release(e, sim_world);
             remove_effect(s, h, e, sim_world);
             s.with(|s| s.erase(handle));
-            result = 0;
+        } else {
+            repaired?;
         }
     }
-    if result == 0 {
-        result = h.goals_repair();
-    }
-    result
+    Ok(())
 }
 
 /// `Load`: the handle counter, the effect count, each effect's kind and its own load (a kind without a load-time
@@ -222,10 +215,10 @@ pub fn update<S: StoreAccess, H: ManagerHost>(
             EffectAction::Release(effect) => h.release(effect, sim_world),
             EffectAction::AreaIcon(effect) => {
                 // Presentation cannot extend or shorten this lifetime.
-                h.step(effect, update.step_icon(owner, sim_world), sim_world);
+                let _ = h.step(effect, update.step_icon(owner, sim_world), sim_world);
             }
             EffectAction::Step(effect, time) => {
-                let finished = (h.step(effect, time, sim_world) == REMOVE).then(|| h.handle(effect));
+                let finished = (h.step(effect, time, sim_world) == Err(Stop::Ended)).then(|| h.handle(effect));
                 update.finish_step(owner, finished, sim_world);
             }
         }
@@ -262,9 +255,10 @@ mod tests {
         saved: bool,
         refs: i32,
         data: u32,
-        /// step results to give, front first (then 0)
-        steps: Vec<i32>,
-        repair: i32,
+        /// what the set-up, the next step and the repair answer (none: done)
+        set_up: Option<Stop>,
+        step: Option<Stop>,
+        repair: Option<Stop>,
         above: bool,
         /// a step creates an effect of this kind
         spawns: Option<i32>,
@@ -318,24 +312,24 @@ mod tests {
                 self.log.push(format!("delete {e}"));
             }
         }
-        fn set_up(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> i32 {
+        fn set_up(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> OpResult {
             self.log.push(format!("setup {e}"));
-            self.fx[&e].kind
+            self.fx[&e].set_up.map_or(Ok(()), Err)
         }
-        fn step(&mut self, e: EffectPtr, _: EffectTick, _sim_world: &mut ee_sim::World) -> i32 {
+        fn step(&mut self, e: EffectPtr, _: EffectTick, _sim_world: &mut ee_sim::World) -> OpResult {
             self.log.push(format!("step {e}"));
             let f = self.fx.get_mut(&e).unwrap();
             let spawn = f.spawns.take();
-            let r = if f.steps.is_empty() { 0 } else { f.steps.remove(0) };
+            let stop = f.step.take();
             if let Some(kind) = spawn {
                 let n = self.new_fx(Fx { kind, saved: true, ..Fx::default() });
                 self.spawned.push(n);
             }
-            r
+            stop.map_or(Ok(()), Err)
         }
-        fn repair(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> i32 {
+        fn repair(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> OpResult {
             self.log.push(format!("repair {e}"));
-            self.fx[&e].repair
+            self.fx[&e].repair.map_or(Ok(()), Err)
         }
         fn above_detail(&mut self, e: EffectPtr) -> bool {
             self.fx[&e].above
@@ -364,10 +358,6 @@ mod tests {
             self.goals = file.read_i32()?;
             Ok(())
         }
-        fn goals_repair(&mut self) -> i32 {
-            self.log.push("goals repair".into());
-            self.goals
-        }
     }
 
     fn list(s: &Plain) -> Vec<EffectPtr> {
@@ -389,7 +379,7 @@ mod tests {
             false,
             false,
         );
-        create(s, h, e, p.saved, None, None, sim_world);
+        assert_eq!(create(s, h, e, p.saved, None, None, sim_world).0, Ok(()));
         e
     }
 
@@ -398,9 +388,9 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true, None, None, sim_world), (0, None));
-        let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false, None, None, sim_world), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, 0, true, None, None, sim_world), (Ok(()), None));
+        let a = h.new_fx(Fx { set_up: Some(Stop::Unseen), saved: true, handle: 77, ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, a, false, None, None, sim_world), (Err(Stop::Unseen), Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
@@ -415,9 +405,9 @@ mod tests {
         use ee_sim::world::effect_store::tracer::{ProjectileClock, ShotFlight};
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let e = h.new_fx(Fx { kind: 0x21, ..Fx::default() });
+        let e = h.new_fx(Fx { set_up: Some(Stop::Unseen), ..Fx::default() });
         let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.5 }).bind(None, None);
-        assert_eq!(create(&mut s, &mut h, e, true, None, Some(shot), sim_world), (0x21, Some(1)));
+        assert_eq!(create(&mut s, &mut h, e, true, None, Some(shot), sim_world), (Err(Stop::Unseen), Some(1)));
         let owner = &crate::gfx::effect_obj::tests::MockUnits;
         for count in [1, 1, 0] {
             update(owner, &mut s, &mut h, EffectTick { tick_time: 1., ..Default::default() }, sim_world);
@@ -432,8 +422,8 @@ mod tests {
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
         s.0.set_last_handle(12);
-        let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, fx, true, Some(12), None, sim_world), (3, Some(12)));
+        let fx = h.new_fx(Fx { set_up: Some(Stop::Unseen), ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12), None, sim_world), (Err(Stop::Unseen), Some(12)));
         assert_eq!(s.0.find(12), fx);
         let next = made(&mut s, &mut h, 5, sim_world);
         assert_eq!(h.fx[&next].handle, 13);
@@ -451,7 +441,7 @@ mod tests {
         let a = made(&mut s, &mut h, 4, sim_world);
         let b = made(&mut s, &mut h, 5, sim_world);
         let c = made(&mut s, &mut h, 6, sim_world);
-        h.fx.get_mut(&b).unwrap().steps = vec![7];
+        h.fx.get_mut(&b).unwrap().step = Some(Stop::Ended);
         h.fx.get_mut(&c).unwrap().spawns = Some(8);
         // the queue: a's handle, a handle with no effect, no handle
         s.0.queue_destroy(1);
@@ -461,7 +451,7 @@ mod tests {
         update(&crate::gfx::effect_obj::tests::MockUnits, &mut s, &mut h, EffectTick::default(), sim_world);
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true, None, None, sim_world);
+            assert_eq!(create(&mut s, &mut h, e, true, None, None, sim_world).0, Ok(()));
         }
         assert_eq!(
             h.log,
@@ -498,11 +488,11 @@ mod tests {
         let b = made(&mut s, &mut h, 5, sim_world);
         let c = made(&mut s, &mut h, 6, sim_world);
         let d = made(&mut s, &mut h, 7, sim_world);
-        h.fx.get_mut(&a).unwrap().repair = 7;
+        h.fx.get_mut(&a).unwrap().repair = Some(Stop::Ended);
         h.fx.get_mut(&b).unwrap().above = true;
-        h.fx.get_mut(&c).unwrap().repair = 3;
+        h.fx.get_mut(&c).unwrap().repair = Some(Stop::NothingShown);
         h.log.clear();
-        assert_eq!(repair(&mut s, &mut h, sim_world), 3);
+        assert_eq!(repair(&mut s, &mut h, sim_world), Err(Stop::NothingShown));
         assert_eq!(
             h.log,
             vec![
@@ -518,11 +508,10 @@ mod tests {
             ]
         );
         assert_eq!(list(&s), vec![d, c]);
-        h.fx.get_mut(&c).unwrap().repair = 0;
-        h.goals = 4;
+        h.fx.get_mut(&c).unwrap().repair = None;
         h.log.clear();
-        assert_eq!(repair(&mut s, &mut h, sim_world), 4);
-        assert_eq!(h.log, vec![format!("repair {c}"), format!("repair {d}"), "goals repair".to_string()]);
+        assert_eq!(repair(&mut s, &mut h, sim_world), Ok(()));
+        assert_eq!(h.log, vec![format!("repair {c}"), format!("repair {d}")]);
         clear(&mut s, &mut h, sim_world);
         assert_eq!((s.0.count(), s.0.list_len()), (0, 0));
         assert!(h.fx.is_empty());

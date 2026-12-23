@@ -13,7 +13,7 @@
 
 use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use ee_base::fs::{FileIo, FsWrite, MemoryBuffer, Result};
 use ee_sim::ids::{UnitHandle, UnitId};
 use ee_sim::world::{game_hooks::EffectResources, WorldRead};
@@ -185,7 +185,7 @@ impl ManagerHost for Objects<'_> {
     fn release(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) {
         self.m.live(e).release(sim_world)
     }
-    fn set_up(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> i32 {
+    fn set_up(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> OpResult {
         self.m.live(e).set_up(self.token, sim_world)
     }
     fn step(
@@ -193,15 +193,13 @@ impl ManagerHost for Objects<'_> {
         e: effect_store::EffectKey,
         tick: effect_store::EffectTick,
         sim_world: &mut ee_sim::World,
-    ) -> i32 {
+    ) -> OpResult {
         step(self.token, self.m.live(e), tick, sim_world)
     }
-    fn repair(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> i32 {
-        let result = self.m.live(e).repair(self.token, sim_world);
-        if result == 0 {
-            self.m.refresh_attachment(self.m.live(e));
-        }
-        result
+    fn repair(&mut self, e: effect_store::EffectKey, sim_world: &mut ee_sim::World) -> OpResult {
+        self.m.live(e).repair(self.token, sim_world)?;
+        self.m.refresh_attachment(self.m.live(e));
+        Ok(())
     }
     fn above_detail(&mut self, e: effect_store::EffectKey) -> bool {
         let g = self.token.graphic(self.m.live(e).with(|fx| fx.head.graphic_effect));
@@ -237,9 +235,6 @@ impl ManagerHost for Objects<'_> {
     }
     fn goals_load<F: FileIo>(&mut self, _file: &mut F) -> Result<()> {
         Ok(())
-    }
-    fn goals_repair(&mut self) -> i32 {
-        0
     }
 }
 
@@ -297,18 +292,16 @@ fn step(
     e: EffectRef<'_>,
     tick: effect_store::EffectTick,
     sim_world: &mut ee_sim::World,
-) -> i32 {
+) -> OpResult {
     let obj::DamageController { units, unit, graphic_effect, finished } = match obj::step_at(token, e, tick, sim_world)
     {
         Err(controller) => controller,
         Ok((result, impact_at)) => {
             if let Some((impact, at)) = tick.linked_impact.zip(impact_at) {
                 let placed = obj::place(token, Some(impact.graphic), at, sim_world);
-                // A retiring projectile always reports REMOVE, including
+                // A retiring projectile always ends, including
                 // when the linked effect fails to load.
-                if result == 0 {
-                    return placed;
-                }
+                return result.and(placed);
             }
             return result;
         }
@@ -515,7 +508,7 @@ impl EeGfxEffectManager {
         args: &EeGfxEffectArgs,
         reserved: Option<u32>,
         sim_world: &mut ee_sim::World,
-    ) -> (i32, Option<u32>) {
+    ) -> (OpResult, Option<u32>) {
         let g = token.graphic(args.graphic_effect).fields();
         let kind = ee_sim::world::graphic_effects::GraphicKind(g.mKind as i32);
         let detail_ok = (args.entry == EffectEntry::Unit && kind.is_area_icon())
@@ -541,7 +534,7 @@ impl EeGfxEffectManager {
             })
         };
         if !plan.create {
-            return (plan.result, None);
+            return (if plan.result == 0 { Ok(()) } else { Err(Stop::NotMade) }, None);
         }
         self.register(token, args, &g, geometry, plan.saved, reserved, sim_world)
     }
@@ -564,7 +557,7 @@ impl EeGfxEffectManager {
         if fields.mKind != icon.kind.0 || !icon.kind.is_area_icon() {
             return;
         }
-        self.register(
+        let _ = self.register(
             token,
             &args,
             &fields,
@@ -585,7 +578,7 @@ impl EeGfxEffectManager {
         saved: bool,
         reserved: Option<u32>,
         sim_world: &mut ee_sim::World,
-    ) -> (i32, Option<u32>) {
+    ) -> (OpResult, Option<u32>) {
         let (e, projectile) = crate::gfx::effect_ctor::construct(self.units, token, args, g, geometry, sim_world);
         let result = effect_manager::create(
             &mut Store(self),
@@ -610,7 +603,7 @@ impl EeGfxEffectManager {
         args: &EeGfxEffectArgs,
         reserved: Option<ee_sim::world::effects::EffectHandle>,
         sim_world: &mut ee_sim::World,
-    ) -> (i32, Option<u32>) {
+    ) -> (OpResult, Option<u32>) {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
         self.create_in(token, args, reserved.map(|h| h.0), sim_world)
@@ -654,7 +647,7 @@ impl EeGfxEffectManager {
 
     /// `RepairPointers`: each effect's, dropping those whose unit is gone or that are above the detail setting;
     /// the first other error.
-    pub fn repair(&self, world: &WorldRead, sim_world: &mut ee_sim::World) -> i32 {
+    pub fn repair(&self, world: &WorldRead, sim_world: &mut ee_sim::World) -> OpResult {
         let session = self.session();
         let token = EffectScope { graphics: &self.graphics, world, session: &session };
         effect_manager::repair(&mut Store(self), &mut Objects::of(token, self), sim_world)
@@ -827,8 +820,12 @@ pub(crate) fn memory_file() -> MemoryBuffer {
 }
 
 /// The game's manager's entry point (the effects' own creations: the linked effects); its result.
-pub(crate) fn create_current(token: EffectScope<'_>, args: &EeGfxEffectArgs, sim_world: &mut ee_sim::World) -> i32 {
-    current(token, sim_world).map_or(0, |m| m.create_in(token, args, None, sim_world).0)
+pub(crate) fn create_current(
+    token: EffectScope<'_>,
+    args: &EeGfxEffectArgs,
+    sim_world: &mut ee_sim::World,
+) -> OpResult {
+    current(token, sim_world).map_or(Ok(()), |m| m.create_in(token, args, None, sim_world).0)
 }
 
 #[cfg(test)]

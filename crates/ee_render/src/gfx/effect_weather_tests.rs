@@ -7,6 +7,7 @@ use crate::gfx::effect_file_mock::WordFile;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectRandom;
 use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::Stop;
 use crate::gfx::effect_storm::EeGfxStormDrop;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::fs::Error;
@@ -18,7 +19,7 @@ use std::sync::Arc;
 struct Host {
     rng: Arc<EffectRandom>,
     calls: Vec<String>,
-    base: i32,
+    base: Option<Stop>,
 }
 
 impl Effect3DHost for Host {
@@ -35,14 +36,14 @@ impl Effect3DHost for Host {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
-        self.base
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> OpResult {
+        self.base.map_or(Ok(()), Err)
     }
     fn queue(&mut self, index: u32) {
         self.calls.push(format!("queue {index}"));
     }
-    fn load_media(&mut self) -> i32 {
-        0
+    fn load_media(&mut self) -> Result<()> {
+        Ok(())
     }
     fn model(&mut self) -> EeGfxModel {
         EeGfxModel::NULL
@@ -83,7 +84,7 @@ fn storm(kind: EffectKind, h: &mut Host) -> Box<EeGfxEffectRecord> {
     let mut r = Box::new(EeGfxEffectRecord::new(kind));
     let tiles = [[2, 3], [3, 3], [4, 3], [5, 3]];
     r.init_storm(&tiles);
-    call(EeGfxEffect3DOp::Create, &mut r, &facts(), h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::Create, &mut r, &facts(), h, &mut LogRaster::default());
     r
 }
 
@@ -104,7 +105,13 @@ fn facts() -> EeGfxGraphicFacts {
     }
 }
 
-fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> i32 {
+fn call(
+    op: EeGfxEffect3DOp,
+    r: &mut EeGfxEffectRecord,
+    g: &EeGfxGraphicFacts,
+    h: &mut Host,
+    x: &mut LogRaster,
+) -> OpResult {
     x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
@@ -142,14 +149,14 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
     h.calls.clear();
     let mut x = LogRaster::default();
-    assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x), 0);
+    assert_eq!(call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x), Ok(()));
     let s = r.storm.clone();
     assert_eq!((s.fall_speed, s.spawn_height, s.density, s.duration), (2.0, 8.0, 1.0, 1000));
     assert_eq!(s.sounds, [11, 12, 13]);
     assert!(s.model.is_null() && x.calls.is_empty(), "the simulation builds no model");
     assert_eq!(r.bounding_radius, 1.5);
     assert_eq!(h.calls, vec!["move"]);
-    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x), 0);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x), Ok(()));
     assert_eq!(crate::gfx::raster::log_id(r.storm.model), 1);
     assert_eq!(
         x.calls,
@@ -168,8 +175,8 @@ fn the_set_up_reads_the_settings_and_the_queue_builds_the_raindrop_once() {
     assert_eq!(x.model(x.made[0]).points[2], Ge3DPoint { x: 0.0, y: 0.0, z: 0.6 });
     assert_eq!(x.model(x.made[0]).triangles[0], [0, 1, 2]);
     x.calls.clear();
-    call(EeGfxEffect3DOp::Repair, &mut r, &facts(), &mut h, &mut x);
-    call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::Repair, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
     assert!(x.calls.is_empty(), "{:?}", x.calls);
 }
 
@@ -179,9 +186,9 @@ fn the_snowflake_is_a_quad_without_a_tint_or_sounds() {
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
     h.calls.clear();
     let mut x = LogRaster::default();
-    call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut x);
     assert_eq!(h.calls, vec!["move"]);
-    call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut x);
     assert!(x.calls.contains(&"create EEE3DSnowFlakeModel 2 4 1".to_string()));
     assert!(x.calls.contains(&"material opacity 0.8".to_string()));
     assert!(!x.calls.iter().any(|c| c.starts_with("color")));
@@ -206,18 +213,18 @@ fn drops(r: &mut EeGfxEffectRecord, n: usize) {
 fn the_queue_copies_the_drops_for_the_draw() {
     let mut h = Host::default();
     let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
-    call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     drops(&mut r, 3);
     h.calls.clear();
-    h.base = 10;
-    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default()), 10);
+    h.base = Some(Stop::Unseen);
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default()), Err(Stop::Unseen));
     assert!(h.calls.is_empty());
-    h.base = 0;
-    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default()), 0);
+    h.base = None;
+    assert_eq!(call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default()), Ok(()));
     assert_eq!(h.calls, vec!["queue 4"]);
     drops(&mut r, 2);
     let mut x = LogRaster::default();
-    call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
     // the frame draws the drops queued, not the ones added since
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 3);
     assert_eq!(
@@ -231,14 +238,14 @@ fn the_queue_copies_the_drops_for_the_draw() {
 fn a_flake_fades_near_the_camera() {
     let mut h = Host::default();
     let mut r = storm(EE_GFX_EFFECT_KIND_SNOW, &mut h);
-    call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     drops(&mut r, 2);
-    call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::Queue, &mut r, &facts(), &mut h, &mut LogRaster::default());
     let mut x = LogRaster::default();
     x.camera.m[0][3] = 0.5;
     x.camera.m[1][3] = 1.0;
     x.camera.m[2][3] = 2.0;
-    call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
+    let _ = call(EeGfxEffect3DOp::DrawPass6, &mut r, &facts(), &mut h, &mut x);
     let opacities: Vec<_> = x.calls.iter().filter(|c| c.starts_with("opacity")).cloned().collect();
     assert_eq!(opacities, vec!["opacity 0.5", "opacity 0.5"]);
 }
@@ -248,13 +255,13 @@ fn the_rain_starts_its_sound_then_steps_its_drops() {
     let mut h = Host::default();
     h.rng.set_random_seed(9);
     let mut r = storm(EE_GFX_EFFECT_KIND_RAIN, &mut h);
-    call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::SetUp, &mut r, &facts(), &mut h, &mut LogRaster::default());
     h.calls.clear();
-    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default()), 0);
+    assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default()), Ok(()));
     assert!(h.calls[0].starts_with("sounds true"), "{:?}", h.calls);
     assert_eq!(r.storm.elapsed, 100.0);
     h.calls.clear();
-    call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default());
+    let _ = call(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h, &mut LogRaster::default());
     assert!(h.calls[0].starts_with("sounds false"), "{:?}", h.calls);
 }
 

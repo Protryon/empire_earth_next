@@ -328,3 +328,26 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
 - The tests' three files (`gfx/effect_file_mock.rs`) give the real errors: `EndOfFile` for a read past the end.
 - One difference, in a damaged file only: a whole number that ends in the middle of its four bytes is an error at once.
   Before, the missing bytes were zero and the next read failed.
+
+### The scene's states
+
+- Lighting, fog, alpha tests, specular light and colour keys are `bool`s; what a vertex's colour comes from is
+  `ShadingSource`; a blend's factors are `BlendFactor`s, and a depth test and culling the enums of `gestate.rs`. The
+  pipelines' keys hold the same types (`renderer/model_pass.rs`, `effect_pass.rs`).
+- A lighting set-up is a list of `LightingOp`s, each with its values. It was one struct with a number for the operation
+  and fields that meant something only for some of them.
+- The labels' font is a `LabelFont` and the frame rate setting a `FrameLimit`. The settings file keeps its numbers.
+
+### The effects' operations
+
+- An operation gives `OpResult`: done, or a `Stop` (`Ended`, `Unseen`, `NothingShown`, `NotMade`, `Failed` with the
+  file error). It was 0, 7, 9, 10 or an error's number. The manager looks at `Ended` only.
+- `aged_step` gives the simulation's `AgeStep`, `timed_step` whether the effect moved.
+- `EffectStore` is generic over its owner's id of an effect: the renderer's `EffectId`, the headless server's own
+  `HeldKey`. `EffectKey` was a `usize` with 0 for none; an absent neighbour, head or lookup is `None` now.
+- The pointed-at unit and object of a frame, a tile's water off the map, a marching line's end unit without one: `None`,
+  not -1.
+
+Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
+effect's region (-1, in saves), the scenes' records (`gfx/rfil.rs`: a file format), `MouseSignals`' pictures (the
+owner of the pointers' list is `ee_game`).

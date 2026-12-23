@@ -20,7 +20,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 
 /// `kEffect3DDamageVent`
@@ -146,7 +146,7 @@ fn aim<H: Effect3DHost>(tag: i32, h: &mut H) -> GeTransformation {
 ///
 /// # Safety
 /// As `damage_vent`.
-fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> i32 {
+fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, health: f32, h: &mut H) -> OpResult {
     let rng = h.effect_random();
     let position = h.unit_position();
     let mut t = identity();
@@ -200,7 +200,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
     }
     let n = parts(r).len();
     if n == 0 {
-        return 0;
+        return Ok(());
     }
     let scale = (g.param2 - health) / g.param2 * (g.size - g.start_size) + g.start_size;
     for i in 0..n {
@@ -271,7 +271,7 @@ fn step<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, healt
         };
         h.place_linked(&place);
     }
-    0
+    Ok(())
 }
 
 /// The damage vent's virtuals.
@@ -284,36 +284,33 @@ pub fn damage_vent<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     match op {
         EeGfxEffect3DOp::SetUp => {
-            let res = h.load_media();
+            let media = h.load_media();
             let radius = h.unit_class_scale() + g.size;
             // SAFETY: the function's contract
             r.bounding_radius = radius;
-            res
+            Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue(r);
-            if res == 0 {
-                // SAFETY: the function's contract; the list is the record's
-                let list = parts(r);
-                for p in list.iter_mut() {
-                    p.draw_length = p.length;
-                    p.draw_frame = p.frame;
-                    p.draw_transformation = p.transformation;
-                    p.draw_orientation = p.orientation;
-                }
-                let n = list.len() as u32;
-                r.vent.draw_count = n;
-                h.queue(4);
+            h.base_queue(r)?;
+            // SAFETY: the function's contract; the list is the record's
+            let list = parts(r);
+            for p in list.iter_mut() {
+                p.draw_length = p.length;
+                p.draw_frame = p.frame;
+                p.draw_transformation = p.transformation;
+                p.draw_orientation = p.orientation;
             }
-            res
+            let n = list.len() as u32;
+            r.vent.draw_count = n;
+            h.queue(4);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let model = h.model();
             let texture = h.texture();
-            let mut res = 0;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
             x.set_zbuffer(ZBufferMode::TestOnly);
@@ -339,15 +336,15 @@ pub fn damage_vent<H: Effect3DHost>(
                 scale.set_scale(p.draw_length, p.draw_length, p.draw_length);
                 x.model_transform(model, &p.draw_transformation.compose(&scale));
                 x.texture_frame(texture, p.draw_frame);
-                res = x.model_draw(model, 1.0);
+                x.model_draw(model, 1.0);
                 i += 1;
             }
             x.set_fog(fog);
-            res
+            Ok(())
         }
         EeGfxEffect3DOp::Step => {
             if !g.has_unit {
-                return 7;
+                return Err(Stop::Ended);
             }
             h.vent_lists();
             let unit = h.vent_unit();
@@ -357,10 +354,10 @@ pub fn damage_vent<H: Effect3DHost>(
                 // SAFETY: the function's contract
                 step(r, g, health, h)
             } else {
-                7
+                Err(Stop::Ended)
             }
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 

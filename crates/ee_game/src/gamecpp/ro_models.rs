@@ -146,12 +146,11 @@ pub mod held {
     /// An effect's screen line (the raster table's `screen_line`: the marching order's line), from `from` to `to` in the
     /// scene viewport's pixels, fading from `opacity0` to `opacity1`, drawn now through `Pass::World2d`.
     #[allow(clippy::too_many_arguments)] // the raster table's `screen_line`
-    pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) -> i32 {
+    pub fn record_effect_line(g: &mut System, x0: f32, y0: f32, x1: f32, y1: f32, opacity0: f32, opacity1: f32) {
         #[cfg(not(test))]
         super::live::record_effect_line(g, [x0, y0], [x1, y1], (opacity0, opacity1));
         #[cfg(test)]
         let _ = (g, x0, y0, x1, y1, opacity0, opacity1);
-        0
     }
 
     /// A single standalone model drawn now through `Pass::Models` with the caller's [`ModelDrawState`] and an

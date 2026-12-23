@@ -2,8 +2,8 @@
 //! simulation determines post geometry, scan timing and neighbor order.
 
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::SaveVersion;
-use ee_base::fs::{Error, FileIo, Result};
+use crate::gfx::effect_state::{OpResult, SaveVersion};
+use ee_base::fs::{FileIo, Result};
 use ee_sim::world::effect_store::wall::EnergyWall;
 
 use crate::gfx::draw_list::DrawList;
@@ -166,23 +166,20 @@ pub fn wall<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     match op {
         EeGfxEffect3DOp::Create => {
             place(r, g, h);
             find_segments(r, g, h);
-            0
+            Ok(())
         }
-        EeGfxEffect3DOp::SetUp => h.load_media(),
+        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         EeGfxEffect3DOp::Queue => {
             // SAFETY (every access below): the function's contract; no reference lives across a host call
             if !r.wall.state.placed {
-                return 0;
+                return Ok(());
             }
-            let res = h.base_queue(r);
-            if res != 0 {
-                return res;
-            }
+            h.base_queue(r)?;
             if g.free_camera {
                 let wall = r.wall.free_camera.get_or_insert_with(Box::default);
                 **wall = r.wall.state;
@@ -214,7 +211,7 @@ pub fn wall<H: Effect3DHost>(
             w.offset_u = (frame & 7) as f32 * 0.14;
             w.offset_v = (frame >> 2 & 7) as f32 * 0.14;
             h.queue(4);
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let w = &r.wall;
@@ -237,7 +234,7 @@ pub fn wall<H: Effect3DHost>(
                 }
             }
             if !state.gate {
-                return 0;
+                return Ok(());
             }
             x.ground_strip(
                 &state.points[0],
@@ -265,7 +262,7 @@ pub fn wall<H: Effect3DHost>(
                     );
                 }
             }
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::Step => {
             if !r.wall.state.placed {
@@ -274,9 +271,9 @@ pub fn wall<H: Effect3DHost>(
             if wall_step(r, g.tick_time) {
                 find_segments(r, g, h);
             }
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -295,7 +292,7 @@ pub fn wall_file<H: Effect3DHost, F: FileIo>(
         base?;
         return save_wall(r, f);
     }
-    let media = Error::check(h.load_media());
+    let media = h.load_media();
     if version < SaveVersion::minor(0xfa) {
         if media.is_err() {
             (r.wall.state.gate, r.wall.state.placed) = (false, false);
@@ -316,6 +313,7 @@ mod effect_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
+    use ee_base::fs::Error;
     use ee_base::math::types::Ge3DPoint;
 
     /// Wall pieces at height 2 on the tiles left of and above-left of (10, 10) and at height 5 left of (20, 10).

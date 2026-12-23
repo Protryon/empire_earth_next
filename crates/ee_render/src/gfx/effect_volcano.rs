@@ -17,8 +17,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::random::float_to_long;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
-use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
 use crate::gfx::raster::EeGfxModel;
@@ -27,8 +27,6 @@ use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DVolcano`
 pub const EE_GFX_EFFECT_KIND_VOLCANO: EffectKind = EffectKind(0x20);
-
-const OK: i32 = 0;
 
 /// The mesh's terrain points (`mPoints`) and cone heights (`mHeights`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,14 +85,14 @@ impl Default for EeGfxEffectVolcano {
 }
 
 /// `BuildModel` (0xfe79d): the mesh's lists sized for the area (as `resize`, keeping what they held), then the host's.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
+fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> OpResult {
     let n = sizes(r.volcano.area.right - r.volcano.area.left).vertices.max(0) as usize;
     let mut m = r.volcano.mesh.take().unwrap_or_default();
     m.points.resize(n, Ge3DPoint::default());
     m.heights.resize(n, 0.0);
-    let result = h.volcano_build(r, &mut m);
+    let built = h.volcano_build(r, &mut m);
     r.volcano.mesh = Some(m);
-    result
+    built
 }
 
 /// The mesh that waits for its model stored in a new one; whether the volcano can be drawn.
@@ -130,7 +128,7 @@ pub fn volcano<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     match op {
         // 0xfe596: the 6 x 6 area around the point, its centre one tile up in y
         EeGfxEffect3DOp::CreateAt => {
@@ -147,76 +145,70 @@ pub fn volcano<H: Effect3DHost>(
             v.done = false;
             v.time = 0;
             v.time_left = 0;
-            0
+            Ok(())
         }
         // 0x500a25: the media, then the mesh
         EeGfxEffect3DOp::SetUp => {
-            let result = h.load_media();
-            if result == OK {
-                build(r, h)
-            } else {
-                result
-            }
+            h.load_media()?;
+            build(r, h)
         }
         // 0x500be2: after the base's pointers (`EEE3DRust::RepairPointers`), the mesh again
         EeGfxEffect3DOp::Repair => build(r, h),
         // 0x50068a: the mesh morphed to the growth (jittered every time 2 while rising), render queue 2
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == OK {
-                if !store(&mut r.volcano, h, x) {
-                    return NOT_SHOWN;
-                }
-                if !r.volcano.done {
-                    let model = r.volcano.model;
-                    let mut random = r.frame_random(g.game_time_bits);
-                    let v = &mut r.volcano;
-                    let mut m = v.mesh.take().unwrap_or_default();
-                    let growth = v.growth;
-                    if v.time.wrapping_sub(m.last_jitter) > g.time2 {
-                        m.last_jitter = v.time;
-                        let mut center = v.area.center;
-                        let mut point = Ge3DPoint { x: v.area.center.x, y: v.area.top - 0.2, z: v.area.center.z };
-                        let amplitude = g.start_size;
-                        let scale = 1.0 / v.area.center.distance_to_squared(point);
-                        let mut i = 0;
-                        while i < x.vertex_count(model) {
-                            point = x.vertex_point(model, i);
-                            let p = m.points[i as usize];
-                            center.z = p.z;
-                            let mut factor = 1.0 - center.distance_to_squared(p) * scale;
-                            // the original's tests (a NaN factor stays NaN; `clamp` would too, but keep its form)
-                            #[allow(clippy::manual_clamp)]
-                            if factor >= 1.0 {
-                                factor = 1.0;
-                            } else if factor <= 0.0 {
-                                factor = 0.0;
-                            }
-                            point.x = (random.generate() * 2.0 - 1.0) * (1.0 - growth) * factor * amplitude + p.x;
-                            point.y = (random.generate() * 2.0 - 1.0) * (1.0 - growth) * factor * amplitude + p.y;
-                            point.z = (1.0 - growth) * p.z + m.heights[i as usize] * growth;
-                            x.set_vertex_point(model, i, &point);
-                            i += 1;
-                        }
-                    } else {
-                        let mut i = 0;
-                        while i < x.vertex_count(model) {
-                            let mut point = x.vertex_point(model, i);
-                            point.z = (1.0 - growth) * m.points[i as usize].z + growth * m.heights[i as usize];
-                            x.set_vertex_point(model, i, &point);
-                            i += 1;
-                        }
-                    }
-                    x.model_bounds(model);
-                    x.model_normals(model);
-                    if growth == 1.0 {
-                        v.done = true;
-                    }
-                    v.mesh = Some(m);
-                }
-                h.queue(2);
+            h.base_queue(r)?;
+            if !store(&mut r.volcano, h, x) {
+                return Err(Stop::Unseen);
             }
-            result
+            if !r.volcano.done {
+                let model = r.volcano.model;
+                let mut random = r.frame_random(g.game_time_bits);
+                let v = &mut r.volcano;
+                let mut m = v.mesh.take().unwrap_or_default();
+                let growth = v.growth;
+                if v.time.wrapping_sub(m.last_jitter) > g.time2 {
+                    m.last_jitter = v.time;
+                    let mut center = v.area.center;
+                    let mut point = Ge3DPoint { x: v.area.center.x, y: v.area.top - 0.2, z: v.area.center.z };
+                    let amplitude = g.start_size;
+                    let scale = 1.0 / v.area.center.distance_to_squared(point);
+                    let mut i = 0;
+                    while i < x.vertex_count(model) {
+                        point = x.vertex_point(model, i);
+                        let p = m.points[i as usize];
+                        center.z = p.z;
+                        let mut factor = 1.0 - center.distance_to_squared(p) * scale;
+                        // the original's tests (a NaN factor stays NaN; `clamp` would too, but keep its form)
+                        #[allow(clippy::manual_clamp)]
+                        if factor >= 1.0 {
+                            factor = 1.0;
+                        } else if factor <= 0.0 {
+                            factor = 0.0;
+                        }
+                        point.x = (random.generate() * 2.0 - 1.0) * (1.0 - growth) * factor * amplitude + p.x;
+                        point.y = (random.generate() * 2.0 - 1.0) * (1.0 - growth) * factor * amplitude + p.y;
+                        point.z = (1.0 - growth) * p.z + m.heights[i as usize] * growth;
+                        x.set_vertex_point(model, i, &point);
+                        i += 1;
+                    }
+                } else {
+                    let mut i = 0;
+                    while i < x.vertex_count(model) {
+                        let mut point = x.vertex_point(model, i);
+                        point.z = (1.0 - growth) * m.points[i as usize].z + growth * m.heights[i as usize];
+                        x.set_vertex_point(model, i, &point);
+                        i += 1;
+                    }
+                }
+                x.model_bounds(model);
+                x.model_normals(model);
+                if growth == 1.0 {
+                    v.done = true;
+                }
+                v.mesh = Some(m);
+            }
+            h.queue(2);
+            Ok(())
         }
         // 0x500a47: vertex colours, z written, at depth range 0..1 (left there for the draws that follow)
         EeGfxEffect3DOp::DrawPass4 => {
@@ -226,10 +218,10 @@ pub fn volcano<H: Effect3DHost>(
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(ShadingSource::Vertex);
             x.lighting(EeGfxLighting::Terrain);
-            let result = x.model_draw(r.volcano.model, 1.0);
+            x.model_draw(r.volcano.model, 1.0);
             x.depth_range(0.0, 1.0);
             x.set_zbuffer(ZBufferMode::TestAndWrite);
-            result
+            Ok(())
         }
         // 0x500c7e: rise over time 1, hold for the duration, sink over time 1; 7 when the time is out
         EeGfxEffect3DOp::Step => {
@@ -238,7 +230,6 @@ pub fn volcano<H: Effect3DHost>(
             if elapsed <= 0 {
                 elapsed = 1;
             }
-            let mut result = OK;
             if !v.grown {
                 v.growth += g.tick_time / g.time1 as f32;
                 v.time = v.time.wrapping_add(elapsed);
@@ -254,12 +245,12 @@ pub fn volcano<H: Effect3DHost>(
                     v.growth = v.time_left as f32 / g.time1 as f32;
                 }
                 if v.time_left < 0 {
-                    result = 7;
+                    return Err(Stop::Ended);
                 }
             }
-            result
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -297,7 +288,7 @@ pub fn volcano_file<H: Effect3DHost, F: FileIo>(
 ) -> Result<()> {
     let v = &mut r.volcano;
     if load {
-        h.load_media();
+        let _ = h.load_media();
         v.done = false;
         load_area(f, &mut v.area)?;
         v.area.center = load_point(f)?;

@@ -76,7 +76,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         crate::gfx::effect_reads::terrain(sim_world).mesh_z(point.x, point.y)
     }
     fn place(&mut self, effect: Option<GraphicEffectId>, point: &Ge3DPoint, sim_world: &mut ee_sim::World) {
-        crate::gfx::effect_obj::place(self.token, effect, *point, sim_world);
+        let _ = crate::gfx::effect_obj::place(self.token, effect, *point, sim_world);
     }
 }
 

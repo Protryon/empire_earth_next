@@ -707,15 +707,13 @@ impl DrawList<'_> {
     pub fn bar_set(&mut self, slot: BarSlot, rect: Option<&GeRectangle>, colors: Option<&[EeGfxColor; 4]>) {
         self.push(DrawItem::BarSet { slot, rect: rect.copied(), colors: colors.copied() });
     }
-    /// The bar rhombus drawn; the draw's result (the recorders' 0).
-    pub fn bar_draw(&mut self, slot: BarSlot) -> i32 {
+    /// The bar rhombus drawn.
+    pub fn bar_draw(&mut self, slot: BarSlot) {
         self.push(DrawItem::BarDraw(slot));
-        0
     }
-    /// Screen lines as one batch; the draw's result (the recorders' 0).
-    pub fn screen_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) -> i32 {
+    /// Screen lines as one batch.
+    pub fn screen_lines(&mut self, lines: &[EeGfxScreenLine], start_u: f32, end_u: f32) {
         self.push(DrawItem::ScreenLines { lines: lines.to_vec(), start_u, end_u });
-        0
     }
     #[allow(clippy::too_many_arguments)]
     pub fn label(
@@ -746,10 +744,9 @@ impl DrawList<'_> {
             ScreenAnswer::Scaled(scale) => (point.x * scale, point.y * scale),
         }
     }
-    /// A line between two screen points, its opacity per end; the draw's result (the recorders' 0).
-    pub fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) -> i32 {
+    /// A line between two screen points, its opacity per end.
+    pub fn screen_line(&mut self, from: (f32, f32), to: (f32, f32), opacity0: f32, opacity1: f32) {
         self.push(DrawItem::ScreenLine { from, to, opacity: (opacity0, opacity1) });
-        0
     }
     /// A centred transparent text in Tahoma 10 at a screen point, clipped to the view.
     pub fn draw_text(&mut self, x: f32, y: f32, text: &str, color: EeGfxColor) {
@@ -851,10 +848,9 @@ impl DrawList<'_> {
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
         self.model(model, ModelOp::Unstretch);
     }
-    /// The model drawn; the draw's result (the recorders' 0).
-    pub fn model_draw(&mut self, model: EeGfxModel, opacity: f32) -> i32 {
+    /// The model drawn.
+    pub fn model_draw(&mut self, model: EeGfxModel, opacity: f32) {
         self.model(model, ModelOp::Draw { opacity });
-        0
     }
 
     // ---- the textures

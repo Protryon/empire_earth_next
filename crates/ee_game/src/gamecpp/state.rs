@@ -182,7 +182,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
             Restorable::Effects(m) => {
                 // a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
                 if let Some(rust) = super::fx_world::manager_in(m as usize) {
-                    rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
+                    let _ = rust.repair(&ee_sim::world::WorldRead::for_outputs(sim_world), sim_world);
                 }
             }
             Restorable::Environment(m) => {

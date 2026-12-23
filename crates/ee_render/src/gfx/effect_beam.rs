@@ -14,7 +14,7 @@ use ee_base::math::um::{um_arccos, um_arctan2};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_shot::{load_line, save_line};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, OpResult};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
 
@@ -41,7 +41,7 @@ pub(crate) fn beam<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept
     match op {
         EeGfxEffect3DOp::Create => {
@@ -53,31 +53,29 @@ pub(crate) fn beam<H: Effect3DHost>(
                 s.path.direction = ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 };
                 s.active = false;
             }
-            0
+            Ok(())
         }
         EeGfxEffect3DOp::SetUp => {
-            let result = h.load_media();
+            let media = h.load_media();
             r.bounding_radius = g.size;
-            result
+            Ok(media?)
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                {
-                    let t = r.transformation;
-                    let s = &mut r.shot;
-                    s.draw_active = s.active;
-                    s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
-                }
-                h.queue(4);
+            h.base_queue(r)?;
+            {
+                let t = r.transformation;
+                let s = &mut r.shot;
+                s.draw_active = s.active;
+                s.location = Ge3DPoint { x: t.m[0][3], y: t.m[1][3], z: t.m[2][3] };
             }
-            result
+            h.queue(4);
+            Ok(())
         }
         EeGfxEffect3DOp::DrawPass6 => {
             let (mut t, s) = (r.transformation, r.shot);
             let model = h.model();
             if !s.draw_active {
-                return 0;
+                return Ok(());
             }
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
@@ -95,9 +93,9 @@ pub(crate) fn beam<H: Effect3DHost>(
             x.model_transform(model, &t);
             x.model_scale(model, s.scale);
             x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-            let result = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.set_fog(fog);
-            result
+            Ok(())
         }
         EeGfxEffect3DOp::Step => {
             let mut active = false;
@@ -119,9 +117,9 @@ pub(crate) fn beam<H: Effect3DHost>(
                     s.scale = (1.0 - (g.game_time_bits & 7) as f32 * 0.03) * g.size;
                 }
             }
-            0
+            Ok(())
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 

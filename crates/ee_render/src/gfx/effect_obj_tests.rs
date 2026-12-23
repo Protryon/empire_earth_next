@@ -3,6 +3,7 @@
 //! repair, a save and load round trip of a kind with no state of its own (the explosion's 2D parts), the render
 //! queues. The log is one per test binary, so the tests share it behind a lock.
 
+use crate::gfx::effect_state::Stop;
 use ee_base::fs::MemoryBuffer;
 use std::sync::{Mutex, MutexGuard};
 
@@ -198,7 +199,7 @@ fn fx<R>(e: EffectRef<'_>, f: impl FnOnce(&mut Effect) -> R) -> R {
 }
 
 /// The base queue of the effect (`in_view`: the 3D kinds' tests too).
-fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world: &ee_sim::World) -> i32 {
+fn base_queue(token: EffectScope<'_>, e: EffectRef<'_>, in_view: bool, sim_world: &ee_sim::World) -> OpResult {
     with_ask(e, EeGfxEffect3DOp::Queue, |ask, r| r.base_queue(token, ask, in_view, sim_world))
 }
 
@@ -512,14 +513,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.edit_head(|head| head.graphic_effect = GraphicEffectId::from_handle(fallback));
-        assert_eq!(a_media(token, ask, sim_world), 0);
+        assert_eq!(a_media(token, ask, sim_world), Ok(()));
         assert_eq!(ask.head().graphic_object, handle);
     });
     let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_media(token, ask, sim_world), 10);
+            assert_eq!(a_media(token, ask, sim_world), Err(Error::BeyondEnd));
             assert_eq!(ask.head().graphic_object, handle);
         });
     }
@@ -550,34 +551,34 @@ fn the_base_queue_skips_unseen_off_map_and_out_of_view_effects() {
     e.begin(EffectKind(0x24));
     fx(e, |o| o.record.local_only = true);
     fx(e, |o| o.record.player = 1);
-    assert_eq!(base_queue(token, e, false, sim_world), 10, "a different viewer");
+    assert_eq!(base_queue(token, e, false, sim_world), Err(Stop::Unseen), "a different viewer");
     fx(e, |effect| {
         let frame = EeGfxEffectTick { viewer: 1, ..Default::default() };
         let ask = lend(e, effect, EeGfxEffect3DOp::Queue, EffectArg::None, Some(frame));
         assert_eq!(
             effect.record.base_queue(token, &ask, false, sim_world),
-            0,
+            Ok(()),
             "the frame viewer wins over a later sample"
         );
         restore(effect, ask);
     });
     fx(e, |o| o.record.player = 0);
-    assert_eq!(base_queue(token, e, false, sim_world), 0);
+    assert_eq!(base_queue(token, e, false, sim_world), Ok(()));
     fx(e, |o| o.record.local_only = false);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = 5.0;
     fx(e, |o| o.record.transformation = t);
-    assert_eq!(base_queue(token, e, true, sim_world), 0);
+    assert_eq!(base_queue(token, e, true, sim_world), Ok(()));
     *TILES.lock().unwrap() = false;
-    assert_eq!(base_queue(token, e, true, sim_world), 10, "an unseen tile without a free camera");
+    assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "an unseen tile without a free camera");
     token.session.camera.set_free(true);
-    assert_eq!(base_queue(token, e, true, sim_world), 0, "the session's free camera can see unseen tiles");
+    assert_eq!(base_queue(token, e, true, sim_world), Ok(()), "the session's free camera can see unseen tiles");
     token.session.camera.set_free(false);
     *TILES.lock().unwrap() = true;
     fx(e, |o| o.record.bounding_radius = 200.0);
-    assert_eq!(base_queue(token, e, true, sim_world), 10, "out of view");
+    assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "out of view");
     fx(e, |o| o.record.transformation.m[0][3] = -3.0);
-    assert_eq!(base_queue(token, e, true, sim_world), 10, "off the map");
+    assert_eq!(base_queue(token, e, true, sim_world), Err(Stop::Unseen), "off the map");
     // SAFETY: the last reference
     e.release(sim_world);
 }
@@ -633,7 +634,7 @@ fn repair_replacement_and_teardown_use_the_effects_original_units() {
     effect.begin(kind::TRACER_BEAM);
     fx(effect, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(effect, |o| o.head.target = EffectUnitSlot::Saved(5));
-    assert_eq!(effect.repair(token, sim_world), 0);
+    assert_eq!(effect.repair(token, sim_world), Ok(()));
     assert_eq!(fx(effect, |o| o.head.unit.id()), Some(UnitId::from_parts(103, 9)));
     assert_eq!(fx(effect, |o| o.head.target.id()), Some(UnitId::from_parts(105, 9)));
     effect.replace_unit(unit(105).unwrap(), unit(108).unwrap(), sim_world);
@@ -677,7 +678,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     e.begin(kind::TRACER_BEAM);
     fx(e, |o| o.head.unit = EffectUnitSlot::Saved(3));
     fx(e, |o| o.head.target = EffectUnitSlot::Saved(5));
-    assert_eq!(e.repair(token, sim_world), 0);
+    assert_eq!(e.repair(token, sim_world), Ok(()));
     assert_eq!(take(), vec!["unit? 3", "unit+ 1003", "unit? 5", "unit+ 1005"]);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x1003, 3)));
     assert_eq!(fx(e, |o| o.head.target.id()), Some(UnitId::from_parts(0x1005, 3)));
@@ -686,7 +687,7 @@ fn a_repair_resolves_the_saved_ids_or_drops_the_effect() {
     f.begin(kind::TRACER_BEAM);
     fx(f, |o| o.head.unit = EffectUnitSlot::held(unit(7), None));
     fx(f, |o| o.head.target = EffectUnitSlot::Saved(NO_UNIT_SAVED));
-    assert_eq!(f.repair(token, sim_world), REMOVE, "its unit is gone");
+    assert_eq!(f.repair(token, sim_world), Err(Stop::Ended), "its unit is gone");
     assert_eq!(fx(f, |o| o.head.target), EffectUnitSlot::Empty);
     for x in [e, f] {
         // SAFETY: the last reference
@@ -744,20 +745,20 @@ fn particle_draws_follow_visible_motion_without_moving_the_save_or_expiration() 
                 let queued = crate::gfx::raster::no_system::held(|g| {
                     call_at(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, tick, Some(g), sim_world).0
                 });
-                assert_eq!(queued, 0);
+                assert_eq!(queued, Ok(()));
                 let snapshot = Arc::clone(&effects(graphics).queues.lock()[4].groups[0].1[0]);
                 assert_eq!(snapshot.record.particle.draw_position.x, 2.0 + 10.0 * i as f32);
                 assert_eq!(save(sim_world), hidden);
                 effects(graphics).clear_queues(None, sim_world);
             }
-            assert_eq!(step_at(token, e, tick, sim_world).ok().unwrap().0, 0);
+            assert_eq!(step_at(token, e, tick, sim_world).ok().unwrap().0, Ok(()));
             assert!(region(graphics, i - 1, 0).is_empty());
             assert_eq!(region(graphics, i, 0), [e.id()]);
             assert_eq!(save(sim_world), hidden);
         }
         assert_eq!(
             step_at(token, e, EeGfxEffectTick { game_clock: 1001.0, ..Default::default() }, sim_world).ok().unwrap().0,
-            REMOVE
+            Err(Stop::Ended)
         );
         e.release(sim_world);
         assert!(region(graphics, 2, 0).is_empty());
@@ -1082,7 +1083,7 @@ fn skipped_immediate_and_delayed_frames_retire_units_in_the_same_order() {
         let retired = take();
         assert_eq!(e.is_live(), delayed);
         assert!(region(graphics, 1, 1).is_empty());
-        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, sim_world), REMOVE);
+        assert_eq!(call_op(token, e, EeGfxEffect3DOp::Queue, EffectArg::None, sim_world), Err(Stop::Ended));
         if delayed {
             assert_eq!(retired, ["unit- 20", "unit- 10"]);
             assert_eq!(fx(e, |x| (x.head.target, x.head.unit)), (EffectUnitSlot::Empty, EffectUnitSlot::Empty));
@@ -1167,10 +1168,10 @@ fn selecting_a_moving_area_effect_changes_only_its_display_region() {
                 f.items
             };
             let create = EeGfxEffect3DOp::Create;
-            x.drawn(create.draws(), |l| effect_2d::effect2d(create, r, &g, &mut h, l));
+            let _ = x.drawn(create.draws(), |l| effect_2d::effect2d(create, r, &g, &mut h, l));
             let before = save(r, &mut h);
             let step = EeGfxEffect3DOp::Step;
-            x.drawn(step.draws(), |l| effect_2d::effect2d(step, r, &g, &mut h, l));
+            let _ = x.drawn(step.draws(), |l| effect_2d::effect2d(step, r, &g, &mut h, l));
             if selected {
                 let at = r.display_position(r.position);
                 move_to_region(e, r, at.x, at.y);

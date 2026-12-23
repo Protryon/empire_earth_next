@@ -3,9 +3,9 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
-use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{OpResult, SaveVersion, Stop};
 use crate::renderer::scene_state::ShadingSource;
-use ee_base::fs::{Error, FileIo, Result};
+use ee_base::fs::{FileIo, Result};
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gfx::draw_list::DrawList;
@@ -63,7 +63,7 @@ pub fn tracer<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // both constructors (0xfc3c5 on a unit, 0xfc49d at a point): the C++ set the target point and the weapon tag
@@ -72,24 +72,22 @@ pub fn tracer<H: Effect3DHost>(
             r.tracer.restart();
             r.tracer_draw.age = 0.0;
             aim(r, g, h);
-            0
+            Ok(())
         }
         // 0xfca62: the media, timed unless flag 1, the width from param 4, the radius from the size
         EeGfxEffect3DOp::SetUp => {
-            let result = h.load_media();
+            let media = h.load_media();
             r.tracer.set_up(g.flag1, g.param4);
             r.bounding_radius = g.size;
-            result
+            Ok(media?)
         }
         // 0xfc9d7: the draw copies, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result == 0 {
-                let b = r.tracer;
-                r.tracer_draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
-                h.queue(4);
-            }
-            result
+            h.base_queue(r)?;
+            let b = r.tracer;
+            r.tracer_draw = TracerDraw { age: b.age, length: b.length, scroll: b.scroll, width: b.width };
+            h.queue(4);
+            Ok(())
         }
         // 0xfca9b: the beam model stretched, its fog and its vertices restored after
         EeGfxEffect3DOp::DrawPass6 => {
@@ -114,10 +112,10 @@ pub fn tracer<H: Effect3DHost>(
             scale.set_scale(g.size, g.size, g.size);
             x.model_transform(model, &t.compose(&scale));
             x.model_stretch(model, b.length, b.width, b.scroll);
-            let result = x.model_draw(model, 1.0);
+            x.model_draw(model, 1.0);
             x.set_fog(fog);
             x.model_unstretch(model);
-            result
+            Ok(())
         }
         // 0xfd140: aimed again, then `Tracer::step`'s events
         EeGfxEffect3DOp::Step => {
@@ -140,12 +138,12 @@ pub fn tracer<H: Effect3DHost>(
                 r.tracer.step(&tick)
             };
             if events.finished {
-                7
+                Err(Stop::Ended)
             } else {
-                0
+                Ok(())
             }
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -165,7 +163,7 @@ pub fn tracer_file<H: Effect3DHost, F: FileIo>(
         return save_tracer(r, f, h.tracer_target_id());
     }
     r.tracer.weapon_tag_point = 0;
-    Error::check(h.load_media())?;
+    h.load_media()?;
     let target = f.read_u32()?;
     let result = load_tracer(r, f, version);
     h.tracer_saved_target(target);
@@ -211,7 +209,7 @@ mod virtual_tests;
 mod tests {
     use super::*;
     use crate::gfx::effect_file_mock::TypedFile;
-    use ee_base::fs::FsFile;
+    use ee_base::fs::{Error, FsFile};
 
     #[test]
     fn save_and_load_with_and_without_the_weapon_tag_point() {
