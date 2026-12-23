@@ -40,7 +40,7 @@ CITIZENS=126              # + slot: EEUIELEChangeCitizenBonus combo [1..20] (EEG
 # Every game option is set absolutely (the lobby otherwise shows the last game's options from the registry).
 # Values are lobby line names (the retail Language.dll strings), overridable by --map-type/--map-size/--difficulty and
 # --lobby CONTROL=VALUE. Defaults are the baseline lobby's values except map size Small (owner: small map).
-DEFAULTS={175:'Random Map',177:'Small',179:'Continental',181:'Standard - High',183:'Prehistoric Age',185:'Space Age',
+DEFAULTS={175:'Random Map',177:'Small',179:'Continental',181:'Standard - High',183:'Prehistoric Age',185:'#last',
           187:'1200',189:'Off',205:'Standard',207:'Easy',209:'Very Fast'}
 
 # Modal forms seen over the game and the deterministic action that closes each without a simulation input.
@@ -100,7 +100,7 @@ def parse_state(text):
 def resolve(value,lines,what):
     value=str(value)
     if value.startswith('#'):
-        index=int(value[1:])
+        index=len(lines)-1 if value=='#last' else int(value[1:])
         if not 0<=index<len(lines):raise ValueError(f'{what}: index {index} outside {lines}')
         return index
     low=[v.strip().lower() for v in lines];key=value.strip().lower()

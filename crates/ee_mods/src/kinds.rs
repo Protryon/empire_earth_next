@@ -24,7 +24,7 @@ impl KindId {
     }
 }
 
-/// dbcivpowers has no word: its rows are read by the civilization builder's rules document, not by place.
+/// `civ_power` is this game's own word: OpenEE64's scripts do not reach dbcivpowers.
 #[rustfmt::skip]
 pub const KINDS: &[Kind] = &[
     Kind { word: "unit", table: "dbobjects" },
@@ -63,6 +63,7 @@ pub const KINDS: &[Kind] = &[
     Kind { word: "to_hit", table: "dbweapontohit" },
     Kind { word: "unit_behavior", table: "dbunitbehavior" },
     Kind { word: "font", table: "dbuifonts" },
+    Kind { word: "civ_power", table: "dbcivpowers" },
 ];
 
 /// What a unit does in the simulation, not what it is or how it looks: `stats_of` copies these.
@@ -110,7 +111,7 @@ mod tests {
 
     #[test]
     fn every_kind_is_a_table_and_every_copied_field_is_one_of_it() {
-        assert_eq!(KINDS.len(), 36);
+        assert_eq!(KINDS.len(), 37);
         for k in KINDS {
             assert!(find_table(k.table.as_bytes()).is_some_and(|t| t.name == k.table), "{}", k.table);
         }

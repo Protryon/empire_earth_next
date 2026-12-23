@@ -19,6 +19,8 @@ use std::sync::Arc;
 
 const EPOCHS: &str = "epochs";
 const MUSIC: &str = "dbmusic";
+/// The rules documents that name rows a mod may take out.
+const RULES: [&str; 2] = ["civbuilder", "civpowers"];
 
 /// The tables' texts by name.
 pub type Texts = BTreeMap<&'static str, Vec<u8>>;
@@ -75,13 +77,19 @@ fn keys_of(t: &ModTable, epochs_only: bool) -> BTreeMap<i64, Bytes> {
 // ---- the epochs' order
 
 /// Puts the epochs in the order of `chain` (the epochs' numbers) and gives each the number of its place, wherever a
-/// table keeps one.
+/// table keeps one. An epoch out of the chain goes, with its technologies: what named it names none, and what was
+/// obsolete from it on never is.
 fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
-    let mut places = vec![0; chain.len()];
+    let count = tables[TECH_TREE].epochs().count();
+    let mut places: Vec<Option<i64>> = vec![None; count];
     for (place, number) in chain.iter().enumerate() {
-        places[*number as usize] = place as i64;
+        places[*number as usize] = Some(place as i64);
     }
-    let place_of = |v: f64| if v >= 0.0 && (v as usize) < places.len() { places[v as usize] as f64 } else { v };
+    let never = chain.len() as f64;
+    let place_of = |v: f64, none: f64| match places.get(v as usize) {
+        Some(place) if v >= 0.0 => place.map_or(none, |p| p as f64),
+        _ => v,
+    };
     for t in tables.values_mut() {
         let holes: Vec<bool> = (0..t.rows.len()).map(|i| !listed(t, i)).collect();
         for r in t.spec.refs.iter().filter(|r| matches!(r.table, EPOCHS | TECH_TREE)) {
@@ -92,9 +100,10 @@ fn order_epochs(tables: &mut BTreeMap<&'static str, ModTable>, chain: &[i64]) {
                     let old = read_number(&row.record, f, k);
                     // a technology's id of 0 is none, not the first epoch
                     let new = match (r.table, r.from_one) {
-                        (EPOCHS, true) if old >= 1.0 => place_of(old - 1.0) + 1.0,
-                        (EPOCHS, false) => place_of(old),
-                        (TECH_TREE, _) if old >= 1.0 => place_of(old),
+                        (EPOCHS, true) if old >= 1.0 => place_of(old - 1.0, -1.0) + 1.0,
+                        (EPOCHS, false) if old == count as f64 => never,
+                        (EPOCHS, false) => place_of(old, never),
+                        (TECH_TREE, _) if old >= 1.0 => place_of(old, 0.0),
                         _ => old,
                     };
                     if new != old {
@@ -507,6 +516,65 @@ fn write_entry(key: &[u8], value: &Node, indent: usize, out: &mut Vec<u8>) {
     }
 }
 
+// ---- the rules documents
+
+/// The entries of the rules documents' lists that name a table's row: the document, the list, the entry's key and the
+/// table. An entry goes with the row it names.
+const NAMED: [(&str, &str, &str, &str); 6] = [
+    ("civbuilder", "applies", "power", "dbcivpowers"),
+    ("civpowers", "powers", "power", "dbcivpowers"),
+    ("civpowers", "effects", "tech", TECH_TREE),
+    ("civpowers", "effects", "if_researched", TECH_TREE),
+    ("civpowers", "effects", "sound", "dbsounds"),
+    ("civpowers", "effects", "effect", "dbgfxeffects"),
+];
+
+/// Takes the entries that name one of `gone` (a table and a row's id) out of the document's lists -> whether any was.
+fn prune(document: &str, node: &mut Node, gone: &BTreeSet<(&str, Bytes)>) -> bool {
+    let named = |list: &[u8], entry: &Node| {
+        let of = NAMED.iter().filter(|n| n.0 == document && n.1.as_bytes() == list);
+        let is_gone = |n: &(&str, &str, &'static str, &'static str)| {
+            entry.find(n.2.as_bytes()).is_some_and(|id| gone.contains(&(n.3, id.text.clone())))
+        };
+        of.copied().any(|n| is_gone(&n))
+    };
+    let mut changed = false;
+    for (key, value) in node.keys.iter().zip(&mut node.items).filter(|(_, v)| v.kind == Kind::List) {
+        value.items.retain_mut(|entry| {
+            // (an attribute without what it applies would be an upgrade that does nothing)
+            let had = entry.find(b"applies").map(|a| a.items.len());
+            let inside = entry.kind == Kind::Map && prune(document, entry, gone);
+            let emptied = had.is_some_and(|n| n > 0) && entry.find(b"applies").is_some_and(|a| a.items.is_empty());
+            let goes = emptied || named(key, entry);
+            changed |= inside || goes;
+            !goes
+        });
+    }
+    changed
+}
+
+/// The rules documents without what named the rows that the mods took out, for those that had such entries.
+fn documents(db: &mut Database, moved: &BTreeSet<&str>) -> Result<Texts, String> {
+    let mut gone = BTreeSet::new();
+    for (_, _, _, name) in NAMED.iter().filter(|n| moved.contains(n.3)) {
+        let base = db.ids(name)?;
+        let ids: BTreeSet<&Bytes> = db.tables[name].rows.iter().filter_map(|r| r.id.as_ref()).collect();
+        gone.extend(base.ids.values().filter(|id| !ids.contains(id)).map(|id| (*name, id.clone())));
+    }
+    let mut texts = Texts::new();
+    for name in RULES.iter().filter(|_| !gone.is_empty()) {
+        let Some(mut doc) = db.document(name)? else { continue };
+        if prune(name, &mut doc, &gone) {
+            let mut out = Vec::new();
+            for (key, value) in doc.keys.iter().zip(&doc.items) {
+                write_entry(key, value, 0, &mut out);
+            }
+            texts.insert(name, out);
+        }
+    }
+    Ok(texts)
+}
+
 // ---- all of it
 
 /// Whether the table names rows of one of `targets`.
@@ -535,7 +603,8 @@ pub fn emit(db: &mut Database) -> Result<Texts, String> {
         }
     }
     let chain = Database::chain(&db.tables[TECH_TREE])?;
-    let in_order = chain.iter().enumerate().all(|(i, n)| i as i64 == *n);
+    let all_stay = chain.len() == db.tables[TECH_TREE].epochs().count();
+    let in_order = all_stay && chain.iter().enumerate().all(|(i, n)| i as i64 == *n);
     if !in_order {
         moved.extend([EPOCHS, TECH_TREE]);
     }
@@ -571,8 +640,8 @@ pub fn emit(db: &mut Database) -> Result<Texts, String> {
     }
     let attributes =
         if written.iter().any(|n| table(n).levels_field.is_some()) { db.attributes()? } else { BTreeMap::new() };
+    let mut texts = documents(db, &moved)?;
     let writer = Writer { tables: &db.tables, keys, attributes };
-    let mut texts = Texts::new();
     for name in &written {
         let t = &writer.tables[name];
         texts.insert(name, if t.spec.yaml { writer.yaml(t) } else { writer.csv(t) });
@@ -593,7 +662,11 @@ pub fn merged(source: &Source, texts: Arc<Texts>) -> Source {
 /// or a row the text cannot say.
 pub fn verify(db: &Database, source: &Source, texts: &Arc<Texts>) -> Result<(), String> {
     let mut content = Content::new(reader(&merged(source, texts.clone())));
-    let compiled = texts.keys().map(|n| if *n == EPOCHS { TECH_TREE } else { n }).collect::<BTreeSet<_>>();
+    let compiled = texts
+        .keys()
+        .filter(|n| !RULES.contains(n))
+        .map(|n| if *n == EPOCHS { TECH_TREE } else { n })
+        .collect::<BTreeSet<_>>();
     for name in compiled {
         let got = content.compile(table(name)).map_err(|e| failure_text(&e))?;
         let want = db.tables[name].save();
