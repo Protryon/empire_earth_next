@@ -1,0 +1,9 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -561,5 +561,5 @@
+                         end
+                     end
+-                    if best and (u.action ~= "attack" or u.target == aim) then
++                    if best and keep.kind ~= "soldier" then
+                         print(string.format("classic_lua guard.near id=%d class=%s action=%s at=%d,%d reach=%d old=%d was=%s far=%d now=%d enemy=%s near=%d live=%d subject=%d",
+                             u.id, u.type, u.action or "none", u.x, u.y, reach, keep.u.id, keep.u.type, distance,
