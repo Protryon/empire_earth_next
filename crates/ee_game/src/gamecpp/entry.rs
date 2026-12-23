@@ -525,7 +525,8 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
         let mut splash = super::start_screen::StartScreen::new();
         let sim = ee_base::plat_core::sim::SIM_MODE.get();
         // the simulation: any number of copies at once
-        if sim || EECreateInstanceMutex() {
+        let claim = if sim { None } else { claim_instance() };
+        if sim || claim.is_some() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
             // the UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
             set_app_name("Empire Earth Expansion", 0x66);
@@ -563,7 +564,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
                 splash.start(); // the simulation shows no splash window
             }
             let mut initialized = world.command(|sim_world| {
-                super::startup::initialize_services(net_rt.net_handle(), world, &session, sim_world)
+                super::startup::initialize_services(claim, net_rt.net_handle(), world, &session, sim_world)
             });
             if initialized {
                 let shared = session.shared.clone();
@@ -635,31 +636,47 @@ fn instance_mutex_name_of_environment() -> CString {
 /// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
 /// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
 /// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
+#[cfg(windows)]
 #[inline(never)]
 pub fn EECreateInstanceMutex() -> bool {
-    #[cfg(all(windows, not(test)))]
+    #[cfg(not(test))]
     {
         let name = instance_mutex_name_of_environment();
         ee_game_platform::claim_instance(&name)
     }
-    #[cfg(all(windows, test))]
+    #[cfg(test)]
     {
         panic!("no platform in the tests")
     }
-    #[cfg(unix)]
-    {
-        let name = instance_mutex_name_of_environment();
-        ee_base::plat_core::message::single_instance(&name)
+}
+
+#[cfg(unix)]
+pub(super) use ee_base::plat_core::message::InstanceClaim;
+
+/// This copy of the game is the only one while the value lives.
+#[cfg(windows)]
+pub(super) struct InstanceClaim;
+
+#[cfg(windows)]
+impl Drop for InstanceClaim {
+    fn drop(&mut self) {
+        #[cfg(not(test))]
+        ee_game_platform::release_instance();
     }
 }
 
-/// EEReleaseInstanceMutex (was Empire Earth.cpp's; a shutdown routine, registered by the start-up): the
-/// single-instance mutex closed and the preferences saved.
-pub(super) fn release_instance_mutex(_shutdown: bool) {
-    #[cfg(all(windows, not(test)))]
-    ee_game_platform::release_instance();
+/// The game's name claimed; `None` when another copy holds it.
+fn claim_instance() -> Option<InstanceClaim> {
+    #[cfg(windows)]
+    return EECreateInstanceMutex().then(|| InstanceClaim);
     #[cfg(unix)]
-    ee_base::plat_core::message::release_instance();
+    ee_base::plat_core::message::single_instance(&instance_mutex_name_of_environment())
+}
+
+/// EEReleaseInstanceMutex (was Empire Earth.cpp's; a shutdown routine, registered by the start-up): the
+/// single-instance claim given up and the preferences saved.
+pub(super) fn release_instance(claim: Option<InstanceClaim>) {
+    drop(claim);
     super::preferences::save_g_prefs();
 }
 

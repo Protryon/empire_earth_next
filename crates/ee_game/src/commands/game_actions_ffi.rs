@@ -10,7 +10,7 @@ use ee_base::time::current_time;
 use ee_net::msgid::NESlot;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{CalamityClassHandle, PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{CalamityClassHandle, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::units::group_obj;
@@ -930,12 +930,12 @@ impl EditorHost for CommandContext<'_> {
         }
     }
 
-    fn apply_civilization(&mut self, player: u32, world: &mut World) {
-        let record = player_in_slot(player as usize, world);
+    fn apply_civilization(&mut self, player: PlayerId, world: &mut World) {
+        let record = player_in_slot(player.index(), world);
         crate::civilization::civ_whole_ffi::apply_player_civilization(self.action_owner(), record, world);
     }
-    fn reload_technologies(&mut self, player: u32, world: &mut World) {
-        editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false }, world);
+    fn reload_technologies(&mut self, player: PlayerId, _: &mut World) {
+        editor_selt_direct::post_editor(LoadJob::ReloadTech { player, full: false });
     }
 
     fn editor_click(&mut self, message: MessageRef, world: &mut World) {
@@ -974,8 +974,8 @@ impl EditorHost for CommandContext<'_> {
     fn run_whole(&mut self, action: &SewActionRef, world: &mut World) {
         action.run(self.action_owner(), world);
     }
-    fn free_whole(&mut self, action: &SewActionRef, world: &mut World) {
-        action.free(world);
+    fn free_whole(&mut self, action: &SewActionRef, _: &mut World) {
+        drop(action.take());
     }
 }
 

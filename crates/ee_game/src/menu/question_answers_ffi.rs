@@ -9,7 +9,7 @@ use crate::menu::dialog::request::PendingSave;
 #[cfg(not(test))]
 use crate::menu::menus_ffi::Form;
 #[cfg(not(test))]
-use crate::menu::save_load::EE_SCREENS_SL_SAVED;
+use crate::menu::save_load::SaveLoadEvent;
 
 /// What the chosen answer of a closed message box asks for. It may close another box or end the interface.
 #[cfg(not(test))]
@@ -37,17 +37,19 @@ pub(crate) fn submit_save(save: PendingSave, sim_world: &mut ee_sim::World) {
         PendingSave::Message(message) => crate::editor::es_direct::save_send_wait(message),
         PendingSave::Action(action) => crate::commands::runtime::post_owned(action),
     }
-    crate::menu::save_load_ffi::dispatch(&mut Form::model(), EE_SCREENS_SL_SAVED, sim_world);
+    crate::menu::save_load_ffi::dispatch(&mut Form::model(), SaveLoadEvent::Saved, sim_world);
 }
 
 /// The events a question's Yes and No run. Campaign deletion deliberately has no negative action.
 pub(crate) fn campaign(prompt: CampaignPrompt) -> [Option<Question>; 2] {
     let (yes, no) = match prompt {
-        CampaignPrompt::Open => (EE_SCREENS_CE_SAVE_BEFORE_OPEN, Some(EE_SCREENS_CE_DISCARD_BEFORE_OPEN)),
-        CampaignPrompt::New => (EE_SCREENS_CE_SAVE_BEFORE_NEW, Some(EE_SCREENS_CE_DISCARD_BEFORE_NEW)),
-        CampaignPrompt::Main => (EE_SCREENS_CE_SAVE_BEFORE_MAIN, Some(EE_SCREENS_CE_SHOW_MAIN)),
-        CampaignPrompt::Editor => (EE_SCREENS_CE_SAVE_BEFORE_EDITOR, Some(EE_SCREENS_CE_SHOW_EDITOR)),
-        CampaignPrompt::Delete => (EE_SCREENS_CE_DELETE_YES, None),
+        CampaignPrompt::Open => (CampaignEditorEvent::SaveBeforeOpen, Some(CampaignEditorEvent::DiscardBeforeOpen)),
+        CampaignPrompt::New => (CampaignEditorEvent::SaveBeforeNew, Some(CampaignEditorEvent::DiscardBeforeNew)),
+        CampaignPrompt::Main => (CampaignEditorEvent::SaveBeforeMain, Some(CampaignEditorEvent::DiscardBeforeMain)),
+        CampaignPrompt::Editor => {
+            (CampaignEditorEvent::SaveBeforeEditor, Some(CampaignEditorEvent::DiscardBeforeEditor))
+        }
+        CampaignPrompt::Delete => (CampaignEditorEvent::DeleteYes, None),
     };
     [Some(yes), no].map(|event| event.map(Question::Campaign))
 }
@@ -64,7 +66,7 @@ fn dispatch(answer: Question, sim_world: &mut ee_sim::World) {
             crate::menu::main_game_options_ffi::dispatch(&mut Form::model(), event, sim_world);
         }
         Question::Campaign(event) => {
-            let _ = crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
+            crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
         }
         Question::Scenario(event) => {
             let _ = crate::editor::scenario_editor_ffi::dispatch(None, event, sim_world);
@@ -85,10 +87,11 @@ mod tests {
             scenario_exit()[1],
             Some(Question::Scenario(crate::editor::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING))
         );
-        assert_eq!(campaign(CampaignPrompt::Delete), [Some(Question::Campaign(EE_SCREENS_CE_DELETE_YES)), None]);
+        assert_eq!(campaign(CampaignPrompt::Delete), [Some(Question::Campaign(CampaignEditorEvent::DeleteYes)), None]);
         assert_eq!(
             campaign(CampaignPrompt::Main),
-            [EE_SCREENS_CE_SAVE_BEFORE_MAIN, EE_SCREENS_CE_SHOW_MAIN].map(|event| Some(Question::Campaign(event)))
+            [CampaignEditorEvent::SaveBeforeMain, CampaignEditorEvent::DiscardBeforeMain]
+                .map(|event| Some(Question::Campaign(event)))
         );
     }
 }

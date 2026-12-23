@@ -21,7 +21,7 @@ pub(crate) struct ActionData {
     pub file_name: Vec<u8>,
     pub description: Vec<u8>,
     pub name: Vec<u8>,
-    pub players: Vec<u32>,
+    pub players: Vec<ee_sim::ids::PlayerId>,
 }
 
 struct Entry {
@@ -163,8 +163,8 @@ pub(crate) fn ga_new_with(kind: ActionKind, configure: impl FnOnce(&mut EeScreen
 }
 
 /// One independently owned reference. A default value denotes an empty HUD slot.
-#[derive(Default, Debug)]
-pub(crate) struct GameAction(usize);
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct GameAction(usize);
 
 impl GameAction {
     pub(crate) fn new(kind: ActionKind) -> Self {

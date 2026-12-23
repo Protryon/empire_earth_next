@@ -327,21 +327,14 @@ mod tests {
     }
 
     #[test]
-    fn a_slot_past_sixteen_is_none_and_a_boot_copy_serializes_the_slot() {
+    fn a_slot_past_sixteen_is_none_and_a_slot_is_written_whole() {
         let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         assert_eq!(player(&mut f, 0, 16, sim_world), LobbyPlayer::default());
         let p = LobbyPlayer { r: EeScreensLobbyPlayerRecord { kind: 2, ..Default::default() }, name: b"Bob".to_vec() };
         f.answer("game_options_ptr", &[11]).answer("options_player", &[80]);
         put_player(&mut f, 0, 3, &p, sim_world);
-        let live = f.calls();
-        let mut f = Fake::default();
-        write_slot(&mut f, 80, &p);
-        assert!(live.ends_with(&f.calls()));
-        let calls = f.calls();
-        assert!(calls.starts_with("lp_set_kind(80, 2)"), "{calls}");
-        assert!(calls.contains("lp_set_name(80, \"Bob\")"));
-        assert!(calls.ends_with("lp_set_engine(80, 0)"));
+        assert_eq!(f.log.last(), Some(&format!("write_player(80, {p:?})")));
     }
 
     #[test]
@@ -349,12 +342,16 @@ mod tests {
         let sim_world = &ee_sim::World::new();
         let mut f = Fake::default();
         f.answer("game_options_ptr", &[0x10]).answer("options_player", &[0x60]);
-        f.answer("lp_kind", &[3]).answer("lp_is_ready", &[1]).text("lp_name", b"Ann");
-        let p = player(&mut f, 0, 2, sim_world);
-        assert_eq!((p.r.kind, p.r.is_ready, p.name.as_slice()), (3, true, &b"Ann"[..]));
+        let ann = LobbyPlayer {
+            r: EeScreensLobbyPlayerRecord { kind: 3, is_ready: true, ..Default::default() },
+            name: b"Ann".to_vec(),
+        };
+        f.players.push_back(ann.clone());
+        assert_eq!(player(&mut f, 0, 2, sim_world), ann);
         assert!(f.calls().contains("options_player(16, 2)"));
         let mut f = Fake::default();
-        f.answer("game_options_ptr", &[0x10]).answer("lo_unit_limit", &[200]).answer("lo_victory", &[1]);
+        f.answer("game_options_ptr", &[0x10]);
+        f.options = EeScreensLobbyOptionsRecord { unit_limit: 200, victory: true, ..Default::default() };
         let o = options(&mut f, 0, sim_world);
         assert_eq!((o.unit_limit, o.victory, o.reveal_map), (200, true, false));
     }
@@ -366,7 +363,8 @@ mod tests {
         apply_saved(&mut f, sim_world);
         assert_eq!(f.calls(), "lobby_header_options()");
         let mut f = Fake::default();
-        f.answer("lobby_header_options", &[0x71]).answer("lo_map_size", &[4]);
+        f.answer("lobby_header_options", &[0x71]);
+        f.options.map_size = 4;
         apply_saved(&mut f, sim_world);
         let calls = f.calls();
         assert!(calls.contains("lobby_set_option(1, 4)"));

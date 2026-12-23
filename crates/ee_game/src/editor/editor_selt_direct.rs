@@ -43,8 +43,8 @@ pub(crate) fn new(
 }
 
 /// Post to the live editor's load thread.
-pub(crate) fn post_editor(job: LoadJob, sim_world: &mut ee_sim::World) {
-    post(crate::editor::editor_form_ffi::current_load_thread(), job, sim_world);
+pub(crate) fn post_editor(job: LoadJob) {
+    post(crate::editor::editor_form_ffi::current_load_thread(), job);
 }
 
 /// Flush pending work before the scripted editor reads loaded names and tech trees.
@@ -54,13 +54,9 @@ pub(crate) fn drain_editor_queue() {
     }
 }
 
-pub(crate) fn post(loader: Option<LoaderId>, job: LoadJob, sim_world: &mut ee_sim::World) {
-    let command = Command::Job(job);
-    let sent = match loader {
-        Some(loader) => queue::send(loader, command),
-        None => Err(command),
-    };
-    if let Err(Command::Job(job)) = sent {
-        crate::editor::editor_selt_ffi::discard_post(job, sim_world);
+/// Without a worker the job is dropped, with what it holds.
+pub(crate) fn post(loader: Option<LoaderId>, job: LoadJob) {
+    if let Some(loader) = loader {
+        let _ = queue::send(loader, Command::Job(job));
     }
 }
