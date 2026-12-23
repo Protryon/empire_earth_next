@@ -95,12 +95,10 @@ impl PreloadQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::ts::Scheduler;
     #[test]
     fn media_posts_barrier_and_quit_share_order_and_identity() {
         let queue = PreloadQueue::default();
-        let scheduler = Scheduler::new();
-        let thread = scheduler.register_current();
+        let thread = Arc::new(MessageThread::new());
         let start = || {
             Ok::<Worker, ()>(Worker {
                 thread: thread.clone(),
@@ -127,11 +125,10 @@ mod tests {
             (MESSAGE_QUIT, 0, 0),
             (MESSAGE_QUEUE_DONE, 0, 0),
         ] {
-            let posted = thread.receive(&scheduler).unwrap();
+            let posted = thread.receive().unwrap();
             assert_eq!((posted.message, posted.first, posted.second), (id, a, b));
         }
         assert!(queue.remove(&second).is_some());
         assert!(queue.current().is_none());
-        scheduler.shutdown();
     }
 }

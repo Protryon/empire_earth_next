@@ -18,16 +18,16 @@ pub(crate) enum WaitAny {
     Failed,
 }
 
-/// The scheduler owns the sound events and threads.
+/// The sound's events and threads.
 #[cfg(not(test))]
 mod threads {
     use super::WaitAny;
-    use ee_base::ts::{self, MessageThread, SCHEDULER};
+    use ee_base::ts::{self, MessageThread};
     use std::sync::Arc;
 
     /// A `TSEvent`.
     pub(crate) type Event = Arc<ts::Event>;
-    /// A `TSThread` (registered with the scheduler).
+    /// A `TSThread`.
     pub(crate) type Thread = Arc<MessageThread>;
 
     pub(crate) fn event_new(manual: bool) -> Event {
@@ -49,14 +49,12 @@ mod threads {
         let refs: Vec<&ts::Event> = events.iter().map(|e| &***e).collect();
         ts::Event::wait_any(&refs, timeout).map_or(WaitAny::TimedOut, WaitAny::Set)
     }
-    /// A scheduler thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
+    /// A thread running `f` (`stack` bytes, 0 for the default); None when it could not start.
     pub(crate) fn thread_spawn(f: Box<dyn Fn() + Send + 'static>, stack: u32) -> Option<Thread> {
-        SCHEDULER.spawn(stack, f).ok()
+        MessageThread::spawn(stack, f).ok()
     }
-    /// `DestroyThread`: unregistered from the scheduler (the thread runs on).
-    pub(crate) fn thread_free(thread: &Thread) {
-        let _ = SCHEDULER.unregister(thread);
-    }
+    /// `DestroyThread`: the object goes with its last holder (the thread runs on).
+    pub(crate) fn thread_free(_thread: &Thread) {}
     pub(crate) fn thread_set_name(thread: &Thread, name: &str) {
         thread.set_name(name);
     }

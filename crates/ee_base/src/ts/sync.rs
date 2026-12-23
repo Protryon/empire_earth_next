@@ -104,28 +104,6 @@ impl ReentrantMutex {
             0
         }
     }
-
-    /// Leaves every entry of the calling thread -> how many there were (to [`ReentrantMutex::reenter`] later).
-    pub fn leave_all(&self) -> u32 {
-        let me = std::thread::current().id();
-        let mut s = lock(&self.state);
-        if s.owner != Some(me) {
-            return 0;
-        }
-        let count = std::mem::take(&mut s.count);
-        s.owner = None;
-        self.free.notify_one();
-        count
-    }
-
-    /// Enters `count` times (undoes [`ReentrantMutex::leave_all`]).
-    pub fn reenter(&self, count: u32) {
-        if count == 0 {
-            return;
-        }
-        self.enter();
-        lock(&self.state).count += count - 1;
-    }
 }
 
 /// A [`ReentrantMutex`] entered for a scope. Left on the thread that entered it (not `Send`).
@@ -392,17 +370,6 @@ mod tests {
         m.leave();
         t.join().unwrap();
         assert_eq!(done.load(SeqCst), 1);
-    }
-
-    #[test]
-    fn leave_all_and_reenter_restore_the_depth() {
-        let m = ReentrantMutex::new();
-        let _a = m.lock();
-        let _b = m.lock();
-        let depth = m.leave_all();
-        assert_eq!((depth, m.held_by_current()), (2, 0));
-        m.reenter(depth);
-        assert_eq!(m.held_by_current(), 2);
     }
 
     #[test]

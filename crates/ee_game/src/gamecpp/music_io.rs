@@ -10,7 +10,7 @@ use ee_audio::sound::mixerobj::active_conductor;
 use ee_audio::sound::music::{self, Host, Song, State, Wake};
 use ee_audio::sound::objects::Score;
 use ee_base::random::LcgRandom;
-use ee_base::ts::{Event, MessageThread, SCHEDULER};
+use ee_base::ts::{Event, MessageThread};
 
 fn verify(ok: bool, line: u32, expression: &'static [u8]) {
     if !ok {
@@ -278,7 +278,7 @@ impl Manager {
     ) -> Self {
         let signals = Arc::new(Signals::new());
         let host = MusicHost::new(owner, Arc::clone(&signals), conductor, ee_base::time::current_time());
-        let thread = SCHEDULER.spawn(0, move || run(host)).ok();
+        let thread = MessageThread::spawn(0, move || run(host)).ok();
         verify(
             thread.is_some(),
             133,
@@ -298,10 +298,9 @@ impl Manager {
 
 impl Drop for Manager {
     fn drop(&mut self) {
-        if let Some(thread) = self.thread.take() {
+        if self.thread.take().is_some() {
             self.signals.exit.set();
             self.signals.done.wait();
-            let _ = SCHEDULER.unregister(&thread);
         }
     }
 }
@@ -406,7 +405,7 @@ mod tests {
         let sender = Arc::clone(&worker.signals);
         let thread = Arc::clone(worker.thread.as_ref().unwrap());
         drop(worker);
-        assert!(!SCHEDULER.is_registered(&thread));
+        assert_eq!(Arc::strong_count(&thread), 1, "the manager gave up its thread");
         sender.stop.set();
         assert_eq!(sender.wait(1000), Some(Wake::Stop));
     }

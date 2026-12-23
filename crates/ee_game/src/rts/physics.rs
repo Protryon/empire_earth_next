@@ -707,7 +707,7 @@ impl PhysicsPlat for Plat {
         }
     }
     fn thread_new(&mut self, slot: &mut Option<Arc<MessageThread>>, worker: Arc<EePhysicsObject>) -> i32 {
-        let spawned = ee_base::ts::SCHEDULER.spawn_with(
+        let spawned = MessageThread::spawn_with(
             0,
             |thread| *slot = Some(Arc::clone(thread)),
             move || {
@@ -724,9 +724,7 @@ impl PhysicsPlat for Plat {
         }
     }
     fn thread_free(&mut self, thread: Option<Arc<MessageThread>>) {
-        if let Some(thread) = thread {
-            let _ = ee_base::ts::SCHEDULER.unregister(&thread);
-        }
+        drop(thread);
     }
     fn thread_set_priority(&mut self, thread: Option<&MessageThread>, priority: ee_base::ts::ThreadPriority) -> i32 {
         thread.expect("live physics thread").set_priority(priority);
@@ -742,7 +740,7 @@ impl PhysicsPlat for Plat {
         first: &mut usize,
         second: &mut usize,
     ) -> i32 {
-        match thread.expect("live physics thread").receive(&ee_base::ts::SCHEDULER) {
+        match thread.expect("live physics thread").receive() {
             Ok(m) => {
                 *message = m.message;
                 *first = m.first;

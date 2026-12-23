@@ -100,7 +100,7 @@ impl LoopHost for GameHost<'_, Ffi> {
         self.ui.posts.next()
     }
     fn pump_window(&mut self) -> bool {
-        ee_base::ts::SCHEDULER.pump_here()
+        ee_base::ts::pump_event()
     }
     fn begin_message(&mut self) {
         self.ui.session.clock.set_presentation_ms(ee_base::time::current_time());

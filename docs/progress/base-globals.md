@@ -26,7 +26,7 @@ events. *Any* includes the physics thread inside a tick, with the World held.
 | `plat_winit/mod.rs` `INPUT` | the window events' queue, a mutex | main | game | keep: the window pump. Held for one push or pop |
 | `plat_winit/window.rs` `WINDOW`, `NEXT_ID` | the window's size and position as last seen, a mutex | main | any | keep: it is what lets a frame read them without waiting for the main thread. Never held across a window call |
 | `plat_winit/native.rs` `WINDOW` (Windows) | the window for the message hook, a mutex | main | main | gone, with the hook: it answered a message only the old game's lobby object sent |
-| `ts/mod.rs` `SCHEDULER` | the message threads and the pump, two mutexes | any | any | rust-base1's |
+| `ts/mod.rs` `SCHEDULER` | the registry of the message threads and the window-event pump, two mutexes | any | any | **removed**. Whoever starts a thread keeps its `MessageThread`, and nobody looked one up. The pump belongs to the game's thread, so it is a thread local there |
 | `plat_core/sim.rs` `SIM_MODE`, `SIM_RUN`, `SIM_PORT_OFFSET` | EE-SIM's switches, atomics | EE-SIM's driver, the fixture | any | keep: single flags, no lock |
 | `error/mod.rs` `IN_VERIFY` | a failure is being reported, an atomic | any | any | keep: it stops a failure inside a failure, on the way to the abort |
 | `plat_sys/game_file.rs` `COUNTER` | the temporary files' number, an atomic | any | any | keep: names must differ in the whole process |
@@ -36,13 +36,18 @@ Set once and then only read, all **keep**: `math/quantized.rs` `QUANT_TABLE`, `e
 `ustring/startup.rs` `STARTUP_PATHS`, `util/strings.rs` `CATALOG`, `STANDALONE` and `ADDED`, and the built-in fonts in
 `plat_ui/font.rs` and `blank_glyphs.rs`.
 
-Per thread: `time/mod.rs` `PINNED`, the time pinned by EE-SIM's scripted editor and the harness's pictures. **Keep.**
+Per thread, all **keep**: `time/mod.rs` `PINNED`, the time pinned by EE-SIM's scripted editor and the harness's pictures;
+`ts/mod.rs` `PUMP`, the window-event pump of the game's thread.
 
 ## Locks inside values
 
-The threads' own primitives (`ts/sync.rs`, `ts/thread.rs`), `plat_core/time.rs`'s timer and `time/mod.rs` `Timer` are
-rust-base1's. `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` goes
-with the file handles.
+A thread's messages (`ts/thread.rs`) had three locks: one for the messages, one for their ids, and a reentrant one (a mutex
+and a condition variable) around the ids, which the window pump let go for each event. Nothing else ever took that one. Now
+one mutex holds both queues, nothing is taken inside it, and it is not held while an event is handled.
+
+Kept: `ts/sync.rs`'s event, reentrant mutex and read/write lock, which are the primitives themselves; `time/mod.rs` `Timer`
+and `plat_core/time.rs` `SystemTimer`, because the timer's thread and its owner share whether it still runs. `plat_ui/font.rs` `extra` caches the glyphs past the prepared ones, a leaf. `fs/path_obj.rs` `SharedPath` is
+shared and never changed: no lock.
 
 ## Waiting for the main thread
 

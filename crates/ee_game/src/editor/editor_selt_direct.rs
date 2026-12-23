@@ -1,41 +1,32 @@
-//! Start and address the scenario editor load worker. The scheduler owns the
-//! native thread, the worker owns its inbox, and the UI holds the queue's sending end.
+//! Start and address the scenario editor load worker. The worker owns its
+//! inbox, and the UI holds the queue's sending end.
 
 use crate::editor::editor_selt::queue::{self, Command, Loader};
 use crate::editor::editor_selt::LoadJob;
-use ee_base::ts::{MessageThread, ThreadPriority, SCHEDULER};
+use ee_base::ts::{MessageThread, ThreadPriority};
 use std::sync::Arc;
 
-/// The worker's registration, dropped (unregistered) when the worker ends.
-struct Worker(Arc<MessageThread>);
-
-impl Drop for Worker {
-    fn drop(&mut self) {
-        let _ = SCHEDULER.unregister(&self.0);
-    }
-}
-
-/// Publish the scheduler handle to the worker only after the creator has
+/// Give the thread's object to the worker only after the creator has
 /// configured it. The rendezvous also confirms the worker has started.
 pub(crate) fn new(
     owner: &'static crate::sim_world::WorldCell,
     preview: Arc<ee_sim::app::ghosts::GhostPreview>,
 ) -> Option<Loader> {
     let (loader, inbox) = queue::open();
-    let (start, ready) = std::sync::mpsc::sync_channel::<Worker>(0);
+    let (start, ready) = std::sync::mpsc::sync_channel::<Arc<MessageThread>>(0);
     let run = move || {
         let Ok(worker) = ready.recv() else { return };
-        worker.0.set_priority(ThreadPriority::AboveNormal);
+        worker.set_priority(ThreadPriority::AboveNormal);
         crate::editor::editor_selt_ffi::run_worker(inbox, owner, &preview);
     };
-    let Ok(thread) = SCHEDULER.spawn(0, run) else {
+    let Ok(thread) = MessageThread::spawn(0, run) else {
         const SOURCE: &[u8] = br"C:\EEX\Empire Earth\Scenario Editor\EEUIFScenarioEditor.cpp";
         ee_base::error::verify_bytes(SOURCE, 85, b"CreateThread(EESELoadThread::Main) == keseOK");
         return None;
     };
     thread.set_priority(ThreadPriority::Normal);
     thread.set_name("ScenEdit");
-    if start.send(Worker(thread)).is_err() {
+    if start.send(thread).is_err() {
         return None;
     }
     Some(loader)

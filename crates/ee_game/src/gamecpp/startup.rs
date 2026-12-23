@@ -248,8 +248,6 @@ pub(super) fn initialize_services(
 ) -> bool {
     // each system's end is on the list before its start, so it also runs after a start that fails halfway
     shutdown.register(move || super::entry::release_instance(claim));
-    shutdown.register(ee_base::ts::shutdown);
-    ee_base::ts::initialize();
     fp::round_to_nearest();
     shutdown.register(ee_base::time::system_shutdown);
     ee_base::time::system_initialize();
