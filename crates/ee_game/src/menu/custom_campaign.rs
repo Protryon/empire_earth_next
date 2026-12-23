@@ -5,8 +5,6 @@ use ee_base::plat_core::utf8;
 
 // ---- texts of the screens' shared view
 
-// the forms, controls, triggers and strings (ee/EEUIManager.h, lle/UIControl.h, ee/EEStringIDs.h)
-pub const CC_DESCRIPTION: u32 = 1;
 const CC_IDS_NO_CUSTOM_CAMPAIGNS: u32 = 7175;
 const CC_IDS_PLEASE_WAIT: u32 = 31842;
 
@@ -21,6 +19,19 @@ crate::menu::menu_event::screen_events! {
         Cancel = 0x2205,
         /// The player closed the message that there are no campaigns.
         NoneFound = 0x2206,
+    }
+}
+
+crate::menu::menu_event::screen_events! {
+    /// The form's controls, by their `dbuicontrols` numbers.
+    pub enum Control {
+        Title = 0,
+        Description = 1,
+        Campaigns = 2,
+        Cancel = 3,
+        Ok = 4,
+        CampaignsLabel = 5,
+        DescriptionLabel = 6,
     }
 }
 

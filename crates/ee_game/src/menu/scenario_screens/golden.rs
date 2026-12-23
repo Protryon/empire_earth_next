@@ -217,7 +217,8 @@ impl CampaignHost for Driver {
         self.show(6, true);
         self.show(5, true);
     }
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent) {
+    fn set_trigger(&mut self, control: CampaignControl, trigger: CampaignTrigger, event: CampaignEvent) {
+        let control = control.number();
         let trigger = match trigger {
             CampaignTrigger::SelectionChanged => 0x3eb,
             CampaignTrigger::ButtonUp => 0x3f0,
@@ -403,13 +404,14 @@ impl IntroHost for Driver {
         }
         self.show(8, text.is_some());
     }
-    fn show_button(&mut self, control: u32, visible: bool) {
-        self.show(control, visible);
+    fn show_button(&mut self, control: IntroControl, visible: bool) {
+        self.show(control.number(), visible);
     }
     fn enable_buttons(&mut self) {
         self.line("groupenable");
     }
-    fn show_background(&mut self, id: u32, visible: bool) {
+    fn show_background(&mut self, background: IntroBackground, visible: bool) {
+        let id = background as u32;
         assert!(self.backgrounds.contains_key(&(19, id as i32)));
         self.line(&format!("visibility 19:{id} {}", visible as u8));
     }

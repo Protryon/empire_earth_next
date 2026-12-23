@@ -74,23 +74,43 @@ pub const EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM: u32 = 0x196; // the campaign
 #[cfg(test)]
 pub const EE_SCREENS_GAME_CS_SET_DIFFICULTY: u32 = 0x19a; // (level) the campaign's, the game's and the options'
 
-/// The forms.
-// the controls (ee/EEUIManager.h), backgrounds and strings (ee/EEStringIDs.h)
-const SC_SI_MAP_BUTTON: u32 = 0;
-const SC_SI_MOVIE_BUTTON: u32 = 4;
-const SC_SI_START_BUTTON: u32 = 5;
-pub(crate) const SC_SI_TEXT: u32 = 7;
-pub(crate) const SC_SI_TITLE: u32 = 8;
-pub(crate) const SC_CS_SCENARIOS: u32 = 2;
-pub(crate) const SC_CS_DESCRIPTION: u32 = 4;
-pub(crate) const SC_CS_DIFFICULTY_LABEL: u32 = 5;
-pub(crate) const SC_CS_DIFFICULTY: u32 = 6;
-const SC_CS_START: u32 = 7;
-const SC_CS_BACK: u32 = 8;
-pub(crate) const SC_CS_CAMPAIGNS: u32 = 9;
-pub(crate) const SC_CS_PROGRESS: u32 = 10;
-const SC_BACKGROUND_TEXT: u32 = 0x49;
-const SC_BACKGROUND_81: u32 = 0x81;
+crate::menu::menu_event::screen_events! {
+    /// The controls of the campaign scenario select form, by their `dbuicontrols` numbers.
+    pub(crate) enum CampaignControl {
+        Title = 0,
+        ScenariosLabel = 1,
+        Scenarios = 2,
+        DescriptionLabel = 3,
+        Description = 4,
+        DifficultyLabel = 5,
+        Difficulty = 6,
+        Start = 7,
+        Back = 8,
+        /// The custom campaign list.
+        Campaigns = 9,
+        Progress = 10,
+    }
+}
+
+crate::menu::menu_event::screen_events! {
+    /// The controls of the scenario intro form that its events show, hide or write.
+    pub(crate) enum IntroControl {
+        Map = 0,
+        Movie = 4,
+        Start = 5,
+        Text = 7,
+        Title = 8,
+    }
+}
+
+/// The intro's backgrounds that its events show and hide, by their `dbuiback` numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IntroBackground {
+    /// Behind the text.
+    Upper = 73,
+    HelpText = 129,
+}
+
 const SC_IDS_MENU_BRIEFING: u32 = 7075;
 const SC_IDS_MENU_HISTORY: u32 = 7076;
 const SC_IDS_MENU_HINTS: u32 = 7077;
@@ -168,7 +188,7 @@ pub(crate) trait CampaignHost: CampaignView {
 
     fn show_difficulty(&mut self);
     /// The event of a list's or the box's selection, or of a button's press.
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent);
+    fn set_trigger(&mut self, control: CampaignControl, trigger: CampaignTrigger, event: CampaignEvent);
     fn clear_scenarios(&mut self);
     fn append_scenario(&mut self, text: &[u8]);
     fn scenario_count(&mut self) -> u32;
@@ -238,9 +258,9 @@ pub(crate) trait IntroHost: IntroView {
 
     /// The page's heading, hidden without a text.
     fn show_title(&mut self, text: Option<&[u8]>);
-    fn show_button(&mut self, control: u32, visible: bool);
+    fn show_button(&mut self, control: IntroControl, visible: bool);
     fn enable_buttons(&mut self);
-    fn show_background(&mut self, id: u32, visible: bool);
+    fn show_background(&mut self, background: IntroBackground, visible: bool);
     fn set_tab_stop(&mut self, stop: u32);
     fn set_text(&mut self, text: &[u8]);
     fn clear_text(&mut self);
@@ -436,7 +456,7 @@ fn page(host: &mut impl IntroHost, page: IntroPage, world: &mut World) {
     };
     let text = host.string(title, world);
     host.show_title(Some(&text));
-    host.show_background(SC_BACKGROUND_TEXT, true);
+    host.show_background(IntroBackground::Upper, true);
     if page == IntroPage::Briefing {
         host.set_tab_stop(1);
     }
@@ -452,11 +472,11 @@ pub(crate) fn campaign_event(host: &mut impl CampaignHost, event: CampaignEvent,
             let built_in = host.built_in(&name, world);
             host.show_difficulty();
             for (control, trigger, code) in [
-                (SC_CS_CAMPAIGNS, CampaignTrigger::SelectionChanged, CampaignEvent::SelectCampaign),
-                (SC_CS_SCENARIOS, CampaignTrigger::SelectionChanged, CampaignEvent::SelectScenario),
-                (SC_CS_DIFFICULTY, CampaignTrigger::SelectionChanged, CampaignEvent::Difficulty),
-                (SC_CS_START, CampaignTrigger::ButtonUp, CampaignEvent::Start),
-                (SC_CS_BACK, CampaignTrigger::ButtonUp, CampaignEvent::Back),
+                (CampaignControl::Campaigns, CampaignTrigger::SelectionChanged, CampaignEvent::SelectCampaign),
+                (CampaignControl::Scenarios, CampaignTrigger::SelectionChanged, CampaignEvent::SelectScenario),
+                (CampaignControl::Difficulty, CampaignTrigger::SelectionChanged, CampaignEvent::Difficulty),
+                (CampaignControl::Start, CampaignTrigger::ButtonUp, CampaignEvent::Start),
+                (CampaignControl::Back, CampaignTrigger::ButtonUp, CampaignEvent::Back),
             ] {
                 host.set_trigger(control, trigger, code);
             }
@@ -536,7 +556,7 @@ pub(crate) fn intro_event(
         IntroEvent::Map => {
             host.show_title(None);
             host.clear_text();
-            host.show_background(SC_BACKGROUND_TEXT, false);
+            host.show_background(IntroBackground::Upper, false);
         }
         IntroEvent::Close => {
             // the briefing's blinking and sound stopped, the map backdrop dropped
@@ -573,13 +593,13 @@ pub(crate) fn intro_event(
             // sound or the briefing; no media: start at once
             state.borrow_mut().sound = None;
             host.show_map();
-            host.show_background(SC_BACKGROUND_81, false);
+            host.show_background(IntroBackground::HelpText, false);
             let map = host.open_map();
-            host.show_button(SC_SI_MAP_BUTTON, map);
+            host.show_button(IntroControl::Map, map);
             let sound = host.open_sound();
-            host.show_button(SC_SI_MOVIE_BUTTON, sound);
+            host.show_button(IntroControl::Movie, sound);
             let flags = host.flags(world);
-            host.show_button(SC_SI_START_BUTTON, !flags.in_game);
+            host.show_button(IntroControl::Start, !flags.in_game);
             let next = if !flags.in_game && !flags.loading {
                 IntroEvent::Movie
             } else {
@@ -668,9 +688,9 @@ mod tests {
 
     impl IntroHost for Sounds {
         fn show_title(&mut self, _: Option<&[u8]>) {}
-        fn show_button(&mut self, _: u32, _: bool) {}
+        fn show_button(&mut self, _: IntroControl, _: bool) {}
         fn enable_buttons(&mut self) {}
-        fn show_background(&mut self, _: u32, _: bool) {}
+        fn show_background(&mut self, _: IntroBackground, _: bool) {}
         fn set_tab_stop(&mut self, _: u32) {}
         fn set_text(&mut self, _: &[u8]) {}
         fn clear_text(&mut self) {}
