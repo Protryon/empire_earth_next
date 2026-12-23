@@ -330,7 +330,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
-    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
+    let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_form());
     crate::hud::main_group_ffi::selected_unit(group, sim_world).map(|unit| unit.0)
 }
 
@@ -425,7 +425,7 @@ pub(crate) fn sc_hk_reset_saved(sim_world: &mut ee_sim::World) {
 
 /// `MGF(form)->SetUIState(state)`.
 pub(crate) fn sc_mg_set_ui_state(
-    form: usize,
+    form: Option<FormKey>,
     mode: crate::input::mouse_modes::MouseMode,
     sim_world: &mut ee_sim::World,
 ) {
@@ -433,7 +433,7 @@ pub(crate) fn sc_mg_set_ui_state(
 }
 
 /// `MGF(form)->SetEntityGroup(group)`.
-pub(crate) fn sc_mg_entity_group(form: usize, group: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn sc_mg_entity_group(form: Option<FormKey>, group: u32, sim_world: &mut ee_sim::World) {
     crate::ui_host::ui14a_direct::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
         main_form_ffi::ee_screens_main_form_entity_group(call, group as i32 as i64, sim_world);
     });
@@ -969,7 +969,7 @@ pub(crate) fn mf_wall_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let Some(wall) = crate::hud::main_form_fields::wall(form) else { return };
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
-        crate::ui_runtime::ui_objects::main_game_word(),
+        crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.mWall = Some(wall),
         |c| main_form_ffi::ee_screens_wall_update(c, x, y, sim_world),
     );
@@ -981,7 +981,7 @@ pub(crate) fn mf_gate_update(call: &FormCallHead, sim_world: &mut ee_sim::World)
     let Some(gate) = crate::hud::main_form_fields::gate(form) else { return };
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
-        crate::ui_runtime::ui_objects::main_game_word(),
+        crate::ui_runtime::ui_objects::main_game_form(),
         |o| o.mGate = Some(gate),
         |c| main_form_ffi::ee_screens_gate_update(c, x, y, sim_world),
     );
@@ -1282,7 +1282,7 @@ pub(crate) fn mg_mode(group: usize) -> crate::hud::command_panel::PanelMode {
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {
     if let Some(owner) = with_group(group, |g| g.owner) {
-        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).clear(2);
+        crate::input::hud_shortcuts::live::Shortcuts::for_owner(Some(owner)).clear(2);
     }
 }
 
@@ -1301,7 +1301,7 @@ pub(crate) fn mg_research_queued(
 
 pub(crate) fn mg_add_hot_key(group: usize, key: HotKey) {
     if let Some(owner) = with_group(group, |g| g.owner) {
-        crate::input::hud_shortcuts::live::Shortcuts::for_owner(owner).copy_command(key);
+        crate::input::hud_shortcuts::live::Shortcuts::for_owner(Some(owner)).copy_command(key);
     }
 }
 
@@ -1339,11 +1339,11 @@ pub(crate) fn mg_box_fill(group: usize, unit: Option<UnitHandle>, sim_world: &ee
     );
 }
 
-pub(crate) fn mfb_group_main(form: usize) {
+pub(crate) fn mfb_group_main(form: Option<FormKey>) {
     crate::hud::main_form_fields::replace_group(form, true);
 }
 
-pub(crate) fn mfb_group_delete(form: usize) {
+pub(crate) fn mfb_group_delete(form: Option<FormKey>) {
     crate::hud::main_form_fields::replace_group(form, false);
 }
 
@@ -1627,7 +1627,7 @@ pub(crate) fn uim_verify(line: u32) {
 
 /// `((EEUIFMainGame*)main)->ShowInformation(info)`.
 pub(crate) fn uim_show_information(
-    main: usize,
+    main: Option<FormKey>,
     info: usize,
     dialog: crate::ui_runtime::ui_objects::QueuedDialog,
     sim_world: &mut ee_sim::World,
@@ -1635,7 +1635,7 @@ pub(crate) fn uim_show_information(
     crate::iced_ui::hud_model::dialog::select(info, dialog.worker);
     crate::ui_host::ui14a_direct::with_form_args(
         crate::sim_world::WorldScope::outputs(sim_world),
-        main as usize,
+        main,
         |fc| fc.mMessage = Some(dialog.message),
         |call| crate::hud::main_form_ffi::ee_screens_main_form_show_information(call, sim_world),
     );
@@ -1687,7 +1687,7 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
 pub(crate) fn mg_hot_key_copy(group: usize, key: HotKey) -> HotKey {
-    let owner = with_group(group, |g| g.owner).unwrap_or_default();
+    let owner = with_group(group, |g| g.owner);
     crate::ui_runtime::game_event::shortcuts::copy(owner, Some(key))
 }
 

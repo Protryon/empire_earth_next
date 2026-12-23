@@ -36,9 +36,9 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
 fn cancel_load(sim_world: &ee_sim::World) {
     let c = &mut Ffi;
     let back = if c.game_screen_active(sim_world) {
-        crate::ui_runtime::ui_objects::main_game_word()
+        crate::ui_runtime::ui_objects::main_game_form()
     } else {
-        crate::ui_runtime::ui_objects::editor_word()
+        crate::ui_runtime::ui_objects::editor_form()
     };
     c.ev_open_form(back);
 }

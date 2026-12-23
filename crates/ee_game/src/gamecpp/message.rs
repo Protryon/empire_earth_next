@@ -400,7 +400,7 @@ pub(super) fn apply_selection(
 ) {
     let local = input.recall().and_then(|recall| {
         let pl = player_by_slot(i64::from(recall.slot), sim_world);
-        let form = crate::ui_runtime::ui_objects::main_game_word();
+        let form = crate::ui_runtime::ui_objects::main_game_form();
         let panel = crate::hud::main_form_fields::main_group_key(form);
         (pl != 0 && recall.slot == super::records::player_rts(current(sim_world), sim_world).mSlot).then_some((
             pl,

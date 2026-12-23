@@ -2,6 +2,7 @@
 //! form call that owns the slot.
 
 use crate::rts::mouse::PointerShape;
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::TechNodeId;
 use ee_sim::World;
 
@@ -295,7 +296,7 @@ impl ButtonHost for LiveHost<'_, '_> {
 }
 
 pub(crate) fn dispatch_live_click(
-    form: usize,
+    form: Option<FormKey>,
     target: CommandTarget,
     last_error: &mut u32,
     right_button: bool,
@@ -313,7 +314,7 @@ pub(crate) fn dispatch_live_click(
 }
 
 pub(crate) fn hud_command_help(target: CommandTarget, sim_world: &mut World) -> String {
-    game::with_form_call(WorldScope::outputs(sim_world), crate::ui_runtime::ui_objects::main_game_word(), |call| {
+    game::with_form_call(WorldScope::outputs(sim_world), crate::ui_runtime::ui_objects::main_game_form(), |call| {
         let mut host = LiveHost { call, target, last_error: &mut 0, face: CommandFace::default() };
         String::from_utf8_lossy(&help_bytes(&mut host, sim_world)).into_owned()
     })

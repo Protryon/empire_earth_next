@@ -28,12 +28,12 @@ impl<'a, C: Cpp> Messages<'a, C> {
         Self(GameHost { c, ui })
     }
 
-    /// The main game form (0 without the UI manager).
-    fn main_form(&mut self) -> usize {
+    /// The main game form (`None` without the UI manager).
+    fn main_form(&mut self) -> Option<FormKey> {
         if self.0.c.uim_has_manager() {
             self.0.c.uim_main_form()
         } else {
-            0
+            None
         }
     }
 
@@ -175,7 +175,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         self.update_hud(HudUpdate::BackgroundMedia { only_if_visible: true }, world);
     }
     fn refresh_group(&mut self) {
-        crate::hud::main_form_fields::with_fields(ui_objects::main_game_word(), |r| r.mRefreshGroup = true);
+        crate::hud::main_form_fields::with_fields(ui_objects::main_game_form(), |r| r.mRefreshGroup = true);
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         self.update_hud(HudUpdate::IconBar, world);
@@ -193,7 +193,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
 
     fn show_information(&mut self, key: usize, dialog: &QueuedDialog, world: &mut World) {
-        self.0.c.uim_show_information(ui_objects::main_game_word(), key, dialog.clone(), world);
+        self.0.c.uim_show_information(ui_objects::main_game_form(), key, dialog.clone(), world);
     }
     fn log_dialog(&mut self, dialog: &QueuedDialog) {
         crate::menu::chat_log_ffi::log_dialog(self.0.ui.owner, &dialog.message);
@@ -202,7 +202,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
         crate::menu::question_answers_ffi::run(answer, world);
     }
     fn show_chat(&mut self, line: &ChatLogEntry) {
-        if self.main_form() != 0 {
+        if self.main_form().is_some() {
             let name = String::from_utf8_lossy(&line.name).into_owned();
             let text = String::from_utf8_lossy(&line.text).into_owned();
             iced_ui::hud_model::chat::post(name, text, line.colour, line.time);
@@ -213,7 +213,7 @@ impl<C: Cpp> MessageHost for Messages<'_, C> {
     }
 
     fn process_event(&mut self, event: &UiEvent, world: &mut World) {
-        event.process(0, None, world);
+        event.process(None, None, world);
     }
     fn quick_load(&mut self, world: &mut World) {
         // The editor owns the shared quick-save file. Loading reads from
@@ -305,7 +305,7 @@ mod tests {
             h.update_icon_bar(w);
             assert!(posts.icon_bar_once());
         });
-        assert_eq!(calls, "uim_has_manager()\nuim_main_form()\nhud_update(8, IconBar)");
+        assert_eq!(calls, "uim_has_manager()\nuim_main_form()\nhud_update(Some(FormKey(8)), IconBar)");
     }
 
     #[test]

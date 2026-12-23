@@ -11,12 +11,13 @@ use crate::iced_ui::hud_model;
 use crate::input::hud_shortcuts::live::Shortcuts;
 use crate::input::mouse_modes::MouseMode;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::World;
 
 pub(crate) struct Panel {
     group: usize,
     /// The main game form's key.
-    form: usize,
+    form: FormKey,
 }
 
 impl main_group_calls::CommandPanel for Panel {
@@ -84,7 +85,7 @@ impl GroupHost for Panel {
     }
 
     fn ui_state(&mut self) -> MouseMode {
-        with_fields(self.form, |fields| fields.mUIState).unwrap_or_default()
+        with_fields(Some(self.form), |fields| fields.mUIState).unwrap_or_default()
     }
     fn in_cinematic(&mut self, world: &World) -> bool {
         hud_views::in_cinematic(world)
@@ -218,7 +219,7 @@ impl GroupHost for Panel {
         });
     }
     fn remove_command_hot_keys(&mut self) {
-        Shortcuts::for_owner(self.form).clear(2);
+        Shortcuts::for_owner(Some(self.form)).clear(2);
     }
     fn has_hot_key(&mut self, command: Command) -> bool {
         Ffi.mg_object_has_hot_key(command.button())

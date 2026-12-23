@@ -25,8 +25,8 @@ pub(crate) fn uim_capture_delete(capture: usize) {
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
 
 /// Only the registered allocation can be destroyed, even during a recursive callback.
-pub(crate) fn drop_form(form: usize, sim_world: &mut ee_sim::World) {
-    let Some(state) = world_form::get_by_key(form) else { return };
+pub(crate) fn drop_form(form: Option<FormKey>, sim_world: &mut ee_sim::World) {
+    let Some(state) = world_form::find(form) else { return };
     if !state.begin_destroy() {
         return;
     }
@@ -43,10 +43,10 @@ pub(crate) fn new_hud(
     owner: &'static crate::sim_world::WorldCell,
     session: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     sim_world: &mut ee_sim::World,
-) -> usize {
+) -> FormKey {
     let form = world_form::register_hud(data, owner, session);
     crate::hud::main_form_ffi::construct(form, sim_world);
-    form.get()
+    form
 }
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
@@ -60,7 +60,7 @@ pub(crate) fn um_new_editor(manager: crate::ui_runtime::ui_objects::ManagerKey, 
         fields.set_editor_form(Some(form));
     } else {
         // Construction may reenter teardown. Do not attach to a replacement manager.
-        drop_form(form.get(), sim_world);
+        drop_form(Some(form), sim_world);
     }
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn ui_manager_delete(
     if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }
-    drop_form(FormKey::word(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME)), sim_world);
+    drop_form(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME), sim_world);
     crate::ui_runtime::world_stack::reset();
     // World forms release their private copies before the shared database bindings.
     crate::input::hotkeyobj::delete_all();

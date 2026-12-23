@@ -569,7 +569,7 @@ impl PhysicsStatus {
 
 /// Access the current HUD only for the duration of the field operation.
 pub fn with_main_form<R>(f: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> R) -> Option<R> {
-    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_word(), f)
+    crate::hud::main_form_fields::with_fields(crate::ui_runtime::ui_objects::main_game_form(), f)
 }
 
 /// A copy of `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).

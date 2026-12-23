@@ -9,6 +9,7 @@ use crate::ui_host::game_cpp::{
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL, IntroFlag, PlayerInformation,
 };
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
 
 pub(crate) fn boot_refuse<C: Cpp + ?Sized>(c: &mut C, player: &LobbyPlayer) {
@@ -393,7 +394,7 @@ pub(crate) fn go_to_scenario_load<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee
     c.save_main_game_form();
 }
 
-pub(crate) fn mg_clear_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_clear_ghosts<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     c.sc_mg_clear_ghosts(form, sim_world);
 }
 
@@ -434,7 +435,7 @@ pub(crate) fn mg_shift<C: Cpp + ?Sized>(c: &mut C, pressed: bool, sim_world: &mu
 
 pub(crate) fn mg_to_editor<C: Cpp + ?Sized>(
     c: &mut C,
-    form: usize,
+    form: Option<FormKey>,
     sim_world: &mut ee_sim::World,
     world_cell: &crate::sim_world::WorldCell,
 ) -> u32 {
@@ -558,7 +559,7 @@ pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.key_shift_value() as u32
 }
 
-pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> bool {
+pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>) -> bool {
     c.sc_ch_mouse_inside(form)
 }
 
@@ -566,13 +567,13 @@ pub(crate) fn cl_unpause<C: Cpp + ?Sized>(c: &mut C) {
     c.sc_cl_unpause();
 }
 
-pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: usize, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_clear_gate_ghosts<C: Cpp + ?Sized>(c: &mut C, form: Option<FormKey>, sim_world: &mut ee_sim::World) {
     c.sc_mg_clear_gate_ghosts(form, sim_world);
 }
 
 pub(crate) fn mg_set_ui_state<C: Cpp + ?Sized>(
     c: &mut C,
-    form: usize,
+    form: Option<FormKey>,
     mode: crate::input::mouse_modes::MouseMode,
     sim_world: &mut ee_sim::World,
 ) {
@@ -587,7 +588,12 @@ pub(crate) fn mg_show_dialog<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.sc_mg_show_dialog()
 }
 
-pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(c: &mut C, form: usize, group: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn mg_entity_group<C: Cpp + ?Sized>(
+    c: &mut C,
+    form: Option<FormKey>,
+    group: u32,
+    sim_world: &mut ee_sim::World,
+) {
     c.sc_mg_entity_group(form, group, sim_world);
 }
 
@@ -715,7 +721,7 @@ pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
     use crate::iced_ui::hud::{CTL_BRIEFING, CTL_LARGE_SCEN_BRIEFING_ALERT};
     let form = c.sci_main_form();
     c.sci_set_info_blinking(form, blinking);
-    if form != 0 {
+    if form.is_some() {
         c.hud_blink(CTL_BRIEFING, blinking);
         c.hud_visible(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);
         c.hud_blink(CTL_LARGE_SCEN_BRIEFING_ALERT, blinking);

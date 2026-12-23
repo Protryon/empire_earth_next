@@ -336,7 +336,7 @@ mod tests {
             let (op, [a, b, c, d]) = request.host_fields();
             let expected = crate::ui_host::game_calls::replay::call(
                 &mut recorded,
-                0,
+                None,
                 op,
                 a,
                 b,

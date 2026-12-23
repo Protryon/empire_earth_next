@@ -266,7 +266,7 @@ impl UnitHost for Host<'_> {
         use crate::hud::main_form_ffi::{ee_screens_gate_update, ee_screens_wall_update};
         crate::ui_host::ui14a_direct::with_form_call(
             crate::sim_world::WorldScope::outputs(sim_world),
-            crate::ui_runtime::ui_objects::main_game_word(),
+            crate::ui_runtime::ui_objects::main_game_form(),
             |call| match tool {
                 BuildTool::Wall => {
                     call.o.mWall = Some(self.tools.wall.clone());

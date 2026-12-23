@@ -14,6 +14,7 @@
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
+use crate::ui_runtime::world_form::FormKey;
 use ee_sim::ids::UnitHandle;
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
@@ -225,7 +226,7 @@ pub(crate) fn mark_hidden_moved(sim_world: &ee_sim::World) {
 
 // ---- the main game form's flags
 
-pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
+pub(crate) fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) {
     crate::hud::main_form_fields::with_fields(form, |r| r.mInfoBlinking = blinking);
 }
 

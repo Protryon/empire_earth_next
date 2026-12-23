@@ -72,7 +72,7 @@ pub(crate) fn ui_swap_to_scenario_editor(sim_world: &mut ee_sim::World) {
 /// `gUIManager->GetMainGameForm()->SetUIState(state)`.
 pub(crate) fn main_form_set_ui_state(mode: crate::input::mouse_modes::MouseMode, sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
-    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_word(), mode, sim_world);
+    crate::hud::main_form_ffi::set_ui_state_of(crate::ui_runtime::ui_objects::main_game_form(), mode, sim_world);
     #[cfg(test)]
     let _ = mode;
 }

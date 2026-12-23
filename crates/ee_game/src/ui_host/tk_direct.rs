@@ -9,6 +9,7 @@
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::ui_host::game_cpp::EeScreensShimText;
 use crate::ui_host::str_direct;
+use crate::ui_runtime::world_form::FormKey;
 
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -141,11 +142,11 @@ pub(crate) fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) {
     }
 }
 
-fn rec_form(rec: &FormCallHead) -> usize {
+fn rec_form(rec: &FormCallHead) -> Option<FormKey> {
     rec.o.mForm
 }
 pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
-    if let Some(form) = crate::ui_runtime::world_form::get_by_key(rec_form(rec)) {
+    if let Some(form) = crate::ui_runtime::world_form::find(rec_form(rec)) {
         form.set_tooltip_shadow(value);
     }
 }

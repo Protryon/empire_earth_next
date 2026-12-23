@@ -1229,7 +1229,7 @@ impl WorldCell {
                 }
                 Output::TechMedia(ee_sim::tech::node_media::Media::Sleep) => ee_base::plat_core::time::sleep(1),
                 Output::RefreshGroup => {
-                    if crate::ui_runtime::ui_objects::main_game_word() != 0 {
+                    if crate::ui_runtime::ui_objects::main_game_form().is_some() {
                         crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
                     }
                 }

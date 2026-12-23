@@ -216,7 +216,7 @@ impl<C: Cpp> CivGame for Host<C> {
         self.io.cbh_set_blink_flag(blinking);
     }
     fn has_main_form(&mut self) -> bool {
-        self.io.sci_main_form() != 0
+        self.io.sci_main_form().is_some()
     }
     fn set_main_control_blinking(&mut self, control: MainControl, blinking: bool) {
         self.io.hud_blink(main_control(control), blinking);

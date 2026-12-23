@@ -5,6 +5,7 @@ use crate::hud::command_panel::PanelMode;
 use crate::hud::main_form::HotKeyMode;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use crate::ui_runtime::world_form::FormKey;
 use core::fmt;
 use ee_base::fs::FileHandle;
 use ee_base::math::types::Ge2DPoint;
@@ -289,6 +290,7 @@ plain_args!(
     ArchiveKey,
     SoundObjectHandle,
     ManagerKey,
+    Option<FormKey>,
     UiEvent,
     Option<UiEvent>,
     Option<u32>,
@@ -398,6 +400,14 @@ macro_rules! rets {
     ($($t:ty),*) => { $(impl ShimRet for $t { fn from_fake(v: i64) -> Self { v as $t } })* };
 }
 rets!(u8, u32, i32, u64, i64, usize, isize, f32);
+
+/// The fake's answer is the form's number (0: none).
+#[cfg(test)]
+impl ShimRet for Option<FormKey> {
+    fn from_fake(v: i64) -> Self {
+        FormKey::from_word(v as usize)
+    }
+}
 
 /// The fake's answer is the handle's number (0: none).
 #[cfg(test)]
@@ -618,8 +628,8 @@ recorded_calls! {
     fn hot_key_new() -> usize;
     fn hot_key_set_key(key: usize, code: u32);
     fn hot_key_set_just_pressed(key: usize, event: Option<UiEvent>);
-    fn chat_set_enter_trigger(form: usize, event: Option<UiEvent>);
-    fn form_add_hot_key(form: usize, key: usize);
+    fn chat_set_enter_trigger(form: Option<FormKey>, event: Option<UiEvent>);
+    fn form_add_hot_key(form: Option<FormKey>, key: usize);
     fn hot_key_delete(key: usize);
 
     fn upb_disabled(button: usize) -> bool;
@@ -885,7 +895,7 @@ shims! {
     fn player_event_new() -> usize = ui15a_direct::player_event_new;
     @world_cell: &crate::sim_world::WorldCell; fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: usize) = uit_direct::sc_mg_clear_ghosts;
+    @sim_world: &mut ee_sim::World; fn sc_mg_clear_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_ghosts;
     fn spec_delete_file(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_delete_file;
     fn spec_create(spec: FileHandle) = fs_direct::spec_create;
     fn spec_fopen_append(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::spec_fopen_append;
@@ -1167,7 +1177,7 @@ shims! {
     fn comms_start_loading() = es_direct::send_scenario_start_loading;
     @sim_world: &ee_sim::World; fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     @sim_world: &ee_sim::World; fn game_screen_active() -> bool = uit_direct::game_screen_active;
-    fn um_editor_form(manager: ManagerKey) -> usize = obj_direct::um_editor_form;
+    fn um_editor_form(manager: ManagerKey) -> Option<FormKey> = obj_direct::um_editor_form;
     @sim_world: &mut ee_sim::World; fn um_new_editor(manager: ManagerKey) = ui_make::um_new_editor;
     @sim_world: &mut ee_sim::World; fn um_delete_editor(manager: ManagerKey) = ui_make::um_delete_editor;
     fn um_clear_editor(manager: ManagerKey) = uit_direct::um_clear_editor;
@@ -1252,7 +1262,7 @@ shims! {
     fn mg_hot_key_pressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_pressed_event;
     fn mg_hot_key_unpressed_event(key: HotKey, event: Option<UiEvent>) = tk_direct::mg_hot_key_unpressed_event;
     // the screen events with arguments (cpp_events.rs)
-    fn ev_open_form(form: usize) -> i32 = ui14a_direct::ev_open_form;
+    fn ev_open_form(form: Option<FormKey>) -> i32 = ui14a_direct::ev_open_form;
     @sim_world: &mut ee_sim::World; fn ev_timer_expired() -> i32 = crate::civilization::civ_whole_ffi::ee_screens_cb_timer_expired;
     @sim_world: &ee_sim::World; fn ev_end_cinematic() = ui14a_direct::ev_end_cinematic;
     @sim_world: &mut ee_sim::World; fn mg_saved_groups_reset() = ui15a_direct::mg_saved_groups_reset;
@@ -1465,13 +1475,13 @@ shims! {
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     @sim_world: &mut ee_sim::World; fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
-    fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
+    fn sc_ch_mouse_inside(form: Option<FormKey>) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
-    @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
-    @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: usize, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
+    @sim_world: &mut ee_sim::World; fn sc_mg_clear_gate_ghosts(form: Option<FormKey>) = uit_direct::sc_mg_clear_gate_ghosts;
+    @sim_world: &mut ee_sim::World; fn sc_mg_set_ui_state(form: Option<FormKey>, mode: MouseMode) = ui15a_direct::sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: PointerShape) = crate::rts::mouse::set_pointer;
     fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
-    @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: usize, group: u32) = ui15a_direct::sc_mg_entity_group;
+    @sim_world: &mut ee_sim::World; fn sc_mg_entity_group(form: Option<FormKey>, group: u32) = ui15a_direct::sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = es_direct::sc_mg_set_hidden_mode;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn sc_mg_set_camera_mode(mode: u32) = scr_rec::sc_mg_set_camera_mode;
     @world_cell: &crate::sim_world::WorldCell; fn sc_mg_zoom_style() = scr_rec::sc_mg_zoom_style;
@@ -1678,10 +1688,10 @@ shims! {
     fn sh_line_direction_y() -> f32 = obj_direct::sh_line_direction_y;
     fn sh_line_direction_z() -> f32 = obj_direct::sh_line_direction_z;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
-    fn sci_main_form() -> usize = scr_direct::sci_main_form;
+    fn sci_main_form() -> Option<FormKey> = scr_direct::sci_main_form;
     fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
     fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
-    fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
+    fn sci_set_info_blinking(form: Option<FormKey>, blinking: bool) = scr_rec::sci_set_info_blinking;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     @sim_world: &ee_sim::World; fn up_unit_type(unit: UnitHandle) -> i64 = ui14a_direct::up_unit_type;
     @sim_world: &ee_sim::World; fn up_class_exists(unit_type: i64) -> bool = ui14a_direct::up_class_exists;
@@ -1811,8 +1821,8 @@ shims! {
     @sim_world: &mut ee_sim::World; fn uim_resize_menu() = ui14a_direct::uim_resize_menu;
     @sim_world: &mut ee_sim::World; fn uim_screen_active() = uit_direct::uim_screen_active;
     fn uim_has_manager() -> bool = uit_globals::uim_has_manager;
-    fn uim_main_form() -> usize = obj_direct::uim_main_form;
-    @sim_world: &mut ee_sim::World; fn hud_update(main: usize, update: crate::hud::main_form::HudUpdate) = crate::hud::main_form_ffi::apply_update;
+    fn uim_main_form() -> Option<FormKey> = obj_direct::uim_main_form;
+    @sim_world: &mut ee_sim::World; fn hud_update(main: Option<FormKey>, update: crate::hud::main_form::HudUpdate) = crate::hud::main_form_ffi::apply_update;
     fn uim_gfx_post_pause() -> bool = gfx_direct::uim_post_pause;
     fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = gfx_direct::post_resume;
@@ -1824,7 +1834,7 @@ shims! {
     fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
     fn uim_verify(line: u32) = ui15a_direct::uim_verify;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;
-    @sim_world: &mut ee_sim::World; fn uim_show_information(main: usize, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
+    @sim_world: &mut ee_sim::World; fn uim_show_information(main: Option<FormKey>, key: usize, dialog: crate::ui_runtime::ui_objects::QueuedDialog) = ui15a_direct::uim_show_information;
     @sim_world: &ee_sim::World; fn uim_show_epoch_name() = ui_direct::show_epoch_name;
     fn uim_show_loading_text(text: i32) = ui_direct::show_loading_text;
     @sim_world: &mut ee_sim::World; fn uim_update_lobby(update: crate::ui_runtime::ui_thread::LobbyUpdate) = crate::ui_runtime::ui_thread_ffi::update_lobby;
@@ -1876,16 +1886,16 @@ shims! {
     fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
     fn civc_name_length() -> u32 = str_direct::civc_name_length;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
-    fn mfb_group_main(form: usize) = ui15a_direct::mfb_group_main;
+    fn mfb_group_main(form: Option<FormKey>) = ui15a_direct::mfb_group_main;
     fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
-    fn mfb_scroll_dereference(form: usize) = obj_direct::mfb_scroll_dereference;
-    fn mfb_mouse_click_dereference(form: usize) = obj_direct::mfb_mouse_click_dereference;
-    fn mfb_lasso_dereference(form: usize) = obj_direct::mfb_lasso_dereference;
-    fn mfb_group_delete(form: usize) = ui15a_direct::mfb_group_delete;
-    fn mfb_poll_delete(form: usize) = ui14a_direct::mfb_poll_delete;
-    fn mfb_build_dereference(form: usize) = obj_direct::mfb_build_dereference;
-    fn mfb_calamity_dereference(form: usize) = obj_direct::mfb_calamity_dereference;
-    fn mfb_unit_hack_delete(form: usize) = ui14a_direct::mfb_unit_hack_delete;
+    fn mfb_scroll_dereference(form: Option<FormKey>) = obj_direct::mfb_scroll_dereference;
+    fn mfb_mouse_click_dereference(form: Option<FormKey>) = obj_direct::mfb_mouse_click_dereference;
+    fn mfb_lasso_dereference(form: Option<FormKey>) = obj_direct::mfb_lasso_dereference;
+    fn mfb_group_delete(form: Option<FormKey>) = ui15a_direct::mfb_group_delete;
+    fn mfb_poll_delete(form: Option<FormKey>) = ui14a_direct::mfb_poll_delete;
+    fn mfb_build_dereference(form: Option<FormKey>) = obj_direct::mfb_build_dereference;
+    fn mfb_calamity_dereference(form: Option<FormKey>) = obj_direct::mfb_calamity_dereference;
+    fn mfb_unit_hack_delete(form: Option<FormKey>) = ui14a_direct::mfb_unit_hack_delete;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
     fn civm_file_open(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_file_open;
     fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;

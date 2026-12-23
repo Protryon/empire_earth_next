@@ -6,7 +6,7 @@ use crate::ui_host::game_cpp::Fake;
 const FORM: usize = 0x100;
 
 fn run(fake: &mut Fake, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> Option<u32> {
-    call(fake, FORM, op, a, b, c, 0, sim_world, crate::sim_world::cell())
+    call(fake, FormKey::from_word(FORM), op, a, b, c, 0, sim_world, crate::sim_world::cell())
 }
 
 #[test]

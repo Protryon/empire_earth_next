@@ -21,6 +21,7 @@ use ee_base::fs::ResultCode as _;
 // ---- the helpers
 
 use crate::ui_runtime::ui_objects::UiSignal;
+use crate::ui_runtime::world_form::FormKey;
 
 // ---- the lobby options' lock
 
@@ -152,7 +153,7 @@ static SAVED_MAIN_FORM: AtomicUsize = AtomicUsize::new(0);
 
 /// `gSavedMainGameForm = gUIManager->GetMainGameForm()`.
 pub fn save_main_game_form() {
-    SAVED_MAIN_FORM.store(crate::ui_runtime::ui_objects::main_game_word(), Ordering::Relaxed);
+    SAVED_MAIN_FORM.store(FormKey::word(crate::ui_runtime::ui_objects::main_game_form()), Ordering::Relaxed);
 }
 
 /// `gSavedMainGameForm = NULL`.
@@ -167,8 +168,7 @@ pub fn gv_saved_main_form() -> bool {
 
 /// `gUserInterface->OpenForm(gSavedMainGameForm)`.
 pub fn rc_open_saved_main_form() {
-    UiSignal::OpenForm(crate::ui_runtime::world_form::FormKey::from_word(SAVED_MAIN_FORM.load(Ordering::Relaxed)))
-        .post();
+    UiSignal::OpenForm(FormKey::from_word(SAVED_MAIN_FORM.load(Ordering::Relaxed))).post();
 }
 
 // The recorded EE1 menu calls have no service in AoC.
