@@ -78,7 +78,7 @@ impl<T: Numbered + ?Sized> MainGameHost for T {
         in_editor() -> bool = EE_SCREENS_GAME_IN_EDITOR, 0, 0, |r| r != 0;
         has_player(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_HAS_PLAYER, 0, 0, |r| r != 0;
         airport_selected(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_AIRPORT_SELECTED, 0, 0, |r| r != 0;
-        hot_key_mode(_world: &ee_sim::World) -> HotKeyMode = EE_SCREENS_GAME_MG_HOT_KEY_MODE, 0, 0, |r: u32| HotKeyMode::from_number(r.into());
+        hot_key_mode(_world: &ee_sim::World) -> HotKeyMode = EE_SCREENS_GAME_MG_HOT_KEY_MODE, 0, 0, |r: u32| HotKeyMode::from_number(r.into()).unwrap();
         hidden_mode(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_HIDDEN_MODE, 0, 0, |r| r;
         camera_mode(_world: &ee_sim::World) -> u32 = EE_SCREENS_GAME_MG_CAMERA_MODE, 0, 0, |r| r;
         speed_locked(_world: &ee_sim::World) -> bool = EE_SCREENS_GAME_MG_LOCK_SPEED, 0, 0, |r| r != 0;
