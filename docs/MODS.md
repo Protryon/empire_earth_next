@@ -288,6 +288,8 @@ Mods/My AI/Data/ai/my_ai/main.lua
 - The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
   the same closed state and under the same limits ([AI_LUA_PLAN.md](AI_LUA_PLAN.md)). They may `require` the game's
   modules (`lib.units`), and an entry may name a script of the game's.
+- A script that does not end or takes too much memory is stopped at the same step on every machine: work and memory are
+  counted, not timed, inside a long `string.find` too. The step it was in gives no orders, and the game goes on.
 - They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
   Random pick it.
 - A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken

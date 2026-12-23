@@ -265,8 +265,10 @@ fn mistakes_are_told_and_undone() {
         ("files", "io.open('x')", "io: there is no such name"),
         ("loads", "load('x = 1')", "load: there is no such name"),
         ("random", "local x = math.random(3)", "random"),
-        ("endless", "while true do end", "does not end"),
-        ("endless_caught", "while true do pcall(function() while true do end end) end", "does not end"),
+        ("endless", "while true do pcall(function() while true do end end) end", "does not end"),
+        ("pattern", "while true do pcall(string.find, ('a'):rep(300), ('a*'):rep(30) .. 'b') end", "does not end"),
+        ("one_pattern", "local x = ('a'):rep(300):find(('a*'):rep(30) .. 'b')", "too much work for one call"),
+        ("greedy", "local t = {} while true do t[#t + 1] = ('x'):rep(1000) .. #t end", "not enough memory"),
         ("no_file", "ee.include('other.lua')", "the mod has no file"),
         ("outside", "ee.include('../fine/main.lua')", "the mod has no file"),
     ];
@@ -287,7 +289,7 @@ fn mistakes_are_told_and_undone() {
         let why = why.unwrap_or_else(|| panic!("{name} ran"));
         assert!(why.contains(want), "{name}: {why}");
         // (the epochs' order is looked at when the scripts have run, and a stop has no line)
-        let no_line = ["endless", "endless_caught"].contains(&name);
+        let no_line = ["endless", "pattern", "greedy"].contains(&name);
         assert!(no_line || why.contains(&format!("{name}/main.lua:2:")), "{name}: {why}");
     }
     let needs = &loaded.left_out.iter().find(|(m, _)| m.folder == "needs").unwrap().1;

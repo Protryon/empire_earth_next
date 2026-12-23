@@ -19,6 +19,7 @@ use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
 use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue, SimEvent};
+use ee_lua::limits::Meter;
 use ee_lua::{
     lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
     LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE, LUA_TUSERDATA,
@@ -951,9 +952,15 @@ fn run_file(l: Context<'_>, name: &[u8]) {
 struct Budget;
 impl Callback for Budget {
     fn invoke(l: Context<'_>) -> i32 {
+        Budget::charge(l, HOOK_STEP as u64);
+        0
+    }
+}
+impl ee_lua::limits::Meter for Budget {
+    fn charge(l: Context<'_>, instructions: u64) {
         let over = l.with_lent_job::<Lent, _>(|job| {
             let mut s = job.session.borrow_mut();
-            s.instructions += HOOK_STEP as u64;
+            s.instructions += instructions;
             s.instructions > if s.cause.is_some() { HANDLER_LIMIT } else { INSTRUCTION_LIMIT }
         });
         if over {
@@ -961,7 +968,6 @@ impl Callback for Budget {
             l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, 1);
             l.error_msg(c"the mod's script does not end: it was stopped");
         }
-        0
     }
 }
 
@@ -1061,6 +1067,7 @@ fn set_up(l: Context<'_>) {
     l.get_field(-1, c"table");
     set_function(l, c"sort", Function::new::<Sort>());
     l.pop(1);
+    ee_lua::limits::limit_library::<Budget>(l);
     for (i, kind) in KINDS.iter().enumerate() {
         l.push_bytes(kind.word.as_bytes());
         push_handle(l, Handle::Kind(KindId(i)));

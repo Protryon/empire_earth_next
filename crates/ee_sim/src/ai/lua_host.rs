@@ -7,6 +7,7 @@
 //! so what its build leaves to chance is fixed here:
 //!   - the string hash seed is [`HASH_SEED`] (`lua_newstate`'s argument since 5.5; `luaL_newstate` would take the
 //!     time and an address, and `pairs` over string keys would differ between runs);
+//!   - patterns and `table.move` are charged by their work (`ee_lua::limits`), which no instruction shows;
 //!   - `table.sort` is `ee_lua::sort`'s (the library's picks a pivot from the time after an unbalanced partition);
 //!   - math.random and the functions libm computes differently per platform are removed, the float texts go
 //!     through this module's print, tostring and string.format.
@@ -886,6 +887,14 @@ pub(crate) fn charge(l: LuaCtx<'_>, amount: i64) {
     }
 }
 
+/// The library's functions that can work long within one instruction are charged by their work.
+struct Work;
+impl ee_lua::limits::Meter for Work {
+    fn charge(l: Context<'_>, instructions: u64) {
+        charge(LuaCtx::new(l), instructions as i64);
+    }
+}
+
 fn lua_panic(ctx: LuaCtx<'_>) -> i32 {
     let text = ctx.to_cstr(-1).map_or("?".into(), CStr::to_string_lossy);
     eprintln!("EECPLua: unprotected Lua error: {text}");
@@ -955,6 +964,7 @@ fn setup(l: LuaCtx<'_>) {
     l.push_cfunction(Function::new::<HostCb<CB_TABLE_SORT>>());
     l.set_field(4, c"sort");
     l.set_top(0);
+    ee_lua::limits::limit_library::<Work>(*l);
     l.new_table();
     l.set_field(LUA_REGISTRYINDEX, LOADED_KEY);
     l.new_table();
@@ -1573,6 +1583,45 @@ mod tests {
             h.over_budget = true;
         });
         assert!(!debit(l, 0));
+    }
+
+    /// What a script of any origin cannot do, and that each ends with the same count of instructions every time.
+    #[test]
+    fn a_script_reaches_nothing_outside_and_cannot_run_on() {
+        let run = |text: &str| {
+            let mut script = LuaHost::new(config(7), None);
+            let mut out = Value::Nil;
+            let ran = script.run(None, text.as_bytes(), c"t", &mut out);
+            (ran, script.status(), script.used(), out)
+        };
+        let names = "io os package debug coroutine load loadfile dofile loadstring collectgarbage warn";
+        let shut = format!(
+            r#"for name in ("{names}"):gmatch("%a+") do assert(_G[name] == nil, name) end
+            assert(string.dump == nil and not pcall(require, "../secret") and not pcall(require, "/etc/hosts"))
+            assert(not pcall(require, "socket.core") and getmetatable("").__index == string)
+            return true"#
+        );
+        assert_eq!(run(&shut).3, Value::Bool(true), "{:?}", run(&shut).1);
+        for endless in [
+            "while true do end",
+            "while true do pcall(function() while true do end end) end",
+            "local function f() return f() end f()",
+            r#"while true do pcall(string.find, ("a"):rep(300), ("a*"):rep(30) .. "b") end"#,
+            r#"while true do pcall(table.move, {}, 1, 1 << 60, 2) end"#,
+        ] {
+            let (ran, status, used, _) = run(endless);
+            assert!(!ran && status == Status::Budget, "{endless}: {status:?}");
+            assert_eq!(run(endless).2, used, "{endless}");
+        }
+        for greedy in [
+            r#"local t = {} while true do t[#t + 1] = ("x"):rep(1000) .. #t end"#,
+            r#"local s = "x" while true do s = s .. s end"#,
+            r#"local s = ("x"):rep(1 << 19) while true do tostring(s) end"#,
+        ] {
+            let (ran, status, used, _) = run(greedy);
+            assert!(!ran && status == Status::Memory, "{greedy}: {status:?}");
+            assert_eq!(run(greedy).2, used, "{greedy}");
+        }
     }
 
     #[test]
