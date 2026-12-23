@@ -547,7 +547,7 @@ mod tests {
         let mut world = crate::World::new();
         let unit = EeUnitRecord {
             id: 15,
-            player: 0x55,
+            player: Some(PlayerHandle::fixture(0x55)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             complex: crate::units::store::EE_UNIT_COMPLEX_SELF,
             valid: 1,
@@ -600,7 +600,7 @@ mod tests {
         // ids and a player no other test of this crate uses
         let rec = |id: u32, hit_points: i64| EeUnitRecord {
             id,
-            player: 0xfa00,
+            player: Some(PlayerHandle::fixture(0xfa00)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             valid: 1,
             hit_points,
@@ -616,7 +616,7 @@ mod tests {
         assert!(fill_members(&[], 0).is_empty());
         assert_eq!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 2 }.collect(&ids), &[2]);
         assert!(Selection::Fill { player: Some(PlayerHandle::fixture(0xfb00)), slot: 0 }.collect(&[]).is_empty());
-        assert_eq!(clear_player(0xfa00), 2);
+        assert_eq!(clear_player(PlayerHandle::fixture(0xfa00)), 2);
     }
 
     #[test]
@@ -624,7 +624,7 @@ mod tests {
         // an id and a player no other test of this crate uses
         let rec = EeUnitRecord {
             id: 0xf900_0001,
-            player: 0xf900,
+            player: Some(PlayerHandle::fixture(0xf900)),
             object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
             can_attack_ground: 1,
             ..Default::default()
@@ -633,7 +633,7 @@ mod tests {
         let keeps = |id| crate::units::group::keeps_ground_attacker(live_record(id).as_ref());
         assert!(keeps(0xf900_0001));
         assert!(!keeps(0xf900_0002));
-        assert_eq!(clear_player(0xf900), 1);
+        assert_eq!(clear_player(PlayerHandle::fixture(0xf900)), 1);
         assert!(!keeps(0xf900_0001));
     }
 }
