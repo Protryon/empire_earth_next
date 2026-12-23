@@ -118,7 +118,10 @@ trait Record {
     fn handled(&mut self, signal: u32) {
         self.ask(Op::Handle, &[signal.into()]);
     }
-    fn pumped(&mut self) {}
+    /// Whether a window event was handled.
+    fn pumped(&mut self) -> bool {
+        false
+    }
     fn only_gaia(&mut self, world: &mut World) -> bool;
     fn reset_physics(&mut self, _: &mut World) {
         self.ask(Op::PhysicsInit, &[1]);
@@ -425,8 +428,8 @@ impl<R: Record> LoopHost for R {
     fn receive(&mut self) -> Option<UiSignal> {
         self.next_signal()
     }
-    fn pump_window(&mut self) {
-        self.pumped();
+    fn pump_window(&mut self) -> bool {
+        self.pumped()
     }
     fn begin_message(&mut self) {}
     fn take_capture(&mut self, capture: usize, plain: bool, _: &mut ReleasedWorld<'_>) {
@@ -472,11 +475,13 @@ struct Log<F: FnMut(Op) -> i64> {
     answer: F,
     /// The window events handled, each as the number of calls before it.
     pumps: Vec<usize>,
+    /// The signals the next window event posts.
+    window_posts: Vec<UiSignal>,
 }
 
 impl<F: FnMut(Op) -> i64> Log<F> {
     fn new(answer: F) -> Self {
-        Self { ops: Vec::new(), queue: Default::default(), answer, pumps: Vec::new() }
+        Self { ops: Vec::new(), queue: Default::default(), answer, pumps: Vec::new(), window_posts: Vec::new() }
     }
     fn has(&self, op: Op) -> bool {
         self.ops.iter().any(|o| o.0 == op)
@@ -496,8 +501,10 @@ impl<F: FnMut(Op) -> i64> Record for Log<F> {
         self.ops.push((Op::Receive, 0, 0));
         self.queue.pop_front()
     }
-    fn pumped(&mut self) {
+    fn pumped(&mut self) -> bool {
         self.pumps.push(self.ops.len());
+        self.queue.extend(self.window_posts.drain(..));
+        true
     }
     fn only_gaia(&mut self, world: &mut World) -> bool {
         world.stats_history.records.len() == 1
@@ -532,6 +539,20 @@ fn run_handles_the_queue_then_quits() {
     assert!(passes > 0);
     assert_eq!(h.pumps.len(), passes);
     assert!(h.pumps.iter().all(|&at| h.ops[at - 1].0 == Op::Receive));
+}
+
+/// A window event asks for a form by a signal. The original took it in the same pass, before it updated the interface.
+#[test]
+fn a_window_events_signal_is_handled_before_the_update() {
+    let mut quitting = 0;
+    let mut h = Log::new(move |op| {
+        quitting += i64::from(op == Op::Quitting);
+        i64::from(op == Op::Updating || quitting > 2)
+    });
+    h.window_posts = vec![UiSignal::LoadPercent(3)];
+    assert_eq!(run(&mut h, crate::sim_world::cell()), 0);
+    let at = |wanted| h.ops.iter().position(|o| o.0 == wanted).unwrap();
+    assert!(at(Op::Handle) < at(Op::UpdateInterface));
 }
 
 /// An invalid header: only the message, then the file deleted.
