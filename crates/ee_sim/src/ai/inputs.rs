@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Default)]
 pub struct LuaModules {
     files: BTreeMap<String, BTreeMap<String, Option<Vec<u8>>>>,
+    /// The AI ids whose scripts may not ask a language model.
+    offline: Vec<Vec<u8>>,
 }
 
 impl LuaModules {
@@ -20,6 +22,12 @@ impl LuaModules {
     }
     pub fn overlay(&mut self, higher: Self) {
         self.files.extend(higher.files);
+        self.offline.extend(higher.offline);
+    }
+    /// `ai.llm` is off for this AI: it sends the script's own text to any address the script names. The scripts of a
+    /// mod come from elsewhere, and a game of theirs should not reach the network.
+    pub fn keep_offline(&mut self, ai: Vec<u8>) {
+        self.offline.push(ai);
     }
     pub fn get(&self, path: &str) -> Option<&[u8]> {
         let versions = self.files.get(&path.to_ascii_lowercase())?;
@@ -74,6 +82,10 @@ impl Session {
 
     pub(super) fn module(&self, path: &str) -> Option<Vec<u8>> {
         Some(self.modules.get()?.get(path)?.to_vec())
+    }
+
+    pub(super) fn is_offline(&self, ai: &[u8]) -> bool {
+        self.modules.get().is_some_and(|modules| modules.offline.iter().any(|id| id == ai))
     }
 
     pub(super) fn inputs(&self) -> &Inputs {

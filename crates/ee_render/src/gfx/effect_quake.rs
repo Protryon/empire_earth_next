@@ -9,14 +9,15 @@
 
 use crate::gestate::{BlendFactor, ZBufferMode};
 use crate::gfx::effect_kinds::EffectKind;
+use crate::renderer::scene_state::ShadingSource;
 use ee_base::fs::{FileIo, Result};
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
-use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_state::{EeGfxEffectRecord, OpResult, Stop};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
@@ -27,7 +28,6 @@ use crate::renderer::built_models::ModelCounts;
 /// `kEffect3DEarthquake`
 pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: EffectKind = EffectKind(0x1a);
 
-const OK: i32 = 0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
 const HEIGHT_EPSILON: f32 = 0.01;
 
@@ -150,7 +150,7 @@ pub fn quake<H: Effect3DHost>(
     g: &EeGfxGraphicFacts,
     h: &mut H,
     x: &mut DrawList,
-) -> i32 {
+) -> OpResult {
     // SAFETY (every access below): the function's contract; no reference to the record is kept across a host call
     match op {
         // 0x4ec727: from the start towards the end, one segment per unit of length, at the duration's speed
@@ -178,25 +178,22 @@ pub fn quake<H: Effect3DHost>(
             }
             h.move_to_transformation(r);
             r.bounding_radius = length;
-            OK
+            Ok(())
         }
         // 0x4ed365: the graphic
-        EeGfxEffect3DOp::SetUp => h.load_media(),
+        EeGfxEffect3DOp::SetUp => Ok(h.load_media()?),
         // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
         EeGfxEffect3DOp::Repair => {
             let q = &mut r.quake;
             q.speed = q.length / g.duration as f32;
-            OK
+            Ok(())
         }
         // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue(r);
-            if result != OK {
-                return result;
-            }
+            h.base_queue(r)?;
             if r.quake.model.is_null() {
                 if !h.media_loaded() {
-                    return NOT_SHOWN;
+                    return Err(Stop::Unseen);
                 }
                 build(r, h, x);
             }
@@ -223,16 +220,17 @@ pub fn quake<H: Effect3DHost>(
             x.model_normals(q.model);
             x.model_bounds(q.model);
             h.queue(0);
-            OK
+            Ok(())
         }
         // 0x4ed384: alpha blended, z tested only, under the terrain's light
         EeGfxEffect3DOp::DrawPass2 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             x.set_zbuffer(ZBufferMode::TestOnly);
             x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
-            x.set_shading_source(0);
+            x.set_shading_source(ShadingSource::Material);
             x.lighting(EeGfxLighting::Terrain);
-            x.model_draw(r.quake.model, 1.0)
+            x.model_draw(r.quake.model, 1.0);
+            Ok(())
         }
         // 0x4ed56c: grow, hold 15 s, close; 7 once closed
         EeGfxEffect3DOp::Step => {
@@ -246,23 +244,23 @@ pub fn quake<H: Effect3DHost>(
                     q.growing = false;
                     q.hold_time = hold_time(q.length, q.distance, q.speed);
                 }
-                OK
+                Ok(())
             } else if q.closing {
                 q.distance -= g.tick_time * q.speed;
                 if q.distance < 0.0 {
-                    7
+                    Err(Stop::Ended)
                 } else {
-                    OK
+                    Ok(())
                 }
             } else {
                 q.hold_time -= g.tick_time;
                 if q.hold_time < 0.0 {
                     q.closing = true;
                 }
-                OK
+                Ok(())
             }
         }
-        _ => 0,
+        _ => Ok(()),
     }
 }
 
@@ -276,7 +274,7 @@ pub fn quake_file<H: Effect3DHost, F: FileIo>(
 ) -> Result<()> {
     let q = &mut r.quake;
     if load {
-        h.load_media();
+        let _ = h.load_media();
         q.distance = f.read_f32()?;
         q.length = f.read_f32()?;
         q.segment_count = f.read_u32()?;

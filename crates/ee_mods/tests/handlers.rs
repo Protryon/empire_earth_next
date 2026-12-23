@@ -1,8 +1,10 @@
 //! The handlers of events, the properties and `ee.player`, over a game made up for the tests.
 
 use ee_data::mod_commands::{CommandValue, ModCommand};
-use ee_data::mod_events::{PropertyOf, ScriptValue, SimEvent, ViewEvent};
+use ee_data::mod_events::{EditorAction, PropertyOf, ScriptValue, SimEvent, ViewEvent};
 use ee_data::traits::{LayerChoice, LayerMode, TextureLayer};
+use ee_mods::editor::{ControlName, ControlValue, Editor, EditorRequest, EditorTab, EditorUnit, KeyMoment, UnitPlace};
+use ee_mods::ui::screens::Word;
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Options, PlayerFacts, PlayerNumber};
 use ee_mods::{Answered, Machine, Part, Resource, SoundCounts, Sounds, TechnologyFacts};
 use std::cell::{Cell, RefCell};
@@ -49,16 +51,22 @@ struct Fake<'a> {
     values: RefCell<BTreeMap<(usize, i64), ScriptValue>>,
     changes: RefCell<Vec<(u32, Change)>>,
     gold: Cell<i64>,
+    drawing: Option<Drawing>,
 }
 
 impl<'a> Fake<'a> {
     fn new(loaded: &'a Loaded, handlers: Option<&'a Handlers>) -> Self {
         let (values, changes) = Default::default();
-        Fake { loaded, handlers, values, changes, gold: Cell::new(100) }
+        Fake { loaded, handlers, values, changes, gold: Cell::new(100), drawing: None }
     }
 
     fn call(&self, event: SimEvent, args: &[ScriptValue], answer: Option<ScriptValue>) -> Option<ScriptValue> {
         self.handlers.unwrap().call(self, event, args, answer)
+    }
+
+    /// What the handlers asked of the editor since the last time.
+    fn asked(&self) -> Vec<EditorRequest> {
+        self.drawing.as_ref().map(|drawing| drawing.asked.take()).unwrap_or_default()
     }
 
     fn value(&self, name: &str, owner: i64) -> ScriptValue {
@@ -68,6 +76,9 @@ impl<'a> Fake<'a> {
 }
 
 impl Game for Fake<'_> {
+    fn editor(&self) -> Option<&dyn Editor> {
+        self.drawing.as_ref().map(|drawing| drawing as &dyn Editor)
+    }
     fn kind(&self) -> GameKind {
         GameKind::RandomMap
     }
@@ -166,6 +177,29 @@ fn a_question_goes_from_handler_to_handler() {
     assert_eq!((chance, handlers.take_log().len()), (Some(Number(0.5)), 1));
     let shown = game.call(SimEvent::CommandMarker, &[Whole(1), Whole(0)], Some(YesNo(true)));
     assert_eq!(shown, Some(YesNo(false)));
+}
+
+#[test]
+fn the_unit_limits_follow_the_steps_that_mods_answer() {
+    let lua = r#"
+        ee.on("unit_limit_step", function(limit, step)
+            if limit >= 200 then return step * 4 end
+            if limit == 150 then return 0 end
+            if limit == 100 then return ee.player(0).epoch end
+        end)
+        ee.on("can_buy_civ_attribute", function(player, category, allowed) return allowed and category ~= 3 end)
+    "#;
+    let loaded = run("unit_limits", &[("one", "", lua)]);
+    let handlers = start(&loaded);
+    // (no game runs yet, so there is no player to read, and a step of 0 would never end)
+    assert_eq!(handlers.unit_limits(50..=700, 50), [50, 100, 150, 200, 400, 600]);
+    let log = handlers.take_log();
+    assert!(log.len() == 2 && log[1].contains("the step 0"), "{log:?}");
+    let game = Fake::new(&loaded, Some(&handlers));
+    let may = |category, so_far| {
+        game.call(SimEvent::CanBuyCivAttribute, &[Whole(1), Whole(category)], Some(YesNo(so_far))).unwrap()
+    };
+    assert_eq!([may(2, true), may(3, true), may(2, false)], [YesNo(true), YesNo(false), YesNo(false)]);
 }
 
 #[test]
@@ -417,7 +451,6 @@ fn handlers_that_cause_each_other_are_stopped() {
 fn wrong_declarations_leave_the_mod_out() {
     for (test, ini, lua, why) in [
         ("unknown", "", r#"ee.on("unit_moved", print)"#, "no event \"unit_moved\" (the events: unit_placed"),
-        ("not_yet", "", r#"ee.on("editor_made", print)"#, "does not have the event yet"),
         ("ui", "", "ee.camera_shape { fog_start = 1 }", "fog_start is above 0 and below 1"),
         ("camera", "", "ee.camera_shape { zoom = 1 }", "no zoom (field_of_view, view_distance, fog_start)"),
         ("store", "", r#"ee.store.set("settings", "a", "1")"#, "is not a script's to write"),
@@ -441,8 +474,12 @@ fn wrong_declarations_leave_the_mod_out() {
     }
     // a mod that listens and then fails takes nothing with it
     let good = r#"ee.on("tick_end", function() ee.log("heard") end)"#;
-    let bad = r#"ee.on("tick_end", print) ee.properties.unit { a = 1 } error("no")"#;
+    let bad = r#"
+        ee.on("tick_end", print) ee.properties.unit { a = 1 }
+        ee.ui.editor_row("Row", { tab = "map" })
+        error("no")"#;
     let loaded = run("one_fails", &[("bad", "", bad), ("good", "", good)]);
+    assert!(!loaded.scripts.as_ref().unwrap().has_editor_parts());
     assert!(loaded.running.len() == 1 && loaded.properties.is_empty());
     let handlers = loaded.scripts.as_ref().unwrap().start(Part::Simulation).unwrap();
     Fake::new(&loaded, Some(&handlers)).call(SimEvent::TickEnd, &[], None);
@@ -657,4 +694,203 @@ fn a_command_that_cannot_be_is_refused() {
     let handlers = start(&loaded);
     Fake::new(&loaded, Some(&handlers)).call(SimEvent::TickEnd, &[], None);
     assert!(handlers.take_log()[0].contains("while its scripts first run"));
+}
+
+/// An editor with the units 1 to 3 on a map of 10 x 10 tiles.
+#[derive(Default)]
+struct Drawing {
+    asked: RefCell<Vec<EditorRequest>>,
+    is_tested: bool,
+}
+
+impl Editor for Drawing {
+    fn value(&self, control: &ControlName) -> Option<ControlValue> {
+        match control {
+            ControlName::Own("map.blank_map") => Some(ControlValue::YesNo(true)),
+            ControlName::Own("map.width") => Some(ControlValue::Text("120".into())),
+            ControlName::Mods { of, name } => Some(ControlValue::Text(format!("{of} {name}"))),
+            ControlName::Own(_) => None,
+        }
+    }
+    fn selection(&self) -> Option<Vec<u32>> {
+        (!self.is_tested).then(|| vec![3, 1])
+    }
+    fn unit(&self, id: u32) -> Option<EditorUnit> {
+        let unit = EditorUnit { x: 1.5, y: 2.5, facing: 0.25, unit_class: 40, player: 1, size: 0.5 };
+        (1..4).contains(&id).then_some(unit)
+    }
+    fn is_on_map(&self, x: f32, y: f32) -> bool {
+        (0.0..10.0).contains(&x) && (0.0..10.0).contains(&y)
+    }
+    fn ask(&self, request: EditorRequest) -> bool {
+        self.asked.borrow_mut().push(request);
+        true
+    }
+}
+
+const EDITOR_ROWS: &str = r#"
+    ee.ui.editor_row("Brush", { tab = "terrain", height = 22 })
+    ee.ui.editor_control("Limit", { kind = "check_box", text = "Limit it", width = 140, row = "Brush" })
+    ee.ui.editor_control("Slopes", { kind = "combo_box", items = { "All", "Flat" }, width = 90, beside = "Limit",
+        side = "right" })
+    ee.ui.editor_key("ctrl+f9", "press", function(key, what)
+        ee.log(key .. " " .. what .. " " .. ee.ui.value("map.width") .. " " .. ee.ui.value("Limit"))
+        local units = ee.ui.editor_selection()
+        local unit = ee.ui.editor_unit(units[1])
+        ee.log(#units .. " " .. units[1] .. " " .. unit.x .. " " .. unit.facing .. " " .. unit.unit_class)
+        ee.log(ee.ui.editor_place { { id = 1, x = 4, y = 5.5, facing = 1 }, { id = 3, x = 1, y = 1, facing = 0 } })
+        ee.ui.scroll_camera(-1, 0)
+        ee.log(ee.ui.refill("units.unit_list"))
+    end)"#;
+
+#[test]
+fn a_mod_gives_the_editor_rows_controls_and_keys() {
+    let other = r#"
+        ee.ui.editor_control("Beside", { kind = "label", text = "x", width = 9, beside = "rows:Slopes", side = "top" })
+        local function label(name, beside, side)
+            local block = { kind = "label", width = 9, beside = beside, side = side }
+            return function() ee.ui.editor_control(name, block) end
+        end
+        for _, bad in ipairs {
+            function() ee.ui.editor_row("Limit", { tab = "players" }) end,
+            function() ee.ui.editor_row("Two:Names", { tab = "map" }) end,
+            label("Beside", "map.width", "top"),
+            label("A", "map.widths", "top"),
+            label("A", "map.width", "inside"),
+            label("A", "units.unit_list", "bottom"),
+            function() ee.ui.editor_control("A", { kind = "slider", width = 9, row = "Brush" }) end,
+            function() ee.ui.editor_key("hyper+f9", "press", function() end) end,
+            function() ee.ui.editor_key("f9", "press") end,
+            function() ee.ui.editor_selection() end,
+        } do
+            if pcall(bad) then ee.log("taken") end
+        end"#;
+    let loaded = run("editor_rows", &[("rows", "", EDITOR_ROWS), ("other", "Requires=rows", other)]);
+    let scripts = loaded.scripts.as_ref().unwrap();
+    assert!(scripts.has_editor_parts() && scripts.views().is_empty());
+    assert!(!loaded.log.iter().any(|line| line.contains("taken")), "{:?}", loaded.log);
+    let handlers = present(&loaded);
+    let parts = handlers.editor_parts();
+    let names: Vec<_> = parts.controls.iter().map(|c| (c.of, c.name.as_str(), c.tab)).collect();
+    let terrain = EditorTab::Terrain;
+    assert_eq!(names, [(0, "Limit", terrain), (0, "Slopes", terrain), (1, "Beside", terrain)]);
+    assert_eq!((parts.rows.len(), parts.keys.len(), parts.keys[0].moment), (1, 1, KeyMoment::Press));
+
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
+    handlers.take_log();
+    handlers.editor_key(&game, 0);
+    assert_eq!(
+        handlers.take_log(),
+        ["rows: ctrl+f9 press 120 0 Limit", "rows: 2 3 1.5 0.25 40", "rows: true", "rows: true"]
+    );
+    let place = |id, x, y, facing| UnitPlace { id, x, y, facing };
+    let places = EditorRequest::Place(vec![place(1, 4.0, 5.5, 1.0), place(3, 1.0, 1.0, 0.0)]);
+    let asked = [places, EditorRequest::Scroll { x: -1, y: 0 }, EditorRequest::Refill];
+    assert_eq!(game.asked(), asked);
+    // a scenario that is tested has no selection, and nothing is placed
+    game.drawing = Some(Drawing { is_tested: true, ..Default::default() });
+    handlers.editor_key(&game, 0);
+    assert!(handlers.take_log().iter().any(|line| line.contains("failed")) && game.asked().is_empty());
+}
+
+#[test]
+fn the_mods_are_told_and_asked_in_the_editor() {
+    let script = |name: &str, holds: &str| {
+        format!(
+            r#"
+            ee.on("editor_terrain_made", function() ee.log("{name} made") end)
+            ee.on("editor_terrain_closed", function() ee.log("{name} closed") end)
+            ee.on("editor_action", function(action, done)
+                if action == ee.editor_actions.paint_terrain then ee.log("{name} " .. tostring(done)) end
+            end)
+            ee.on("editor_unit_listed", function(class, palette, owner, listed)
+                if class == 7 then ee.ui.refill("units.unit_list") end
+                return listed and class ~= 40
+            end)
+            ee.on("editor_create_map", function(kind, size) ee.log("{name} " .. kind .. " " .. size) return {holds} end)
+            ee.on("editor_right_drag", function() ee.log(ee.ui.create_map()) end)"#
+        )
+    };
+    let (one, two) = (script("one", "false"), script("two", "true"));
+    let three = script("three", "size ~= 3");
+    let loaded = run("editor_events", &[("one", "", &one), ("three", "", &three), ("two", "", &two)]);
+    let handlers = present(&loaded);
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
+    let show = |event, args: &[ScriptValue]| {
+        handlers.show(Some(&game), event, args);
+        handlers.take_log()
+    };
+    assert_eq!(show(ViewEvent::EditorTerrainMade, &[]), ["one: one made", "three: three made", "two: two made"]);
+    // what a mod did around the others is taken off the other way round
+    assert_eq!(
+        show(ViewEvent::EditorTerrainClosed, &[]),
+        ["two: two closed", "three: three closed", "one: one closed"]
+    );
+    let paint = Whole(EditorAction::PaintTerrain as i64);
+    assert_eq!(show(ViewEvent::EditorAction, &[paint, YesNo(false)])[0], "one: one false");
+    assert_eq!(show(ViewEvent::EditorAction, &[paint, YesNo(true)])[0], "two: two true");
+
+    let listed = |class| {
+        let args = [Whole(class), Whole(3), Whole(1)];
+        handlers.ask(&game, ViewEvent::EditorUnitListed, &args, YesNo(true)).value == YesNo(true)
+    };
+    assert!(listed(41) && !listed(40));
+    // (the list is not filled again from its own question)
+    listed(7);
+    assert!(handlers.take_log()[0].contains("editor_unit_listed, which it asks") && game.asked().is_empty());
+
+    // the first mod that holds the map back is the one that lets it go, and the ones after it are asked then
+    let holds = |size, after| handlers.holds_map(&game, &[Whole(1), Whole(size)], after);
+    assert_eq!((holds(3, None), handlers.take_log()), (Some(0), vec!["one: one 1 3".to_string()]));
+    assert_eq!((holds(3, Some(0)), handlers.take_log().len()), (Some(1), 1));
+    assert_eq!((holds(2, Some(0)), handlers.take_log().len()), (None, 2));
+    show(ViewEvent::EditorRightDrag, &[Number(1.0), Number(1.0), Number(0.0)]);
+    let create = |of| EditorRequest::CreateMap { of };
+    assert_eq!(game.asked(), [create(0), create(1), create(2)]);
+}
+
+#[test]
+fn the_controls_in_the_editor_call_their_handlers() {
+    let one = r#"
+        local function tell(name, what) ee.log(name .. " " .. what .. " " .. tostring(ee.ui.value(name))) end
+        ee.ui.on("Limit", "checked", tell)                       -- (before the control is declared)
+        ee.ui.editor_row("Row", { tab = "map" })
+        ee.ui.editor_control("Limit", { kind = "check_box", width = 9, row = "Row" })
+        ee.ui.editor_control("Note", { kind = "label", width = 9, row = "Row" })
+        ee.ui.on("Limit", "click", tell)
+        ee.ui.on("Limit", "over", tell)
+        ee.ui.on("Note", "click", tell)
+        ee.ui.on("map.create_map_button", "click", tell)
+        ee.ui.editor_key("f5", "press", function() ee.log(tostring(ee.ui.refill("units.unit_list"))) end)"#;
+    let two = r#"ee.ui.on("one:Limit", "click", function(name, what) ee.log(name .. " " .. what) end)"#;
+    let loaded = run("editor_on", &[("one", "", one), ("two", "Requires=one", two)]);
+    let left_out: Vec<_> = loaded.log.iter().filter_map(|line| line.split_once("is left out: ")).collect();
+    assert_eq!(
+        left_out,
+        [
+            (
+                "one: ee.ui.on(\"Limit\", \"over\") ",
+                "the events of this control of the editor's: click, checked, unchecked"
+            ),
+            ("one: ee.ui.on(\"Note\", \"click\") ", "the events of this control of the editor's: none"),
+            (
+                "one: ee.ui.on(\"map.create_map_button\", \"click\") ",
+                "the editor's own controls call no handler (editor_action tells what they do)"
+            ),
+        ]
+    );
+    let handlers = present(&loaded);
+    handlers.take_log();
+    let mut game = Fake::new(&loaded, Some(&handlers));
+    game.drawing = Some(Drawing::default());
+    handlers.editor_control_did(&game, 0, &[Word::Click, Word::Checked]);
+    let told = ["one: Limit click 0 Limit", "two: one:Limit click", "one: Limit checked 0 Limit"];
+    assert_eq!(handlers.take_log(), told);
+    // without an editor there is nothing to read or to ask
+    game.drawing = None;
+    handlers.editor_control_did(&game, 0, &[Word::Checked]);
+    handlers.editor_key(&game, 0);
+    assert_eq!(handlers.take_log(), ["one: Limit checked nil", "one: false"]);
 }

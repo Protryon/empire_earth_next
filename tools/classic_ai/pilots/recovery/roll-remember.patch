@@ -1,0 +1,35 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -52,5 +52,11 @@
+         mi.retreat[id] = time
+     end
+-    ai.move(ids, x, y, {forced = true})
++    local code, _, n = ai.move(ids, x, y, {forced = true})
++    if memory.cp and memory.cp.era >= ERA.copper and not memory.t.deathmatch then
++        mi.refuge = mi.refuge or {}
++        for _, id in ipairs(ids) do
++            mi.refuge[id] = code == "ok" and n == #ids and {x = x, y = y} or nil
++        end
++    end
+     -- Keep the withdrawal reason next to the move receipt in the game log.
+     if notice then print(notice) end
+@@ -219,4 +225,5 @@
+             if time - mi.retreat[id] >= RECALL_MS then
+                 mi.retreat[id] = nil
++                if mi.refuge then mi.refuge[id] = nil end
+             end
+         end
+@@ -358,4 +365,5 @@
+             if mi.retreat ~= nil then
+                 mi.retreat[c.id] = nil
++                if mi.refuge then mi.refuge[c.id] = nil end
+             end
+             mobilized[#mobilized + 1] = c.id
+@@ -444,5 +452,6 @@
+                     if c.tx == hx and c.ty == hy then same = same + 1 end
+                     if R.d2(c.tx, c.ty, hx, hy) <= 4 then close = close + 1 end
+-                    repeat_move = c.tx == hx and c.ty == hy
++                    local last = mi.refuge and mi.refuge[c.id]
++                    repeat_move = last and last.x == hx and last.y == hy
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end

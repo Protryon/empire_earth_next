@@ -10,6 +10,7 @@
 
 use crate::hud::resource::Resource;
 use crate::menu::menu_event::screen_events;
+use ee_sim::ids::PlayerId;
 
 screen_events! {
     /// The events of the diplomacy form.
@@ -31,9 +32,9 @@ screen_events! {
 // The numbers of the shared view's reads (`ui_host::game_view`).
 
 /// A player as the diplomacy form reads it (`ee_screenscpp_diplomacy_player`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensDiplomacyPlayer {
-    pub player_id: u32,
+    pub player_id: PlayerId,
     pub game_result: u32,
     pub observer: bool,
     pub human: bool,
@@ -45,6 +46,30 @@ pub struct EeScreensDiplomacyPlayer {
     pub tribute_fee: f32,
     /// port: a computer's AI (its lobby engine choice) and difficulty (its own, else the game's); None for a human
     pub computer: Option<crate::computer_menu::ComputerChoice>,
+}
+
+#[cfg(test)]
+impl EeScreensDiplomacyPlayer {
+    /// A computer player with nothing, at peace with all.
+    pub(crate) fn empty(player_id: PlayerId) -> Self {
+        Self {
+            player_id,
+            game_result: 0,
+            observer: false,
+            human: false,
+            slot: 0,
+            resources: [0; 5],
+            enemies: [0; 17],
+            send_chat: [false; 17],
+            tribute_fee: 0.0,
+            computer: None,
+        }
+    }
+}
+
+/// The players the form has a row for: all of the world's `count` but player 0 and the local one.
+pub fn opponents(count: u32, local: PlayerId) -> impl Iterator<Item = PlayerId> {
+    (1..count as usize).map_while(PlayerId::from_index).filter(move |&player| player != local)
 }
 
 // the controls (ee/EEUIManager.h) and strings
@@ -64,16 +89,16 @@ pub trait DiplomacyHost {
     fn close_screen(&mut self);
 
     fn player_count(&mut self, world: &ee_sim::World) -> u32;
-    /// The local player's index.
-    fn current_player(&mut self, world: &ee_sim::World) -> u32;
+    /// The local player.
+    fn current_player(&mut self, world: &ee_sim::World) -> Option<PlayerId>;
     fn has_player(&mut self, world: &ee_sim::World) -> bool;
     fn teams_locked(&mut self, world: &ee_sim::World) -> bool;
     fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool;
     fn is_server(&mut self, world: &ee_sim::World) -> bool;
-    /// Player `index` of the world (`gWorld.GetPlayer`); `None` for an empty entry.
-    fn player(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer>;
-    fn player_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8>;
-    fn civilization_name(&mut self, index: u32, world: &mut ee_sim::World) -> Vec<u8>;
+    /// A player of the world (`gWorld.GetPlayer`); `None` for an empty entry.
+    fn player(&mut self, player: PlayerId, sim_world: &ee_sim::World) -> Option<EeScreensDiplomacyPlayer>;
+    fn player_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8>;
+    fn civilization_name(&mut self, player: PlayerId, world: &mut ee_sim::World) -> Vec<u8>;
 
     /// The control whose event runs.
     fn event_control(&mut self) -> u32;
@@ -93,18 +118,18 @@ pub trait DiplomacyHost {
     // these decorations from the player records each time it draws the dialog.
     fn status_icon(&mut self, _control: u32, _icon: (f32, f32)) {}
     fn background(&mut self, _control: u32, _colour: [f32; 3]) {}
-    fn foreground(&mut self, _control: u32, _player: u32, _button: bool) {}
+    fn foreground(&mut self, _control: u32, _player: PlayerId, _button: bool) {}
     fn disable(&mut self, _control: u32) {}
     /// A resource string.
     fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// `amount` of `resource` given to `player` or taken from it, sent.
-    fn change_resource(&mut self, player: u32, resource: Resource, amount: u32, add: bool);
+    fn change_resource(&mut self, player: PlayerId, resource: Resource, amount: u32, add: bool);
     /// The local player's stance towards `player`, sent.
-    fn send_stance(&mut self, player: u32, hostile: bool);
+    fn send_stance(&mut self, player: PlayerId, hostile: bool);
     /// Whether `player` gets the custom chat's messages, sent.
-    fn send_custom_chat(&mut self, player: u32, selected: bool);
+    fn send_custom_chat(&mut self, player: PlayerId, selected: bool);
     /// `EEMPayTribute` to player `to`: food, wood, gold, stone, iron (the message's argument order).
-    fn pay_tribute(&mut self, to: u32, amounts: [u32; 5]);
+    fn pay_tribute(&mut self, to: PlayerId, amounts: [u32; 5]);
     /// port: the AIs a computer's menu offers (crate::computer_menu; none: the dialog offers no change of AI)
     fn computer_ais(&mut self) -> Vec<crate::computer_menu::ComputerAi> {
         Vec::new()
@@ -124,17 +149,13 @@ fn truncate(value: f32) -> i32 {
     }
 }
 fn current<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) -> Option<EeScreensDiplomacyPlayer> {
-    let index = h.current_player(sim_world);
-    h.player(index, sim_world)
+    let player = h.current_player(sim_world)?;
+    h.player(player, sim_world)
 }
 /// The first control of player `player`'s row (the current player `local` has none).
-fn row_of(player: u32, local: u32) -> u32 {
-    let base = player.wrapping_mul(11).wrapping_add(DS_FIRST_ROW);
-    if player > local {
-        base.wrapping_sub(22)
-    } else {
-        base.wrapping_sub(11)
-    }
+fn row_of(player: PlayerId, local: PlayerId) -> u32 {
+    let skipped = if player > local { 2 } else { 1 };
+    DS_FIRST_ROW + player.index() as u32 * 11 - skipped * 11
 }
 
 /// The status icon's texture columns: defeated, observing, playing (and, for a row's human without a slot, gone).
@@ -150,10 +171,8 @@ const COMPUTER_COLOUR: [f32; 3] = [0.85, 0.85, 0.85];
 /// and a defeated player): icon, custom chat box, name, civilization, stance, allied box (disabled with the teams
 /// locked), five tribute buttons at 0.
 fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
-    let current_index = h.current_player(sim_world);
-    let Some(local) = h.player(current_index, sim_world) else { return };
-    let local_slot = local.player_id;
-    let mut opponent: u32 = 1;
+    let Some(current) = h.current_player(sim_world) else { return };
+    let Some(local) = h.player(current, sim_world) else { return };
     let friend = h.string(IDS_FRIENDLY, sim_world);
     let enemy = h.string(IDS_HOSTILE, sim_world);
     let icon = if local.game_result == 2 {
@@ -165,33 +184,31 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     };
     h.status_icon(DS_STATUS, icon);
     h.background(DS_STATUS, HUMAN_COLOUR);
-    let name = h.player_name(current_index, sim_world);
+    let name = h.player_name(current, sim_world);
     h.set_label(DS_STATUS + 1, &name);
-    h.foreground(DS_STATUS + 1, current_index, false);
-    let civilization = h.civilization_name(current_index, sim_world);
+    h.foreground(DS_STATUS + 1, current, false);
+    let civilization = h.civilization_name(current, sim_world);
     h.set_label(DS_STATUS + 2, &civilization);
-    h.foreground(DS_STATUS + 2, current_index, false);
+    h.foreground(DS_STATUS + 2, current, false);
     for (k, amount) in local.resources.iter().enumerate() {
         let control = DS_STATUS + 3 + k as u32;
         h.set_label(control, amount.to_string().as_bytes());
-        h.foreground(control, current_index, false);
+        h.foreground(control, current, false);
     }
     h.set_click_event(DS_OK, DiplomacyEvent::Accept);
     h.set_click_event(DS_CLEAR, DiplomacyEvent::Clear);
     h.set_click_event(DS_CANCEL, DiplomacyEvent::Cancel);
     let mut index = DS_FIRST_ROW;
-    if opponent == local_slot {
-        opponent += 1;
-    }
+    let mut opponents = opponents(h.player_count(sim_world), local.player_id);
     while index <= DS_LAST_ROW_CONTROL {
-        let other = if opponent < h.player_count(sim_world) { h.player(opponent, sim_world) } else { None };
+        let other = opponents.next().and_then(|player| Some((player, h.player(player, sim_world)?)));
         let hide = match &other {
             None => true,
-            Some(p) => p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2,
+            Some((_, p)) => p.observer || (p.human && p.slot == SLOT_NONE) || p.game_result == 2,
         };
         match &other {
             None => h.hide(index),
-            Some(p) => {
+            Some((_, p)) => {
                 let icon = if p.game_result == 2 {
                     h.background(index, if p.human { HUMAN_COLOUR } else { COMPUTER_COLOUR });
                     ICON_DEFEATED
@@ -212,16 +229,13 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
                 h.status_icon(index, icon);
             }
         }
-        let hide_or_colour = |h: &mut H, control: u32, button: bool| {
-            if hide {
-                h.hide(control);
-            } else {
-                h.foreground(control, opponent, button);
-            }
+        let hide_or_colour = |h: &mut H, control: u32, button: bool| match other {
+            Some((player, _)) if !hide => h.foreground(control, player, button),
+            _ => h.hide(control),
         };
         // the custom chat box
         index += 1;
-        let chat = other.is_some() && local.send_chat[opponent as usize];
+        let chat = other.is_some_and(|(player, _)| local.send_chat[player.index()]);
         h.set_checked(index, chat);
         if hide {
             h.hide(index);
@@ -229,24 +243,24 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
         h.set_toggle_event(index, DiplomacyEvent::CustomChat);
         // the name, the civilization, the stance
         index += 1;
-        let name = if other.is_some() { h.player_name(opponent, sim_world) } else { Vec::new() };
+        let name = other.map_or_else(Vec::new, |(player, _)| h.player_name(player, sim_world));
         h.set_label(index, &name);
         hide_or_colour(h, index, false);
         index += 1;
-        let civilization = if other.is_some() { h.civilization_name(opponent, sim_world) } else { Vec::new() };
+        let civilization = other.map_or_else(Vec::new, |(player, _)| h.civilization_name(player, sim_world));
         h.set_label(index, &civilization);
         hide_or_colour(h, index, false);
         index += 1;
         let stance: &[u8] = match &other {
             None => b"",
-            Some(p) if p.enemies[local.player_id as usize] == 0 => &friend,
+            Some((_, p)) if p.enemies[local.player_id.index()] == 0 => &friend,
             Some(_) => &enemy,
         };
         h.set_label(index, stance);
         hide_or_colour(h, index, false);
         // the allied box
         index += 1;
-        let allied = other.is_some() && local.enemies[opponent as usize] == 0;
+        let allied = other.is_some_and(|(player, _)| local.enemies[player.index()] == 0);
         h.set_checked(index, allied);
         if hide {
             h.hide(index);
@@ -265,10 +279,6 @@ fn open<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
             h.set_right_click_event(index, DiplomacyEvent::TributeLower);
         }
         index += 1;
-        opponent += 1;
-        if opponent == local_slot {
-            opponent += 1;
-        }
     }
 }
 
@@ -303,15 +313,11 @@ fn refund<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let Some(player) = current(h, sim_world) else { return };
     let local = player.player_id;
     let mut sums = [0i32; 5];
-    let mut i = 1;
-    while i < h.player_count(sim_world) {
-        if i != local {
-            let first = row_of(i, local).wrapping_add(6);
-            for (k, sum) in sums.iter_mut().enumerate() {
-                *sum = sum.wrapping_add(h.tribute(first + k as u32));
-            }
+    for opponent in opponents(h.player_count(sim_world), local) {
+        let first = row_of(opponent, local) + 6;
+        for (k, sum) in sums.iter_mut().enumerate() {
+            *sum = sum.wrapping_add(h.tribute(first + k as u32));
         }
-        i += 1;
     }
     for (resource, sum) in Resource::ALL.into_iter().zip(sums) {
         if sum > 0 {
@@ -354,29 +360,25 @@ fn tribute_click<H: DiplomacyHost + ?Sized>(h: &mut H, raise: bool, sim_world: &
 fn ok<H: DiplomacyHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::World) {
     let Some(player) = current(h, sim_world) else { return };
     let local = player.player_id;
-    let mut i = 1;
-    while i < h.player_count(sim_world) {
-        if i != local {
-            let row = row_of(i, local);
-            let custom = h.checked(row.wrapping_add(1));
-            let allied = h.checked(row.wrapping_add(5));
-            let mut amounts = [0u32; 5];
-            for (k, amount) in amounts.iter_mut().enumerate() {
-                *amount = h.tribute(row.wrapping_add(6 + k as u32)) as u32;
-            }
-            let [food, wood, stone, gold, iron] = amounts;
-            if amounts.iter().any(|&a| a > 0) {
-                h.pay_tribute(i, [food, wood, gold, stone, iron]);
-            }
-            let player = current(h, sim_world).unwrap_or(player);
-            if !h.teams_locked(sim_world) && allied != (player.enemies[i as usize] == 0) {
-                h.send_stance(i, !allied);
-            }
-            if custom != player.send_chat[i as usize] {
-                h.send_custom_chat(i, custom);
-            }
+    for opponent in opponents(h.player_count(sim_world), local) {
+        let row = row_of(opponent, local);
+        let custom = h.checked(row + 1);
+        let allied = h.checked(row + 5);
+        let mut amounts = [0u32; 5];
+        for (k, amount) in amounts.iter_mut().enumerate() {
+            *amount = h.tribute(row + 6 + k as u32) as u32;
         }
-        i += 1;
+        let [food, wood, stone, gold, iron] = amounts;
+        if amounts.iter().any(|&a| a > 0) {
+            h.pay_tribute(opponent, [food, wood, gold, stone, iron]);
+        }
+        let player = current(h, sim_world).unwrap_or(player);
+        if !h.teams_locked(sim_world) && allied != (player.enemies[opponent.index()] == 0) {
+            h.send_stance(opponent, !allied);
+        }
+        if custom != player.send_chat[opponent.index()] {
+            h.send_custom_chat(opponent, custom);
+        }
     }
     h.close_screen();
 }
@@ -423,8 +425,11 @@ mod tests {
     #[test]
     fn rows_and_resources() {
         // the rows skip the current player's: player 1's is the first when the current one is 3, player 4's the third
-        assert_eq!(row_of(1, 3), 19);
-        assert_eq!(row_of(4, 3), 41);
+        let player = |slot| PlayerId::new(slot).unwrap();
+        assert_eq!(row_of(player(1), player(3)), 19);
+        assert_eq!(row_of(player(4), player(3)), 41);
+        assert_eq!(opponents(5, player(3)).collect::<Vec<_>>(), [1, 2, 4].map(player));
+        assert_eq!(opponents(0, player(3)).count(), 0);
         assert_eq!(tribute_resource(19 + 6), Some(Resource::Food));
         assert_eq!(tribute_resource(41 + 10), Some(Resource::Iron));
         assert_eq!(tribute_resource(41 + 5), None);

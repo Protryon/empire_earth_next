@@ -27,7 +27,7 @@ impl ag::AgRecords for crate::World {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
         super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
-    fn cast_target(&self, order: ag::CastOrder) -> (u64, Option<UnitHandle>) {
+    fn cast_target(&self, order: ag::CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>) {
         super::player::PlayerQuery::read(
             super::commands::SplitTarget { technology: order.technology, target: order.target },
             self,
@@ -95,14 +95,17 @@ impl ag::AgRecords for crate::World {
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
         super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
-    fn can_cast(&self, u: UnitHandle, (calamity, node): (Option<CalamityClassHandle>, u64)) -> bool {
+    fn can_cast(
+        &self,
+        u: UnitHandle,
+        (calamity, node): (Option<CalamityClassHandle>, Option<crate::ids::TechNodeId>),
+    ) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
         let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
-                crate::ids::TechNodeId::from_raw(node)
-                    .and_then(|id| self.tech().node_data(id))
+                node.and_then(|id| self.tech().node_data(id))
                     .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
             })
     }
@@ -613,15 +616,8 @@ impl GroupAction {
     }
 }
 
-/// `kUnitCategory*` of `IsPriest()` and `IsTransport()`; the crusaders' unit types (`IsCrusader()`)
-const PRIEST_CATEGORIES: [u64; 4] = [0xd, 0xe, 0x1a, 0x1e];
+/// `kUnitCategory*` of `IsTransport()`
 const TRANSPORT_CATEGORIES: [u64; 5] = [0x10, 0x11, 0x12, 0x21, 0x1d];
-const CRUSADER_TYPES: [u64; 4] = [
-    ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u64,
-    ee_data::known::unit::INF06_LONGSWORD_CRUSADER as u64,
-    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as u64,
-    ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u64,
-];
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)
 #[allow(clippy::unnecessary_cast)]
@@ -658,6 +654,7 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         let f = &c.unit_class().fields;
         o.category = c.category() as u32;
         o.unit_type = c.unit_type() as u32;
+        o.set_roles = f.mSetRoles;
         o.ai_kind = c.ai_kind() as u32;
         o.family = c.family() as u32;
         o.tile_size = c.tile_size() as i32;
@@ -668,8 +665,8 @@ fn ag_unit_fields(world: &crate::World, unit: impl UnitHandleKey) -> EeUnitsAgUn
         o.paratrooper_bomber = u8::from(f.mIsParatrooperBomber);
         o.can_patrol = u8::from(f.mCanPatrol);
         o.has_special_attack = u8::from(f.mHasSpecialAttack);
-        o.is_priest = u8::from(PRIEST_CATEGORIES.contains(&c.category()));
-        o.is_crusader = u8::from(CRUSADER_TYPES.contains(&c.unit_type()));
+        o.is_priest = u8::from(f.is_priest());
+        o.is_crusader = u8::from(f.is_crusader());
         o.is_transport = u8::from(TRANSPORT_CATEGORIES.contains(&c.category()));
     }
     if let Some(s) = u.stats() {

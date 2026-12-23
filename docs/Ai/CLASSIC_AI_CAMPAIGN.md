@@ -2,6 +2,65 @@
 
 ## Retesting close decisions
 
+In the [first half hour of Copper](CLASSIC_ROLL_GROWTH.md)
+the stronger rolls had more workers on 12 of 15 maps.
+One scouting order reproduced the stronger roll's 22-boat
+fleet on 1240. It cost a large part of the army on 1235.
+Keep the route experimental.
+
+On [16 fresh maps](CLASSIC_RETREAT_FRESH.md) remembering a
+retreat destination saved 24 citizens in the first ten
+minutes after it acted but lost 35 more later. Even after
+collapsing repeated orders the workers got 189 more
+instructions to turn back. Test a narrower response to
+changes of direction before promoting this rule.
+
+[The fleet audit](CLASSIC_DOCK_COSTS.md) found that the
+three-minute launch rule brought in 32,831 more fishing
+food across 32 games on known stalls. It also cost
+112 extra boats. On two coasts, 93 boats under that rule
+sank before delivering once. [Pausing production](CLASSIC_DOCK_FIRE.md)
+on those maps cost wood and food even though the dock often
+identified the attacker correctly. Keep the independent
+timer test separate.
+
+[Remembering a retreat destination](CLASSIC_RETREAT_ROLLS.md)
+cut citizen deaths from 1,680 to 1,190 over twelve games
+on three exposed maps. With ordinary draws alone they
+rose from 342 to 343. The change also cost 81 extra
+soldiers over the twelve games. The fresh test uses
+the same rule without the Temple changes.
+
+[Clearing a dock](CLASSIC_DOCK_TIMING.md) after 90
+seconds raised mean fishing deliveries by minute 60
+from 468 to 1,671 on eight known stalls. Waiting three
+minutes also worked on every stall and avoided an
+unnecessary move on 1300 P1. The [90-second screen](CLASSIC_DOCK_FRESH.md)
+found two long stalls and that slow launch on 128 maps.
+Deaths fell on ordinary draws alone and rose across four
+rolls. Keep the longer timer for a separate fresh test.
+
+[Waiting for the last guard to fall](CLASSIC_LAST_GUARD.md)
+before buying emergency troops recovered a Bronze arrival.
+It saved 122 citizens against the control on three troubled
+maps. Buying earlier saved 303 on the same clock. A short
+queue limit kept more iron in reserve for the first 30
+seconds and failed to produce another Bronze arrival.
+
+[Delaying Temple orders](CLASSIC_TEMPLE_ROLLS.md) when gold
+had no miners added two Bronze arrivals in twenty games
+on the old mine cases. Both gains were on ordinary draws.
+Doing this when only iron lacked miners cost 194 more
+citizens across twelve games on three exposed maps. Each
+ordinary draw missed that cost.
+
+[Earlier Copper guards](CLASSIC_COPPER_GUARDS.md) saved 298
+citizens and cost 259 more soldiers in twelve games on three
+maps selected for failing defenses. One fewer game reached
+Bronze. Projecting resource income helped over the first
+ten minutes but a later withdrawal could release the entire
+reserve. Test the earlier guards independently.
+
 On one [Copper town under siege](CLASSIC_COPPER_TRAINING.md),
 limiting the Temple queue saved 725 gold in a single update.
 The town bought six Horsemen and reached Bronze. Ordering
@@ -30,8 +89,12 @@ When [scouting for a third mine](CLASSIC_ROLL_REFINEMENTS.md)
 the idle explorer now checks whether a metal the town needs
 has fewer than three crews assigned. In the pilot this kept
 the gain on the selected shortage maps and left five of six
-well-supplied games unchanged. We are testing this rule,
-earlier defense and wall repair delays on 16 further maps.
+well-supplied games unchanged. In the [16-map comparison](CLASSIC_ROLL_PANEL.md),
+the survey improved iron staffing but the final army was smaller.
+Avoiding long repairs saved workers on those jobs and lost
+more elsewhere. The earlier guard call earned a test on both
+seats. It reduced enemy-attributed losses of farms and
+granaries by 185 over 64 games.
 
 The [scout handoff](CLASSIC_SCOUT_HANDOFF.md) eliminated every
 recorded attack naming the dog first. On 16 fresh maps Classic

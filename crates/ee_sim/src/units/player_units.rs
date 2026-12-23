@@ -775,12 +775,6 @@ impl From<PlayerHandle> for Roster {
     }
 }
 
-impl From<u64> for Roster {
-    fn from(player: u64) -> Self {
-        Self::Player(PlayerHandle::from_u64(player))
-    }
-}
-
 impl Roster {
     /// [`Self::resolve_key`] as an integer, 0 for no player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
@@ -1653,8 +1647,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         self.h.changes().pulse(unit, sim_world);
     }
     #[cfg(test)]
-    fn is_wonder_node(&mut self, node: u64) -> bool {
-        node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
+    fn is_wonder_node(&mut self, node: Option<crate::ids::TechNodeId>) -> bool {
+        node.is_some() && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
     fn account_unit(&mut self, unit: UnitHandle, change: CapitolChange, sim_world: &mut crate::World) {
@@ -1826,7 +1820,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     let state = self.h.play_state();
                     let wonder = matches!(step, Removal::Population { .. }) && unit.complex.is_some() && {
                         let node = self.h.unit_node(x);
-                        node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
+                        node.is_some() && self.h.node_info(node).kind == NODE_KIND_WONDER
                     };
                     let hero = step == Removal::Counts
                         && unit.complex.is_some_and(|complex| self.h.unit_info(complex).ai_kind == AI_KIND_HERO);

@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::hud::resource::Resource;
-use ee_sim::ids::{GroupId, UnitHandle};
+use ee_sim::ids::{GroupId, PlayerId, UnitHandle};
 #[cfg(test)]
 use ee_sim::records::{EeRtsWorldFields, EeWorldFields};
 use ee_sim::units::group_obj::PlayerGroups;
@@ -174,8 +174,8 @@ pub(crate) fn hot_key_group(index: u32, sim_world: &ee_sim::World) -> Option<Gro
     current(sim_world)?.hot_key_group_id(index as usize)
 }
 
-pub(crate) fn computer_player(index: u32, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
-    let handle = ScreenWorld::new(sim_world).hud()?.player_handle(index as usize)?;
+pub(crate) fn computer_player(player: PlayerId, sim_world: &ee_sim::World) -> Option<ee_sim::ids::PlayerHandle> {
+    let handle = ScreenWorld::new(sim_world).hud()?.player_handle(player.index())?;
     PlayerView::from_world_handle(sim_world, handle)?.computer_player_key()
 }
 
@@ -543,7 +543,8 @@ pub(crate) fn hot_key_units(
                     r.selected = selected.contains(&c.key());
                     // the aircraft's fields (of the complex unit)
                     let cc = c.class();
-                    r.c_category = cc.map_or(0, |k| k.category() as u32);
+                    r.c_airplane =
+                        cc.is_some_and(|k| k.unit_class().fields.has_role(ee_data::unit_roles::Role::Airplane));
                     r.c_hit_points = c.hit_points() as i32;
                     r.c_commandable = c.commandable();
                     r.c_on_tile = c.tile_xy().0 != -10000;
@@ -576,14 +577,14 @@ pub(crate) fn hot_key_units(
 /// `ee_screenscpp_diplomacy_player`'s fill: player `index` of the world as the diplomacy form reads it (`human`:
 /// `IsHuman()`, a virtual the C++ answers); None for an empty entry.
 pub(crate) fn diplomacy_player(
-    index: u32,
+    player: PlayerId,
     human: impl FnOnce() -> bool,
     sim_world: &ee_sim::World,
 ) -> Option<EeScreensDiplomacyPlayer> {
     {
         let p = PlayerView::from_world_handle(
             sim_world,
-            ScreenWorld::new(sim_world).hud()?.player_handle(index as usize)?,
+            ScreenWorld::new(sim_world).hud()?.player_handle(player.index())?,
         )?;
         let saved = &p.player().saved;
         let caps: [i32; 7] = saved.mResourceCaps;
@@ -602,7 +603,7 @@ pub(crate) fn diplomacy_player(
             }
         });
         Some(EeScreensDiplomacyPlayer {
-            player_id: p.id(),
+            player_id: PlayerId::from_index(p.id() as usize)?,
             game_result: saved.mGameResult,
             observer: p.observer(),
             human,
@@ -684,10 +685,10 @@ pub(crate) fn player_count(sim_world: &ee_sim::World) -> u32 {
     ScreenWorld::new(sim_world).hud().map_or(0, |w| w.num_players() as u32)
 }
 
-pub(crate) fn player_exists(index: u32, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn player_exists(player: PlayerId, sim_world: &ee_sim::World) -> bool {
     ScreenWorld::new(sim_world)
         .hud()
-        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(index as usize)?))
+        .and_then(|w| PlayerView::from_world_handle(sim_world, w.player_handle(player.index())?))
         .is_some()
 }
 

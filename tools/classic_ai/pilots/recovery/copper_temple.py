@@ -15,7 +15,7 @@ import copper_scores as audit
 BRONZE = re.compile(r"next next\.cmd research n=1 a=3 b=1 .*result=ok ")
 SOLDIERS = re.compile(r" army=(\d+)/(-?\d+) threat=(-?\d+) ")
 TEMPLE = {1040: "emissary", 1076: "priest", 1077: "prophet"}
-TROOPS = {2009: "slinger", 2024: "spear", 3011: "mace", 3018: "bow", 3020: "horse"}
+TROOPS = orders.TROOPS
 
 
 def account(lines, seat, end):
@@ -38,13 +38,13 @@ def account(lines, seat, end):
             if not stock or not match:
                 raise ValueError("missing balances or training result")
             if match[4] == "ok":
-                # Citizens may be bought in batches. Temple and ordinary
-                # troop orders use one receipt per recruit.
-                tech = int(match[2])
-                if tech in (TEMPLE | TROOPS) and (match[1] != "1" or match[3] != "1"):
+                # Siege relief can pay for two soldiers. Temple units
+                # still require a separate gold balance per order.
+                n, tech, batch = map(int, match.groups()[:3])
+                if not n or n != batch or (tech in TEMPLE and n != 1):
                     raise ValueError("unexpected group payment")
                 before = last[1] if last and last[0] == ms else None
-                paid.append((ms, tech, before, int(stock[4])))
+                paid.append((ms, tech, before, int(stock[4]), n))
         if stock:
             last = ms, int(stock[4])
     return bronze, paid
@@ -53,18 +53,21 @@ def account(lines, seat, end):
 def purchases(paid, start, limit):
     """Separate the entire first update from the ten minutes that start there."""
     first = [p for p in paid if p[0] == start]
-    update = Counter(p[1] for p in first)
-    window = [(ms, tech) for ms, tech, *_ in paid if start <= ms < limit]
-    before = [a for _, tech, a, _ in first if tech in TEMPLE]
-    if any(a is None or a < b for _, tech, a, b in first if tech in TEMPLE):
+    update = Counter()
+    for _, tech, _, _, n in first:
+        update[tech] += n
+    window = [(ms, tech, n) for ms, tech, _, _, n in paid if start <= ms < limit]
+    before = [a for _, tech, a, _, _ in first if tech in TEMPLE]
+    if any(a is None or a < b for _, tech, a, b, _ in first if tech in TEMPLE):
         raise ValueError("no same-update gold balance for a Temple order")
     result = dict(gold_at_temple=before[0] if before else None,
-                  temple_gold=sum(a-b for _, tech, a, b in first if tech in TEMPLE),
+                  temple_gold=sum(a-b for _, tech, a, b, _ in first if tech in TEMPLE),
                   gold_after_train=first[-1][3] if first else None,
-                  troop_ms=next((ms for ms, tech in window if tech in TROOPS), None),
-                  temple_orders=sum(tech in TEMPLE for _, tech in window),
-                  troop_orders=sum(tech in TROOPS for _, tech in window))
-    result.update({"batch_"+name: update[k] for k, name in (TEMPLE | TROOPS).items()})
+                  troop_ms=next((ms for ms, tech, _ in window if tech in TROOPS), None),
+                  temple_orders=sum(n for _, tech, n in window if tech in TEMPLE),
+                  troop_orders=sum(n for _, tech, n in window if tech in TROOPS))
+    result.update({"batch_"+name: update[k] for k, name in TEMPLE.items()})
+    result.update({"batch_"+name: n for name, n in orders.troops_by_class(update).items()})
     return result
 
 
@@ -116,13 +119,14 @@ def window(run, record, row, start):
                 **purchases(paid, start, end), **defense(lines, run.seat, start, end))
 
 
-def study(root, seed, arms, offsets):
+def study(root, seed, arms, offsets, *, common=False):
     original = arms[0].partition(":")[0]
     seen = {}
     runs = [audit.load(root, seed, name, modules, i, seen, keep_openings=True)
             for name, modules, _ in map(audit.arm, arms) for i in offsets]
-    rows, extra = panel.score(runs, original, observation="reserve.slots")
-    if extra:
+    observer = "reserve.line" if any(g.arm in ("line", "front", "cadence") for g in runs) else "reserve.slots"
+    rows, extra = panel.score(runs, original, observation=observer)
+    if extra and not common:
         raise ValueError("compare each candidate separately when the shared clocks differ")
     cases, detail = {}, []
     for g, row in zip(runs, rows, strict=True):
@@ -145,12 +149,16 @@ if __name__ == "__main__":
     p.add_argument("seeds", type=int, nargs="+")
     p.add_argument("--arm", action="append", required=True)
     p.add_argument("--offsets", type=int, nargs="+", default=[0, 1, 5, 10])
+    p.add_argument("--common", action="store_true", help="score every arm at the earliest shared sample")
     args = p.parse_args()
     if len(set(args.seeds)) != len(args.seeds):
         p.error("repeated seed")
+    names = [a.partition(":")[0] for a in args.arm]
+    if len(names) != len(set(names)):
+        p.error("repeated policy")
     rows, details = [], []
     for n in args.seeds:
-        a, b = study(args.root, n, args.arm, args.offsets)
+        a, b = study(args.root, n, args.arm, args.offsets, common=args.common)
         rows.extend(a)
         details.extend(b)
     args.output.mkdir(parents=True, exist_ok=True)

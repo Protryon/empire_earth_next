@@ -9,10 +9,10 @@
 //! `mCenter` is saved (`EEE3DVolcano::Save`), so the build returns it. RUST_PLAN 2.1: the C++'s operations in its
 //! order.
 
-use crate::gestate::PixelFormatId::A8R8G8B8;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 use ee_base::math::um;
 use ee_data::pixel;
+use ee_data::pixel::PixelFormatId::A8R8G8B8;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::mesh::Mesh;

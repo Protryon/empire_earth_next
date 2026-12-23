@@ -14,6 +14,11 @@ def buy(ms, unit, gold, n=1, outcome="ok"):
 
 
 class TestPayments(unittest.TestCase):
+    def test_both_bowman_variants_share_the_troop_total(self):
+        paid = [(15, 3018, 400, 370, 1), (15, 3019, 370, 310, 2), (16, 3019, 310, 280, 1)]
+        result = temple.purchases(paid, 15, 20)
+        self.assertEqual((result["troop_orders"], result["batch_bow"]), (4, 3))
+
     def test_same_update_and_followup(self):
         first = "EE-AI 10 p2 next next.print classic_lua reserve.release kind=gold | f=5 w=0 s=0 g=640 i=400"
         age = "EE-AI 11 p2 next next.cmd research n=1 a=3 b=1 first=8 result=ok reason=none"
@@ -28,6 +33,11 @@ class TestPayments(unittest.TestCase):
         self.assertEqual((r["troop_ms"], r["troop_orders"], r["temple_orders"]), (10, 2, 2))
         self.assertEqual(temple.purchases(paid, 10, 11)["troop_orders"], 1)
         self.assertIsNone(temple.account(lines, 2, 10)[0])
+
+    def test_count_siege_reinforcements(self):
+        _, paid = temple.account([buy(9, 3011, 500, 2), buy(10, 2024, 500)], 2, 12)
+        r = temple.purchases(paid, 9, 12)
+        self.assertEqual((r["troop_ms"], r["batch_mace"], r["troop_orders"]), (9, 2, 3))
 
     def test_no_inferred_payment_from_an_earlier_update(self):
         _, paid = temple.account([buy(2, 2024, 100), buy(3, 1076, 20)], 2, 10)

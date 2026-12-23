@@ -196,13 +196,16 @@ class Game(fixture_driver.Game):
         root = stage or STAGE
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
-                     'EE_DATA_ROOT', 'EE_RENDER_STATS'):
+                     'EE_DATA_ROOT', 'EE_RENDER_STATS', 'EE_TEST_CHECKSUMS', 'EE_TEST_CHECKSUMS_EVERY'):
             env.pop(name, None)   # only this run's switches
         env.update(getattr(a, 'extra_env', None) or {})   # a driver's own test switches (lan_game.py)
         if getattr(a, 'session', None) and a.session.get('render_stats'):
             env['EE_RENDER_STATS'] = str(a.session['render_stats'])
         if a.time_factor:
             env['EE_TEST_TIME_FACTOR'] = a.time_factor
+        if getattr(a, 'checksums', None):
+            env['EE_TEST_CHECKSUMS'] = str(pathlib.Path(out).resolve() / 'checksums.txt')
+            env['EE_TEST_CHECKSUMS_EVERY'] = str(a.checksums)
         if a.seed is not None:
             env['EE_TEST_SEED'] = str(a.seed)
         if a.no_render:
@@ -2712,6 +2715,8 @@ def main():
     ap.add_argument('--lobby-check', action='append', default=[], metavar='CONTROL=0|1',
                     help='ai-game (and tour/random-game, as --lobby): a check box (215=1: Reveal Map)')
     ap.add_argument('--max-game-seconds', type=float, default=0, help='ai-game: stop at this game time (time-cap)')
+    ap.add_argument('--checksums', type=int, nargs='?', const=1, metavar='N',
+                    help='write the simulation\'s checksums after every (Nth) physics tick to checksums.txt')
     ap.add_argument('--time-factor', help='the harness clock: the game runs F (N/D, a decimal) x real time')
     ap.add_argument('--no-render', action='store_true', help="GX's null 3D device (EE_GX_NULL3D)")
     ap.add_argument('--render-key-ms', type=int, default=1000, help='with --no-render: one drawn scene every MS real ms')
