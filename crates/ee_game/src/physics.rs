@@ -1557,8 +1557,11 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
     let (fields, input) = owner.inspect(std::panic::Location::caller(), |sim_world| {
         let manager = sim_world.world_record.mEnvironmentManager;
-        let schedule = sim_world.environments.get(manager).map(ee_sim::app::storm::StormSchedule::from);
-        (sim_world.world_record, schedule.map(|schedule| WeatherManager::Installed { manager, schedule }))
+        let weather = manager.and_then(|manager| {
+            let schedule = sim_world.environments.get(manager)?.into();
+            Some(WeatherManager::Installed { manager, schedule })
+        });
+        (sim_world.world_record, weather)
     });
     let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
     let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {

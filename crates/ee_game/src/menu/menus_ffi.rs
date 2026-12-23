@@ -296,6 +296,11 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::DebugSound(command) => {
             return if crate::menu::debug_sound_ffi::execute(command, sim_world) { 0 } else { 3 };
         }
+        MenuEvent::CivBuilder(event) => return crate::civilization::civ_builder_ffi::dispatch(event, sim_world),
+        MenuEvent::CivChoice(event) => {
+            crate::civilization::civ_choice_ffi::dispatch(event, sim_world);
+            return 0;
+        }
         MenuEvent::CustomCampaign(command) => {
             crate::menu::custom_campaign::execute(&mut host, command, sim_world);
             return 0;
@@ -316,18 +321,11 @@ pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_worl
         MenuEvent::Settings(event) => return crate::menu::settings_form_ffi::dispatch(event, sim_world),
         MenuEvent::Numbered(number) => number,
     };
-    // (first: its posted loads' codes carry a slot in bits 16..23)
-    if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
-        return result;
-    }
     if let Some(result) = crate::editor::scenario_editor_ffi::dispatch(form, event, sim_world) {
         return result;
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;
-    }
-    if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
-        return result;
     }
     0
 }

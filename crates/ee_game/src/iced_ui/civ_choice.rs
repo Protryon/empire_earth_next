@@ -12,7 +12,7 @@ use iced_widget::{button, column, container, image, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::civilization::civ_choice::{EE_SCREENS_PDCS_CANCEL, EE_SCREENS_PDCS_OK, EE_SCREENS_PDCS_SELECT};
+use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_UPGRADE, TOKEN_VALUE};
 use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
 
@@ -126,8 +126,8 @@ pub enum Message {
 pub enum Action {
     /// A click on the civilization list's line `line` (its selection, then its button-down event).
     SelectCiv(u32),
-    /// Dispatch a `civilization::civ_choice` event (`EE_SCREENS_PDCS_OK` / `EE_SCREENS_PDCS_CANCEL`).
-    Event(u32),
+    /// Ok or Cancel.
+    Event(CivChoiceEvent),
 }
 
 /// Snapshot of form 35's labels, civilizations, selected index, and statistics/upgrades list.
@@ -288,8 +288,8 @@ impl CivChoiceScreen {
                     None
                 }
             }
-            Message::Ok => Some(Action::Event(EE_SCREENS_PDCS_OK)),
-            Message::Cancel => Some(Action::Event(EE_SCREENS_PDCS_CANCEL)),
+            Message::Ok => Some(Action::Event(CivChoiceEvent::Ok)),
+            Message::Cancel => Some(Action::Event(CivChoiceEvent::Cancel)),
         }
     }
 
@@ -469,9 +469,6 @@ impl CivChoiceScreen {
             .into()
     }
 }
-
-/// Civilization selection event (`EE_SCREENS_PDCS_SELECT`).
-pub const EVENT_SELECT: u32 = EE_SCREENS_PDCS_SELECT;
 
 #[cfg(test)]
 #[path = "civ_choice_tests.rs"]

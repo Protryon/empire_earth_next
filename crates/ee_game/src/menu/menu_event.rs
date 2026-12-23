@@ -1,5 +1,7 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
+use crate::civilization::civ_builder::CivBuilderEvent;
+use crate::civilization::civ_choice::CivChoiceEvent;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::custom_campaign;
@@ -48,6 +50,8 @@ pub enum MenuEvent {
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
     DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent),
     CustomCampaign(custom_campaign::Command),
     CampaignScenarios(CampaignEvent),
     ScenarioIntro(IntroEvent),
@@ -68,6 +72,8 @@ impl MenuEvent {
             Self::Diplomacy(event) => event.number(),
             Self::PostGame(event) => event.number(),
             Self::DebugSound(command) => command.number(),
+            Self::CivBuilder(event) => event.number(),
+            Self::CivChoice(event) => event.number(),
             Self::CustomCampaign(command) => command.number(),
             Self::CampaignScenarios(event) => event.number(),
             Self::ScenarioIntro(event) => event.number(),
@@ -89,6 +95,10 @@ impl From<u32> for MenuEvent {
         let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
         let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
         let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
+        let civ_builder = || CivBuilderEvent::from_number(number).map(Self::CivBuilder);
+        // (before the others: its posted loads' codes carry a slot in bits 16..23)
+        let civ_choice = || CivChoiceEvent::from_number(number).map(Self::CivChoice);
+        let named = named.or_else(civ_builder).or_else(civ_choice);
         let custom_campaign = || custom_campaign::Command::from_number(number).map(Self::CustomCampaign);
         let scenarios = || CampaignEvent::from_number(number).map(Self::CampaignScenarios);
         let intro = || IntroEvent::from_number(number).map(Self::ScenarioIntro);
@@ -122,6 +132,8 @@ from_screen!(
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
     DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent),
     CustomCampaign(custom_campaign::Command),
     CampaignScenarios(CampaignEvent),
     ScenarioIntro(IntroEvent),
@@ -161,6 +173,10 @@ mod tests {
             (0x1932, PostGameEvent::NextGraph.into()),
             (0x1602, debug_sound::Command::Adjust { slider: Slider::AcknowledgeTwo, range: None }.into()),
             (0x160b, debug_sound::Command::Close.into()),
+            (0x0701, CivBuilderEvent::ShowChangeName.into()),
+            (0x0712, CivBuilderEvent::Delete.into()),
+            (0x2301, CivChoiceEvent::Open.into()),
+            (0x0003_2307, CivChoiceEvent::Load(3).into()),
             (0x2201, custom_campaign::Command::Open.into()),
             (0x2206, custom_campaign::Command::NoneFound.into()),
             (0x2101, CampaignEvent::Open.into()),
