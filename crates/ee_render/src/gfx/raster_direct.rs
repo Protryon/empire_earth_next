@@ -16,7 +16,7 @@ use crate::gfx::beam::{self, EeGfxBeamVertex};
 use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::{EeGfxColor, EeGfxTexCoord};
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex};
-use crate::gfx::raster::{EeGfxModel, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture};
 use crate::gfx::ro_media::RoMedia;
 use crate::model_cache::ModelCache;
 use crate::openformats::model_info::ModelInfo;
@@ -96,16 +96,6 @@ impl RasterTables<'_> {
     /// array with colours).
     pub(crate) fn create_model(&mut self, counts: ModelCounts, name: &str, flags: u32) -> EeGfxModel {
         EeGfxModel::Built(self.with_built(|b| b.create(counts, name, flags == 1)))
-    }
-
-    /// `CreateSubModel(polygons, vertices, 1, 0, 1, 0, 0, 0, parent)` of a built model (none for any other).
-    pub(crate) fn create_sub_model(&mut self, polygons: u32, vertices: u32, parent: EeGfxModel) -> EeGfxModel {
-        match parent {
-            EeGfxModel::Built(id) => {
-                self.with_built(|b| b.create_sub(polygons, vertices, id)).map_or(EeGfxModel::NULL, EeGfxModel::Built)
-            }
-            EeGfxModel::None | EeGfxModel::Loaded(_) => EeGfxModel::NULL,
-        }
     }
 
     /// A built mesh's set values into a built model (`EEEffectMesh::Store`).
@@ -216,34 +206,6 @@ impl RasterTables<'_> {
         }
     }
 
-    /// `GetSubModel(i)`.
-    pub(crate) fn sub_model(&mut self, m: EeGfxModel, i: u32) -> EeGfxModel {
-        match m {
-            EeGfxModel::None => EeGfxModel::NULL,
-            EeGfxModel::Loaded(h) => EeGfxModel::loaded(self.models.sub_model(h, i)),
-            EeGfxModel::Built(id) => {
-                self.with_built(|b| b.sub_model(id, i)).map_or(EeGfxModel::NULL, EeGfxModel::Built)
-            }
-        }
-    }
-
-    /// `GetBoundingRadius(0)`.
-    pub(crate) fn bounding_radius(&mut self, m: EeGfxModel) -> f32 {
-        match m {
-            EeGfxModel::None => 0.0,
-            EeGfxModel::Loaded(h) => self.info(h).radius(0).unwrap_or_default(),
-            EeGfxModel::Built(id) => self.with_built(|b| b.bounding_radius(id)),
-        }
-    }
-
-    /// A built model's centre, radius and box (None for a loaded model or a stale one).
-    pub(crate) fn bounding_volumes(&mut self, m: EeGfxModel) -> Option<ModelVolumes> {
-        match m {
-            EeGfxModel::Built(id) => self.with_built(|b| b.bounding_volumes(id)),
-            EeGfxModel::None | EeGfxModel::Loaded(_) => None,
-        }
-    }
-
     /// `GetMaterial(0)->SetTexture(texture, screen)` (in the draw state: R4.5b step 2).
     pub(crate) fn material_texture(&mut self, m: EeGfxModel, t: EeGfxTexture) {
         let texture = t.material();
@@ -295,14 +257,6 @@ impl RasterTables<'_> {
     pub(crate) fn material_ranges(&mut self, m: EeGfxModel, polygons: u32, vertices: u32) {
         if let EeGfxModel::Built(id) = m {
             self.with_built(|b| b.material_ranges(id, polygons, vertices));
-        }
-    }
-
-    /// Vertex array 0's points (and normals) copied from `from` to `to`, as many as both have (the farm's ground and
-    /// crops into their draw copies).
-    pub(crate) fn copy_vertices(&mut self, from: EeGfxModel, to: EeGfxModel, with_normals: bool) {
-        if let (EeGfxModel::Built(from), EeGfxModel::Built(to)) = (from, to) {
-            self.with_built(|b| b.copy_vertices(from, to, with_normals));
         }
     }
 

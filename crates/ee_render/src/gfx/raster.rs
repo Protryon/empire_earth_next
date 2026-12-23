@@ -23,7 +23,6 @@ pub use crate::renderer::system::{Graphics, System};
 use crate::renderer::textures::{AnimatedTextureId, MaterialTexture};
 use crate::renderer::world2d::BarSlot;
 use ee_sim::geom::model_handle::ModelHandle;
-pub use ee_sim::world::unit::ModelVolumes;
 #[cfg(test)]
 pub(crate) use no_system::{Graphics, System};
 
@@ -324,21 +323,6 @@ impl EeGfxRaster {
         Resources::Live { load_texture: self.load_texture, texture_32bit: self.texture_32bit }
     }
 
-    /// An effect operation outside the frame. Its host may itself need graphics access, so borrow the
-    /// owner's system only for table operations and replay. Most steps produce no items at all.
-    pub(crate) fn effect<T>(&self, graphics: &Graphics, draws: bool, f: impl FnOnce(&mut DrawList) -> T) -> T {
-        let reads = draws.then(|| {
-            let state = graphics.access(|g| g.renderer().scene_state_mut().clone());
-            self.scene_reads_from(graphics.media(), state)
-        });
-        let mut list = DrawList::outside_frame(self.resources(), reads, graphics);
-        let result = f(&mut list);
-        if !list.items().is_empty() {
-            graphics.access(|system| list.replay(self, system));
-        }
-        result
-    }
-
     /// Build, read and replay in the graphics system the caller holds.
     pub fn drawn_in<T>(&self, system: &mut System, draws: bool, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
         let reads = draws.then(|| {
@@ -422,7 +406,7 @@ pub struct LogRaster {
     pub vertices: Vec<ee_base::math::types::Ge3DPoint>,
     /// the alpha reference `get_alpha_ref` answers
     pub alpha_ref: f32,
-    /// the models made (`create_model`, `create_sub_model`) in the order made; they are built in `tables`
+    /// the models made (`create_model`) in the order made; they are built in `tables`
     pub made: Vec<EeGfxModel>,
     /// the log's raster tables (the built models, the animated textures), which its draw lists share
     pub tables: std::rc::Rc<std::cell::RefCell<raster_direct::TestTables>>,
@@ -435,7 +419,7 @@ pub struct LogRaster {
 
 #[cfg(test)]
 impl LogRaster {
-    /// The model behind a handle `create_model` or `create_sub_model` gave.
+    /// The model behind a handle `create_model` gave.
     pub fn model(&self, model: EeGfxModel) -> crate::renderer::built_models::BuiltView {
         match model {
             EeGfxModel::Built(id) => self.tables.borrow().built.view(id).expect("a live built model"),
@@ -445,10 +429,6 @@ impl LogRaster {
     /// The names of the models made, in the order made.
     pub fn made_names(&self) -> Vec<String> {
         self.made.iter().map(|&m| self.model(m).name).collect()
-    }
-    /// A model's sub-model `index` (`GetSubModel`).
-    pub fn sub(&self, model: EeGfxModel, index: usize) -> EeGfxModel {
-        EeGfxModel::Built(self.model(model).subs[index].expect("a sub-model"))
     }
 }
 

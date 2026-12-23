@@ -29,6 +29,12 @@ texture for an area effect once stopped a whole game for 109 s with a software d
 - The texture tables, the model table, a graphic's media and the graphics system look at the mark before they lock. In a
   debug build, so in every test, a tick that takes one panics. In the game the log has, once for each table,
   `a simulation tick waits for ...` and where it was.
+- The first game with the mark, one with a calamity of each kind, found three locks, all in effects that built a model
+  in a tick: the earthquake's crack, rain and snow, the volcano and the farm's field. The simulation now only shapes the
+  triangles, where it needs them (a farm is hit by them, a volcano's size comes from them), and the queue pass, which
+  holds the graphics system, makes and fills the model when the effect is first in view and its textures are loaded.
+  The queue and draw passes are the only operations of an effect with a renderer: in any other one the draw list has
+  none (`EeGfxEffect3DOp::has_renderer`), and a debug build stops when one builds or draws.
 - An effect that ends in a tick only queues the release of its model (`renderer::built_models::BuiltCounts`).
 - The mark covers the tick's own thread, not another thread that holds the World and waits for a table.
 

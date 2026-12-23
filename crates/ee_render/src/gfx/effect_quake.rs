@@ -1,8 +1,8 @@
 //! The earthquake's crack (kind 0x1a) whole in Rust on `EEE3DRust` (`EEE3DEarthquake`, 0xec6e4..0xed606, deleted): a
 //! strip model from one ground point towards another (`quake.rs`'s triangles and texture rows), its front growing at
-//! the speed that covers the length in the effect's duration, held 15 s, then closing. The model is made, filled and
-//! reshaped through a draw list (`create_model`, `store_mesh`, `set_vertex_point`); the record keeps its handle
-//! (`quake.model`, released by the C++ with the effect). The constructor's two points arrive in the record's
+//! the speed that covers the length in the effect's duration, held 15 s, then closing. The queue makes, fills and
+//! reshapes the model through its draw list (`create_model`, `store_mesh`, `set_vertex_point`); the record keeps its
+//! handle (`quake.model`, released with the effect). The constructor's two points arrive in the record's
 //! `shot.path.start` and `shot.location` (`EEE3DRust`'s two-point constructor).
 //!
 //! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
@@ -14,7 +14,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
-use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
+use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost, NOT_SHOWN};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
@@ -33,7 +33,7 @@ const HEIGHT_EPSILON: f32 = 0.01;
 /// The crack's state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeGfxEffectQuake {
-    /// `mModel` ("earthquake model"), referenced
+    /// `mModel` ("earthquake model"), referenced; none until the crack is first queued
     pub model: EeGfxModel,
     /// `mDistance`: the front's distance from the start (saved)
     pub distance: f32,
@@ -77,7 +77,7 @@ fn ceil(value: f32) -> i32 {
 
 /// `BuildModel` (0x4ec8bc): five ground-hugging vertices across per row, eight triangles a segment, the first row on
 /// the ground and the others at the origin until the queue moves them; textured with the graphic's first texture.
-fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
+fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) {
     // SAFETY: the caller's contract; no reference to the record is kept across a host call
     let (t, segments) = (r.transformation, r.quake.segment_count);
     let vertices = segments.wrapping_add(1).wrapping_mul(5);
@@ -122,7 +122,6 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     x.model_transform(model, &t);
     let texture = h.texture_at(0);
     x.model_texture(model, texture);
-    OK
 }
 
 /// Sample the middle vertex of each distinct row. Ground projection only
@@ -180,26 +179,25 @@ pub fn quake<H: Effect3DHost>(
             r.bounding_radius = length;
             OK
         }
-        // 0x4ed365: the graphic, then the model
-        EeGfxEffect3DOp::SetUp => {
-            let result = h.load_media();
-            if result == OK {
-                build(r, h, x)
-            } else {
-                result
-            }
-        }
-        // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load) and the model
+        // 0x4ed365: the graphic
+        EeGfxEffect3DOp::SetUp => h.load_media(),
+        // 0x4ed4d4: after the base's pointers, the speed (the original computed it in Load)
         EeGfxEffect3DOp::Repair => {
             let q = &mut r.quake;
             q.speed = q.length / g.duration as f32;
-            build(r, h, x)
+            OK
         }
-        // 0x4ecf53: the rows reshaped over the ground up to the front
+        // 0x4ecf53: the model on first use, its rows reshaped over the ground up to the front
         EeGfxEffect3DOp::Queue => {
             let result = h.base_queue(r);
             if result != OK {
                 return result;
+            }
+            if r.quake.model.is_null() {
+                if !h.media_loaded() {
+                    return NOT_SHOWN;
+                }
+                build(r, h, x);
             }
             let (t, q) = (r.transformation, r.quake);
             let mut coords = vec![EeGfxMeshVertex::default(); q.segment_count.wrapping_add(1).wrapping_mul(5) as usize];

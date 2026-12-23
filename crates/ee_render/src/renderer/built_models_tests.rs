@@ -59,13 +59,13 @@ fn a_mesh_is_stored_as_the_ge_arrays_store_it() {
 fn the_bounding_volumes_are_the_ge_models() {
     let mut b = BuiltModels::default();
     let id = quad(&mut b, true);
-    assert_eq!(b.bounding_radius(id), 0.0);
+    assert_eq!(b.models.get(id).unwrap().radius, 0.0);
     b.compute_bounds(id);
     let points = b.view(id).unwrap().points;
     let frame = model_geom::frame_box(&points);
     let center = model_geom::center(&[frame]);
     assert_eq!(b.models.get(id).unwrap().center, center);
-    assert_eq!(b.bounding_radius(id).to_bits(), model_geom::radius(center, &points).to_bits());
+    assert_eq!(b.models.get(id).unwrap().radius.to_bits(), model_geom::radius(center, &points).to_bits());
     b.compute_normals(id);
     let indices = [0, 3, 1, 0, 2, 3];
     let normals = model_geom::vertex_normals(&points, &indices);
@@ -158,15 +158,9 @@ fn a_draw_builds_its_store_entry_again_only_after_a_change() {
 }
 
 #[test]
-fn copies_scrolls_and_stale_ids() {
+fn scrolls_and_stale_ids() {
     let mut b = BuiltModels::default();
-    let (from, to) = (quad(&mut b, false), b.create(counts(2, 4, 0), "copy", true));
-    b.compute_normals(from);
-    b.copy_vertices(from, to, false);
-    assert_eq!(b.view(to).unwrap().points, b.view(from).unwrap().points);
-    assert_eq!(b.view(to).unwrap().normals, vec![GeVector::default(); 4]);
-    b.copy_vertices(from, to, true);
-    assert_eq!(b.view(to).unwrap().normals, b.view(from).unwrap().normals);
+    let to = quad(&mut b, false);
     b.scroll(to, TexAxis::V, 0.5, true);
     assert_eq!(b.models.get(to).unwrap().kept[1], vec![0.0; 4]);
     assert_eq!(b.models.get(to).unwrap().vertices[2].uv, [0.0, 0.5]);

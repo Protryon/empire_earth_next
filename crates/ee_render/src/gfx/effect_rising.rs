@@ -45,7 +45,7 @@ use crate::gfx::effect_vent::{
     damage_vent, EeGfxFrames, EeGfxVentPoints, EeGfxVentUnit, EE_GFX_EFFECT_KIND_DAMAGE_VENT,
 };
 use crate::gfx::effect_views;
-use crate::gfx::effect_volcano::{volcano, volcano_file, EE_GFX_EFFECT_KIND_VOLCANO};
+use crate::gfx::effect_volcano::{volcano, volcano_file, EeGfxVolcanoMesh, EE_GFX_EFFECT_KIND_VOLCANO};
 use crate::gfx::effect_wall::{wall, wall_file, EE_GFX_EFFECT_KIND_ENERGY_WALL};
 use crate::gfx::effect_weather::{is_weather, weather, weather_file};
 use crate::gfx::effects::EeGfxColor;
@@ -111,6 +111,12 @@ impl EeGfxEffect3DOp {
                 | EeGfxEffect3DOp::DrawPass5
                 | EeGfxEffect3DOp::DrawPass6
         )
+    }
+
+    /// Whether the operation runs in the frame, with the graphics system held. Every other one is the simulation's and
+    /// must not build a model or read the renderer's tables: a tick would wait for the frame being drawn.
+    pub fn has_renderer(self) -> bool {
+        self == EeGfxEffect3DOp::Queue || self.draws()
     }
 }
 
@@ -178,14 +184,15 @@ pub struct EeGfxGraphicFacts {
     pub emit_flat: bool,
 }
 
-/// Builds a volcano into the effect operation?s current draw list.
+/// What `Queue` answers for an effect the frame does not show.
+pub(crate) const NOT_SHOWN: i32 = 10;
+
+/// Shapes a volcano's mesh over the terrain and places the effect.
 pub type VolcanoBuild = fn(
     token: crate::gfx::effect_reads::EffectScope<'_>,
     ask: &crate::gfx::effect_obj::EeGfxEffectAsk,
     r: &mut EeGfxEffectRecord,
-    points: &mut [Ge3DPoint],
-    heights: &mut [f32],
-    x: &mut DrawList,
+    mesh: &mut EeGfxVolcanoMesh,
     world: &ee_sim::World,
 ) -> i32;
 
@@ -208,9 +215,8 @@ pub struct EeGfxEffect3DHost<'a> {
     /// the height of the last living, finished wall piece or gate side part of the owner on the tile
     pub wall_piece:
         fn(ask: &crate::gfx::effect_obj::EeGfxEffectAsk, x: i32, y: i32, sim_world: &ee_sim::World) -> Option<f32>,
-    /// the volcano's `BuildModel` (0xfe79d) over the record's mesh lists (`count` points and heights): the image's
-    /// colours and cone heights and the mesh (`volcano.rs`), the model made and referenced, the centre's height, the
-    /// placement, the radius and the texture; its result
+    /// the volcano's `BuildModel` (0xfe79d) into the record's mesh: the image's colours and cone heights and the mesh
+    /// (`volcano.rs`), the centre's height, the placement and the radius; its result
     pub volcano_build: crate::gfx::effect_rising::VolcanoBuild,
     /// the terrain the farm's meshes follow (`gWorld.mMap->mTerrainMesh`)
     /// the tile of the farm's first drop site (`EEGetFarmDropSites`; none without one)
@@ -274,6 +280,10 @@ pub trait Effect3DHost {
     fn base_queue(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32;
     fn queue(&mut self, index: u32);
     fn load_media(&mut self) -> i32;
+    /// Whether the graphic object's textures can be read. The first one to find that they cannot asks for the load.
+    fn media_loaded(&mut self) -> bool {
+        true
+    }
     fn model(&mut self) -> EeGfxModel;
     fn texture(&mut self) -> EeGfxTexture;
     fn follow_unit(&mut self, r: &mut EeGfxEffectRecord);
@@ -405,14 +415,9 @@ pub trait Effect3DHost {
     fn volcano_build(
         &mut self,
         _r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
-        _points: &mut [Ge3DPoint],
-        _heights: &mut [f32],
-        _x: &mut DrawList,
+        _mesh: &mut EeGfxVolcanoMesh,
     ) -> i32 {
         0
-    }
-    fn volcano_model(&mut self) -> EeGfxModel {
-        EeGfxModel::NULL
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         EeGfxFarmUnit::default()
@@ -534,6 +539,9 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     }
     fn load_media(&mut self) -> i32 {
         crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
+    }
+    fn media_loaded(&mut self) -> bool {
+        self.ask().media_loaded()
     }
     fn model(&mut self) -> EeGfxModel {
         self.ask().model()
@@ -684,14 +692,9 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     fn volcano_build(
         &mut self,
         r: &mut crate::gfx::effect_state::EeGfxEffectRecord,
-        points: &mut [Ge3DPoint],
-        heights: &mut [f32],
-        x: &mut DrawList,
+        mesh: &mut EeGfxVolcanoMesh,
     ) -> i32 {
-        (self.volcano_build)(self.unit.token, self.call, r, points, heights, x, self.world)
-    }
-    fn volcano_model(&mut self) -> EeGfxModel {
-        self.ask().volcano_model()
+        (self.volcano_build)(self.unit.token, self.call, r, mesh, self.world)
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit.with_views(self.world, |v| effect_views::farm_unit(v.world, v.source()))
@@ -804,7 +807,7 @@ pub fn effect3d<H: Effect3DHost>(
     l: &mut DrawList,
 ) -> i32 {
     let kind = r.kind;
-    match kind {
+    let result = match kind {
         EE_GFX_EFFECT_KIND_VOLCANO => volcano(op, r, g, h, l),
         k if is_weather(k) => weather(op, r, g, h, l),
         _ => match kind {
@@ -830,7 +833,9 @@ pub fn effect3d<H: Effect3DHost>(
             k if is_particle(k) => particles(op, r, g, h, l),
             _ => 0,
         },
-    }
+    };
+    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {kind:?} built or drew in {op:?}");
+    result
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE3DRust` after `EEEffect3D`'s, whose result is `base`; the file versions.

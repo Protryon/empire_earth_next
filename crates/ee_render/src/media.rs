@@ -58,7 +58,9 @@ pub(crate) fn not_in_a_tick(table: &'static str) {
         #[cfg(not(debug_assertions))]
         {
             let at = std::backtrace::Backtrace::force_capture();
-            crate::renderer::system::log_line(&format!("a simulation tick waits for {table}:\n{at}"));
+            crate::renderer::system::log_line(&format!("a simulation tick waits for {table}:"));
+            // One line of the log holds about 1 KB.
+            at.to_string().lines().for_each(crate::renderer::system::log_line);
         }
     }
 }
@@ -79,6 +81,7 @@ mod tests {
         // After the tick the thread may.
         drop(media.textures.textures());
     }
+
     use crate::renderer::Renderer;
 
     #[test]

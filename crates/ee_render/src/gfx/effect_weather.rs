@@ -1,8 +1,8 @@
 //! The weather storms whole in Rust on `EEE3DRust` (`EEE3DStorm` 0xfb088..0xfb9f6, `EEE3DRain` 0xf7394..0xf8ceb,
 //! `EEE3DSnow` 0xf9b6d..0xfa70d, deleted): kind 0x2a the rain and 0x3d the snow over a list of tiles. Their tiles,
 //! drops, move, set-up, step and files were already Rust (`effect_storm.rs`); this is the class: the constructor's
-//! centre, the settings read from the graphic effect (`Virtual64`), the drop and flake models built on the first
-//! set-up (a raindrop triangle, a snowflake quad, with their textures), the queue's copy of the drops for the frame,
+//! centre, the settings read from the graphic effect (`Virtual64`), the drop and flake models built by the first
+//! queue (a raindrop triangle, a snowflake quad, with their textures), the queue's copy of the drops for the frame,
 //! both draws, the rain's sounds (the C++'s `rain_sounds` after the thunder timer) and the files.
 //!
 //! Step, Load, Save and the set-up's placing are simulation-side (the drops' random draws come from the effects'
@@ -73,20 +73,15 @@ fn place<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, p: Ge3DPoint) {
     h.move_to_transformation(r);
 }
 
-/// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids; the
-/// drop or flake model on first use.
-fn settings(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, x: &mut DrawList) {
+/// `Virtual64`: the graphic effect's fall speed, spawn height, density and duration; the rain's sound ids.
+fn settings(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts) {
     let s = &mut r.storm;
     s.fall_speed = g.param1;
     s.spawn_height = g.param2;
     s.density = g.param3;
     s.duration = g.duration;
-    let rain = r.kind == EE_GFX_EFFECT_KIND_RAIN;
-    if rain {
+    if r.kind == EE_GFX_EFFECT_KIND_RAIN {
         s.sounds = [g.int_param1 as u32, g.int_param2 as u32, g.int_param3 as u32];
-    }
-    if r.storm.model.is_null() {
-        r.storm.model = if rain { rain_model(x) } else { snow_model(x) };
     }
 }
 
@@ -146,12 +141,15 @@ fn snow_model(x: &mut DrawList) -> EeGfxModel {
     model
 }
 
-/// `Queue` (the rain's 0xf76da, the snow's 0xf9e42): the base's, then the drops copied for the frame's draw and the
-/// storm queued in render queue 4.
-fn queue<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H) -> i32 {
+/// `Queue` (the rain's 0xf76da, the snow's 0xf9e42): the base's, then the drop or flake model on first use, the drops
+/// copied for the frame's draw and the storm queued in render queue 4.
+fn queue<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList) -> i32 {
     let res = h.base_queue(r);
     if res != OK {
         return res;
+    }
+    if r.storm.model.is_null() {
+        r.storm.model = if r.kind == EE_GFX_EFFECT_KIND_RAIN { rain_model(x) } else { snow_model(x) };
     }
     let d: &mut EeGfxStormDraws = r.storm.draws.get_or_insert_with(Box::default);
     d.draws.clear();
@@ -226,19 +224,19 @@ pub fn weather<H: Effect3DHost>(
         }
         // 0x4fa291: the settings, then the storm at its tiles' mean with its radius
         EeGfxEffect3DOp::SetUp => {
-            settings(r, g, x);
+            settings(r, g);
             let p = with_storm(r, |r, l| effect_storm::storm_set_up(r, l, &mut Weather(h)));
             place(r, h, p);
             OK
         }
         // 0x4f7d0f / 0x4fa5f3 after the base's: the settings again, the saved drops respawned
         EeGfxEffect3DOp::Repair => {
-            settings(r, g, x);
+            settings(r, g);
             let rng = h.effect_random();
             with_storm(r, |r, l| effect_storm::storm_repair(&rng, r, l, &mut Weather(h)));
             OK
         }
-        EeGfxEffect3DOp::Queue => queue(r, h),
+        EeGfxEffect3DOp::Queue => queue(r, h, x),
         EeGfxEffect3DOp::DrawPass6 => draw(r, g, x),
         // the rain's 0xf7e3f: its sounds (the loop at the start or after a load, the thunder when its timer runs
         // out, both levels); then the storm's 0xfa70d: the drops and the age

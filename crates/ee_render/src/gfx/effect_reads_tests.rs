@@ -89,7 +89,6 @@ struct World<'a> {
     unit_model: u64,
     target: u64,
     none: u64,
-    volcano: EeGfxModel,
     plane: u64,
 }
 
@@ -250,7 +249,6 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
         unit_model: kept,
         target: 0,
         none: 0,
-        volcano: EeGfxModel::NULL,
         plane: 0x7500,
     }
 }
@@ -264,7 +262,6 @@ fn refs(w: &World) -> std::cell::RefCell<EeGfxEffectHead> {
         from_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
         to_unit: crate::gfx::effect_obj::EffectUnitSlot::held(w.none, None),
         model: ge(w.plane as u32),
-        volcano_model: w.volcano,
         ..EeGfxEffectHead::default()
     })
 }
@@ -458,7 +455,6 @@ fn the_members_positions_and_ids() {
     let r = refs(&w);
     let a = ask(&w, &r, 0);
     assert_eq!(a.plane_model(), ge(0x7500));
-    assert!(a.volcano_model().is_null());
     assert_eq!(a.effect_duration(), 1500);
     let sim_world = &mut *owner.0.lock().unwrap();
     assert_eq!(a.tracer_target_id(sim_world), 0xffff_ffff);

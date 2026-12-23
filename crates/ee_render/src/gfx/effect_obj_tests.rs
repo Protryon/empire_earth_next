@@ -136,7 +136,7 @@ fn world_once() {
                 animation_sound: |_, _, _, _| never(),
                 wall_gate_posts: |_, _| never(),
                 wall_piece: |_, _, _, _| never(),
-                volcano_build: |_, _, _, _, _, _, _| never(),
+                volcano_build: |_, _, _, _, _| never(),
                 farm_drop_site: |_, _| never(),
                 farm_set_variant: |_, _, _| never(),
                 farm_doppelganger_any: |_, _| never(),
@@ -297,8 +297,8 @@ fn releasing_a_built_model_queues_its_count_without_locking_the_graphics_system(
     let model = built.create(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "volcano model", true);
     built.reference(model);
     let e = EffectId::new(regions(), &MockUnits, graphics.clone());
-    e.begin(kind::RAIN);
-    fx(e, |o| o.head.volcano_model = crate::gfx::raster::EeGfxModel::Built(model));
+    e.begin(kind::VOLCANO);
+    fx(e, |o| o.record.volcano.model = crate::gfx::raster::EeGfxModel::Built(model));
     e.release(sim_world);
     assert!(built.contains(model), "the renderer has not run yet");
     let _ = graphics.media().built_counts.apply(&mut built);

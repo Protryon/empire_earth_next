@@ -400,7 +400,7 @@ pub fn effect2d<H: Effect2DHost>(
     h: &mut H,
     l: &mut DrawList,
 ) -> i32 {
-    match r.kind {
+    let result = match r.kind {
         EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION => confirm(op, r, g, h, l),
         // the damage controller draws nothing (its queue's 10, 0x1020dc) and sets up nothing; its tick is the C++'s
         crate::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED => {
@@ -418,7 +418,9 @@ pub fn effect2d<H: Effect2DHost>(
         EE_GFX_EFFECT_KIND_LIGHT_GLOW => glow(op, r, g, h, l),
         EE_GFX_EFFECT_KIND_DECAL | EE_GFX_EFFECT_KIND_PARTICLE_2D => decal(op, r, g, h, l),
         _ => sprite(op, r, g, h, l),
-    }
+    };
+    debug_assert!(op.has_renderer() || l.items().is_empty(), "effect {:?} built or drew in {op:?}", r.kind);
+    result
 }
 
 /// `Load` (`op` Load) or `Save` of an `EEE2DRust` after `EEEffect2D`'s (the confirmation has none: its `Call`'s 0).

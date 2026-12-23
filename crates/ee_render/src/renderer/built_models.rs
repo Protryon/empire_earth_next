@@ -14,7 +14,6 @@
 //! bounding radii reach the effects' saved state (EFST), so they must be the GE model's to the bit.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
-use ee_sim::world::unit::ModelVolumes;
 
 use crate::ge::model_geom;
 use crate::geval::vertarr::{unit_to_byte, with_alpha, with_rgb};
@@ -358,19 +357,6 @@ impl BuiltModels {
         self.changed(id);
     }
 
-    /// The points (and normals) of `from` copied into `to`, as many as both have.
-    pub fn copy_vertices(&mut self, from: BuiltModelId, to: BuiltModelId, normals: bool) {
-        let Some(source) = self.models.get(from).map(|m| m.vertices.clone()) else { return };
-        let Some(m) = self.models.get_mut(to) else { return };
-        for (v, s) in m.vertices.iter_mut().zip(&source) {
-            v.point = s.point;
-            if normals {
-                v.normal = s.normal;
-            }
-        }
-        self.changed(to);
-    }
-
     /// `ComputeBoundingVolumes`: the box, the centre (the box's) and the radius about it, the sub-models' too.
     pub fn compute_bounds(&mut self, id: BuiltModelId) {
         let mut queue = vec![id];
@@ -399,17 +385,6 @@ impl BuiltModels {
             v.normal = [n.x, n.y, n.z];
         }
         self.changed(id);
-    }
-
-    /// `GetBoundingRadius(0)` (0 for a stale model).
-    pub fn bounding_radius(&self, id: BuiltModelId) -> f32 {
-        self.models.get(id).map_or(0.0, |m| m.radius)
-    }
-
-    /// `GetCenter()`, `GetBoundingRadius(0)` and `GetBoundingBox(0)` (None for a stale model).
-    pub fn bounding_volumes(&self, id: BuiltModelId) -> Option<ModelVolumes> {
-        let m = self.models.get(id)?;
-        Some(ModelVolumes { center: m.center, radius: m.radius, bbox: m.bounds })
     }
 
     /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for

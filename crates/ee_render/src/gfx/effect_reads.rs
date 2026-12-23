@@ -464,9 +464,6 @@ impl Ask<'_> {
     pub fn plane_model(&self) -> EeGfxModel {
         self.head(|h| h.model)
     }
-    pub fn volcano_model(&self) -> EeGfxModel {
-        self.head(|h| h.volcano_model)
-    }
     /// `mGraphicEffect->mDuration`
     pub fn effect_duration(&self) -> u32 {
         self.graphic_effect().fields().mDuration as u32
@@ -604,6 +601,10 @@ impl Ask<'_> {
     pub fn model_height(&self) -> f32 {
         let object = self.graphic_effect().object().expect("the graphic effect's object");
         object.model_info(0).and_then(|m| m.bounding_box(0)).unwrap_or_default().height
+    }
+    /// Whether `mGraphicObject`'s media can be read (an effect without one has none to wait for).
+    pub fn media_loaded(&self) -> bool {
+        self.object().is_none_or(|g| g.is_loaded())
     }
     /// `mGraphicObject->mModel`
     pub fn model(&self) -> EeGfxModel {

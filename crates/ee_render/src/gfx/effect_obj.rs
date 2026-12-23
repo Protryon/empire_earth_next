@@ -68,6 +68,7 @@ pub(crate) mod kind {
     pub const TRACER_BEAM: EffectKind = EffectKind(0x40);
     pub const CONFIRMATION: EffectKind = EffectKind(0x41);
     pub const EXPLOSION: EffectKind = EffectKind(4);
+    pub const VOLCANO: EffectKind = EffectKind(0x20);
 }
 
 /// `Step`'s and `RepairPointers`' "remove me".
@@ -146,8 +147,6 @@ pub struct EeGfxEffectHead {
     /// the tracer beam's target unit (referenced; its saved id from `Load` to `RepairPointers`, `NO_UNIT_SAVED`
     /// for none)
     pub target: EffectUnitSlot,
-    /// the volcano's model (built in Rust, referenced by its build)
-    pub volcano_model: EeGfxModel,
     /// the marching line's end units (saved as their ids; none in practice)
     pub from_unit: EffectUnitSlot,
     pub to_unit: EffectUnitSlot,
@@ -590,18 +589,19 @@ fn destroy(e: EffectId, fx: &mut Effect, mut system: Option<&mut System>, sim_wo
             farm.end(ee_sim::ids::UnitHandle::from_u64(fx.head.unit.handle()), sim_world);
         }
         models[1] = fx.record.farm.ground;
-        models[2] = fx.record.farm.ground_copy;
-        models[3] = fx.record.farm.crops_copy;
+        models[2] = fx.record.farm.crops;
     }
     if k == kind::EARTHQUAKE {
-        models[4] = fx.record.quake.model;
+        models[3] = fx.record.quake.model;
+    }
+    if k == kind::VOLCANO {
+        models[4] = fx.record.volcano.model;
     }
     release_model(&fx.graphics, models[0], system.as_deref_mut());
     fx.head.graphic_object = 0;
     fx.head.unit_model = 0;
     let h = &mut fx.head;
     release_targets(units, h, sim_world);
-    release_model(&fx.graphics, std::mem::take(&mut h.volcano_model), system.as_deref_mut());
     for &m in &models[1..] {
         release_model(&fx.graphics, m, system.as_deref_mut());
     }
@@ -1894,8 +1894,8 @@ pub(crate) fn with_ask<R>(
     })
 }
 
-/// One operation at `tick`; its draw list in the held graphics system (`system`: the queue pass's), else made
-/// outside it and replayed under one lock ([`EeGfxRaster::effect`]).
+/// One operation at `tick`: the queue's with its draw list in the held graphics `system`, a simulation's with a list
+/// that has none.
 fn call_at(
     token: EffectScope<'_>,
     e: EffectId,
@@ -1919,14 +1919,10 @@ fn call_at(
         let res = if is_2d {
             let is_confirm = fx.record.kind == kind::CONFIRMATION;
             let mut h = host2d(&ask, unit, is_confirm, sim_world);
-            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
-                effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l)
-            })
+            drawn_by(w.raster, system, |l| effect_2d::effect2d(op, &mut fx.record, &g, &mut h, l))
         } else {
             let mut h = host3d(&ask, unit, sim_world);
-            drawn_by(w.raster, token.graphics, system, op.draws(), |l| {
-                effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l)
-            })
+            drawn_by(w.raster, system, |l| effect_rising::effect3d(op, &mut fx.record, &g, &mut h, l))
         };
         let impact_at = ask.impact_at.get();
         let pending = restore(fx, ask);
@@ -1945,18 +1941,12 @@ fn call_at(
     }
 }
 
-/// `f`'s list in the held graphics system ([`EeGfxRaster::drawn_in`]), else in the table's locking way
-/// ([`EeGfxRaster::effect`]).
-fn drawn_by<T>(
-    raster: &EeGfxRaster,
-    graphics: &crate::gfx::raster::Graphics,
-    system: Option<&mut System>,
-    draws: bool,
-    f: impl FnOnce(&mut DrawList<'_>) -> T,
-) -> T {
+/// `f` with a list in the held graphics system ([`EeGfxRaster::drawn_in`]), else with one that can neither build nor
+/// read a model.
+fn drawn_by<T>(raster: &EeGfxRaster, system: Option<&mut System>, f: impl FnOnce(&mut DrawList<'_>) -> T) -> T {
     match system {
-        Some(g) => raster.drawn_in(g, draws, f),
-        None => raster.effect(graphics, draws, f),
+        Some(g) => raster.drawn_in(g, false, f),
+        None => f(&mut DrawList::unread(raster.resources())),
     }
 }
 
@@ -2007,10 +1997,9 @@ struct QueuedEffect {
     is_2d: bool,
     graphic_object: Option<Gobj>,
     unit_model: Option<Gobj>,
-    volcano_model: EeGfxModel,
     plane_model: EeGfxModel,
-    /// the record without the lists only the simulation reads (the damage controller's children, the storm's tiles
-    /// and drops, the volcano's mesh)
+    /// the record without the lists no draw reads (the damage controller's children, the storm's tiles and drops, the
+    /// volcano's and the farm's meshes)
     record: EeGfxEffectRecord,
     facts: EeGfxGraphicFacts,
     parts: Vec<(Part, Option<Gobj>)>,
@@ -2052,7 +2041,6 @@ impl QueuedEffect {
             is_2d: h.is_2d,
             graphic_object: Gobj::of(token.session.graphics.active(), h.graphic_object as usize),
             unit_model: Gobj::of(token.session.graphics.active(), h.unit_model as usize),
-            volcano_model: h.volcano_model,
             plane_model: h.model,
             record,
             facts,
@@ -2066,11 +2054,12 @@ impl QueuedEffect {
     }
 }
 
-/// A copy of the record for the draws: without the lists only the simulation reads.
+/// A copy of the record for the draws, without the lists they do not read.
 fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
     let damaged = r.damaged.lists.take();
     let storm = r.storm.lists.take();
-    let mesh = r.volcano.mesh.take();
+    let volcano = r.volcano.mesh.take();
+    let farm = r.farm.mesh.take();
     let particle = r.particle_view.take();
     let mut copy = r.clone();
     if let Some(view) = &particle {
@@ -2079,7 +2068,8 @@ fn draw_copy(r: &mut EeGfxEffectRecord) -> EeGfxEffectRecord {
     r.particle_view = particle;
     r.damaged.lists = damaged;
     r.storm.lists = storm;
-    r.volcano.mesh = mesh;
+    r.volcano.mesh = volcano;
+    r.farm.mesh = farm;
     copy
 }
 
@@ -2351,9 +2341,6 @@ impl crate::gfx::effect_rising::Effect3DHost for DrawQueuedHost<'_> {
     }
     fn unit_model_at(&mut self, index: u32) -> EeGfxModel {
         EeGfxModel::loaded(self.queued.unit_model.as_ref().and_then(|g| g.model(index as usize)))
-    }
-    fn volcano_model(&mut self) -> EeGfxModel {
-        self.queued.volcano_model
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         debug_assert!(false, "DrawPass2..6 invoked 3D beam_start");

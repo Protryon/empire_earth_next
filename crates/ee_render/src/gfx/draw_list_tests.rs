@@ -213,5 +213,5 @@ fn frame_media_is_read_from_the_held_renderer() {
 #[test]
 #[should_panic(expected = "locked again")]
 fn a_lock_inside_a_held_system_fails_the_test() {
-    crate::gfx::raster::no_system::held(|_| quiet_table().effect(&Default::default(), true, |_| ()));
+    crate::gfx::raster::no_system::held(|_| crate::gfx::raster::Graphics::default().access(|_| ()));
 }
