@@ -70,6 +70,15 @@ soldiers to one target over nine seconds. The town had
 no soldiers left at minute 75. These pilots remain
 experimental.
 
+[Keeping three soldiers back](CLASSIC_LAST_GUARDS.md)
+delayed the collapse on 997. Through minute 86 it saved
+eight citizens against the original control. By minute
+131 it had lost 280 more and the town fell. Sending
+half the available soldiers or waiting for a large
+enough force both lost the same game. Spending part
+of the next age's reserve on eight defenders left at
+most 21 workers and no army at the end.
+
 ## How large a town attack?
 
 [Sending up to 64 soldiers](CLASSIC_ATTACK_SIZE.md)
