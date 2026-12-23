@@ -594,3 +594,37 @@ fn what_a_failed_or_a_cosmetic_mod_declares_is_not_there() {
     assert!(loaded.civilizations.is_empty() && loaded.texts.is_empty());
     assert!(loaded.left_out[1].1.contains("a cosmetic mod changes nothing of a game"), "{}", loaded.left_out[1].1);
 }
+
+#[test]
+fn a_mods_random_maps_are_its_scripts_and_a_cosmetic_mods_are_not_read() {
+    let mods = mods_folder(
+        "maps",
+        &[("hills", "", "ee.mod.use('More')"), ("look", "Kind=cosmetic", ""), ("last", "", "error('no')")],
+    );
+    let put = |name: &str, data: &str| {
+        let file = mods.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    };
+    put("hills/Data/Random Map Scripts/_Two Hills.rmv", "UseMapGenerator \"Default\"");
+    put("hills/Data/Random Map Scripts/Common/Hills.RMV", "// from its own folder");
+    put("hills/Data/Random Map Scripts/read me.txt", "");
+    put("hills/More/Data/random map scripts/Lake.rmv", "UseMapGenerator \"Default\"");
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// from the folder on top");
+    put("look/Data/Random Map Scripts/Sea.rmv", "UseMapGenerator \"Default\"");
+    let run = || load(&game_data(), &Options { media: Some(mods.join(".imported")), ..options(mods.clone()) }).unwrap();
+    let loaded = run();
+    assert_eq!(loaded.running.len(), 2, "{:?}", loaded.log);
+    let media = loaded.running[0].media.clone().unwrap();
+    assert_eq!(media.maps, ["_Two Hills", "Lake"]);
+    let files = ["_two hills.rmv", "common/hills.rmv", "lake.rmv"].map(|name| format!("random map scripts/{name}"));
+    assert_eq!(media.files.keys().collect::<Vec<_>>(), files.iter().collect::<Vec<_>>());
+    assert_eq!(fs::read(media.folder.join(&files[1])).unwrap(), b"// from the folder on top");
+    assert!(loaded.running[1].media.is_none());
+    let said = "look: Data/Random Map Scripts: not read, a cosmetic mod brings no random map";
+    assert!(loaded.log.iter().any(|l| l == said), "{:?}", loaded.log);
+    // the maps are known when nothing is imported again, and another script is another sum
+    assert_eq!(run().running[0].media.as_ref(), Some(&media));
+    put("hills/More/Data/random map scripts/Common/hills.rmv", "// changed");
+    assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
+}

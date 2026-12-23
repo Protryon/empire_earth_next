@@ -30,8 +30,12 @@ pub struct ActiveMods {
     pub civilizations: CivilizationMods,
     /// The random maps they leave out, by their scripts' names.
     maps_left_out: Vec<String>,
-    /// Sums those mods, the tables and civilizations they changed and every mod's models (the simulation reads a model's size and tag
-    /// points): every player of a game needs the same.
+    /// The random maps they bring, by their scripts' names, the later mods' first.
+    maps: Vec<String>,
+    /// The numbers of the strings they made, by key.
+    string_ids: BTreeMap<String, u32>,
+    /// Sums those mods, the tables and civilizations they changed, their random map scripts and every mod's models (the
+    /// simulation reads a model's size and tag points): every player of a game needs the same.
     pub checksum: u32,
     /// The folders with the mods' media, laid out as `Data`, in the order the mods ran: a later one's files win.
     media: Vec<PathBuf>,
@@ -173,18 +177,28 @@ impl ActiveMods {
         let problems = left_out.iter().map(|(folder, why)| format!("{folder}: {why}")).collect();
         let media: Vec<_> = loaded.running.iter().filter_map(|m| m.media.as_ref()).collect();
         let files = || media.iter().flat_map(|m| &m.files);
-        let models: Vec<_> = files().filter(|(name, _)| name.starts_with("models/")).collect();
+        let simulated = |name: &str| name.starts_with("models/") || name.starts_with(ee_mods::media::MAPS);
+        let simulated: Vec<_> = files().filter(|(name, _)| simulated(name)).collect();
+        let mut maps: Vec<String> = Vec::new();
+        for map in media.iter().rev().flat_map(|m| &m.maps) {
+            if !maps.iter().any(|there| there.eq_ignore_ascii_case(map)) {
+                maps.push(map.clone());
+            }
+        }
+        let made = loaded.strings.iter().filter(|s| s.is_new);
         let pictures = files().filter(|(name, _)| name.starts_with("textures/")).filter_map(|(name, _)| {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
         let scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
         Self {
-            checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
+            checksum: checksum(&simulation, &texts, &loaded.civilizations, &simulated, &scripts),
             pictures: pictures.collect(),
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
             maps_left_out: loaded.maps_left_out,
+            maps,
+            string_ids: made.map(|s| (s.key.clone(), s.id)).collect(),
             properties: loaded.properties.into(),
             scripts: loaded.scripts,
             texts,
@@ -195,7 +209,18 @@ impl ActiveMods {
         }
     }
 
-    /// Whether the random map of that name is offered.
+    /// The random maps the mods bring, by their scripts' names: each stands for the game's of that name.
+    pub fn maps(&self) -> &[String] {
+        &self.maps
+    }
+
+    /// The number of a string of the game or of a mod, by its key.
+    pub fn string_id(&self, key: &str) -> Option<i64> {
+        let made = self.string_ids.get(&key.to_ascii_lowercase()).map(|id| i64::from(*id));
+        made.or_else(|| ee_mods::strings::game_string(key))
+    }
+
+    /// Whether the game's own random map of that name is offered.
     pub fn has_map(&self, name: &[u8]) -> bool {
         !self.maps_left_out.iter().any(|left| name.eq_ignore_ascii_case(left.as_bytes()))
     }
@@ -230,13 +255,13 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations, the models and the scripts with handlers; 0 without any, so
-/// that a game without mods is what it was.
+/// FNV-1a over the mods, the tables, the civilizations, the `files` the simulation reads and the scripts with handlers;
+/// 0 without any, so that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
     texts: &BTreeMap<String, Vec<u8>>,
     civilizations: &CivilizationMods,
-    models: &[(&String, &u64)],
+    files: &[(&String, &u64)],
     scripts: &[u8],
 ) -> u32 {
     let mut hash: u32 = 0x811c_9dc5;
@@ -254,9 +279,9 @@ fn checksum(
     if !civilizations.is_empty() {
         add(format!("{civilizations:?}").as_bytes());
     }
-    for (name, model) in models {
+    for (name, file) in files {
         add(name.as_bytes());
-        add(&model.to_le_bytes());
+        add(&file.to_le_bytes());
     }
     if !scripts.is_empty() {
         add(scripts);
@@ -291,6 +316,49 @@ mod tests {
             checksum(&names("a 1"), &texts("x"), &none, &[(&"models/a.cem".to_string(), &2)], b""),
         ];
         assert!(others.iter().all(|&other| other != one && other != 0));
+    }
+
+    #[test]
+    fn a_later_mods_random_map_is_ahead_and_every_script_is_in_the_sum() {
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ee_mod_maps_{}_{id}", std::process::id()));
+        let put = |name: &str, text: &str| {
+            let file = root.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        for name in ["one", "two"] {
+            put(&format!("{name}/mod.ini"), &format!("[Mod]\nid={name}\nversion=1\n"));
+        }
+        put("one/main.lua", "ee.text('lake_title', 'A Lake')");
+        put("one/Data/Random Map Scripts/Lake.rmv", "UseMapGenerator \"Default\"");
+        put("one/Data/Random Map Scripts/Hills.rmv", "UseMapGenerator \"Default\"");
+        put("two/main.lua", "");
+        put("two/Data/Random Map Scripts/LAKE.rmv", "UseMapGenerator \"Default\"");
+        put("two/Data/Random Map Scripts/Common/Water.rmv", "// one");
+        let db = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
+        let base: ee_mods::Source = std::sync::Arc::new(move |name: &str| {
+            ["csv", "yaml"].iter().find_map(|e| std::fs::read(db.join(format!("{name}.{e}"))).ok())
+        });
+        let run = || {
+            let options = ee_mods::Options {
+                mods: root.clone(),
+                order: vec![("one".into(), true), ("two".into(), true)],
+                language: ee_mods::strings::ENGLISH,
+                game_text: std::sync::Arc::new(|_| None),
+                media: Some(root.join(".imported")),
+                skip_unsupported: false,
+            };
+            ActiveMods::of(ee_mods::load(&base, &options).unwrap())
+        };
+        let mods = run();
+        assert!(mods.problems.is_empty(), "{:?}", mods.problems);
+        assert_eq!(mods.maps(), ["LAKE", "Hills"]);
+        assert!(mods.string_id("Lake_Title").is_some() && mods.string_id("no_title").is_none());
+        assert_eq!(run().checksum, mods.checksum);
+        put("two/Data/Random Map Scripts/Common/Water.rmv", "// two");
+        assert_ne!(run().checksum, mods.checksum);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -159,8 +159,9 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             let result = result.and_then(|_| check(&session.things.db, &m)).and_then(|()| {
                 let Some(into) = &options.media else { return Ok(None) };
                 let mut said = Vec::new();
+                let rules = media::Rules { cosmetic: m.cosmetic, skip_unsupported: options.skip_unsupported };
                 let folders: Vec<_> = std::iter::once(&m.directory).chain(&session.layers[at]).cloned().collect();
-                let media = media::import(&folders, &into.join(&m.folder), options.skip_unsupported, &mut said);
+                let media = media::import(&folders, &into.join(&m.folder), &rules, &mut said);
                 session.log.extend(said.iter().map(|line| format!("{}: {line}", m.folder)));
                 media
             });
