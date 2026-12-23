@@ -225,11 +225,6 @@ fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
     assert!(ClassRef::from(handle).resolve(&world).is_none());
 }
 
-/// Resolve a unit class in the caller's arena, as a number for the callers that other lanes are changing.
-pub fn uc_at_in(world: &ee_sim::World, k: usize) -> P {
-    with_class_at_in(world, k, |c| c.handle().raw()).unwrap_or(0)
-}
-
 /// Resolves a unit handle to its arena [`ee_sim::ids::UnitId`], if registered.
 pub fn arena_unit_id(handle: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<ee_sim::ids::UnitId> {
     sim_world.units().id_of_handle(handle)
@@ -293,20 +288,10 @@ pub(super) fn outer_carrier(
     cur_id
 }
 
-/// `Units::key_of_opt` as a number, for the callers that other lanes are changing.
-pub fn unit_handle_opt_in(id: Option<ee_sim::ids::UnitId>, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(sim_world.units().key_of_opt(id))
-}
-
 /// The complex unit of `u`, if it has one.
 #[track_caller]
 pub(crate) fn complex_unit(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> Option<UnitHandle> {
     read_unit_in(UnitKey::of(u), |world, unit| world.units().key_of(unit.unit.mComplexUnit?), sim_world)
-}
-
-/// [`complex_unit`] as a number, for the callers that other lanes are changing.
-pub fn complex_of_in(u: impl UnitHandleKey, sim_world: &ee_sim::World) -> P {
-    UnitHandle::opt_raw(complex_unit(u, sim_world))
 }
 
 /// An active RTS ID uses the reload-aware registry. An existing unit handle can
@@ -783,12 +768,12 @@ mod tests {
         );
         assert_eq!(second.inspect(std::panic::Location::caller(), |world| complex_unit(first_src, world)), None);
         assert_eq!(
-            first.inspect(std::panic::Location::caller(), |world| unit_handle_opt_in(Some(first_src_id), world)),
-            first_src
+            first.inspect(std::panic::Location::caller(), |world| world.units().key_of(first_src_id)),
+            UnitHandle::from_raw(first_src)
         );
         assert_eq!(
-            second.inspect(std::panic::Location::caller(), |world| unit_handle_opt_in(Some(second_src_id), world)),
-            second_src
+            second.inspect(std::panic::Location::caller(), |world| world.units().key_of(second_src_id)),
+            UnitHandle::from_raw(second_src)
         );
 
         first.update(std::panic::Location::caller(), |world| {
