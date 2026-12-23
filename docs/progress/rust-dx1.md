@@ -239,3 +239,8 @@ two windowed games each (seed 5, two computer players, Small, 480 game seconds a
 The loader threads asked about 595 times a game. A third thread never waited in either build. With both changes the
 graphics thread waited once for 32 ms in one game, although no thread held the tables longer than 0.1 ms: most likely
 the busy machine had taken a thread off its processor.
+
+Pictures, 0246f1ec3c against the same base without the lock change and this slice: the 7 stone frames and the 8 of the
+revealed map agree (largest channel difference 6). Against 036d9fe1d9 all 27 core frames agree but three taken after the
+game had run on (stone-later-mid, stone-volcano-later, map-home-later): people and lava rocks are in another phase. The
+base without these two changes differs from 036d9fe1d9 in the same three.
