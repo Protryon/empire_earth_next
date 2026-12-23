@@ -2081,6 +2081,17 @@ mod tests {
     }
 
     #[test]
+    fn a_garrison_order_without_a_building_has_no_meeting_point() {
+        let sim_world = &mut crate::World::new();
+        let mut w = world();
+        let g = GoalId::fixture(0x5001);
+        create(g, GOAL_LOAD_GARRISON, None, &[], &mut w, sim_world);
+        assert_eq!(*get(g, sim_world).unwrap(), Load { distance: 4.0, ..Load::empty(GOAL_LOAD_GARRISON) });
+        assert!(w.refs.values().all(|r| *r == 0));
+        destroy(g, &mut w, sim_world);
+    }
+
+    #[test]
     fn the_unit_list_the_copy_and_the_texts() {
         let sim_world = &mut crate::World::new();
         let mut w = world();

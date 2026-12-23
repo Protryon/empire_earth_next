@@ -399,7 +399,108 @@ The chain of placed units links `UnitHandle`s, a unit order names its group by `
 | A chain change for no unit | Ran on unit 0 and changed nothing | Does nothing |
 | Resorting a unit that is not in the chain | Looked its neighbours up | Returns at once |
 
-Tests hold each of the three: `a_preview_whose_class_is_missing_makes_no_ghost` and `a_class_the_world_does_not_have_gets_no_ghost`, and the last part of `the_tile_chain_links_after_a_head_or_a_unit`.
+### Where units/ does something else than before, and the test that says so
+
+The declared changes of `rust-handles2` to `rust-handles5` in the tables above, each with its test.
+
+| Case | Test |
+|---|---|
+| A preview whose class is missing makes no ghost | `ghost_make_tests.rs` `a_preview_whose_class_is_missing_makes_no_ghost`; over the game's host, `ghost_preview.rs` `a_class_the_world_does_not_have_gets_no_ghost` |
+| A chain change for no unit does nothing | `placement.rs` `the_tile_chain_links_after_a_head_or_a_unit` |
+| Resorting a unit that is not in the chain returns at once | The same test |
+| A tile's entry whose unit is gone is left out | `uu_cases.rs` `a_tile_list_entry_whose_unit_is_gone_is_left_out` |
+| A contact that names no unit changes nothing | `cu_records.rs` `a_contact_that_names_no_unit_changes_nothing` |
+| A cheat's building without a complex unit is not completed | `uh_body_tests.rs` `the_cheats_units`: the host answers no complex unit, and completing panics |
+| A loaded image has no unit and no player until the repair | `obj_fields.rs` `tile_lookup_checks_both_the_owner_and_dense_slot` |
+| The editor lifts or moves no unit | No test: `editor_place_host.rs` is not built in tests. `eu_body::game::move_to_in` takes a `UnitHandle`, so it cannot be called without a unit |
+| A 0 among the players who share a building's sight | No test: the list is a `Vec<PlayerHandle>`, which cannot hold a 0 |
+
+### The older declared changes, and which have a test
+
+Read from the code on 2026-12-23, on `landing-b24`. A case is ruled out when the function cannot be called without the unit or player any more; the early return is then in its caller, mostly without a test. A row whose functions differ is split here. Of 56 rows, 12 have a test, 26 are ruled out and 18 have no test.
+
+Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whose class has the size 0. It finds no site now, and `a_farm_without_a_size_has_no_drop_sites` in `uu_tests.rs` holds it.
+
+"Units/ without a unit":
+
+| Case | | Where |
+|---|---|---|
+| A patrol point that could not be created | Test | `patrol_group_tests.rs` `a_point_that_was_not_created_leaves_the_route_as_it_was` |
+| Adding a point through a unit or goal without a route | Test | `patrol_group_tests.rs` `an_order_without_a_route_gets_no_point` |
+| `resource_taken`, `invalidate`, `queue_kill` for unit 0 | Ruled out | They take a `UnitHandle` |
+| `kill_for` for unit 0 | No test | It takes an `Option` and returns. Built only outside tests |
+| `obstacle` for unit 0 | Ruled out | `uai_cond::obstacle` takes a `UnitHandle` |
+| The off-map records, `register_site` for no unit | Ruled out | `OffMapOp` and `register_site` hold a `UnitHandle` |
+| `begin_move` for no unit | Test | `eu_body_tests.rs` `moving_no_unit_moves_nothing` |
+| Removing an air base, clearing its queue | Ruled out | `remove_airport` and `clear_airport_queue` take a `UnitHandle`. For 0 they returned at once before, too |
+| `cu_create_init` when the session was replaced | No test | Built only outside tests |
+| `cancel_paths`, `lose_unit` for no unit | Ruled out | They take a `UnitHandle` |
+| A hit on no unit | Ruled out | `run_take_hit` takes a `UnitHandle` |
+| A unit's scaled model for no unit | No test | `host_fwd.rs`, built only outside tests |
+| A unit's media for no unit | Ruled out | `install_model` takes a `UnitHandle`. Its caller in `uc_create.rs` skips it when the creation gave no unit. Before, `load_media` ran and found no class |
+| A search for a resource in reach without a center | Ruled out | The search takes its worker and its center as a `UnitHandle` (`ResourceRequest`); all three callers had one |
+| A farm's drop site without a complex unit | No test | Not reachable: a granary is a complex unit. The result is the same as before: the empty record of unit 0 was not built, so the site was skipped |
+| `airport_slot` without an aircraft | Ruled out | It takes a `UnitHandle`. Its caller in `uca_flight.rs` ends the scan, without a test |
+| A unit being loaded whose creation gave 0 | No test | A panic in `rts_player_save.rs` |
+
+"The player's lists":
+
+| Case | | Where |
+|---|---|---|
+| A unit class that creates no unit for a pending placement | No test | `add_pending` adds nothing, but `Publication::publish` counts the unit in its class all the same, as before. Only a session replaced while the facing is drawn gives no unit |
+| A list that a callback shortened during its teardown | Test | `player_lists_tests.rs` `area_deletion_keeps_its_original_bound_but_repair_observes_later_entries` |
+| A herd picked at random past the end of the candidates | Test | `player_areas_tests.rs` `a_draw_past_the_candidates_joins_no_herd` |
+
+"Goals without a unit":
+
+| Case | | Where |
+|---|---|---|
+| An action that needs the unit that runs the goal, without one | No test | `actions/`: these branches are built only outside tests |
+| A load order for a passenger that no longer exists | Test | `goal_calls.rs` `registered_load_binds_the_live_carrier_and_sort_order_before_callbacks`: an id nobody has, and one that is gone |
+| An unload order whose carrier is gone | No test | `goal_calls.rs` `unload_in` |
+| Replacing a building, a cast's target or a carrier by nothing | Ruled out | The only source is the queue of swapped units, and it holds pairs of `UnitHandle`. Before, `Held::of(0)` was also nothing |
+| A load order's meeting point without a container | Test | `load.rs` `a_garrison_order_without_a_building_has_no_meeting_point` |
+
+"Calls without a player":
+
+| Case | | Where |
+|---|---|---|
+| A stance order whose sender slot is empty | No test | `player_effects.rs`, the scenario's host. The network order's `stance.rs` has no such test either |
+| A stance order whose target slot is empty | No test | The same |
+| A game result for an empty slot | No test | `world_views.rs` `player_result`, built only outside tests |
+| A formation order without a player | Test | `bodies.rs` `a_formation_order_without_a_player_changes_no_group` |
+| Deselecting a unit that has no owner | Ruled out | `deselect_unit` takes a `PlayerHandle`. The three callers that return first are built only outside tests |
+| A selection order whose sender slot is empty | Ruled out | `AcceptedSelection::prepare` makes no selection for an empty slot, now and before, so no step runs without a player |
+| `execute_selection` without a local player | Test | `player_body.rs` `a_server_without_a_local_player_still_runs_the_message` |
+| `set_stance`, `gaia_stances` toward an empty slot | No test | `gamecpp/world.rs`, `app_direct.rs` |
+| `reload_tech` for an empty slot | Ruled out | The host takes a `PlayerHandle`. `editor_selt.rs` returns first for an empty slot, without a test |
+| `store_player` with 0 | Ruled out | The function is gone. A staged slot is set with a `PlayerHandle` |
+| `set_stance` by an empty slot | No test | `gamecpp/world.rs` |
+| `set_player_game_result` | No test | It still has no caller |
+| `world_add_computers`, the resources of a new player | Ruled out | `player_alloc::new` gives a `PlayerHandle` |
+| `world_replace_player`, the allies of an empty slot | Ruled out | `transfer_allies` takes a list of `PlayerHandle` |
+| `world_create_players`, an empty staged slot | No test | A panic |
+| `create_loaded`, claiming a slot | Test | `state.rs` `a_scenarios_people_take_its_open_players_in_order`: only slots with a player are picked |
+| `all_media` (unloading), `remove_killed_units` | Ruled out | They take a `PlayerHandle` |
+| `plan_wall` | No test | The same panic as before |
+| `selected_group_take_formation` without a local player | No test | `ui15a_direct.rs`, built only outside tests |
+| `player_checksum` | Ruled out | It takes a `PlayerHandle` |
+
+"Calls without a unit, town or herd":
+
+| Case | | Where |
+|---|---|---|
+| The entry points in `cp/` | Ruled out | They take handles. Read from the signatures of a few, not of all |
+| A notification with a zero unit | Ruled out | `unit_placed`, `unit_taken` take a `UnitHandle` |
+| A search for a house without a main building | Ruled out | `find_house_site` takes a `UnitHandle` |
+| `order_common` for a zero unit | Ruled out | It takes a `UnitHandle` |
+| A calamity's drop or meteor whose unit was not created | No test | Built only outside tests |
+| An area effect for a zero unit | Ruled out | `clear_unit`, `select` and `install_generated` take a `UnitHandle` |
+| A scenario effect's graphic or area refresh for a unit that is gone | Ruled out | `area_effect_applies` asks for the complex unit first, and the graphic walk skips a unit without one. Both did before |
+| A Lua AI's resource centre with a unit that no longer resolves | Test | `next_resources.rs` `centers_keep_member_order_and_resolve_live_ids_in_their_own_world` |
+| A damage notice to a Lua AI about unit 0 | Ruled out | The event holds a `UnitHandle` |
+| A footprint linked for a missing unit | Test | `uu_world_tests.rs` `a_footprint_for_no_unit_changes_no_tile`: no handle. The callers look the unit up first, so a handle of a unit that is gone does not get here |
+| A saved tile list with an empty entry | Ruled out | A tile holds a `Vec<UnitHandle>` |
 
 ## The game crate: players, units and classes
 

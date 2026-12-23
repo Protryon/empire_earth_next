@@ -75,6 +75,13 @@ pub struct Derived {
     pub b: i32,
 }
 
+/// The least value a whole-number field of a row may have: the game works with no smaller one.
+#[derive(Clone, Copy, Debug)]
+pub struct Least {
+    pub field: &'static str,
+    pub value: i32,
+}
+
 /// How a table's rows sit in its db file (EEDTContainer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Container {
@@ -103,6 +110,7 @@ pub struct Table {
     pub self_offset: i32,
     pub refs: &'static [Ref],
     pub derived: &'static [Derived],
+    pub least: &'static [Least],
     pub text_only: bool,
     pub epoch_flags: Option<&'static str>,
     pub epoch_key: Option<&'static str>,
@@ -116,6 +124,10 @@ impl Table {
     }
     pub fn find_ref(&self, field: &str) -> Option<&'static Ref> {
         self.refs.iter().find(|r| r.field == field)
+    }
+    /// The least value the field may have, where there is one.
+    pub fn least_of(&self, field: &str) -> Option<i32> {
+        self.least.iter().find(|l| l.field == field).map(|l| l.value)
     }
 }
 
