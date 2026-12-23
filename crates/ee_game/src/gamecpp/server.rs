@@ -537,9 +537,7 @@ impl SessHost for session_objs::Frame {
     }
     fn resume_graphics(&mut self) {
         super::gfx_resume_pause(true);
-        while crate::rts::graphics::is_paused() {
-            ee_base::plat_core::time::sleep(1);
-        }
+        crate::rts::graphics::wait_paused(false);
     }
     fn start_physics(&mut self, sim_world: &mut ee_sim::World) {
         let owner = self.owner().expect("live session owner");
