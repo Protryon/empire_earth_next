@@ -527,8 +527,8 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     let (site_id, site) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
     w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceType = 7;
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 7;
-    assert!(accepts_delivery(&w, carrier, site, None));
-    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(accepts_delivery(&w, carrier.raw_u64(), site, None));
+    assert!(!accepts_delivery(&w, carrier.raw_u64(), site, Some(9)));
     let load = |w: &mut crate::World, amount| {
         w.units_mut().get_mut(carrier_id).unwrap().unit.mResourceAmount = amount;
     };
@@ -537,15 +537,15 @@ fn resource_delivery_checks_the_load_only_for_non_farm_orders() {
     rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     crate::units::us_fill::insert(&mut w, carrier, Some((0, None)));
     load(&mut w, 0);
-    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(!accepts_delivery(&w, carrier.raw_u64(), site, Some(9)));
     load(&mut w, 1);
-    assert!(accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(accepts_delivery(&w, carrier.raw_u64(), site, Some(9)));
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 6;
-    assert!(!accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(!accepts_delivery(&w, carrier.raw_u64(), site, Some(9)));
     w.units_mut().get_mut(site_id).unwrap().unit.mResourceType = 1;
-    assert!(accepts_delivery(&w, carrier, site, Some(9)));
+    assert!(accepts_delivery(&w, carrier.raw_u64(), site, Some(9)));
     assert!(!accepts_delivery(&w, 0, site, None));
-    assert!(!accepts_delivery(&w, carrier, 0, None));
+    assert!(!accepts_delivery(&w, carrier.raw_u64(), 0, None));
 }
 
 #[test]
@@ -565,11 +565,11 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     assert_eq!(order.handle, Some(old));
     assert!(order.rally_attack(42, 0, None));
     assert!(!order.rally_attack(42, 0, Some(77)));
-    assert!(rally_targetable(&w, 42, old, true));
-    assert!(!rally_targetable(&w, 42, old, false));
-    assert!(!rally_targetable(&w, u32::MAX, old, true));
+    assert!(rally_targetable(&w, 42, old.raw_u64(), true));
+    assert!(!rally_targetable(&w, 42, old.raw_u64(), false));
+    assert!(!rally_targetable(&w, u32::MAX, old.raw_u64(), true));
     w.units_mut().remove(key);
-    assert!(!rally_targetable(&w, 42, old, true));
+    assert!(!rally_targetable(&w, 42, old.raw_u64(), true));
 }
 
 fn order_map() -> Box<crate::world::Map> {
@@ -716,6 +716,6 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     let (_, replacement) = world.units_mut().insert(second, true);
     world.unit_ids.register(23, replacement as usize);
     assert_eq!(order.resolve(&world).unit().unwrap().as_handle(), replacement);
-    assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original);
-    assert_eq!(ids_of(&world, &[original, replacement, original]), [23, 23, 23]);
+    assert_eq!(direct.resolve(&world).unit().unwrap().as_handle(), original.raw_u64());
+    assert_eq!(ids_of(&world, &[original.raw_u64(), replacement, original]), [23, 23, 23]);
 }

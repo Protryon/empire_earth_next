@@ -80,9 +80,9 @@ const TITLE_COLOR: Color = Color::from_rgb8(130, 20, 0);
 
 /// The screen event of form 6's control `control` (the buttons are controls 1..=6; the fixture's `click 6 n`,
 /// EE-SIM's), if it has one.
-pub(crate) fn control_event(control: u32) -> Option<u32> {
+pub(crate) fn control_event(control: u32) -> Option<MenuCommand> {
     let n = control.checked_sub(1)?;
-    BUTTONS.get(n as usize).map(|b| b.command.event())
+    BUTTONS.get(n as usize).map(|b| b.command)
 }
 
 /// The screen's messages.

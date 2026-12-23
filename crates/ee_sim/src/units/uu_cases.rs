@@ -794,7 +794,7 @@ mod tests {
         Attachment::capture(&world, Some(unit)).commit(&mut world, UnitEdit::Cloaked(14));
         let target = Attachment::capture(&world, Some(unit));
         let retired = world.units_mut().remove(first).unwrap();
-        let (second, address) = world.units_mut().insert(retired.unit, true);
+        let (second, address) = world.units_mut().insert_unit(retired.unit, true);
         assert_eq!(address, unit);
         assert_ne!(first, second);
         target.commit(&mut world, UnitEdit::Cloaked(31));

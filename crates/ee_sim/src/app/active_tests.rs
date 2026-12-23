@@ -73,3 +73,38 @@ fn activation_checks_the_class_and_retains_only_new_queue_entries() {
     assert_eq!(lists.list(StepList::Deactivate), [11]);
     assert_eq!(world.borrow().units().holders(key), Some(3));
 }
+
+#[test]
+fn a_load_clears_the_old_games_lists_without_taking_a_loaded_units_holder() {
+    use super::active_ffi::{active_set_list_in, queue_unit_in, set_active_in};
+    use crate::units::ffi::set_clearing_in;
+    let mut world = crate::World::new();
+    let cid = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mUnitType = 7;
+    world.unit_classes_mut().insert(cid, class);
+    let [old, loaded, other] = [11, 11, 12].map(|id| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.unit.mUnitClass = Some(cid);
+        unit.rts.mUnitID = id;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.unit_ids.register(id, handle as usize);
+        (key, handle)
+    });
+    let holders = |world: &crate::World| [old, loaded, other].map(|(key, _)| world.units().holders(key).unwrap());
+    // The old game steps one unit, which the update list and the set hold. The load queues its own two.
+    for _ in 0..2 {
+        world.units_mut().add_holder(old.0);
+    }
+    active_set_list_in(&mut world, StepList::Update, &[11]);
+    set_active_in(&mut world, 11, true);
+    for unit in [loaded, other] {
+        queue_unit_in(&mut world, unit.1, true);
+    }
+    assert_eq!(holders(&world), [3, 2, 2]);
+    let _ = set_clearing_in(&mut world, true);
+    let last = super::active::ActiveReset::default().advance(&mut world);
+    assert!(last.is_none(), "the roster still holds each of the units");
+    let _ = set_clearing_in(&mut world, false);
+    assert_eq!(holders(&world), [1, 1, 1]);
+}

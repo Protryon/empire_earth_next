@@ -201,8 +201,7 @@ mod tests {
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (_, handle) = w.units_mut().insert_unit(unit, false);
-        let [handle, missing] =
-            [handle, UnitHandle::from_u64(u64::MAX).unwrap()].map(|unit| UnitHandle::from_u64(unit).unwrap());
+        let missing = UnitHandle::from_u64(u64::MAX).unwrap();
         assert_eq!(complex_distance_in(&w, handle, handle), Some(0.0));
         assert_eq!(complex_distance_in(&w, handle, missing), None);
         assert_eq!(complex_distance_in(&w, missing, handle), None);

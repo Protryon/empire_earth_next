@@ -12,13 +12,27 @@
 //! - **WP-D (Goals & groups):** `Arena<GoalId, Goal>`, `Arena<GroupId, Group>`.
 //! - **WP-E (Units & effects):** `Arena<UnitId, Unit>`, `BTreeMap<SavedUnitId, UnitId>`, `Arena<EffectId, Effect>`.
 
-/// The players of a game that is being made or loaded, until the World starts with them.
-#[derive(Debug, Default)]
-pub struct StagedRoster {
-    /// By slot.
+/// A game that is being made or loaded, until the World starts with it.
+#[derive(Debug)]
+pub struct StagedGame {
+    pub fields: crate::records::EeGameStateFields,
+    /// What a loaded game's save holds; a new game's has no entries.
+    pub checksum: ee_base::error::checksum::ErrorChecksum,
+    /// The players by slot.
     pub players: Vec<Option<PlayerHandle>>,
     /// A loaded game's players past its slots. The start deletes them.
     pub closed: Vec<PlayerHandle>,
+}
+
+impl Default for StagedGame {
+    fn default() -> Self {
+        Self {
+            fields: Default::default(),
+            checksum: ee_base::error::checksum::ErrorChecksum::new(true),
+            players: Vec::new(),
+            closed: Vec::new(),
+        }
+    }
 }
 
 use crate::ai::units_state::{UnitsState, UnitsStateId};
@@ -82,8 +96,8 @@ pub struct World {
     /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
     staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
-    /// Kept by [`World::clear`]: a load stages its players while the game before it is still here.
-    pub staged_roster: StagedRoster,
+    /// Kept by [`World::clear`]: a load stages the new game while the game before it is still here.
+    pub staged_game: StagedGame,
     /// Kept by [`World::clear`] too: one is the staged game's.
     pub calamity_helpers: Keyed<crate::tech::calamity_helper::CalamityHelper>,
     /// The environment managers' records. Kept by [`World::clear`] too.
@@ -103,6 +117,9 @@ pub struct World {
     /// the scenario editor's and its Test game's); the last is the active one.
     #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
+    /// The loaded game's maps while the game it replaces is torn down.
+    #[allow(clippy::vec_box)] // split off `maps` and put back whole
+    incoming_maps: Vec<Box<Map>>,
     areas: AreaTable,
 
     // ---- WP-D: Goals and groups (Arena<GoalId, _>, Arena<GroupId, _>, Arena<PatrolGroupId, _>) ----
@@ -181,6 +198,8 @@ pub struct World {
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// The game's record of each, by the class's handle.
+    pub calamity_class_records: Keyed<crate::tech::calamity_class::CalamityClassRecord>,
     /// Not part of a match: a cleared World keeps it.
     pub editor: super::ui_posts::EditorInput,
     /// Where the player looks from, for placing sounds. A cleared World keeps it too.
@@ -341,13 +360,14 @@ impl World {
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
             staging_players: [None; PlayerId::MAX_SLOTS],
-            staged_roster: Default::default(),
+            staged_game: Default::default(),
             calamity_helpers: Default::default(),
             environments: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
+            incoming_maps: Vec::new(),
             areas: AreaTable::default(),
             goals: Goals::new(),
             groups: Groups::new(),
@@ -390,6 +410,7 @@ impl World {
             defeat_guard: Default::default(),
             active_casts: Default::default(),
             calamity_classes: Default::default(),
+            calamity_class_records: Default::default(),
             editor: Default::default(),
             camera: Default::default(),
             contagions: Default::default(),
@@ -904,6 +925,17 @@ impl World {
         handle
     }
 
+    /// While the current game is torn down (`on`), the maps installed after its own are out of reach: its players find
+    /// their images and units by tile on the newest map, which a load has already installed. Without a current map
+    /// there is nothing to tear down and every map stays.
+    pub(crate) fn set_aside_incoming_maps(&mut self, on: bool) {
+        if !on {
+            self.maps.append(&mut self.incoming_maps);
+        } else if let Some(current) = self.maps.iter().position(|m| m.as_handle() == self.rts_record.mMap as u64) {
+            self.incoming_maps = self.maps.split_off(current + 1);
+        }
+    }
+
     /// Removes and returns the map whose handle is `handle`, if it is one of this world's.
     pub fn remove_map(&mut self, handle: u64) -> Option<Box<Map>> {
         let index = self.maps.iter().position(|m| m.as_handle() == handle)?;
@@ -1037,7 +1069,7 @@ impl World {
     }
 
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
-    pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
+    pub fn unit_id_of_handle(&self, handle: impl crate::ids::UnitHandleKey) -> Option<UnitId> {
         self.units.id_of_handle(handle)
     }
 
@@ -1168,6 +1200,38 @@ impl World {
 mod tests {
     use super::*;
     use crate::ids::UnitHandle;
+
+    #[test]
+    fn a_clear_sets_only_the_later_maps_aside_and_keeps_their_order() {
+        let mut world = World::new();
+        let [editor, test, loaded] = [0; 3].map(|_| world.install_map(Box::new(Map::new(1.0))));
+        let maps = |world: &World| world.maps.iter().map(|m| m.as_handle()).collect::<Vec<_>>();
+        world.rts_record.mMap = test as usize;
+        world.set_aside_incoming_maps(true);
+        assert_eq!(maps(&world), [editor, test]);
+        // The current map can outlive the clear: the newest map is active again, as before.
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, test, loaded]);
+        world.set_aside_incoming_maps(true);
+        assert!(world.remove_map(test).is_some());
+        world.set_aside_incoming_maps(false);
+        assert_eq!(maps(&world), [editor, loaded]);
+    }
+
+    #[test]
+    fn a_clear_without_a_current_map_leaves_every_map_in_reach() {
+        let mut world = World::new();
+        let map = world.install_map(Box::new(Map::new(1.0)));
+        let other = world.install_map(Box::new(Map::new(1.0)));
+        assert!(world.remove_map(other).is_some());
+        for current in [0, other as usize] {
+            world.rts_record.mMap = current;
+            world.set_aside_incoming_maps(true);
+            assert_eq!(world.map().map(|m| m.as_handle()), Some(map));
+            world.set_aside_incoming_maps(false);
+            assert_eq!(world.maps.len(), 1);
+        }
+    }
 
     #[test]
     fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {

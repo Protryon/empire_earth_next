@@ -345,7 +345,7 @@ fn stranded_restore_keeps_order_and_retains_only_new_members() {
     let (a, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     let (b, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
     append_stranded(&mut world, owner, vec![second.raw_u64()]);
-    append_stranded(&mut world, owner, vec![first.raw_u64(), second, first]);
+    append_stranded(&mut world, owner, vec![first.raw_u64(), second.raw_u64(), first]);
     let lists = world.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
     assert_eq!(lists[PlayerList::Stranded], [second.raw_u64(), first.raw_u64()]);
     assert_eq!(world.units().holders(a), Some(2));
@@ -431,7 +431,7 @@ fn loaded_wonders_release_in_order_and_leave_reentrant_additions_for_the_second_
     let (key, first) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
     world.units_mut().add_holder(key);
     let (_, second) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
-    lists[PlayerList::Wonders] = vec![0, first.raw_u64(), first, second];
+    lists[PlayerList::Wonders] = vec![0, first.raw_u64(), first.raw_u64(), second];
     p.lists = Some(lists);
     let player = world.register_unplaced_player(p);
     let mut releases = WonderReleases::take(&mut world, player);

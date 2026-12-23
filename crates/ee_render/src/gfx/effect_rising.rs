@@ -718,12 +718,9 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }
     fn install_farm(&mut self, built: Option<ee_sim::world::unit::BuiltModel>) {
-        ee_sim::geom::farm::install(
-            self.call.owner,
-            ee_sim::ids::UnitHandle::opt_u64(self.unit.handle),
-            built,
-            self.world,
-        );
+        if let Some(unit) = self.unit.handle {
+            ee_sim::geom::farm::install(self.call.owner, unit, built, self.world);
+        }
     }
     fn end_farm(&mut self) {
         if let Some(farm) = self.call.farm.borrow_mut().take() {

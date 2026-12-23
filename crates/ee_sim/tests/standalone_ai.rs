@@ -1846,7 +1846,7 @@ fn citizen_fixture(
     with_ref(&refs_of(store.as_ref(), Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), worker, true, sim_world))
     });
-    (store, player, worker)
+    (store, player, worker.raw_u64())
 }
 
 #[test]
@@ -1958,7 +1958,7 @@ fn add_granary(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
     with_ref(&refs_of(store, Some(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, granary, true, sim_world))
     });
-    granary
+    granary.raw_u64()
 }
 
 fn add_producer(store: &WorldStore, player: PlayerHandle, built: bool) -> u64 {
@@ -2655,9 +2655,9 @@ fn add_field(store: &WorldStore, player: PlayerHandle, id: u32, [x, y]: [u16; 2]
     store.update(|world| {
         let key = world.units().id_of_handle(farm).unwrap();
         world.units_mut().get_mut(key).unwrap().rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
-        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm);
+        world.map_mut().unwrap().tile_mut(i64::from(x), i64::from(y)).unwrap().add_unit_raw(farm.raw_u64());
     });
-    farm
+    farm.raw_u64()
 }
 
 #[test]
@@ -4518,7 +4518,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let mut dest = prepare(9, &archive.roster);
     archive.units.unwrap().install(&mut dest).unwrap();
     let other = dest.units().id_by_saved(saved).unwrap();
-    assert_ne!(dest.units().handle_of(other), Some(handle));
+    assert_ne!(dest.units().key_of(other), Some(handle));
     assert_eq!(dest.units().holders(other), Some(references - 3));
     let restored = Rc::new(WorldStore::new(dest));
     let ai = archive.ai.unwrap();

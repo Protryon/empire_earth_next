@@ -800,9 +800,9 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
     assert_eq!(snapshot(&w), [head, tail]);
     assert_eq!(next_unit_in(&w, player, None), Some(head));
     assert_eq!(next_unit_in(&w, player, Some(head)), Some(tail));
-    assert_eq!(next_unit_in(&w, player, Some(tail)), Some(0));
+    assert_eq!(next_unit_in(&w, player, Some(tail)), None);
     w.units_mut().remove(last);
-    assert_eq!(next_unit_in(&w, player, Some(head)), Some(0));
+    assert_eq!(next_unit_in(&w, player, Some(head)), None);
     assert_eq!(next_unit_in(&w, player, Some(tail)), None);
     assert_eq!(snapshot(&w), [head]);
 }

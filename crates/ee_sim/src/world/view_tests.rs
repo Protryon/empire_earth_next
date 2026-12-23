@@ -1030,13 +1030,13 @@ fn live_read_binds_once_and_rechecks_units_and_groups_in_the_bound_store() {
 
     let token = WorldRead::unpublished_for(&owner);
     let members = GroupView::of(&token, group).unwrap();
-    assert_eq!(members.first_unit_handle(), first);
+    assert_eq!(members.first_unit_handle(), first.raw_u64());
     assert_eq!(token.with_unit(id, |u| u.id()).unwrap(), 100);
     assert_eq!(owner.selections.load(Ordering::Relaxed), 1);
     super::view::RecordRead::scope_for(&owner, |records| {
         assert_eq!(records.with_unit(other_id, |u| u.id()).unwrap(), 200);
-        assert_eq!(GroupView::of(records, group).unwrap().first_unit_handle(), second);
-        assert!(members.contains(first));
+        assert_eq!(GroupView::of(records, group).unwrap().first_unit_handle(), second.raw_u64());
+        assert!(members.contains(first.raw_u64()));
     });
     owner.stores[0].update(|world| {
         world.groups_mut().remove_raw(group);
