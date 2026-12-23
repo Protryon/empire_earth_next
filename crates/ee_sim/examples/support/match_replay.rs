@@ -500,11 +500,11 @@ impl MatchRun {
             ScenarioNotice::{LocalPlayerOut, SeatOut},
         };
         use ee_sim::world::ui_posts::UiPost;
-        // What the player is shown, apart from the requests to the media loader and the interface's own queue.
+        // What the player is shown, apart from the interface's own queue. The media loader is asked for nothing: a
+        // graphic is loaded when it is first drawn.
         let (requests, shown): (Vec<_>, Vec<_>) =
             step.outputs.iter().partition(|output| matches!(output, Loader(_) | Interface(_)));
         match tick {
-            1 => assert!(matches!(requests[..], [Loader(_)]), "a technology's media: {requests:?}"),
             9 => assert_eq!(requests, [&Interface(UiPost::SavedGroup(4)); 2]),
             _ => assert!(requests.is_empty(), "unexpected requests at {tick}: {requests:?}"),
         }
