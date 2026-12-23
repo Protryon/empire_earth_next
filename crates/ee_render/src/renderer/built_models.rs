@@ -5,16 +5,13 @@
 //!
 //! A built model keeps what `GEModelManager::CreateModel` made of its counts (one frame, one material, one level of
 //! detail, `polygons` triangles over `vertices` vertices, a vertex array with colours or without), the operations the
-//! draws make on it (the mesh stored, a vertex moved, the vertices copied, the normals and the bounding volumes
-//! computed, material 0's ranges), its sub-models and its draw state ([`ModelDrawState`], the root's, as the GE
-//! models' since R4.5b step 1). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
+//! draws make on it (the mesh stored, a vertex moved, the normals and the bounding volumes computed, material 0's
+//! ranges) and its draw state ([`ModelDrawState`]). Its draw is its [`LoadedModel`] in the [`super::model_store::ModelStore`] (a dynamic
 //! entry, rebuilt when the model changed since), walked as every other model is.
 //!
-//! The geometry is `GEModel`'s (`crate::renderer::model_geom`), in the same `f32` order: the farm's and the volcano's
-//! bounding radii reach the effects' saved state (EFST), so they must be the GE model's to the bit.
+//! The geometry is `GEModel`'s (`crate::renderer::model_geom`), in the same `f32` order.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
-use ee_sim::world::unit::ModelVolumes;
 
 use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
@@ -68,12 +65,11 @@ impl BuiltCounts {
     }
 }
 
-/// What a model is made with: its triangles, its vertices and its sub-model slots.
+/// What a model is made with: its triangles and its vertices.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModelCounts {
     pub polygons: u32,
     pub vertices: u32,
-    pub sub_models: u32,
 }
 
 /// A texture coordinate the scrolls move.
@@ -115,7 +111,7 @@ struct BuiltMaterial {
 /// A model built in Rust (see the module's documentation).
 #[derive(Debug)]
 pub struct BuiltModel {
-    /// the name it was made with (its meshes' key; a sub-model has its parent's)
+    /// the name it was made with (its mesh's key)
     name: Vec<u8>,
     /// a vertex array with colours and opacities (`CreateModel`'s flags 1), else without (reads white, opaque)
     colored: bool,
@@ -127,17 +123,14 @@ pub struct BuiltModel {
     center: Ge3DPoint,
     radius: f32,
     bounds: GeBoundingBox,
-    /// the sub-model slots (`CreateModel`'s count) and the parent of a sub-model
-    subs: Vec<Option<BuiltModelId>>,
-    parent: Option<BuiltModelId>,
-    /// the references from outside (a root's: it goes at the dereference of its last one, or of none)
+    /// the references from outside (it goes at the dereference of its last one, or of none)
     references: u32,
-    /// the draws' state of the model as a root (a sub-model's setters write its root's, at its path)
+    /// the draws' state of the model
     draw: ModelDrawState,
-    /// bumped by every change of the mesh, the bounding volumes, the ranges or the sub-models (a root's covers its
-    /// sub-models'): the draw rebuilds its [`LoadedModel`] when it moved since the last
+    /// bumped by every change of the mesh, the bounding volumes or the ranges: the draw rebuilds its [`LoadedModel`]
+    /// when it moved since the last
     revision: u64,
-    /// a root's entry in the model store and the revision it was built at
+    /// its entry in the model store and the revision it was built at
     synced: Option<(ModelId, u64)>,
     /// what the last kept scroll of each texture axis changed (u, v), put back by its restore
     kept: [Vec<f32>; 2],
@@ -145,7 +138,7 @@ pub struct BuiltModel {
 
 impl BuiltModel {
     fn new(name: Vec<u8>, counts: ModelCounts, colored: bool) -> BuiltModel {
-        let ModelCounts { polygons, vertices, sub_models } = counts;
+        let ModelCounts { polygons, vertices } = counts;
         BuiltModel {
             name,
             colored,
@@ -155,8 +148,6 @@ impl BuiltModel {
             center: Ge3DPoint::default(),
             radius: 0.0,
             bounds: GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0)),
-            subs: vec![None; sub_models as usize],
-            parent: None,
             references: 0,
             draw: ModelDrawState::default(),
             revision: 0,
@@ -191,8 +182,8 @@ impl BuiltModel {
         }
     }
 
-    /// The mesh's key: the name, the path, the counts and a hash of the vertices and triangles.
-    fn mesh_key(&self, path: &[u32], data: &MeshData) -> MeshKey {
+    /// The mesh's key: the name, the counts and a hash of the vertices and triangles.
+    fn mesh_key(&self, data: &MeshData) -> MeshKey {
         let mut hasher = MeshHasher::default();
         for v in &data.vertices {
             for &f in v.position.iter().chain(&v.normal).chain(&v.uv) {
@@ -205,7 +196,7 @@ impl BuiltModel {
         }
         MeshKey {
             name: self.name.clone(),
-            path: path.to_vec(),
+            path: Vec::new(),
             vertices: data.vertex_count,
             frames: 1,
             polygons: (self.indices.len() / 3) as u32,
@@ -221,62 +212,27 @@ pub struct BuiltModels {
 }
 
 impl BuiltModels {
-    /// `CreateModel(polygons, vertices, 1 material, 0 tag points, 1 frame, sub_models, name, flags)`: a vertex array
-    /// with colours for `colored` (flags 1). No reference is taken.
+    /// `CreateModel(polygons, vertices, 1 material, 0 tag points, 1 frame, 0 sub-models, name, flags)`: a vertex
+    /// array with colours for `colored` (flags 1). No reference is taken.
     pub fn create(&mut self, counts: ModelCounts, name: &str, colored: bool) -> BuiltModelId {
         self.models.insert(BuiltModel::new(name.as_bytes().to_vec(), counts, colored))
     }
 
-    /// `CreateSubModel(polygons, vertices, 1, 0, 1, 0 sub-models, flags 0, index 0, parent)`: the parent's sub-model 0
-    /// (the one there before goes, with its own), named as its parent, its vertices without colours. None for a
-    /// stale parent or one without sub-model slots.
-    pub fn create_sub(&mut self, polygons: u32, vertices: u32, parent: BuiltModelId) -> Option<BuiltModelId> {
-        let p = self.models.get(parent)?;
-        if p.subs.is_empty() {
-            return None;
-        }
-        let mut sub = BuiltModel::new(p.name.clone(), ModelCounts { polygons, vertices, sub_models: 0 }, false);
-        sub.parent = Some(parent);
-        let id = self.models.insert(sub);
-        let old = self.models.get_mut(parent)?.subs[0].replace(id);
-        if let Some(old) = old {
-            self.remove_tree(old);
-        }
-        self.changed(parent);
-        Some(id)
-    }
-
-    /// `Reference`: a root's references from outside (a sub-model is its parent's).
+    /// `Reference`: a reference from outside.
     pub fn reference(&mut self, id: BuiltModelId) {
-        if let Some(m) = self.models.get_mut(id).filter(|m| m.parent.is_none()) {
+        if let Some(m) = self.models.get_mut(id) {
             m.references += 1;
         }
     }
 
-    /// `Dereference`: a root goes, with its sub-models, at the dereference of its last reference (or of none); the
-    /// store entries of what went, to drop.
-    pub fn dereference(&mut self, id: BuiltModelId) -> Vec<ModelId> {
-        let Some(m) = self.models.get_mut(id).filter(|m| m.parent.is_none()) else {
-            return Vec::new();
-        };
+    /// `Dereference`: the model goes at the dereference of its last reference (or of none); its store entry, to drop.
+    pub fn dereference(&mut self, id: BuiltModelId) -> Option<ModelId> {
+        let m = self.models.get_mut(id)?;
         if m.references > 1 {
             m.references -= 1;
-            return Vec::new();
+            return None;
         }
-        self.remove_tree(id)
-    }
-
-    /// A model and its sub-models removed: their store entries.
-    fn remove_tree(&mut self, id: BuiltModelId) -> Vec<ModelId> {
-        let mut gone = Vec::new();
-        let mut queue = vec![id];
-        while let Some(id) = queue.pop() {
-            if let Some(m) = self.models.remove(id) {
-                queue.extend(m.subs.iter().flatten());
-                gone.extend(m.synced.map(|(model, _)| model));
-            }
-        }
-        gone
+        self.models.remove(id)?.synced.map(|(model, _)| model)
     }
 
     /// Whether `id` is a live model.
@@ -284,18 +240,10 @@ impl BuiltModels {
         self.models.get(id).is_some()
     }
 
-    /// `GetSubModel(index)` (None: none, or a stale model).
-    pub fn sub_model(&self, id: BuiltModelId, index: u32) -> Option<BuiltModelId> {
-        self.models.get(id)?.subs.get(index as usize).copied().flatten()
-    }
-
-    /// The revisions of `id` and its parents moved on: the root's draw rebuilds.
+    /// The revision of `id` moved on: its draw rebuilds.
     fn changed(&mut self, id: BuiltModelId) {
-        let mut at = Some(id);
-        while let Some(id) = at {
-            let Some(m) = self.models.get_mut(id) else { return };
+        if let Some(m) = self.models.get_mut(id) {
             m.revision += 1;
-            at = m.parent;
         }
     }
 
@@ -358,31 +306,14 @@ impl BuiltModels {
         self.changed(id);
     }
 
-    /// The points (and normals) of `from` copied into `to`, as many as both have.
-    pub fn copy_vertices(&mut self, from: BuiltModelId, to: BuiltModelId, normals: bool) {
-        let Some(source) = self.models.get(from).map(|m| m.vertices.clone()) else { return };
-        let Some(m) = self.models.get_mut(to) else { return };
-        for (v, s) in m.vertices.iter_mut().zip(&source) {
-            v.point = s.point;
-            if normals {
-                v.normal = s.normal;
-            }
-        }
-        self.changed(to);
-    }
-
-    /// `ComputeBoundingVolumes`: the box, the centre (the box's) and the radius about it, the sub-models' too.
+    /// `ComputeBoundingVolumes`: the box, the centre (the box's) and the radius about it.
     pub fn compute_bounds(&mut self, id: BuiltModelId) {
-        let mut queue = vec![id];
-        while let Some(id) = queue.pop() {
-            let Some(m) = self.models.get_mut(id) else { continue };
-            let points = m.points();
-            m.bounds = model_geom::frame_box(&points);
-            m.center = model_geom::center(std::slice::from_ref(&m.bounds));
-            m.radius = model_geom::radius(m.center, &points);
-            queue.extend(m.subs.iter().flatten());
-            self.changed(id);
-        }
+        let Some(m) = self.models.get_mut(id) else { return };
+        let points = m.points();
+        m.bounds = model_geom::frame_box(&points);
+        m.center = model_geom::center(std::slice::from_ref(&m.bounds));
+        m.radius = model_geom::radius(m.center, &points);
+        self.changed(id);
     }
 
     /// `ComputeModelNormals`: the vertex normals from the triangles.
@@ -399,17 +330,6 @@ impl BuiltModels {
             v.normal = [n.x, n.y, n.z];
         }
         self.changed(id);
-    }
-
-    /// `GetBoundingRadius(0)` (0 for a stale model).
-    pub fn bounding_radius(&self, id: BuiltModelId) -> f32 {
-        self.models.get(id).map_or(0.0, |m| m.radius)
-    }
-
-    /// `GetCenter()`, `GetBoundingRadius(0)` and `GetBoundingBox(0)` (None for a stale model).
-    pub fn bounding_volumes(&self, id: BuiltModelId) -> Option<ModelVolumes> {
-        let m = self.models.get(id)?;
-        Some(ModelVolumes { center: m.center, radius: m.radius, bbox: m.bounds })
     }
 
     /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for
@@ -442,80 +362,27 @@ impl BuiltModels {
         self.changed(id);
     }
 
-    /// `f` on the draw state a setter on `id` writes: its root's, with `id`'s sub-model path from it (empty for a
-    /// root). None for a stale model.
-    pub fn with_draw<R>(&mut self, id: BuiltModelId, f: impl FnOnce(&mut ModelDrawState, &[u32]) -> R) -> Option<R> {
-        let mut path = Vec::new();
-        let mut node = id;
-        while let Some(parent) = self.models.get(node)?.parent {
-            let index = self.models.get(parent)?.subs.iter().position(|&s| s == Some(node))?;
-            path.push(index as u32);
-            node = parent;
-        }
-        path.reverse();
-        Some(f(&mut self.models.get_mut(node)?.draw, &path))
+    /// `f` on the draw state a setter on `id` writes. None for a stale model.
+    pub fn with_draw<R>(&mut self, id: BuiltModelId, f: impl FnOnce(&mut ModelDrawState) -> R) -> Option<R> {
+        Some(f(&mut self.models.get_mut(id)?.draw))
     }
 
-    /// The paths of `id` and of each model below it, each with its material count (one).
-    pub fn material_paths(&mut self, id: BuiltModelId) -> Vec<(Vec<u32>, usize)> {
-        let Some(own) = self.with_draw(id, |_, path| path.to_vec()) else { return Vec::new() };
-        let mut out = Vec::new();
-        let mut queue = vec![(id, own)];
-        while let Some((id, path)) = queue.pop() {
-            let Some(m) = self.models.get(id) else { continue };
-            for (j, sub) in m.subs.iter().enumerate() {
-                if let Some(sub) = sub {
-                    let mut p = path.clone();
-                    p.push(j as u32);
-                    queue.push((*sub, p));
-                }
-            }
-            out.push((path, 1));
-        }
-        out
-    }
-
-    /// A root's store entry as its last draw left it (None: none yet, or a stale model).
+    /// A model's store entry as its last draw left it (None: none yet, or a stale model).
     pub fn entry(&self, id: BuiltModelId) -> Option<ModelId> {
         self.models.get(id)?.synced.map(|(model, _)| model)
     }
 
-    /// A root's store entry when it was built at the model's revision (None: none, or a change since).
+    /// A model's store entry when it was built at the model's revision (None: none, or a change since).
     pub fn current_entry(&self, id: BuiltModelId) -> Option<ModelId> {
         let m = self.models.get(id)?;
         m.synced.filter(|&(_, at)| at == m.revision).map(|(model, _)| model)
     }
 
-    /// A root's model as its draw walks it: its node and its sub-models', their meshes in `meshes` (made there
-    /// when new). None for a stale model.
+    /// The model as its draw walks it, its mesh in `meshes` (made there when new). None for a stale model.
     pub fn loaded(&self, id: BuiltModelId, meshes: &mut MeshTable) -> Option<LoadedModel> {
-        Some(LoadedModel { root: self.loaded_node(id, &[], meshes)? })
-    }
-
-    /// The store entry `model` holds the root's model at its revision now.
-    pub fn set_entry(&mut self, id: BuiltModelId, model: ModelId) {
-        if let Some(m) = self.models.get_mut(id) {
-            m.synced = Some((model, m.revision));
-        }
-    }
-
-    /// A root's draw state replaced by `draw` (a draw that gives the whole state: the command arrow's).
-    pub fn set_draw_state(&mut self, id: BuiltModelId, draw: ModelDrawState) {
-        if let Some(m) = self.models.get_mut(id) {
-            m.draw = draw;
-        }
-    }
-
-    /// A root's draw state (None for a stale model).
-    pub fn draw_state(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
-        Some(&self.models.get(id)?.draw)
-    }
-
-    /// The node of `id` at `path` with its sub-models (a missing sub-model slot is skipped).
-    fn loaded_node(&self, id: BuiltModelId, path: &[u32], meshes: &mut MeshTable) -> Option<LoadedNode> {
         let m = self.models.get(id)?;
         let data = m.mesh_data();
-        let key = m.mesh_key(path, &data);
+        let key = m.mesh_key(&data);
         let mesh = meshes.id(key.clone(), || data);
         let lods = meshes.get(mesh).map(|e| e.lods.clone()).unwrap_or_default();
         let material = LoadedMaterial {
@@ -526,15 +393,7 @@ impl BuiltModels {
         };
         let b = m.bounds;
         let p = |p: Ge3DPoint| [p.x, p.y, p.z];
-        let mut sub_models = Vec::new();
-        for (j, sub) in m.subs.iter().enumerate() {
-            if let Some(sub) = sub {
-                let mut sub_path = path.to_vec();
-                sub_path.push(j as u32);
-                sub_models.push(self.loaded_node(*sub, &sub_path, meshes)?);
-            }
-        }
-        Some(LoadedNode {
+        let root = LoadedNode {
             mesh,
             name: key.name.clone(),
             key,
@@ -546,8 +405,28 @@ impl BuiltModels {
             materials: vec![material],
             frame_count: 1,
             vertex_count: m.vertices.len() as u32,
-            sub_models,
-        })
+            sub_models: Vec::new(),
+        };
+        Some(LoadedModel { root })
+    }
+
+    /// The store entry `model` holds the model at its revision now.
+    pub fn set_entry(&mut self, id: BuiltModelId, model: ModelId) {
+        if let Some(m) = self.models.get_mut(id) {
+            m.synced = Some((model, m.revision));
+        }
+    }
+
+    /// A model's draw state replaced by `draw` (a draw that gives the whole state: the command arrow's).
+    pub fn set_draw_state(&mut self, id: BuiltModelId, draw: ModelDrawState) {
+        if let Some(m) = self.models.get_mut(id) {
+            m.draw = draw;
+        }
+    }
+
+    /// A model's draw state (None for a stale model).
+    pub fn draw_state(&self, id: BuiltModelId) -> Option<&ModelDrawState> {
+        Some(&self.models.get(id)?.draw)
     }
 
     /// The tests' view of a model: its name, points, normals, opacities and triangles.
@@ -569,7 +448,6 @@ impl BuiltModels {
                 .map(|v| if m.colored { (v.color >> 24) as f32 / 255.0 } else { 1.0 })
                 .collect(),
             triangles: m.indices.as_chunks::<3>().0.iter().map(|t| t.map(u32::from)).collect(),
-            subs: m.subs.clone(),
             references: m.references,
         })
     }
@@ -594,7 +472,6 @@ pub struct BuiltView {
     pub normals: Vec<ee_base::math::types::GeVector>,
     pub opacities: Vec<f32>,
     pub triangles: Vec<[u32; 3]>,
-    pub subs: Vec<Option<BuiltModelId>>,
     pub references: u32,
 }
 

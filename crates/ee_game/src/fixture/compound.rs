@@ -81,7 +81,6 @@ pub(super) fn run(
             } else {
                 let (x, y) = (c.f[0], c.f[1]);
                 let mut result = 1;
-                go(fixture_owner, Op::FxMouseLock, 0, &[], sim_world);
                 if c.op == Op::MouseSet
                     || fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world) != x
                     || fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world) != y
@@ -92,7 +91,6 @@ pub(super) fn run(
                 }
                 c.f[0] = fl(fixture_owner, Op::FxMouseX, 0, &[], sim_world);
                 c.f[1] = fl(fixture_owner, Op::FxMouseY, 0, &[], sim_world);
-                go(fixture_owner, Op::FxMouseUnlock, 0, &[], sim_world);
                 result
             }
         }

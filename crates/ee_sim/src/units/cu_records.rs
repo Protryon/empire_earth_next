@@ -210,6 +210,7 @@ pub enum Query {
     Sound,
     #[cfg(test)]
     PatrolGroup,
+    #[cfg(test)]
     Foundation,
     #[cfg(test)]
     HasCommand,
@@ -754,6 +755,7 @@ impl Query {
             Self::Sound => SoundInstanceHandle::opt_raw(cx.mSound) as i64,
             #[cfg(test)]
             Self::PatrolGroup => cx.mPatrolGroup.map_or(0, PatrolGroupId::to_raw) as i64,
+            #[cfg(test)]
             Self::Foundation => i64::from(cx.mIsFoundation),
             #[cfg(test)]
             Self::HasCommand => i64::from(cx.mCommand.is_some()),
@@ -1245,8 +1247,6 @@ mod recording {
         GoalReplace,
         ShowOnMinimap,
         SetGathering,
-        UnloadButtons,
-        LoadButtons,
         SetAnimationModel,
         SetPartModel,
         ModelSound1,

@@ -58,7 +58,7 @@ impl Effect2DHost for Host {
         2
     }
     fn orbital(&mut self, i: u32) -> EeGfxOrbital {
-        EeGfxOrbital { model: EeGfxModel::NULL, speed: 1.0 + i as f32, angle: 0.5 }
+        EeGfxOrbital { speed: 1.0 + i as f32, angle: 0.5 }
     }
 }
 
