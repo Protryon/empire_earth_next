@@ -1668,7 +1668,7 @@ pub trait UcHost {
     fn edit_unit(&mut self, unit: impl Into<UnitRef>, edit: UnitEdit, sim_world: &mut crate::World);
 
     #[cfg(test)]
-    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<UnitHandle> {
         Vec::new()
     }
 

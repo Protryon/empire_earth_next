@@ -1145,13 +1145,13 @@ impl<'a> ScenarioRecords<'a> {
 
     /// Garrison orders keep the group's order and its missing slots. Resolve
     /// each member through the saved player bucket before preparing the goal.
-    pub(super) fn garrison_members(&self, group: Option<crate::ids::GroupId>, load: &mut Vec<u64>) {
+    pub(super) fn garrison_members(&self, group: Option<crate::ids::GroupId>, load: &mut Vec<Option<UnitHandle>>) {
         load.clear();
         let Some(group) = group else {
             return;
         };
         let members = crate::units::group_obj::members(self.world, group);
-        load.extend(members.iter().map(|&unit| UnitHandle::opt_u64(self.complex_handle(self.member_id(unit)))));
+        load.extend(members.iter().map(|&unit| self.complex_handle(self.member_id(unit))));
     }
 
     /// Decide whether to reuse a load goal against the same generation of

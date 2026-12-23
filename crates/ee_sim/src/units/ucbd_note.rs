@@ -144,13 +144,13 @@ impl Note {
         self
     }
     /// `Us` of a Rust list
-    pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &N, units: &[u64]) -> &mut Self {
+    pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &N, units: &[impl Copy + Into<Option<UnitHandle>>]) -> &mut Self {
         if self.call.is_none() {
             return self;
         }
         self.i(units.len() as i64);
         for &u in units {
-            self.u(n, UnitHandle::from_u64(u));
+            self.u(n, u.into());
         }
         self
     }

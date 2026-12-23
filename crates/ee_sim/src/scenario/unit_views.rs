@@ -85,7 +85,7 @@ impl<'a> SavedUnit<'a> {
             self.world,
             class,
             &mut lists.load,
-            UnitHandle::from_u64(transport),
+            transport,
             &mut lists.rejected,
         )
     }
@@ -93,19 +93,20 @@ impl<'a> SavedUnit<'a> {
     pub(super) fn prepare_transport(
         &self,
         group: crate::ids::GroupId,
-        load: &mut Vec<u64>,
-    ) -> (Option<crate::ids::UnitClassHandle>, u64) {
+        load: &mut Vec<Option<UnitHandle>>,
+    ) -> (Option<crate::ids::UnitClassHandle>, Option<UnitHandle>) {
         let Self { world, handle } = *self;
         if let Some(group) = world.groups().get(group) {
-            load.extend(group.units.iter().filter(|&&unit| Some(unit) != handle).map(|unit| unit.raw_u64()));
+            load.extend(group.units.iter().map(|&unit| Some(unit)).filter(|&unit| unit != handle));
         }
-        let Some(unit) = world.units().get_by_handle(handle) else { return (None, 0) };
+        let Some(unit) = world.units().get_by_handle(handle) else { return (None, None) };
         let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
             crate::units::kinds::EE_UNIT_CLASS_KINDS
                 .get(c.fields.mCategory as usize)
                 .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
         });
-        (class.map(crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
+        let transport = UnitHandle::from_u64(world.units().handle_of_opt(unit.unit.mComplexUnit));
+        (class.map(crate::world::UnitClass::as_handle), transport)
     }
 }
 
@@ -236,7 +237,7 @@ mod tests {
                 assert!(!missing.can_gather(None));
                 assert_eq!(
                     missing.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new()),
-                    (None, 0)
+                    (None, None)
                 );
                 assert_eq!(missing.attribute(33, true), 0);
             },
@@ -257,7 +258,7 @@ mod tests {
             assert_eq!(target.living_handle(), None);
             assert!(target.complex_handle().is_some());
             let load = target.prepare_transport(crate::ids::GroupId::from_parts(9, 1), &mut Vec::new());
-            assert_eq!(load, (None, UnitHandle::opt_u64(target.complex_handle())));
+            assert_eq!(load, (None, target.complex_handle()));
         });
     }
 

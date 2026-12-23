@@ -557,7 +557,12 @@ impl HealingRange {
 }
 
 pub trait HealingSearch {
-    fn healing_area(&mut self, unit: Option<UnitHandle>, range: HealingRange, sim_world: &crate::World) -> Vec<u64>;
+    fn healing_area(
+        &mut self,
+        unit: Option<UnitHandle>,
+        range: HealingRange,
+        sim_world: &crate::World,
+    ) -> Vec<UnitHandle>;
     fn healing_candidate(
         &mut self,
         unit: Option<UnitHandle>,
@@ -579,7 +584,7 @@ pub fn find_target_near<H: HealingSearch + ?Sized>(
     range: impl Into<HealingRange>,
     sim_world: &mut crate::World,
 ) -> Option<Option<UnitHandle>> {
-    h.healing_area(unit, range.into(), sim_world).into_iter().rev().map(UnitHandle::from_u64).find(|&candidate| {
+    h.healing_area(unit, range.into(), sim_world).into_iter().rev().map(Some).find(|&candidate| {
         h.healing_candidate(unit, candidate, sim_world) && h.target_reachable(unit, candidate, sim_world)
     })
 }
@@ -838,12 +843,12 @@ pub mod game {
             unit: Option<UnitHandle>,
             range: HealingRange,
             sim_world: &crate::World,
-        ) -> Vec<u64> {
+        ) -> Vec<UnitHandle> {
             self.map_records(
                 |world| {
                     let range = range.resolve(world, unit);
                     let at = crate::units::unit_geom::position_of_in(world, unit);
-                    crate::units::uu_ffi::units_near_in(world, at, range)
+                    UnitHandle::list(crate::units::uu_ffi::units_near_in(world, at, range))
                 },
                 sim_world,
             )

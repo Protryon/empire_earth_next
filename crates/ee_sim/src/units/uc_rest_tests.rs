@@ -87,11 +87,16 @@ impl FacingHost for Mock {
 }
 
 impl HealingSearch for Mock {
-    fn healing_area(&mut self, _: Option<UnitHandle>, range: HealingRange, _sim_world: &crate::World) -> Vec<u64> {
+    fn healing_area(
+        &mut self,
+        _: Option<UnitHandle>,
+        range: HealingRange,
+        _sim_world: &crate::World,
+    ) -> Vec<UnitHandle> {
         let HealingRange::Explicit(range) = range else { panic!("use a live unit for stats") };
         let radius = if range == 0. { self.rest.sight } else { range };
         self.log.push((-5, 0, radius as i64, 0));
-        vec![11, 12, 13]
+        [11, 12, 13].map(UnitHandle::fixture).to_vec()
     }
     fn healing_candidate(
         &mut self,

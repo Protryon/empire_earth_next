@@ -334,6 +334,10 @@ fn tile_distances_square_in_long_and_sum_as_floats() {
     assert_eq!(tile_distance_squared([TR_NONE, 0], [0, 0]), 1.0e8);
 }
 
+fn unit_handle(unit: u64) -> UnitHandle {
+    UnitHandle::from_u64(unit).unwrap()
+}
+
 #[test]
 fn the_gathering_tile_is_the_nearest_unit_first_found_on_ties() {
     let mut m = Mock::map(10, 10, 0, 1);
@@ -341,7 +345,7 @@ fn the_gathering_tile_is_the_nearest_unit_first_found_on_ties() {
     let b = soldier(&mut m, 2, 2);
     let c = soldier(&mut m, 2, 2);
     let mut out = [9, 9];
-    assert_eq!(gathering_tile(&mut m, &[a, b, c], [1, 1], &mut out), 1);
+    assert_eq!(gathering_tile(&mut m, &[a, b, c].map(unit_handle), [1, 1], &mut out), 1);
     assert_eq!(out, [2, 2]);
     let mut out = [9, 9];
     assert_eq!(gathering_tile(&mut m, &[], [1, 1], &mut out), 0);
@@ -592,10 +596,10 @@ fn filtering_keeps_the_order_of_both_lists() {
     m.u(b).cx.mCalamityFlags = 0x10;
     m.u(d).container = t;
     let cls = m.cls(t);
-    let (mut units, mut rejected) = (vec![a, b, c, d], vec![99]);
+    let (mut units, mut rejected) = ([a, b, c, d].map(UnitHandle::from_u64).to_vec(), vec![UnitHandle::from_raw(99)]);
     filter_loadable(&mut m, cls, &mut units, crate::ids::UnitHandle::from_u64(t), &mut rejected, sim_world);
-    assert_eq!(units, vec![a, c]);
-    assert_eq!(rejected, vec![99, b, d]);
+    assert_eq!(units, [a, c].map(UnitHandle::from_u64));
+    assert_eq!(rejected, [99, b, d].map(UnitHandle::from_u64));
 }
 
 #[test]
@@ -606,7 +610,7 @@ fn the_land_rendezvous_splits_the_line_by_speed() {
     let s = soldier(&mut m, 11, 5);
     let cls = m.cls(t);
     let (mut a, mut b) = ([0, 0], [0, 0]);
-    rendezvous_tiles(&mut m, cls, &[s], crate::ids::UnitHandle::from_u64(t), &mut a, &mut b, sim_world);
+    rendezvous_tiles(&mut m, cls, &[unit_handle(s)], crate::ids::UnitHandle::from_u64(t), &mut a, &mut b, sim_world);
     assert_eq!(m.resumes, 0, "the entire land rendezvous shares a single borrow");
     // ten line tiles, the transport's share 2 / 3: index 6
     assert_eq!(a, [8, 5]);
@@ -715,7 +719,7 @@ fn naval_rendezvous_checks_the_shore_in_one_borrow() {
     rendezvous_tiles(
         &mut m,
         cls,
-        &[passenger],
+        &[unit_handle(passenger)],
         crate::ids::UnitHandle::from_u64(ship),
         &mut berth,
         &mut shore,

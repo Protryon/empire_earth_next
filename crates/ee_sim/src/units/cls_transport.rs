@@ -237,14 +237,14 @@ pub fn ring_tiles(x: i32, y: i32) -> [Tile; 8] {
 }
 
 /// `TransportFindGatheringTile`: the index of the unit nearest `from` and its tile (0 and nothing for no units).
-pub fn gathering_tile<H: TransportMap + ?Sized>(h: &mut H, units: &[u64], from: Tile, out: &mut Tile) -> i32 {
+pub fn gathering_tile<H: TransportMap + ?Sized>(h: &mut H, units: &[UnitHandle], from: Tile, out: &mut Tile) -> i32 {
     let mut result = 0;
     if let Some(&first) = units.first() {
-        let tile = Un(h.unit(UnitHandle::from_u64(first))).tile();
+        let tile = Un(h.unit(Some(first))).tile();
         let mut best = tile_distance_squared(from, tile);
         *out = tile;
         for (i, &u) in units.iter().enumerate().skip(1) {
-            let tile = Un(h.unit(UnitHandle::from_u64(u))).tile();
+            let tile = Un(h.unit(Some(u))).tile();
             let d = tile_distance_squared(from, tile);
             if !(d < best) {
                 continue;
@@ -261,7 +261,7 @@ pub fn gathering_tile<H: TransportMap + ?Sized>(h: &mut H, units: &[u64], from: 
 pub fn find_gathering_tile<H: TransportMap + ?Sized>(
     h: &mut H,
     cls: Cls,
-    units: &[u64],
+    units: &[UnitHandle],
     from: Tile,
     out: &mut Tile,
 ) -> i32 {
@@ -877,9 +877,9 @@ pub fn best_shore_tile<H: TransportMap + ?Sized>(
 pub fn filter_loadable<H: TransportMap + ?Sized>(
     h: &mut H,
     cls: Cls,
-    units: &mut Vec<u64>,
+    units: &mut Vec<Option<UnitHandle>>,
     transport: Option<UnitHandle>,
-    rejected: &mut Vec<u64>,
+    rejected: &mut Vec<Option<UnitHandle>>,
     sim_world: &crate::World,
 ) {
     if cls.kinds() & EE_CLASS_KIND_TRANSPORT == 0 {
@@ -888,7 +888,7 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
     let mut i = 0;
     while i < units.len() {
         let unit = units[i];
-        let u = Un(h.unit(UnitHandle::from_u64(unit)));
+        let u = Un(h.unit(unit));
         let t = u.tile();
         let tile = h.map_tile(t[0], t[1], sim_world);
         let cx = u.cx();
@@ -898,10 +898,10 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
         let keep = commandable
             && flags & 0x10 == 0
             && flags & 1 == 0
-            && h.container(UnitHandle::from_u64(unit)).is_none()
+            && h.container(unit).is_none()
             && tile != 0
             && h.tile_terrain(tile) != TR_TERRAIN_DEEP_WATER
-            && can_carry(h, cls, transport, UnitHandle::from_u64(unit));
+            && can_carry(h, cls, transport, unit);
         if keep {
             i += 1;
             continue;
@@ -915,7 +915,7 @@ pub fn filter_loadable<H: TransportMap + ?Sized>(
 pub(super) fn rendezvous_tiles<H: TransportMap>(
     h: &mut H,
     cls: Cls,
-    units: &[u64],
+    units: &[UnitHandle],
     transport: Option<UnitHandle>,
     out_transport: &mut Tile,
     out_unit: &mut Tile,
@@ -935,15 +935,15 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
         let unit = units[index as usize];
         let line = h.line_tiles(from, nearest);
         let share = Un(h.unit(transport)).class().f().mMaxVelocity;
-        let other = Un(h.unit(UnitHandle::from_u64(unit))).class().f().mMaxVelocity;
+        let other = Un(h.unit(Some(unit))).class().f().mMaxVelocity;
         *out_transport = line[floor_unsigned(line.len() as f32 * share / (share + other)) as usize];
         let mut tile = *out_transport;
-        meeting_tiles(h, cls, transport, UnitHandle::from_u64(unit), &mut tile, out_transport, sim_world);
+        meeting_tiles(h, cls, transport, Some(unit), &mut tile, out_transport, sim_world);
         *out_unit = *out_transport;
     } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_SPACE_TRANSPORT) != 0 {
         let first = units[0];
         let from = Un(h.unit(transport)).tile();
-        let unit_tile = Un(h.unit(UnitHandle::from_u64(first))).tile();
+        let unit_tile = Un(h.unit(Some(first))).tile();
         let unit_continent = h.continent_id(unit_tile[0], unit_tile[1]);
         let transport_continent = h.continent_id(from[0], from[1]);
         let mut gather: Tile = [0, 0];
@@ -956,7 +956,7 @@ pub(super) fn rendezvous_tiles<H: TransportMap>(
                 *out_unit = t;
             }
         }
-        meeting_tiles(h, cls, transport, UnitHandle::from_u64(first), out_transport, out_unit, sim_world);
+        meeting_tiles(h, cls, transport, Some(first), out_transport, out_unit, sim_world);
     } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
         own_rendezvous(h, transport, out_transport, out_unit);
     }

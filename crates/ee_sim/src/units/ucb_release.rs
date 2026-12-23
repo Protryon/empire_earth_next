@@ -955,11 +955,7 @@ fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
     #[cfg(test)]
     for xy in mine_tiles(origin, size) {
         let tile = h.tile_at(xy);
-        if tile != 0
-            && h.snapshot_units(tile)
-                .into_iter()
-                .any(|other| other != 0 && h.try_mine(mine, UnitHandle::from_u64(other)))
-        {
+        if tile != 0 && h.snapshot_units(tile).into_iter().any(|other| h.try_mine(mine, Some(other))) {
             break;
         }
     }

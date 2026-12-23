@@ -331,13 +331,13 @@ impl MoveHost for ClsGame<'_> {
     fn location(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> GeTransformation {
         self.queries.location(unit, sim_world)
     }
-    fn occupants(&mut self, at: Tile, sim_world: &crate::World) -> Option<Vec<u64>> {
+    fn occupants(&mut self, at: Tile, sim_world: &crate::World) -> Option<Vec<Option<UnitHandle>>> {
         use super::uu::PlacementRead;
         self.queries.read_placement(
             |reader| {
                 let map = reader.map_handle();
                 let tile = reader.tile_handle(map, at);
-                (tile != 0).then(|| reader.tile_occupants(tile))
+                (tile != 0).then(|| reader.tile_occupants(tile).into_iter().map(UnitHandle::from_u64).collect())
             },
             sim_world,
         )

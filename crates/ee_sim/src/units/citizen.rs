@@ -64,7 +64,7 @@ pub trait CitizenRecords {
     fn unit(&mut self, u: UnitHandle) -> EeUnitsCzUnit;
     fn map_size(&mut self) -> (u32, u32);
     fn tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_units(&mut self, tile: u64) -> Vec<u64>;
+    fn tile_units(&mut self, tile: u64) -> Vec<UnitHandle>;
     fn tile_terrain(&mut self, tile: u64) -> i32;
     fn tile_height(&mut self, tile: u64) -> f32;
     fn distance_2d(&mut self, u: UnitHandle, x: f32, y: f32) -> f32;
@@ -135,7 +135,7 @@ pub(super) struct ResourceRequest<'a> {
     pub wanted: Option<UnitHandle>,
     pub range: i32,
     pub kind: u32,
-    pub taken: &'a [u64],
+    pub taken: &'a [UnitHandle],
     pub farms: bool,
 }
 
@@ -154,7 +154,7 @@ pub(super) struct ResourceSearch<'a> {
     pub result: Option<UnitHandle>,
     tiles: Vec<CzTile>,
     next_tile: usize,
-    occupants: std::vec::IntoIter<u64>,
+    occupants: std::vec::IntoIter<UnitHandle>,
 }
 
 pub(super) struct Candidate {
@@ -216,7 +216,7 @@ impl<'a> ResourceSearch<'a> {
     pub(super) fn candidate(&mut self, r: &mut impl CitizenRecords) -> Option<Candidate> {
         let q = &self.request;
         loop {
-            for other in self.occupants.by_ref().filter_map(UnitHandle::from_u64) {
+            for other in self.occupants.by_ref() {
                 if Some(other) == q.center {
                     continue;
                 }
@@ -225,7 +225,7 @@ impl<'a> ResourceSearch<'a> {
                 let eligible = if self.land {
                     is_resource_of_kind(&o, self.wanted.as_ref(), q.kind, q.farms)
                         && r.can_gather(q.worker, other, [tx, ty])
-                        && !q.taken.contains(&other.raw_u64())
+                        && !q.taken.contains(&other)
                         && (tx as u32) < self.bounds[0]
                         && (ty as u32) < self.bounds[1]
                 } else {
