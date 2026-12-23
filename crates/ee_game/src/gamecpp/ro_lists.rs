@@ -1,19 +1,19 @@
 //! The render lists: what one fill (render_object.rs) leaves for the frame's drawing. The fill files each render unit and
 //! object here. [`FrameLists::view`] hands ee_gfx the maps in the order of the original's multimaps (by texture key: the
 //! renderer's texture id, where the original ordered by texture address; equal keys in insertion order) with the pools,
-//! ghosts and lines. Only a game with a window fills and draws them (the tour; RFIL compares the fills).
+//! ghosts and lines. Only a game with a window fills and draws them (the tour).
 
 use std::sync::Arc;
 
 use ee_render::gfx::fill::EeGfxFillObject;
-use ee_render::gfx::rfil::{
-    EeGfxListGhost, EeGfxListLine, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair, EeGfxRfilPairs, ObjectSlot, UnitSlot,
+use ee_render::gfx::render_lists::{
+    ListEntries, ListEntry, ListGhost, ListLine, ListUnit, ObjectSlot, RenderLists, UnitSlot,
 };
 use ee_render::renderer::textures::AnimatedTextureId;
 
 /// One render map: its entries and whether they are in their order.
 struct Map<S> {
-    pairs: EeGfxRfilPairs<S>,
+    pairs: ListEntries<S>,
     sorted: bool,
 }
 
@@ -34,12 +34,12 @@ impl<S: Copy> Map<S> {
     }
 
     fn insert(&mut self, texture: Option<AnimatedTextureId>, slot: S) {
-        Arc::make_mut(&mut self.pairs).push(EeGfxRfilPair { texture, slot });
+        Arc::make_mut(&mut self.pairs).push(ListEntry { texture, slot });
         self.sorted = false;
     }
 
     /// The entries by texture id, equal textures in insertion order (a multimap's order).
-    fn ordered(&mut self) -> EeGfxRfilPairs<S> {
+    fn ordered(&mut self) -> ListEntries<S> {
         if !self.sorted {
             Arc::make_mut(&mut self.pairs).sort_by_key(|p| p.texture.map_or(0, |t| t.to_raw()));
             self.sorted = true;
@@ -79,12 +79,12 @@ const OBJECT_POOL: usize = 0x600;
 /// from it without. The end of a scene empties it. Whoever changes it locks it once and passes it on, and asks for no
 /// World while it has it.
 pub struct FrameLists {
-    pub units: Vec<EeGfxListUnit>,
+    pub units: Vec<ListUnit>,
     pub objects: Vec<EeGfxFillObject>,
     pub unit_count: u32,
     pub object_count: u32,
-    pub ghosts: Vec<EeGfxListGhost>,
-    pub lines: Vec<EeGfxListLine>,
+    pub ghosts: Vec<ListGhost>,
+    pub lines: Vec<ListLine>,
     pub label_unit: Option<UnitSlot>,
     label_name: Vec<u8>,
     pub picked: Vec<u32>,
@@ -99,7 +99,7 @@ pub struct FrameLists {
 impl Default for FrameLists {
     fn default() -> Self {
         Self {
-            units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
+            units: (0..UNIT_POOL).map(|_| ListUnit::default()).collect(),
             objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
             unit_count: 0,
             object_count: 0,
@@ -167,27 +167,23 @@ impl FrameLists {
         self.label_name = name;
     }
 
-    /// The render lists as ee_gfx reads them (rfil.rs, units_lists.rs): the pools' used entries and vectors, the maps in
+    /// The render lists as ee_gfx reads them (render_lists.rs, units_lists.rs): the pools' used entries and vectors, the maps in
     /// their order, and `graphics` (the session's graphic objects, which the entries name).
-    pub fn view<'a>(
-        &'a mut self,
-        graphics: Option<&'a ee_sim::geom::graphic_store::GraphicTable>,
-    ) -> EeGfxRfilFrame<'a> {
-        EeGfxRfilFrame {
+    pub fn view<'a>(&'a mut self, graphics: Option<&'a ee_sim::geom::graphic_store::GraphicTable>) -> RenderLists<'a> {
+        RenderLists {
             unit_maps: self.unit_maps.each_mut().map(Map::ordered),
             object_maps: self.object_maps.each_mut().map(Map::ordered),
             units: &self.units[..self.unit_count as usize],
-            shadows: &self.objects[..self.object_count as usize],
+            objects: &self.objects[..self.object_count as usize],
             selected_units: &self.selected_units,
             selected_objects: &self.selected_objects,
             selected_unit: self.selected_unit,
             label_unit: self.label_unit,
             label_name: &self.label_name,
-            picked_ids: &self.picked,
             ghosts: &self.ghosts,
             lines: &self.lines,
             graphics,
-            ..EeGfxRfilFrame::default()
+            selected_object: None,
         }
     }
 }
@@ -198,11 +194,10 @@ mod tests {
 
     #[test]
     fn empty_frame_has_no_storage_or_selections() {
-        let frame = EeGfxRfilFrame::default();
-        assert!(frame.shadows.is_empty());
+        let frame = RenderLists::default();
+        assert!(frame.objects.is_empty());
         assert!(frame.unit_maps.iter().all(|m| m.is_empty()) && frame.object_maps.iter().all(|m| m.is_empty()));
         assert!(frame.selected_unit.is_none() && frame.selected_object.is_none());
-        assert!(frame.picked_ids.is_empty());
     }
 
     #[test]

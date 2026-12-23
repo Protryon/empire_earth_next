@@ -349,7 +349,7 @@ error (`Error::code`) for the save's messages. A save writes the same values in 
   not -1.
 
 Left as numbers: a goal marker's effect handle (0 when none was made: the destruction queue is saved with it), an
-effect's region (-1, in saves), the scenes' records (`gfx/rfil.rs`: a file format), `MouseSignals`' pictures (the
+effect's region (-1, in saves), `MouseSignals`' pictures (the
 owner of the pointers' list is `ee_game`).
 
 ### Checks of the results, states and ids
@@ -414,8 +414,16 @@ pictures, and each commit says what a mod could do or no longer do after it.
    reads it directly, the rest becomes one small trait.
 5. A draw carries its whole state. First a test that records the state each draw really gets now, then every kind says
    it, then the shared `SceneState` between the effects goes.
-6. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
-7. The render objects (`ro_units`, `ro_terrain`, `shadows`, `units`, `scene`, `fill`): a new survey after 6.
+6. The units, objects and shadows (`ro_units`, `units_lists`, `units`, `models`, `shadows`): each becomes a value with its
+   whole state. First the units, then bars, rings, ghosts and labels, then, as a commit of its own because it changes
+   pictures, the half-transparent parts after the opaque ones.
+7. The sky, clouds and stars (`ro_terrain`, `terrain`) the same way, into the sky pass.
+8. The replay, the shared `SceneState` and the raster files go: nothing sets a state from now on any more.
+9. An effect is an enum of its kinds, each with its own state and functions. The save format stays.
+10. The fill writes the units' values directly. Done before it: the recorder of the fill (`EE_RENDER_CAPTURE`, RFIL,
+    `tools/rfil.py`) is gone. It compared the fill with the C++ one, which no longer exists, and nothing called it. The
+    lists it read are `gfx/render_lists.rs`.
+11. What reckons without drawing (camera, scene, picking, minimap, the graphics' media) moves out of `gfx/`.
 
 Before 5, `render_compare.py` gets a set of its own for the effects: each kind once, a fixed seed, a frame at a fixed
 tick, and first the spread of the old program over a few runs. A kind the fixture cannot place is listed here.
