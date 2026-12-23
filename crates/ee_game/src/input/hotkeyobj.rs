@@ -1,11 +1,13 @@
-//! Live keyboard shortcuts, their event slots and the database table. Each key names an Arc owned by
-//! the game registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
+//! Live keyboard shortcuts, their event slots and the database table, all on the UI thread. Each key names a
+//! hot key owned by the registry until destruction. Lookups share it before invoking any event or keyboard code.
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::ResultCode as _;
+use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::mem::ManuallyDrop;
+use std::rc::Rc;
 
 #[cfg(test)]
 use super::shortcut_table::EventCall;
@@ -26,7 +28,7 @@ ee_data::issued_keys! {
 
 /// The keyboard reads use the system keyboard. A form only delivers its events. Entities are
 /// carried as integers ([`Entity::to_raw`], 0 for none) so the golden trace can supply its own.
-pub trait HotKeyHost: std::fmt::Debug + Sync {
+pub trait HotKeyHost: std::fmt::Debug {
     /// A call of the original on an event, for the recorded hosts.
     #[cfg(test)]
     fn event_call(&self, _: HotKey, _: &UiEvent, _: EventCall) {}
@@ -58,29 +60,38 @@ pub trait HotKeyHost: std::fmt::Debug + Sync {
 struct Registry {
     keys: KeyIssuer<HotKey>,
     live: BTreeMap<HotKey, HotKeyRef>,
+    /// The shared table (`UIHotKey::sHotKey`): the hot keys `CreateHotKeys` made (none for an unused record).
+    table: Vec<Option<HotKey>>,
 }
 
-static LIVE: Mutex<Registry> = Mutex::new(Registry { keys: KeyIssuer::new(), live: BTreeMap::new() });
-
-fn registry() -> std::sync::MutexGuard<'static, Registry> {
-    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+/// The hot keys, for one use of them. No event runs or goes in `f`: it can come back here.
+fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
+    thread_local! {
+        // The game deletes its hot keys. What a sudden end leaves here is not taken apart with the thread.
+        static HOT_KEYS: ManuallyDrop<RefCell<Registry>> = const {
+            ManuallyDrop::new(RefCell::new(Registry { keys: KeyIssuer::new(), live: BTreeMap::new(), table: Vec::new() }))
+        };
+    }
+    #[cfg(not(test))]
+    crate::ui_runtime::ui_objects::check_ui_thread("a hot key");
+    HOT_KEYS.with(|keys| f(&mut keys.borrow_mut()))
 }
 
 fn register(hot_key: HotKeyRef) -> HotKey {
     let key = hot_key.key;
-    registry().live.insert(key, hot_key);
+    with(|keys| keys.live.insert(key, hot_key));
     key
 }
 
 pub fn hotkey(key: HotKey) -> Option<HotKeyRef> {
-    registry().live.get(&key).cloned()
+    with(|keys| keys.live.get(&key).cloned())
 }
 
 /// The display name for a live binding, or no bytes when the shortcut has no named key.
 pub fn display_name(handle: HotKey) -> Vec<u8> {
     let Some(key) = hotkey(handle) else { return Vec::new() };
     let (modifiers, key) = {
-        let state = key.lock();
+        let state = key.state();
         (state.modifiers, state.key)
     };
     entity::shortcut_name(modifiers.map(Entity::from_raw), Entity::from_raw(key))
@@ -106,20 +117,20 @@ struct HotKeyState {
 pub struct EeUiHotKey {
     key: HotKey,
     host: &'static dyn HotKeyHost,
-    st: Mutex<HotKeyState>,
+    st: RefCell<HotKeyState>,
 }
 
 /// Shared handle to an [`EeUiHotKey`].
-pub type HotKeyRef = Arc<EeUiHotKey>;
+pub type HotKeyRef = Rc<EeUiHotKey>;
 
 impl EeUiHotKey {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HotKeyState> {
-        self.st.lock().unwrap_or_else(|e| e.into_inner())
+    fn state(&self) -> RefMut<'_, HotKeyState> {
+        self.st.borrow_mut()
     }
 
     fn with_state(host: &'static dyn HotKeyHost, state: HotKeyState) -> HotKeyRef {
-        let key = registry().keys.issue();
-        Arc::new(Self { key, host, st: Mutex::new(state) })
+        let key = with(|keys| keys.keys.issue());
+        Rc::new(Self { key, host, st: RefCell::new(state) })
     }
 
     /// Creates a new detached `EeUiHotKey` (unregistered).
@@ -146,7 +157,7 @@ impl EeUiHotKey {
     /// Copies `other` into a new detached `EeUiHotKey` bound to `form`.
     pub fn copy_detached(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: Option<FormKey>) -> HotKeyRef {
         let (key, modifiers) = {
-            let o = other.lock();
+            let o = other.state();
             (o.key, o.modifiers)
         };
         let hk = Self::with_state(host, HotKeyState { key, modifiers, ..HotKeyState::default() });
@@ -156,11 +167,11 @@ impl EeUiHotKey {
             hk.set_event(e, other.event(e));
         }
         let (count, enabled, state, always) = {
-            let o = other.lock();
+            let o = other.state();
             (o.key_count, o.enabled, o.modifier_state, o.always_fire)
         };
         {
-            let mut r = hk.lock();
+            let mut r = hk.state();
             r.form = form;
             r.key_count = count;
             r.enabled = enabled;
@@ -178,14 +189,14 @@ impl EeUiHotKey {
 
     /// Removes the key before releasing events that can re-enter the game registry.
     pub fn destroy(key: HotKey) {
-        let removed = registry().live.remove(&key);
+        let removed = with(|keys| keys.live.remove(&key));
         if let Some(hk) = removed {
             hk.release();
         }
     }
 
     pub(crate) fn event(&self, e: HotKeyEvent) -> Option<UiEvent> {
-        let r = self.lock();
+        let r = self.state();
         let event = match e {
             HotKeyEvent::DoublePressed => &r.double_pressed,
             HotKeyEvent::JustPressed => &r.just_pressed,
@@ -203,10 +214,10 @@ impl EeUiHotKey {
     /// Recomputes `mKeyCount` from the active key and modifier slots.
     pub fn count_keys(&self) {
         let n = {
-            let r = self.lock();
+            let r = self.state();
             keys::key_count(r.key != 0, [r.modifiers[0] != 0, r.modifiers[1] != 0, r.modifiers[2] != 0])
         };
-        self.lock().key_count = n;
+        self.state().key_count = n;
     }
 
     /// Releases all four event slots.
@@ -235,45 +246,45 @@ impl EeUiHotKey {
     }
 
     pub fn key(&self) -> usize {
-        self.lock().key
+        self.state().key
     }
 
     pub fn modifier(&self, slot: usize) -> usize {
-        self.lock().modifiers[slot]
+        self.state().modifiers[slot]
     }
 
     pub fn form(&self) -> Option<FormKey> {
-        self.lock().form
+        self.state().form
     }
 
     pub fn set_form(&self, form: Option<FormKey>) {
-        self.lock().form = form;
+        self.state().form = form;
     }
 
     pub fn enabled(&self) -> bool {
-        self.lock().enabled
+        self.state().enabled
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        self.lock().enabled = enabled;
+        self.state().enabled = enabled;
     }
 
     pub fn always_fire(&self) -> bool {
-        self.lock().always_fire
+        self.state().always_fire
     }
 
     pub fn set_always_fire(&self, always: bool) {
-        self.lock().always_fire = always;
+        self.state().always_fire = always;
     }
 
     pub fn key_count(&self) -> u32 {
-        self.lock().key_count
+        self.state().key_count
     }
 
     /// Snapshot of all fields for the golden digest test.
     #[cfg(test)]
     pub(crate) fn snapshot(&self) -> Snapshot {
-        let r = self.lock();
+        let r = self.state();
         (
             r.key,
             r.modifiers,
@@ -302,7 +313,7 @@ impl EventSlotHost for Slot<'_> {
         self.0.event(self.1)
     }
     fn set(&mut self, e: Option<UiEvent>) {
-        let mut r = self.0.lock();
+        let mut r = self.0.state();
         let slot = match self.1 {
             HotKeyEvent::DoublePressed => &mut r.double_pressed,
             HotKeyEvent::JustPressed => &mut r.just_pressed,
@@ -310,7 +321,7 @@ impl EventSlotHost for Slot<'_> {
             HotKeyEvent::JustUnpressed => &mut r.just_unpressed,
         };
         let old = std::mem::replace(slot, e);
-        // The old event may be the last of its kind: drop it with the hot key unlocked.
+        // The old event may be the last of its kind: drop it with the hot key free.
         drop(r);
         drop(old);
     }
@@ -335,7 +346,7 @@ impl FireHost for Fire<'_> {
         self.0.host.keyboard_state()
     }
     fn own_state(&self) -> u32 {
-        self.0.lock().modifier_state
+        self.0.state().modifier_state
     }
     fn key_state(&mut self) -> u32 {
         self.0.host.modifier_state(self.0.host.key_index(self.0.key()))
@@ -361,7 +372,7 @@ impl KeysHost for SingleKey<'_> {
     fn get_entity(&mut self, _key: HotKey, scan: ScanCode, member: usize) -> i32 {
         let (entity, result) = self.0.host.binding(scan);
         {
-            let mut r = self.0.lock();
+            let mut r = self.0.state();
             match member {
                 KEY_SLOT => r.key = entity,
                 m => r.modifiers[m] = entity,
@@ -373,24 +384,17 @@ impl KeysHost for SingleKey<'_> {
         self.0.host.modifier_state(scan)
     }
     fn state(&self, _key: HotKey) -> u32 {
-        self.0.lock().modifier_state
+        self.0.state().modifier_state
     }
     fn set_state(&mut self, _key: HotKey, state: u32) {
-        self.0.lock().modifier_state = state;
+        self.0.state().modifier_state = state;
     }
     fn clear_modifier(&mut self, _key: HotKey, slot: usize) {
-        self.0.lock().modifiers[slot] = 0;
+        self.0.state().modifiers[slot] = 0;
     }
     fn count_keys(&mut self, _key: HotKey) {
         self.0.count_keys();
     }
-}
-
-/// The shared table (`UIHotKey::sHotKey`): the hot keys `CreateHotKeys` made (none for an unused record).
-static HOT_KEYS: Mutex<Vec<Option<HotKey>>> = Mutex::new(Vec::new());
-
-fn table() -> std::sync::MutexGuard<'static, Vec<Option<HotKey>>> {
-    HOT_KEYS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Database reads supplied by the caller. The game owns the record layout and table lifetime.
@@ -427,7 +431,7 @@ impl KeysHost for Create<'_> {
     fn get_entity(&mut self, key: HotKey, scan: ScanCode, member: usize) -> i32 {
         let (entity, result) = self.host.binding(scan);
         if let Some(hk) = hotkey(key) {
-            let mut r = hk.lock();
+            let mut r = hk.state();
             match member {
                 KEY_SLOT => r.key = entity,
                 m => r.modifiers[m] = entity,
@@ -439,16 +443,16 @@ impl KeysHost for Create<'_> {
         self.host.modifier_state(scan)
     }
     fn state(&self, key: HotKey) -> u32 {
-        hotkey(key).map_or(0, |hk| hk.lock().modifier_state)
+        hotkey(key).map_or(0, |hk| hk.state().modifier_state)
     }
     fn set_state(&mut self, key: HotKey, state: u32) {
         if let Some(hk) = hotkey(key) {
-            hk.lock().modifier_state = state;
+            hk.state().modifier_state = state;
         }
     }
     fn clear_modifier(&mut self, key: HotKey, slot: usize) {
         if let Some(hk) = hotkey(key) {
-            hk.lock().modifiers[slot] = 0;
+            hk.state().modifiers[slot] = 0;
         }
     }
     fn count_keys(&mut self, key: HotKey) {
@@ -472,7 +476,7 @@ impl CreateHost for Create<'_> {
         EeUiHotKey::create(self.host)
     }
     fn push(&mut self, key: Option<HotKey>) {
-        table().push(key);
+        with(|keys| keys.table.push(key));
     }
     fn close(&mut self) {
         self.file.close()
@@ -485,7 +489,7 @@ pub fn create_all(file: &mut dyn HotKeyFile, host: &'static dyn HotKeyHost) -> i
 
 /// Detach the table before releasing events, which may call back into the registry.
 pub fn delete_all() {
-    let all = core::mem::take(&mut *table());
+    let all = with(|keys| core::mem::take(&mut keys.table));
     for key in all.into_iter().flatten() {
         EeUiHotKey::destroy(key);
     }
@@ -494,7 +498,7 @@ pub fn delete_all() {
 /// Database indices start at one. Invalid indices and unused records have no key.
 pub fn database_key(index: i32) -> Option<HotKey> {
     let index = usize::try_from(index).ok().filter(|&index| index != 0)?;
-    table().get(index).copied().flatten()
+    with(|keys| keys.table.get(index).copied()).flatten()
 }
 
 #[cfg(test)]

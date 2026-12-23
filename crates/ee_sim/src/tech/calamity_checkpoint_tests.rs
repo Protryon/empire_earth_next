@@ -48,8 +48,8 @@ fn source() -> WorldStore {
     head.fields.mHasTargetUnit = true;
     head.fields.mTimeAlive = 900.;
     head.fields.mIntPlaceHolder1 = -55;
-    head.links.mSound = 777;
-    head.links.mSecondarySound = 888;
+    head.links.mSound = std::num::NonZeroUsize::new(777).map(crate::units::audio::SoundNode);
+    head.links.mSecondarySound = std::num::NonZeroUsize::new(888).map(crate::units::audio::SoundNode);
     head.links.mEffectHandle.mValue = 91;
     head.links.mTargetLocation = Ge3DPoint::new(3., 4., 5.);
     head.tail.mTilePlaceHolder1 = EeCalamityTile { mX: 7, mY: 11 };
@@ -99,7 +99,7 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
         assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(500)));
         assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
         assert_eq!(links.mTargetUnit, Some(target));
-        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (0, 0, 0));
+        assert_eq!((links.mSound, links.mSecondarySound, links.mEffectHandle.mValue), (None, None, 0));
         assert_eq!(checksum(&fields, [3., 4., 5.], [7, 11]), checksum(&before, [3., 4., 5.], [7, 11]));
         let (second, _, _, links) = db.order(1).unwrap();
         assert_eq!(links.mClass, Some(CalamityClassHandle::fixture(501)));

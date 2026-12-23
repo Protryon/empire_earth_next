@@ -38,6 +38,7 @@ use super::ro_lists::{FrameLists, Layer};
 use super::{set_position, P};
 use crate::mods::presentation;
 use crate::mods::textures::UnitTextures;
+use crate::ui_runtime::ui_objects::UiSignal;
 use ee_data::mod_events::ViewEvent;
 use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use ee_sim::tech_consts::EEAreaEffectKind;
@@ -335,12 +336,10 @@ pub fn frame_clocks_and_camera(
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(true, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(true).post();
         }
         if step.hide_backgrounds {
-            super::gfxops_direct::show_all_backgrounds(false, sim_world);
-            crate::frame::request_redraw();
+            UiSignal::HudBackgrounds(false).post();
         }
     }
     g.renderer().game_scene_mut().clocks.letterbox_zoom = step.zoom;
@@ -1340,7 +1339,7 @@ pub fn fill_render_lists(
         (crate::iced_ui::hud_model::world_selection().outline(), scope)
     } else {
         #[cfg(not(test))]
-        let editor = crate::editor::editor_form_ffi::editor_selection_box();
+        let editor = crate::iced_ui::editor_view().and_then(|view| view.outline);
         #[cfg(test)]
         let editor = None::<ee_base::math::types::GeRectangle>;
         (editor, super::picker::PickScope::Pickable)

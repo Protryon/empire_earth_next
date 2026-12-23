@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
+use ee_base::plat_ui::event::{Event, KeyEvent, Modifiers};
 use ee_sim::world::Header;
 
 use super::host::{self, Call, EeFixtureOp as Op};
@@ -106,7 +107,7 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
     worker.graphics().settings().set_capture_hook(Some(present_hook));
     Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
-    std::thread::spawn(move || {
+    let poll_loop = move || {
         let mut last = 0u64;
         loop {
             let pump = pass(&dir, worker, |command, sim_world| poll(command, &mut last, worker, sim_world));
@@ -115,7 +116,8 @@ pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_si
             }
             host::sleep_ms(250);
         }
-    });
+    };
+    std::thread::Builder::new().name("fixture".into()).spawn(poll_loop).expect("the fixture's thread");
 }
 
 /// One pass of the poll: the newest command read, `poll` with the World, the state it returns written. The UI thread waits
@@ -234,6 +236,13 @@ fn hold_pointer(
     }
 }
 
+/// The key with this DirectInput scan code, as the window tells of it.
+fn window_key(scan_code: u64) -> Option<KeyEvent> {
+    let key = ee_base::plat_ui::keys::KEYS.iter().find(|key| u64::from(key.dik) == scan_code)?;
+    let (scan_code, virtual_key) = (key.dik.into(), key.vk.into());
+    Some(KeyEvent { scan_code, virtual_key, modifiers: Modifiers::empty(), repeat: false })
+}
+
 // ---- the poll
 
 /// The game's telemetry lines (plain reads: the scroll check compares polls a second apart).
@@ -316,7 +325,17 @@ fn telemetry(
             camera.i(3),
             camera.i(1)
         ));
+        #[cfg(not(test))]
+        out.push_str(&mouse_line(sim_world));
     }
+}
+
+/// Where the game's own pointer is in the window, and the map's tile under it.
+#[cfg(not(test))]
+fn mouse_line(sim_world: &ee_sim::World) -> String {
+    let at = crate::rts::mouse::position();
+    let ground = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world).position;
+    format!("mouse {:.1} {:.1} tile {} {}\n", at.x, at.y, ground.x as i32, ground.y as i32)
 }
 
 /// How long a UI-changing command's poll waits for the UI thread's next pump of the iced screens.
@@ -359,98 +378,96 @@ fn poll(
     if host::world_ready() {
         telemetry(worker, sim_world.published(), &mut telem, sim_world);
     }
-    let mut selection = super::boxsel::snapshot(worker, sim_world); // before the UI lock (the world's read lock inside)
+    let mut selection = super::boxsel::snapshot(worker, sim_world);
     selection.push_str(&super::orders::snapshot());
-    host::with_ui_lock(|| {
-        let stack = crate::iced_ui::fixture_navigation();
-        let top = stack.last().copied();
-        let form_id = top.unwrap_or_default();
-        let mouseover = mouseover(form_id, crate::iced_ui::fixture_mouseover);
-        let mut out = format!("form {form_id}\ncommand {last}\npid {}\nstack", std::process::id());
-        for id in stack {
-            out.push_str(&format!(" {id}"));
-        }
-        out.push_str(&format!("\nmouseover {mouseover}\n"));
-        let window = Call::new(Op::Window).run(worker, sim_world);
-        if window.result != 0 {
-            out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
-        }
-        // Publish only the visible screen's own model. HUD controls are exposed by widget probes.
-        if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id) {
-            for (i, sel, lines) in combos {
-                out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
-                out.push_str(&text::lines(&lines));
-            }
-            for (i, checked) in checks {
-                out.push_str(&format!("check {i} {}\n", checked as u32));
-            }
-        }
-        // Publish the campaign and file picker lists in the fixture's original wire format.
-        for (i, sel, lines) in crate::iced_ui::fixture_nav_lists(form_id).unwrap_or_default() {
-            out.push_str(&format!("list {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+    let stack = crate::iced_ui::fixture_navigation();
+    let top = stack.last().copied();
+    let form_id = top.unwrap_or_default();
+    let mouseover = mouseover(form_id, crate::iced_ui::fixture_mouseover);
+    let mut out = format!("form {form_id}\ncommand {last}\npid {}\nstack", std::process::id());
+    for id in stack {
+        out.push_str(&format!(" {id}"));
+    }
+    out.push_str(&format!("\nmouseover {mouseover}\n"));
+    let window = Call::new(Op::Window).run(worker, sim_world);
+    if window.result != 0 {
+        out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
+    }
+    // Publish only the visible screen's own model. HUD controls are exposed by widget probes.
+    if let Some((combos, checks)) = crate::iced_ui::fixture_lobby_view(form_id) {
+        for (i, sel, lines) in combos {
+            out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
             out.push_str(&text::lines(&lines));
         }
-        // the settings form's too (iced_ui::fixture_settings_view), and its sliders' values
-        if let Some(view) = crate::iced_ui::fixture_settings_view(form_id) {
-            for (i, sel, lines) in view.combos {
-                out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
-                out.push_str(&text::lines(&lines));
-            }
-            for (i, checked) in view.checks {
-                out.push_str(&format!("check {i} {}\n", checked as u32));
-            }
-            for (i, value) in view.ranges {
-                out.push_str(&format!("range {i} {value}\n"));
-            }
+        for (i, checked) in checks {
+            out.push_str(&format!("check {i} {}\n", checked as u32));
         }
-        #[cfg(not(test))]
-        if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
-            let state = crate::editor::editor_form_ffi::editor_snapshot();
-            let tab = state.current_tab.index();
-            let sub = state.trigger_screen.map_or(-1, |page| page as i32);
-            let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
-            let ui_hidden = i32::from(state.ui_hidden);
-            out.push_str(&format!(
-                "editor tab {tab} trigger_sub {sub} players_page {players_page} ui_hidden {ui_hidden}
+    }
+    // Publish the campaign and file picker lists in the fixture's original wire format.
+    for (i, sel, lines) in crate::iced_ui::fixture_nav_lists(form_id).unwrap_or_default() {
+        out.push_str(&format!("list {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+        out.push_str(&text::lines(&lines));
+    }
+    // the settings form's too (iced_ui::fixture_settings_view), and its sliders' values
+    if let Some(view) = crate::iced_ui::fixture_settings_view(form_id) {
+        for (i, sel, lines) in view.combos {
+            out.push_str(&format!("combo {i} sel {} lines {}", sel.map_or(-1, i64::from), lines.len()));
+            out.push_str(&text::lines(&lines));
+        }
+        for (i, checked) in view.checks {
+            out.push_str(&format!("check {i} {}\n", checked as u32));
+        }
+        for (i, value) in view.ranges {
+            out.push_str(&format!("range {i} {value}\n"));
+        }
+    }
+    #[cfg(not(test))]
+    if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
+        let state = crate::iced_ui::editor_view().unwrap_or_default();
+        let tab = state.tab.index();
+        let sub = state.trigger_screen.map_or(-1, |page| page as i32);
+        let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
+        let ui_hidden = i32::from(state.ui_hidden);
+        out.push_str(&format!(
+            "editor tab {tab} trigger_sub {sub} players_page {players_page} ui_hidden {ui_hidden}
 "
-            ));
+        ));
+    }
+    #[cfg(not(test))]
+    if form_id == crate::iced_ui::FORM_MODAL_DIALOG {
+        if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
+            out.push_str(&super::force::modal_dialog_line(mode));
         }
-        #[cfg(not(test))]
-        if form_id == crate::iced_ui::FORM_MODAL_DIALOG {
-            if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
-                out.push_str(&super::force::modal_dialog_line(mode));
-            }
-            if let Some(text) = crate::iced_ui::fixture_modal_dialog_text() {
-                out.push_str(&super::force::modal_dialog_text_line(&text));
-            }
+        if let Some(text) = crate::iced_ui::fixture_modal_dialog_text() {
+            out.push_str(&super::force::modal_dialog_text_line(&text));
         }
-        #[cfg(not(test))]
-        if form_id == crate::iced_ui::FORM_SPLASH {
-            out.push_str(&crate::iced_ui::fixture_splash_line());
+    }
+    #[cfg(not(test))]
+    if form_id == crate::iced_ui::FORM_SPLASH {
+        out.push_str(&crate::iced_ui::fixture_splash_line());
+    }
+    #[cfg(not(test))]
+    if let Some(line) = crate::iced_ui::fixture_chat_input_line() {
+        out.push_str(&line);
+    }
+    out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Loaded));
+    out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
+    out.push_str(&super::scene::comm_hold_line());
+    out.push_str(&crate::iced_ui::fixture_lines());
+    // the Internet's and the LAN lobby's state, also once the lobby is hidden for its launched game
+    #[cfg(not(test))]
+    out.push_str(&super::lobby::services());
+    out.push_str(&telem);
+    out.push_str(&selection);
+    let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
+    if lobby.result != 0 {
+        out.push_str("lobbyopen 1\n");
+        for t in &lobby.sink.texts {
+            out.push_str(&String::from_utf8_lossy(t));
         }
-        #[cfg(not(test))]
-        if let Some(line) = crate::iced_ui::fixture_chat_input_line() {
-            out.push_str(&line);
-        }
-        out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Loaded));
-        out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
-        out.push_str(&super::scene::comm_hold_line());
-        out.push_str(&crate::iced_ui::fixture_lines());
-        // the Internet's and the LAN lobby's state, also once the lobby is hidden for its launched game
-        #[cfg(not(test))]
-        out.push_str(&super::lobby::services());
-        out.push_str(&telem);
-        out.push_str(&selection);
-        let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
-        if lobby.result != 0 {
-            out.push_str("lobbyopen 1\n");
-            for t in &lobby.sink.texts {
-                out.push_str(&String::from_utf8_lossy(t));
-            }
-        }
-        let pump = top.is_some_and(|screen| execute(command, screen, last, worker, sim_world));
-        (Some(out), pump)
-    })
+    }
+    let pump = top.is_some_and(|screen| execute(command, screen, last, worker, sim_world));
+    (Some(out), pump)
 }
 
 fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u64, top: u64) {
@@ -461,7 +478,7 @@ fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u6
 
 /// `<seq> editorstep <form> 0 <words>` (the 0: a command reads at least four fields): one line of the scripted
 /// editor's language (tools/sim_editor, `sed_steps.rs`: `place`, `tab`, `blank`, ...) run in the live game's
-/// scenario editor, on a thread of its own (the step waits for the UI thread, whose copy lock this poll holds). Its
+/// scenario editor, on a thread of its own (the step waits for the UI thread, and this poll has the World). Its
 /// end goes to stderr: `TEST UI editor-step <done|unknown|unfinished> (seq N)`, then the step's output lines.
 fn editor_step(seq: u64, line: &[u8]) -> &'static str {
     let words: Vec<String> = String::from_utf8_lossy(line).split_whitespace().skip(4).map(str::to_owned).collect();
@@ -513,8 +530,8 @@ fn mod_command(line: &[u8], sim_world: &ee_sim::World) -> &'static str {
     }
 }
 
-/// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
-/// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
+/// The newest line of <dir>/test.command, once per sequence number, only while its form is on top -> whether the iced
+/// screens should be synced with it (a pump of the UI thread awaited).
 fn execute(
     command: &[u8],
     screen: u32,
@@ -567,7 +584,7 @@ fn execute(
         host::mouse_set(worker, b as f32, c as f32, sim_world);
         host::ui_update();
         std::thread::spawn(|| {
-            // not under the UI lock: the UI thread reads the button between the two
+            // without the World: the UI thread reads the button between the two
             host::sleep_ms(300);
             // Follow the window pump's mouse routing. Sending button events directly
             // to the world would clear the selection underneath an Iced command.
@@ -581,13 +598,16 @@ fn execute(
             }
         });
         result = "clicked";
-    } else if op == "key" && five && on_form && b > 0 && b < 0x100 && c <= 10000 {
-        std::thread::spawn(move || {
-            host::input(host::EE_FIXTURE_KEY_DOWN, b as i64);
-            host::sleep_ms(c);
-            host::input(host::EE_FIXTURE_KEY_UP, b as i64);
-        });
-        result = "key-pressed";
+    } else if op == "key" && five && on_form && c <= 10000 {
+        // (into the window's queue: a screen that takes the key has it before the game)
+        if let Some(key) = window_key(b) {
+            std::thread::spawn(move || {
+                ee_base::plat_winit::queue_event(Event::KeyDown(key));
+                host::sleep_ms(c);
+                ee_base::plat_winit::queue_event(Event::KeyUp(key));
+            });
+            result = "key-pressed";
+        }
     } else if op == "wheel" && five && on_form && b <= 1 && c > 0 && c <= 20 {
         let notch = if b == 0 { 1.0f32 } else { -1.0 };
         std::thread::spawn(move || {
@@ -642,11 +662,12 @@ fn execute(
         let at = if b == 1 { super::scene::LoadPoint::Start } else { super::scene::LoadPoint::Loaded };
         super::scene::load_hold(at, c != 0);
         result = "load-held";
-    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 2 {
+    } else if cfg!(feature = "test_profile") && op == "crash" && on_form && b <= 3 {
         match b {
             0 => panic!("a crash asked for"),
             1 => super::scene::panic_on(super::scene::PanicOn::Simulation),
-            _ => super::scene::panic_on(super::scene::PanicOn::Loader),
+            2 => super::scene::panic_on(super::scene::PanicOn::Loader),
+            _ => super::scene::panic_on(super::scene::PanicOn::Ui),
         }
         result = "crashing";
     } else if cfg!(feature = "test_profile") && op == "commhold" && five && on_form {

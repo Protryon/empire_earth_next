@@ -2,7 +2,10 @@
 //! queued actions identify each form by a non-reusable registry key.
 
 use core::num::NonZeroUsize;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::mem::ManuallyDrop;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -17,8 +20,12 @@ pub(crate) enum Slot {
     Close,
     Activate,
     Deactivate,
+    /// The form's work of one frame.
     #[cfg(not(test))]
-    CopyData,
+    Frame,
+    /// What is to be placed follows the pointer.
+    #[cfg(not(test))]
+    PointerMoved,
     #[cfg(not(test))]
     Destroy,
 }
@@ -80,23 +87,38 @@ pub(crate) struct WorldForm {
     key: FormKey,
     id: u32,
     layout: Layout,
-    view: Mutex<View>,
+    view: RefCell<View>,
 }
 
-// A lookup retains only the Rust state. No game callback runs under either
-// lock, so a handler may change the stack or release its own form.
-static FORMS: Mutex<BTreeMap<FormKey, Arc<WorldForm>>> = Mutex::new(BTreeMap::new());
-
-pub(crate) fn by_id(id: u32) -> Option<Arc<WorldForm>> {
-    FORMS.lock().unwrap().values().find(|form| form.id == id).cloned()
+/// The HUD and the editor, and how they are stacked. Only the UI thread has them. What other threads ask of them is
+/// published: `iced_ui::top_world_form`, the manager's keys, the session's `UiRegistration`.
+#[derive(Default)]
+pub(super) struct Forms {
+    live: BTreeMap<FormKey, Rc<WorldForm>>,
+    pub(super) stack: super::world_stack::State,
 }
 
-pub(crate) fn get(key: FormKey) -> Option<Arc<WorldForm>> {
-    FORMS.lock().unwrap().get(&key).cloned()
+/// The forms, for one use of them. No game callback runs in `f`: a handler may change the stack or release its form.
+pub(super) fn with_forms<R>(f: impl FnOnce(&mut Forms) -> R) -> R {
+    thread_local! {
+        // The game closes its forms. What a sudden end leaves here is not taken apart with the thread.
+        static FORMS: ManuallyDrop<RefCell<Forms>> = ManuallyDrop::default();
+    }
+    #[cfg(not(test))]
+    super::ui_objects::check_ui_thread("a world form");
+    FORMS.with(|forms| f(&mut forms.borrow_mut()))
+}
+
+pub(crate) fn by_id(id: u32) -> Option<Rc<WorldForm>> {
+    with_forms(|forms| forms.live.values().find(|form| form.id == id).cloned())
+}
+
+pub(crate) fn get(key: FormKey) -> Option<Rc<WorldForm>> {
+    with_forms(|forms| forms.live.get(&key).cloned())
 }
 
 /// The live form of an optional key: `None` also for a form that is gone.
-pub(crate) fn find(form: Option<FormKey>) -> Option<Arc<WorldForm>> {
+pub(crate) fn find(form: Option<FormKey>) -> Option<Rc<WorldForm>> {
     get(form?)
 }
 
@@ -120,8 +142,10 @@ pub(crate) fn register_hud(
 }
 
 /// The form that has the command panel `key` now.
-pub(crate) fn group_owner(key: crate::hud::main_form_fields::PanelKey) -> Option<Arc<WorldForm>> {
-    FORMS.lock().unwrap().values().find(|state| state.hud.as_ref().and_then(|hud| hud.panel()) == Some(key)).cloned()
+pub(crate) fn group_owner(key: crate::hud::main_form_fields::PanelKey) -> Option<Rc<WorldForm>> {
+    with_forms(|forms| {
+        forms.live.values().find(|state| state.hud.as_ref().and_then(|hud| hud.panel()) == Some(key)).cloned()
+    })
 }
 
 pub(crate) fn editor_civ(form: FormKey) -> Option<EditorCiv> {
@@ -153,9 +177,9 @@ fn register_form(
         key,
         id: spec.form_id,
         layout: spec.layout,
-        view: Mutex::new(View { music: spec.music, shadow: spec.use_tool_tips, ..View::default() }),
+        view: RefCell::new(View { music: spec.music, shadow: spec.use_tool_tips, ..View::default() }),
     };
-    let old = FORMS.lock().unwrap().insert(key, Arc::new(state));
+    let old = with_forms(|forms| forms.live.insert(key, Rc::new(state)));
     assert!(old.is_none(), "world form registered twice");
 }
 
@@ -166,16 +190,16 @@ impl WorldForm {
 
     /// A destroy callback may attempt to release its own form again.
     pub(crate) fn begin_destroy(&self) -> bool {
-        !core::mem::replace(&mut self.view.lock().unwrap().destroying, true)
+        !core::mem::replace(&mut self.view.borrow_mut().destroying, true)
     }
 
     /// A previous callback in a snapshot can unregister a later layer.
     pub(crate) fn registered(&self) -> bool {
-        FORMS.lock().unwrap().contains_key(&self.key)
+        with_forms(|forms| forms.live.contains_key(&self.key))
     }
 
     pub(crate) fn unregister(&self) {
-        let state = FORMS.lock().unwrap().remove(&self.key);
+        let state = with_forms(|forms| forms.live.remove(&self.key));
         drop(state);
     }
 
@@ -202,11 +226,11 @@ impl WorldForm {
     }
 
     pub(crate) fn rectangle(&self) -> UiRect {
-        self.view.lock().unwrap().rect
+        self.view.borrow().rect
     }
 
     pub(crate) fn set_rectangle(&self, rect: UiRect) {
-        self.view.lock().unwrap().rect = rect;
+        self.view.borrow_mut().rect = rect;
     }
 
     /// Client rectangles include both endpoints, including after a display-mode change.
@@ -216,30 +240,30 @@ impl WorldForm {
     }
 
     pub(crate) fn mouse_location(&self) -> UiPoint {
-        self.view.lock().unwrap().mouse
+        self.view.borrow().mouse
     }
 
     pub(crate) fn update_mouse_location(&self, point: UiPoint) {
-        self.view.lock().unwrap().mouse = point;
+        self.view.borrow_mut().mouse = point;
     }
 
     pub(crate) fn set_music(&self, bytes: &[u8]) {
-        let mut view = self.view.lock().unwrap();
+        let mut view = self.view.borrow_mut();
         view.music.clear();
         view.music.extend_from_slice(ee_base::ustring::until_nul(bytes));
     }
 
     pub(crate) fn activation_music(&self) -> Vec<u8> {
-        self.view.lock().unwrap().music.clone()
+        self.view.borrow().music.clone()
     }
 
     #[cfg(test)]
     fn tooltip_shadow(&self) -> bool {
-        self.view.lock().unwrap().shadow
+        self.view.borrow().shadow
     }
 
     pub(crate) fn set_tooltip_shadow(&self, enabled: bool) {
-        self.view.lock().unwrap().shadow = enabled;
+        self.view.borrow_mut().shadow = enabled;
     }
 
     pub(crate) fn open(&self) {

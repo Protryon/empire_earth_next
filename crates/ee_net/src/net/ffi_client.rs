@@ -96,8 +96,8 @@ impl QHost for ClFfiHost {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<native::Thread> {
-        self.q.thread_new(kind, body)
+    fn thread_new(&self, kind: u32, name: &str, body: ThreadBody) -> Option<native::Thread> {
+        self.q.thread_new(kind, name, body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)

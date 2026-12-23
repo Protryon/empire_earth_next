@@ -1,0 +1,56 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -120,4 +120,47 @@
+ end
+
++-- Observe known coastal water near the existing explorer. Never change its orders.
++local function channels(view, memory, u)
++    if view.era ~= ERA.copper then return end
++    local tx, ty = R.town(view)
++    local t = ai.tile(u.x, u.y)
++    local info = ai.class(u.type)
++    if not tx or not t or not info or info.domain ~= "sea" then return end
++    local count, local_sea, edge, possible = 0, 0, 0, 0
++    local best = {}
++    for x = tx - 28, tx + 28, 2 do
++        for y = ty - 28, ty + 28, 2 do
++            local tile = ai.tile(x, y)
++            if R.d2(tx, ty, x, y) <= 784 and tile and tile.explored and (tile.sea or 0) > 0 then
++                count = count + 1
++                if tile.sea == t.sea and (tile.continent or 0) == 0 then
++                    local_sea = local_sea + 1
++                    local fog = 0
++                    for i = x-4, x+4, 4 do
++                        for j = y-4, y+4, 4 do
++                            local near = ai.tile(i, j)
++                            if near and not near.explored then fog = fog + 1 end
++                        end
++                    end
++                    if fog > 0 then
++                        edge = edge + 1
++                        local trip = R.d2(u.x, u.y, x, y)
++                        local bad = R.danger_at(memory, x, y) or #ai.memory{enemy=true, armed=true, near={x, y, 12}} > 0
++                        if not bad and trip >= 64 and trip <= 1296 then possible = possible + 1 end
++                        if #best < 20 then
++                            best[#best+1] = string.format("%d,%d:%d:%d:%d", x, y, fog, trip, bad and 1 or 0)
++                        end
++                    end
++                end
++            end
++        end
++    end
++    print(string.format("classic_lua scout.channels id=%d from=%d,%d town=%d,%d sea=%s island=%s have=%d want=%d"
++        .. " all=%d local=%d edge=%d possible=%d spots=%s",
++        u.id, u.x, u.y, tx, ty, tostring(t.sea), tostring(memory.t.island), view.boats,
++        require("classic_lua.econ").coast_boats_wanted_now(view, memory), count, local_sea, edge, possible,
++        table.concat(best, "/")))
++end
++
+ function M.step(view, memory)
+     local cp = memory.cp
+@@ -198,4 +241,5 @@
+                 ai.stance({id}, stance)
+             end
++            channels(view, memory, u)
+             ai.explore({id})
+         end

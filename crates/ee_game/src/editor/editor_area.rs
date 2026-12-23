@@ -130,18 +130,18 @@ pub struct AreaScreen {
 
 impl AreaScreen {
     pub(crate) fn state(&self) -> TriggerArea {
-        self.model.lock().trigger_area
+        self.model.edit().trigger_area
     }
 
     pub(crate) fn new(model: SharedEditorModel) -> AreaScreen {
-        model.lock().trigger_area = TriggerArea::default();
+        model.edit().trigger_area = TriggerArea::default();
         AreaScreen { model }
     }
 
     /// Publish the result and clear capture before going back to the host, which may re-enter the screen.
     fn end_paint<H: AreaHost + ?Sized>(&self, h: &mut H, commit: bool) {
         {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             let Some(drag) = model.trigger_area.drag.take() else { return };
             if commit {
                 model.trigger_area.rectangle = drag.bounds();
@@ -152,7 +152,7 @@ impl AreaScreen {
     }
 
     fn show_area(&self, has: Option<[f32; 4]>, labels: bool) {
-        let mut model = self.model.lock();
+        let mut model = self.model.edit();
         model.brush.shown = has.is_some();
         if let Some(r) = has {
             model.brush.rect = r;
@@ -173,14 +173,14 @@ impl AreaScreen {
             h.edit_list(edit, sim_world);
         }
         match event {
-            PageEvent::Delete => self.model.lock().brush.shown = false,
-            PageEvent::Deactivate => self.model.lock().brush.shown = false,
+            PageEvent::Delete => self.model.edit().brush.shown = false,
+            PageEvent::Deactivate => self.model.edit().brush.shown = false,
             PageEvent::Activate => h.activate(sim_world),
             PageEvent::Store => self.store(h, area, sim_world),
             PageEvent::Load => self.load(h, area, sim_world),
-            PageEvent::Hide => self.model.lock().trigger_area.no_selection_visible = false,
+            PageEvent::Hide => self.model.edit().trigger_area.no_selection_visible = false,
             PageEvent::Show => {
-                let mut model = self.model.lock();
+                let mut model = self.model.edit();
                 let area = &mut model.trigger_area;
                 area.no_selection_visible = !area.has_rectangle && !area.has_point;
             }
@@ -207,7 +207,7 @@ impl AreaScreen {
     fn load<H: AreaHost + ?Sized>(&self, h: &mut H, area: u32, sim_world: &mut ee_sim::World) {
         let Some(stored) = h.load(area, sim_world) else { return };
         let state = {
-            let mut model = self.model.lock();
+            let mut model = self.model.edit();
             let state = &mut model.trigger_area;
             state.mode = stored.mode;
             state.rectangle = stored.rectangle;
@@ -230,19 +230,19 @@ impl AreaScreen {
         if mode != AreaMode::Rectangle {
             self.end_paint(h, false);
         }
-        self.model.lock().trigger_area.mode = mode;
+        self.model.edit().trigger_area.mode = mode;
         let state = self.state();
         let has = if mode == AreaMode::Rectangle {
             state.has_rectangle.then_some(state.rectangle)
         } else {
             state.has_point.then(|| state.point_rect())
         };
-        let labels = !self.model.lock().ui_hidden;
+        let labels = !self.model.edit().ui_hidden;
         self.show_area(has, labels);
     }
 
     fn corner(&self, corner: [i32; 2]) {
-        let mut model = self.model.lock();
+        let mut model = self.model.edit();
         if let Some(drag) = &mut model.trigger_area.drag {
             if drag.end != corner {
                 drag.end = corner;
@@ -297,8 +297,8 @@ impl AreaScreen {
             }
             let Some(tile) = h.pick(point, sim_world) else { return };
             let drag = AreaDrag { start: tile, end: tile };
-            self.model.lock().trigger_area.drag = Some(drag);
-            let labels = !self.model.lock().ui_hidden;
+            self.model.edit().trigger_area.drag = Some(drag);
+            let labels = !self.model.edit().ui_hidden;
             self.show_area(Some(drag.bounds()), labels);
             h.begin_paint();
         } else {
@@ -307,7 +307,7 @@ impl AreaScreen {
             }
             let Some(tile) = h.pick(point, sim_world) else { return };
             let (rect, labels) = {
-                let mut model = self.model.lock();
+                let mut model = self.model.edit();
                 model.trigger_area.has_point = true;
                 model.trigger_area.point = tile.map(|n| n as f32);
                 (model.trigger_area.point_rect(), !model.ui_hidden)
@@ -428,8 +428,8 @@ mod tests {
         // the area's index is the selection + 2
         assert_eq!(h.did, [Did::Load(3)]);
         assert_eq!(s.state().flags(), 1 | 4);
-        assert_eq!(s.model.lock().brush.rect, [5., 6., 5., 6.]);
-        assert!(!s.model.lock().brush.shown);
+        assert_eq!(s.model.edit().brush.rect, [5., 6., 5., 6.]);
+        assert!(!s.model.edit().brush.shown);
         assert!(s.state().no_selection_visible);
         // rectangle mode with no rectangle: no centre; point mode: the anchor
         assert_eq!(s.state().center(), None);
@@ -473,10 +473,10 @@ mod tests {
     fn set_mode_with_the_ui_hidden_leaves_the_label_and_button() {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, s) = screen();
-        s.model.lock().ui_hidden = true;
+        s.model.edit().ui_hidden = true;
         s.set_area_mode(&mut h, AreaMode::TownTile);
         assert!(!s.state().no_selection_visible);
-        assert!(!s.model.lock().brush.shown);
+        assert!(!s.model.edit().brush.shown);
     }
 
     #[test]
@@ -486,12 +486,12 @@ mod tests {
         h.picked = true;
         h.button = PRESS;
         s.mouse_move(&mut h, [100.0, 100.0], sim_world);
-        assert_eq!(s.model.lock().brush.rect, [7., 9., 7., 9.]);
+        assert_eq!(s.model.edit().brush.rect, [7., 9., 7., 9.]);
         assert_eq!(s.state().flags(), 1 | 8);
         h.button = HOLD;
         h.picked = false;
         s.mouse_move(&mut h, [120.0, 110.0], sim_world);
-        assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
+        assert_eq!(s.model.edit().brush.rect, [7., 9., 70., 90.]);
         assert!(!s.state().has_rectangle);
         h.button = RELEASE;
         s.mouse_move(&mut h, [120.0, 110.0], sim_world);
@@ -531,7 +531,7 @@ mod tests {
         let (mut h, s) = screen();
         let saved = [10., 20., 40., 50.];
         {
-            let mut model = s.model.lock();
+            let mut model = s.model.edit();
             model.trigger_area.rectangle = saved;
             model.trigger_area.has_rectangle = true;
         }
@@ -542,7 +542,7 @@ mod tests {
         s.mouse_move(&mut h, [125., 120.], sim_world);
         assert!(s.state().drag.is_none());
         assert_eq!(s.state().rectangle, saved);
-        assert_eq!(s.model.lock().brush.rect, saved);
+        assert_eq!(s.model.edit().brush.rect, saved);
     }
 
     #[test]
@@ -553,13 +553,13 @@ mod tests {
         h.button = PRESS;
         s.mouse_move(&mut h, [100., 100.], sim_world);
         s.corner([1, 2]);
-        assert_eq!(s.model.lock().brush.rect, [1., 2., 7., 9.]);
+        assert_eq!(s.model.edit().brush.rect, [1., 2., 7., 9.]);
         assert!(!s.state().has_rectangle);
         h.outside = true;
         h.button = RELEASE;
         s.mouse_move(&mut h, [-1., 5.], sim_world);
         assert!(s.state().drag.is_none());
-        assert!(!s.model.lock().brush.shown);
+        assert!(!s.model.edit().brush.shown);
         assert!(!s.state().has_rectangle);
     }
 
@@ -573,11 +573,11 @@ mod tests {
         assert_eq!(h.did, [Did::BeginPaint]);
         h.picked = false;
         s.event(&mut h, PageEvent::Update, 0, sim_world);
-        assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
+        assert_eq!(s.model.edit().brush.rect, [7., 9., 70., 90.]);
         h.outside = true;
         h.picked = true;
         s.event(&mut h, PageEvent::Update, 0, sim_world);
-        assert_eq!(s.model.lock().brush.rect, [7., 9., 70., 90.]);
+        assert_eq!(s.model.edit().brush.rect, [7., 9., 70., 90.]);
     }
 
     #[test]

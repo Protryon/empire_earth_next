@@ -108,7 +108,7 @@ impl Run {
             cat.join(","),
             snd.join(","),
             os.join(","),
-            m.next_instance_id,
+            m.next_instance_id.raw(),
             m.available_channels,
             self.h.live_nodes()
         )

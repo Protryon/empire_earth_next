@@ -130,9 +130,7 @@ impl EffectUnitSlot {
     }
 }
 
-/// A playing sound an effect holds a reference to, by the sound manager's number for its node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SoundNode(pub std::num::NonZeroUsize);
+pub use ee_sim::units::audio::SoundNode;
 
 /// What the effects and their host read of an effect (`EEEffect`'s members).
 #[derive(Clone, Copy, Debug, Default)]

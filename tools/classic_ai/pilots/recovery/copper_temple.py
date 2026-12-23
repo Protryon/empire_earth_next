@@ -15,7 +15,7 @@ import copper_scores as audit
 BRONZE = re.compile(r"next next\.cmd research n=1 a=3 b=1 .*result=ok ")
 SOLDIERS = re.compile(r" army=(\d+)/(-?\d+) threat=(-?\d+) ")
 TEMPLE = {1040: "emissary", 1076: "priest", 1077: "prophet"}
-TROOPS = {2009: "slinger", 2024: "spear", 3011: "mace", 3018: "bow", 3020: "horse"}
+TROOPS = orders.TROOPS
 
 
 def account(lines, seat, end):
@@ -66,7 +66,8 @@ def purchases(paid, start, limit):
                   troop_ms=next((ms for ms, tech, _ in window if tech in TROOPS), None),
                   temple_orders=sum(n for _, tech, n in window if tech in TEMPLE),
                   troop_orders=sum(n for _, tech, n in window if tech in TROOPS))
-    result.update({"batch_"+name: update[k] for k, name in (TEMPLE | TROOPS).items()})
+    result.update({"batch_"+name: update[k] for k, name in TEMPLE.items()})
+    result.update({"batch_"+name: n for name, n in orders.troops_by_class(update).items()})
     return result
 
 

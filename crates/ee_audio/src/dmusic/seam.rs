@@ -18,16 +18,14 @@ pub const TIMING_MEASURE: i32 = perf::TIMING_MEASURE;
 pub struct Loader(loader::Loader);
 
 impl Loader {
-    /// A loader reading through `resolve` (always one here: only the golden's fake refuses).
-    pub fn new(resolve: Resolve) -> Option<Loader> {
-        let loader = loader::Loader::default();
-        loader.add_resolver(resolve);
-        Some(Loader(loader))
+    /// An empty loader (always one here: only the golden's fake refuses).
+    pub fn new() -> Option<Loader> {
+        Some(Loader(loader::Loader::default()))
     }
 
-    /// The segment file `name` (None: missing or corrupt).
-    pub fn segment(&self, name: &str) -> Option<ScoreSegment> {
-        self.0.segment(name).ok().map(ScoreSegment)
+    /// The segment file `name`, read with its styles and collections through `resolve` (None: missing or corrupt).
+    pub fn segment(&mut self, name: &str, resolve: Resolve) -> Option<ScoreSegment> {
+        self.0.segment(name, resolve).ok().map(ScoreSegment)
     }
 
     pub fn release(self) {}
@@ -113,8 +111,8 @@ mod tests {
 
     #[test]
     fn a_performance_without_instruments_is_silent() {
-        let loader = Loader::new(Box::new(|_| None)).unwrap();
-        assert!(loader.segment("x.sgt").is_none());
+        let mut loader = Loader::new().unwrap();
+        assert!(loader.segment("x.sgt", &mut |_| None).is_none());
         let performance = Performance::new(48000).unwrap();
         assert!(performance.play_segment(None, TIMING_MEASURE), "a stop at the next measure");
         performance.set_reverb(true, 0.0, -10.0, 1000.0, 0.001);

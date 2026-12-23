@@ -120,7 +120,6 @@ fn the_controls_answer_nothing_without_a_form() {
     assert!(!h.mouse_captured() && !h.mode_captured());
     assert!(!h.is_visible());
     assert_eq!(h.base_copy_data(), 0);
-    h.redraw_controls();
     assert!(!h.has_player(world));
     assert!(fake.log.is_empty());
 }
@@ -139,7 +138,7 @@ fn replacing_a_group_preserves_only_in_flight_status_updates() {
     let owner = crate::ui_runtime::world_form::FormKey::from_word(1).unwrap();
     let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner, status: Default::default() });
     let mut group = make_group();
-    let previous = std::sync::Arc::downgrade(&group.status);
+    let previous = std::rc::Rc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
     fill.o.mBox = group.status.clone();
     fill.edit_fields(|fields| fields.icons[2] = Some(4));
@@ -148,7 +147,7 @@ fn replacing_a_group_preserves_only_in_flight_status_updates() {
     drop(fill);
     group = make_group();
     assert_eq!(refresh.fields().icons[2], Some(4));
-    assert_eq!(group.status.lock().unwrap().icons[2], None);
+    assert_eq!(group.status.borrow().icons[2], None);
     drop(refresh);
     assert!(previous.upgrade().is_none());
 }
