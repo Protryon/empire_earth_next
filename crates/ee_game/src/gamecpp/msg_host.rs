@@ -111,7 +111,7 @@ impl MsgHost for Network<'_> {
         msg_player_act(self.owner, command, PlayerHandle::opt_raw(player), sim_world);
     }
     fn world_command(&mut self, message: u64, command: WorldCommand, sim_world: &mut ee_sim::World) {
-        msg_world_act(message as P, command, self.shared, self.owner, sim_world);
+        msg_world_act(message as P, command, self.owner, sim_world);
     }
     fn option(&mut self, message: u64, key: i64, value: i64) {
         if key == 2 {

@@ -622,13 +622,7 @@ pub(crate) fn execute_save_request(
 /// the lobby's, the loading's, the chat's and the world's one calls (a the sender, b the
 /// local player where the act names them).
 ///
-pub fn msg_world_act(
-    m: P,
-    command: WorldCommand,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-    owner: &crate::sim_world::WorldCell,
-    sim_world: &mut ee_sim::World,
-) {
+pub fn msg_world_act(m: P, command: WorldCommand, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     match command {
         WorldCommand::MigratingOff => {
             // the host migration over as the game restarts
