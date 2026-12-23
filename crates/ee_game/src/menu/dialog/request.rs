@@ -27,7 +27,7 @@ pub(crate) enum Question {
     Options(OptionsEvent),
     Campaign(CampaignEditorEvent),
     Scenario(ScenarioEvent),
-    Civilization { question: CivQuestion, form: i64 },
+    Civilization(CivQuestion),
 }
 
 pub(crate) enum Answer {
@@ -121,8 +121,9 @@ mod tests {
     }
 
     #[test]
-    fn civilization_question_retains_the_specific_form_only_on_yes() {
-        let question = Question::Civilization { question: CivQuestion::Delete, form: 77 };
+    fn civilization_question_retains_the_specific_dialog_only_on_yes() {
+        use crate::civilization::civ_builder_model::FileDialog;
+        let question = Question::Civilization(CivQuestion::Delete(FileDialog::Load));
         for pressed in [Some(CTL_OK), Some(CTL_NO), None] {
             let r = Request::new(b"Delete?".to_vec(), [Some(Answer::Question(question)), None]);
             let answer = r.finish(Display::Question.reply(pressed), || unreachable!());

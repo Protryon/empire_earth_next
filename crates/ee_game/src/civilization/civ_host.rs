@@ -206,8 +206,8 @@ impl<C: Cpp> CivGame for Host<C> {
     fn message(&mut self, text: &[u8]) {
         self.io.cbh_message(shim(text));
     }
-    fn ask(&mut self, text: &[u8], question: CivQuestion, form: i64) {
-        self.io.cbh_question(shim(text), form, question);
+    fn ask(&mut self, text: &[u8], question: CivQuestion) {
+        self.io.cbh_question(shim(text), question);
     }
 
     fn set_main_form_blinking(&mut self, blinking: bool) {
@@ -371,11 +371,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_has_its_file_and_a_question_its_form() {
+    fn a_sound_has_its_file_and_a_question_its_dialog() {
         let mut h = host(Fake::default());
         h.load_sound(BuilderSound::Refused);
-        h.ask(b"Delete?", CivQuestion::Delete, 5);
-        assert_eq!(h.io.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", 5, Delete)");
+        h.ask(b"Delete?", CivQuestion::Delete(crate::civilization::civ_builder_model::FileDialog::Load));
+        assert_eq!(h.io.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", Delete(Load))");
     }
 
     #[test]

@@ -914,10 +914,8 @@ fn pop_screen(activate_below: bool, sim_world: &mut ee_sim::World) -> bool {
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
             // its form's close event (the toolkit's Pop closed the form)
             #[cfg(not(test))]
-            if screen.is_civ_builder() {
-                if let Some(form) = screen.toolkit_form() {
-                    crate::civilization::civ_builder_ffi::closed(form, sim_world);
-                }
+            if let Some(form) = crate::civilization::civ_builder_model::BuilderForm::of_screen(screen) {
+                crate::civilization::civ_builder_ffi::closed(form, sim_world);
             }
             #[cfg(not(test))]
             if screen == ScreenId::PostGame {

@@ -949,29 +949,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl civ_builder::CivUiHost for RealStringHost {
+    impl civ_builder::CivTexts for RealStringHost {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn edit_text(&mut self, _form: u32, _control: u32) -> String {
-            String::new()
-        }
-        fn is_visible(&mut self, _form: u32, _control: u32) -> bool {
-            false
-        }
-        fn upgrade_list_lines(&mut self, _form: u32, _control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
-            (Vec::new(), None, false)
-        }
         fn is_power_level(&mut self, _level: u32) -> bool {
-            false
-        }
-        fn file_list(&mut self, _form: u32, _control: u32) -> (Vec<String>, Option<usize>) {
-            (Vec::new(), None)
-        }
-        fn is_locked(&mut self) -> bool {
             false
         }
     }
@@ -1506,8 +1488,9 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = civ_choice::Snapshot::read(&mut host);
 
     // 6. Civilization Builder (main form + Name / Save / Load dialogs)
-    for form in [FORM_CIV_BUILDER, FORM_CIV_NAME, FORM_CIV_SAVE, FORM_CIV_LOAD] {
-        let _ = civ_builder::Snapshot::read(&mut host, form);
+    use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms};
+    for form in [BuilderForm::Builder, BuilderForm::Name, BuilderForm::Save, BuilderForm::Load] {
+        let _ = civ_builder::Snapshot::read(&CivBuilderForms::default(), form, &mut host);
     }
 
     // 7. In-game HUD (form 11 + all hover help IDs)

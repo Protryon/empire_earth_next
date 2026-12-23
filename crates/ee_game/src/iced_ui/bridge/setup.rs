@@ -5,7 +5,10 @@ use super::super::actions::SetupAction;
 #[cfg(not(test))]
 use super::super::random_map;
 use super::super::{civ_builder, civ_choice};
-use crate::civilization::civ_builder_model::CivBuilderForms;
+#[cfg(not(test))]
+use crate::civilization::civ_builder_model::BuilderForm;
+#[cfg(test)]
+use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms};
 
 #[cfg(not(test))]
 pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
@@ -13,54 +16,15 @@ pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_
     crate::lobby::lobby_form::read_options(host, random_map::Snapshot::read, sim_world)
 }
 
-// Each snapshot borrows the model once. Reading a row must not reenter the mailbox via the builder host.
-impl civ_builder::CivUiHost for CivBuilderForms {
+struct GameTexts;
+
+impl civ_builder::CivTexts for GameTexts {
     fn string(&mut self, id: u32) -> String {
         String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
     }
 
-    fn label_text(&mut self, form: u32, control: u32) -> String {
-        String::from_utf8_lossy(&self.text(form.into(), control.into())).into_owned()
-    }
-
-    fn edit_text(&mut self, form: u32, control: u32) -> String {
-        String::from_utf8_lossy(&self.text(form.into(), control.into())).into_owned()
-    }
-
-    fn is_visible(&mut self, form: u32, control: u32) -> bool {
-        self.is_shown(form.into(), control.into())
-    }
-
-    fn upgrade_list_lines(&mut self, form: u32, control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool) {
-        if form != civ_builder::FORM_CIV_BUILDER {
-            return (Vec::new(), None, false);
-        }
-        match self.upgrade_list(control as usize) {
-            Some(list) => (list.lines.clone(), list.current(), list.show_points),
-            None => (Vec::new(), None, false),
-        }
-    }
-
     fn is_power_level(&mut self, level: u32) -> bool {
         ee_sim::tech::civ::is_power_level(&crate::gamecpp::database::data().rules, level)
-    }
-
-    fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>) {
-        match self.file_list(form.into(), control.into()) {
-            Some(list) => (
-                list.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect(),
-                list.current().map(|s| s as usize),
-            ),
-            None => (Vec::new(), None),
-        }
-    }
-
-    fn list_scroll_offset(&mut self, form: u32, control: u32) -> usize {
-        self.list(form.into(), control.into()).map_or(0, |l| l.scroll)
-    }
-
-    fn is_locked(&mut self) -> bool {
-        self.state.locked
     }
 }
 
@@ -68,8 +32,8 @@ impl civ_builder::CivUiHost for CivBuilderForms {
 /// dialog identified by the screen being read.
 #[cfg(not(test))]
 pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_builder::Snapshot {
-    let active = screen.toolkit_form().expect("builder screen id");
-    crate::iced_ui::with_civ_builder(|model| civ_builder::Snapshot::read(model, active))
+    let form = BuilderForm::of_screen(screen).expect("builder screen");
+    crate::iced_ui::with_civ_builder(|model| civ_builder::Snapshot::read(model, form, &mut GameTexts))
 }
 
 #[cfg(not(test))]
@@ -90,26 +54,25 @@ fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_s
             dispatch(CivBuilderEvent::PurchasedSelected, sim_world);
             dispatch(CivBuilderEvent::Returned, sim_world);
         }
-        civ_builder::Action::SetEditText { form: form_id, control, text } => {
-            crate::iced_ui::with_civ_builder(|m| {
-                m.set_edit_text(form_id.into(), control.into(), text.as_bytes());
-            });
+        civ_builder::Action::TypeName(field, text) => {
+            crate::iced_ui::with_civ_builder(|m| *m.typed(field) = text.into_bytes());
         }
-        civ_builder::Action::SelectFile { form: form_id, control, line, event } => {
-            crate::iced_ui::with_civ_builder(|m| {
-                if let Some(list) = m.file_list(i64::from(form_id), i64::from(control)) {
-                    list.select(line, false);
-                }
-            });
+        civ_builder::Action::SelectFile { dialog, line, event } => {
+            crate::iced_ui::with_civ_builder(|m| m.files(dialog).select(line, false));
             if let Some(ev) = event {
                 dispatch(ev, sim_world);
             }
         }
-        civ_builder::Action::Scroll { form: form_id, control, offset } => {
+        civ_builder::Action::Scroll { list, offset } => {
+            use civ_builder::ScrollList;
             crate::iced_ui::with_civ_builder(|m| {
-                if let Some(list) = m.list(form_id.into(), control.into()) {
-                    list.scroll = offset;
-                }
+                let list = match list {
+                    ScrollList::Available => &mut m.available,
+                    ScrollList::Purchased => &mut m.bought,
+                    ScrollList::SaveFiles => &mut m.save_files,
+                    ScrollList::LoadFiles => &mut m.load_files,
+                };
+                list.scroll = offset;
             });
         }
     }
@@ -173,11 +136,9 @@ mod tests {
 
     #[test]
     fn civ_builder_snapshot_borrows_the_live_lists_and_dialog() {
-        use civ_builder::{
-            DialogSnapshot, UpgradeRow, CTL_NAME_TITLE, CTL_SAVE_NAME_EDIT, FORM_CIV_BUILDER, FORM_CIV_SAVE,
-        };
+        use civ_builder::{DialogSnapshot, UpgradeRow};
         let mut model = CivBuilderForms::default();
-        model.labels.insert((FORM_CIV_BUILDER.into(), CTL_NAME_TITLE.into()), b"Civ".to_vec());
+        model.title = b"Civ".to_vec();
         model.available.lines = vec![b"Economy/0/Category".to_vec(), b"Economy/Hit Points/15/65538/25/25/15%".to_vec()];
         model.available.select(1, false);
         model.available.scroll = 1;
@@ -185,9 +146,8 @@ mod tests {
         model.save_files.lines = vec![b"First".to_vec(), b"Second".to_vec()];
         model.save_files.select(1, false);
         model.save_files.scroll = 1;
-        model.set_edit_text(FORM_CIV_SAVE.into(), CTL_SAVE_NAME_EDIT.into(), b"New");
-        let before = model.clone();
-        let snapshot = civ_builder::Snapshot::read(&mut model, FORM_CIV_SAVE);
+        model.typed_file = b"New".to_vec();
+        let snapshot = civ_builder::Snapshot::read(&model, BuilderForm::Save, &mut GameTexts);
         assert_eq!(snapshot.main.civ_name, "Civ");
         assert!(snapshot.main.available_show_points);
         assert!(matches!(snapshot.main.available[1], UpgradeRow::Upgrade { selected: true, .. }));
@@ -195,7 +155,6 @@ mod tests {
         assert!(
             matches!(snapshot.dialog, DialogSnapshot::Save {name, files, selected: Some(1), ..} if name == "New" && files == ["First","Second"])
         );
-        assert_eq!(model, before);
     }
 
     #[test]

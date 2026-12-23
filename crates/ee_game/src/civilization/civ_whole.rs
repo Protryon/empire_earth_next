@@ -18,29 +18,13 @@ use std::sync::Arc;
 use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_builder::{BuilderButton, CivBuilderHost, NoFile, OpenButtons};
-use crate::civilization::civ_builder_model::{CivBuilderForms, FileDialog, UpgradeList};
+use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints, UpgradeList};
 use crate::civilization::civ_edit::Editable;
 use crate::civilization::civ_list::{self, SelectedUpgrade};
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::CivSource;
+use crate::iced_ui::ScreenId;
 
-// the forms and controls
-pub(crate) const FORM_BUILDER: i64 = 7;
-pub(crate) const FORM_NAME: i64 = 15;
-pub(crate) const FORM_SAVE: i64 = 16;
-pub(crate) const FORM_LOAD: i64 = 17;
-pub(crate) const FORM_CHOICE: i64 = 35;
-pub(crate) const CTL_NAME_TITLE: i64 = 0xc4;
-pub(crate) const CTL_POINTS_LEFT_LABEL: i64 = 0xd1;
-pub(crate) const CTL_POINTS_LEFT: i64 = 0xd2;
-pub(crate) const CTL_POINTS_SPENT: i64 = 0xce;
-pub(crate) const CTL_ACCEPT: i64 = 0x1c0;
-pub(crate) const CTL_NEW_NAME: i64 = 0x19a;
-pub(crate) const CTL_SAVE_LIST: i64 = 0x1a4;
-pub(crate) const CTL_LOAD_LIST: i64 = 0x1a9;
-pub(crate) const CTL_SAVE_NAME: i64 = 0x232;
-pub(crate) const LIST_AVAILABLE: i64 = 0xcb;
-pub(crate) const LIST_BOUGHT: i64 = 0xcc;
 pub(crate) const ERROR_FAILED: i32 = 3;
 const ERROR_NOT_ALLOWED: i32 = 0xd;
 const ERROR_INVALID_NAME: i32 = 9;
@@ -122,7 +106,7 @@ pub enum CivQuestion {
     /// The file written over the existing one.
     Overwrite,
     /// The dialog's selected file deleted.
-    Delete,
+    Delete(FileDialog),
     /// The changes accepted with points left.
     Accept,
 }
@@ -187,8 +171,8 @@ pub trait CivGame: CivCatalog {
     fn play_sound(&mut self, sound: u32);
     /// `DisplayMessage(text, 1, NULL, NULL, true)`.
     fn message(&mut self, text: &[u8]);
-    /// `DisplayQuestion`, about the form `form` (0 for none).
-    fn ask(&mut self, text: &[u8], question: CivQuestion, form: i64);
+    /// `DisplayQuestion`.
+    fn ask(&mut self, text: &[u8], question: CivQuestion);
 
     /// The main game form's `mIsButtonBlinking`.
     fn set_main_form_blinking(&mut self, blinking: bool);
@@ -221,10 +205,10 @@ pub trait CbHost: CivGame + Sized {
     /// The edited civilization (the original's `gEditableCivilization`): made by the builder's open paths, dropped by
     /// the builder form's close event and the world's reset.
     fn set_edited(&mut self, edit: Option<Arc<Editable>>);
-    /// The form of the top screen of all, when it is a model-backed one.
-    fn top_form(&mut self) -> Option<i64>;
+    /// The form (its id) of the top screen of all, when it is a model-backed one.
+    fn top_screen(&mut self) -> Option<ScreenId>;
     /// One of the builder's forms pushed, then its open event.
-    fn push(&mut self, form: i64, sim_world: &mut ee_sim::World);
+    fn push(&mut self, form: BuilderForm, sim_world: &mut ee_sim::World);
     /// The predefined civilizations' choice pushed (it runs its own open event).
     fn push_choice(&mut self, sim_world: &mut ee_sim::World);
     /// `gUserInterface->CloseForm(NULL)` -> its result.
@@ -316,7 +300,7 @@ pub fn accept_name<H: CbHost>(h: &mut H) -> i32 {
 
 /// `CivBuilderGetName`: the builder's title.
 fn get_name<H: CbHost>(h: &mut H) -> Vec<u8> {
-    h.forms(|m| m.text(FORM_BUILDER, CTL_NAME_TITLE))
+    h.forms(|m| m.title.clone())
 }
 
 /// The builder's two boxes for a name.
@@ -328,25 +312,13 @@ pub enum NameField {
     File,
 }
 
-impl NameField {
-    /// Its form and control.
-    const fn control(self) -> (i64, i64) {
-        match self {
-            NameField::Civilization => (FORM_NAME, CTL_NEW_NAME),
-            NameField::File => (FORM_SAVE, CTL_SAVE_NAME),
-        }
-    }
-}
-
 /// The name typed in a box.
 fn typed_name<H: CbHost>(h: &mut H, field: NameField) -> Vec<u8> {
-    let (form, control) = field.control();
-    h.forms(|m| m.text(form, control))
+    h.forms(|m| m.typed(field).clone())
 }
 
 fn set_typed_name<H: CbHost>(h: &mut H, field: NameField, text: &[u8]) {
-    let (form, control) = field.control();
-    h.forms(|m| m.set_edit_text(form, control, text));
+    h.forms(|m| *m.typed(field) = text.to_vec());
 }
 
 /// `CivBuilderGetSelectedUpgrade`: the selected line's upgrade (0 when it does not read); `None` without a selection
@@ -359,11 +331,9 @@ fn selected_upgrade<H: CbHost>(h: &mut H, list: UpgradeList) -> Option<u32> {
 /// The points left's label and number shown, or hidden with the accept button (`CivBuilderHidePoints`).
 fn show_points<H: CbHost>(h: &mut H, shown: bool) {
     h.forms(|m| {
-        for control in [CTL_POINTS_LEFT_LABEL, CTL_POINTS_LEFT] {
-            m.set_shown(FORM_BUILDER, control, shown);
-        }
+        m.shown.hide_points = !shown;
         if !shown {
-            m.set_shown(FORM_BUILDER, CTL_ACCEPT, false);
+            m.shown.accept = false;
         }
     });
 }
@@ -384,7 +354,7 @@ fn fill_upgrade_lists<H: CbHost>(h: &mut H, upgrades: &[u32], sim_world: &ee_sim
 
 /// `CivBuilderSetName`: the builder's title.
 fn set_name<H: CbHost>(h: &mut H, name: &[u8]) {
-    h.forms(|m| m.set_label(FORM_BUILDER, CTL_NAME_TITLE, name));
+    h.forms(|m| m.title = name.to_vec());
 }
 
 /// The edited civilization's points shown (`EEShowCivBuilderPoints(GetPointsLeft(), GetMaxPoints())`: the points
@@ -392,10 +362,7 @@ fn set_name<H: CbHost>(h: &mut H, name: &[u8]) {
 fn show_edit_points<H: CbHost>(h: &mut H, e: &Editable, sim_world: &ee_sim::World) {
     let left = e.points_left() as i32;
     let spent = e.max_points(h, sim_world).wrapping_sub(left);
-    h.forms(|m| {
-        m.set_label(FORM_BUILDER, CTL_POINTS_SPENT, spent.to_string().as_bytes());
-        m.set_label(FORM_BUILDER, CTL_POINTS_LEFT, left.max(0).to_string().as_bytes());
-    });
+    h.forms(|m| m.points = Some(ShownPoints { spent, left: left.max(0) }));
 }
 
 /// `CivBuilderSaveAs`: the civilization saved under the save dialog's typed name, which is remembered.
@@ -408,13 +375,12 @@ pub fn save_as<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
 
 /// `CivBuilderShowNameDialog`: the name dialog with the builder's name (or "Civilization Name") selected.
 fn show_name_dialog<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) {
-    h.push(FORM_NAME, sim_world);
+    h.push(BuilderForm::Name, sim_world);
     let mut text = get_name(h);
     if text.is_empty() {
         text = h.string(IDS_CIVILIZATION_NAME).text;
     }
     set_typed_name(h, NameField::Civilization, &text);
-    h.forms(|m| m.focus = Some(NameField::Civilization.control()));
 }
 
 /// `CivBuilderShowFileDialog`: a dialog opened, its file list filled.
@@ -477,7 +443,7 @@ pub fn process_timer_expired<H: CbHost>(
     camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
-    if matches!(h.top_form(), Some(FORM_BUILDER | FORM_CHOICE)) {
+    if h.top_screen().is_some_and(|screen| matches!(screen, ScreenId::CivBuilder | ScreenId::CivChoice)) {
         return 0;
     }
     if h.allows_custom_civilizations(sim_world) {
@@ -585,7 +551,7 @@ fn save_civilization<H: CbHost>(h: &mut H, name: &[u8], sim_world: &mut ee_sim::
         return ERROR_INVALID_NAME;
     }
     if open_saved_file(h, name) == 0 {
-        ask(h, IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, CivQuestion::Overwrite, 0)
+        ask(h, IDS_CIVILIZATION_WITH_THAT_NAME_EXISTS_OVERWRITE, CivQuestion::Overwrite)
     } else {
         write_civilization(h, true, sim_world);
         0
@@ -610,10 +576,10 @@ fn open_saved_file<H: CivGame>(h: &mut H, name: &[u8]) -> i32 {
 }
 
 /// A question asked when the language has its text -> the lookup's result.
-fn ask<H: CivGame>(h: &mut H, text: i32, question: CivQuestion, form: i64) -> i32 {
+fn ask<H: CivGame>(h: &mut H, text: i32, question: CivQuestion) -> i32 {
     let string = h.string(text);
     if string.error == 0 {
-        h.ask(&string.text, question, form);
+        h.ask(&string.text, question);
     }
     string.error
 }
@@ -728,7 +694,7 @@ fn open_form<H: CbHost>(h: &mut H, camera: &ee_render::camera::GameCamera, sim_w
         }
     };
     h.forms(|m| m.open_buttons = Some(buttons));
-    h.push(FORM_BUILDER, sim_world);
+    h.push(BuilderForm::Builder, sim_world);
     if !load_sounds(h) {
         return ERROR_FAILED;
     }
@@ -842,9 +808,8 @@ fn return_upgrade<H: CbHost>(h: &mut H, sim_world: &ee_sim::World) -> i32 {
     0
 }
 
-/// `CivBuilderDeleteSelected`: the file selected in the load or save dialog `form` deleted; a failure shown.
-fn delete_selected<H: CbHost>(h: &mut H, form: i64) {
-    let Some(dialog) = FileDialog::of_form(form) else { return };
+/// `CivBuilderDeleteSelected`: the file selected in the dialog deleted; a failure shown.
+fn delete_selected<H: CbHost>(h: &mut H, dialog: FileDialog) {
     if selected_file(h, dialog).is_some() && !h.delete_selected_file(dialog) {
         let text = h.string(IDS_ERROR_DELETING_FILE).text;
         h.message(&text);
@@ -867,11 +832,11 @@ fn accept_changes<H: CbHost>(h: &mut H, sim_world: &mut ee_sim::World) {
     close(h, choices, sim_world);
 }
 
-/// A question's Yes, with the form it was about.
-pub fn answer<H: CbHost>(h: &mut H, question: CivQuestion, form: i64, sim_world: &mut ee_sim::World) {
+/// A question's Yes.
+pub fn answer<H: CbHost>(h: &mut H, question: CivQuestion, sim_world: &mut ee_sim::World) {
     match question {
         CivQuestion::Overwrite => write_civilization(h, OVERWRITE_CLOSE, sim_world),
-        CivQuestion::Delete => delete_selected(h, form),
+        CivQuestion::Delete(dialog) => delete_selected(h, dialog),
         CivQuestion::Accept => accept_changes(h, sim_world),
     }
 }
@@ -881,12 +846,12 @@ pub fn answer<H: CbHost>(h: &mut H, question: CivQuestion, form: i64, sim_world:
 /// The builder's helpers for an event on one of its forms.
 pub struct BuilderEvent<H> {
     pub host: H,
-    /// The event's form (its id).
-    pub form: i64,
+    /// The event's form.
+    pub form: BuilderForm,
 }
 
 impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
-    fn form(&self) -> i64 {
+    fn form(&self) -> BuilderForm {
         self.form
     }
     fn is_multiplayer(&mut self) -> bool {
@@ -917,8 +882,8 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         0
     }
     fn selected_file(&mut self, dialog: FileDialog) -> Result<Vec<u8>, NoFile> {
-        // the load list is found by its form's id, the save list on the event's form
-        if dialog == FileDialog::Save && self.form != FORM_SAVE {
+        // the load list is any form's, the save list on the event's form
+        if dialog == FileDialog::Save && self.form != BuilderForm::Save {
             return Err(NoFile::NoList);
         }
         selected_file(&mut self.host, dialog).ok_or(NoFile::NoSelection)
@@ -940,7 +905,7 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         can_change(&mut self.host, sim_world)
     }
     fn reset_selection(&mut self, list: UpgradeList) -> i32 {
-        if self.form != FORM_BUILDER {
+        if self.form != BuilderForm::Builder {
             return ERROR_FAILED;
         }
         self.host.forms(|m| civ_list::reset_selection(m.upgrades(list)));
@@ -959,19 +924,19 @@ impl<H: CbHost> CivBuilderHost for BuilderEvent<H> {
         self.host.edited().map_or(0, |e| e.points_left())
     }
     fn ask_accept(&mut self) -> i32 {
-        ask(&mut self.host, IDS_YOU_HAVE_NOT_SPENT_ALL, CivQuestion::Accept, self.form)
+        ask(&mut self.host, IDS_YOU_HAVE_NOT_SPENT_ALL, CivQuestion::Accept)
     }
     fn accept_changes(&mut self, sim_world: &mut ee_sim::World) {
         accept_changes(&mut self.host, sim_world);
     }
-    fn ask_delete(&mut self) -> i32 {
-        ask(&mut self.host, IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, CivQuestion::Delete, self.form)
+    fn ask_delete(&mut self, dialog: FileDialog) -> i32 {
+        ask(&mut self.host, IDS_ARE_YOU_SURE_YOU_WANT_TO_DELETE, CivQuestion::Delete(dialog))
     }
     fn clean_up(&mut self) {
         self.host.set_edited(None);
     }
     fn show_button(&mut self, button: BuilderButton, shown: bool) {
-        self.host.forms(|m| m.set_shown(FORM_BUILDER, button.control(), shown));
+        self.host.forms(|m| m.show_button(button, shown));
     }
     fn show_points(&mut self, shown: bool) {
         show_points(&mut self.host, shown);

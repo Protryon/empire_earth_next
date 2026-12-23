@@ -22,48 +22,19 @@ use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::civilization::civ_builder::CivBuilderEvent;
+use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog, ShownPoints};
 use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
+use crate::civilization::civ_list_state::CivListBox;
+use crate::civilization::civ_whole::{NameField, IDS_SPECIAL_POWERS};
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
 
-/// Form IDs (`dbuiforms.csv`).
+/// Form IDs (`dbuiforms.csv`), which name the fonts of a form's controls.
 pub const FORM_CIV_BUILDER: u32 = 7;
 pub const FORM_CIV_NAME: u32 = 15;
 pub const FORM_CIV_SAVE: u32 = 16;
 pub const FORM_CIV_LOAD: u32 = 17;
-
-/// Toolkit control IDs on form 7 (`civbuilder_main_form`).
-pub const CTL_NAME_TITLE: u32 = 196;
-pub const CTL_NEW_CIV: u32 = 197;
-pub const CTL_LOAD_CIV: u32 = 198;
-pub const CTL_AVAILABLE_LIST: u32 = 203;
-pub const CTL_PURCHASED_LIST: u32 = 204;
-pub const CTL_POINTS_SPENT: u32 = 206;
-pub const CTL_POINTS_LEFT_LABEL: u32 = 209;
-pub const CTL_POINTS_LEFT: u32 = 210;
-pub const CTL_SAVE_CIV: u32 = 211;
-pub const CTL_EXIT_CIV: u32 = 212;
-pub const CTL_ACCEPT_CIV: u32 = 448;
-
-/// Toolkit control IDs on form 15 (`civbuilder_new_civilization_form`).
-pub const CTL_NEW_NAME_EDIT: u32 = 410;
-pub const CTL_NEW_NAME_OK: u32 = 411;
-pub const CTL_NEW_NAME_CANCEL: u32 = 412;
-
-/// Toolkit control IDs on form 16 (`civbuilder_save_civilization_form`).
-pub const CTL_SAVE_FILE_LIST: u32 = 420;
-pub const CTL_SAVE_DELETE: u32 = 421;
-pub const CTL_SAVE_OK: u32 = 422;
-pub const CTL_SAVE_CANCEL: u32 = 423;
-pub const CTL_SAVE_NAME_EDIT: u32 = 562;
-
-/// Toolkit control IDs on form 17 (`civbuilder_load_civilization_form`).
-pub const CTL_LOAD_FILE_LIST: u32 = 425;
-pub const CTL_LOAD_DELETE: u32 = 426;
-pub const CTL_LOAD_OK: u32 = 427;
-pub const CTL_LOAD_CANCEL: u32 = 428;
 
 /// String IDs (`dbuicontrols.csv`).
 const STR_LOAD: u32 = 7000;
@@ -168,18 +139,6 @@ pub enum ScrollList {
     Purchased,
     SaveFiles,
     LoadFiles,
-}
-
-impl ScrollList {
-    /// The `(form_id, control_id)` of the list (its first line shown is the model's: `CivListBox::scroll`).
-    pub const fn toolkit_target(self) -> (u32, u32) {
-        match self {
-            ScrollList::Available => (FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
-            ScrollList::Purchased => (FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
-            ScrollList::SaveFiles => (FORM_CIV_SAVE, CTL_SAVE_FILE_LIST),
-            ScrollList::LoadFiles => (FORM_CIV_LOAD, CTL_LOAD_FILE_LIST),
-        }
-    }
 }
 
 /// Per-list row scroll offsets (`UIListBox::mStartingDisplayLine` / `EeUiListCall::DisplayLine`).
@@ -872,22 +831,14 @@ impl<'a, R: UiRenderer + 'static> From<ModalLayer<'a, R>> for Element<'a, Messag
     }
 }
 
-/// Read-only host interface for snapshotting the Civilization Builder forms (7, 15, 16, 17).
-pub trait CivUiHost {
+/// What the builder's snapshot asks of the game besides its model.
+pub trait CivTexts {
     fn string(&mut self, id: u32) -> String;
-    fn label_text(&mut self, form: u32, control: u32) -> String;
-    fn edit_text(&mut self, form: u32, control: u32) -> String;
-    fn is_visible(&mut self, form: u32, control: u32) -> bool;
-    /// Returns `(raw_lines, selected_line, show_points)` for an `EECBUIListBox`.
-    fn upgrade_list_lines(&mut self, form: u32, control: u32) -> (Vec<Vec<u8>>, Option<u32>, bool);
     fn is_power_level(&mut self, level: u32) -> bool;
-    /// Returns `(file_names, selected_index)` for a file list box (forms 16 / 17).
-    fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>);
-    fn is_locked(&mut self) -> bool;
-    /// Current toolkit scroll offset (`EeUiListCall::DisplayLine` / `Op::BarValue`) for a list box.
-    fn list_scroll_offset(&mut self, _form: u32, _control: u32) -> usize {
-        0
-    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// One parsed row of an `EECBUIListBox` (`Available Bonuses` or `Purchased Bonuses`).
@@ -899,14 +850,10 @@ pub enum UpgradeRow {
 
 /// Parses raw `'/'`-separated `EECBUIListBox` lines into display rows (as the toolkit's `EECBUIListBox::DrawTextA`
 /// drew them).
-pub fn parse_upgrade_rows(
-    host: &mut impl CivUiHost,
-    raw_lines: &[Vec<u8>],
-    selected: Option<u32>,
-    special_powers: &str,
-) -> Vec<UpgradeRow> {
-    let mut rows = Vec::with_capacity(raw_lines.len());
-    for (idx, line) in raw_lines.iter().enumerate() {
+pub fn parse_upgrade_rows(host: &mut impl CivTexts, list: &CivListBox, special_powers: &str) -> Vec<UpgradeRow> {
+    let selected = list.current();
+    let mut rows = Vec::with_capacity(list.lines.len());
+    for (idx, line) in list.lines.iter().enumerate() {
         if civ_list::is_upgrade_line(line) {
             let name =
                 civ_list::token(line, TOKEN_NAME).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
@@ -965,40 +912,38 @@ pub struct MainSnapshot {
 }
 
 impl MainSnapshot {
-    pub fn read(host: &mut impl CivUiHost) -> Self {
+    pub fn read(model: &CivBuilderForms, host: &mut impl CivTexts) -> Self {
         let special = host.string(IDS_SPECIAL_POWERS as u32);
-        let (avail_lines, avail_sel, available_show_points) =
-            host.upgrade_list_lines(FORM_CIV_BUILDER, CTL_AVAILABLE_LIST);
-        let available = parse_upgrade_rows(host, &avail_lines, avail_sel, &special);
-        let (bought_lines, bought_sel, purchased_show_points) =
-            host.upgrade_list_lines(FORM_CIV_BUILDER, CTL_PURCHASED_LIST);
-        let purchased = parse_upgrade_rows(host, &bought_lines, bought_sel, &special);
+        let available = parse_upgrade_rows(host, &model.available, &special);
+        let purchased = parse_upgrade_rows(host, &model.bought, &special);
+        let points = |of: fn(&ShownPoints) -> i32| model.points.as_ref().map(|p| of(p).to_string()).unwrap_or_default();
 
         MainSnapshot {
-            civ_name: host.label_text(FORM_CIV_BUILDER, CTL_NAME_TITLE),
+            civ_name: text(&model.title),
             purchased_label: host.string(STR_PURCHASED_BONUSES),
             cost_label: host.string(STR_COST),
             available_label: host.string(STR_AVAILABLE_BONUSES),
             points_spent_label: host.string(STR_TOTAL_POINTS_SPENT),
-            points_spent: host.label_text(FORM_CIV_BUILDER, CTL_POINTS_SPENT),
+            points_spent: points(|p| p.spent),
             points_left_label: host.string(STR_POINTS_LEFT),
-            points_left: host.label_text(FORM_CIV_BUILDER, CTL_POINTS_LEFT),
-            show_points_left: host.is_visible(FORM_CIV_BUILDER, CTL_POINTS_LEFT),
+            points_left: points(|p| p.left),
+            show_points_left: !model.shown.hide_points,
             new_civ_label: host.string(STR_NEW_CIV),
-            show_new_civ: host.is_visible(FORM_CIV_BUILDER, CTL_NEW_CIV),
-            show_load: host.is_visible(FORM_CIV_BUILDER, CTL_LOAD_CIV),
-            show_save: host.is_visible(FORM_CIV_BUILDER, CTL_SAVE_CIV),
-            show_accept: host.is_visible(FORM_CIV_BUILDER, CTL_ACCEPT_CIV),
-            show_exit: host.is_visible(FORM_CIV_BUILDER, CTL_EXIT_CIV),
+            // its table row hides it, and nothing shows it
+            show_new_civ: false,
+            show_load: model.shown.load,
+            show_save: model.shown.save,
+            show_accept: model.shown.accept,
+            show_exit: model.shown.exit,
             help_load: host.string(STR_HELP_LOAD),
             help_save: host.string(STR_HELP_SAVE),
             help_accept: host.string(STR_HELP_ACCEPT),
             help_exit: host.string(STR_HELP_EXIT),
             purchased,
-            purchased_show_points,
+            purchased_show_points: model.bought.show_points,
             available,
-            available_show_points,
-            locked: host.is_locked(),
+            available_show_points: model.available.show_points,
+            locked: model.state.locked,
         }
     }
 }
@@ -1035,20 +980,24 @@ pub enum DialogSnapshot {
 }
 
 impl DialogSnapshot {
-    pub fn read(host: &mut impl CivUiHost, active_form: u32) -> Self {
-        match active_form {
-            FORM_CIV_NAME => DialogSnapshot::Name {
+    pub fn read(model: &CivBuilderForms, form: BuilderForm, host: &mut impl CivTexts) -> Self {
+        let files = |list: &CivListBox| {
+            let names = list.lines.iter().map(|line| text(line)).collect();
+            (names, list.current().map(|line| line as usize))
+        };
+        match form {
+            BuilderForm::Name => DialogSnapshot::Name {
                 title: host.string(STR_CIV_NAME),
-                name: host.edit_text(FORM_CIV_NAME, CTL_NEW_NAME_EDIT),
+                name: text(&model.typed_name),
                 ok_label: host.string(STR_OK),
                 cancel_label: host.string(STR_CANCEL),
             },
-            FORM_CIV_SAVE => {
-                let (files, selected) = host.file_list(FORM_CIV_SAVE, CTL_SAVE_FILE_LIST);
+            BuilderForm::Save => {
+                let (files, selected) = files(&model.save_files);
                 DialogSnapshot::Save {
                     title: host.string(STR_SAVE_TITLE),
                     name_label: host.string(STR_CIV_NAME),
-                    name: host.edit_text(FORM_CIV_SAVE, CTL_SAVE_NAME_EDIT),
+                    name: text(&model.typed_file),
                     files,
                     selected,
                     delete_label: host.string(STR_DELETE),
@@ -1056,8 +1005,8 @@ impl DialogSnapshot {
                     cancel_label: host.string(STR_CANCEL),
                 }
             }
-            FORM_CIV_LOAD => {
-                let (files, selected) = host.file_list(FORM_CIV_LOAD, CTL_LOAD_FILE_LIST);
+            BuilderForm::Load => {
+                let (files, selected) = files(&model.load_files);
                 DialogSnapshot::Load {
                     title: host.string(STR_LOAD),
                     files,
@@ -1067,16 +1016,16 @@ impl DialogSnapshot {
                     cancel_label: host.string(STR_CANCEL),
                 }
             }
-            _ => DialogSnapshot::None,
+            BuilderForm::Builder => DialogSnapshot::None,
         }
     }
 
-    pub fn form_id(&self) -> u32 {
+    pub fn form(&self) -> BuilderForm {
         match self {
-            DialogSnapshot::None => FORM_CIV_BUILDER,
-            DialogSnapshot::Name { .. } => FORM_CIV_NAME,
-            DialogSnapshot::Save { .. } => FORM_CIV_SAVE,
-            DialogSnapshot::Load { .. } => FORM_CIV_LOAD,
+            DialogSnapshot::None => BuilderForm::Builder,
+            DialogSnapshot::Name { .. } => BuilderForm::Name,
+            DialogSnapshot::Save { .. } => BuilderForm::Save,
+            DialogSnapshot::Load { .. } => BuilderForm::Load,
         }
     }
 }
@@ -1091,22 +1040,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    pub fn read(host: &mut impl CivUiHost, active_form: u32) -> Self {
-        let main = MainSnapshot::read(host);
-        let dialog = DialogSnapshot::read(host, active_form);
+    pub fn read(model: &CivBuilderForms, form: BuilderForm, host: &mut impl CivTexts) -> Self {
+        let main = MainSnapshot::read(model, host);
+        let dialog = DialogSnapshot::read(model, form, host);
         let scroll = ScrollOffsets {
-            available: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_AVAILABLE_LIST),
-            purchased: host.list_scroll_offset(FORM_CIV_BUILDER, CTL_PURCHASED_LIST),
-            save_files: if active_form == FORM_CIV_SAVE {
-                host.list_scroll_offset(FORM_CIV_SAVE, CTL_SAVE_FILE_LIST)
-            } else {
-                0
-            },
-            load_files: if active_form == FORM_CIV_LOAD {
-                host.list_scroll_offset(FORM_CIV_LOAD, CTL_LOAD_FILE_LIST)
-            } else {
-                0
-            },
+            available: model.available.scroll,
+            purchased: model.bought.scroll,
+            save_files: if form == BuilderForm::Save { model.save_files.scroll } else { 0 },
+            load_files: if form == BuilderForm::Load { model.load_files.scroll } else { 0 },
         };
         Snapshot { main, dialog, scroll }
     }
@@ -1147,21 +1088,15 @@ pub enum Action {
     ReturnUpgrade {
         line: u32,
     },
-    SetEditText {
-        form: u32,
-        control: u32,
-        text: String,
-    },
+    TypeName(NameField, String),
     SelectFile {
-        form: u32,
-        control: u32,
+        dialog: FileDialog,
         line: u32,
         event: Option<CivBuilderEvent>,
     },
-    /// The list's first line shown (form, control) set (its scroll bar moved).
+    /// The list's first line shown set (its scroll bar moved).
     Scroll {
-        form: u32,
-        control: u32,
+        list: ScrollList,
         offset: usize,
     },
 }
@@ -1392,9 +1327,9 @@ impl CivBuilderScreen {
         self.scroll.get(list)
     }
 
-    /// The currently active form ID (7, 15, 16, or 17).
-    pub fn active_form(&self) -> u32 {
-        self.snap.dialog.form_id()
+    /// The form on top.
+    pub fn active_form(&self) -> BuilderForm {
+        self.snap.dialog.form()
     }
 
     /// Rectangle of the covering modal form (Form 15 uses `RECT_NAME_BG`, Forms 16/17 use `RECT_DIALOG_BG`),
@@ -1417,7 +1352,7 @@ impl CivBuilderScreen {
 
     /// Refreshes the snapshot on live state changes (e.g. after buying/returning an upgrade).
     pub fn refresh_snapshot(&mut self, snap: Snapshot) {
-        if self.snap.dialog.form_id() != snap.dialog.form_id() {
+        if self.snap.dialog.form() != snap.dialog.form() {
             self.help = None;
             self.name_all_selected = matches!(snap.dialog, DialogSnapshot::Name { .. });
             self.scroll.save_files = snap.scroll.save_files;
@@ -1471,14 +1406,14 @@ impl CivBuilderScreen {
                 if let DialogSnapshot::Name { name, .. } = &mut self.snap.dialog {
                     *name = text.clone();
                 }
-                vec![Action::SetEditText { form: FORM_CIV_NAME, control: CTL_NEW_NAME_EDIT, text }]
+                vec![Action::TypeName(NameField::Civilization, text)]
             }
             Message::NameDialogSubmit => vec![Action::Event(CivBuilderEvent::AcceptChangeName)],
             Message::SaveNameInput(text) => {
                 if let DialogSnapshot::Save { name, .. } = &mut self.snap.dialog {
                     *name = text.clone();
                 }
-                vec![Action::SetEditText { form: FORM_CIV_SAVE, control: CTL_SAVE_NAME_EDIT, text }]
+                vec![Action::TypeName(NameField::File, text)]
             }
             Message::SaveNameSubmit => vec![Action::Event(CivBuilderEvent::AcceptSave)],
             Message::SelectSaveFile(idx) => {
@@ -1489,8 +1424,7 @@ impl CivBuilderScreen {
                     }
                 }
                 vec![Action::SelectFile {
-                    form: FORM_CIV_SAVE,
-                    control: CTL_SAVE_FILE_LIST,
+                    dialog: FileDialog::Save,
                     line: idx as u32,
                     event: Some(CivBuilderEvent::SaveNameSelected),
                 }]
@@ -1499,17 +1433,11 @@ impl CivBuilderScreen {
                 if let DialogSnapshot::Load { selected, .. } = &mut self.snap.dialog {
                     *selected = Some(idx);
                 }
-                vec![Action::SelectFile {
-                    form: FORM_CIV_LOAD,
-                    control: CTL_LOAD_FILE_LIST,
-                    line: idx as u32,
-                    event: None,
-                }]
+                vec![Action::SelectFile { dialog: FileDialog::Load, line: idx as u32, event: None }]
             }
             Message::ScrollSet { list, offset } => {
                 self.scroll.set(list, offset);
-                let (form, control) = list.toolkit_target();
-                vec![Action::Scroll { form, control, offset }]
+                vec![Action::Scroll { list, offset }]
             }
         }
     }

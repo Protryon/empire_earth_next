@@ -1,7 +1,8 @@
 //! Entry points for the civilization builder and file application.
 
-use crate::civilization::civ_builder_model::{CivBuilderForms, FileDialog};
+use crate::civilization::civ_builder_model::{BuilderForm, CivBuilderForms, FileDialog};
 use crate::civilization::civ_whole::{self, CbHost, CivQuestion};
+use crate::iced_ui::ScreenId;
 use crate::ui_host::game_cpp::{Cpp as _, Ffi};
 
 /// The builder's host in the game.
@@ -26,10 +27,10 @@ impl CbHost for Host {
     fn set_edited(&mut self, edit: Option<std::sync::Arc<crate::civilization::civ_edit::Editable>>) {
         crate::iced_ui::set_edited_civilization(edit);
     }
-    fn top_form(&mut self) -> Option<i64> {
-        crate::iced_ui::nav_top_form().map(i64::from)
+    fn top_screen(&mut self) -> Option<ScreenId> {
+        crate::iced_ui::nav_top()
     }
-    fn push(&mut self, form: i64, sim_world: &mut ee_sim::World) {
+    fn push(&mut self, form: BuilderForm, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_builder_ffi::push(form, sim_world);
     }
     fn push_choice(&mut self, sim_world: &mut ee_sim::World) {
@@ -141,9 +142,9 @@ pub(crate) fn save_player_civilization(name: &[u8], sim_world: &mut ee_sim::Worl
     civ_whole::save_player_civilization(&mut detached(), name, sim_world);
 }
 
-/// A question's Yes with its form.
-pub fn ee_screens_cb_answer(question: CivQuestion, form: i64, sim_world: &mut ee_sim::World) {
+/// A question's Yes.
+pub fn ee_screens_cb_answer(question: CivQuestion, sim_world: &mut ee_sim::World) {
     if let Some(mut host) = Host::for_event(sim_world) {
-        civ_whole::answer(&mut host, question, form, sim_world);
+        civ_whole::answer(&mut host, question, sim_world);
     }
 }

@@ -313,11 +313,11 @@ pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     shim_out(out, &ee_data::text::quote_text(raw_bytes(&text)));
 }
 
-pub(crate) fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) {
+pub(crate) fn cbh_question(text: EeScreensShimText, question: CivQuestion) {
     use crate::menu::dialog::request::{Answer, Question, Request};
     let b = raw_bytes(&text);
     let line = ee_base::ustring::until_nul(b);
-    let yes = Question::Civilization { question, form };
+    let yes = Question::Civilization(question);
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
