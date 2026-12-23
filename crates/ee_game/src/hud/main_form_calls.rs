@@ -163,10 +163,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.write(|r| r.mUIState = mode);
     }
-    fn clock_mode(&mut self) -> i32 {
-        hud_model::clock_mode(None) as i32
+    fn clock_mode(&mut self) -> ClockMode {
+        hud_model::clock_mode(None)
     }
-    fn set_clock_mode(&mut self, mode: u32) {
+    fn set_clock_mode(&mut self, mode: ClockMode) {
         hud_model::clock_mode(Some(mode));
     }
     fn cursor_locked(&mut self) -> bool {
@@ -214,10 +214,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_b5f0(&mut self, value: bool) {
         self.write(|r| r.mB5F0 = value);
     }
-    fn hot_key_mode(&mut self) -> u32 {
+    fn hot_key_mode(&mut self) -> HotKeyMode {
         self.read(|r| r.mHotKeyMode)
     }
-    fn set_hot_key_mode_field(&mut self, mode: u32) {
+    fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
         self.write(|r| r.mHotKeyMode = mode);
     }
     fn set_build_technology(&mut self, technology: i64) {

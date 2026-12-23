@@ -7,7 +7,7 @@ use crate::rts::mouse::PointerShape;
 use ee_sim::World;
 
 use crate::hud::command_panel::{
-    self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit,
+    self, command_mode, ButtonIcon, ButtonTest, Command, EeScreensButtonFacts, EeScreensButtonUnit, TechName,
 };
 use crate::input::mouse_modes::MouseMode;
 
@@ -609,12 +609,12 @@ fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let name_id = h.node_name_id(world);
     let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
     let mut out = match plan.name {
-        1 => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
-        0 => {
+        TechName::Upgrade => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
+        TechName::Class => {
             let id = h.class_name_id(index, world);
             string(h, id, world)
         }
-        _ => string(h, name_id as i64, world),
+        TechName::Node => string(h, name_id as i64, world),
     };
     out.extend_from_slice(b": ");
     if plan.power {

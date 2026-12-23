@@ -184,9 +184,9 @@ fn replays_the_cpp_golden() {
                         name,
                     );
                     s = match plan.name {
-                        1 => "Up".to_string(),
-                        0 => format!("S{}", 3000 + class),
-                        _ => format!("S{name}"),
+                        TechName::Upgrade => "Up".to_string(),
+                        TechName::Class => format!("S{}", 3000 + class),
+                        TechName::Node => format!("S{name}"),
                     };
                     s += ": ";
                     if plan.power {

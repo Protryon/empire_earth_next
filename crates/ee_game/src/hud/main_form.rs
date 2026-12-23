@@ -45,6 +45,39 @@ pub const EE_SCREENS_MF_ERROR_LINES: i64 = 0x24;
 pub const EE_SCREENS_MF_IDS_FPS: i64 = 30324;
 pub const EE_SCREENS_MF_IDS_GAME_PAUSED: i64 = 30614;
 
+/// What the clock's label shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClockMode {
+    #[default]
+    Hidden,
+    GameTime,
+    FrameRate,
+}
+
+/// Which of the form's two hot key groups listen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HotKeyMode {
+    #[default]
+    First,
+    Second,
+    Both,
+}
+
+/// The originals' numbers, which the recorded traces hold.
+#[cfg(test)]
+impl ClockMode {
+    pub fn from_number(number: i64) -> Self {
+        [Self::Hidden, Self::GameTime, Self::FrameRate][number as usize]
+    }
+}
+
+#[cfg(test)]
+impl HotKeyMode {
+    pub fn from_number(number: i64) -> Self {
+        [Self::First, Self::Second, Self::Both][number as usize]
+    }
+}
+
 /// What `gUnitPicker` finds under the mouse for the gate preview.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Picked {
@@ -162,9 +195,8 @@ pub(crate) trait FormHost {
     /// `mUIState`.
     fn ui_state(&mut self) -> MouseMode;
     fn set_ui_state_field(&mut self, mode: MouseMode);
-    /// `mClockMode`: 1 the game's clock, 2 the frame rate.
-    fn clock_mode(&mut self) -> i32;
-    fn set_clock_mode(&mut self, mode: u32);
+    fn clock_mode(&mut self) -> ClockMode;
+    fn set_clock_mode(&mut self, mode: ClockMode);
     /// `mIsCursorLocked`.
     fn cursor_locked(&mut self) -> bool;
     fn set_cursor_locked(&mut self, locked: bool);
@@ -188,9 +220,8 @@ pub(crate) trait FormHost {
     fn set_media_id(&mut self, media: i32);
     /// `mB5F0`.
     fn set_b5f0(&mut self, value: bool);
-    /// `mHotKeyMode`.
-    fn hot_key_mode(&mut self) -> u32;
-    fn set_hot_key_mode_field(&mut self, mode: u32);
+    fn hot_key_mode(&mut self) -> HotKeyMode;
+    fn set_hot_key_mode_field(&mut self, mode: HotKeyMode);
     fn set_build_technology(&mut self, technology: i64);
 
     // ---- the frame
@@ -583,12 +614,12 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
     let clock = EE_SCREENS_MF_CTL_GAME_CLOCK;
     if !h.in_cinematic(world) {
         match h.clock_mode() {
-            1 => {
+            ClockMode::GameTime => {
                 h.set_shown(clock, true);
                 h.hold_game_time();
                 h.show_text(clock);
             }
-            2 => {
+            ClockMode::FrameRate => {
                 h.set_shown(clock, true);
                 h.hold_string(EE_SCREENS_MF_IDS_FPS);
                 let mut text = h.text();
@@ -598,7 +629,7 @@ pub(crate) fn refresh_status(h: &mut impl StatusHost, world: &mut World) {
                 h.set_text(&text);
                 h.show_text(clock);
             }
-            _ => h.set_shown(clock, false),
+            ClockMode::Hidden => h.set_shown(clock, false),
         }
     } else {
         h.set_shown(clock, false);
@@ -972,7 +1003,7 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     h.clear_entity_group_set();
     #[cfg(test)]
     h.retired(Retired::ClearLogChanged);
-    h.set_clock_mode(0);
+    h.set_clock_mode(ClockMode::Hidden);
     h.enable_entity_group(0, true);
     set_entity_group(h, 1, world);
     h.enable_entity_group(9, false);
@@ -987,21 +1018,19 @@ pub(crate) fn construct(h: &mut impl FormHost, world: &mut World) {
     for key in hot_keys() {
         h.add_hot_key(&key);
     }
-    set_hot_key_mode(h, 0);
+    set_hot_key_mode(h, HotKeyMode::First);
     h.set_b5f0(false);
     h.set_refresh_group_wanted(true);
 }
 
-/// `EEUIFMainGame::SetHotKeyMode` (0x2668a0): group 2 always, groups 0 and 1 by the mode (0 the first, 1 the second,
-/// 2 both).
-pub(crate) fn set_hot_key_mode(h: &mut impl FormHost, mode: u32) {
+/// `EEUIFMainGame::SetHotKeyMode` (0x2668a0): group 2 always, groups 0 and 1 by the mode.
+pub(crate) fn set_hot_key_mode(h: &mut impl FormHost, mode: HotKeyMode) {
     h.set_hot_key_mode_field(mode);
     h.enable_hot_keys(2, true);
     let (first, second) = match h.hot_key_mode() {
-        0 => (true, false),
-        1 => (false, true),
-        2 => (true, true),
-        _ => return,
+        HotKeyMode::First => (true, false),
+        HotKeyMode::Second => (false, true),
+        HotKeyMode::Both => (true, true),
     };
     h.enable_hot_keys(0, first);
     h.enable_hot_keys(1, second);

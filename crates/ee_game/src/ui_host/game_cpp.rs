@@ -1,6 +1,8 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
+use crate::hud::command_panel::PanelMode;
+use crate::hud::main_form::HotKeyMode;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use core::fmt;
@@ -144,6 +146,18 @@ impl ShimArg for ee_sim::formations::units::Formation {}
 impl ShimArg for crate::hud::main_form::HudUpdate {}
 #[cfg(test)]
 impl ShimArg for ScreenEvent {}
+#[cfg(test)]
+impl ShimRet for PanelMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v)
+    }
+}
+#[cfg(test)]
+impl ShimRet for HotKeyMode {
+    fn from_fake(v: i64) -> Self {
+        Self::from_number(v)
+    }
+}
 #[cfg(test)]
 impl ShimArg for PointerShape {}
 #[cfg(test)]
@@ -1176,7 +1190,7 @@ shims! {
     fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
     fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
     fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
-    fn mg_mode(group: usize) -> i64 = ui15a_direct::mg_mode;
+    fn mg_mode(group: usize) -> PanelMode = ui15a_direct::mg_mode;
     @sim_world: &ee_sim::World; fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
     @sim_world: &ee_sim::World; fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
     @sim_world: &ee_sim::World; fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
@@ -1323,7 +1337,7 @@ shims! {
     fn gv_speed_low() -> f32 = es_direct::gv_speed_low;
     fn gv_speed_high() -> f32 = es_direct::gv_speed_high;
     fn gv_main_form() -> bool = scr_direct::gv_main_form;
-    fn gv_hot_key_mode() -> u32 = obj_direct::gv_hot_key_mode;
+    fn gv_hot_key_mode() -> HotKeyMode = obj_direct::gv_hot_key_mode;
     fn gv_red(player: u32) -> f32 = es_direct::gv_red;
     fn gv_green(player: u32) -> f32 = es_direct::gv_green;
     fn gv_blue(player: u32) -> f32 = es_direct::gv_blue;

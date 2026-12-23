@@ -1,5 +1,6 @@
 //! Bind a main game event to its originating form and borrowed world.
 
+use crate::hud::main_form::{ClockMode, HotKeyMode};
 use crate::hud::main_game::*;
 use crate::hud::{hud_direct, hud_sends};
 use crate::iced_ui::{hud, hud_model};
@@ -41,7 +42,7 @@ impl MainGameHost for Form {
     fn airport_selected(&mut self, world: &ee_sim::World) -> bool {
         game_view::current_airport_selected(world)
     }
-    fn hot_key_mode(&mut self, _: &ee_sim::World) -> u32 {
+    fn hot_key_mode(&mut self, _: &ee_sim::World) -> HotKeyMode {
         game_view::hot_key_mode(&mut Ffi)
     }
     fn hidden_mode(&mut self, _: &ee_sim::World) -> u32 {
@@ -80,10 +81,10 @@ impl MainGameHost for Form {
     fn set_current_group(&mut self, group: u32) {
         hud_direct::set_current_group(self.word(), group);
     }
-    fn clock_mode(&mut self) -> u32 {
+    fn clock_mode(&mut self) -> ClockMode {
         hud_model::clock_mode(None)
     }
-    fn set_clock_mode(&mut self, mode: u32) {
+    fn set_clock_mode(&mut self, mode: ClockMode) {
         hud_model::clock_mode(Some(mode));
     }
     fn close_behaviors(&mut self) {

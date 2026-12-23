@@ -1293,8 +1293,8 @@ pub(crate) fn group_conversions(sim_world: &ee_sim::World) -> i32 {
 
 use crate::hud::main_form_fields::{with_group, StatusFields};
 
-pub(crate) fn mg_mode(group: usize) -> i64 {
-    with_group(group, |g| i64::from(g.fields.mMode)).unwrap_or_default()
+pub(crate) fn mg_mode(group: usize) -> crate::hud::command_panel::PanelMode {
+    with_group(group, |g| g.fields.mMode).unwrap_or_default()
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {

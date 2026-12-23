@@ -236,7 +236,7 @@ fn golden_main_form_modes() {
             "K" => construct(&mut h, world),
             "E" => set_entity_group(&mut h, a, world),
             "U" => set_ui_state(&mut h, state_mode(a), world),
-            "H" => set_hot_key_mode(&mut h, a as u32),
+            "H" => set_hot_key_mode(&mut h, HotKeyMode::from_number(a)),
             "B" => build_unit(&mut h, a, b, world),
             "G" => start_gate(&mut h, a, world),
             "W" => start_wall(&mut h, a, world),

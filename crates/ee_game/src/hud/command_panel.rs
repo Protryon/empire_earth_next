@@ -254,11 +254,22 @@ pub fn command_help_priest(command: Command) -> bool {
     matches!(command, Command::Convert | Command::Assimilate)
 }
 
+/// Where a technology's tooltip takes the name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TechName {
+    /// The class's name string.
+    #[default]
+    Class,
+    /// The player's upgrade of the class.
+    Upgrade,
+    /// The node's name string.
+    Node,
+}
+
 /// A technology button's tooltip: where the name comes from, the cost, the population cost, the unit's name.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeScreensTechHelp {
-    /// 0 the class's name string, 1 the player's upgrade name, 2 the node's name string.
-    pub name: u32,
+    pub name: TechName,
     /// The cost as "Power: <cost>" (a calamity with a cost), else the node's cost string.
     pub power: bool,
     /// " Pop Cost: <n>" (a class costing more than one).
@@ -281,11 +292,11 @@ pub fn tech_help(
     let count = if has_class { population as u32 } else { 0 };
     EeScreensTechHelp {
         name: if !has_class {
-            2
+            TechName::Node
         } else if upgrade_named {
-            1
+            TechName::Upgrade
         } else {
-            0
+            TechName::Class
         },
         power: kind == 5 && calamity_cost != 0,
         population: count > 1,
@@ -321,6 +332,34 @@ pub fn command_mode(command: Command) -> Option<EeScreensCommandMode> {
     })
 }
 
+/// Which buttons the main group shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelMode {
+    #[default]
+    None,
+    Commands,
+    /// The research and the stop button.
+    Research,
+    CommandsAndResearch,
+    Market,
+}
+
+impl PanelMode {
+    pub fn commands(self) -> bool {
+        matches!(self, Self::Commands | Self::CommandsAndResearch)
+    }
+
+    pub fn research(self) -> bool {
+        matches!(self, Self::Research | Self::CommandsAndResearch)
+    }
+
+    /// The original's number, which the recorded traces hold.
+    #[cfg(test)]
+    pub fn from_number(number: i64) -> Self {
+        [Self::None, Self::Commands, Self::Research, Self::CommandsAndResearch, Self::Market][number as usize]
+    }
+}
+
 /// What `EEUIFMGMainGroup::ShowCommands` reads before it lays the panel out: whether it shows at all (a built,
 /// living, commandable complex unit of the local human, non-observing player, no targeting mode on) and what the
 /// mode's buttons need.
@@ -336,8 +375,7 @@ pub struct EeScreensPanelView {
     pub cancel_hidden: bool,
     pub player: bool,
     pub human: bool,
-    /// The main group's mode: 1 and 3 the commands, 2 and 3 the research, 2 the stop button, 4 the market.
-    pub mode: i32,
+    pub mode: PanelMode,
     /// The fanaticism power and a fanatic-capable unit; the just-in-time power and a rally point; its state.
     pub fanatic: bool,
     pub jit: bool,
@@ -402,12 +440,12 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
     let command = |command, control| EeScreensPanelButton { action: PanelAction::Command(command), control };
     let mut free_slot: i32 = -1;
     match v.mode {
-        4 => {
+        PanelMode::Market => {
             for (&trade, &position) in TRADES.iter().zip(&v.trade_positions) {
                 out.push(command(Command::Trade(trade), (position as u32).wrapping_add(RESEARCH_BUTTON)));
             }
         }
-        1 | 3 => {
+        PanelMode::Commands | PanelMode::CommandsAndResearch => {
             if v.fanatic {
                 out.push(command(Command::Fanaticism, (v.fanatic_position as u32).wrapping_add(RESEARCH_BUTTON)));
             }
@@ -427,10 +465,10 @@ pub fn panel_buttons(v: &EeScreensPanelView, research: &[EeScreensPanelResearch]
                 }
             }
         }
-        2 => out.push(EeScreensPanelButton { action: PanelAction::Stop, control: ACTION_BUTTON }),
-        _ => {}
+        PanelMode::Research => out.push(EeScreensPanelButton { action: PanelAction::Stop, control: ACTION_BUTTON }),
+        PanelMode::None => {}
     }
-    if v.mode == 2 || v.mode == 3 {
+    if v.mode.research() {
         for (m, r) in research.iter().enumerate() {
             if !r.eligible {
                 continue;
@@ -506,8 +544,8 @@ mod tests {
         assert_eq!(icon(true, Some(Command::Stop), 0, false, true, false), Some(ButtonIcon::Face));
         assert_eq!(command_help_string(Command::Stop), 6004);
         let help = tech_help(true, false, 2, 5, 40, true, 7);
-        assert_eq!((help.name, help.power, help.population, help.unit_name), (0, true, true, true));
-        assert_eq!(tech_help(false, true, 9, 3, 0, false, 0).name, 2);
+        assert_eq!((help.name, help.power, help.population, help.unit_name), (TechName::Class, true, true, true));
+        assert_eq!(tech_help(false, true, 9, 3, 0, false, 0).name, TechName::Node);
         assert!(!tech_help(false, true, 9, 3, 0, false, 0).population);
         assert_eq!(
             command_mode(Command::AttackGround),

@@ -2,7 +2,9 @@
 //! number. The numbers live only here. A test host that implements [`Trace`] gets the form's and the mouse modes' traits,
 //! each method answered from its recorded call.
 
-use crate::hud::main_form::{ChatHost, FormAction, FormHost, HeldUnit, MessageSound, Picked, Retired, StatusHost};
+use crate::hud::main_form::{
+    ChatHost, ClockMode, FormAction, FormHost, HeldUnit, HotKeyMode, MessageSound, Picked, Retired, StatusHost,
+};
 use crate::hud::main_form::{FormHotKey, EE_SCREENS_MF_ERROR_LINES};
 use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
@@ -459,11 +461,11 @@ impl<T: Trace> FormHost for T {
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.set_field(Field::UiState, mode_state(mode))
     }
-    fn clock_mode(&mut self) -> i32 {
-        self.field(Field::ClockMode) as i32
+    fn clock_mode(&mut self) -> ClockMode {
+        ClockMode::from_number(self.field(Field::ClockMode))
     }
-    fn set_clock_mode(&mut self, mode: u32) {
-        self.set_field(Field::ClockMode, mode.into())
+    fn set_clock_mode(&mut self, mode: ClockMode) {
+        self.set_field(Field::ClockMode, mode as i64)
     }
     fn cursor_locked(&mut self) -> bool {
         self.field(Field::CursorLocked) != 0
@@ -508,11 +510,11 @@ impl<T: Trace> FormHost for T {
     fn set_b5f0(&mut self, value: bool) {
         self.set_field(Field::B5f0, value.into())
     }
-    fn hot_key_mode(&mut self) -> u32 {
-        self.field(Field::HotKeyMode) as u32
+    fn hot_key_mode(&mut self) -> HotKeyMode {
+        HotKeyMode::from_number(self.field(Field::HotKeyMode))
     }
-    fn set_hot_key_mode_field(&mut self, mode: u32) {
-        self.set_field(Field::HotKeyMode, mode.into())
+    fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
+        self.set_field(Field::HotKeyMode, mode as i64)
     }
     fn set_build_technology(&mut self, technology: i64) {
         self.set_field(Field::BuildTech, technology)

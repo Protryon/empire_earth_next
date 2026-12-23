@@ -126,8 +126,8 @@ pub(crate) fn show_commands(
         return;
     }
     let mode = c.mg_mode(group);
-    view.mode = mode as _;
-    if mode == 1 || mode == 3 {
+    view.mode = mode;
+    if mode.commands() {
         let powers = c.mg_rally_powers(player, unit, sim_world);
         view.fanatic = powers.fanaticism;
         view.jit = powers.jit;
@@ -140,7 +140,7 @@ pub(crate) fn show_commands(
         let mut position = |o: usize| if o != 0 { c.mg_object_position(o) as _ } else { 0 };
         view.fanatic_position = position(objects[0]);
         view.jit_positions = [position(objects[1]), position(objects[2])];
-    } else if mode == 4 {
+    } else if mode == PanelMode::Market {
         for (position, trade) in view.trade_positions.iter_mut().zip(TRADES) {
             let object = c.mg_button_object(Command::Trade(trade).button());
             *position = c.mg_object_position(object) as _;
@@ -151,7 +151,7 @@ pub(crate) fn show_commands(
     }
     let mut research = Vec::new();
     let mut nodes = Vec::new();
-    if mode == 2 || mode == 3 {
+    if mode.research() {
         let count = c.mg_research_count(unit, sim_world);
         for m in 0..count {
             let technology = c.mg_research_tech(unit, m, sim_world);
