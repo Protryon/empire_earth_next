@@ -60,7 +60,7 @@ The random stream:
   `FinalScores::publish` refuses a World of another session than the one that drew.
 - A game that replaces its `SharedWorld` keeps the World's generator. The replacement used to bring its own. Only tests
   did that with draws pending.
-- The draw observers of the tests are behind `ee_sim`'s `test-rng` feature, which only dev-dependencies enable.
+- The draw observers of the tests are behind `ee_sim`'s `test-rng` feature, which only test commands and dev-dependencies enable.
 
 The unit notes (records `USTM`, `USST`, `UUTL` and `UCBD` of a simulation capture):
 

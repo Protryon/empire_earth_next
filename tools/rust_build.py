@@ -181,9 +181,11 @@ def gate():
     print("== iced views", flush=True)
     if subprocess.run([sys.executable, "-I", ROOT / "tools" / "iced_view_coverage.py", "--check"]).returncode:
         sys.exit("rust gate: iced views failed")
-    steps = [("test", ["test", "--workspace", "--no-fail-fast"]),
+    # Without the feature Cargo leaves out, without a word, the tests of ee_sim that watch draws.
+    draws = ["--features", "ee_sim/test-rng"]
+    steps = [("test", ["test", "--workspace", *draws, "--no-fail-fast"]),
              ("standalone replay", ["run", "--locked", "-p", "ee_sim", "--example", "standalone_physics"]),
-             ("clippy", ["clippy", "--workspace", "--no-deps", "--all-targets", "--", "-D", "warnings"]),
+             ("clippy", ["clippy", "--workspace", *draws, "--no-deps", "--all-targets", "--", "-D", "warnings"]),
              ("rustfmt", ["fmt", "--check", *fmt_packages()])]
     for name, args in steps:
         print(f"== {name}", flush=True)
