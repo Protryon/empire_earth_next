@@ -361,7 +361,7 @@ without warnings.
 The core pictures of this slice and of step 1 below, as one program (a30a8f7c0e) against the one before them
 (20261223-164916 against 20261223-115853, scenes stone, industrial, middle and revealed): 20 of 21 pictures are the same
 byte for byte. `stone-volcano-later` differs in 1,495 bytes by 2 levels at most, which it does between runs of one
-program too (below). The editor's and the nano scenes have not been compared.
+program too (below). The editor's four and the nano scenes' two pictures are the same byte for byte.
 
 ## The volcano's puffs vary by themselves
 
