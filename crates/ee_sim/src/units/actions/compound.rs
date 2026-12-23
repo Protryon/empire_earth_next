@@ -1,7 +1,6 @@
 //! Compound action changes. Calls that can re-enter the game operate on handles,
 //! and the next part is resolved again after every such call.
 use super::{ActionNote, ActionReads};
-#[cfg(not(test))]
 use crate::ids::UnitHandle;
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
@@ -216,7 +215,7 @@ impl ActionReads<'_> {
             crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
     }
-    pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
+    pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<Option<UnitHandle>> {
         self.note(ActionNote::FindHealee, 0, 0, sim_world);
         #[cfg(test)]
         {
@@ -231,10 +230,9 @@ impl ActionReads<'_> {
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
-            .map(crate::ids::UnitHandle::opt_u64)
         }
     }
-    pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
+    pub(super) fn set_heal_goal(&mut self, healee: Option<UnitHandle>, queue: bool, sim_world: &mut crate::World) {
         self.note(ActionNote::SetHealGoal, i64::from(queue), 0, sim_world);
         #[cfg(test)]
         let _ = healee;

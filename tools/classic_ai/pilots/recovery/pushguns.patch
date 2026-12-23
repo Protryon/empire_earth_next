@@ -1,0 +1,20 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4790,4 +4790,17 @@
+         end)
+         TAC.siege(memory, all, view.time)
++        local g = G.role(a, "push")
++        if g and (g.guns or 0) > 0 and g.task == "push" and g.cx and not g.manual
++                and view.era >= ERA.copper and U.hire_for_jobs(memory)
++                and view.time - (g.shell_t or 0) >= 2000 then
++            -- Exercise lib.tactics' existing attack-group shelling logic.
++            local prior = TAC.opts.siege
++            TAC.opts.siege = true
++            local line = {task = "attack", id = g.id, units = g.units, cx = g.cx, cy = g.cy,
++                shell_t = g.shell_t, shell_target = g.shell_target}
++            TAC.siege(memory, {line}, view.time)
++            g.shell_t, g.shell_target = line.shell_t, line.shell_target
++            TAC.opts.siege = prior
++        end
+         TAC.hurt(memory, all, view.time, home)
+         TAC.report(memory, view.time)

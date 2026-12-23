@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4577,4 +4577,41 @@
+         local edge, cover, risk, n, power, samson, engines, ranged = exposed_tower(view, e, bx, by, ids, o)
+         if edge then
++            if view.time % 60000 < o.check_ms or (not G.role(a, "raid") and power >= 2 * (army_foe + risk)) then
++                local all = ai.units{category = "soldier"}
++                local troops = ai.get(all, {"type", "x", "y", "action"})
++                local owned, local_n, busy, cannon, hammers = 0, 0, 0, 0, 0
++                for k = 1, #all do
++                    local class = troops.type[k]
++                    local c = class and cls(class)
++                    if class == "inf02_sampson" then hammers = hammers + 1 end
++                    if c and (c.ai_kind == KIND_SIEGE or c.ai_kind == KIND_ARTILLERY) then
++                        owned = owned + 1
++                        if TAC.SIEGE[class] then cannon = cannon + 1 end
++                        if d2(troops.x[k], troops.y[k], view.town_x, view.town_y) <= 40 * 40 then
++                            local_n = local_n + 1
++                        end
++                        if troops.action[k] == "attack" then busy = busy + 1 end
++                    end
++                end
++                local shops, empty = 0, 0
++                for _, id in ipairs(ai.units{type = C.siege_factory, built = true}) do
++                    local factory = ai.unit(id)
++                    if factory then
++                        shops = shops + 1
++                        if (factory.queue or 0) == 0 and not factory.producing then empty = empty + 1 end
++                    end
++                end
++                local wanted = 0
++                local requests = memory.um and memory.um.waiting or {}
++                for _, name in ipairs(ai.keys(requests)) do
++                    local count = requests[name]
++                    if count > 0 then
++                        local c = cls(name)
++                        if c and (c.ai_kind == KIND_SIEGE or c.ai_kind == KIND_ARTILLERY) then wanted = wanted + count end
++                    end
++                end
++                print(string.format("classic_lua siege.stock units=%d nearby=%d fighting=%d ranged=%d samson=%d factories=%d idle=%d waiting=%d",
++                    owned, local_n, busy, cannon, hammers, shops, empty, wanted))
++            end
+             print(string.format("classic_lua push.edge phase=%d lead=%d raid=%d n=%d power=%d army=%d town=%d at=%d,%d tower=%s hp_atk=%d cover=%d risk=%d samson=%d engines=%d ranged=%d",
+                 view.epoch, view.epoch - (e.epoch or 0), G.role(a, "raid") and 1 or 0, n, power, army_foe, tower_foe,

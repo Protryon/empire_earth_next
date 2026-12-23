@@ -786,7 +786,7 @@ fn pending_and_placement_own_distinct_holders_in_the_creation_world() {
     );
     assert_eq!(w.units().holders(key), Some(start + 1));
     assert_eq!(w.units().holders(other), Some(before + 2));
-    assert_eq!(w.active_lists.placements, [(second, 0)]);
+    assert_eq!(w.active_lists.placements, [(UnitHandle::from_u64(second).unwrap(), None)]);
     let lists = w.player(id).unwrap().lists.as_deref().unwrap();
     assert_eq!(lists[crate::units::player_lists::PlayerList::Pending], [unit, second]);
 

@@ -91,7 +91,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         actor.rts.mTileNode = TileNodeHandle::from_u64(key.to_raw());
         actor.tile_node = Some(Default::default());
         let after = world.units().get_by_saved(SavedUnitId::new(super::physics::AMBIENT[0])).unwrap().as_handle();
-        placement::link_in(world, handle, after as usize);
+        placement::link_in(world, UnitHandle::from_u64(handle).unwrap(), after as usize);
         // Transfer the initial arena hold to the starting tile. The
         // roster and active queues acquire their own holds on registration.
         world
@@ -502,11 +502,11 @@ impl MatchRun {
             ScenarioNotice::{LocalPlayerOut, SeatOut},
         };
         use ee_sim::world::ui_posts::UiPost;
-        // What the player is shown, apart from the requests to the media loader and the interface's own queue.
+        // What the player is shown, apart from the interface's own queue. The media loader is asked for nothing: a
+        // graphic is loaded when it is first drawn.
         let (requests, shown): (Vec<_>, Vec<_>) =
             step.outputs.iter().partition(|output| matches!(output, Loader(_) | Interface(_)));
         match tick {
-            1 => assert!(matches!(requests[..], [Loader(_)]), "a technology's media: {requests:?}"),
             9 => assert_eq!(requests, [&Interface(UiPost::SavedGroup(4)); 2]),
             _ => assert!(requests.is_empty(), "unexpected requests at {tick}: {requests:?}"),
         }
