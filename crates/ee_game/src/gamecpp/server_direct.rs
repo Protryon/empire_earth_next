@@ -198,7 +198,7 @@ pub(crate) fn play_server_sound(out_of_synch: bool) {
 
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
 pub(crate) fn load_sound(name: &[u8]) {
-    super::startup::load_sound(name, true);
+    super::startup::load_sound(name);
 }
 
 /// The session's `EELoadSound` (1 out of synch, else booted).

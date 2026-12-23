@@ -131,7 +131,7 @@ impl<H: LagHost> LagLoss<H> {
         self.new_event(&self.thread_finished);
         let (me, lost) = (Arc::clone(self), Arc::clone(self));
         let lost = move || [&lost.thread_started, &lost.thread_finished].into_iter().for_each(|e| e.set(&lost.host));
-        self.thread.put(self.host.thread_new(THREAD_LAG, thread_body(move || me.lag_thread(), lost)));
+        self.thread.put(self.host.thread_new(THREAD_LAG, "CommLagLoss", thread_body(move || me.lag_thread(), lost)));
         self.thread_started.wait(&self.host, WAIT_INFINITE);
         self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }

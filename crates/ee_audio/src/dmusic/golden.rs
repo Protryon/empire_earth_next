@@ -97,6 +97,7 @@ struct Run {
     out: Arc<Mutex<String>>,
     perf: Performance<Log>,
     loader: Loader,
+    folders: Vec<std::path::PathBuf>,
     block: usize,
 }
 
@@ -106,9 +107,15 @@ impl Run {
         let out = Arc::new(Mutex::new(String::new()));
         let log = Log { frame: frame.clone(), out: out.clone() };
         log.line(format_args!("init 48000"));
-        let loader = Loader::default();
-        let (f, o) = (frame.clone(), out.clone());
-        loader.add_resolver(Box::new(move |name: &str| {
+        let mut perf = Performance::new(48000, log);
+        perf.set_reverb(true, 0.0, -10.0, 1000.0, 0.001);
+        Run { frame, out, perf, loader: Loader::default(), folders, block: 0 }
+    }
+
+    /// The segment, each file it asks for noted.
+    fn segment(&mut self, name: &str) -> Result<Arc<Segment>, super::loader::Error> {
+        let (folders, frame, out) = (&self.folders, *self.frame.lock().unwrap(), &self.out);
+        self.loader.segment(name, &mut |name| {
             let shown = super::loader::collection_file(name); // (a no-op; the .sf2 is shown as the .dls it was)
             let shown = match shown.strip_suffix(".sf2") {
                 Some(stem) => format!("{stem}.dls"),
@@ -118,16 +125,12 @@ impl Run {
                 .iter()
                 .find_map(|d| std::fs::read(d.join(name)).ok())
                 .or_else(|| name.eq_ignore_ascii_case("gm.sf2").then(|| super::GENERAL_MIDI.to_vec()));
-            let frame = *f.lock().unwrap();
             let _ = match &bytes {
-                Some(_) => writeln!(o.lock().unwrap(), "{frame} resolve {shown}"),
-                None => writeln!(o.lock().unwrap(), "{frame} resolve {shown} missing"),
+                Some(_) => writeln!(out.lock().unwrap(), "{frame} resolve {shown}"),
+                None => writeln!(out.lock().unwrap(), "{frame} resolve {shown} missing"),
             };
             bytes
-        }));
-        let mut perf = Performance::new(48000, log);
-        perf.set_reverb(true, 0.0, -10.0, 1000.0, 0.001);
-        Run { frame, out, perf, loader, block: 0 }
+        })
     }
 
     fn frame(&self) -> u64 {
@@ -146,7 +149,7 @@ impl Run {
     }
 
     fn load(&mut self, name: &str) -> Option<Arc<Segment>> {
-        let r = self.loader.segment(name);
+        let r = self.segment(name);
         let code = match &r {
             Ok(_) => 0,
             Err(super::loader::Error::InvalidArgument) => 1,
@@ -291,16 +294,15 @@ fn render_the_games_songs() {
     };
     let folders: Vec<std::path::PathBuf> = music.split(';').map(Into::into).collect();
     for song in ["Honor.sgt", "Pawns.sgt", "Enmity.sgt"] {
-        let loader = Loader::default();
-        let f = folders.clone();
-        loader.add_resolver(Box::new(move |name: &str| {
-            f.iter()
+        let mut resolve = |name: &str| {
+            folders
+                .iter()
                 .find_map(|d| std::fs::read(d.join(name)).ok())
                 .or_else(|| name.eq_ignore_ascii_case("gm.sf2").then(|| super::GENERAL_MIDI.to_vec()))
-        }));
+        };
         let mut p = Performance::new(48000, super::synth::Synth::new(48000));
         p.set_reverb(true, 0.0, -10.0, 1000.0, 0.001);
-        let s = loader.segment(song).unwrap();
+        let s = Loader::default().segment(song, &mut resolve).unwrap();
         s.repeats.store(100, std::sync::atomic::Ordering::SeqCst);
         p.set_volume(1.0);
         p.play_segment(Some(s), TIMING_MEASURE);
