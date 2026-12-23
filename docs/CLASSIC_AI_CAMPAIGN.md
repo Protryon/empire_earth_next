@@ -1,5 +1,15 @@
 # Classic AI campaign
 
+## Independent hospital and raid tests
+
+In [16 new games and six extensions](CLASSIC_HOME_HOSPITALS.md)
+the home hospital again brought more guards back to 90% HP.
+With a limit of one, 48 visits ended healthy, up from 28, while
+starts fell from 104 to 17. Two apparent outcome changes went
+away with more time. On 1200 the win took 43 minutes longer.
+Across 32 maps the short first move out of a raid left exactly
+as many soldiers dead after recall. Keep normal routing.
+
 ## Where guards can heal
 
 In 16 Prehistoric starts, guards used two of 110 hospitals
