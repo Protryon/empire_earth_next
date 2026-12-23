@@ -270,7 +270,7 @@ impl SweepInputs {
                     .first()
                     .and_then(|&handle| world.units().get_by_handle(handle))
                     .map_or(EE_UNIT_ID_NONE, |unit| unit.rts.mUnitID);
-                (id.to_raw(), [points.len() as u32 + 1, first])
+                (id, [points.len() as u32 + 1, first])
             })
             .collect();
         // Use installed slots, as PlayerView::from_world_handle does.

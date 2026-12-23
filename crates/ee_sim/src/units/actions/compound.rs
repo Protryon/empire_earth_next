@@ -28,21 +28,18 @@ fn next_part<'a>(world: &'a crate::World, part: Option<&crate::world::Unit>) -> 
     world.units().get(part?.complex.mNextPart?)
 }
 
-fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> u64 {
+fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -> Option<crate::ids::UnitHandle> {
     let first = next_part(world, gate);
-    (if second { next_part(world, first) } else { first }).map_or(0, crate::world::Unit::as_handle)
+    (if second { next_part(world, first) } else { first }).and_then(crate::world::Unit::key)
 }
 
 fn start_doors(
     sim_world: &mut crate::World,
-    select: impl Fn(bool, &crate::World) -> u64,
-    mut start: impl FnMut(u64, &mut crate::World),
+    select: impl Fn(bool, &crate::World) -> Option<crate::ids::UnitHandle>,
+    mut start: impl FnMut(crate::ids::UnitHandle, &mut crate::World),
 ) {
     for second in [false, true] {
-        let part = select(second, sim_world);
-        if part == 0 {
-            break;
-        }
+        let Some(part) = select(second, sim_world) else { break };
         start(part, sim_world);
     }
 }
@@ -444,13 +441,13 @@ mod tests {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
-        assert_eq!(started, [a.raw_u64(), c.raw_u64()]);
+        assert_eq!(started, [a, c]);
         started.clear();
         start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
             sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
-        assert_eq!(started, [b.raw_u64()]);
+        assert_eq!(started, [b]);
         start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
     }
 

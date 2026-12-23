@@ -2,6 +2,7 @@
 //! only store since game core round 16), with stances read from its player slots.
 
 use super::teams::{self, Teams};
+use crate::ids::UnitHandle;
 use std::sync::Arc;
 
 /// The team count (`mTeams.size()`).

@@ -131,6 +131,7 @@ impl Herds {
         let terrain = search_terrain(world);
         for (owner, player) in world.players() {
             for &handle in handles(world, owner) {
+                let handle = handle.ok_or("missing herd")?;
                 let mut f = world.areas().herd_fields(handle).ok_or("missing herd")?.clone();
                 if !seen.insert(handle)
                     || f.mPlayer != player.as_handle()
@@ -156,10 +157,7 @@ impl Herds {
                 }
                 let area = cm_io::area_bytes(world, handle);
                 let serial = cm_io::herd_serial(&area).ok_or("invalid herd territory")?;
-                if serial != 0
-                    && terrain
-                        .is_none_or(|t| t.tables().area(serial) != HerdHandle::from_u64(handle).map(AreaRef::Herd))
-                {
+                if serial != 0 && terrain.is_none_or(|t| t.tables().area(serial) != Some(AreaRef::Herd(handle))) {
                     return Err("unregistered herd territory");
                 }
                 f.mPlayer = 0;
@@ -169,15 +167,12 @@ impl Herds {
             }
         }
         if seen.len() != world.areas().herd_count()
-            || world
-                .units()
-                .iter()
-                .any(|(_, u)| HerdHandle::opt_u64(u.complex.mHerd) != links.get(&u.rts.mUnitID).copied().unwrap_or(0))
+            || world.units().iter().any(|(_, u)| u.complex.mHerd != links.get(&u.rts.mUnitID).copied())
         {
             return Err("inconsistent herd links");
         }
         if terrain.is_some_and(|t| {
-            t.tables().areas.iter().filter(|e| seen.contains(&e.area.raw_u64())).count()
+            t.tables().areas.iter().filter(|e| e.area.herd().is_some_and(|h| seen.contains(&h))).count()
                 != groups.iter().filter(|g| g.serial != 0).count()
         }) {
             return Err("duplicate herd serial");
@@ -271,13 +266,7 @@ impl Herds {
                 fields.mPlayer = world.player_handle(owner);
                 fields.mAnimal = world.data().animal_handle(fields.mAnimalID as i32);
                 *world.areas_mut().herd_fields_mut(handle).unwrap() = fields;
-                world
-                    .player_mut(owner)
-                    .unwrap()
-                    .lists
-                    .get_or_insert_with(Default::default)
-                    .herds
-                    .push(handle.raw_u64());
+                world.player_mut(owner).unwrap().lists.get_or_insert_with(Default::default).herds.push(Some(handle));
                 for id in group.targets() {
                     world.units_mut().add_holder(ids.resolve(id).unwrap()).unwrap();
                 }
@@ -286,7 +275,7 @@ impl Herds {
                 let slot = &mut index[owner.index()];
                 let h = handles(world, owner)[*slot];
                 *slot += 1;
-                HerdHandle::from_u64(h)
+                h
             };
             for &raw in &group.fields.mLists.units {
                 let key = ids.resolve(SavedUnitId::new(raw)).unwrap();

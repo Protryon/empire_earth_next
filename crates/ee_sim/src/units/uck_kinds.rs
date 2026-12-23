@@ -504,8 +504,18 @@ pub mod game {
                 });
             }
             Update::Priest => {
-                if ucb_release::priest_update(&mut Game::for_owner(owner), Some(class), unit, sim_world) {
-                    crate::units::ucp_people::game::convert_due(owner, Some(class), unit, sim_world);
+                if ucb_release::priest_update(
+                    &mut Game::for_owner(owner),
+                    Some(class),
+                    UnitHandle::opt_u64(unit),
+                    sim_world,
+                ) {
+                    crate::units::ucp_people::game::convert_due(
+                        owner,
+                        Some(class),
+                        UnitHandle::opt_u64(unit),
+                        sim_world,
+                    );
                 }
             }
             kind @ (Update::Torpedo | Update::Missile | Update::Bomb | Update::Projectile) => {
@@ -517,7 +527,7 @@ pub mod game {
                 update.shot.expect("shot update").run(
                     owner,
                     Some(class),
-                    crate::ids::UnitHandle::from_u64(unit),
+                    unit,
                     update.capture.as_deref(),
                     tick,
                     sim_world,
@@ -595,13 +605,12 @@ pub mod game {
             sim_world,
         );
         match effect {
-            Some(Emission::Projectile(step)) => step.emit(&mut Game::for_owner(owner), class, unit, sim_world),
-            Some(Emission::Trail(link)) if link.detailed() => crate::units::uc_anim::update_trail(
-                &mut Game::for_owner(owner),
-                class,
-                UnitHandle::from_u64(unit),
-                sim_world,
-            ),
+            Some(Emission::Projectile(step)) => {
+                step.emit(&mut Game::for_owner(owner), class, UnitHandle::opt_u64(unit), sim_world)
+            }
+            Some(Emission::Trail(link)) if link.detailed() => {
+                crate::units::uc_anim::update_trail(&mut Game::for_owner(owner), class, unit, sim_world)
+            }
             Some(Emission::Ripples(link)) if link.detailed() => {
                 crate::units::uc_anim::update_ripples(&mut Game::for_owner(owner), class, row, sim_world)
             }

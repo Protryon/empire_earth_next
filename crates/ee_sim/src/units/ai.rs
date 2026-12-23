@@ -419,13 +419,7 @@ impl Effect {
     ) -> Option<Answer> {
         match self {
             Effect::Check { class, trigger } => {
-                let event = crate::units::cls_host::ee_units_cls_condition(
-                    owner,
-                    class,
-                    crate::ids::UnitHandle::from_u64(unit),
-                    trigger,
-                    sim_world,
-                );
+                let event = crate::units::cls_host::ee_units_cls_condition(owner, class, unit, trigger, sim_world);
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {

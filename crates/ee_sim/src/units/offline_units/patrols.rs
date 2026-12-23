@@ -2,7 +2,7 @@
 //! each listed point holds a backlink, and towns and goals add their own holds.
 //! Point order is significant for both traversal and closest-point ties.
 use super::{PlayerId, SavedUnitId, UnitArchive, UnitsById, World};
-use crate::ids::PatrolGroupId;
+use crate::ids::{PatrolGroupId, TownHandle};
 use crate::units::{patrol_group::GroupFields, select::EE_UNIT_TYPE_PATH_POINT};
 use ee_base::fs::{FsFile, FsWrite, MemoryBuffer};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,14 +23,11 @@ pub(super) struct Patrols {
     lists: BTreeMap<PlayerId, Vec<Route>>,
 }
 
-fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<u64, &'static str> {
+fn town_handle(world: &World, seat: PlayerId, id: i32) -> Result<TownHandle, &'static str> {
     let player = world.player(seat).ok_or("missing patrol owner")?;
     let lists = player.lists.as_deref().ok_or("missing patrol owner lists")?;
     let mut found = None;
-    for &handle in &lists.towns {
-        if handle == 0 {
-            continue;
-        }
+    for &handle in lists.towns.iter().flatten() {
         let town = &world.towns().get(handle).ok_or("missing patrol town")?.town;
         if town.mTownID != id {
             continue;

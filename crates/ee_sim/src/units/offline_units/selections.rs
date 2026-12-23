@@ -3,10 +3,9 @@
 //! must own its link back to the group before the checkpoint.
 //! Neither a group arena key nor a formation registry handle crosses worlds.
 use super::{attacks::Attack, group_lists::GroupLists, group_order::GroupOrder, UnitArchive};
-use crate::ids::PlayerHandle;
 use crate::{
     formations::units::{self as formations, EeFormationFields, FormationSource},
-    ids::{GroupId, PlayerId, SavedUnitId},
+    ids::{GroupId, PlayerHandle, PlayerId, SavedUnitId, UnitHandle},
     units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS,
     world::{group::GroupKind, unit::UnitsById, Player},
     World,

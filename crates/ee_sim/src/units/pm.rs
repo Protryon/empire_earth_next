@@ -2326,7 +2326,7 @@ pub(super) struct ContactUnits<'w> {
 
 impl ContactUnits<'_> {
     fn id(&self, unit: UnitHandle) -> Option<crate::ids::UnitId> {
-        self.pair.iter().find(|row| row.handle == unit.raw_u64())?.id
+        self.pair.iter().find(|row| row.handle == Some(unit))?.id
     }
 
     fn row(&self, unit: UnitHandle) -> Option<&crate::world::Unit> {

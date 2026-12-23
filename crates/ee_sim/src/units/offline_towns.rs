@@ -140,7 +140,7 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         town_split::stage_native(world, owner, &seat.rows)?;
         let slots = &mut world.player_mut(id).unwrap().lists.as_mut().unwrap().towns;
         let mut handles = std::mem::take(slots).into_iter();
-        slots.extend(seat.occupied.into_iter().map(|live| if live { handles.next().unwrap() } else { 0 }));
+        slots.extend(seat.occupied.into_iter().map(|live| if live { handles.next().unwrap() } else { None }));
     }
     world.area_ids.town = saved.counter;
     Ok(())

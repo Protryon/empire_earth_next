@@ -785,7 +785,7 @@ fn refresh_voice(world: &mut crate::World, unit: UnitRef, class: Option<UnitClas
     let Some(sound) = scheduled_sound(world, unit) else { return false };
     let params = super::uck_dispatch::SpatialSound::read(
         world,
-        unit.handle,
+        UnitHandle::opt_u64(unit.handle),
         crate::units::unit_queries::DispatchClass::Given(class),
     )
     .parameters(world, sound);

@@ -498,7 +498,7 @@ fn remove_point(world: &mut crate::World, group: PatrolGroupId, unit: UnitHandle
         return false;
     }
     super::player::with_player_mut_in(world, super::player_units::Roster::OwnerOf(Some(unit)), |player| {
-        remove_first(&mut player.lists.as_deref_mut().expect("live player lists").patrols, group);
+        super::player_lists::remove_first(&mut player.lists.as_deref_mut().expect("live player lists").patrols, group);
     })
     .expect("live patrol owner");
     let released = ReleaseRoute(group).apply_in(world);

@@ -86,7 +86,7 @@ pub fn geometry_in<R>(
     project: impl FnOnce(&crate::World, &UnitView) -> Option<R>,
 ) -> Option<R> {
     let key = unit.into();
-    if matches!(key, UnitKey::Handle(0) | UnitKey::ComplexOf(None)) {
+    if matches!(key, UnitKey::Handle(None) | UnitKey::ComplexOf(None)) {
         return None;
     }
     let (id, _) = key.resolve(world)?;

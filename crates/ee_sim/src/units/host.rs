@@ -960,7 +960,7 @@ pub mod game {
                 let world = &*sim_world;
                 member_ids(world, group, out);
                 if let GroupRead::Airport { player, target, result } = &mut request {
-                    let player = player;
+                    let player = *player;
                     **result = target.as_ref().zip(player).and_then(|(target, player)| target.resolve(world, player));
                 }
                 request.needs_draw(out).then(|| world.defer_gameplay_draw())
@@ -1770,11 +1770,11 @@ pub mod game {
             technology: i32,
         ) -> Option<crate::units::research::ResearchNode> {
             let world = *self;
-            let node = uh::ResearchOptions(technology).read(world, PlayerHandle::from_u64(player))?;
+            let node = uh::ResearchOptions(technology).read(world, player)?;
             Some(crate::units::research::ResearchNode {
                 kind: node.kind,
                 hero: node.hero,
-                scenario: node.hero && crate::units::player::Scenario.read(world, PlayerHandle::from_u64(player)),
+                scenario: node.hero && crate::units::player::Scenario.read(world, player),
                 bundeswehr: node.bundeswehr,
                 makes_unit: node.makes_unit,
                 epoch: node.epoch,

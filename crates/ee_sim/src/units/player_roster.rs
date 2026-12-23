@@ -99,7 +99,7 @@ pub(super) fn publish_order(w: &mut World, player: PlayerHandle, order: PlayerOr
     }
     let owner = w.player_by_handle_mut(player).unwrap();
     owner.objects.mFirstUnit = Some(order.units[0]);
-    owner.objects.mLastUnit = Some(order.units.last().unwrap());
+    owner.objects.mLastUnit = order.units.last().copied();
     for (index, head) in order.heads {
         owner.buckets[index].first = Some(head);
     }

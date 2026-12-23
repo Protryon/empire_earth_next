@@ -31,7 +31,7 @@ impl RunwayHost for ClsGame<'_> {
         UnitHandle::from_u64(
             crate::units::rec::with_unit_in(
                 self.owner,
-                crate::units::rec::UnitKey::ComplexOf(unit as u64),
+                crate::units::rec::UnitKey::ComplexOf(UnitHandle::from_u64(unit as u64)),
                 crate::world::Unit::as_handle,
                 sim_world,
             )

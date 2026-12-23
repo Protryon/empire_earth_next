@@ -237,8 +237,12 @@ impl Areas for OwnedPlayerAreas<'_> {
     }
     fn remove(&mut self, area: OwnedArea, unit: UnitHandle, sim_world: &mut crate::World) {
         match area {
-            OwnedArea::Town(town) => town_game::remove_unit_in(self.owner, town, unit, sim_world),
-            OwnedArea::Herd(herd) => herd_game::remove_unit_in(self.owner, herd, unit, sim_world),
+            OwnedArea::Town(town) => {
+                town_game::remove_unit_in(self.owner, town, unit, sim_world);
+            }
+            OwnedArea::Herd(herd) => {
+                herd_game::remove_unit_in(self.owner, herd, unit, sim_world);
+            }
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> HerdHandle {

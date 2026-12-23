@@ -265,7 +265,7 @@ impl StormRoute {
             choice = match draw {
                 Draw::Ready(plan) => return plan,
                 Draw::Slot(count) => Choice::Town(sim_world.draw_int(1, count - 1) as usize),
-                Draw::Town(towns) => Choice::Destination(TownHandle::from_u64(towns.draw(sim_world))),
+                Draw::Town(towns) => Choice::Destination(towns.draw(sim_world)),
                 Draw::Point(point) => match point.draw(sim_world) {
                     Continue(next) => Choice::Sample(next),
                     Break(None) => Choice::Fallback,

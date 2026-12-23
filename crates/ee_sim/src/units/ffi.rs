@@ -1,7 +1,7 @@
 //! RTS unit ID resolution, active unit selection, and orders.
 //! Each World reserves 0xffffffff for units without an assigned ID.
 
-use crate::ids::UnitHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 #[cfg(not(test))]
 use crate::netmsg::bodies::{Order, OrderResult};
 #[cfg(not(test))]

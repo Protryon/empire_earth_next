@@ -824,7 +824,7 @@ pub fn move_to_location<H: CuHost + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let row = unit.into();
-    let unit = UnitHandle::from_u64(row.handle);
+    let unit = row.handle;
     #[cfg(test)]
     let old_tile = h.unit_tile(unit, sim_world);
     let tx = h.floor_coordinate(unit, x, sim_world);
@@ -1879,7 +1879,7 @@ impl UnitTransition for Contacts {
         (origin, to): Self::Call,
         sim_world: &mut crate::World,
     ) -> Option<Self::Output> {
-        super::eu_body::game::finish_move(owner, self.unit.handle, origin, to, sim_world);
+        super::eu_body::game::finish_move(owner, UnitHandle::opt_u64(self.unit.handle), origin, to, sim_world);
         None
     }
 }

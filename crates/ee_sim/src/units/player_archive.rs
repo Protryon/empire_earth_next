@@ -1,6 +1,6 @@
 //! Access player-owned records without holding a borrow across a load or callback.
 use super::*;
-use crate::ids::{HerdHandle, PlayerHandle};
+use crate::ids::{HerdHandle, PlayerHandle, UnitHandle};
 use crate::units::player::PlayerQuery;
 #[cfg(not(test))]
 use crate::units::player_native::PlayerMutation;
@@ -259,7 +259,7 @@ impl PlayerRecords for PlayerFile<&mut crate::World, &mut EeUnitsQueued> {
             .off_map
             .iter()
             .map(|&r| {
-                let id = if r.mUnit.is_null() { u32::MAX } else { unit_id_in(w, r.mUnit.raw() as u64) as u32 };
+                let id = UnitHandle::from_raw(r.mUnit.raw()).map_or(u32::MAX, |unit| unit_id_in(w, unit) as u32);
                 (r, id)
             })
             .collect();

@@ -306,7 +306,11 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     h.apply_clock(row, &o, sim_world);
     if o.stop_sound {
         #[cfg(not(test))]
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
+            h.action_owner(),
+            UnitHandle::opt_u64(unit),
+            sim_world,
+        );
         #[cfg(test)]
         assert!(h.unit_audio(UnitHandle::from_u64(unit)).current.is_none(), "unexpected sound stop on {unit}");
     }
@@ -317,25 +321,29 @@ pub fn animate<H: UnitActionHost + ?Sized>(
         };
         #[cfg(test)]
         let random = h.idle_draw();
-        if random < 0.5 || random.is_nan() || h.fires_over_walls(UnitHandle::from_u64(unit), sim_world) {
-            h.play_animation(UnitHandle::from_u64(unit), 7, sim_world);
+        if random < 0.5 || random.is_nan() || h.fires_over_walls(unit, sim_world) {
+            h.play_animation(unit, 7, sim_world);
         } else {
-            h.play_animation(UnitHandle::from_u64(unit), 8, sim_world);
+            h.play_animation(unit, 8, sim_world);
         }
-        h.update_horse_breath((class, UnitHandle::from_u64(unit)), i.state, sim_world);
+        h.update_horse_breath((class, unit), i.state, sim_world);
     }
     let steps = o.steps;
     let Some((sound, audio)) = h.finish_animation(row, &i, &o, sim_world) else { return steps };
     let same = h.sample_id(&audio.catalog, sound) == h.playing_sample(&audio);
     if !same && audio.current.is_some() {
-        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(h.action_owner(), unit, sim_world);
+        super::audio::VoiceChange::StopAndClear { unless_looping: true }.apply(
+            h.action_owner(),
+            UnitHandle::opt_u64(unit),
+            sim_world,
+        );
     }
     let params = if audio.catalog.unheard() {
         [0.; 3]
     } else {
-        h.sound_parameters(UnitSound { class, unit: UnitHandle::from_u64(unit), sound }, sim_world)
+        h.sound_parameters(UnitSound { class, unit: unit, sound }, sim_world)
     };
-    audio.animation(same, sound as usize, params).apply(h.action_owner(), unit, sim_world);
+    audio.animation(same, sound as usize, params).apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
     steps
 }
 

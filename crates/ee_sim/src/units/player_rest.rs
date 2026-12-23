@@ -943,7 +943,7 @@ mod clearance {
             }
             Some(Footprint { x: unit.rts.mTileX, y: unit.rts.mTileY, size: class.fields.mTileSize })
         }
-        fn movable_complex(&mut self, u: u64, building: UnitHandle) -> Option<UnitHandle> {
+        fn movable_complex(&mut self, u: Option<UnitHandle>, building: UnitHandle) -> Option<UnitHandle> {
             let (_, unit) = rec::UnitKey::ComplexOf(u).resolve(self)?;
             let handle = unit.key()?;
             if handle == building {

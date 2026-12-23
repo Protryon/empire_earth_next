@@ -272,7 +272,7 @@ impl AgGame<'_> {
         let (phase, pending) = match start {
             GroupStart::Replace => (AssignmentPhase::Retire(None), None),
             GroupStart::ResetPaths => (AssignmentPhase::Reset(None), None),
-            GroupStart::Publish(player) => (AssignmentPhase::Install(None), PlayerHandle::from_u64(player.raw())),
+            GroupStart::Publish(player) => (AssignmentPhase::Install(None), player),
         };
         let mut plan = ag::Plan::new(group);
         self.advance_order(&mut plan, Some(Assignment { goal, action, queued, pending, phase }), sim_world);

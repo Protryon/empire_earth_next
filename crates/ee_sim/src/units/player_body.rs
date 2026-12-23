@@ -3,9 +3,9 @@
 //! `UnselectAllUnits`, `ClearSavedGroup`, `RestorePatrols`, `KillStrandedUnits`. Group and selection operations share their original sequencing with
 //! the other player actions exposed by [`PlayerBodyHost`].
 
-use crate::ids::{AreaRef, HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
+use crate::ids::{HerdHandle, PatrolGroupId, PlayerHandle, TownHandle, UnitHandle};
 use crate::units::group_obj::{self as go, GroupHost, GroupRecords};
-use crate::units::player_areas::AreaKind;
+use crate::units::player_areas::{AreaKind, OwnedArea};
 use crate::units::player_lists::{EeUnitsPlayerLists, HeldUnits, PlayerListSwap};
 use crate::units::selection::{self as sel, SelectionHost};
 
@@ -516,7 +516,7 @@ fn reset_records(world: &mut crate::World, player: PlayerHandle) -> Option<super
 }
 
 /// The next occupied slot of the towns or the herds. Teardown empties the list in the last scan.
-fn next_area(lists: &mut EeUnitsPlayerLists, kind: AreaKind, walk: &mut ListWalk, teardown: bool) -> Option<AreaRef> {
+fn next_area(lists: &mut EeUnitsPlayerLists, kind: AreaKind, walk: &mut ListWalk, teardown: bool) -> Option<OwnedArea> {
     fn scan<T: Copy>(slots: &mut Vec<Option<T>>, walk: &mut ListWalk, teardown: bool) -> Option<T> {
         let next = std::iter::from_fn(|| walk.next(slots)).flatten().next();
         if next.is_none() && teardown {
@@ -525,8 +525,8 @@ fn next_area(lists: &mut EeUnitsPlayerLists, kind: AreaKind, walk: &mut ListWalk
         next
     }
     match kind {
-        AreaKind::Town => scan(&mut lists.towns, walk, teardown).map(AreaRef::Town),
-        AreaKind::Herd => scan(&mut lists.herds, walk, teardown).map(AreaRef::Herd),
+        AreaKind::Town => scan(&mut lists.towns, walk, teardown).map(OwnedArea::Town),
+        AreaKind::Herd => scan(&mut lists.herds, walk, teardown).map(OwnedArea::Herd),
     }
 }
 
@@ -553,9 +553,9 @@ fn visit_areas<H: PlayerBodyHost>(
         #[cfg(test)]
         let area = next_area(h.lists(), kind, &mut walk, teardown);
         match (area, version) {
-            (Some(AreaRef::Town(town)), _) => h.delete_town(town, sim_world),
-            (Some(AreaRef::Herd(herd)), Some(version)) => h.herd_repair(herd, version, sim_world),
-            (Some(AreaRef::Herd(herd)), None) => h.delete_herd(herd, sim_world),
+            (Some(OwnedArea::Town(town)), _) => h.delete_town(town, sim_world),
+            (Some(OwnedArea::Herd(herd)), Some(version)) => h.herd_repair(herd, version, sim_world),
+            (Some(OwnedArea::Herd(herd)), None) => h.delete_herd(herd, sim_world),
             (None, _) => return,
         }
     }
