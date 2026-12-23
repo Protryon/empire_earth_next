@@ -67,7 +67,7 @@ impl Records for crate::World {
             return Source::default();
         }
         let mut info = Source {
-            tile: u.tile_in(self).and_then(|t| t.tile().key()),
+            tile: u.tile_in(self).and_then(|t| t.as_tile().key()),
             player: u.player_in(self).map(|p| p.key()),
             complex: u.complex_key_in(self),
             at: u.tile_xy(),

@@ -735,7 +735,7 @@ pub(super) fn doppelganger(
         Silhouette::Unit(unit) => Some(unit),
     };
     let viewer = view.current_player_index();
-    tile.tile()
+    tile.as_tile()
         .key()
         .zip(source)
         .is_some_and(|(tile, unit)| ee_sim::units::dm_body::has_doppelganger_of(world, tile, unit, viewer))

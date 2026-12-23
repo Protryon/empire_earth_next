@@ -384,7 +384,7 @@ pub mod live {
     /// A building's image, by its class and the tile of the building it shows.
     pub(crate) fn building(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        image: DoppelgangerId,
+        image: crate::ids::DoppelgangerId,
         change: Building,
         wall: bool,
         sim_world: &mut crate::World,
