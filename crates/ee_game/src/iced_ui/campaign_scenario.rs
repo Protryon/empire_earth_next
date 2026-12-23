@@ -10,6 +10,7 @@ use iced_widget::{button, column, container, image, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::scenario_screens::{
     CampaignView, EE_SCREENS_CS_BACK, EE_SCREENS_CS_DIFFICULTY, EE_SCREENS_CS_SELECT_SCENARIO, EE_SCREENS_CS_START,
     SC_FORM_SELECT,
@@ -90,8 +91,8 @@ impl Action {
     /// Update the screen model and return the one event to run before the next action in the batch.
     pub(super) fn apply(self, model: &mut super::nav::Model) -> Option<u32> {
         match self {
-            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true),
-            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level),
+            Self::SelectScenario(line) => model.list_select(CTL_SCENARIO_LIST, line, true).map(MenuEvent::number),
+            Self::SelectDifficulty(level) => model.combo_select(CTL_DIFFICULTY_COMBO, level).map(MenuEvent::number),
             Self::Event(event) => Some(event),
         }
     }

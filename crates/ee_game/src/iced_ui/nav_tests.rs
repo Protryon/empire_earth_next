@@ -4,12 +4,12 @@ const MAIN: u32 = 12;
 
 /// A control's event outside a game (`super::control_event` before the game screen and the editor).
 fn control_event(screen: ScreenId, control: u32) -> Option<u32> {
-    super::control_event(screen, control, GameState::default())
+    super::control_event(screen, control, GameState::default()).map(MenuEvent::number)
 }
 
 /// The first control of `screen` with event `event`.
 fn event_control(screen: ScreenId, event: u32) -> Option<u32> {
-    super::event_control(event, |c| control_event(screen, c))
+    super::event_control(event.into(), |c| control_event(screen, c).map(MenuEvent::from))
 }
 const CIV_BUILDER: u32 = 7;
 const EDITOR: u32 = u32::MAX;
@@ -97,7 +97,7 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
     m.list_append(2, b"Yours");
     assert_eq!((m.list_count(2), m.list_line(2, 1), m.list_line(2, 7)), (2, b"Yours".to_vec(), Vec::new()));
     // a change fires the list's trigger (when asked to), the same line again does not; past the end: the last line
-    assert_eq!(m.list_select(2, 0, true), Some(0x2203));
+    assert_eq!(m.list_select(2, 0, true), Some(0x2203.into()));
     assert_eq!(m.list_select(2, 0, true), None);
     assert_eq!(m.list_select(2, 9, false), None);
     assert_eq!(m.list_selection(2), 1);
@@ -105,7 +105,7 @@ fn a_screens_lists_labels_and_triggers_are_its_models() {
     assert_eq!((m.label(1), m.label(5)), (b"desc".to_vec(), Vec::new()));
     // the clear drops the selection
     m.list_clear(2);
-    assert_eq!(m.list_select(2, 0, true), Some(0x2203));
+    assert_eq!(m.list_select(2, 0, true), Some(0x2203.into()));
     // the campaign screen's model is its own
     assert_eq!(nav.model_of(8).unwrap().list_count(2), 0);
     assert!(nav.model_of(6).is_none());
@@ -123,8 +123,8 @@ fn a_screens_combo_boxes_display_modes_and_backdrop_are_its_models() {
     for line in [b"Easy".as_slice(), b"Medium", b"Hard"] {
         m.combo_append(6, line);
     }
-    assert_eq!(m.combo_select(6, 1), Some(0x2105));
-    assert_eq!(m.combo_select(6, 1), Some(0x2105));
+    assert_eq!(m.combo_select(6, 1), Some(0x2105.into()));
+    assert_eq!(m.combo_select(6, 1), Some(0x2105.into()));
     assert_eq!(m.combo_select(6, 3), None);
     assert_eq!((m.combo_selection(6), m.combo_lines(6).len()), (1, 3));
     m.combo_clear(6);
@@ -418,7 +418,7 @@ fn the_load_and_save_screens_are_model_backed() {
         [None, Some(EE_SCREENS_SL_DELETE), Some(EE_SCREENS_SL_SAVE_GAME), Some(EE_SCREENS_SL_CANCEL_SAVE)]
     );
     let editor = GameState { screen_active: false, in_editor: true };
-    assert_eq!(super::control_event(ScreenId::SaveGame, 8, editor), Some(EE_SCREENS_SL_SAVE_SCENARIO));
+    assert_eq!(super::control_event(ScreenId::SaveGame, 8, editor), Some(EE_SCREENS_SL_SAVE_SCENARIO.into()));
     assert_eq!(event_control(ScreenId::LoadSave, EE_SCREENS_SPL_LOAD), Some(1));
 }
 
@@ -432,7 +432,7 @@ fn a_file_list_is_its_models() {
     assert_eq!(m.list_selection_checked(4), None, "filled: nothing selected");
     // the last name chosen: its selection event fires (the save screen's name box)
     let line = m.list_find(4, b"b").unwrap();
-    assert_eq!(m.list_select(4, line, true), Some(0x306));
+    assert_eq!(m.list_select(4, line, true), Some(0x306.into()));
     assert_eq!(m.list_find(4, b"z"), None);
     assert_eq!(m.list_view(), vec![(4, Some(1), vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()])]);
     assert!(m.has_list(4) && !m.has_list(5));
@@ -454,7 +454,7 @@ fn an_openers_triggers_and_open_event_are_kept() {
     let mut nav = Nav::default();
     nav.push(ScreenId::InGameLoad, &[]);
     nav.model_mut().unwrap().set_trigger(1, Trigger::ButtonUp, 0x1a04);
-    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04));
+    assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::ButtonUp), Some(0x1a04.into()));
     assert_eq!(nav.model_of(FORM_IN_GAME_LOAD).unwrap().trigger(1, Trigger::DoubleClick), None);
     assert_eq!(nav.last_form(), Some(FORM_IN_GAME_LOAD));
     assert_eq!(nav.pop(&[]), Some(ScreenId::InGameLoad));

@@ -393,7 +393,7 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
         (CTL_DIPLOMACY, Action::MainGameEvent(MainGameEvent::Diplomacy)),
         (CTL_CIV_BUILDER, Action::MainGameEvent(MainGameEvent::CivBuilder)),
         (CTL_GAME_CLOCK, Action::MainGameEvent(MainGameEvent::ToggleClock)),
-        (CTL_BRIEFING, Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO)),
+        (CTL_BRIEFING, Action::OptionsEvent(OptionsEvent::DisplayIntro)),
         (CTL_PREV_MESSAGES, Action::MainGameEvent(MainGameEvent::PreviousMessages)),
         (CTL_CHAT, Action::MainGameEvent(MainGameEvent::Chat)),
         (CTL_HIDDEN_UNITS, Action::MainGameEvent(MainGameEvent::ToggleHidden)),
@@ -1501,7 +1501,7 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
         let action = action_for_control_click(index, ButtonClick { shift: true, ..Default::default() });
         let event = match action.expect("bound button") {
             Action::MainGameEvent(e) => e.number(),
-            Action::OptionsEvent(e) => e,
+            Action::OptionsEvent(e) => e.number(),
             Action::SelectIdle { unit, shift: true } => unit.event(),
             other => panic!("slot {index} did not route its button-up event: {other:?}"),
         };

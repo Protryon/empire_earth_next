@@ -13,12 +13,7 @@ use super::nav::Model;
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::menu::main_game_options::{
-    OptionsHost, EE_SCREENS_GO_BRIEFING, EE_SCREENS_GO_EXIT, EE_SCREENS_GO_LOAD_SAVED_GAME,
-    EE_SCREENS_GO_LOAD_SCENARIO, EE_SCREENS_GO_PAUSE, EE_SCREENS_GO_PREVIOUS_MESSAGES, EE_SCREENS_GO_RESIGN,
-    EE_SCREENS_GO_RESTART, EE_SCREENS_GO_RETURN_TO_EDITOR, EE_SCREENS_GO_RETURN_TO_GAME, EE_SCREENS_GO_SAVE_GAME,
-    EE_SCREENS_GO_SETTINGS,
-};
+use crate::menu::main_game_options::{OptionsEvent, OptionsHost};
 
 /// Form 28 panel rectangle (`dbuiback.csv` `in_game_options_background`: fractional `[left, top, right, bottom]`).
 const PANEL_RECT: [f32; 4] = [0.2252816, 0.08347245, 0.77597, 0.5175292];
@@ -43,7 +38,7 @@ pub struct ButtonDef {
     pub key: &'static str,
     pub label_id: u32,
     pub help_id: u32,
-    pub event: u32,
+    pub event: OptionsEvent,
     pub default_visible: bool,
     /// Fractional `[left, top, right, bottom]` in `0.0..=1.0`.
     pub rect: [f32; 4],
@@ -56,7 +51,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "return_to_game",
         label_id: 7129,
         help_id: 8539,
-        event: EE_SCREENS_GO_RETURN_TO_GAME,
+        event: OptionsEvent::ReturnToGame,
         default_visible: true,
         rect: [0.3755, 0.4524, 0.6245, 0.4975],
     },
@@ -65,7 +60,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "resign",
         label_id: 7130,
         help_id: 8540,
-        event: EE_SCREENS_GO_RESIGN,
+        event: OptionsEvent::Resign,
         default_visible: true,
         rect: [0.2378, 0.3189, 0.4869, 0.3639],
     },
@@ -74,7 +69,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "pause_unpause",
         label_id: 7131,
         help_id: 8541,
-        event: EE_SCREENS_GO_PAUSE,
+        event: OptionsEvent::Pause,
         default_visible: true,
         rect: [0.2378, 0.3856, 0.4869, 0.4307],
     },
@@ -83,7 +78,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "restart_game",
         label_id: 7132,
         help_id: 8542,
-        event: EE_SCREENS_GO_RESTART,
+        event: OptionsEvent::Restart,
         default_visible: true,
         rect: [0.5131, 0.3189, 0.7622, 0.3639],
     },
@@ -92,7 +87,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "prev_messages",
         label_id: 7133,
         help_id: 8543,
-        event: EE_SCREENS_GO_PREVIOUS_MESSAGES,
+        event: OptionsEvent::PreviousMessages,
         default_visible: false,
         rect: [0.5131, 0.2354, 0.7622, 0.2805],
     },
@@ -101,7 +96,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "play_saved_game",
         label_id: 7059,
         help_id: 8544,
-        event: EE_SCREENS_GO_LOAD_SAVED_GAME,
+        event: OptionsEvent::LoadSavedGame,
         default_visible: true,
         rect: [0.5131, 0.2521, 0.7622, 0.2972],
     },
@@ -110,7 +105,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "play_scenario",
         label_id: 7082,
         help_id: 8545,
-        event: EE_SCREENS_GO_LOAD_SCENARIO,
+        event: OptionsEvent::LoadScenario,
         default_visible: true,
         rect: [0.5131, 0.3856, 0.7622, 0.4307],
     },
@@ -119,7 +114,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "save_game",
         label_id: 30618,
         help_id: 8546,
-        event: EE_SCREENS_GO_SAVE_GAME,
+        event: OptionsEvent::SaveGame,
         default_visible: true,
         rect: [0.2378, 0.2521, 0.4869, 0.2972],
     },
@@ -128,7 +123,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "game_briefing",
         label_id: 7146,
         help_id: 8547,
-        event: EE_SCREENS_GO_BRIEFING,
+        event: OptionsEvent::Briefing,
         default_visible: false,
         rect: [0.5131, 0.3689, 0.7622, 0.4140],
     },
@@ -137,7 +132,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "game_settings",
         label_id: 7060,
         help_id: 8548,
-        event: EE_SCREENS_GO_SETTINGS,
+        event: OptionsEvent::Settings,
         default_visible: true,
         rect: [0.3755, 0.1853, 0.6245, 0.2304],
     },
@@ -146,7 +141,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
         key: "exit_game",
         label_id: 7134,
         help_id: 8549,
-        event: EE_SCREENS_GO_EXIT,
+        event: OptionsEvent::Exit,
         default_visible: true,
         rect: [0.3755, 0.1018, 0.6245, 0.1469],
     },
@@ -156,7 +151,7 @@ pub const BUTTONS: [ButtonDef; 11] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
     /// A button was pressed (carries its `menu::main_game_options` event code).
-    Press(u32),
+    Press(OptionsEvent),
     /// Pointer entered (`true`) or left (`false`) button index `n`.
     Hover(usize, bool),
 }
@@ -205,8 +200,8 @@ impl Texts {
         let helps =
             BUTTONS.iter().map(|b| string(model.string_id(b.control).unwrap_or(b.help_id), sim_world)).collect();
         let visible = BUTTONS.map(|b| model.shown(b.control).unwrap_or(b.default_visible));
-        let in_editor =
-            model.trigger(BUTTONS[10].control, super::nav::Trigger::ButtonUp) == Some(EE_SCREENS_GO_RETURN_TO_EDITOR);
+        let in_editor = model.trigger(BUTTONS[10].control, super::nav::Trigger::ButtonUp)
+            == Some(OptionsEvent::ReturnToEditor.into());
         let user_paused = !model.label(BUTTONS[2].control).is_empty();
         Texts { labels, helps, visible, in_editor, user_paused }
     }
@@ -325,7 +320,7 @@ impl PauseMenu {
     }
 
     /// Handles a widget message; returns the `menu::main_game_options` event code when a button is pressed.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    pub fn update(&mut self, message: Message) -> Option<OptionsEvent> {
         match message {
             Message::Press(event) => {
                 self.help = None;
@@ -345,9 +340,9 @@ impl PauseMenu {
     }
 
     /// Resolves the screen event for button index `n` (Exit becomes Return to Editor in editor test mode).
-    pub(crate) fn event_for_button(&self, n: usize) -> u32 {
+    pub(crate) fn event_for_button(&self, n: usize) -> OptionsEvent {
         if n == 10 && self.texts.in_editor {
-            EE_SCREENS_GO_RETURN_TO_EDITOR
+            OptionsEvent::ReturnToEditor
         } else {
             BUTTONS[n].event
         }

@@ -34,7 +34,7 @@ use super::ui_db::UiDb;
 use crate::hud::main_game::{MainGameEvent, RallyTimer};
 use crate::hud::main_group::Behavior;
 use crate::input::hot_keys::IdleUnit;
-use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
+use crate::menu::main_game_options::OptionsEvent;
 
 /// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
 pub const FORM_MAIN_GAME: u32 = 11;
@@ -1849,7 +1849,7 @@ pub enum Action {
     /// Dispatch a `hud::main_game` event.
     MainGameEvent(MainGameEvent),
     /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
-    OptionsEvent(u32),
+    OptionsEvent(OptionsEvent),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
     /// Select the next idle citizen or military unit, adding it to the selection with Shift.
@@ -1911,7 +1911,7 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Acti
         CTL_DIPLOMACY => Action::MainGameEvent(MainGameEvent::Diplomacy),
         CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(MainGameEvent::CivBuilder),
         CTL_GAME_CLOCK => Action::MainGameEvent(MainGameEvent::ToggleClock),
-        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
+        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(OptionsEvent::DisplayIntro),
         CTL_PREV_MESSAGES => Action::MainGameEvent(MainGameEvent::PreviousMessages),
         CTL_CHAT => Action::MainGameEvent(MainGameEvent::Chat),
         CTL_HIDDEN_UNITS => Action::MainGameEvent(MainGameEvent::ToggleHidden),

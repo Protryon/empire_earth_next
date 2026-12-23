@@ -148,7 +148,7 @@ fn panel_stacks_over_gameplay_and_discards_labels_on_close() {
     assert_eq!(model.sound_values.0[0], Some(37));
     assert_eq!(
         nav::control_event(ScreenId::DebugSound, 0, nav::GameState::default()),
-        Some(debug_sound::EE_SCREENS_DSU_HIDE)
+        Some(debug_sound::EE_SCREENS_DSU_HIDE.into())
     );
     assert_eq!(nav.pop(&game), Some(ScreenId::DebugSound));
     assert!(nav.model_of(FORM).is_none());

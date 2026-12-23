@@ -3,11 +3,8 @@
 use super::{main_game_event_for, save_load_event_for, WON_STATS_OPEN};
 use crate::civilization::civ_builder::*;
 use crate::menu::campaign_editor::{EE_SCREENS_CE_CLOSE, EE_SCREENS_CE_OPEN};
-use crate::menu::chat::{
-    EE_SCREENS_CH_CANCEL, EE_SCREENS_CH_CLOSE, EE_SCREENS_CH_OPEN, EE_SCREENS_CL_CLOSE, EE_SCREENS_CL_MOUSE_PRESSED,
-    EE_SCREENS_CL_OPEN,
-};
-use crate::menu::diplomacy::EE_SCREENS_DS_OPEN;
+use crate::menu::chat::{ChatEvent, ChatLogEvent};
+use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::menus::EE_SCREENS_MAIN_OPEN;
 use crate::menu::post_game::{EE_SCREENS_PGS_CLOSE, EE_SCREENS_PGS_OPEN};
 use crate::menu::save_load::{EE_SCREENS_SCL_OPEN, EE_SCREENS_SPL_OPEN};
@@ -20,7 +17,7 @@ pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
 /// The chat log form's (`EECreateChatLogEvent`): its Close.
 fn chat_log_event_for(id: u32) -> u32 {
     match id {
-        213 => EE_SCREENS_CL_CLOSE,
+        213 => ChatLogEvent::Close.number(),
         _ => 0,
     }
 }
@@ -79,9 +76,9 @@ pub fn control_event_for(id: u32, screen_active: bool, in_editor: bool) -> u32 {
 pub fn form_event_for(id: u32) -> u32 {
     match id {
         1 => EE_SCREENS_MAIN_OPEN,
-        3 => EE_SCREENS_CH_OPEN,
-        4 => EE_SCREENS_CH_CLOSE,
-        5 | 6 => EE_SCREENS_CH_CANCEL,
+        3 => ChatEvent::Open.number(),
+        4 => ChatEvent::Close.number(),
+        5 | 6 => ChatEvent::Cancel.number(),
         WON_STATS_OPEN => EE_SCREENS_CPP_WNS_OPEN,
         7 => EE_SCREENS_SI_OPEN,
         10 => EE_SCREENS_SI_CLOSE,
@@ -90,11 +87,11 @@ pub fn form_event_for(id: u32) -> u32 {
         9 => EE_SCREENS_SS_OPEN,
         13 => EE_SCREENS_PGS_OPEN,
         14 => EE_SCREENS_PGS_CLOSE,
-        15 => EE_SCREENS_DS_OPEN,
+        15 => DiplomacyEvent::Open.number(),
         16 => EE_SCREENS_CE_OPEN,
         17 => EE_SCREENS_CE_CLOSE,
-        18 => EE_SCREENS_CL_OPEN,
-        19 | 20 => EE_SCREENS_CL_MOUSE_PRESSED,
+        18 => ChatLogEvent::Open.number(),
+        19 | 20 => ChatLogEvent::MousePressed.number(),
         _ => 0,
     }
 }

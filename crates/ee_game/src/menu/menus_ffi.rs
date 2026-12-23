@@ -7,6 +7,7 @@ use crate::iced_ui::nav::Model;
 use crate::ui_runtime::world_form::FormKey;
 use std::cell::RefCell;
 
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::menus::*;
 use crate::menu::single_player::EeScreensSinglePlayerSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
@@ -34,7 +35,7 @@ pub(crate) fn on_model<R: Default>(form: u32, f: impl FnOnce(&mut Model) -> R) -
 }
 
 /// `f` picks a line or a button on the model of the screen `form`: the event hung on it is queued for the UI thread.
-pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<u32>) {
+pub(crate) fn pick_on_model(form: u32, f: impl FnOnce(&mut Model) -> Option<MenuEvent>) {
     if let Some(event) = on_model(form, f) {
         crate::iced_ui::queue_nav_event(event);
     }
@@ -266,8 +267,23 @@ impl MenuHost for Form {
 }
 
 /// Dispatch a screen event on the retained world form or a model-backed menu.
-pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
+pub(crate) fn ee_screens_event(event: MenuEvent, form: Option<FormKey>, sim_world: &mut ee_sim::World) -> i32 {
     let mut host = Form(form);
+    let event = match event {
+        MenuEvent::Options(event) => {
+            return crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world);
+        }
+        MenuEvent::Chat(event) => return crate::menu::chat::input_event(&mut host, event, sim_world),
+        MenuEvent::ChatLog(event) => {
+            crate::menu::chat::log_event(&mut host, event, sim_world);
+            return 0;
+        }
+        MenuEvent::Diplomacy(event) => {
+            crate::menu::diplomacy::dispatch(&mut host, event, sim_world);
+            return 0;
+        }
+        MenuEvent::Numbered(number) => number,
+    };
     // (first: its posted loads' codes carry a slot in bits 16..23)
     if let Some(result) = crate::civilization::civ_choice_ffi::dispatch(event, sim_world) {
         return result;
@@ -298,15 +314,6 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     }
     if crate::lobby::lobby_form_ffi::dispatch(event, sim_world) {
         return 0;
-    }
-    if let Some(result) = crate::menu::main_game_options_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::chat_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
-    }
-    if let Some(result) = crate::menu::diplomacy_ffi::dispatch(&mut host, event, sim_world) {
-        return result;
     }
     if let Some(result) = crate::civilization::civ_builder_ffi::dispatch(event, sim_world) {
         return result;

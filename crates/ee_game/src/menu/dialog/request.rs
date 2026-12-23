@@ -3,6 +3,7 @@
 use super::Reply;
 use crate::iced_ui::nav::DeleteFile;
 use crate::lobby::lobby_form::LobbyPlayer;
+use crate::menu::main_game_options::OptionsEvent;
 
 /// A pending save owns its initial reference. Messages and editor actions have
 /// distinct owners, each responsible for releasing its own payload.
@@ -20,7 +21,7 @@ pub(crate) enum ScreenAnswer {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Question {
-    Options(u32),
+    Options(OptionsEvent),
     Campaign(u32),
     Scenario(u32),
     Civilization { which: i64, form: usize },

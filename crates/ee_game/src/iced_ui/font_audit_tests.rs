@@ -302,7 +302,7 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
     fn show_briefing(&mut self, _: &mut ee_sim::World) {}
     fn exit_game(&mut self, _: &mut ee_sim::World) {}
-    fn post_event(&mut self, _: u32) {}
+    fn post_event(&mut self, _: crate::menu::menu_event::MenuEvent) {}
 
     fn resign(&mut self) {}
     fn restart(&mut self) {}
@@ -339,12 +339,17 @@ impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
     }
     fn stop_options_blinking(&mut self) {}
     fn clear_hot_keys(&mut self) {}
-    fn add_hot_key(&mut self, _: u32, _: u32) {}
-    fn set_button_event(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
+    fn add_hot_key(&mut self, _: u32, _: crate::menu::main_game_options::OptionsEvent) {}
+    fn set_button_event(
+        &mut self,
+        _: crate::menu::main_game_options::Button,
+        _: crate::menu::main_game_options::OptionsEvent,
+    ) {
+    }
     fn show_button(&mut self, _: crate::menu::main_game_options::Button, _: bool) {}
     fn set_button_text(&mut self, _: crate::menu::main_game_options::Button, _: &[u8]) {}
     fn set_button_help(&mut self, _: crate::menu::main_game_options::Button, _: u32) {}
-    fn ask(&mut self, _: &[u8], _: u32) {}
+    fn ask(&mut self, _: &[u8], _: crate::menu::main_game_options::OptionsEvent) {}
     fn message(&mut self, _: &[u8]) {}
     fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::iced_ui::{nav, ScreenId};
+use crate::menu::menu_event::MenuEvent;
 use crate::menu::post_game::{dispatch_model, event_for_control, StatsServer, EE_SCREENS_PGS_OPEN};
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
@@ -461,7 +462,8 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
 
 #[test]
 fn summary_navigation_uses_the_original_control_events() {
-    let event = |control| nav::control_event(ScreenId::PostGame, control, nav::GameState::default());
+    let event =
+        |control| nav::control_event(ScreenId::PostGame, control, nav::GameState::default()).map(MenuEvent::number);
     for index in 0..7 {
         assert_eq!(event(34 + index), Some(event_for_control(144 + index)));
     }

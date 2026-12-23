@@ -18,25 +18,31 @@ const GOLDEN: &[u8] = include_bytes!("../golden_main_game_options.txt");
 /// The buttons' trigger (`lle/UIControl.h`).
 const BUTTON_UP: u32 = 0x3f0;
 
-fn event_name(event: u32) -> String {
+fn event_name(event: impl Into<MenuEvent>) -> String {
+    let event = match event.into() {
+        MenuEvent::Options(event) => event,
+        other => return format!("screen {}", other.number()),
+    };
     match event {
-        0 => "null",
-        EE_SCREENS_GO_RETURN_TO_GAME => "class EEUIEMGOEReturnToGame",
-        EE_SCREENS_GO_RESIGN => "class EEUIEMGOEResign",
-        EE_SCREENS_GO_RESTART => "class EEUIEMGOERestartGame",
-        EE_SCREENS_GO_RETURN_TO_EDITOR => "class EEUIEMGOEReturnToEditor",
-        EE_SCREENS_GO_LOAD_SAVED_GAME => "class EEUIEMGOELoadSavedGame",
-        EE_SCREENS_GO_SAVE_GAME => "class EEUIEMGOESaveGame",
-        EE_SCREENS_GO_PAUSE => "class EEUIEMGOEPauseGame",
-        EE_SCREENS_GO_PREVIOUS_MESSAGES => "class EEUIEMGOEPreviousMessages",
-        EE_SCREENS_GO_LOAD_SCENARIO | EE_SCREENS_GO_LOAD_SCENARIO_POSTED => "class EEUIEMGOELoadScenario",
-        EE_SCREENS_GO_BRIEFING => "class EEUIEMGOEGameBriefing",
-        EE_SCREENS_GO_SETTINGS => "class EEUIEMGOEGameSettings",
-        EE_SCREENS_GO_EXIT => "class EEUIEMGOEExitGame",
-        EE_SCREENS_GO_OPEN => "class EEUIEMGOEOpenOptionsScreen",
-        EE_SCREENS_GO_CLOSE => "class EEUIEMGOECloseOptions",
-        EE_SCREENS_GO_DISPLAY_INTRO => "class EEUIEMGDisplayScenarioIntro",
-        other => return format!("screen {other}"),
+        OptionsEvent::ReturnToGame => "class EEUIEMGOEReturnToGame",
+        OptionsEvent::Resign => "class EEUIEMGOEResign",
+        OptionsEvent::Restart => "class EEUIEMGOERestartGame",
+        OptionsEvent::ReturnToEditor => "class EEUIEMGOEReturnToEditor",
+        OptionsEvent::LoadSavedGame => "class EEUIEMGOELoadSavedGame",
+        OptionsEvent::SaveGame => "class EEUIEMGOESaveGame",
+        OptionsEvent::Pause => "class EEUIEMGOEPauseGame",
+        OptionsEvent::PreviousMessages => "class EEUIEMGOEPreviousMessages",
+        OptionsEvent::LoadScenario | OptionsEvent::LoadScenarioPosted => "class EEUIEMGOELoadScenario",
+        OptionsEvent::Briefing => "class EEUIEMGOEGameBriefing",
+        OptionsEvent::Settings => "class EEUIEMGOEGameSettings",
+        OptionsEvent::Exit => "class EEUIEMGOEExitGame",
+        OptionsEvent::Open => "class EEUIEMGOEOpenOptionsScreen",
+        OptionsEvent::Close => "class EEUIEMGOECloseOptions",
+        OptionsEvent::DisplayIntro => "class EEUIEMGDisplayScenarioIntro",
+        OptionsEvent::ResignYes
+        | OptionsEvent::RestartYes
+        | OptionsEvent::ReturnToEditorYes
+        | OptionsEvent::ExitYes => return format!("screen {}", event.number()),
     }
     .to_string()
 }
@@ -61,10 +67,10 @@ struct World {
     flags: (bool, bool),
     saved: u32,
     string_id: u32,
-    triggers: BTreeMap<(u32, u32), u32>,
-    hot_key: u32,
-    posted: VecDeque<u32>,
-    yes: u32,
+    triggers: BTreeMap<(u32, u32), OptionsEvent>,
+    hot_key: Option<OptionsEvent>,
+    posted: VecDeque<MenuEvent>,
+    yes: Option<OptionsEvent>,
 }
 
 impl World {
@@ -102,7 +108,7 @@ impl OptionsHost for World {
     fn exit_game(&mut self, _world: &mut ee_sim::World) {
         self.line("  exitgame".into());
     }
-    fn post_event(&mut self, event: u32) {
+    fn post_event(&mut self, event: MenuEvent) {
         self.line(format!("  postevent {} 999", event_name(event)));
         self.posted.push_back(event);
     }
@@ -160,13 +166,13 @@ impl OptionsHost for World {
     }
     fn clear_hot_keys(&mut self) {
         self.line("  removehotkeys 28".into());
-        self.hot_key = 0;
+        self.hot_key = None;
     }
-    fn add_hot_key(&mut self, key: u32, event: u32) {
+    fn add_hot_key(&mut self, key: u32, event: OptionsEvent) {
         self.line(format!("  hotkey 28 {key} 32767 32767 32767 {} null null null 0 0", event_name(event)));
-        self.hot_key = event;
+        self.hot_key = Some(event);
     }
-    fn set_button_event(&mut self, button: Button, event: u32) {
+    fn set_button_event(&mut self, button: Button, event: OptionsEvent) {
         self.line(format!("  trigger {} {BUTTON_UP} {}", button.control(), event_name(event)));
         self.triggers.insert((button.control(), BUTTON_UP), event);
     }
@@ -181,9 +187,9 @@ impl OptionsHost for World {
         self.string_id = id;
     }
 
-    fn ask(&mut self, text: &[u8], yes: u32) {
+    fn ask(&mut self, text: &[u8], yes: OptionsEvent) {
         self.line(format!("  question '{}' 1 999 1 0", String::from_utf8_lossy(text)));
-        self.yes = yes;
+        self.yes = Some(yes);
     }
     fn message(&mut self, text: &[u8]) {
         self.line(format!("  display '{}' 1 999 0 1", String::from_utf8_lossy(text)));
@@ -243,17 +249,17 @@ fn golden_main_game_options() {
         *kinds.entry(kind).or_default() += 1;
         w.out.clear();
         let event = match action[0].as_str() {
-            "open" => Some(EE_SCREENS_GO_OPEN),
-            "hotkey" => Some(w.hot_key),
-            "close" => Some(EE_SCREENS_GO_CLOSE),
-            "intro" => Some(EE_SCREENS_GO_DISPLAY_INTRO),
+            "open" => Some(OptionsEvent::Open),
+            "hotkey" => w.hot_key,
+            "close" => Some(OptionsEvent::Close),
+            "intro" => Some(OptionsEvent::DisplayIntro),
             "posted" => {
-                let e = w.posted.pop_front().unwrap();
-                (!event_name(e).starts_with("screen")).then_some(e)
+                let MenuEvent::Options(event) = w.posted.pop_front().unwrap() else { panic!("case {n}") };
+                Some(event)
             }
             "yes" => {
-                let yes = std::mem::take(&mut w.yes);
-                assert!(dispatch(&mut w, &state, yes, sim_world).is_some());
+                let yes = w.yes.take().unwrap();
+                dispatch(&mut w, &state, yes, sim_world);
                 None
             }
             "fire" => {
@@ -267,7 +273,7 @@ fn golden_main_game_options() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), name, "case {n}");
             }
-            let result = dispatch(&mut w, &state, e, sim_world).unwrap();
+            let result = dispatch(&mut w, &state, e, sim_world);
             w.line(format!("  result {result}"));
         }
         let after = format!(
