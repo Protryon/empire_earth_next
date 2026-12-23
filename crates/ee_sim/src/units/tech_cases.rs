@@ -540,8 +540,9 @@ pub(super) enum GateResearch {
 
 #[cfg(not(test))]
 impl super::player::PlayerQuery for GateResearch {
-    // No node is returned if placement must run first. It may update the tree.
-    type Output = Option<TechNodeId>;
+    /// None if placement must run first: it may update the tree. Else the space gates' technology (none: a mod left it
+    /// out).
+    type Output = Option<Option<TechNodeId>>;
     fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         if matches!(self, Self::BeforePlacement)
             && world.editor.active
@@ -551,14 +552,13 @@ impl super::player::PlayerQuery for GateResearch {
         }
         let owner = world.player_id_of_addr(PlayerHandle::opt_raw(player)).and_then(|id| world.player(id));
         let tree = owner.and_then(|pl| pl.objects.mTechnologies);
-        let node = tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32));
-        Some(node.expect("a live tech node"))
+        Some(tree.and_then(|t| world.tech().tree_get(t, T::kTechGateSpace as i32)))
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn space_gates(world: &crate::World, node: TechNodeId, class: Option<UnitClassHandle>) -> bool {
-    world.tech_available(node)
+pub(crate) fn space_gates(world: &crate::World, node: Option<TechNodeId>, class: Option<UnitClassHandle>) -> bool {
+    node.is_some_and(|node| world.tech_available(node))
         && world
             .unit_classes()
             .by_handle(class)

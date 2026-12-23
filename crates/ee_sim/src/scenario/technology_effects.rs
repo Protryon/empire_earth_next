@@ -252,7 +252,8 @@ pub(super) fn advance_technology(
     let research = match phase {
         TechnologyPhase::Begin(TechnologyChange::Remove) => {
             let id = require_tree();
-            let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
+            // (a scenario may name a technology that a mod left out)
+            let node = world.tech().tree_get(id, technology)?;
             let data = &world.tech().node_data(node).expect("live node data").fields;
             if data.mMakesUnit {
                 if let Some(class) =
@@ -279,7 +280,7 @@ pub(super) fn advance_technology(
         TechnologyPhase::MediaLoaded => true,
     };
     let id = require_tree();
-    let node = world.tech().tree_get(id, technology).expect("the tree's tech node");
+    let node = world.tech().tree_get(id, technology)?;
     if matches!(phase, TechnologyPhase::MediaLoaded) {
         world.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true;
     } else {
