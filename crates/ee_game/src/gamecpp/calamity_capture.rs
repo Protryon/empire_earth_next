@@ -1016,7 +1016,7 @@ mod tests {
         let words = |events: &mut Events| {
             let mut r = Record::default();
             events.drain_into(&mut r);
-            r.0.chunks_exact(4).map(|b| i32::from_le_bytes(b.try_into().unwrap())).collect::<Vec<_>>()
+            r.0.as_chunks::<4>().0.iter().map(|&b| i32::from_le_bytes(b)).collect::<Vec<_>>()
         };
         assert_eq!(words(&mut capture.open().update), [1, 4, 5, 6, 0, 0]);
         assert_eq!(words(&mut capture.open().start), [0]);
