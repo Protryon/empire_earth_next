@@ -49021,3 +49021,9 @@ first, its stack walk can fault again before ASan can resolve the original acces
   answer sent the builder's civilization to the other file.
 - **Fix:** the question carries its file, and the record is gone (`civilization/saved_file.rs`).
 - **A question carries what its answer needs.** Anything it leaves in shared state can change before the answer.
+## A new host that left while players were still coming back did not get out of its game (2026-12-23)
+
+- **Seen:** a test that stopped a server during that wait hung. A game's new host waits up to 20 s for the others.
+- **Why:** the server's main thread took the event that tells it to end and, in that state only, did nothing with it. The
+  event was gone then, and `Server::stop_threads` waits for the thread without a limit.
+- **Fix:** the thread ends in every state. Its other thread, the client's two and the lag simulator's have no such state.
