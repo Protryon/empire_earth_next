@@ -1,0 +1,5 @@
+seed,seat,policy,start_ms,end_ms,matched_ticks,accepted,unknown,disconnected,moving,boats,spots,first_disconnected_ms,beyond_30
+1002,2,control,2700232,7261916,5343,45,0,20,14,6,1,3477140,20
+1002,2,fishsea,2700232,7973276,6175,19,0,0,0,0,0,,0
+1004,1,control,2700232,9000131,7376,3149,0,2670,363,25,3,4755968,1187
+1004,1,fishsea,2700232,9000131,7376,1909,0,0,0,0,0,,1858

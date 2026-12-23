@@ -13,6 +13,7 @@ use crate::input::camera::CameraEvent;
 use crate::input::mouse_modes::*;
 use crate::rts::mouse::PointerShape;
 use crate::ui_runtime::cpp_events::ScreenEvent;
+use ee_sim::game_ids::EESoundID;
 use ee_sim::World;
 
 /// The recorded calls. 130 and 141 are retired and never asked.

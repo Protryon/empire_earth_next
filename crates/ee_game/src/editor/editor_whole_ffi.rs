@@ -37,12 +37,6 @@ impl ActionHost for Host<'_> {
     fn localize(&mut self, job: &crate::editor::editor_selt::Localization, world: &mut World) {
         crate::editor::editor_selt_ffi::run_localization(job, self.world(), world);
     }
-    fn retain_save(&mut self, save: usize) {
-        crate::gamecpp::game_actions_cpp_host::retain(save);
-    }
-    fn release_save(&mut self, save: usize, world: &mut World) {
-        crate::gamecpp::game_actions_cpp_host::release(save, world);
-    }
 
     fn exit_editor(&mut self, test: bool, world: &mut World) {
         run_form_command(FormCommand::Exit { test }, world);
@@ -282,7 +276,7 @@ impl ActionHost for Host<'_> {
 
 impl SewActionRef {
     pub(crate) fn new(owner: usize, kind: SewKind) -> Self {
-        Self::from_action(SewAction::new(&mut Host::default(), owner, kind))
+        Self::from_action(SewAction { owner, kind })
     }
 
     /// Run only after the queue can resolve the action's owner.
@@ -292,12 +286,6 @@ impl SewActionRef {
 
     pub(crate) fn run(&self, owner: &WorldCell, world: &mut World) {
         self.with(|a| a.run(&mut Host(self.placement(), Some(owner)), world));
-    }
-
-    pub(crate) fn free(&self, world: &mut World) {
-        if let Some(action) = self.take() {
-            action.free(&mut Host::default(), world);
-        }
     }
 
     pub(crate) fn rotate(&self, yaw: f32) {

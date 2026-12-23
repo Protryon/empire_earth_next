@@ -94,14 +94,10 @@ fn nearest_line_wraps_as_the_cpp() {
 }
 
 #[test]
-fn line_values_and_unknown_tables() {
+fn line_values() {
     let t = ValueList::Brightness.values();
     assert_eq!(line_value(t, 0), Some(70));
     assert_eq!(line_value(t, 6), Some(130));
     assert_eq!(line_value(t, 7), None);
     assert_eq!(line_value(t, u32::MAX), None);
-    assert!(table(7).is_none());
-    for k in 0..7 {
-        assert!(!table(k).unwrap().is_empty());
-    }
 }

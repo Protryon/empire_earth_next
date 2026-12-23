@@ -1,6 +1,6 @@
 //! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer};
+use crate::menu::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameEvent, PostGameHost, StatsServer, Tab};
 use crate::menu::post_game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, sgvw};

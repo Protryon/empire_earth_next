@@ -123,8 +123,8 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "new" => {
-                k = Keyboard::new(None, Some(&devices[0]), 0, window);
-                m = Mouse::new(Some(&devices[1]));
+                k = Keyboard::new(None, Some(&mut devices[0]), 0, window);
+                m = Mouse::new(Some(&mut devices[1]));
                 None
             }
             "kb" if f.len() == 1 => None,
@@ -137,11 +137,11 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
             }
             "ev" => {
                 let wheel = f32::from_bits(u32::from_str_radix(f[6], 16).unwrap());
-                let (kd, md) = (Some(&devices[0]), Some(&devices[1]));
+                let [kd, md] = &mut devices;
                 if let Some(e) =
                     DeviceEvent::from_platform(num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]), wheel)
                 {
-                    handle_event(kd, md, e);
+                    handle_event(Some(kd), Some(md), e);
                 }
                 None
             }
@@ -157,31 +157,31 @@ fn replay(text: &str) -> (usize, usize, Option<String>) {
                 None
             }
             "kref" => {
-                k.refresh(Some(&devices[0]), time, window);
+                k.refresh(Some(&mut devices[0]), time, window);
                 None
             }
             "kres" => {
-                k.resume(Some(&devices[0]), time, window);
+                k.resume(Some(&mut devices[0]), time, window);
                 None
             }
             "ksus" => {
-                k.suspend(Some(&devices[0]));
+                k.suspend(Some(&mut devices[0]));
                 None
             }
             "mref" => {
-                m.refresh(Some(&devices[1]), time, window);
+                m.refresh(Some(&mut devices[1]), time, window);
                 None
             }
             "mxy" => {
-                m.refresh_xy(Some(&devices[1]));
+                m.refresh_xy(Some(&mut devices[1]));
                 None
             }
             "mres" => {
-                m.resume(Some(&devices[1]));
+                m.resume(Some(&mut devices[1]));
                 None
             }
             "msus" => {
-                m.suspend(Some(&devices[1]));
+                m.suspend(Some(&mut devices[1]));
                 None
             }
             "mbuf" => {

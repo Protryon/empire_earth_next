@@ -568,21 +568,19 @@ pub(crate) fn move_technology(
     sim_world: &mut ee_sim::World,
 ) {
     let from_enabled = arrow.moves_from_enabled();
-    let Some((lists, owner, _, _)) = crate::editor::editor_form_ffi::technologies(form) else { return };
+    let Some((lists, ..)) = crate::editor::editor_form_ffi::technologies(form) else { return };
     let list = &lists[usize::from(!from_enabled)];
     let selected = list.selected.map_or(-1, |i| i as i32);
     let count = list.ids.len();
     let Some([first, last]) = arrow.range(count as i32, selected) else { return };
-    let player = owner as i32;
-    if (0..16).contains(&player) {
-        sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
-    }
+    sea_new_and_release(SewKind::TechTree { first, last, left: from_enabled }, sim_world);
 }
 
 pub(crate) fn sh_tree_mark_player(tree: usize, sim_world: &ee_sim::World) {
     // SetPlayer records the owner's ID in the tree, including on reset and copy.
-    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex, sim_world) as u32;
-    se_player_call(|tab, _| tab.mark_changed(pid, false));
+    let pid = crate::tech_tree::objects::with_tree(tree, |t| t.mPlayerIndex, sim_world);
+    let Some(player) = usize::try_from(pid).ok().and_then(ee_sim::ids::PlayerId::from_index) else { return };
+    se_player_call(|tab, _| tab.mark_changed(player, false));
 }
 
 pub(crate) fn remove_cargo(shell: Option<FormKey>, sim_world: &mut ee_sim::World) {

@@ -1,0 +1,8 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1004,4 +1004,5 @@
+         local u = M.unit(id)
+         if u ~= nil and (u.amount or 0) > 0 and same_sea(sea, u)
++            and d2(dock.x, dock.y, u.x, u.y) <= 900
+             and not (memory.spears and exposed_fish(u)) then
+             list[#list + 1] = u
