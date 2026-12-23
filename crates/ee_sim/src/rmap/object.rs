@@ -19,7 +19,7 @@ use ee_base::plat_core::utf8;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGameLists, EeRmapGamePlayer, EeRmapGameRadii,
     EeRmapGameRegion, EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName,
@@ -286,11 +286,16 @@ pub struct World<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
     pub game: &'a dyn MapGame,
     pub players: &'a [Option<PlayerHandle>],
-    /// the `EEMap*` (for the unit utilities' handles)
-    pub map: usize,
+    /// The map the generator fills; `None` in tests without one.
+    pub map: Option<MapHandle>,
 }
 
 impl World<'_> {
+    /// The generated map, also while the editor shows another one.
+    fn source(&self) -> MapSource {
+        MapSource::Installed(MapHandle::opt_u64(self.map))
+    }
+
     fn complete_building(&self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
         crate::units::cu_body::game::complete_building(self.owner, unit, false, false, sim_world);
@@ -348,8 +353,8 @@ struct Surface<'a> {
 }
 
 impl<'a> Surface<'a> {
-    fn installed(world: &'a mut crate::World, installed: u64) -> Option<Self> {
-        let active = world.map().is_some_and(|map| map.as_handle() == installed);
+    fn installed(world: &'a mut crate::World, installed: Option<MapHandle>) -> Option<Self> {
+        let active = world.map().is_some_and(|map| map.key() == installed);
         Some(Self { map: world.map_by_handle_mut(installed)?, active })
     }
 }
@@ -359,7 +364,7 @@ impl<'a> Surface<'a> {
 pub struct HeightScan<'a> {
     pass: super::game::HeightPass<'a>,
     next: [u32; 2],
-    installed: u64,
+    installed: Option<MapHandle>,
 }
 
 impl HeightScan<'_> {
@@ -369,7 +374,7 @@ impl HeightScan<'_> {
 }
 
 pub struct StartPoint {
-    installed: u64,
+    installed: Option<MapHandle>,
     position: Option<[f32; 2]>,
     characteristics: Option<u32>,
 }
@@ -424,23 +429,20 @@ impl PassHost<'_> {
         let mut run = |map: Option<&crate::world::Map>| {
             pass(&mut TilePass { map, water_points: self.water_points, noted: sim_world })
         };
-        MapSource::Installed(self.world.map as u64)
-            .read(self.world.owner, |_, map| run(Some(map)), sim_world)
-            .unwrap_or_else(|| run(None))
+        self.world.source().read(self.world.owner, |_, map| run(Some(map)), sim_world).unwrap_or_else(|| run(None))
     }
 }
 
 impl Tiles for PassHost<'_> {
     fn tile(&self, x: u32, y: u32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
-        MapSource::Installed(self.world.map as u64)
-            .read(self.world.owner, |_, map| Tiles::tile(map, x, y, sim_world), sim_world)
-            .flatten()
+        self.world.source().read(self.world.owner, |_, map| Tiles::tile(map, x, y, sim_world), sim_world).flatten()
     }
 }
 
 impl GameHost for PassHost<'_> {
     fn interior_tile(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Option<EeRmapGameTile> {
-        MapSource::Installed(self.world.map as u64)
+        self.world
+            .source()
             .read(
                 self.world.owner,
                 |_, map| {
@@ -452,7 +454,8 @@ impl GameHost for PassHost<'_> {
             .flatten()
     }
     fn next_texture(&mut self, game: &Game, scan: &mut PaintScan, sim_world: &crate::World) -> Option<([u32; 2], i32)> {
-        MapSource::Installed(self.world.map as u64)
+        self.world
+            .source()
             .read(
                 self.world.owner,
                 |_, map| scan.next_texture(game, map, |x, y| map.terrain.z(x, y), sim_world),
@@ -538,7 +541,7 @@ impl GameHost for PassHost<'_> {
         let world = self.world;
         let mut line = WallLine { tiles: wall_line_tiles(sim_world, start, end), ..Default::default() };
         // Each building can change both occupancy and the class of the next piece.
-        let source = MapSource::Installed(world.map as u64);
+        let source = world.source();
         while let Some(([x, y], corner, profile)) =
             source.read(world.owner, |w, map| line.next_piece(w, map, player, class), sim_world).flatten()
         {
@@ -547,9 +550,9 @@ impl GameHost for PassHost<'_> {
             world.complete_building(unit.complex, sim_world);
             line.placed.push([x, y]);
             // Completion can reshape the tile, so sample its slope afterwards.
-            shape_wall(world.owner, unit.complex, world.map as u64, ([x, y], corner), sim_world);
+            shape_wall(world.owner, unit.complex, world.map, ([x, y], corner), sim_world);
         }
-        make_wall_junctions(world.owner, &line.existing, &line.placed, player, world.map as u64, sim_world);
+        make_wall_junctions(world.owner, &line.existing, &line.placed, player, world.map, sim_world);
     }
 }
 
@@ -600,8 +603,16 @@ fn create_unit(
         PlacementClass::Wall(kind) => (kind.handle, kind),
     };
     let (point, tile) = site.coordinates();
-    let unit =
-        uc_create::place_pending_unit(&mut game, selected, player, point, tile, world.map as u64, heading, sim_world);
+    let unit = uc_create::place_pending_unit(
+        &mut game,
+        selected,
+        player,
+        point,
+        tile,
+        MapHandle::opt_u64(world.map),
+        heading,
+        sim_world,
+    );
     crate::units::cu_fwd_view::release_and_read_in(world.owner, unit, views::Placement::read, sim_world)
         .unwrap_or_default()
 }
@@ -693,7 +704,7 @@ impl WallLine {
 /// Junctions and wall shaping, including the note 76 capture, run after the map borrow.
 #[cfg(not(test))]
 mod walls {
-    use crate::ids::{PlayerHandle, UnitHandle};
+    use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
     use crate::units::uu;
     use crate::units::uu_host::Session;
     use crate::units::uu_tiles::Tile;
@@ -703,27 +714,27 @@ mod walls {
         units: &[UnitHandle],
         placed: &[Tile],
         player: Option<PlayerHandle>,
-        map: u64,
+        map: Option<MapHandle>,
         sim_world: &mut crate::World,
     ) {
         let units: Vec<u64> = units.iter().map(|unit| unit.raw_u64()).collect();
-        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, map, sim_world)
+        uu::make_wall_junctions(&mut Session(owner), &units, placed, player, MapHandle::opt_u64(map), sim_world)
     }
     pub fn shape_wall(
         owner: &dyn crate::world::game_hooks::GameWorld,
         complex: Option<UnitHandle>,
-        map: u64,
+        map: Option<MapHandle>,
         piece: (Tile, i32),
         sim_world: &mut crate::World,
     ) {
-        crate::units::uu_ffi::shape_wall_in(owner, complex, map, piece, sim_world);
+        crate::units::uu_ffi::shape_wall_in(owner, complex, MapHandle::opt_u64(map), piece, sim_world);
     }
 }
 
 /// The tests run no C++.
 #[cfg(test)]
 mod walls {
-    use crate::ids::{PlayerHandle, UnitHandle};
+    use crate::ids::{MapHandle, PlayerHandle, UnitHandle};
     use crate::units::uu_tiles::Tile;
 
     pub fn make_wall_junctions(
@@ -731,7 +742,7 @@ mod walls {
         _: &[UnitHandle],
         _: &[Tile],
         _: Option<PlayerHandle>,
-        _: u64,
+        _: Option<MapHandle>,
         _sim_world: &mut crate::World,
     ) {
         panic!("no C++ in the tests (make_wall_junctions)")
@@ -739,7 +750,7 @@ mod walls {
     pub fn shape_wall(
         _: &dyn crate::world::game_hooks::GameWorld,
         _: Option<UnitHandle>,
-        _: u64,
+        _: Option<MapHandle>,
         _: (Tile, i32),
         _sim_world: &mut crate::World,
     ) {
@@ -824,7 +835,7 @@ impl RandomMap {
         self.features.clear();
     }
 
-    pub fn bind(&mut self, world: &mut crate::World, installed: u64) -> GridLayout {
+    pub fn bind(&mut self, world: &mut crate::World, installed: Option<MapHandle>) -> GridLayout {
         self.bind_script_tables(world);
         let Some(map) = world.map_by_handle(installed) else {
             self.tile_unit = 0.;
@@ -1153,7 +1164,7 @@ impl RandomMap {
         }
     }
 
-    pub fn heights(&mut self, installed: u64) -> HeightScan<'_> {
+    pub fn heights(&mut self, installed: Option<MapHandle>) -> HeightScan<'_> {
         HeightScan {
             installed,
             next: [0, 0],
@@ -1190,7 +1201,7 @@ impl RandomMap {
         self.pass(world, |g, host| g.place_objects(host, sim_world));
     }
 
-    pub fn start_point(&self, installed: u64, player: u32, complete: bool) -> StartPoint {
+    pub fn start_point(&self, installed: Option<MapHandle>, player: u32, complete: bool) -> StartPoint {
         let position = (player > 0).then(|| {
             let p = self.players[player as usize - 1].position;
             [p.x, p.y]
@@ -1344,7 +1355,7 @@ mod tests {
             owner: &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
             game: &TestGame { hostile: false },
             players: &[0, 41, 52].map(PlayerHandle::from_raw),
-            map: 0,
+            map: None,
         };
         let hostile = World { game: &TestGame { hostile: true }, ..allied };
         let mut map = RandomMap::default();
@@ -1388,7 +1399,7 @@ mod tests {
         map.reset_grid(4);
         let (i, _) = map.take_next_tile(1.0).unwrap();
         map.set_grid_slot(1, 1, Some(i));
-        let installed = arena.install_map(map) as usize;
+        let installed = MapHandle::from_u64(arena.install_map(map));
         let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(arena));
         let mut host = PassHost {
             world: World { owner, game: &TestGame { hostile: false }, players: &[], map: installed },
@@ -1398,17 +1409,17 @@ mod tests {
         let other = owner.update(|w| w.install_map(Box::new(crate::world::Map::new(1.0))));
         let mut generator = RandomMap::default();
         generator.terrain_names.push((b"Space".to_vec(), 17));
-        let layout = owner.update(|w| generator.bind(w, installed as u64));
+        let layout = owner.update(|w| generator.bind(w, installed));
         assert_eq!(layout.height(), 7);
         generator.initialize_values(&layout, 71, 4, 2, 5);
         assert_eq!((generator.sc.maximum_x, generator.sc.maximum_y), (16, 14));
         assert_eq!((generator.sc.player_count, generator.sc.start_epoch, generator.sc.map_size), (3, 2, 5));
         let grid = layout.dimensions;
         let start = |position, characteristics| {
-            owner.update(|w| StartPoint { installed: installed as u64, position, characteristics }.publish(w))
+            owner.update(|w| StartPoint { installed, position, characteristics }.publish(w))
         };
         let set_height =
-            || owner.update(|w| Surface::installed(w, installed as u64).map(|mut s| s.set_tile_height(1, 1, 7.5)));
+            || owner.update(|w| Surface::installed(w, installed).map(|mut s| s.set_tile_height(1, 1, 7.5)));
         assert_eq!((grid.l195610, grid.l195614, grid.size), (7, 8, 2));
         assert_eq!(generator.space_terrain, 17);
         assert_eq!(generator.classes.len(), 1);
@@ -1421,7 +1432,7 @@ mod tests {
         set_height().unwrap();
         assert_eq!(owner.update(|sim_world| host.tile(1, 1, sim_world)).unwrap().height, 7.5);
         assert!(owner.update(|sim_world| host.tile(u32::MAX, 0, sim_world)).is_none());
-        owner.update(|w| w.remove_map(installed as u64)).unwrap();
+        owner.update(|w| w.remove_map(installed)).unwrap();
         assert!(owner.update(|sim_world| host.tile(0, 0, sim_world)).is_none());
         assert!(owner.update(|sim_world| host.terrain_pass(|grid| grid.tile(0, 0, sim_world), sim_world)).is_none());
         assert!(set_height().is_none());

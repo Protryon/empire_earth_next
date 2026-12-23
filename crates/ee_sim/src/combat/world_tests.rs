@@ -439,7 +439,7 @@ fn the_path_window_is_the_two_tiles_grown_by_twice_the_sight() {
     assert_eq!(
         path,
         AttackPath {
-            map: 0,
+            map: None,
             from: (10, 10),
             to: (20, 14),
             window: EePathWindow { top: 0, left: 0, bottom: 24, right: 24 },
@@ -468,7 +468,7 @@ fn the_sight_sets_the_margin_when_beyond_the_range_and_a_big_target_its_nearest_
     assert_eq!(
         path,
         AttackPath {
-            map: 0,
+            map: None,
             from: (10, 10),
             to: (19, 13),
             window: EePathWindow { top: 4, left: 4, bottom: 19, right: 25 },
