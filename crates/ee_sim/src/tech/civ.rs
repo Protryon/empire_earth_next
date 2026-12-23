@@ -470,7 +470,8 @@ impl CivTables {
         }
         // std::sort by index (the premade indices are distinct: a stable sort gives its order)
         civs.sort_by_key(|c| c.mIndex);
-        for c in civs {
+        // (a row without a file is one that a mod took out)
+        for c in civs.into_iter().filter(|c| c.mFileName[0] != 0) {
             if !self.eras.contains(&c.mEraNameID) {
                 self.eras.push(c.mEraNameID);
             }

@@ -1,0 +1,30 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -958,4 +958,27 @@
+     end
+     local cands = candidates(g, cx, cy, radius)
++    local cap = view.claim_range or 0
++    if full_post and g.task == "defend" and not g.sea and (g.role == "army" or g.role == "pool")
++        and #cands > 0 and tx >= 0 and cap > 0 and near(g.x, g.y, tx, ty, cap) then
++        local towers, keep, dropped = nil, 1, 0
++        for j, c in ipairs(cands) do
++            local outside = not near(c.u.x, c.u.y, tx, ty, cap)
++            if outside and not towers then
++                towers = defences_near(tx, ty, M.LEASH_SCAN, 1)
++            end
++            if outside and defended(towers, c.u.x, c.u.y) then
++                cands.protected = cands.protected or {}
++                cands.protected[c.u.id] = true
++                dropped = dropped + 1
++            else
++                cands[keep] = c
++                keep = keep + 1
++            end
++        end
++        if dropped > 0 then
++            for j = keep, #cands do cands[j] = nil end
++            print(string.format("classic_lua guard.cover id=%d dropped=%d left=%d", g.id, dropped, #cands))
++        end
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

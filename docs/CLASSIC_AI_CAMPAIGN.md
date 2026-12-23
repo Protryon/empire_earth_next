@@ -1,12 +1,30 @@
 # Classic AI campaign
 
+## Guarding the full post
+
+From Copper, Classic's land guards now search their whole
+assigned radius when standing on the post. They could
+previously lose sight of a target on the last step home.
+In [32 paired starts](CLASSIC_GUARD_RANGE.md), citizen
+combat deaths fell from 1,612 to 1,335. Classic finished
+with 50 more workers, 160 more soldiers and 58,292 more
+deposits overall. The second set lost 59 workers from
+the final count despite fewer combat deaths. Outcomes
+were unchanged. Town attacks cost more troops and killed
+more enemy citizens. Limiting pursuits into [enemy tower
+range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
+map but cost 33 more citizen deaths across six starts.
+The pursuit limits remain experimental.
+
 ## Simulator timing
 
-On [two longer replays](CLASSIC_REPLAY_TIMING.md) from
-minute 45 the earlier simulator changes improved throughput
-by 31.7%. Four late saves comparing `340e483175` with
-`6b139ebb8a` showed a 0.17% difference. All 93,808
-communication checks matched across both studies.
+On [four late saves](CLASSIC_REPLAY_TIMING.md), `1b1cb2f7f6`
+improved simulation throughput 1.47% over `6b139ebb8a`.
+Average peak memory fell from 189 to 165 MiB. The previous
+comparison with `340e483175` showed a 0.17% difference.
+Earlier simulator changes helped 31.7% on two longer games
+from minute 45. All 163,408 communication checks matched
+across the three studies.
 
 ## Attacking a working mine
 
