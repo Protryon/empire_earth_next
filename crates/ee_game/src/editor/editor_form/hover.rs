@@ -2,7 +2,9 @@
 use super::*;
 use crate::editor::editor_map::MapRow;
 use crate::editor::editor_players::{DiplomacyGrid, PlayerPage};
+use crate::editor::editor_tsubs::TriggerSubScreen;
 use crate::editor::editor_unit::UnitPalette;
+use ee_base::string_ids;
 
 fn strip_help(x: i32, y: i32) -> Option<i64> {
     let inside = |left: i32, top: i32| (left..left + 32).contains(&x) && (top..top + 32).contains(&y);
@@ -10,7 +12,7 @@ fn strip_help(x: i32, y: i32) -> Option<i64> {
         return Some(tab.help.into());
     }
     if inside(CIV_LEFT as i32, 735) {
-        return Some(EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL.into());
+        return Some(string_ids::IDS_CIVILIZATION_BUILDER_TOOL.into());
     }
     TOOLBAR_BUTTONS.iter().find(|b| inside(b.x as i32, b.y as i32)).map(|b| b.help.into())
 }
@@ -30,7 +32,7 @@ impl EditorModel {
             return Some(help);
         }
         match tab {
-            EditorPage::Map => MapRow::ALL.into_iter().find_map(|row| {
+            EditorPage::Map => MapRow::all().find_map(|row| {
                 if row.help_id() == 0 || !row.visible(&self.map, self.map_mode) {
                     return None;
                 }
@@ -48,9 +50,7 @@ impl EditorModel {
                 .and_then(|control| self.trigger_draft.effect_help.string_id(control))
                 .map(i64::from),
             EditorPage::Instructions => crate::editor::editor_instructions::help_at(x, y),
-            EditorPage::Players => {
-                self.diplomacy.hovered.and_then(|id| self.diplomacy.stance(id)).map(|pair| pair.help().into())
-            }
+            EditorPage::Players => self.diplomacy.hovered.map(|pair| self.diplomacy.stance(pair).help().into()),
             _ => None,
         }
     }
@@ -67,7 +67,7 @@ impl EditorModel {
         };
         let previous_effect = self.help.effect_control;
         self.help.effect_control = if self.current_tab == EditorPage::Triggers
-            && self.trigger_screen == Some(crate::editor::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT as usize)
+            && self.trigger_screen == Some(TriggerSubScreen::Effects)
             && !self.viewport.hide_requested
         {
             self.trigger_draft.effect_help.hit(x, y)
@@ -86,6 +86,7 @@ impl EditorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::editor_players::PlayerPair;
 
     #[test]
     fn toolbar_hover_switches_once_and_respects_gaps_and_hidden_panels() {
@@ -104,13 +105,16 @@ mod tests {
 
     #[test]
     fn effect_fields_restart_timers_and_clear_when_the_page_changes() {
-        let mut model =
-            EditorModel { current_tab: EditorPage::Triggers, trigger_screen: Some(2), ..EditorModel::default() };
+        let mut model = EditorModel {
+            current_tab: EditorPage::Triggers,
+            trigger_screen: Some(TriggerSubScreen::Effects),
+            ..EditorModel::default()
+        };
         model.trigger_draft.effect_help.show(0, 28504, true);
         assert_eq!(model.move_pointer(10, 692), Some(Some(28504)));
         assert_eq!(model.move_pointer(135, 712), None);
         assert_eq!(model.move_pointer(135, 713), Some(Some(28504)));
-        model.trigger_screen = Some(1);
+        model.trigger_screen = Some(TriggerSubScreen::Conditions);
         assert_eq!(model.move_pointer(135, 713), Some(None));
     }
 
@@ -122,7 +126,7 @@ mod tests {
             ..EditorModel::default()
         };
         assert_eq!(model.move_pointer(299, 125), Some(Some(8601)));
-        model.diplomacy.toggle(1245);
+        model.diplomacy.toggle(PlayerPair::by_id(1245).unwrap());
         assert_eq!(model.move_pointer(300, 125), None);
         assert_eq!(model.move_pointer(322, 125), Some(None));
         assert_eq!(model.move_pointer(299, 125), Some(Some(8600)));
@@ -134,7 +138,7 @@ mod tests {
         assert_eq!(model.move_pointer(299, 631), Some(Some(11006)));
         assert_eq!(model.move_pointer(449, 656), Some(None));
         model.map_mut().refresh_files(vec![b"ridge.dat".to_vec()]);
-        model.map_mut().pick(0x75, 1);
+        model.map_mut().pick(crate::editor::editor_map::MapChoice::ElevationFile, 1);
         assert_eq!(model.move_pointer(449, 656), Some(Some(11010)));
         model.current_tab = EditorPage::Units;
         assert_eq!(model.move_pointer(34, 24), Some(Some(8501)));

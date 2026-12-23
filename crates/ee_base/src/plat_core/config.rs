@@ -424,6 +424,11 @@ fn user_directory() -> Option<Vec<u8>> {
     }
 }
 
+/// The user's configuration directory, where config.yaml goes when the data root can't be written; None when unknown.
+pub fn user_folder() -> Option<PathBuf> {
+    os_path(&user_directory()?)
+}
+
 /// Every directory of `path`.
 fn make_directories(path: &[u8]) -> bool {
     os_path(path).is_some_and(|p| std::fs::create_dir_all(p).is_ok())

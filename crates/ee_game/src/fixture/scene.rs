@@ -24,14 +24,36 @@
 //!   under this hold that tick stands at `pt`, so the input executes at `pt` in every run (the iced exercise's quit
 //!   to the post-game summary: the summary's end time and timeline). The ui-state line `commhold <pt> <server pt>`.
 //!
-//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held`, `comm-held` (poll.rs).
+//! - `crash <form> <way>` (test profile): the game panics, for its crash report: here (0), at the simulation's next tick
+//!   (1), or on the thread of the next load (2).
+//!
+//! The verdicts: `halted`, `frozen`, `camera-moved`, `load-held`, `comm-held`, `crashing` (poll.rs).
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
 
 /// The tick the simulation stops at (`u64::MAX`: none).
 static HALT_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The graphics thread's pinned clock (-1: the clock runs).
 static FROZEN_MS: AtomicI64 = AtomicI64::new(-1);
+
+/// `crash`: the thread that is to panic.
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+pub enum PanicOn {
+    Simulation = 1,
+    Loader = 2,
+}
+
+/// The thread asked to panic, as [`PanicOn`]'s number (0: none).
+static PANIC_ON: AtomicU8 = AtomicU8::new(0);
+
+pub fn panic_on(thread: PanicOn) {
+    PANIC_ON.store(thread as u8, Ordering::SeqCst);
+}
+
+fn panic_if_asked(thread: PanicOn) {
+    assert!(PANIC_ON.load(Ordering::SeqCst) != thread as u8, "a crash asked for");
+}
 
 /// `halt`: the simulation stops before tick `pt` is exceeded (0: runs again).
 pub fn halt(pt: u64) {
@@ -40,6 +62,7 @@ pub fn halt(pt: u64) {
 
 /// Whether the physics thread is to run no tick now: a halt is set and `ticks_done` reached it.
 pub fn holds(ticks_done: u64) -> bool {
+    panic_if_asked(PanicOn::Simulation);
     ticks_done >= HALT_AT.load(Ordering::SeqCst)
 }
 
@@ -114,6 +137,7 @@ pub fn load_hold(at: LoadPoint, on: bool) {
 /// On the loading thread, at `at`: waits while its hold is set (the frames go on drawing).
 #[cfg_attr(not(any(test, feature = "test_profile")), allow(dead_code))]
 pub fn wait_load_hold(at: LoadPoint) {
+    panic_if_asked(PanicOn::Loader);
     let (hold, _) = at.hold();
     if !hold.set.load(Ordering::SeqCst) {
         return;

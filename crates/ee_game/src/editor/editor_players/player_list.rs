@@ -1,11 +1,10 @@
-/// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`, editor_ids.rs)
+/// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`)
 /// and their strings (`IDS_TRIGGER_PLAYER_WORLD`, `IDS_ANY_HUMAN`, `IDS_ANY_COMPUTER`, `IDS_ALL_HUMAN`,
 /// `IDS_ALL_COMPUTER`, `IDS_ANY_PLAYER`, `IDS_ANY_EXCLUDE_WORLD`).
 const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =
     [(0x1, 29_050), (0x2, 29_051), (0x4, 29_052), (0x8, 29_053), (0x10, 29_054), (0x20, 29_055), (0x40, 29_056)];
 /// `kPlayerListPlayers`, `IDS_TRIGGER_PLAYER` ("Player %d").
 const PLAYER_LIST_PLAYERS: u32 = 0x80;
-const IDS_TRIGGER_PLAYER: i64 = 29_057;
 
 /// Player selection and display order shared by the object, condition and effect models.
 #[derive(Clone, Copy)]
@@ -78,7 +77,7 @@ impl PlayerList {
         if let Some((_, id)) = PLAYER_LIST_ENTRIES.get(player as usize) {
             string(*id as u32)
         } else {
-            let format = string(IDS_TRIGGER_PLAYER as u32);
+            let format = string(ee_base::string_ids::IDS_TRIGGER_PLAYER);
             c_format(&format, &[EeScreensSeltArg::Number((player - 6) as i64)])
         }
     }

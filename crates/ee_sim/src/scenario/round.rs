@@ -1036,7 +1036,7 @@ mod tests {
         assert_eq!(next(), Work::Dialog);
         write_world(|w| {
             assert_eq!(w.scenario().manager(id).unwrap().fields.mTime, 0.);
-            let player = w.player_by_handle_mut(fixture.player_addr as u64).unwrap();
+            let player = w.player_by_handle_mut(crate::ids::PlayerHandle::from_raw(fixture.player_addr)).unwrap();
             player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
             player.rts.mObserverMode = false;
         });
@@ -1076,7 +1076,7 @@ mod tests {
 
     #[test]
     fn published_round_commits_dependent_triggers_and_selects_the_due_effect_in_one_borrow() {
-        use crate::scenario::condition::EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE;
+        use crate::scenario::kinds::ConditionKind;
         use crate::scenario::world_views::ScenarioContext;
         use crate::world::view_tests::FakeWorld;
         use ScenarioElementKind::{Conditions, Effects, Triggers};
@@ -1093,7 +1093,7 @@ mod tests {
         let first_effect = store.new_element(Effects);
         let second_effect = store.new_element(Effects);
         let c = &mut store.element_mut(fired).unwrap().as_condition_mut().unwrap().mFields;
-        c.mType = EE_SCENARIO_CONDITION_TRIGGER_ATTRIBUTE;
+        c.mType = ConditionKind::TriggerAttribute.code();
         c.mHasTriggerFired = true;
         c.mIsTriggerOn = false;
         c.mTrigger = 0;
@@ -1227,7 +1227,7 @@ mod tests {
             let trigger = store.new_element(ScenarioElementKind::Triggers);
             let condition = store.new_element(ScenarioElementKind::Conditions);
             store.element_mut(condition).unwrap().as_condition_mut().unwrap().mFields.mType =
-                super::super::condition::EE_SCENARIO_CONDITION_OBJECT;
+                super::super::kinds::ConditionKind::Object.code();
             let effect = store.new_element(ScenarioElementKind::Effects);
             let m = store.manager_mut(manager).unwrap();
             m.fields.mTime = 250.;

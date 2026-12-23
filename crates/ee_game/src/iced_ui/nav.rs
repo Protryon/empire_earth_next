@@ -32,6 +32,8 @@ use super::{
 pub(crate) struct NavEntry {
     // A question can refer to this push without keeping the screen alive.
     instance: Arc<()>,
+    /// Which push of the program's this is.
+    opening: u64,
     pub(super) modal: Option<Box<Modal>>,
     /// The lobby's return action arrived while this match summary was still up.
     pub(super) resume_lobby: bool,
@@ -607,6 +609,8 @@ impl DeleteFile {
 #[derive(Default)]
 pub(crate) struct Nav {
     entries: Vec<NavEntry>,
+    /// How many screens were pushed.
+    openings: u64,
     /// the events set to run when a model-backed form opens (`SetEvent(kFormOpen, ..)` by its opener: the lobby's on
     /// the load screen), by form id; kept across its pushes, as the form kept its event
     open_events: BTreeMap<ScreenId, u32>,
@@ -630,6 +634,7 @@ pub(crate) const fn model_backed(form: u32) -> Option<ScreenId> {
         FORM_CHAT_LOG => Some(ScreenId::ChatLog),
         FORM_CHAT_INPUT => Some(ScreenId::ChatInput),
         super::FORM_DEBUG_SOUND => Some(ScreenId::DebugSound),
+        super::FORM_MOD_FORM => Some(ScreenId::ModForm),
         FORM_DIPLOMACY => Some(ScreenId::Diplomacy),
         FORM_POST_GAME => Some(ScreenId::PostGame),
         FORM_PAUSE_MENU => Some(ScreenId::PauseMenu),
@@ -693,10 +698,10 @@ const MAX_CONTROLS: u32 = 64;
 /// Whether toolkit form `form`, stacked over a model-backed screen, covers it (the toolkit's full-screen forms); the
 /// modal dialog's box and the dialog forms (`dbuiforms.csv` rows whose offsets lie inside the screen: the civilization
 /// builder's dialogs 15..17, chat 18, the debug sound screen 22, diplomacy 27, the in-game options 28, the chat log
-/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2) do not: the screen stays drawn
-/// under them, as the toolkit kept a form under them visible.
+/// 29, the custom campaign 34, the account and server forms 36..38, the test form 2, the mods' own) do not: the
+/// screen stays drawn under them, as the toolkit kept a form under them visible.
 pub(crate) const fn covers(form: u32) -> bool {
-    !matches!(form, FORM_MODAL_DIALOG | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
+    !matches!(form, FORM_MODAL_DIALOG | super::FORM_MOD_FORM | 2 | 15..=18 | 22 | 27..=29 | 34 | 36..=38)
 }
 
 impl Nav {
@@ -713,8 +718,10 @@ impl Nav {
 
     pub(super) fn push_entry(&mut self, screen: ScreenId, toolkit: &[u32], modal: Option<Box<Modal>>) {
         self.prune(toolkit);
+        self.openings += 1;
         self.entries.push(NavEntry {
             instance: Arc::new(()),
+            opening: self.openings,
             resume_lobby: false,
             modal,
             screen,
@@ -832,6 +839,11 @@ impl Nav {
         self.up(toolkit).last().copied()
     }
 
+    /// Whether the screen is open, though another lies over it.
+    pub(crate) fn has(&self, screen: ScreenId) -> bool {
+        self.entries.iter().any(|e| e.screen == screen)
+    }
+
     /// A pop: the top screen of all closes when it is a model-backed one (its screen); else `None`, and the toolkit
     /// pops its own top form.
     #[cfg(test)]
@@ -861,12 +873,18 @@ impl Nav {
     /// The whole stack as form ids, bottom first: the toolkit's forms with each model-backed screen's form id at the
     /// depth it was pushed (the fixture's `stack` line, as the toolkit's stack read when the screen was a form).
     pub(crate) fn merged(&self, toolkit: &[u32]) -> Vec<u32> {
+        self.openings(toolkit).into_iter().map(|(form, _)| form).collect()
+    }
+
+    /// The whole stack as [`Nav::merged`], each form with which opening of it this is: 0 for the toolkit's.
+    pub(crate) fn openings(&self, toolkit: &[u32]) -> Vec<(u32, u64)> {
         let live: Vec<&NavEntry> = self.entries.iter().filter(|e| toolkit.starts_with(&e.under)).collect();
         let mut out = Vec::with_capacity(toolkit.len() + live.len());
         for depth in 0..=toolkit.len() {
-            out.extend(live.iter().filter(|e| e.under.len() == depth).filter_map(|e| e.screen.toolkit_form()));
+            let here = live.iter().filter(|e| e.under.len() == depth);
+            out.extend(here.filter_map(|e| Some((e.screen.toolkit_form()?, e.opening))));
             if let Some(&id) = toolkit.get(depth) {
-                out.push(id);
+                out.push((id, 0));
             }
         }
         out

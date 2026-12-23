@@ -15,12 +15,13 @@ use iced_core::{
 };
 use std::{ops::Range, rc::Rc};
 
-pub(super) struct Input<'a, Message> {
+/// `key` tells the box from another that takes its place in the tree: its caret and selection don't carry over.
+pub(super) struct Input<'a, K, Message> {
     pub size: Size,
-    pub edit: fn(u32, String) -> Message,
-    pub reveal: fn(u32, usize, usize) -> Message,
-    pub lookup: Option<fn(u32) -> Message>,
-    pub control: u32,
+    pub edit: fn(K, String) -> Message,
+    pub reveal: fn(K, usize, usize) -> Message,
+    pub lookup: Option<fn(K) -> Message>,
+    pub key: K,
     pub value: &'a str,
     pub geometry: TextBoxGeometry,
     pub font: Rc<ToolkitFont>,
@@ -29,7 +30,6 @@ pub(super) struct Input<'a, Message> {
 
 #[derive(Default)]
 struct State {
-    id: u32,
     focused: bool,
     dragging: bool,
     edited: bool,
@@ -41,6 +41,11 @@ struct State {
     // A soft break has a single byte offset but two visual positions.
     at_line_end: bool,
     preferred_x: Option<f32>,
+}
+
+struct Keyed<K> {
+    key: K,
+    state: State,
 }
 
 impl Focusable for State {
@@ -104,7 +109,7 @@ impl State {
     }
 }
 
-impl<Message> Input<'_, Message> {
+impl<K: Copy, Message> Input<'_, K, Message> {
     fn reflow(&self, state: &mut State) {
         let view = text_box::view(&self.geometry, state.text.as_bytes(), 0, &mut |s| {
             self.font.measure(&String::from_utf8_lossy(s)) as f32
@@ -213,7 +218,7 @@ impl<Message> Input<'_, Message> {
                 }
             }
             Key::Named(Named::Enter) => match self.lookup {
-                Some(submit) if !extend && state.text.starts_with("///") => shell.publish(submit(self.control)),
+                Some(submit) if !extend && state.text.starts_with("///") => shell.publish(submit(self.key)),
                 _ => state.replace("\n"),
             },
             Key::Named(Named::Backspace | Named::Delete) => {
@@ -229,22 +234,23 @@ impl<Message> Input<'_, Message> {
     }
 }
 
-impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
+impl<K: Copy + PartialEq + 'static, Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, K, Message> {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
+        tree::Tag::of::<Keyed<K>>()
     }
     fn state(&self) -> tree::State {
-        let mut state = State { id: self.control, text: self.value.to_owned(), ..State::default() };
+        let mut state = State { text: self.value.to_owned(), ..State::default() };
         self.reflow(&mut state);
-        tree::State::new(state)
+        tree::State::new(Keyed { key: self.key, state })
     }
     fn diff(&self, tree: &mut Tree) {
-        let state = tree.state.downcast_mut::<State>();
-        if state.id != self.control {
-            *state = State { id: self.control, text: self.value.to_owned(), ..State::default() };
+        let Keyed { key, state } = tree.state.downcast_mut::<Keyed<K>>();
+        if *key != self.key {
+            *key = self.key;
+            *state = State { text: self.value.to_owned(), ..State::default() };
             self.reflow(state);
         } else if state.text != self.value {
             state.text = self.value.to_owned();
@@ -256,7 +262,7 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
         layout::Node::new(limits.resolve(Length::Fill, Length::Fill, Size::ZERO))
     }
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _renderer: &R, operation: &mut dyn Operation) {
-        operation.focusable(None, layout.bounds(), tree.state.downcast_mut::<State>());
+        operation.focusable(None, layout.bounds(), &mut tree.state.downcast_mut::<Keyed<K>>().state);
     }
     fn update(
         &mut self,
@@ -269,7 +275,7 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_mut::<State>();
+        let state = &mut tree.state.downcast_mut::<Keyed<K>>().state;
         let bounds = layout.bounds();
         let line_height = self.geometry.font_height as f32;
         let hit = |state: &State, p: iced_core::Point| {
@@ -336,9 +342,9 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
         }
         if std::mem::take(&mut state.edited) {
             self.reflow(state);
-            shell.publish((self.edit)(self.control, state.text.clone()));
+            shell.publish((self.edit)(self.key, state.text.clone()));
         }
-        shell.publish((self.reveal)(self.control, state.row(), self.geometry.visible() as usize));
+        shell.publish((self.reveal)(self.key, state.row(), self.geometry.visible() as usize));
         shell.capture_event();
         shell.request_redraw();
     }
@@ -352,7 +358,7 @@ impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
         _cursor: mouse::Cursor,
         _viewport: &Rectangle,
     ) {
-        let s = tree.state.downcast_ref::<State>();
+        let s = &tree.state.downcast_ref::<Keyed<K>>().state;
         if !s.focused {
             return;
         }

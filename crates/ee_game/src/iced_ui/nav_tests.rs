@@ -53,6 +53,19 @@ fn the_main_menu_is_the_root_under_every_form() {
 }
 
 #[test]
+fn a_form_that_opens_again_is_told_from_the_one_before() {
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::PauseMenu, &[11]);
+    let before = nav.openings(&[11]);
+    assert_eq!(before, [(MAIN, 1), (11, 0), (FORM_PAUSE_MENU, 2)]);
+    assert_eq!(nav.openings(&[11]), before);
+    nav.pop(&[11]);
+    nav.push(ScreenId::PauseMenu, &[11]);
+    assert_eq!(nav.openings(&[11]), [(MAIN, 1), (11, 0), (FORM_PAUSE_MENU, 3)]);
+}
+
+#[test]
 fn a_screens_model_lives_with_its_entry() {
     // the single player screen's player name box: set by its open, read by its events, gone with it
     let mut nav = Nav::default();

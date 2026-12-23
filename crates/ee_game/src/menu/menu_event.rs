@@ -2,6 +2,7 @@
 
 use crate::civilization::civ_builder::CivBuilderEvent;
 use crate::civilization::civ_choice::CivChoiceEvent;
+use crate::editor::scenario_editor::ScenarioEvent;
 use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
 use crate::menu::custom_campaign;
@@ -58,6 +59,8 @@ pub enum MenuEvent {
     SaveLoad(SaveLoadEvent),
     CampaignEditor(CampaignEditorEvent),
     Settings(SettingsEvent),
+    /// Of the scenario editor.
+    Editor(ScenarioEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -80,6 +83,7 @@ impl MenuEvent {
             Self::SaveLoad(event) => event.number(),
             Self::CampaignEditor(event) => event.number(),
             Self::Settings(event) => event.number(),
+            Self::Editor(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -106,11 +110,13 @@ impl From<u32> for MenuEvent {
         let save_load = || SaveLoadEvent::from_number(number).map(Self::SaveLoad);
         let campaign_editor = || CampaignEditorEvent::from_number(number).map(Self::CampaignEditor);
         let settings = || SettingsEvent::from_number(number).map(Self::Settings);
+        let editor = || ScenarioEvent::from_number(number).map(Self::Editor);
         named
             .or_else(menu)
             .or_else(save_load)
             .or_else(campaign_editor)
             .or_else(settings)
+            .or_else(editor)
             .unwrap_or(Self::Numbered(number))
     }
 }
@@ -139,7 +145,8 @@ from_screen!(
     ScenarioIntro(IntroEvent),
     SaveLoad(SaveLoadEvent),
     CampaignEditor(CampaignEditorEvent),
-    Settings(SettingsEvent)
+    Settings(SettingsEvent),
+    Editor(ScenarioEvent)
 );
 
 #[cfg(test)]
@@ -190,6 +197,9 @@ mod tests {
             (0x1818, CampaignEditorEvent::DeleteYes.into()),
             (0x0501, SettingsEvent::OpenInMenu.into()),
             (0x0513, SettingsEvent::RestoreYes.into()),
+            (0x2402, ScenarioEvent::SelectEntry.into()),
+            (0x242d, ScenarioEvent::ExitWithoutSaving.into()),
+            (0x2401, MenuEvent::Numbered(0x2401)),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

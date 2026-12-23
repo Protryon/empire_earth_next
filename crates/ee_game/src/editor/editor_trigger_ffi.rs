@@ -2,7 +2,7 @@
 
 use ee_base::ustring::until_nul;
 use ee_sim::ids::ScenarioElementId;
-use ee_sim::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+use ee_sim::scenario::kinds::{ConditionKind, Join};
 use ee_sim::scenario::lists::{NameList, ScenarioElementKind};
 use ee_sim::scenario::store::ScenarioLists;
 use ee_sim::scenario::trigger_members::TriggerList;
@@ -15,8 +15,8 @@ use crate::editor::editor_hosts::trigger_command;
 use crate::editor::editor_records::{Edit, RecordText};
 use crate::editor::editor_scenario_lists::{display_names, edit_scenario_list, scenario_element};
 use crate::editor::editor_trigger::*;
-use crate::editor::editor_tscreen::{TriggerCommand, EE_SCREENS_SETS_TAB_FIRST};
-use crate::editor::editor_tsubs::PageEvent;
+use crate::editor::editor_tscreen::TriggerCommand;
+use crate::editor::editor_tsubs::{PageEvent, TriggerSubScreen};
 
 struct Host(&'static crate::sim_world::WorldCell);
 
@@ -102,7 +102,7 @@ impl TriggerPageHost for Host {
         &mut self,
         trigger: u32,
         (list, index): (TriggerList, usize),
-        operator: i32,
+        operator: Join,
         sim_world: &mut ee_sim::World,
     ) {
         self.commit(trigger, Edit::Operator(list, index, operator), sim_world);
@@ -140,16 +140,16 @@ impl TriggerPage {
     pub(super) fn statement_action(&self, action: StatementAction, selection: u32, sim_world: &mut ee_sim::World) {
         let h = &mut Host(self.1);
         match action {
-            StatementAction::Operator(control) => self.0.change_operator(h, selection, control, sim_world),
-            StatementAction::Remove(control) => self.0.remove_entry(h, selection, control, sim_world),
-            StatementAction::Step(direction) => self.0.step(h, selection, direction, sim_world),
+            StatementAction::Operator(row) => self.0.change_operator(h, selection, row, sim_world),
+            StatementAction::Remove(row) => self.0.remove_entry(h, selection, row, sim_world),
+            StatementAction::Step(list, to) => self.0.step(h, selection, (list, to), sim_world),
         }
     }
 }
 
 /// `EESETriggerJump`: the page and entry a line of the trigger page's lists stands for opened ([`trigger_jump`]).
 /// The entry is selected before its page is shown.
-pub(crate) fn jump_to_entry(page: u32, selection: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn jump_to_entry(page: TriggerSubScreen, selection: u32, sim_world: &mut ee_sim::World) {
     if crate::editor::editor_form_ffi::editor_owner(None).is_none() {
         return;
     }
@@ -158,13 +158,13 @@ pub(crate) fn jump_to_entry(page: u32, selection: u32, sim_world: &mut ee_sim::W
         lists
             .element(ScenarioElementKind::Conditions, index)
             .and_then(|element| element.as_condition())
-            .is_some_and(|condition| condition.mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT as u32)
+            .is_some_and(|condition| condition.mFields.is(ConditionKind::Object))
     });
     let selection = (selection != u32::MAX).then_some(selection);
-    let target = trigger_jump(page as usize, selection, first_object.map(|index| index as u32));
+    let target = trigger_jump(page, selection, first_object.map(|index| index as u32));
     let Some((page, entry)) = target else { return };
     crate::editor::editor_calls::with_trigger_pages(current_tab(EditorPage::Triggers), |pages| {
         pages.select(page, entry);
-        pages.handle(TriggerCommand::ShowTab(EE_SCREENS_SETS_TAB_FIRST + page as u32), sim_world);
+        pages.handle(TriggerCommand::ShowTab(page), sim_world);
     });
 }

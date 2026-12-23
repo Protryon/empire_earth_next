@@ -1,0 +1,13 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -651,7 +651,6 @@
+--- A withdrawal can leave no gold miners for a few seconds. Let an
+--- idle Temple start training, while leaving the rest of its orders
+--- unpaid until it has room or mining resumes.
++-- If no one is mining the gold needed for Copper, pay only for
++-- work that starts now. Check every producer drawing on gold.
+ local function temple_slots(view, memory, q, units, count)
+-    if q.class ~= "priest" and q.class ~= "prophet" and q.class ~= "emissary" then return count end
++    if (M.cost(q.class).gold or 0) <= 0 then return count end
+     if view.era ~= ERA.stone or not memory.spears or not memory.civ or not memory.civ.advancing
+             or memory.t.island or memory.t.planets or memory.t.deathmatch

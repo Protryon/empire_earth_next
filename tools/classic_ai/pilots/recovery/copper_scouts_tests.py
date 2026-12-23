@@ -4,6 +4,7 @@ import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copper_scouts as scout
@@ -23,6 +24,19 @@ DEAD = "EE-AI 300 p1 cp unit.death unit=domestic_wolf x=2 y=1 goal=explore kille
 
 
 class Scouts(unittest.TestCase):
+    def test_survey_selects_the_same_route(self):
+        self.assertEqual([scout.survey_arm(k) for k in ("roster", "home", "draft", "ring")],
+                         ["sight", "sight", "trail", "track"])
+        with self.assertRaises(ValueError):
+            scout.survey_arm("absent")
+
+    def test_multiple_observer_receipts(self):
+        keep = [note(1, "dock.queue x", 2), note(1, "dock.active x"), note(2, "scout.shoreline x")]
+        lines = [note(1, "scout.shore x"), note(1, "dock.queue x"), *keep]
+        with patch.object(scout.audit.extension_rows, "events", return_value=lines):
+            self.assertEqual(list(scout.clean(None, 1, ("scout.shore", "dock.queue"))), keep)
+            self.assertEqual(list(scout.clean(None, 1, "scout.shore")), lines[1:])
+
     def test_only_successful_orders_on_the_claimed_dog(self):
         rows = [note(30, "scout.train domestic_wolf"), order(80, "attack"), OBS, DOG, order(100, "explore"),
                 order(105, "move"), order(150, "attack", 101), order(152, "attack", result="failed"),

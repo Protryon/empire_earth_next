@@ -83,6 +83,14 @@ The exe comes with its `.pdb` (in-process backtrace symbolication in `sim_driver
 `.map`). Cargo outputs stay per-worktree under `build/rust` (configured in `.cargo/config.toml`); set
 `RUSTC_WRAPPER=sccache` (optional, if sccache is installed) to share compiles across worktrees.
 
+A Rust panic of the game (not of EE-SIM), on any thread, leaves `crash-<UTC date>-<time>-<process>.txt` in the data
+root, or in the user's configuration directory when the data root can't be written
+(`crates/ee_game_platform/src/crash_report.rs`); the ten newest stay. The report's stack has names where the symbols
+are there; on Windows a frame also has its offset in the program, which `llvm-symbolizer --relative-address
+--obj=EE-AOC.exe 0xOFFSET` names with the `EE-AOC.pdb` of the same build (the report's `build:` line) beside the exe.
+Native faults leave no report: catching them needs unsafe code (the owner's decision, 2026-12-23). The test profile's
+fixture command `<seq> crash <form> <way>` panics on purpose.
+
 Linux and macOS: `tools/fetch_posix.py fonts` fetches the pinned Liberation fonts, and `tools/xbuild.py game` runs
 `cargo build` and bundles `Empire Earth AoC.app` on macOS (`python -I tools/xbuild.py targets` lists the targets).
 

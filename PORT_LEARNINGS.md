@@ -49003,3 +49003,37 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - **Seen:** `echo "$(date) tests exit $?"` after a failed `cargo test` printed 0.
 - **Why:** the shell runs `$(date)` first, and `$?` is then the exit code of `date`.
 - **Fix:** save it at once (`r=$?`), and read the test output's own `test result` lines as well.
+
+## A step taken from a record's size never ended for a size of 0 (2026-12-23)
+
+- **Seen:** by reading, not in a game: `farm_drop_sites` walks from `-size` to `size` in steps of `size`. The record of
+  a unit that is gone has the size 0, and so may a class that a mod makes. The loop then stands still.
+- **Fix:** no size, no sites. `a_farm_without_a_size_has_no_drop_sites` hangs without it.
+- **An empty default record is not harmless everywhere.** Where a lookup answers with one, look for loops that step by
+  one of its fields, and for divisions by them.
+- **The tables refuse it now.** The compilers and a mod's script took a `mTileSize` of 0, or none, for any class;
+  `overlay.LEAST` says the least value of a field, and both compilers and `ModTable::set` keep to it.
+
+## The civilization builder hid the points left for good (2026-12-23)
+
+- **Seen:** in the code, while the builder's forms got types. The scenario editor's builder hides the points left.
+  Nothing showed them again, so every game after it in the same run had a builder without them.
+- **Why:** the forms live as long as the program, as the original's did (it made them once, at the start). The opening
+  set four buttons each time, and the points only when they were to be hidden.
+- **Fix:** the opening says both, shown or hidden. State that outlives a session is set whole at the start of the next.
+
+## The overwrite question wrote over another file (2026-12-23)
+
+- **Seen:** in the code. "Overwrite?" kept no file name: its Yes wrote to the file that the process's one file record
+  named by then.
+- **Why:** the end of a campaign's scenario saves the player's civilization through the same record, from the physics
+  thread. A civilization that is not on the data path is read through it too. Either one between the question and the
+  answer sent the builder's civilization to the other file.
+- **Fix:** the question carries its file, and the record is gone (`civilization/saved_file.rs`).
+- **A question carries what its answer needs.** Anything it leaves in shared state can change before the answer.
+## A new host that left while players were still coming back did not get out of its game (2026-12-23)
+
+- **Seen:** a test that stopped a server during that wait hung. A game's new host waits up to 20 s for the others.
+- **Why:** the server's main thread took the event that tells it to end and, in that state only, did nothing with it. The
+  event was gone then, and `Server::stop_threads` waits for the thread without a limit.
+- **Fix:** the thread ends in every state. Its other thread, the client's two and the lag simulator's have no such state.
