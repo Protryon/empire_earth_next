@@ -1,0 +1,29 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3946,4 +3946,8 @@
+     note_deaths(view, memory, events)
+     for _, e in ipairs(events) do
++        if e.kind == "converted" then
++            print(string.format("classic_lua support.turn id=%d class=%s at=%d",
++                e.unit, e.type or "-", e.time))
++        end
+         if e.kind == "flare" then
+             -- FlareReceived: an ally's flare, CombatManager::Attack at its tile with every kind and a new group
+@@ -4621,4 +4625,17 @@
+     local a = army(memory)
+     G.init(a)
++    if view.time >= (a.temple_scan or 0) then
++        a.temple_scan = view.time + 10000
++        for _, name in ipairs({"priest", "prophet"}) do
++            for _, id in ipairs(ai.units{type = name}) do
++                local u = ai.unit(id)
++                if u and not u.inside then
++                    local v = u.target and ai.unit(u.target)
++                    print(string.format("classic_lua support.seen kind=%s id=%d x=%d y=%d held=%s action=%s target=%s player=%d",
++                        name, id, u.x, u.y, u.held or "-", u.action or "-", v and v.type or "-", v and v.player or -1))
++                end
++            end
++        end
++    end
+     refresh_members(view, memory, a)
+     pool_step(view, memory)

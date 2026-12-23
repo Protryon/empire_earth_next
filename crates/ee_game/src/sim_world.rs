@@ -44,9 +44,8 @@ fn write_capture(recording: &ee_sim::app::capture::Recording, file: std::fs::Fil
 }
 
 fn owned_world(graphics: &ee_render::renderer::system::Graphics) -> WorldStore {
-    // Install the renderer's cache before loading any model definitions.
     let media = graphics.media();
-    let mut world = World::with_render_resources(media.models.model_reader(), media.camera.targets.clone());
+    let mut world = World::with_render_resources(media.camera.targets.clone());
     if let Some(path) = std::env::var_os("EE_SIM_CAPTURE").filter(|v| !v.is_empty()) {
         world.shared.recording.set_astar_events(
             std::env::var_os("EE_SIM_CAPTURE_ASTAR_EVENTS")
@@ -325,26 +324,16 @@ impl WorldCell {
         self.dialog.lock().unwrap().filter(|(current, _)| key == *current).map(|(_, id)| id)
     }
 
-    /// Copy each header through the session's record locks. A retained
-    /// publication has no arena borrow and keeps no worker alive.
+    /// The World has the game's records itself. Only the options stay here.
     #[cfg(not(test))]
     pub(super) fn publication(&self) -> ee_sim::world::view::PublishedWorld {
-        use crate::gamecpp::{global_objects, records};
+        use crate::gamecpp::records;
         use ee_sim::world::view::{HeaderReaders, PublishedWorld};
         static READERS: HeaderReaders = HeaderReaders {
-            // The simulation reads these all the time. Only a record being written needs the ordered access.
-            rts: |owner, read| match owner.rts_record.try_read_recursive() {
-                Some(rts) => read(&rts),
-                None => global_objects::with_world_rts(owner, |rts| read(rts)),
-            },
-            fields: |owner, read| match owner.world_record.try_read_recursive() {
-                Some(fields) => read(&fields),
-                None => global_objects::with_world_fields(owner, |fields| read(fields)),
-            },
             game_options: |owner| records::world_options(records::world_handle(owner)),
             lobby_options: records::lobby_options,
         };
-        PublishedWorld::host(&self.shared, &READERS)
+        PublishedWorld::host(&READERS)
     }
 
     #[cfg(not(test))]
@@ -407,10 +396,7 @@ impl WorldCell {
     #[cfg(test)]
     pub(crate) fn isolated() -> Self {
         let graphics = crate::graphics_owner::start();
-        let world = World::with_render_resources(
-            graphics.media().models.model_reader(),
-            graphics.media().camera.targets.clone(),
-        );
+        let world = World::with_render_resources(graphics.media().camera.targets.clone());
         let access = WorldStore::new(world);
         let shared = access.shared();
         Self {
@@ -481,7 +467,7 @@ impl WorldCell {
         edit: impl FnOnce(&mut crate::rts::roster::Roster<'_>) -> R,
         world: &mut World,
     ) -> R {
-        crate::gamecpp::global_objects::edit_world_roster(&world.shared, &self.present, edit)
+        self.present.edit(&mut world.rts_record, edit)
     }
 
     /// Session identity remains available even during reentrant callbacks.
@@ -779,15 +765,8 @@ impl WorldScope<'static> {
         use ee_sim::world::WorldRead;
         #[cfg(not(test))]
         let (token, owner) = if let Some(owner) = owner {
-            let records = owner.publication();
-            let token = if guard_enforced(owner) && !is_locked_on_current_thread() {
-                // Only the publication is available until the gate is held.
-                WorldRead::records_only(&records)
-            } else {
-                owner.check_access(Location::caller());
-                WorldRead::from_host(owner, &records)
-            };
-            (token, Some(owner))
+            // Each read enters through the host, which checks the gate.
+            (WorldRead::from_host(owner), Some(owner))
         } else {
             (WorldRead::unpublished(), None)
         };
@@ -817,8 +796,12 @@ impl<'w> WorldScope<'w> {
         &self.token
     }
 
-    pub(crate) fn view(&self) -> Option<ee_sim::world::WorldView<'_>> {
-        self.token().view()
+    pub(crate) fn header(&self) -> Option<ee_sim::world::Header> {
+        self.token.header()
+    }
+    /// The published header of `world`, the World of this scope.
+    pub(crate) fn view_in<'a>(&self, world: &'a World) -> Option<ee_sim::world::WorldView<'a>> {
+        self.token.view_in(world)
     }
 }
 
@@ -934,10 +917,7 @@ impl WorldCell {
             self.minimap.note(world);
             self.status.note(world);
             self.present.note(world);
-            debug_assert!(
-                self.present.follows(&crate::gamecpp::records::world_rts(&world.shared)),
-                "the roster changed without its mask at {caller}"
-            );
+            debug_assert!(self.present.follows(&world.rts_record), "the roster changed without its mask at {caller}");
             result
         };
         let (result, batch) = crate::gamecpp::net::before_local_delivery(|| self.locked_edit(caller, edit));
@@ -1111,20 +1091,16 @@ impl WorldCell {
                 #[cfg(not(test))]
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
-                    let read = ee_sim::world::WorldRead::for_outputs(sim_world);
-                    match RenderEffects::kind(&read, handle) {
+                    match RenderEffects::kind(sim_world, handle) {
                         Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
-                            RenderEffects::finish_damaged(&read, handle);
+                            RenderEffects::finish_damaged(sim_world, handle);
                         }
-                        Some(_) => RenderEffects::destroy(&read, handle),
+                        Some(_) => RenderEffects::destroy(sim_world, handle),
                         None => {}
                     }
                 }
                 #[cfg(not(test))]
-                Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(
-                    &ee_sim::world::WorldRead::for_outputs(sim_world),
-                    handle,
-                ),
+                Output::DestroyEffect(handle) => RenderEffects::destroy(sim_world, handle),
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert, &mut sim_world.minimap),
                 #[cfg(test)]

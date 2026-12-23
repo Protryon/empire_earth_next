@@ -41,7 +41,7 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 pub struct AnimationModel {
     pub(super) handle: u64,
     #[cfg(not(test))]
-    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
+    pub(super) graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
 
 impl AnimationModel {
@@ -53,7 +53,7 @@ impl AnimationModel {
         Self {
             handle: graphic,
             #[cfg(not(test))]
-            graphics: world.shared.graphics.clone(),
+            graphics: world.graphics().clone(),
         }
     }
 }
@@ -64,7 +64,7 @@ impl AnimationModel {
         if self.handle == 0 {
             return None;
         }
-        self.graphics.fields(self.handle)
+        self.graphics.fields(self.handle).copied()
     }
 }
 

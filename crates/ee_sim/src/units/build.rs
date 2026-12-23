@@ -1414,6 +1414,23 @@ impl SiteCheck {
     }
 }
 
+/// The triggers that ask about the building site. The others are the base goal's.
+pub(super) fn is_site_trigger(event: i64) -> bool {
+    matches!(
+        event,
+        TRIGGER_BUILDING_REPAIRED
+            | TRIGGER_REPAIR_SITE_IN_RANGE
+            | TRIGGER_REPAIR_IS_SPECIAL_UNIT
+            | TRIGGER_BUILD_SITE_CLEAR
+            | TRIGGER_BUILD_SITE_VALID
+            | TRIGGER_BUILDING_DESTROYED
+            | TRIGGER_BUILDING_NOT_PAID_FOR
+            | TRIGGER_GOAL_IS_BUILD
+            | TRIGGER_CANNOT_AFFORD_REPAIR
+            | TRIGGER_BUILD_SITE_VISIBLE
+    )
+}
+
 /// `EvaluateCondition`: the build/repair triggers; others the base goal's.
 pub fn evaluate(goal: GoalId, unit: u64, event: i64, host: &mut dyn BuildHost, sim_world: &mut crate::World) -> bool {
     let condition = match event {

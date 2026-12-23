@@ -103,8 +103,8 @@ pub fn add_center_offset<H: CuMoreHost + ?Sized>(
 /// The graphic, pose and build progress belong to one unit generation.
 /// Read the graphic library only after releasing the arena borrow.
 pub(crate) struct EffectHeight {
-    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>,
-    models: crate::geom::model_library::ModelReader,
+    graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
+    models: std::sync::Arc<crate::geom::catalog::ModelCatalog>,
     graphic: u64,
     animation: usize,
     frame: u32,
@@ -127,8 +127,8 @@ impl EffectHeight {
             hp as f32 / max as f32
         });
         Self {
-            graphics: world.shared.graphics.clone(),
-            models: world.shared.models.clone(),
+            graphics: world.graphics().clone(),
+            models: world.graphics().models().clone(),
             graphic,
             animation: record.map_or(0, |u| u.complex.mAnimation as usize),
             frame: record.map_or(0, |u| u.physical_model.frame),

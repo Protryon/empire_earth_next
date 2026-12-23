@@ -4072,7 +4072,7 @@ fn offline_region_deadlines_follow_the_admitted_clock_only() {
     for w in [&mut world, &mut staged] {
         w.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mGameTime: 42_000,
-            ..w.shared.clock.saved()
+            ..w.saved_physics()
         });
     }
     staged.set_physics_rate(4, 1.5);
@@ -4082,12 +4082,12 @@ fn offline_region_deadlines_follow_the_admitted_clock_only() {
     assert_eq!(manager.next_region_time, 57_000);
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 56_999,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert!(Work::first(&manager, PathClock::read(&world).time).is_none());
     world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 57_000,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     assert!(matches!(Work::first(&manager, PathClock::read(&world).time), Some(Work::Rebuild(57_000))));
     assert_eq!(PathClock::read(&staged).time, 0);

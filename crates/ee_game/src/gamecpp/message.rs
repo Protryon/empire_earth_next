@@ -105,7 +105,7 @@ fn current(sim_world: &ee_sim::World) -> P {
 }
 
 fn world_player(i: i64, sim_world: &ee_sim::World) -> P {
-    crate::gamecpp::records::player_at(&sim_world.shared, i as usize)
+    crate::gamecpp::records::player_at(sim_world, i as usize)
 }
 
 fn sender(m: P, sim_world: &ee_sim::World) -> P {
@@ -119,7 +119,7 @@ pub(super) fn player_by_slot(slot: i64, sim_world: &ee_sim::World) -> P {
 
 pub(super) fn num_players(sim_world: &ee_sim::World) -> u32 {
     // SAFETY: the world's member
-    crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers
+    sim_world.rts_record.mNumPlayers
 }
 
 fn new_str() -> WStr {
@@ -179,7 +179,7 @@ fn civ_upgrades_purchased(owner: &dyn ee_sim::world::game_hooks::GameWorld, m: P
     let rules = GrantRules {
         can_buy: md::can_buy_civilization(sim_world),
         allow_custom: crate::civilization::allow_custom(sim_world),
-        local: PlayerId::from_index(super::records::world_fields(&sim_world.shared).mCurrentPlayer as usize),
+        local: PlayerId::from_index(sim_world.world_record.mCurrentPlayer as usize),
     };
     let name = new_str();
     wstr::assign(name.0, &super::mrecord::string(m));
@@ -291,7 +291,7 @@ fn load_main_screen(
             ee_base::plat_core::time::sleep(1);
             started = crate::rts::graphics::is_paused();
         }
-        if crate::gamecpp::records::world_fields(&sim_world.shared).mGameScreenActive {
+        if sim_world.world_record.mGameScreenActive {
             md::ui_swap_to_main_game(sim_world);
             super::records::with_main_form(|f| {
                 f.mInfoBlinking = false;
@@ -310,9 +310,7 @@ fn load_main_screen(
                 super::mrecord::EeGamecppMrValue::integer(
                     super::records::player_rts(current(sim_world), sim_world).mSlot as i64,
                 ),
-                super::mrecord::EeGamecppMrValue::integer(
-                    crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer as i64,
-                ),
+                super::mrecord::EeGamecppMrValue::integer(sim_world.world_record.mCurrentPlayer as i64),
             ],
         );
         super::net::global().local_input(response, MSG_SLOT_SERVER).ok();
@@ -651,7 +649,7 @@ pub(crate) fn execute_save_request(
     });
     if result == 0 {
         if let Some(tape) = crate::sim_driver::input_tape::current() {
-            tape.saved(owner.shared().clock.saved().mNumTicksDone);
+            tape.saved(sim_world.saved_physics().mNumTicksDone);
         }
     }
     if get_byte(m, 5) == 1 {
@@ -693,7 +691,7 @@ pub fn msg_world_act(
         }
         WorldCommand::Lag { status, detail } => {
             // SAFETY: the world's member
-            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLagStatus = status as u16);
+            sim_world.world_record.mLagStatus = status as u16;
             md::ui_set_lag_status(status as u16, detail as u8);
         }
         WorldCommand::LoadPercent { player, percent } => {
@@ -840,7 +838,7 @@ pub fn msg_world_act(
             for resource in order {
                 let r = resource as usize;
                 // wood's name is carbon's on the carbon maps
-                let carbon = crate::gamecpp::records::world_fields(&sim_world.shared).mUsingCarbon;
+                let carbon = sim_world.world_record.mUsingCarbon;
                 res(&name, if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
                 // PlatIToA's decimal digits
                 wstr::append(text.0, (amounts[r]).to_string().as_bytes());

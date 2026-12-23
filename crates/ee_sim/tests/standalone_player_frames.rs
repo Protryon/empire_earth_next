@@ -257,7 +257,7 @@ fn restored_batch_runs_the_same_commands_on_an_independent_server() {
             assert_eq!(p.civilization.mPurchasedUpgrades.as_slice(), &[2, 1]);
         });
         assert_eq!(server.cursor.pending_daylight.len(), 2);
-        (server.cursor, store.shared().clock.saved())
+        (server.cursor, store.inspect(|world| world.saved_physics()))
     };
     assert_eq!(run(batch, turn), run(replayed, context));
 }

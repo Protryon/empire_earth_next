@@ -30,6 +30,12 @@ on 767. On 792 two earlier parties got one worker between them
 and the ordinary attack got 19. All twelve instrumented replays
 matched their original ticks.
 
+[Waiting for 48 departing troops](CLASSIC_FULL_ATTACKS.md)
+kept both wins and saved 40 minutes on 767 and 19 on 779.
+On 792 the first party left about three minutes earlier
+and the victory came 34 minutes later. We tested
+waiting for Dark there and got the original victory back.
+
 ## Copper defense and missing miners
 
 On 745 the town spent 1,235 of its 1,241 gold when the
@@ -44,7 +50,16 @@ The [same test with more maps](CLASSIC_COPPER_GAPS.md#who-paid-for-the-reserve)
 found a player with no army trying to pay for 13 Spearmen.
 Holding the iron for Bronze cost 59 extra combat deaths.
 In the 745 case the temple alone accounted for 1,075 gold.
-We are checking what these units do once trained.
+
+## Temple units
+
+Across 64 starts, Classic paid for [177 Prophets](CLASSIC_TEMPLE_CREWS.md)
+and issued no spell commands. Limiting the explicit allocation
+missed a second way the army requests them. On six towns,
+blocking both temple classes as automatic counters saved 59
+combat deaths among land citizens, with 48 fewer military
+units left. One idle Prophet kept 763 going at least 22
+minutes after P1 lost the rest of the town.
 
 ## Warships and army composition
 
@@ -119,6 +134,11 @@ to 980, soldiers lost from 2,834 to 2,667 and buildings lost from
 One fewer town reached Middle. The [independent repair and recall
 tests](CLASSIC_SECOND_TOWER.md#fresh-maps-681696) on these openings
 did not earn a change to the default.
+
+[A live Priest conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+revealed that a group of two soldiers still counted both after
+one switched sides. The group now drops that soldier even if
+the other can still see him.
 
 ## Retreat destinations and repairs
 

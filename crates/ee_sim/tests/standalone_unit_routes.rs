@@ -41,6 +41,11 @@ fn prepared_after(serial: u32) -> World {
 
 fn actor() -> (World, UnitId) {
     let mut world = prepared_after(0);
+    let key = add_actor(&mut world);
+    (world, key)
+}
+
+fn add_actor(world: &mut World) -> UnitId {
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(owner());
     unit.rts.mUnitID = saved().raw();
@@ -57,7 +62,7 @@ fn actor() -> (World, UnitId) {
     player.objects.mLastUnit = player.objects.mFirstUnit;
     player.buckets[3].first = h as usize;
     player.buckets[3].count = 1;
-    (world, key)
+    key
 }
 
 fn route(unit: &mut Unit) {
@@ -2008,14 +2013,13 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
     use ee_sim::{
         geom::{
             graphic::TurretLayout,
-            graphic_store::{GraphicAllocation, GraphicTable},
+            graphic_store::{GraphicDefinition, GraphicTable},
             model_info::ModelInfo,
         },
         ids::StatsHandle,
         world::{unit_class_fields::GraphicObjectHandle, UnitClassUpgrade},
     };
     fn equip(world: &mut World, mounts: usize) -> StatsHandle {
-        worker_content(world, true);
         let mut model = ModelInfo::default();
         for _ in 0..mounts {
             let mut part = ModelInfo::default();
@@ -2023,10 +2027,10 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
             model.sub_models.push(Some(part.into()));
         }
         let mut table = GraphicTable::default();
-        let graphic =
-            GraphicAllocation { record: Default::default(), names: Box::default(), parts: Default::default() };
-        let handle = table.push_with_layout(graphic, world.collision(), TurretLayout::from_model(&model));
-        drop(world.shared.graphics.replace(table, |_| {}));
+        let graphic = GraphicDefinition::default();
+        let handle = table.push_with_layout(graphic, TurretLayout::from_model(&model));
+        world.install_graphics(table);
+        worker_content(world, true);
         let mut stats = UnitClassUpgrade::new(Some(ClassId::new(18)));
         stats.links.mModel = GraphicObjectHandle::from_raw(handle);
         stats.fields.mMaxHitPoints = 100;
@@ -2036,8 +2040,9 @@ fn turret_angles_follow_installed_mounts_and_keep_the_native_file_count() {
         upgrades[18] = stats;
         StatsHandle::from_u64(stats).unwrap()
     }
-    let (mut source, key) = actor();
+    let mut source = prepared_after(0);
     let stats = equip(&mut source, 2);
+    let key = add_actor(&mut source);
     let unit = source.units_mut().get_mut(key).unwrap();
     unit.unit.mStats = Some(stats);
     unit.complex.mNumTurretAngles = 1;

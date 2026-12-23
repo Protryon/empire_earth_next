@@ -1,0 +1,15 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1491,4 +1491,12 @@
+     end
+     local sel = preset or select_units(view, memory, kind, target, naval, domain)
++    -- Both the counter picker and the special allocation can ask for
++    -- temple units. The military pool cannot assign them to an army.
++    if sel and view.era >= ERA.copper then
++        for i = #sel.slots, 1, -1 do
++            local name = sel.slots[i]
++            if name == "prophet" or name == "priest" then table.remove(sel.slots, i) end
++        end
++    end
+     if sel == nil or (#sel.held == 0 and #sel.slots == 0) then
+         print(string.format("classic_lua army.%s kind=%d target=%d none", why, kind, target or 0))

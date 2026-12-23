@@ -886,7 +886,7 @@ pub(super) fn weapon_tags(world: &crate::World, unit: Option<UnitHandle>) -> (u3
     let Some(record) = world.units().get_by_handle(unit) else { return (0, 0) };
     let class = record.unit.mUnitClass.and_then(|id| world.class(id));
     let graphic = crate::units::uu_body::linked_graphic(world, record, class);
-    let count = world.shared.graphics.weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
+    let count = world.graphics().weapon_count(graphic.raw() as u64, record.complex.mAnimation as usize);
     let tag = super::query_views::class_value(world, unit, true, |u, _| u.complex_fields().mWeaponTagPoint)
         .unwrap_or_default();
     (count.unwrap_or_default(), tag)

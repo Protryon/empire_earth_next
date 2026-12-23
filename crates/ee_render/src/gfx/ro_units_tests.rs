@@ -6,11 +6,9 @@ fn no_models(_: &mut System, _: bool) {}
 fn no_effects(_: &mut System) {}
 
 fn test_object() -> Gobj {
-    let session = ee_sim::world::game_hooks::SharedWorld::default();
-    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
-    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(Default::default()), &session.collision);
-    session.graphics.retire(session.graphics.replace(rows, |_| {}));
-    Gobj::of(&session.graphics, handle).unwrap()
+    let mut table = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = crate::gfx::effect_reads::tests::push_loaded(&mut table, Default::default(), Default::default());
+    Gobj::of(&table, handle).unwrap()
 }
 
 fn unit() -> EeGfxRenderUnit<'static> {

@@ -4,7 +4,7 @@
 //! The network asks while it holds its communications tick lock, and another thread can wait for that lock with the
 //! World in hand. It also asks on the thread that has the World, when the host leaves or an edict vote ends. So the
 //! answers are atomics: reading them never waits and never enters the World. Every change of the world's roster goes
-//! through [`Present::edit`], which writes the mask before the record is released. The send slots follow at the end of
+//! through [`Present::edit`], which writes the mask before the World's lock is released. The send slots follow at the end of
 //! each edit ([`Present::note`]): during one they are what the last edit left, or none for a player who has just come.
 
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
@@ -63,7 +63,7 @@ impl Present {
 
     /// Follow the players' send slots at the end of an edit.
     pub(crate) fn note(&self, world: &ee_sim::World) {
-        let record = crate::gamecpp::records::world_rts(&world.shared);
+        let record = &world.rts_record;
         for (slot, &player) in self.send_slots.iter().zip(&record.mPlayers).take(record.mNumPlayers as usize) {
             let to = ee_sim::ids::PlayerHandle::from_raw(player)
                 .and_then(|player| world.player_by_handle(player))
@@ -94,9 +94,4 @@ impl Present {
 fn mask(record: &EeRtsWorldFields) -> u32 {
     let slots = record.mPlayers.iter().take(record.mNumPlayers as usize).enumerate();
     slots.fold(0, |mask, (slot, player)| mask | u32::from(*player != 0) << slot)
-}
-
-/// Two records name the same players in the same slots.
-pub(crate) fn same(a: &EeRtsWorldFields, b: &EeRtsWorldFields) -> bool {
-    a.mNumPlayers == b.mNumPlayers && a.mPlayers == b.mPlayers
 }

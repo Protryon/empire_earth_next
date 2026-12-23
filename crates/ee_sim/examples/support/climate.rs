@@ -54,7 +54,6 @@ impl Climate {
     pub fn install(store: &WorldStore, saved: Option<&[u8]>) -> io::Result<Self> {
         store.update(install_map);
         let terrain = install_terrain(store);
-        let shared = store.shared();
         store.update(|world| world.set_standalone_rate(1, 1.));
         let schedule = if let Some(bytes) = saved {
             store
@@ -74,7 +73,7 @@ impl Climate {
                     StormState::spawn_standalone(store, MANAGER, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
                 });
             }
-            let next_step = (shared.clock.saved().mGameClock as u32).wrapping_add(1000);
+            let next_step = (store.inspect(|world| world.saved_physics()).mGameClock as u32).wrapping_add(1000);
             store.update(|world| world.storms.install_manager(MANAGER));
             StormSchedule { next_step, interval: 1000, ..Default::default() }
         };

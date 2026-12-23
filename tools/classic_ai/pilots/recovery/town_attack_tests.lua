@@ -23,11 +23,12 @@ local function run(push, opts)
         towers[i] = {type = "tower", hp = (opts.first and i == 1) and opts.first or 100}
     end
     for id = 1, opts.count or 24 do
-        units[id] = {id = id, x = 28, y = 40, hp = id == 1 and opts.hp or 10, attack = 5,
+        units[id] = {id = id, player = 1, x = 28, y = 40, hp = id == 1 and opts.hp or 10, attack = 5,
                      type = id <= (opts.rams or 0) and "siege04_ram" or "inf02_spearman",
                      held = "lua", category = "soldier"}
     end
     ai = {
+        me = function() return 1 end,
         units = function(query)
             if query.category == "soldier" and not query.held and opts.rams then return {1, 2} end
             return {}
@@ -61,7 +62,7 @@ local function run(push, opts)
             return cols
         end,
     }
-    local a = {}
+    local a = {pushed = opts.pushed}
     local pool = G.create(a, {role = "pool", task = "defend"})
     for id = 1, #units do pool.units[id] = id end
     if opts.raid then G.create(a, {role = "raid", task = "raid"}) end
@@ -126,4 +127,20 @@ for chunk = 1, 3 do
         party.id, ERA.bronze, items))
 end
 assert(rows[4]:find("army.push sent=48 ", 1, true))
+
+local first = attack("breakin")
+assert(run(first, {pushed = {[3] = true}}))
+assert(not run(first, {pushed = {[2] = true}}))
+assert(run(first, {pushed = {[2] = true}, towers = 1}))
+local full, late = attack("crowdcrew"), attack("darksent")
+assert(run(full, {count = 60, towers = 16}))
+assert(not run(full, {count = 58, towers = 16}))
+assert(not run(late, {count = 60, towers = 16}))
+assert(not run(late, {count = 58, towers = 16, era = ERA.dark}))
+assert(not run(late, {count = 60, towers = 16, era = ERA.dark, enemy = ERA.bronze}))
+assert(not run(late, {count = 60, towers = 16, era = ERA.dark, threat = 1}))
+assert(not run(late, {count = 60, towers = 16, era = ERA.dark, raid = true}))
+local deployed, reserve = run(late, {count = 60, towers = 16, era = ERA.dark, enemy = ERA.copper})
+assert(deployed and #deployed.units == 48 and reserve == 12)
+assert(run(late, {towers = 1}))
 print("Classic town attack checks passed")

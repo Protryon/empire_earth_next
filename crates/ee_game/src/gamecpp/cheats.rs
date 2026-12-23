@@ -160,15 +160,15 @@ impl CheatSweepHost for SweepHost<'_> {
             cheat.code,
             cheat.player as u32,
             cheat.parameter,
-            crate::gamecpp::records::world_fields(&sim_world.shared).mCheatsEnabled,
-            crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers,
+            sim_world.world_record.mCheatsEnabled,
+            sim_world.rts_record.mNumPlayers,
         ) {
             apply(self.1, plan, self.0, sim_world);
         }
     }
 
-    fn set_enabled(&mut self, on: bool, sim_world: &ee_sim::World) -> bool {
-        super::records::with_world_fields_mut(&sim_world.shared, |f| std::mem::replace(&mut f.mCheatsEnabled, on))
+    fn set_enabled(&mut self, on: bool, sim_world: &mut ee_sim::World) -> bool {
+        std::mem::replace(&mut sim_world.world_record.mCheatsEnabled, on)
     }
 
     fn camera(&mut self, _: &ee_sim::World) -> [f32; 3] {
@@ -180,7 +180,7 @@ impl CheatSweepHost for SweepHost<'_> {
 /// EE-SIM --app-sweep's cheats (TEST ONLY: CHET, CHEF), when there are cheat codes.
 pub fn ee_gamecpp_capture_cheat_sweep(
     owner: &crate::sim_world::WorldCell,
-    world: Option<ee_sim::world::WorldView<'_>>,
+    world: Option<ee_sim::world::Header>,
     recording: &Recording,
     sim_world: &mut ee_sim::World,
 ) {
