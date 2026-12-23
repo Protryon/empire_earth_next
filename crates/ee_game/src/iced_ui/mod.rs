@@ -1657,14 +1657,6 @@ pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, 
     }
 
     // 2. EditorSubscreens full-view tabs (`esub_*` body widgets).
-    if has("esub_map_mode_blank")
-        || has("esub_map_mode_random")
-        || has("esub_map_mode_elev")
-        || has("esub_map_props")
-        || has("esub_map_create_btn")
-    {
-        return Some((0, -1, -1, 0));
-    }
     if has("esub_tech_player_label") || has("esub_tech_enabled_list") {
         return Some((5, -1, 3, 0));
     }
@@ -1688,12 +1680,6 @@ pub fn probed_editor_state_ext(probed: &[ee_iced::Probed]) -> Option<(i32, i32, 
     }
     if has("esub_instr_media") || has("esub_instr_texts") || has("esub_instr_import") {
         return Some((6, -1, -1, 0));
-    }
-    if has("esub_areas_tree") || has("esub_area_props") {
-        return Some((4, 4, -1, 0));
-    }
-    if has("esub_groups_tree") || has("esub_group_props") {
-        return Some((3, -1, -1, 0));
     }
 
     // 3. ScenarioEditor bottom-panel tabs (`se_*` body widgets — never the always-present bottom tab strip).

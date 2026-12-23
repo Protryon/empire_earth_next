@@ -21,14 +21,16 @@ impl TerrainRow {
         Self::Colours,
         Self::Preview,
     ];
+    /// The number the editor scripts address the control by.
     pub fn id(self) -> u32 {
         match self {
-            Self::Radio(m) => m.control_id(),
-            Self::TypeLabel => ID_TYPE_LABEL,
-            Self::ColourLabel => ID_COLOR_LABEL,
-            Self::Types => ID_TYPE_LIST,
-            Self::Colours => ID_COLOR_LIST,
-            Self::Preview => ID_BITMAP,
+            Self::Radio(TerrainPaintMode::Terrain) => 0xc8,
+            Self::Radio(TerrainPaintMode::Bulldozer) => 0xca,
+            Self::TypeLabel => 0xcb,
+            Self::ColourLabel => 0xce,
+            Self::Types => 0xcc,
+            Self::Colours => 0xcf,
+            Self::Preview => 0xc9,
         }
     }
     pub fn from_id(id: u32) -> Option<Self> {

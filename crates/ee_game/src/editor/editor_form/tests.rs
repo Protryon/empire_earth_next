@@ -677,14 +677,14 @@ fn editor_model_matches_sim_form_states() {
 
 #[test]
 fn editing_instructions_keeps_the_previous_frame_unchanged() {
-    use crate::editor::editor_instructions::HISTORY;
+    use crate::editor::editor_instructions::TextField::History;
 
     let form = EditorForm::alone();
-    form.model().instructions_mut().edit(HISTORY, b"Before".to_vec());
+    form.model().instructions_mut().edit(History, b"Before".to_vec());
     let frame = form.snapshot();
-    form.model().instructions_mut().edit(HISTORY, b"After".to_vec());
-    assert_eq!(frame.instructions.field(HISTORY), Some(b"Before".as_slice()));
-    assert_eq!(form.snapshot().instructions.field(HISTORY), Some(b"After".as_slice()));
+    form.model().instructions_mut().edit(History, b"After".to_vec());
+    assert_eq!(frame.instructions.field(History), b"Before".as_slice());
+    assert_eq!(form.snapshot().instructions.field(History), b"After".as_slice());
 }
 
 #[test]

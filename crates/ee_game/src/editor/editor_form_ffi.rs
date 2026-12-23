@@ -169,13 +169,12 @@ fn show_pair_help(id: u32, delay: u32) {
     record_help(crate::hud::hud_direct::resource_string(i64::from(id)).unwrap_or_default(), delay);
 }
 
-pub(crate) fn toggle_diplomacy(shell: Option<FormKey>, control: u32) {
+pub(crate) fn toggle_diplomacy(shell: Option<FormKey>, pair: crate::editor::editor_players::PlayerPair) {
     let mut help = None;
     update_model(shell, |model| {
-        if let Some(stance) = model.diplomacy.toggle(control) {
-            if model.diplomacy.hovered == Some(control) {
-                help = Some(stance.help());
-            }
+        let stance = model.diplomacy.toggle(pair);
+        if model.diplomacy.hovered == Some(pair) {
+            help = Some(stance.help());
         }
     });
     if let Some(id) = help {
@@ -201,15 +200,11 @@ pub(crate) fn technologies(
     })
 }
 
-pub(crate) fn tech_filter(shell: Option<FormKey>) -> crate::editor::editor_players::TechFilter {
-    read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
-}
-
 pub(crate) fn player_slider(
     shell: Option<FormKey>,
-    id: u32,
+    field: crate::editor::editor_players::SliderField,
 ) -> Option<crate::editor::editor_players::options::PlayerSlider> {
-    read_editor(shell, |form| form.model.lock().player_slider(id).copied()).flatten()
+    read_editor(shell, |form| *form.model.lock().player_slider(field))
 }
 
 pub(crate) fn player_civ(shell: Option<FormKey>, row: usize) -> crate::editor::editor_players::civs::Civilization {
@@ -256,10 +251,6 @@ pub(crate) fn player_resource(
 
 pub(crate) fn player_check(shell: Option<FormKey>, check: crate::editor::editor_players::PlayerCheck) -> (bool, bool) {
     read_editor(shell, |form| check.state(&form.model.lock().player_checks)).unwrap_or_default()
-}
-
-pub(crate) fn display_epochs(shell: Option<FormKey>) -> bool {
-    read_editor(shell, |form| form.model.lock().display_epochs).unwrap_or_default()
 }
 
 pub(crate) fn set_display_epochs(shell: Option<FormKey>, shown: bool, sim_world: &mut ee_sim::World) {

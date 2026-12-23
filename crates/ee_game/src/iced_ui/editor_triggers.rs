@@ -3028,7 +3028,7 @@ impl EditorTriggersScreen {
         let end = (top + view.visible as usize).min(view.lines.len());
         let visible = String::from_utf8_lossy(&view.lines[top..end].join(&b'\n')).into_owned();
         let input = Element::new(super::editor_multiline::Input {
-            control: CTL_TEXT_EDIT,
+            key: CTL_TEXT_EDIT,
             value,
             geometry,
             font,
@@ -3085,7 +3085,7 @@ impl EditorTriggersScreen {
                     ..Default::default()
                 });
         let input = Element::new(super::editor_multiline::Input {
-            control: dc.id,
+            key: dc.id,
             value: &dc.text,
             geometry,
             font,

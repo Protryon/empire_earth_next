@@ -393,9 +393,9 @@ impl CampaignEditorScreen {
         es.scroll.thumb?;
         let (geometry, _) = self.description_geometry()?;
         let input = match *call {
-            ListScrollCall::Step { by, .. } => BarInput::Step(by),
-            ListScrollCall::Drag { x, y, .. } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
-            ListScrollCall::Release { x, y, .. } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
+            ListScrollCall::Step { by } => BarInput::Step(by),
+            ListScrollCall::Drag { x, y } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
+            ListScrollCall::Release { x, y } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
             // (the toolkit's edit box took no wheel)
             ListScrollCall::Wheel { .. } => return None,
         };
@@ -828,15 +828,7 @@ impl CampaignEditorScreen {
                 down: &self.assets.controls.scroll_down,
             };
             let (w, h) = ((r - l + 1.0) * sx, (b - t + 1.0) * sy);
-            let bar = edit_scroll::view_bar(
-                art,
-                CTL_DESCRIPTION_EDIT,
-                Some(&es.scroll),
-                (w, h),
-                t,
-                (sx, sy),
-                Message::DescriptionScroll,
-            );
+            let bar = edit_scroll::view_bar(art, Some(&es.scroll), (w, h), t, (sx, sy), Message::DescriptionScroll);
             layers.push(place_rect(Rectangle { x: l * sx, y: t * sy, width: w, height: h }, bar));
         }
 

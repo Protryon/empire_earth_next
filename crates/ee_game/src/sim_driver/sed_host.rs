@@ -184,11 +184,11 @@ mod live {
     pub(crate) fn terrain_mode(mode: crate::editor::editor_terrain::TerrainPaintMode) {
         fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.terrain.mode = mode))
     }
-    pub(crate) fn edit_map(id: u32, value: String) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
+    pub(crate) fn edit_map(edit: crate::editor::editor_map::MapEdit, value: String) {
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(edit, value)))
     }
-    pub(crate) fn pick_map(id: u32, row: usize) {
-        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
+    pub(crate) fn pick_map(choice: crate::editor::editor_map::MapChoice, row: usize) {
+        fwd!(crate::editor::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(choice, row)))
     }
     pub(crate) fn select_map_mode(mode: crate::editor::editor_map::MapMode) {
         fwd!(crate::editor::editor_form_ffi::select_map_mode(super::editor(), mode))
@@ -232,8 +232,8 @@ mod live {
         fwd!(crate::editor::editor_form_ffi::choose_player(line, sim_world))
     }
 
-    pub(crate) fn toggle_diplomacy(control: u32) {
-        fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), control))
+    pub(crate) fn toggle_diplomacy(pair: crate::editor::editor_players::PlayerPair) {
+        fwd!(crate::editor::editor_form_ffi::toggle_diplomacy(super::editor(), pair))
     }
 
     pub(crate) fn choose_player_count(line: usize, sim_world: &mut ee_sim::World) {
@@ -662,14 +662,11 @@ pub(crate) fn game_option(word: &str) -> Option<u32> {
     }
 }
 
-pub(crate) fn diplomacy_control(word: &str) -> Option<u32> {
+pub(crate) fn diplomacy_pair(word: &str) -> Option<crate::editor::editor_players::PlayerPair> {
     use ee_render::cformat::strtoul_0;
     match word.strip_prefix('%') {
-        Some(n) => editor_snapshot().diplomacy.control_at(strtoul_0(n)),
-        None => {
-            let id = strtoul_0(word);
-            crate::editor::editor_players::DiplomacyGrid::position(id).map(|_| id)
-        }
+        Some(n) => editor_snapshot().diplomacy.pair_at(strtoul_0(n)),
+        None => crate::editor::editor_players::PlayerPair::by_id(strtoul_0(word)),
     }
 }
 

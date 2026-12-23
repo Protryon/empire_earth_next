@@ -618,12 +618,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Map
         }
@@ -631,12 +625,6 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     impl editor_subscreens::EditorSubscreensHost for StubEditorHost {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
-        }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
         }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Players
@@ -676,8 +664,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     assert_eq!(probed_editor_state(&probed_terrain), Some((2, -1)));
 
     // EditorSubscreens Players (tab 5).
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
-    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
         esub_snap,
@@ -764,10 +751,10 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
+        fn load_text(&mut self) -> String {
             "Sample".into()
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
+        fn list_lines(&mut self, _list: scenario_editor::EditorList) -> Vec<String> {
             vec!["Item 1".into()]
         }
         fn active_page(&mut self) -> EditorPage {
@@ -778,11 +765,11 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         fn string(&mut self, id: u32) -> String {
             format!("s{id}")
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            "Sample".into()
+        fn combo(&mut self, _combo: editor_subscreens::Combo) -> Option<editor_subscreens::ComboSnapshot> {
+            Some(editor_subscreens::ComboSnapshot { lines: vec!["Item 1".into()], selected: None })
         }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            vec!["Item 1".into()]
+        fn cell(&mut self, _cell: editor_subscreens::Cell) -> String {
+            "Sample".into()
         }
         fn active_page(&mut self) -> EditorPage {
             EditorPage::Players
@@ -807,8 +794,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("ScenarioEditorScreen must use only built-in font families");
     assert!(!se_fonts.is_empty());
 
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
-    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    let esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
         esub_snap,
@@ -860,18 +846,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
         }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
-        }
-        fn list_selection(&mut self, _control: u32) -> Option<usize> {
-            None
-        }
-        fn is_checked(&mut self, _control: u32) -> bool {
-            false
-        }
         fn active_page(&mut self) -> EditorPage {
             self.active_tab
         }
@@ -880,12 +854,6 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     impl editor_subscreens::EditorSubscreensHost for RealStringHost {
         fn string(&mut self, id: u32) -> String {
             self.resolve(id)
-        }
-        fn label_text(&mut self, _control: u32) -> String {
-            String::new()
-        }
-        fn list_lines(&mut self, _control: u32) -> Vec<String> {
-            Vec::new()
         }
         fn active_page(&mut self) -> EditorPage {
             self.active_tab

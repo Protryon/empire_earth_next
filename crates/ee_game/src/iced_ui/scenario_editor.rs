@@ -28,23 +28,17 @@ use iced_widget::{button, column, container, image, row, text, Space, Stack};
 
 use super::editor_subscreens::scroll::{self as list_scroll, BarArt, ListScroll, ListScrollCall};
 use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput, ComboSnapshot};
-use super::editor_triggers::{DetailControl, DetailControlKind};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
-use crate::editor::editor_map::MapMode;
+use crate::editor::editor_map::{MapChoice, MapEdit, MapMode, MapRow};
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette};
 use crate::editor::scenario_editor::ScenarioEvent;
 use crate::gamecpp::startup::{FONT_U531930, FONT_U531934};
 
 /// The scenario editor's form id (`ui_make.rs`: `EEUIFScenarioEditor` is constructed with `u32::MAX`).
 pub const FORM_SCENARIO_EDITOR: u32 = u32::MAX;
-
-// Toolkit control IDs on `EEUIFScenarioEditor` (`editor_form.rs`, `editor_brush.rs`, `editor_elevation.rs`,
-// `editor_terrain.rs`, `editor_map.rs`, `editor_unit.rs`, `editor_tscreen.rs`).
-pub const CTL_HIDE_UI_CHECKBOX: u32 = crate::editor::editor_form::HIDE_UI;
-pub const CTL_TAB_BASE: u32 = crate::editor::editor_form::TAB_BASE;
 
 /// Whether the editor's game view covers its panels (Hide UI), from the Hide UI check box: a sub-screen's `Enter`
 /// shows the box checked (the panels shown) and its `Leave` hides the box (`editor_trigx.rs` `sets_view`, the box made
@@ -54,78 +48,31 @@ pub(crate) fn ui_hidden(box_visible: bool, box_checked: bool) -> bool {
     box_visible && !box_checked
 }
 use crate::editor::editor_brush::BrushRow;
-pub const CTL_BRUSH_BASE: u32 = BrushRow::FIRST_ID;
-pub const CTL_MAP_CREATE: u32 = 0x65;
-pub const CTL_MAP_WIDTH_LABEL: u32 = 0x66;
-pub const CTL_MAP_HEIGHT_LABEL: u32 = 0x67;
-pub const CTL_MAP_DEFAULT_TERRAIN: u32 = 0x69;
-pub const CTL_MAP_STYLE: u32 = 0x6a;
-pub const CTL_MAP_WIDTH: u32 = 0x6b;
-pub const CTL_MAP_HEIGHT: u32 = 0x6c;
-pub const CTL_MAP_SEED_RADIO: u32 = 0x6d;
-pub const CTL_MAP_BLANK_RADIO: u32 = 0x6e;
-pub const CTL_MAP_RANDOM_RADIO: u32 = 0x6f;
-pub const CTL_MAP_ELEVATION_FILE_LABEL: u32 = 0x74;
-pub const CTL_MAP_ELEVATION_FILE: u32 = 0x75;
-pub const CTL_ELEV_HILLS: u32 = 0x96;
-pub const CTL_ELEV_CLIFFS: u32 = 0x97;
-pub const CTL_ELEV_TITLE: u32 = 0x98;
-pub const CTL_ELEV_STRENGTH_TITLE: u32 = 0x99;
-pub const CTL_ELEV_SLIDER: u32 = 0x9d;
-pub const CTL_ELEV_STRENGTH_SLIDER: u32 = 0xa2;
-pub const CTL_ELEV_STRENGTH_LABEL: u32 = 0x9f;
-pub const CTL_ELEV_CLIFF_PATHS: u32 = 0xa0;
-pub const CTL_TERRAIN_PAINT: u32 = 0xc8;
-pub const CTL_TERRAIN_BULLDOZER: u32 = 0xca;
-pub const CTL_TERRAIN_TYPE_LABEL: u32 = 0xcb;
-pub const CTL_TERRAIN_TYPE_LIST: u32 = 0xcc;
-pub const CTL_TERRAIN_COLOR_LABEL: u32 = 0xce;
-pub const CTL_TERRAIN_COLOR_LIST: u32 = 0xcf;
-pub const CTL_UNIT_ROTATION: u32 = 0x3f5;
+use map::MapControl;
 
-pub const CTL_UNIT_LIST: u32 = 0x3f1;
-pub const CTL_CARGO_LIST: u32 = 0x3f2;
-pub const CTL_TOOLBAR_LOAD: u32 = 10;
-pub const CTL_TOOLBAR_SAVE: u32 = 11;
-pub const CTL_TOOLBAR_QUICK_LOAD: u32 = crate::editor::editor_form::TOOLBAR_QUICK_LOAD;
-pub const CTL_TOOLBAR_QUICK_SAVE: u32 = crate::editor::editor_form::TOOLBAR_QUICK_SAVE;
-pub const CTL_TOOLBAR_TEST: u32 = 14;
-pub const CTL_TOOLBAR_EXIT: u32 = 15;
-pub const CTL_CIV_BUILDER: u32 = 17;
-pub const CTL_LOAD_TEXT: u32 = 9;
-pub const CTL_HELP_LABEL: u32 = 0x10;
-pub const CTL_PLAYER_COMBO: u32 = 0x149;
+/// One of the terrain tab's lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TerrainList {
+    Types,
+    Colours,
+}
 
-/// The map tab's controls (`editor_map.rs` `kSEMap*`), in panel drawing order: the radios
-/// choose which (a blank map: size and default terrain; a random one: its size and style; an elevation file: the
-/// file, the seed and the four depth boxes).
-pub const MAP_TAB_CONTROLS: [(u32, DetailControlKind); 25] = [
-    (0x66, DetailControlKind::Label),
-    (0x67, DetailControlKind::Label),
-    (0x64, DetailControlKind::Label),
-    (0x68, DetailControlKind::Label),
-    (0x73, DetailControlKind::Label),
-    (0x74, DetailControlKind::Label),
-    (0x7b, DetailControlKind::Label),
-    (0x7a, DetailControlKind::Label),
-    (0x77, DetailControlKind::Label),
-    (0x76, DetailControlKind::Label),
-    (0x71, DetailControlKind::Label),
-    (CTL_MAP_WIDTH, DetailControlKind::Combo),
-    (CTL_MAP_HEIGHT, DetailControlKind::Combo),
-    (CTL_MAP_DEFAULT_TERRAIN, DetailControlKind::Combo),
-    (CTL_MAP_STYLE, DetailControlKind::Combo),
-    (0x72, DetailControlKind::Combo),
-    (CTL_MAP_ELEVATION_FILE, DetailControlKind::Combo),
-    (CTL_MAP_BLANK_RADIO, DetailControlKind::Radio),
-    (CTL_MAP_RANDOM_RADIO, DetailControlKind::Radio),
-    (CTL_MAP_SEED_RADIO, DetailControlKind::Radio),
-    (0x70, DetailControlKind::Edit),
-    (0x7c, DetailControlKind::Edit),
-    (0x7d, DetailControlKind::Edit),
-    (0x79, DetailControlKind::Edit),
-    (0x78, DetailControlKind::Edit),
-];
+/// A list of the shell's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EditorList {
+    Units,
+    Cargo,
+    Terrain(TerrainList),
+}
+
+/// A drop-down list of the shell's tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorCombo {
+    /// The units tab's player.
+    Player,
+    Map(MapChoice),
+}
+
 /// The map tab's combo boxes' list limit (`editor_map.rs` `combo`: 0x180 pixels).
 const MAP_LIST_MAX_HEIGHT: f32 = 384.0;
 /// The units tab's player combo box (x, y, width at 1024 x 768) and the unit tab's radios.
@@ -143,7 +90,7 @@ pub const RECT_HIDE_UI_CHECKBOX: [f32; 4] = [849.0 / 1024.0, 718.0 / 768.0, 869.
 pub const BRUSH_SIZE_COUNT: usize = BrushRow::PRESETS as usize;
 
 use crate::editor::editor_elevation::ElevationRow;
-pub use crate::editor::editor_elevation::ElevationTool;
+pub use crate::editor::editor_elevation::{ElevationState, ElevationTool};
 
 impl ElevationTool {
     pub const fn probe_key(self) -> &'static str {
@@ -313,22 +260,36 @@ pub const fn toolbar_call(act: ToolbarAction) -> ToolbarCall {
 /// Read-only host interface for populating a Scenario Editor [`Snapshot`] without touching `with_world_mut`.
 pub trait ScenarioEditorHost {
     fn string(&mut self, id: u32) -> String;
-    fn label_text(&mut self, control: u32) -> String;
-    fn list_lines(&mut self, control: u32) -> Vec<String>;
-    fn list_selection(&mut self, _control: u32) -> Option<usize> {
+    /// What the editor last loaded or saved.
+    fn load_text(&mut self) -> String {
+        String::new()
+    }
+    /// The help of the control under the pointer.
+    fn help_text(&mut self) -> String {
+        String::new()
+    }
+    fn list_lines(&mut self, _list: EditorList) -> Vec<String> {
+        Vec::new()
+    }
+    fn list_selection(&mut self, _list: EditorList) -> Option<usize> {
         None
     }
-    fn is_checked(&mut self, _control: u32) -> bool {
-        false
+    /// The players of the units tab's box.
+    fn players(&mut self) -> ComboSnapshot {
+        ComboSnapshot::default()
+    }
+    /// Whether the Hide UI box shows, and whether it is checked: the panels show.
+    fn hide_ui_box(&mut self) -> (bool, bool) {
+        (false, false)
     }
     fn map_mode(&mut self) -> MapMode {
-        MapMode::from_checked(|control| self.is_checked(control))
+        MapMode::default()
     }
-    fn is_visible(&mut self, _control: u32) -> bool {
-        false
+    fn terrain_mode(&mut self) -> TerrainPaintMode {
+        TerrainPaintMode::default()
     }
-    fn slider_value(&mut self, _control: u32) -> Option<i32> {
-        None
+    fn elevation(&mut self) -> ElevationState {
+        ElevationState::default()
     }
     fn unit_status(&mut self) -> std::sync::Arc<crate::editor::editor_unit::status::UnitStatus> {
         Default::default()
@@ -343,13 +304,13 @@ pub trait ScenarioEditorHost {
         UnitPalette::default()
     }
     fn active_page(&mut self) -> EditorPage;
-    /// Brush radius in tiles. Toolkit fixtures may expose only checked radio buttons.
+    /// Brush radius in tiles.
     fn brush_size(&mut self) -> usize {
-        (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
+        0
     }
     /// Sorted terrain names and categories (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
-        self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
+        self.list_lines(EditorList::Terrain(TerrainList::Types)).into_iter().map(|name| (name, String::new())).collect()
     }
     fn terrain_thumbnails(&mut self) -> std::sync::Arc<[Option<iced_core::image::Handle>]> {
         Default::default()
@@ -367,13 +328,9 @@ pub trait ScenarioEditorHost {
     fn trigger_entries(&mut self) -> crate::editor::editor_tscreen::TriggerEntries {
         Default::default()
     }
-    /// The active map mode's controls with their rectangles, texts, lines and checks.
-    fn map_controls(&mut self) -> Vec<DetailControl> {
+    /// The active map mode's controls with their rectangles, texts and lines.
+    fn map_controls(&mut self) -> Vec<MapControl> {
         Vec::new()
-    }
-    /// The slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom), if it is a slider.
-    fn slider_thumb(&mut self, _control: u32) -> Option<[i32; 4]> {
-        None
     }
     /// The editor form's help label as the toolkit shows it (none while hidden).
     fn help_popup(&mut self) -> Option<HelpPopup> {
@@ -383,8 +340,8 @@ pub trait ScenarioEditorHost {
     fn unit_rotation(&mut self) -> u32 {
         0
     }
-    /// List `control`'s window and its scroll bar's thumb, as the toolkit holds them.
-    fn list_scroll(&mut self, _control: u32) -> Option<ListScroll> {
+    /// A list's window and its scroll bar's thumb.
+    fn list_scroll(&mut self, _list: EditorList) -> Option<ListScroll> {
         None
     }
 }
@@ -408,8 +365,8 @@ pub struct Snapshot {
     pub map_default_terrain_label: String,
     pub map_elevation_file_label: String,
     pub map_create_label: String,
-    /// The map tab's shown controls ([`MAP_TAB_CONTROLS`]), read while the tab shows.
-    pub map_controls: Vec<DetailControl>,
+    /// The map tab's shown controls, read while the tab shows.
+    pub map_controls: Vec<MapControl>,
     pub terrain_mode: TerrainPaintMode,
     pub terrain_mode_labels: [String; 2],
     pub terrain_type_header: String,
@@ -426,7 +383,8 @@ pub struct Snapshot {
     pub strength_title: String,
     pub strength_value_text: String,
     pub elevation_slider_value: i32,
-    pub elevation_slider_thumb: Option<[i32; 4]>,
+    /// Left, top, right, bottom.
+    pub elevation_slider_thumb: [i32; 4],
     pub elevation_props: Vec<PropertyRow>,
     pub unit_world_label: String,
     pub unit_players_label: String,
@@ -442,8 +400,8 @@ pub struct Snapshot {
     /// The rotation button's step (0..7): the straight arrow for an even step, the diagonal for an odd one, turned
     /// by `step / 2` quarter turns.
     pub unit_rotation: u32,
-    /// The shown lists' windows and scroll bars (the terrain tab's two, the units tab's), by control id.
-    pub list_scroll: std::collections::BTreeMap<u32, ListScroll>,
+    /// The shown lists' windows and scroll bars (the terrain tab's two, the units tab's).
+    pub list_scroll: std::collections::BTreeMap<EditorList, ListScroll>,
     pub unit_palette: Vec<PaletteItem>,
     pub selected_unit: Option<u32>,
     pub unit_props: Vec<PropertyRow>,
@@ -472,26 +430,17 @@ fn tr(host: &mut impl ScenarioEditorHost, id: u32) -> String {
     }
 }
 
-fn ctl_or_str(host: &mut impl ScenarioEditorHost, control: u32, id: u32) -> String {
-    let s = host.label_text(control);
-    if !s.is_empty() {
-        s
-    } else {
-        tr(host, id)
-    }
-}
-
 impl Snapshot {
     /// Reads the live Scenario Editor state from `host`. Empty live lists stay empty (no demo/placeholder data).
     pub fn read(host: &mut impl ScenarioEditorHost) -> Self {
         let active_tab = EditorTab::from_form_page(host.active_page());
-        let ui_hidden = ui_hidden(host.is_visible(CTL_HIDE_UI_CHECKBOX), host.is_checked(CTL_HIDE_UI_CHECKBOX));
-        let hide_ui_visible = host.is_visible(CTL_HIDE_UI_CHECKBOX);
-        let hide_ui_label = ctl_or_str(host, CTL_HIDE_UI_CHECKBOX, string_ids::IDS_HIDE_UI);
-        let status_text = host.label_text(CTL_LOAD_TEXT);
+        let (hide_ui_visible, hide_ui_checked) = host.hide_ui_box();
+        let ui_hidden = ui_hidden(hide_ui_visible, hide_ui_checked);
+        let hide_ui_label = tr(host, string_ids::IDS_HIDE_UI);
+        let status_text = host.load_text();
         let help_popup = host.help_popup();
         let help_text = {
-            let live = host.label_text(CTL_HELP_LABEL);
+            let live = host.help_text();
             if live.is_empty() {
                 host.string(active_tab.help_string_id())
             } else {
@@ -499,8 +448,8 @@ impl Snapshot {
             }
         };
 
-        let players = host.list_lines(CTL_PLAYER_COMBO);
-        let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
+        let ComboSnapshot { lines: players, selected } = host.players();
+        let active_player = selected.filter(|&i| i < players.len()).unwrap_or(0);
         let brush_size = host.brush_size();
         let brush_size_header = tr(host, BrushRow::Header.string());
         let brush_size_labels = core::array::from_fn(|i| tr(host, BrushRow::Preset(i as u32).string()));
@@ -515,11 +464,7 @@ impl Snapshot {
         let map_create_label = tr(host, string_ids::IDS_CREATE_MAP);
         let map_controls = if matches!(active_tab, EditorTab::Map) { host.map_controls() } else { Vec::new() };
 
-        let terrain_mode = if host.is_checked(CTL_TERRAIN_BULLDOZER) {
-            TerrainPaintMode::Bulldozer
-        } else {
-            TerrainPaintMode::Terrain
-        };
+        let terrain_mode = host.terrain_mode();
         let terrain_mode_labels = [tr(host, string_ids::IDS_SE_TERRAIN), tr(host, string_ids::IDS_BULLDOZER)];
         let terrain_type_header = tr(host, string_ids::IDS_TERRAIN_TYPE);
         let terrain_color_header = tr(host, string_ids::IDS_TERRAIN_COLOR);
@@ -530,63 +475,33 @@ impl Snapshot {
             .map(|(i, (name, category))| PaletteItem::new(i as u32, category, name))
             .collect();
         let selected_terrain = host
-            .list_selection(CTL_TERRAIN_TYPE_LIST)
+            .list_selection(EditorList::Terrain(TerrainList::Types))
             .filter(|&i| i < terrain_palette.len())
             .map(|i| i as u32)
             .or_else(|| terrain_palette.first().map(|p| p.id));
         let terrain_color_ramps = host.terrain_color_ramps();
         let selected_terrain_color =
-            host.list_selection(CTL_TERRAIN_COLOR_LIST).filter(|&i| i < terrain_color_ramps.len());
+            host.list_selection(EditorList::Terrain(TerrainList::Colours)).filter(|&i| i < terrain_color_ramps.len());
 
-        let elevation_tool = if host.is_checked(CTL_ELEV_CLIFFS) {
-            ElevationTool::Cliffs
-        } else if host.is_checked(CTL_ELEV_CLIFF_PATHS) {
-            ElevationTool::CliffPaths
-        } else {
-            ElevationTool::Hills
-        };
+        let elevation = host.elevation();
+        let elevation_tool = elevation.tool;
         let elevation_tool_labels = core::array::from_fn(|i| {
             let tool = ElevationTool::ALL[i];
             tr(host, tool.string_id())
         });
-        let elevation_title = {
-            let live = host.label_text(CTL_ELEV_TITLE);
-            if !live.is_empty() {
-                live
+        let mut elevation_label = |row: ElevationRow, fallback: &str| {
+            let text = row.text(elevation, |id| host.string(id));
+            if text.is_empty() {
+                fallback.to_owned()
             } else {
-                let s = host.string(string_ids::IDS_SE_MAP_TERRAIN);
-                if s.is_empty() {
-                    "Terrain".into()
-                } else {
-                    s
-                }
+                text
             }
         };
-        let strength_title = {
-            let live = host.label_text(CTL_ELEV_STRENGTH_TITLE);
-            if !live.is_empty() {
-                live
-            } else {
-                let s = host.string(string_ids::IDS_SE_MAP_ELEVATION);
-                if s.is_empty() {
-                    "Elevation".into()
-                } else {
-                    s
-                }
-            }
-        };
-        let strength_value_text = {
-            let live = host.label_text(CTL_ELEV_STRENGTH_LABEL);
-            if live.is_empty() {
-                "0".into()
-            } else {
-                live
-            }
-        };
-        let slider = elevation_tool.slider();
-        let elevation_slider_value =
-            host.slider_value(slider).unwrap_or(elevation_tool.default_value()).clamp(0, elevation_tool.maximum());
-        let elevation_slider_thumb = host.slider_thumb(slider);
+        let elevation_title = elevation_label(ElevationRow::Terrain, "Terrain");
+        let strength_title = elevation_label(ElevationRow::Elevation, "Elevation");
+        let strength_value_text = elevation_label(ElevationRow::Value, "0");
+        let elevation_slider_value = elevation.value();
+        let elevation_slider_thumb = elevation.thumb();
 
         let mut unit_label = |id: u32, fallback: &str| {
             let label = host.string(id);
@@ -604,20 +519,21 @@ impl Snapshot {
         let unit_filters = host.unit_filters();
         let unit_type_mode = host.unit_palette();
         let unit_rotation = host.unit_rotation() & 7;
-        let scrolled: &[u32] = match active_tab {
-            EditorTab::Terrain => &[CTL_TERRAIN_TYPE_LIST, CTL_TERRAIN_COLOR_LIST],
-            EditorTab::Units | EditorTab::Groups => &[CTL_UNIT_LIST],
+        let scrolled: &[EditorList] = match active_tab {
+            EditorTab::Terrain => &[EditorList::Terrain(TerrainList::Types), EditorList::Terrain(TerrainList::Colours)],
+            EditorTab::Units | EditorTab::Groups => &[EditorList::Units],
             _ => &[],
         };
         let list_scroll = scrolled.iter().filter_map(|&c| host.list_scroll(c).map(|l| (c, l))).collect();
 
         let unit_palette: Vec<PaletteItem> = host
-            .list_lines(CTL_UNIT_LIST)
+            .list_lines(EditorList::Units)
             .into_iter()
             .enumerate()
             .map(|(i, name)| PaletteItem::new(i as u32, "", name))
             .collect();
-        let selected_unit = host.list_selection(CTL_UNIT_LIST).filter(|&i| i < unit_palette.len()).map(|i| i as u32);
+        let selected_unit =
+            host.list_selection(EditorList::Units).filter(|&i| i < unit_palette.len()).map(|i| i as u32);
 
         let (trigger_tree, selected_tree_node) = if matches!(active_tab, EditorTab::Triggers | EditorTab::Areas) {
             let entries = host.trigger_entries();
@@ -992,41 +908,32 @@ pub enum Action {
     /// Select a zero-based entry on the current trigger page.
     ChooseEntry(u32),
     Toolbar(ToolbarCommand),
-    /// Activate a map or terrain mode, or brush preset.
-    TriggerControl(u32),
-    /// Pick a unit class, terrain type or terrain colour.
-    SelectListLine {
-        control: u32,
-        line: u32,
-    },
+    SelectMapMode(MapMode),
+    /// Make a new map as the map tab says.
+    CreateMap,
+    SelectTerrainMode(TerrainPaintMode),
+    SelectBrushSize(usize),
+    /// Pick a line of a list.
+    SelectListLine(EditorList, u32),
     /// Select the active editing player (fires `ScenarioEvent::NewPlayer`).
     SelectPlayer(usize),
     /// Select an editing player or a map option.
-    CommitComboLine {
-        control: u32,
-        line: usize,
-    },
-    /// Update a map text field.
-    SetEditText {
-        control: u32,
-        text: String,
-    },
-    /// Drag the elevation slider in design coordinates.
+    CommitComboLine(EditorCombo, usize),
+    /// Update a map number box.
+    SetEditText(MapEdit, String),
+    /// Drag the elevation slider to a design row.
     SliderDragTo {
-        control: u32,
-        x: i32,
+        tool: ElevationTool,
         y: i32,
     },
-    /// Release the elevation slider in design coordinates.
+    /// Release the elevation slider's track at a design row.
     SliderReleaseAt {
-        control: u32,
-        x: i32,
+        tool: ElevationTool,
         y: i32,
     },
     /// The rotation button stepped as a left (1) or right (-1) click does.
     RotateStep(i32),
-    /// Scroll the visible unit or terrain list.
-    ListScroll(ListScrollCall),
+    ListScroll(EditorList, ListScrollCall),
     RemoveCargo,
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
     PointerAt {
@@ -1060,30 +967,21 @@ pub enum Message {
     TriggerAction(ScenarioEvent),
     PropertyChanged(PropertyChange),
     HoverHelp(Option<String>),
-    /// A toolkit radio or button clicked (its `ButtonUp`: the map tab's radios and Create Map, the units tab's
-    /// owner and sort radios).
-    PressControl(u32),
+    SelectMapMode(MapMode),
+    CreateMap,
     // Combo boxes (the map tab's, the units tab's player box): open or close a drop-down, a click outside the open
     // one (it only closes it), a line picked
-    ToggleCombo(u32),
+    ToggleCombo(EditorCombo),
     CloseCombo,
-    SelectComboLine {
-        control: u32,
-        line: usize,
-    },
+    SelectComboLine(EditorCombo, usize),
     /// An edit box's new text (the map tab's seed and depth boxes).
-    EditText {
-        control: u32,
-        text: String,
-    },
+    EditText(MapEdit, String),
     SliderDrag {
-        control: u32,
-        x: i32,
+        tool: ElevationTool,
         y: i32,
     },
     SliderRelease {
-        control: u32,
-        x: i32,
+        tool: ElevationTool,
         y: i32,
     },
     /// A terrain colour line clicked.
@@ -1093,7 +991,7 @@ pub enum Message {
         back: bool,
     },
     /// A list's scroll bar or wheel input.
-    ListScroll(ListScrollCall),
+    ListScroll(EditorList, ListScrollCall),
     RemoveCargo,
     /// The pointer moved to the design point (`x`, `y`): the toolkit form's mouse location, for its controls'
     /// mouse-over and its help label (`UIForm::UpdateMouseLocation`).
@@ -1101,6 +999,11 @@ pub enum Message {
         x: i32,
         y: i32,
     },
+}
+
+/// The message a list's scroll bar or wheel sends.
+fn scrolled(list: EditorList) -> impl Fn(ListScrollCall) -> Message + Copy {
+    move |call| Message::ListScroll(list, call)
 }
 
 /// `shown` made a click target sending `message`, probed as `key` with `label`.
@@ -1122,11 +1025,11 @@ fn press_el<'a, R: UiRenderer + 'a>(
 /// A closed combo box `shown` made a button: a click opens its drop-down (`UIComboBox::MouseLButtonDown`).
 fn combo_button_el<'a, R: UiRenderer + 'a>(
     key: &'static str,
-    control: u32,
+    combo: EditorCombo,
     value: &str,
     shown: Element<'a, Message, R>,
 ) -> Element<'a, Message, R> {
-    press_el(key, value, shown, Message::ToggleCombo(control))
+    press_el(key, value, shown, Message::ToggleCombo(combo))
 }
 
 /// Places `content` at `rect` using [`theme::place`].
@@ -1207,16 +1110,7 @@ pub struct ScenarioEditorScreen {
     unit_filter: String,
     hovered_help: Option<String>,
     /// The combo box whose drop-down is open (its toolkit control id).
-    open_combo: Option<u32>,
-}
-
-/// The toolkit's single-line edit box's take of a typed text (`UIEditBox::AddChar`): the map tab's number boxes keep
-/// six digits.
-pub fn map_edit_filter(control: u32, text: &str) -> Option<String> {
-    MAP_TAB_CONTROLS
-        .iter()
-        .any(|&(id, kind)| id == control && kind == DetailControlKind::Edit)
-        .then(|| editor_subscreens::edit_filter(text, 6, true))
+    open_combo: Option<EditorCombo>,
 }
 
 impl ScenarioEditorScreen {
@@ -1340,23 +1234,30 @@ impl ScenarioEditorScreen {
     }
 
     /// The combo box whose drop-down is open, if any.
-    pub fn open_combo(&self) -> Option<u32> {
+    pub fn open_combo(&self) -> Option<EditorCombo> {
         self.open_combo
     }
 
-    /// The lines and place (x, y, width at 1024 x 768) of combo box `control`'s drop-down on the shown tab.
-    fn combo_of(&self, control: u32) -> Option<(ComboSnapshot, [f32; 3], f32)> {
+    /// The lines and place (x, y, width at 1024 x 768) of a combo box's drop-down on the shown tab.
+    fn combo_of(&self, combo: EditorCombo) -> Option<(ComboSnapshot, [f32; 3], f32)> {
         let s = &self.snapshot;
-        if control == CTL_PLAYER_COMBO {
-            if !matches!(s.active_tab, EditorTab::Units | EditorTab::Groups) || s.unit_filters.world {
-                return None;
+        let choice = match combo {
+            EditorCombo::Player => {
+                if !matches!(s.active_tab, EditorTab::Units | EditorTab::Groups) || s.unit_filters.world {
+                    return None;
+                }
+                let combo = ComboSnapshot { lines: s.players.clone(), selected: Some(s.active_player) };
+                return Some((combo, PLAYER_COMBO_AT, 400.0));
             }
-            let combo = ComboSnapshot { lines: s.players.clone(), selected: Some(s.active_player) };
-            return Some((combo, PLAYER_COMBO_AT, 400.0));
-        }
-        let c = s.map_controls.iter().find(|c| c.id == control && c.kind == DetailControlKind::Combo)?;
+            EditorCombo::Map(choice) => choice,
+        };
+        let c = s.map_controls.iter().find(|c| c.row == MapRow::Choice(choice))?;
         let combo = ComboSnapshot { lines: c.lines.clone(), selected: c.selected };
         Some((combo, [c.rect[0], c.rect[1], c.rect[2] - c.rect[0]], MAP_LIST_MAX_HEIGHT))
+    }
+
+    fn map_control(&mut self, row: MapRow) -> Option<&mut MapControl> {
+        self.snapshot.map_controls.iter_mut().find(|c| c.row == row)
     }
 
     /// Processes a [`Message`], updates local state, and returns any [`Action`]s for the UI thread.
@@ -1364,7 +1265,7 @@ impl ScenarioEditorScreen {
         // a drop-down closes on any other message (the toolkit's list closes when the click leaves it)
         if !matches!(
             message,
-            Message::ToggleCombo(_) | Message::EditText { .. } | Message::HoverHelp(_) | Message::PointerMoved { .. }
+            Message::ToggleCombo(_) | Message::EditText(..) | Message::HoverHelp(_) | Message::PointerMoved { .. }
         ) {
             self.open_combo = None;
         }
@@ -1404,15 +1305,15 @@ impl ScenarioEditorScreen {
             Message::SelectBrushSize(size_idx) => {
                 let clamped = size_idx.min(BRUSH_SIZE_COUNT - 1);
                 self.snapshot.brush_size = clamped;
-                vec![Action::TriggerControl(CTL_BRUSH_BASE + clamped as u32)]
+                vec![Action::SelectBrushSize(clamped)]
             }
             Message::SelectTerrainMode(mode) => {
                 self.snapshot.terrain_mode = mode;
-                vec![Action::TriggerControl(mode.control_id())]
+                vec![Action::SelectTerrainMode(mode)]
             }
             Message::SelectTerrain(id) => {
                 self.snapshot.selected_terrain = Some(id);
-                vec![Action::SelectListLine { control: CTL_TERRAIN_TYPE_LIST, line: id }]
+                vec![Action::SelectListLine(EditorList::Terrain(TerrainList::Types), id)]
             }
             Message::TerrainCategory(cat) => {
                 self.terrain_category = cat;
@@ -1440,7 +1341,7 @@ impl ScenarioEditorScreen {
                     return Vec::new();
                 }
                 cargo.select(line);
-                vec![Action::SelectListLine { control: CTL_CARGO_LIST, line: line as u32 }]
+                vec![Action::SelectListLine(EditorList::Cargo, line as u32)]
             }
             Message::RemoveCargo => {
                 let cargo = &self.snapshot.cargo;
@@ -1452,7 +1353,7 @@ impl ScenarioEditorScreen {
             }
             Message::SelectUnit(id) => {
                 self.snapshot.selected_unit = Some(id);
-                vec![Action::SelectListLine { control: CTL_UNIT_LIST, line: id }]
+                vec![Action::SelectListLine(EditorList::Units, id)]
             }
             Message::UnitCategory(cat) => {
                 self.unit_category = cat;
@@ -1491,43 +1392,43 @@ impl ScenarioEditorScreen {
                 self.hovered_help = help;
                 Vec::new()
             }
-            Message::PressControl(control) => vec![Action::TriggerControl(control)],
-            Message::ToggleCombo(control) => {
-                self.open_combo = if self.open_combo == Some(control) || self.combo_of(control).is_none() {
-                    None
-                } else {
-                    Some(control)
-                };
+            Message::SelectMapMode(mode) => vec![Action::SelectMapMode(mode)],
+            Message::CreateMap => vec![Action::CreateMap],
+            Message::ToggleCombo(combo) => {
+                self.open_combo =
+                    if self.open_combo == Some(combo) || self.combo_of(combo).is_none() { None } else { Some(combo) };
                 Vec::new()
             }
             Message::CloseCombo => Vec::new(),
-            Message::SelectComboLine { control, line } => {
-                let Some((combo, _, _)) = self.combo_of(control) else {
+            Message::SelectComboLine(combo, line) => {
+                let Some((shown, _, _)) = self.combo_of(combo) else {
                     return Vec::new();
                 };
-                if line >= combo.lines.len() {
+                if line >= shown.lines.len() {
                     return Vec::new();
                 }
-                if control == CTL_PLAYER_COMBO {
-                    self.snapshot.active_player = line;
-                } else if let Some(c) = self.snapshot.map_controls.iter_mut().find(|c| c.id == control) {
-                    c.selected = Some(line);
-                    c.text = combo.lines[line].clone();
+                match combo {
+                    EditorCombo::Player => self.snapshot.active_player = line,
+                    EditorCombo::Map(choice) => {
+                        if let Some(c) = self.map_control(MapRow::Choice(choice)) {
+                            c.selected = Some(line);
+                            c.text = shown.lines[line].clone();
+                        }
+                    }
                 }
-                vec![Action::CommitComboLine { control, line }]
+                vec![Action::CommitComboLine(combo, line)]
             }
-            Message::EditText { control, text } => {
-                let Some(text) = map_edit_filter(control, &text) else {
-                    return Vec::new();
-                };
-                if let Some(c) = self.snapshot.map_controls.iter_mut().find(|c| c.id == control) {
+            Message::EditText(edit, text) => {
+                // the number boxes take six digits
+                let text = editor_subscreens::edit_filter(&text, 6, true);
+                if let Some(c) = self.map_control(MapRow::Edit(edit)) {
                     c.text = text.clone();
                 }
-                vec![Action::SetEditText { control, text }]
+                vec![Action::SetEditText(edit, text)]
             }
-            Message::SliderDrag { control, x, y } => vec![Action::SliderDragTo { control, x, y }],
-            Message::SliderRelease { control, x, y } => vec![Action::SliderReleaseAt { control, x, y }],
-            Message::ListScroll(call) => vec![Action::ListScroll(call)],
+            Message::SliderDrag { tool, y } => vec![Action::SliderDragTo { tool, y }],
+            Message::SliderRelease { tool, y } => vec![Action::SliderReleaseAt { tool, y }],
+            Message::ListScroll(list, call) => vec![Action::ListScroll(list, call)],
             Message::Minimap(input) => vec![Action::Minimap(input)],
             Message::PointerMoved { x, y } => vec![Action::PointerAt { x, y }],
             Message::Rotate { back } => {
@@ -1540,7 +1441,7 @@ impl ScenarioEditorScreen {
                     return Vec::new();
                 }
                 self.snapshot.selected_terrain_color = Some(line);
-                vec![Action::SelectListLine { control: CTL_TERRAIN_COLOR_LIST, line: line as u32 }]
+                vec![Action::SelectListLine(EditorList::Terrain(TerrainList::Colours), line as u32)]
             }
         }
     }
@@ -1617,10 +1518,10 @@ impl ScenarioEditorScreen {
         }
 
         // 5. An open combo box's drop-down over everything; a click anywhere else only closes it
-        if let Some((control, (combo, at, max))) = self.open_combo.and_then(|c| self.combo_of(c).map(|o| (c, o))) {
+        if let Some((open, (combo, at, max))) = self.open_combo.and_then(|c| self.combo_of(c).map(|o| (c, o))) {
             layers.push(editor_subscreens::dropdown_click_catcher(Message::CloseCombo));
             layers.push(editor_subscreens::toolkit_dropdown(&self.fonts, &combo, at, max, (sx, sy), move |line| {
-                Message::SelectComboLine { control, line }
+                Message::SelectComboLine(open, line)
             }));
         }
 
@@ -1696,15 +1597,18 @@ impl ScenarioEditorScreen {
                 for c in &self.snapshot.map_controls {
                     let [l, t, r, b] = c.rect;
                     let (w, h) = (r - l, b - t);
-                    let el: Element<'a, Message, R> = match c.kind {
-                        DetailControlKind::Label if c.id == 0x71 => make_white_box(c.text.as_str()),
-                        DetailControlKind::Label => make_header(c.text.as_str()),
-                        DetailControlKind::Combo => {
-                            combo_button_el("se_map_combo", c.id, c.text.as_str(), make_combo(c.text.as_str()))
-                        }
-                        DetailControlKind::Radio => {
-                            let mode = self.snapshot.map_mode.radio_control();
-                            let icon = if c.id == mode { radio_on } else { radio_off };
+                    let el: Element<'a, Message, R> = match c.row {
+                        MapRow::Create => continue,
+                        MapRow::DrawnSeed => make_white_box(c.text.as_str()),
+                        MapRow::ChoiceLabel(_) | MapRow::LevelLabel(_) => make_header(c.text.as_str()),
+                        MapRow::Choice(choice) => combo_button_el(
+                            "se_map_combo",
+                            EditorCombo::Map(choice),
+                            c.text.as_str(),
+                            make_combo(c.text.as_str()),
+                        ),
+                        MapRow::Mode(mode) => {
+                            let icon = if mode == self.snapshot.map_mode { radio_on } else { radio_off };
                             let lbl = container(text(c.text.as_str()).font(font).size(text_sz).color(gold))
                                 .width(Length::Fill)
                                 .height(Length::Fill)
@@ -1728,19 +1632,20 @@ impl ScenarioEditorScreen {
                             .width(Length::Fill)
                             .height(Length::Fill)
                             .into();
-                            press_el("se_map_radio", c.text.as_str(), shown, Message::PressControl(c.id))
+                            press_el("se_map_radio", c.text.as_str(), shown, Message::SelectMapMode(mode))
                         }
-                        DetailControlKind::Edit => {
+                        MapRow::Edit(edit) => {
                             let shown = make_white_box(c.text.as_str());
                             let shown = theme::bevel_frame(shown, 2.0, true);
-                            let control = c.id;
-                            let typed = move |text| Message::EditText { control, text };
+                            let typed = move |text| Message::EditText(edit, text);
                             editor_subscreens::typing_layer(shown, c.text.as_str(), text_sz, h * sy, typed, None)
                         }
-                        _ => continue,
                     };
-                    let (w, h) = if c.kind == DetailControlKind::Radio { (100.0, 20.0) } else { (w, h) };
-                    let h = if c.kind == DetailControlKind::Combo { 19.0 } else { h };
+                    let (w, h) = match c.row {
+                        MapRow::Mode(_) => (100.0, 20.0),
+                        MapRow::Choice(_) => (w, 19.0),
+                        _ => (w, h),
+                    };
                     layers.push(place(l, t, w, h, el));
                 }
 
@@ -1759,8 +1664,8 @@ impl ScenarioEditorScreen {
                     "se_btn_create_map",
                     self.snapshot.map_create_label.as_str(),
                 )
-                .on_press(Message::PressControl(CTL_MAP_CREATE));
-                let [l, t, r, b] = crate::editor::editor_map::MapRow::from_id(CTL_MAP_CREATE).unwrap().bounds();
+                .on_press(Message::CreateMap);
+                let [l, t, r, b] = MapRow::Create.bounds();
                 layers.push(place(l, t, r - l + 1., b - t + 1., create_btn.into()));
             }
             EditorTab::Terrain => {
@@ -1879,14 +1784,21 @@ impl ScenarioEditorScreen {
                 // Toolkit `UIScrollBar` placed inside the list box at `x = right - 20` (`w = 19`, overlapping the
                 // inner pixel of the right 2px bevel): normal up arrow, thumb, transparent track, normal down arrow.
                 // a list's scroll bar (the toolkit's: its thumb, arrows, slider and wheel); `top` the bar's design top
-                let make_scrollbar = |control: u32, top: f32| -> Element<'_, Message, R> {
-                    let scroll = self.snapshot.list_scroll.get(&control);
+                let make_scrollbar = |list: TerrainList, top: f32| -> Element<'_, Message, R> {
+                    let scroll = self.snapshot.list_scroll.get(&EditorList::Terrain(list));
                     let art = BarArt {
                         up: &self.assets.chrome.scroll_up_normal,
                         thumb: &self.assets.chrome.scroll_thumb,
                         down: &self.assets.chrome.scroll_down_normal,
                     };
-                    list_scroll::view_bar(art, control, scroll, (19.0, 81.0 * sy), top, (sx, sy), Message::ListScroll)
+                    list_scroll::view_bar(
+                        art,
+                        scroll,
+                        (19.0, 81.0 * sy),
+                        top,
+                        (sx, sy),
+                        scrolled(EditorList::Terrain(list)),
+                    )
                 };
 
                 // Terrain Type list (`editor_terrain.rs`: header x=250, y=621, w=200, h=11; list y=636, h=85;
@@ -1907,7 +1819,7 @@ impl ScenarioEditorScreen {
                 let window = self
                     .snapshot
                     .list_scroll
-                    .get(&CTL_TERRAIN_TYPE_LIST)
+                    .get(&EditorList::Terrain(TerrainList::Types))
                     .map(|l| l.window(self.snapshot.terrain_palette.len()))
                     .unwrap_or(0..self.snapshot.terrain_palette.len());
                 for item in &self.snapshot.terrain_palette[window] {
@@ -1976,7 +1888,7 @@ impl ScenarioEditorScreen {
                 let list_el: Element<'_, Message, R> = Stack::with_children(vec![
                     type_bevel,
                     theme::place(
-                        make_scrollbar(CTL_TERRAIN_TYPE_LIST, 638.0),
+                        make_scrollbar(TerrainList::Types, 638.0),
                         200.0 * sx - 20.0,
                         2.0,
                         Length::Fixed(19.0),
@@ -1994,7 +1906,7 @@ impl ScenarioEditorScreen {
                     ProbeWrap::new(
                         "se_terrain_palette",
                         self.snapshot.terrain_type_header.clone(),
-                        list_scroll::with_wheel(list_el, CTL_TERRAIN_TYPE_LIST, Message::ListScroll),
+                        list_scroll::with_wheel(list_el, scrolled(EditorList::Terrain(TerrainList::Types))),
                     )
                     .into(),
                 ));
@@ -2015,7 +1927,7 @@ impl ScenarioEditorScreen {
                 let color_window = self
                     .snapshot
                     .list_scroll
-                    .get(&CTL_TERRAIN_COLOR_LIST)
+                    .get(&EditorList::Terrain(TerrainList::Colours))
                     .map(|l| l.window(self.snapshot.terrain_color_ramps.len()))
                     .unwrap_or(0..self.snapshot.terrain_color_ramps.len());
                 let color_top = color_window.start;
@@ -2092,7 +2004,7 @@ impl ScenarioEditorScreen {
                 let color_box = Stack::with_children(vec![
                     color_bevel,
                     theme::place(
-                        make_scrollbar(CTL_TERRAIN_COLOR_LIST, 638.0),
+                        make_scrollbar(TerrainList::Colours, 638.0),
                         120.0 * sx - 20.0,
                         2.0,
                         Length::Fixed(19.0),
@@ -2102,7 +2014,7 @@ impl ScenarioEditorScreen {
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .into();
-                let color_box = list_scroll::with_wheel(color_box, CTL_TERRAIN_COLOR_LIST, Message::ListScroll);
+                let color_box = list_scroll::with_wheel(color_box, scrolled(EditorList::Terrain(TerrainList::Colours)));
                 layers.push(place(455.0, 636.0, 120.0, 85.0, color_box));
 
                 if let Some(handle) = &self.snapshot.terrain_preview {
@@ -2229,7 +2141,6 @@ impl ScenarioEditorScreen {
                 };
                 let tool = self.snapshot.elevation_tool;
                 if ElevationRow::Value.visible(tool) {
-                    let slider_id = tool.slider();
                     for (row, caption) in [
                         (ElevationRow::Terrain, self.snapshot.elevation_title.as_str()),
                         (ElevationRow::Elevation, self.snapshot.strength_title.as_str()),
@@ -2251,23 +2162,16 @@ impl ScenarioEditorScreen {
                             ..container::Style::default()
                         });
                     let track_bevel = theme::bevel_frame(track.into(), 2.0, true);
-                    let frac = (self.snapshot.elevation_slider_value as f32 / tool.maximum() as f32).clamp(0.0, 1.0);
-                    // the thumb where the toolkit's is (its value's place before the first read)
-                    let thumb =
-                        self.snapshot.elevation_slider_thumb.map(|[_, t, _, b]| (t as f32, b as f32)).unwrap_or_else(
-                            || {
-                                let at = slider_y + (frac * (slider_h - 20.0)).round();
-                                (at, at + 19.0)
-                            },
-                        );
+                    let [_, thumb_top, _, thumb_bottom] = self.snapshot.elevation_slider_thumb;
+                    let thumb = (thumb_top as f32, thumb_bottom as f32);
                     let thumb_y = (thumb.0 - slider_y) * sy;
                     let input = EditorSliderInput::new(
                         "se_elevation_slider",
                         self.snapshot.elevation_slider_value.to_string(),
                         thumb,
                         (sx, sy),
-                        move |p| Message::SliderDrag { control: slider_id, x: p.x as i32, y: p.y as i32 },
-                        move |p| Message::SliderRelease { control: slider_id, x: p.x as i32, y: p.y as i32 },
+                        move |p| Message::SliderDrag { tool, y: p.y as i32 },
+                        move |p| Message::SliderRelease { tool, y: p.y as i32 },
                     )
                     .vertical();
                     let slider_el = Stack::with_children(vec![
@@ -2412,12 +2316,11 @@ impl ScenarioEditorScreen {
                         };
                         let bar = list_scroll::view_bar(
                             art,
-                            CTL_CARGO_LIST,
                             Some(&scroll),
                             (20.0, 93.0 * sy),
                             636.0,
                             (sx, sy),
-                            Message::ListScroll,
+                            scrolled(EditorList::Cargo),
                         );
                         parts.push(theme::place(
                             bar,
@@ -2433,7 +2336,7 @@ impl ScenarioEditorScreen {
                         633.0,
                         225.0,
                         99.0,
-                        list_scroll::with_wheel(list.into(), CTL_CARGO_LIST, Message::ListScroll),
+                        list_scroll::with_wheel(list.into(), scrolled(EditorList::Cargo)),
                     ));
                     let remove = FlatButton::new(
                         FlatButtonSkin {
@@ -2547,7 +2450,7 @@ impl ScenarioEditorScreen {
                         text(active_player_name).font(font).size(text_sz).color(gold).into()
                     };
                     let p_combo = editor_subscreens::closed_combo(p_lbl, dark_bg, combo_arrow, (sx, sy));
-                    let p_combo = combo_button_el("se_player_combo", CTL_PLAYER_COMBO, active_player_name, p_combo);
+                    let p_combo = combo_button_el("se_player_combo", EditorCombo::Player, active_player_name, p_combo);
                     layers.push(place(0.0, 72.0, 140.0, 19.0, p_combo));
                 }
 
@@ -2598,7 +2501,7 @@ impl ScenarioEditorScreen {
                 let unit_window = self
                     .snapshot
                     .list_scroll
-                    .get(&CTL_UNIT_LIST)
+                    .get(&EditorList::Units)
                     .map(|l| l.window(self.snapshot.unit_palette.len()))
                     .unwrap_or(0..self.snapshot.unit_palette.len());
                 for item in &self.snapshot.unit_palette[unit_window] {
@@ -2638,7 +2541,7 @@ impl ScenarioEditorScreen {
                         ..container::Style::default()
                     });
                 let list_bevel = theme::bevel_frame(list_rows.into(), 3.0, true);
-                let scroll = self.snapshot.list_scroll.get(&CTL_UNIT_LIST);
+                let scroll = self.snapshot.list_scroll.get(&EditorList::Units);
                 let art = BarArt {
                     up: &self.assets.chrome.scroll_up_normal,
                     thumb: &self.assets.chrome.scroll_thumb,
@@ -2646,12 +2549,11 @@ impl ScenarioEditorScreen {
                 };
                 let unit_sb = list_scroll::view_bar(
                     art,
-                    CTL_UNIT_LIST,
                     scroll,
                     (20.0, 475.0 * sy),
                     128.0,
                     (sx, sy),
-                    Message::ListScroll,
+                    scrolled(EditorList::Units),
                 );
                 let list_el = Stack::with_children(vec![
                     list_bevel,
@@ -2659,7 +2561,7 @@ impl ScenarioEditorScreen {
                 ])
                 .width(Length::Fill)
                 .height(Length::Fill);
-                let list_el = list_scroll::with_wheel(list_el.into(), CTL_UNIT_LIST, Message::ListScroll);
+                let list_el = list_scroll::with_wheel(list_el.into(), scrolled(EditorList::Units));
                 layers.push(place(
                     0.0,
                     125.0,

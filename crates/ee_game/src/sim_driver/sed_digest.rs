@@ -17,6 +17,7 @@ use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields
 use ee_sim::scenario::kinds::Join;
 use ee_sim::scenario::trigger_members::TriggerList;
 
+use crate::editor::editor_players::{options::GameOptions, SliderField};
 use crate::editor::editor_records::Fields;
 use crate::editor::editor_tsubs::TriggerSubScreen;
 use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
@@ -895,17 +896,17 @@ fn map_control(
     group: &str,
     m: &crate::editor::editor_form::EditorModel,
 ) -> String {
-    use crate::editor::editor_map::MapKind;
+    use crate::editor::editor_map::{MapChoice, MapRow};
     let (text, lines, selected) = row.value(&m.map, &mut editor_string);
     let [l, t, r, b] = row.bounds();
-    let id = row.id;
+    let id = row.id();
     let visible = u8::from(row.visible(&m.map, m.map_mode));
     let help = row.help_id();
     let fg = colour(EDITOR_YELLOW);
     let label = format!(" fg={fg} tr=1 fh=11 '' lines=1 '{text}'");
-    let (kind, style, details) = match row.kind {
-        MapKind::Combo => {
-            let file = id == 0x75;
+    let (kind, style, details) = match row {
+        MapRow::Choice(choice) => {
+            let file = choice == MapChoice::ElevationFile;
             let mut list = format!(" tb=1{label} n={} sel={}", lines.len(), selection_text(selected.map(|v| v as u32)));
             for (k, line) in lines.iter().take(6).enumerate() {
                 list += &format!("{}'{line}'", if k == 0 { " " } else { "|" });
@@ -915,17 +916,14 @@ fn map_control(
             }
             (if file { "EEUIFileComboBox" } else { "UIComboBox" }, "0,0,0,0 b=0", list)
         }
-        MapKind::Radio => {
-            ("UIRBMap", "0,0,0,0 b=0", format!(" k={}{label} btn fg=none", u8::from(id == m.map_mode.radio_control())))
+        MapRow::Mode(mode) => {
+            ("UIRBMap", "0,0,0,0 b=0", format!(" k={}{label} btn fg=none", u8::from(mode == m.map_mode)))
         }
-        MapKind::Create => ("UIBMap", "1,0,0,0 b=2", format!(" fg=1,1,1 tr=1 fh=11 '{text}'")),
-        MapKind::Label if id != 0x71 => ("UITextLabel", "0.4,0,0,0 b=0", label),
-        MapKind::Label | MapKind::Edit => {
-            let (kind, bg) = if row.kind == MapKind::Label {
-                ("UITextLabel", "0.4,0,0,0 b=2")
-            } else {
-                ("UIEditBox", "1,0,0,0 b=2")
-            };
+        MapRow::Create => ("UIBMap", "1,0,0,0 b=2", format!(" fg=1,1,1 tr=1 fh=11 '{text}'")),
+        MapRow::ChoiceLabel(_) | MapRow::LevelLabel(_) => ("UITextLabel", "0.4,0,0,0 b=0", label),
+        MapRow::DrawnSeed | MapRow::Edit(_) => {
+            let (kind, bg) =
+                if row == MapRow::DrawnSeed { ("UITextLabel", "0.4,0,0,0 b=2") } else { ("UIEditBox", "1,0,0,0 b=2") };
             (kind, bg, format!(" fg=1,1,1 tr=1 fh=11 '' lines=1 '{text}'"))
         }
     };
@@ -1340,15 +1338,17 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         }
         if let Some(id) = snapshot.game_options.control_at(i) {
             if group < 0 || group == 8 {
-                let mut options = snapshot.game_options;
+                let options = snapshot.game_options;
                 let group_name = &player_groups[2];
-                if let Some(slider) = options.slider(id) {
+                let field = SliderField::by_id(id);
+                let slider = match field {
+                    Some(SliderField::UnitLimit) => Some(options.population),
+                    Some(SliderField::Wonders) => Some(options.wonders),
+                    _ => None,
+                };
+                if let Some(slider) = slider {
                     let [left, y, right, bottom] = slider.rect;
-                    let event = if id == crate::editor::editor_players::options::UNIT_LIMIT {
-                        "EESEERust"
-                    } else {
-                        "UIESliderChange"
-                    };
+                    let event = if field == Some(SliderField::UnitLimit) { "EESEERust" } else { "UIESliderChange" };
                     out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",slider.value,slider.max));
                 } else if let Some(label) = options.label(id, snapshot.player_counts.count(), editor_string) {
                     let (kind, [left, top, right, bottom], checked) = match id {
@@ -1359,8 +1359,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                         0x163 => ("UITextLabel", [600, 152, 774, 165], String::new()),
                         0x165 => ("UITextLabel", [725, 166, 774, 179], String::new()),
                         _ => {
-                            let index =
-                                crate::editor::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
+                            let index = GameOptions::rule_by_id(id).unwrap() as usize;
                             let y = 190 + 24 * index;
                             ("UICheckBox", [600, y, 774, y + 19], format!(" k={}", u8::from(options.checks[index])))
                         }
@@ -1383,19 +1382,18 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if let Some(control) = snapshot.diplomacy.control_at(i) {
+        if let Some(pair) = snapshot.diplomacy.pair_at(i) {
             if group < 0 || group == 8 {
-                if let (Some((row, col)), Some(pair)) = (
-                    crate::editor::editor_players::DiplomacyGrid::position(control),
-                    snapshot.diplomacy.stance(control),
-                ) {
-                    let x = 274 + (col - 1) * 25;
-                    let y = 125 + (row - 1) * 25;
-                    out.push(format!(
-                        "  c{i} EESEUIBDiplomacy id=0x{control:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h={} fg=none",
-                        player_groups[2], x+22, y+22, u8::from(col<=snapshot.player_counts.count()), pair.help()
-                    ));
-                }
+                let [x, y] = pair.origin();
+                out.push(format!(
+                    "  c{i} EESEUIBDiplomacy id=0x{:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h={} fg=none",
+                    pair.id(),
+                    player_groups[2],
+                    x + 22,
+                    y + 22,
+                    u8::from(pair.col() <= snapshot.player_counts.count()),
+                    snapshot.diplomacy.stance(pair).help()
+                ));
             }
             continue;
         }

@@ -310,8 +310,9 @@ pub(crate) struct RowChecks {
     pub citizens: options::PlayerSlider,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlayerFlag {
+/// What a check box of a player row switches: the row's computer-only slot, its shared line of sight, an AI flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlayerFlag {
     CpuOnly,
     SharedLos,
     Ai(usize),
@@ -323,11 +324,29 @@ pub(crate) fn citizens_row(id: u32) -> Option<usize> {
     (offset <= 16 * 24 && offset.is_multiple_of(24)).then_some((offset / 24) as usize)
 }
 
+/// A slider of the player pages: the options page's two, or a row's percentage of citizens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SliderField {
+    UnitLimit,
+    Wonders,
+    Citizens { row: usize },
+}
+
+impl SliderField {
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        match id {
+            options::UNIT_LIMIT => Some(Self::UnitLimit),
+            options::WONDERS => Some(Self::Wonders),
+            _ => citizens_row(id).map(|row| Self::Citizens { row }),
+        }
+    }
+}
+
 /// A player checkbox's logical address. Row zero supplies only the eight AI defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PlayerCheck {
-    row: usize,
-    flag: PlayerFlag,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlayerCheck {
+    pub row: usize,
+    pub flag: PlayerFlag,
 }
 
 impl PlayerCheck {
@@ -390,10 +409,11 @@ impl Default for RowResources {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PlayerResource {
-    row: usize,
-    column: usize,
+/// The cell of one resource's cap in a player row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlayerResource {
+    pub row: usize,
+    pub column: usize,
 }
 
 impl PlayerResource {
@@ -514,15 +534,61 @@ impl PairStance {
     }
 }
 
-pub(crate) const DIPLOMACY_FIRST: u32 = 1245;
 const PAIRS: usize = 120;
+
+/// The two players of a button of the diplomacy grid, from 1: the button's row and its column, a later player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlayerPair {
+    row: u32,
+    col: u32,
+}
+
+impl PlayerPair {
+    /// The first button's control id. The others follow in the order of [`Self::all`].
+    const FIRST_ID: u32 = 1245;
+
+    /// The pairs of 16 players in the order of their buttons.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (1..16).flat_map(|row| (row + 1..=16).map(move |col| Self { row, col }))
+    }
+
+    /// The pair of a player and one that comes after it.
+    fn of(player: PlayerId, other: PlayerId) -> Self {
+        Self { row: player.raw().into(), col: other.raw().into() }
+    }
+
+    pub fn row(self) -> u32 {
+        self.row
+    }
+
+    pub fn col(self) -> u32 {
+        self.col
+    }
+
+    pub(crate) fn index(self) -> usize {
+        (pair_index(self.row) + self.col - self.row - 1) as usize
+    }
+
+    pub(crate) fn id(self) -> u32 {
+        Self::FIRST_ID + self.index() as u32
+    }
+
+    pub(crate) fn by_id(id: u32) -> Option<Self> {
+        Self::all().nth(id.checked_sub(Self::FIRST_ID)? as usize)
+    }
+
+    /// The top left of the pair's 23 x 23 button on the options page.
+    pub(crate) fn origin(self) -> [u32; 2] {
+        [274 + (self.col - 1) * 25, 125 + (self.row - 1) * 25]
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiplomacyGrid {
     pub(crate) first_slot: Option<u32>,
     pub(crate) names: std::sync::Arc<[String; 15]>,
     pairs: [PairStance; PAIRS],
-    pub(crate) hovered: Option<u32>,
+    pub(crate) hovered: Option<PlayerPair>,
 }
 
 impl Default for DiplomacyGrid {
@@ -565,34 +631,26 @@ impl DiplomacyGrid {
         }
     }
 
-    pub(crate) fn control_at(&self, slot: u32) -> Option<u32> {
-        let index = slot.checked_sub(self.first_slot?)?;
-        (index < PAIRS as u32).then(|| DIPLOMACY_FIRST + index)
+    pub(crate) fn pair_at(&self, slot: u32) -> Option<PlayerPair> {
+        PlayerPair::all().nth(slot.checked_sub(self.first_slot?)? as usize)
     }
 
-    pub(crate) fn stance(&self, control: u32) -> Option<PairStance> {
-        self.pairs.get(control.checked_sub(DIPLOMACY_FIRST)? as usize).copied()
+    pub(crate) fn stance(&self, pair: PlayerPair) -> PairStance {
+        self.pairs[pair.index()]
     }
 
-    pub(crate) fn toggle(&mut self, control: u32) -> Option<PairStance> {
-        let pair = self.pairs.get_mut(control.checked_sub(DIPLOMACY_FIRST)? as usize)?;
-        pair.allies = !pair.allies;
-        pair.drawn = true;
-        Some(*pair)
+    pub(crate) fn toggle(&mut self, pair: PlayerPair) -> PairStance {
+        let stance = &mut self.pairs[pair.index()];
+        stance.allies = !stance.allies;
+        stance.drawn = true;
+        *stance
     }
 
-    pub(crate) fn position(control: u32) -> Option<(u32, u32)> {
-        let k = control.checked_sub(DIPLOMACY_FIRST)?;
-        let row = (1..16).find(|&r| k < pair_index(r + 1))?;
-        Some((row, row + 1 + k - pair_index(row)))
-    }
-
-    pub(crate) fn hit(x: i32, y: i32, count: u32) -> Option<u32> {
+    pub(crate) fn hit(x: i32, y: i32, count: u32) -> Option<PlayerPair> {
         let x = (x as u32).checked_sub(274)?;
         let y = (y as u32).checked_sub(125)?;
         let (row, col) = (1 + y / 25, 1 + x / 25);
-        (x % 25 < 23 && y % 25 < 23 && row < col && col <= count.min(16))
-            .then(|| DIPLOMACY_FIRST + pair_index(row) + col - row - 1)
+        (x % 25 < 23 && y % 25 < 23 && row < col && col <= count.min(16)).then_some(PlayerPair { row, col })
     }
 }
 
@@ -754,14 +812,9 @@ impl PlayerHeadings {
 }
 
 /// The first diplomacy button of a player (the upper triangle packed row by row; `PairIndex`).
-pub fn pair_index(player: u32) -> u32 {
+fn pair_index(player: u32) -> u32 {
     let remaining = 16u32.wrapping_sub(player);
     120u32.wrapping_sub((remaining.wrapping_add(1).wrapping_mul(remaining) as f32 * 0.5f32) as u32)
-}
-
-/// The diplomacy button of a player and one that comes after it.
-fn pair_of(player: PlayerId, other: PlayerId) -> usize {
-    pair_index(player.raw().into()) as usize + other.index() - player.index() - 1
 }
 
 impl Players {
@@ -977,7 +1030,7 @@ impl Players {
             }
             for other in players(i + 1..n) {
                 let enemies = h.is_enemy(player, other, sim_world) | h.is_enemy(other, player, sim_world);
-                pairs[pair_of(player, other)] = PairStance { allies: !enemies, drawn: true };
+                pairs[PlayerPair::of(player, other).index()] = PairStance { allies: !enemies, drawn: true };
             }
         }
         {
@@ -1009,7 +1062,7 @@ impl Players {
                 if !h.player_exists(other, sim_world) {
                     continue;
                 }
-                let enemy = !grid.pairs[pair_of(player, other)].allies;
+                let enemy = !grid.stance(PlayerPair::of(player, other)).allies;
                 h.set_enemy(player, other, enemy, sim_world);
                 h.set_enemy(other, player, enemy, sim_world);
             }
@@ -1543,10 +1596,10 @@ mod tests {
         assert_eq!(grid.label_at(first - 45), Some(1200));
         assert_eq!(grid.label_at(first - 1), Some(1244));
         assert_eq!(grid.label_at(first), None);
-        assert_eq!(grid.control_at(first), Some(1245));
-        assert_eq!(grid.control_at(first + 15), Some(1260));
-        assert_eq!(grid.control_at(first + 119), Some(1364));
-        assert_eq!(grid.control_at(first + 120), None);
+        assert_eq!(grid.pair_at(first), PlayerPair::by_id(1245));
+        assert_eq!(grid.pair_at(first + 15), PlayerPair::by_id(1260));
+        assert_eq!(grid.pair_at(first + 119), PlayerPair::by_id(1364));
+        assert_eq!(grid.pair_at(first + 120), None);
         // Build/Repair's header is the one in gU531930
         let headings = p.model.lock().player_headings;
         assert_eq!(headings.by_id(0x17a).unwrap().font_height, 20);
@@ -1794,9 +1847,9 @@ mod tests {
         let second = PlayerCheck::by_id(418 + 24 + 15).unwrap();
         let mut state = tab.model.lock();
         *all.value(&mut state.player_checks) = true;
-        state.player_slider(416).unwrap().set(78);
-        assert!(state.player_slider(417).is_none());
-        assert_eq!(state.player_slider(464).unwrap().rect, [570, 156, 685, 175]);
+        state.player_slider(SliderField::by_id(416).unwrap()).set(78);
+        assert_eq!(SliderField::by_id(417), None);
+        assert_eq!(state.player_slider(SliderField::by_id(464).unwrap()).rect, [570, 156, 685, 175]);
         drop(state);
         host.computer = true;
         tab.rows[2].show(&mut host, PlayerPage::Ai, &tab.model, sim_world);
@@ -1919,12 +1972,12 @@ mod tests {
         assert_eq!(grid.label(1218, 3), Some(("Player 2".into(), true, [7, 150, 131, 172])));
         assert!(!grid.label(1202, 3).unwrap().1);
         assert!(!grid.label(1219, 3).unwrap().1);
-        assert_eq!(grid.stance(1245), Some(PairStance { allies: false, drawn: true }));
-        assert_eq!(grid.stance(1246), Some(PairStance { allies: true, drawn: true }));
+        assert_eq!(grid.stance(PlayerPair { row: 1, col: 2 }), PairStance { allies: false, drawn: true });
+        assert_eq!(grid.stance(PlayerPair { row: 1, col: 3 }), PairStance { allies: true, drawn: true });
         // (1, 2), (1, 3), (2, 3) shown; (1, 4), (2, 4), (3, 4) hidden
         for (k, shown) in [(0, true), (1, true), (2, false), (15, true), (16, false), (29, false)] {
-            let (row, col) = DiplomacyGrid::position(DIPLOMACY_FIRST + k).unwrap();
-            let hit = DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 3);
+            let [x, y] = PlayerPair::all().nth(k).unwrap().origin();
+            let hit = DiplomacyGrid::hit(x as i32, y as i32, 3);
             assert_eq!(hit.is_some(), shown, "button {k}");
         }
         let mut model = p.model.lock();
@@ -1937,19 +1990,22 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         let (mut h, tab, _) = made(sim_world);
         let mut grid = tab.model.lock().diplomacy.clone();
-        assert!(!grid.stance(1245).unwrap().drawn);
-        assert_eq!(grid.toggle(1245).unwrap().help(), 8600);
-        assert_eq!(grid.toggle(1245).unwrap().help(), 8601);
-        assert!(grid.stance(1245).unwrap().drawn);
-        assert!(grid.toggle(1365).is_none());
+        let first = PlayerPair { row: 1, col: 2 };
+        assert_eq!((PlayerPair::by_id(1245), PlayerPair::by_id(1365)), (Some(first), None));
+        assert!(!grid.stance(first).drawn);
+        assert_eq!(grid.toggle(first).help(), 8600);
+        assert_eq!(grid.toggle(first).help(), 8601);
+        assert!(grid.stance(first).drawn);
         assert_eq!(DiplomacyGrid::hit(322, 125, 16), None);
         assert_eq!(DiplomacyGrid::hit(299, 148, 16), None);
         assert_eq!(DiplomacyGrid::hit(299, 150, 16), None);
         for id in 1245..=1364 {
-            let (row, col) = DiplomacyGrid::position(id).unwrap();
-            assert_eq!(DiplomacyGrid::hit(274 + (col as i32 - 1) * 25, 125 + (row as i32 - 1) * 25, 16), Some(id));
+            let pair = PlayerPair::by_id(id).unwrap();
+            assert_eq!(pair.id(), id);
+            let [x, y] = pair.origin();
+            assert_eq!(DiplomacyGrid::hit(x as i32, y as i32, 16), Some(pair));
         }
-        grid.toggle(1260);
+        grid.toggle(PlayerPair { row: 2, col: 3 });
         tab.model.lock().diplomacy = grid;
         tab.save_options(&mut h, sim_world);
         let pairs: Vec<_> = h

@@ -763,7 +763,7 @@
       "fixture_reach": "fixture_game.py --exercise iced: Game Tools -> Scenario Editor",
       "milestone": "editor",
       "exercise": "iced",
-      "golden": "editor_subscreens_map",
+      "golden": "scenario_editor_map_blank",
       "simulator_test": "scenario_editor_tests::simulator_clicks_tabs_toolbar_brushes_and_probes_widgets",
       "exclusion_reason": null,
       "code": [
@@ -772,32 +772,17 @@
     },
     {
       "id": "editor_map_tab",
-      "screen": "editor_subscreens",
+      "screen": "scenario_editor",
       "form_id": null,
       "view": "Scenario Editor — Map Tab",
       "fixture_reach": "fixture_game.py --exercise iced: Scenario Editor -> Map tab",
       "milestone": "editor-map-tab",
       "exercise": "iced",
-      "golden": "editor_subscreens_map",
-      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
+      "golden": "scenario_editor_map_blank",
+      "simulator_test": "scenario_editor_tests::golden_snapshots_for_the_live_map_tab",
       "exclusion_reason": null,
       "code": [
         "editor_tab:Map"
-      ]
-    },
-    {
-      "id": "editor_subscreens_map",
-      "screen": "editor_subscreens",
-      "form_id": null,
-      "view": "Scenario Editor — Map Sub-dialog",
-      "fixture_reach": "none: the Map tab is drawn by the main shell",
-      "milestone": null,
-      "exercise": null,
-      "golden": "editor_subscreens_map",
-      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": "the toolkit cannot draw it, even forced: the scenario editor's tabs are full views only on Players and Instructions (screens/editor_form.rs EDITOR_TABS full_view; editor_form/tests.rs asserts two), so the toolkit never draws a full-view Map screen; its Map tab is a panel over the world, which iced draws as scenario_editor's Map tab (milestone iced:editor-map-tab). The editor sub-dialogs screen stands in only on full-view tabs (editor_subscreens::is_subscreen_tab); forcing it onto the Map tab would compare an iced full view with the toolkit's panel, another view, so there is no state to force the same on A and B",
-      "code": [
-        "subscreen:Map"
       ]
     },
     {
@@ -939,7 +924,7 @@
         "screen:EditorSubscreens",
         "editor_tab:Players",
         "subscreen:Players",
-        "players_page:General"
+        "players_page:Resources"
       ]
     },
     {
@@ -969,7 +954,7 @@
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
-        "players_page:Diplomacy"
+        "players_page:Players"
       ]
     },
     {
@@ -1014,7 +999,7 @@
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
-        "players_page:GameOptions"
+        "players_page:Options"
       ]
     },
     {
@@ -1048,21 +1033,6 @@
       ]
     },
     {
-      "id": "editor_areas_tab",
-      "screen": "editor_subscreens",
-      "form_id": null,
-      "view": "Scenario Editor — Areas Sub-Dialog (Standalone)",
-      "fixture_reach": "No separate top-level toolkit tab (live Areas editing is Triggers > Areas, covered by editor-triggers-areas)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "editor_subscreens_areas",
-      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": "the toolkit cannot draw it, even forced: the scenario editor's tabs are full views only on Players and Instructions (screens/editor_form.rs EDITOR_TABS full_view; editor_form/tests.rs asserts two), so the toolkit never draws a full-view Areas screen; its Triggers tab Areas sub-screen (editor_area.rs EESETSArea) is a panel over the world, which iced draws as editor_triggers' Areas sub-tab (milestone iced:editor-triggers-areas). The editor sub-dialogs screen stands in only on full-view tabs (editor_subscreens::is_subscreen_tab); forcing it onto the Triggers tab would compare an iced full view with the toolkit's panel, another view, so there is no state to force the same on A and B",
-      "code": [
-        "subscreen:Areas"
-      ]
-    },
-    {
       "id": "editor_instructions_tab",
       "screen": "editor_subscreens",
       "form_id": null,
@@ -1079,21 +1049,6 @@
       ]
     },
     {
-      "id": "editor_groups_tab",
-      "screen": "editor_subscreens",
-      "form_id": null,
-      "view": "Scenario Editor — Groups Sub-Dialog (Standalone)",
-      "fixture_reach": "No separate top-level toolkit tab (live Units/Groups editing is Tab 3 Units, covered by editor-units-tab)",
-      "milestone": null,
-      "exercise": null,
-      "golden": "editor_subscreens_groups",
-      "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
-      "exclusion_reason": "the toolkit cannot draw it, even forced: the scenario editor's tabs are full views only on Players and Instructions (screens/editor_form.rs EDITOR_TABS full_view; editor_form/tests.rs asserts two), so the toolkit never draws a full-view Groups screen; its Units tab unit list is a panel over the world, which iced draws as scenario_editor's Units tab (milestone iced:editor-units-tab). The editor sub-dialogs screen stands in only on full-view tabs (editor_subscreens::is_subscreen_tab); forcing it onto the Units tab would compare an iced full view with the toolkit's panel, another view, so there is no state to force the same on A and B",
-      "code": [
-        "subscreen:Groups"
-      ]
-    },
-    {
       "id": "editor_tech_tab",
       "screen": "editor_subscreens",
       "form_id": null,
@@ -1105,7 +1060,7 @@
       "simulator_test": "editor_subscreens_tests::golden_snapshots_for_editor_subscreens",
       "exclusion_reason": null,
       "code": [
-        "subscreen:Tech",
+        "players_page:Tech",
         "editor_tab:Tech"
       ]
     },

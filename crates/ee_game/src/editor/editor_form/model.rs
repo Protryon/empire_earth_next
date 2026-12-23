@@ -258,12 +258,13 @@ fn tooltip_refresh_retains_deadline_and_a_new_control_restarts_it() {
 impl EditorModel {
     pub(crate) fn player_slider(
         &mut self,
-        id: u32,
-    ) -> Option<&mut crate::editor::editor_players::options::PlayerSlider> {
-        if let Some(row) = crate::editor::editor_players::citizens_row(id) {
-            Some(&mut self.player_checks[row].citizens)
-        } else {
-            self.game_options.slider(id)
+        field: crate::editor::editor_players::SliderField,
+    ) -> &mut crate::editor::editor_players::options::PlayerSlider {
+        use crate::editor::editor_players::SliderField;
+        match field {
+            SliderField::UnitLimit => &mut self.game_options.population,
+            SliderField::Wonders => &mut self.game_options.wonders,
+            SliderField::Citizens { row } => &mut self.player_checks[row].citizens,
         }
     }
 }

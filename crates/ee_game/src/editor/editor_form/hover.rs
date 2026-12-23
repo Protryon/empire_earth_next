@@ -32,7 +32,7 @@ impl EditorModel {
             return Some(help);
         }
         match tab {
-            EditorPage::Map => MapRow::ALL.into_iter().find_map(|row| {
+            EditorPage::Map => MapRow::all().find_map(|row| {
                 if row.help_id() == 0 || !row.visible(&self.map, self.map_mode) {
                     return None;
                 }
@@ -50,9 +50,7 @@ impl EditorModel {
                 .and_then(|control| self.trigger_draft.effect_help.string_id(control))
                 .map(i64::from),
             EditorPage::Instructions => crate::editor::editor_instructions::help_at(x, y),
-            EditorPage::Players => {
-                self.diplomacy.hovered.and_then(|id| self.diplomacy.stance(id)).map(|pair| pair.help().into())
-            }
+            EditorPage::Players => self.diplomacy.hovered.map(|pair| self.diplomacy.stance(pair).help().into()),
             _ => None,
         }
     }
@@ -88,6 +86,7 @@ impl EditorModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::editor_players::PlayerPair;
 
     #[test]
     fn toolbar_hover_switches_once_and_respects_gaps_and_hidden_panels() {
@@ -127,7 +126,7 @@ mod tests {
             ..EditorModel::default()
         };
         assert_eq!(model.move_pointer(299, 125), Some(Some(8601)));
-        model.diplomacy.toggle(1245);
+        model.diplomacy.toggle(PlayerPair::by_id(1245).unwrap());
         assert_eq!(model.move_pointer(300, 125), None);
         assert_eq!(model.move_pointer(322, 125), Some(None));
         assert_eq!(model.move_pointer(299, 125), Some(Some(8600)));
@@ -139,7 +138,7 @@ mod tests {
         assert_eq!(model.move_pointer(299, 631), Some(Some(11006)));
         assert_eq!(model.move_pointer(449, 656), Some(None));
         model.map_mut().refresh_files(vec![b"ridge.dat".to_vec()]);
-        model.map_mut().pick(0x75, 1);
+        model.map_mut().pick(crate::editor::editor_map::MapChoice::ElevationFile, 1);
         assert_eq!(model.move_pointer(449, 656), Some(Some(11010)));
         model.current_tab = EditorPage::Units;
         assert_eq!(model.move_pointer(34, 24), Some(Some(8501)));
