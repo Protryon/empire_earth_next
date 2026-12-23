@@ -801,8 +801,8 @@ mod tests {
                 finished
             })
             .collect();
-        for next in 0..2 {
-            assert_eq!(waiting[next].recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
+        for finished in waiting {
+            assert_eq!(finished.recv_timeout(Duration::from_millis(50)), Err(RecvTimeoutError::Timeout));
             let message = thread.receive(&scheduler).unwrap();
             crate::gamecpp::graphics::ee_gamecpp_gfx_handle_message(
                 world,
@@ -811,7 +811,7 @@ mod tests {
                 message.message,
                 message.first,
             );
-            waiting[next].recv_timeout(Duration::from_secs(20)).expect("the mark was reached");
+            finished.recv_timeout(Duration::from_secs(20)).expect("the mark was reached");
         }
         sender.stopping = true;
         assert_eq!(sender.post_mark(), Err(ee_base::ts::Error::NotFound));
