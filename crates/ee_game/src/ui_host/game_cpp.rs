@@ -177,7 +177,7 @@ impl ShimArg for CivQuestion {}
 #[cfg(test)]
 impl ShimArg for &crate::sim_world::WorldCell {}
 
-use crate::civilization::civ_whole::{CivQuestion, SaveError};
+use crate::civilization::civ_whole::CivQuestion;
 use crate::gamecpp::persist_parts::Header as SaveHeader;
 use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::hud::hud_sends::Msg as HudMessage;
@@ -227,14 +227,6 @@ impl fmt::Debug for SaveHeader {
 impl ShimArg for SaveHeader {}
 #[cfg(test)]
 impl ShimArg for &SaveHeader {}
-/// 0: saved.
-#[cfg(test)]
-impl ShimRet for Result<(), SaveError> {
-    fn from_fake(v: i64) -> Self {
-        [Ok(()), Err(SaveError::Name), Err(SaveError::Create), Err(SaveError::Write)][v as usize]
-    }
-}
-
 /// A new header, whatever the fake's answer.
 #[cfg(test)]
 impl ShimRet for SaveHeader {
@@ -318,6 +310,7 @@ plain_args!(
     Option<UnitHandle>,
     UnitClassHandle,
     PlayerHandle,
+    PlayerId,
     TechNodeId,
     CivSource,
     &[u8],
@@ -1000,10 +993,10 @@ shims! {
     @sim_world: &mut ee_sim::World; fn manager_update_ui() = input_direct::manager_update_ui;
     fn lobby_shown() -> bool = crate::lobby::entry::lobby_shown;
     fn ui_resume_graphics() = ui14a_direct::ui_resume_graphics;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_herds(player: u32) = ui14a_direct::player_register_herds;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_herds(player: u32) = ui14a_direct::player_assign_herds;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: u32) = ui14a_direct::player_register_towns;
-    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_herds(player: PlayerId) = ui14a_direct::player_register_herds;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_herds(player: PlayerId) = ui14a_direct::player_assign_herds;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_register_towns(player: PlayerId) = ui14a_direct::player_register_towns;
+    @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn player_assign_towns(player: PlayerId) = ui14a_direct::player_assign_towns;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
@@ -1737,10 +1730,8 @@ shims! {
     fn cbh_sound_unload(sound: u32) = civ_direct::cbh_sound_unload;
     fn cbh_sound_play(sound: u32) = civ_direct::cbh_sound_play;
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
-    fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) = civ_direct2::cbh_question;
+    fn cbh_question(text: EeScreensShimText, question: CivQuestion) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
-    fn cbh_has_file(name: EeScreensShimText) -> bool = civ_direct2::cbh_has_file;
-    fn cbh_save_file(name: EeScreensShimText, bytes: &[u8]) -> Result<(), SaveError> = civ_direct2::cbh_save_file;
     @sim_world: &ee_sim::World; fn cbh_num_players() -> u32 = civ_direct::cbh_num_players;
     @sim_world: &ee_sim::World; fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool = civ_direct2::cbh_player_civ_file_is;
     fn cbh_reset_players(players: &[PlayerId]) = civ_direct2::cbh_reset_players;

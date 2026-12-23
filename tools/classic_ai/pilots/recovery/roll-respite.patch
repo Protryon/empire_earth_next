@@ -1,0 +1,10 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -448,5 +448,6 @@
+                 plan.save_until = view.time + 90000
+             end
+-            if view.time < (plan.save_until or 0) and draws_on(view.stock, cost, n, reserved, share) then
++            if view.army_count >= 4 and view.time < (plan.save_until or 0)
++                and draws_on(view.stock, cost, n, reserved, share) then
+                 R.memo("shelter", function()
+                     print(string.format("classic_lua reserve.shelter gap=%d gold=%d until=%d army=%d item=%s",

@@ -387,7 +387,7 @@ fn free_node_drops_parts_before_clearing_the_model() {
 #[test]
 fn swap_graphic_keeps_the_animation_progress() {
     let sim_world = &mut crate::World::new();
-    let (old, new) = (20u64, 30u64);
+    let (old, new) = (20, 30);
     let mut h = Mock::default()
         .answer(Trace::GraphicStartFrame, old, 1, 10)
         .answer(Trace::GraphicFrameCount, old, 1, 10)
@@ -403,8 +403,8 @@ fn swap_graphic_keeps_the_animation_progress() {
     swap_graphic(
         &mut h,
         AnimationProgress { unit: UnitHandle::from_raw(1), state: 1, frame: 15 },
-        UnitHandle::from_u64(old),
-        UnitHandle::from_u64(new),
+        GraphicObjectHandle::from_raw(old as usize),
+        GraphicObjectHandle::from_raw(new as usize),
         sim_world,
     );
     assert!(h.asked(Trace::SetAnimationFrame, 0, 110));

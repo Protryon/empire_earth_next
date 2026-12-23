@@ -161,7 +161,7 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     let mut source = roster(seat, 0);
     assert!(capture(&source).unwrap().is_empty());
     source.area_ids.town = 7;
-    let owner = source.player_handle(seat);
+    let owner = source.player_key(seat);
     for id in [5, 2] {
         let (_, h) = source.towns_mut().alloc_town(owner);
         let town = source.towns_mut().get_mut(h).unwrap();
@@ -184,8 +184,8 @@ fn towns_restore_slot_geometry_and_counter_before_region_links() {
     let slots = &target.player(seat).unwrap().lists.as_ref().unwrap().towns;
     assert_eq!([slots[0], slots[2]], [None, None]);
     let town = target.towns().get(slots[1]).unwrap();
-    assert_eq!(town.town.mPlayer.raw() as u64, target.player_handle(seat));
-    assert_ne!(target.player_handle(seat), owner);
+    assert_eq!(crate::ids::PlayerHandle::from_raw(town.town.mPlayer.raw()), target.player_key(seat));
+    assert_ne!(target.player_key(seat), owner);
     assert_eq!(town.town.mTownID, 5);
     assert_eq!(town.area.area.serial, 9);
     let mut invalid = bytes.clone();

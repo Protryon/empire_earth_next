@@ -221,23 +221,23 @@ impl<R: Record> StartHost for R {
     fn player_count(&mut self, _: &mut World) -> u32 {
         self.ask(Op::NumPlayers, &[]) as u32
     }
-    fn player_exists(&mut self, player: u32, _: &mut World) -> bool {
-        self.ask(Op::Player, &[i64::from(player), 0]) != 0
+    fn player_exists(&mut self, player: PlayerId, _: &mut World) -> bool {
+        self.ask(Op::Player, &[i64::from(player.raw()), 0]) != 0
     }
-    fn is_computer(&mut self, player: u32, _: &mut World) -> bool {
-        self.ask(Op::Player, &[i64::from(player), 3]) != 0
+    fn is_computer(&mut self, player: PlayerId, _: &mut World) -> bool {
+        self.ask(Op::Player, &[i64::from(player.raw()), 3]) != 0
     }
-    fn assign_herds(&mut self, player: u32, _: &mut World) {
-        self.ask(Op::Player, &[i64::from(player), 1]);
+    fn assign_herds(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player.raw()), 1]);
     }
-    fn assign_towns(&mut self, player: u32, _: &mut World) {
-        self.ask(Op::Player, &[i64::from(player), 2]);
+    fn assign_towns(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player.raw()), 2]);
     }
-    fn refresh_centres(&mut self, player: u32, _: &mut World) {
-        self.ask(Op::Player, &[i64::from(player), 4]);
+    fn refresh_centres(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player.raw()), 4]);
     }
-    fn refresh_town_groups(&mut self, player: u32, _: &mut World) {
-        self.ask(Op::Player, &[i64::from(player), 5]);
+    fn refresh_town_groups(&mut self, player: PlayerId, _: &mut World) {
+        self.ask(Op::Player, &[i64::from(player.raw()), 5]);
     }
     fn reset_paths(&mut self, _: &mut World) {
         self.ask(Op::PathReset, &[]);

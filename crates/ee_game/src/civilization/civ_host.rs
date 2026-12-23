@@ -9,6 +9,7 @@ use ee_sim::tech::civ_file::Civilization;
 
 use crate::civilization::civ_load::load_civilization;
 use crate::civilization::civ_whole::*;
+use crate::civilization::saved_file::{self, SaveError};
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText};
 
@@ -69,12 +70,17 @@ fn main_control(control: MainControl) -> u32 {
     }
 }
 
+/// The civilizations' directory (`gStartupDirectory` + `Users\default\Civilizations\`), in the game's form.
+pub(super) fn civilizations_directory() -> Vec<u8> {
+    crate::ui_runtime::startup_files::directory(b"Users\\default\\Civilizations\\")
+}
+
 impl<C: Cpp> CivCatalog for Host<C> {
     fn edited(&mut self) -> Option<std::sync::Arc<crate::civilization::civ_edit::Editable>> {
         crate::iced_ui::edited_civilization()
     }
-    fn string(&mut self, id: i32) -> LangString {
-        let error = self.io.cbh_string_load(id as u32);
+    fn string(&mut self, id: u32) -> LangString {
+        let error = self.io.cbh_string_load(id);
         LangString { error, text: self.builder_string() }
     }
     fn percent(&mut self, value: f32) -> Vec<u8> {
@@ -92,11 +98,11 @@ impl<C: Cpp> CivCatalog for Host<C> {
     fn base_cost(&mut self, upgrade: u32, sim_world: &ee_sim::World) -> i32 {
         ee_sim::tech::civilization::ee_tech_civ_base_cost(self.tables(sim_world), upgrade)
     }
-    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<i32> {
-        self.tables(sim_world).category(category).map(|category| category.mNameID)
+    fn category_name_id(&mut self, category: u32, sim_world: &ee_sim::World) -> Option<u32> {
+        self.tables(sim_world).category(category).map(|category| category.mNameID as u32)
     }
-    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> i32 {
-        civ::level_name_id(self.files(sim_world).rules(), level)
+    fn level_name_id(&mut self, level: u32, sim_world: &ee_sim::World) -> u32 {
+        civ::level_name_id(self.files(sim_world).rules(), level) as u32
     }
     fn upgrades(&mut self, sim_world: &ee_sim::World) -> Vec<u32> {
         self.tables(sim_world).upgrades()
@@ -206,8 +212,8 @@ impl<C: Cpp> CivGame for Host<C> {
     fn message(&mut self, text: &[u8]) {
         self.io.cbh_message(shim(text));
     }
-    fn ask(&mut self, text: &[u8], question: CivQuestion, form: i64) {
-        self.io.cbh_question(shim(text), form, question);
+    fn ask(&mut self, text: &[u8], question: CivQuestion) {
+        self.io.cbh_question(shim(text), question);
     }
 
     fn set_main_form_blinking(&mut self, blinking: bool) {
@@ -224,10 +230,10 @@ impl<C: Cpp> CivGame for Host<C> {
     }
 
     fn has_saved_file(&mut self, file: &[u8]) -> bool {
-        self.io.cbh_has_file(shim(file))
+        saved_file::exists(&civilizations_directory(), c_str(file))
     }
-    fn save_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
-        self.io.cbh_save_file(shim(file), bytes)
+    fn write_saved_file(&mut self, file: &[u8], bytes: &[u8]) -> Result<(), SaveError> {
+        saved_file::write(&civilizations_directory(), c_str(file), bytes)
     }
     fn reload_players(&mut self, file: &[u8], sim_world: &mut ee_sim::World) {
         let c = &mut self.io;
@@ -346,11 +352,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_has_its_file_and_a_question_its_form() {
+    fn a_sound_has_its_file_and_a_question_its_dialog() {
         let mut h = host(Fake::default());
         h.load_sound(BuilderSound::Refused);
-        h.ask(b"Delete?", CivQuestion::Delete, 5);
-        assert_eq!(h.io.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", 5, Delete)");
+        h.ask(b"Delete?", CivQuestion::Delete(crate::civilization::civ_builder_model::FileDialog::Load));
+        assert_eq!(h.io.calls(), "cbh_sound_load(\"sounds\\\\button2.wav\")\ncbh_question(\"Delete?\", Delete(Load))");
     }
 
     #[test]

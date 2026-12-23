@@ -337,7 +337,7 @@ mod tests {
         {
             (owner as &dyn GameWorld).inspect(|world| {
                 let s = world.tech();
-                let player = world.player_by_handle(player as u64).unwrap();
+                let player = world.player_by_handle(PlayerHandle::from_raw(player)).unwrap();
                 assert_eq!(player.objects.mTechnologies, Some(tree));
                 assert_eq!(s.epoch_of(1074), 1);
                 assert_eq!(s.tree_fields(tree).mCurrentEpoch, epoch);

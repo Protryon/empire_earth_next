@@ -9,6 +9,7 @@ use crate::menu::campaign_model_calls::CampaignFiles;
 use crate::menu::campaign_model_ffi::{self, with_model};
 use crate::ui_host::game_calls;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut, EeScreensShimText, Ffi};
+use ee_base::string_ids;
 
 struct Editor;
 
@@ -17,8 +18,6 @@ pub(crate) fn dispatch(event: CampaignEditorEvent, sim_world: &mut ee_sim::World
     crate::menu::campaign_editor::dispatch(&mut Editor, event, sim_world)
 }
 
-/// `IDS_SE_MAP_NONE`: the background combo box's "none" line.
-const IDS_NONE: u32 = 20009;
 /// The scenarios' folder the background combo box lists (`gStartupDirectory` + `data\Scenarios\`).
 const SCENARIOS: &[u8] = b"data\\Scenarios\\";
 
@@ -167,7 +166,7 @@ impl CampaignEditorHost for Editor {
     fn fill_backgrounds(&mut self, _setup: bool) {
         use crate::ui_runtime::startup_files::{directory, file_names};
         let lines = background_lines(file_names(&directory(SCENARIOS)));
-        let none = game_calls::string(IDS_NONE);
+        let none = game_calls::string(string_ids::IDS_SE_MAP_NONE);
         on_model(|m| fill_backgrounds(m, lines, &none));
     }
 }

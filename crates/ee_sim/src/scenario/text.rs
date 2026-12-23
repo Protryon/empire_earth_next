@@ -13,6 +13,7 @@
 //! so localization can run outside the borrow. Version 0 files name effects "<id>_<name>".
 
 use super::fields::EeScenarioEffectFields;
+use super::kinds::{ConditionKind, EffectAction, EffectKind, MediaKind, ObjectAction};
 use super::lists::ScenarioElementKind;
 use ee_base::plat_core::utf8;
 
@@ -24,36 +25,38 @@ pub(super) enum TextSlot {
     Chat,
 }
 
-/// The import's error messages (`mImportErrors`), each the language's format (`IDS_IS_INVALID_TOKEN`,
-/// `IDS_IS_INVALID_EFFECT_ID_FOR_TOKEN`, `IDS_IS_INVALID_EFFECT_TYPE_TO_BE_TOKEN`,
-/// `IDS_TEXT_FILE_EFFECT_NAME_DOES_NOT_MATCH_SCENARIOS`, the condition's three, `IDS_INVALID_PLAYER_NUMBER_FOR_THIS_
-/// SCENARIO`). The id kinds format (id, line), the others (line, the scenario's name).
-pub const EE_SCENARIO_TEXT_ERROR_TOKEN: u32 = 0;
-pub const EE_SCENARIO_TEXT_ERROR_EFFECT_ID: u32 = 1;
-pub const EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE: u32 = 2;
-pub const EE_SCENARIO_TEXT_ERROR_EFFECT_NAME: u32 = 3;
-pub const EE_SCENARIO_TEXT_ERROR_CONDITION_ID: u32 = 4;
-pub const EE_SCENARIO_TEXT_ERROR_CONDITION_TYPE: u32 = 5;
-pub const EE_SCENARIO_TEXT_ERROR_CONDITION_NAME: u32 = 6;
-pub const EE_SCENARIO_TEXT_ERROR_PLAYER: u32 = 7;
+/// What the import of a text file did not accept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextError {
+    Token,
+    EffectId,
+    EffectType,
+    EffectName,
+    ConditionId,
+    ConditionType,
+    ConditionName,
+    Player,
+}
 
-/// The errors' format strings by `EE_SCENARIO_TEXT_ERROR_*` (`IDS_IS_INVALID_TOKEN` .. `IDS_INVALID_PLAYER_NUMBER_FOR_
-/// THIS_SCENARIO`, ee/EEStringIDs.h).
-pub(crate) const ERROR_FORMATS: [i32; 8] = [10027, 10028, 10029, 10030, 10054, 10053, 10055, 10056];
+impl TextError {
+    /// The message's string: a format of the id and the line for a wrong id, else of the line and the scenario's name.
+    pub(crate) const fn string_id(self) -> u16 {
+        match self {
+            Self::Token => 10027,
+            Self::EffectId => 10028,
+            Self::EffectType => 10029,
+            Self::EffectName => 10030,
+            Self::ConditionType => 10053,
+            Self::ConditionId => 10054,
+            Self::ConditionName => 10055,
+            Self::Player => 10056,
+        }
+    }
+}
 
 /// The media strings' sections (`EESMMediaStrings`' `mHints`, `mAftermath`, `mHistory`, `mInstructions`) by the
 /// number of their tag.
 pub const MEDIA_TAGS: [&[u8]; 4] = [b"0_Hints", b"1_After Math", b"2_History", b"3_Instructions"];
-
-/// `kSMEffectObject`, `kSMEffectMedia`, `kSMMediaActionChangeText` .. `kSMMediaActionSendChatMessage`,
-/// `kSMObjectActionClassName`, `kSMConditionChatMessageContains` (ee_sim scenario::ids).
-const EFFECT_OBJECT: u32 = 1;
-const EFFECT_MEDIA: u32 = 4;
-const MEDIA_CHANGE_TEXT: u32 = 1;
-const MEDIA_SEND_DIALOGUE: u32 = 2;
-const MEDIA_SEND_CHAT: u32 = 3;
-const OBJECT_CLASS_NAME: u32 = 10;
-const CONDITION_CHAT: u32 = 7;
 
 pub(super) trait Text {
     type Key: Copy;
@@ -124,13 +127,10 @@ fn atoi(s: &[u8]) -> i32 {
 
 /// The field exported for this effect, if it has translatable text.
 fn effect_slot(fields: &EeScenarioEffectFields) -> Option<TextSlot> {
-    match fields.mType {
-        EFFECT_MEDIA => match fields.mMediaAction {
-            MEDIA_CHANGE_TEXT => Some(TextSlot::Description),
-            MEDIA_SEND_DIALOGUE | MEDIA_SEND_CHAT => Some(TextSlot::Message),
-            _ => None,
-        },
-        EFFECT_OBJECT if fields.mObjectAction == OBJECT_CLASS_NAME => Some(TextSlot::NewName),
+    match fields.action()? {
+        EffectAction::Media(MediaKind::ChangeText) => Some(TextSlot::Description),
+        EffectAction::Media(MediaKind::SendDialogue | MediaKind::SendChat) => Some(TextSlot::Message),
+        EffectAction::Object(ObjectAction::ClassName) => Some(TextSlot::NewName),
         _ => None,
     }
 }
@@ -160,7 +160,7 @@ pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
                 let Some(slot) = t.effect(key).and_then(effect_slot) else { continue };
                 slot
             } else {
-                if t.condition_type(key) != Some(CONDITION_CHAT) {
+                if t.condition_type(key) != Some(ConditionKind::ChatContains.code()) {
                     continue;
                 }
                 TextSlot::Chat
@@ -279,7 +279,7 @@ fn take(parsed: (i32, Option<Vec<u8>>), name: &mut Vec<u8>) -> i32 {
 
 #[derive(Debug)]
 pub struct ValidationError {
-    pub(super) kind: u32,
+    pub(super) kind: TextError,
     pub(super) id: i32,
     pub(super) line: Vec<u8>,
     pub(super) name: Vec<u8>,
@@ -335,37 +335,37 @@ fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec
     let (error, id, scenario_name) = if let Some(p) = parse_effect(line, kind) {
         let id = take(p, name);
         match t.find(ScenarioElementKind::Effects, id) {
-            None => (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, id, Vec::new()),
+            None => (TextError::EffectId, id, Vec::new()),
             Some(e) if t.effect(e).and_then(effect_slot).is_some() => {
                 let n = t.name(e);
                 if *name == n {
                     return None;
                 }
-                (EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, n)
+                (TextError::EffectName, 0, n)
             }
-            Some(_) => (EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE, 0, Vec::new()),
+            Some(_) => (TextError::EffectType, 0, Vec::new()),
         }
     } else if let Some(p) = parse_condition(line) {
         let id = take(p, name);
         match t.find(ScenarioElementKind::Conditions, id) {
-            None => (EE_SCENARIO_TEXT_ERROR_CONDITION_ID, id, Vec::new()),
-            Some(c) if t.condition_type(c) == Some(CONDITION_CHAT) => {
+            None => (TextError::ConditionId, id, Vec::new()),
+            Some(c) if t.condition_type(c) == Some(ConditionKind::ChatContains.code()) => {
                 let n = t.name(c);
                 if *name == n {
                     return None;
                 }
-                (EE_SCENARIO_TEXT_ERROR_CONDITION_NAME, 0, n)
+                (TextError::ConditionName, 0, n)
             }
-            Some(_) => (EE_SCENARIO_TEXT_ERROR_CONDITION_TYPE, 0, Vec::new()),
+            Some(_) => (TextError::ConditionType, 0, Vec::new()),
         }
     } else if let Some(p) = parse_player(line) {
         let id = take(p, name);
         if id != 0 && (id as u32) < t.players() {
             return None;
         }
-        (EE_SCENARIO_TEXT_ERROR_PLAYER, id, Vec::new())
+        (TextError::Player, id, Vec::new())
     } else {
-        (EE_SCENARIO_TEXT_ERROR_TOKEN, 0, Vec::new())
+        (TextError::Token, 0, Vec::new())
     };
     Some(ValidationError { kind: error, id, line: line.to_vec(), name: scenario_name })
 }
@@ -392,7 +392,7 @@ fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind
             if let Some(fields) = t.effect(e) {
                 if let Some(slot) = effect_slot(fields) {
                     t.set_text(slot, e, text);
-                } else if matches!(fields.mType, EFFECT_MEDIA | EFFECT_OBJECT) {
+                } else if fields.is(EffectKind::Media) || fields.is(EffectKind::Object) {
                     return 9;
                 }
             }
@@ -403,7 +403,7 @@ fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind
             let Some(c) = t.find(ScenarioElementKind::Conditions, id) else {
                 return 9;
             };
-            if t.condition_type(c) != Some(CONDITION_CHAT) {
+            if t.condition_type(c) != Some(ConditionKind::ChatContains.code()) {
                 return 9;
             }
             t.set_name(c, &name);
@@ -461,7 +461,7 @@ mod tests {
         out: Vec<u8>,
         fail_writes_after: Option<usize>,
         writes: usize,
-        errors: Vec<(u32, i32, String, String)>,
+        errors: Vec<(TextError, i32, String, String)>,
         media: [Vec<u8>; 4],
     }
 
@@ -579,7 +579,7 @@ mod tests {
     fn effect(l: &mut Mock, t: &mut Host, id: u32, name: &str, kind: u32, action: u32, slot: usize, text: &str) {
         let mut e = El { name: name.as_bytes().to_vec(), id, ..Default::default() };
         e.effect.mType = kind;
-        if kind == EFFECT_MEDIA {
+        if kind == EffectKind::Media.code() {
             e.effect.mMediaAction = action;
         } else {
             e.effect.mObjectAction = action;
@@ -604,18 +604,19 @@ mod tests {
     /// Effects 0 (none), 5 (change text), 2 (dialogue), 3 (class name), 4 (a media action without a text);
     /// conditions 9 (chat), 6 (chat, no text), 1 (another kind); players nature, 1, none, 3.
     fn scenario() -> Host {
+        const MEDIA: u32 = EffectKind::Media.code();
         let mut l = Mock::default();
         let mut t = Host {
             players: vec![Some(b"World".to_vec()), Some(b"Human".to_vec()), None, Some(b"Comp".to_vec())],
             ..Default::default()
         };
         effect(&mut l, &mut t, 0, "Do Nothing", 0, 0, 0, "");
-        effect(&mut l, &mut t, 5, "<A>", EFFECT_MEDIA, MEDIA_CHANGE_TEXT, 0, "Briefing \u{fc}\nline 2");
-        effect(&mut l, &mut t, 2, "<B>", EFFECT_MEDIA, MEDIA_SEND_DIALOGUE, 1, "Hello \u{65e5}");
-        effect(&mut l, &mut t, 3, "<C>", EFFECT_OBJECT, OBJECT_CLASS_NAME, 2, "Class X");
-        effect(&mut l, &mut t, 4, "<D>", EFFECT_MEDIA, 5, 1, "not a text kind");
-        condition(&mut l, &mut t, 9, "<E>", CONDITION_CHAT, "gg");
-        condition(&mut l, &mut t, 6, "<F>", CONDITION_CHAT, "");
+        effect(&mut l, &mut t, 5, "<A>", MEDIA, MediaKind::ChangeText.code(), 0, "Briefing \u{fc}\nline 2");
+        effect(&mut l, &mut t, 2, "<B>", MEDIA, MediaKind::SendDialogue.code(), 1, "Hello \u{65e5}");
+        effect(&mut l, &mut t, 3, "<C>", EffectKind::Object.code(), ObjectAction::ClassName.code(), 2, "Class X");
+        effect(&mut l, &mut t, 4, "<D>", MEDIA, 5, 1, "not a text kind");
+        condition(&mut l, &mut t, 9, "<E>", ConditionKind::ChatContains.code(), "gg");
+        condition(&mut l, &mut t, 6, "<F>", ConditionKind::ChatContains.code(), "");
         condition(&mut l, &mut t, 1, "<G>", 2, "other kind");
         t.media = [b"hint".to_vec(), b"after".to_vec(), b"".to_vec(), b"do".to_vec()];
         t.lists = l;
@@ -701,7 +702,7 @@ mod tests {
         assert_eq!(t.media[0], b"one\n{}");
         t.file(b"x{y\n");
         assert_eq!(import(&mut t, 1, true), 9);
-        assert_eq!(t.errors, vec![(EE_SCENARIO_TEXT_ERROR_TOKEN, 0, "x".into(), "".into())]);
+        assert_eq!(t.errors, vec![(TextError::Token, 0, "x".into(), "".into())]);
     }
 
     #[test]
@@ -720,17 +721,17 @@ mod tests {
         assert_eq!(
             t.errors,
             vec![
-                e(EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, "3_Effect:Renamed", "<C>"),
-                e(EE_SCENARIO_TEXT_ERROR_PLAYER, 0, "0_Player Name:Z", ""),
-                e(EE_SCENARIO_TEXT_ERROR_PLAYER, 4, "4_Player Name:Y", ""),
-                e(EE_SCENARIO_TEXT_ERROR_TOKEN, 0, "7_Bogus", ""),
-                e(EE_SCENARIO_TEXT_ERROR_EFFECT_ID, 99, "99_Effect:x", ""),
-                e(EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE, 0, "4_Effect:<D>", ""),
-                e(EE_SCENARIO_TEXT_ERROR_CONDITION_ID, 99, "99_Condition:x", ""),
-                e(EE_SCENARIO_TEXT_ERROR_CONDITION_TYPE, 0, "1_Condition:<G>", ""),
-                e(EE_SCENARIO_TEXT_ERROR_CONDITION_NAME, 0, "9_Condition:Wrong", "<E>"),
+                e(TextError::EffectName, 0, "3_Effect:Renamed", "<C>"),
+                e(TextError::Player, 0, "0_Player Name:Z", ""),
+                e(TextError::Player, 4, "4_Player Name:Y", ""),
+                e(TextError::Token, 0, "7_Bogus", ""),
+                e(TextError::EffectId, 99, "99_Effect:x", ""),
+                e(TextError::EffectType, 0, "4_Effect:<D>", ""),
+                e(TextError::ConditionId, 99, "99_Condition:x", ""),
+                e(TextError::ConditionType, 0, "1_Condition:<G>", ""),
+                e(TextError::ConditionName, 0, "9_Condition:Wrong", "<E>"),
                 // "ü3": the tag's byte index (3) taken as characters: the id is atoi("ü3_") = 0
-                e(EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE, 0, "\u{fc}3_Effect:x", ""),
+                e(TextError::EffectType, 0, "\u{fc}3_Effect:x", ""),
             ]
         );
     }
@@ -761,8 +762,8 @@ mod tests {
         let file = b"{5_<A>}\nzero\n{2_Effect:<B>}\nzero two\n{9_Condition:<E>}\nxx\n";
         t.file(file);
         assert_eq!(import(&mut t, 0, true), 9);
-        assert_eq!(t.errors[0], (EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, "2_Effect:<B>".into(), "<B>".into()));
-        assert_eq!(t.errors[1], (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, 9, "9_Condition:<E>".into(), "".into()));
+        assert_eq!(t.errors[0], (TextError::EffectName, 0, "2_Effect:<B>".into(), "<B>".into()));
+        assert_eq!(t.errors[1], (TextError::EffectId, 9, "9_Condition:<E>".into(), "".into()));
         t.file(file);
         assert_eq!(import(&mut t, 0, false), 9);
         assert_eq!(s(&t.texts[1][0]), "zero");

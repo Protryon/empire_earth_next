@@ -447,10 +447,10 @@ impl scenario_editor::ScenarioEditorHost for RealAuditHost {
     fn string(&mut self, id: u32) -> String {
         self.real_str(id)
     }
-    fn label_text(&mut self, _control: u32) -> String {
+    fn load_text(&mut self) -> String {
         "Grassland".into()
     }
-    fn list_lines(&mut self, _control: u32) -> Vec<String> {
+    fn list_lines(&mut self, _list: scenario_editor::EditorList) -> Vec<String> {
         vec!["Grass".into(), "Desert Sand".into()]
     }
     fn active_page(&mut self) -> EditorPage {
@@ -462,11 +462,11 @@ impl editor_subscreens::EditorSubscreensHost for RealAuditHost {
     fn string(&mut self, id: u32) -> String {
         self.real_str(id)
     }
-    fn label_text(&mut self, _control: u32) -> String {
-        "500".into()
+    fn combo(&mut self, _combo: editor_subscreens::Combo) -> Option<editor_subscreens::ComboSnapshot> {
+        Some(editor_subscreens::ComboSnapshot { lines: vec!["Rome".into(), "Greece".into()], selected: None })
     }
-    fn list_lines(&mut self, _control: u32) -> Vec<String> {
-        vec!["Rome".into(), "Greece".into()]
+    fn cell(&mut self, _cell: editor_subscreens::Cell) -> String {
+        "500".into()
     }
     fn active_page(&mut self) -> EditorPage {
         EditorPage::Players
@@ -919,7 +919,7 @@ fn audit_every_screen(
 
     // 23. editor_subscreens (real English string-table texts)
     let mut esub_snap = editor_subscreens::Snapshot::read(&mut *host, sim_world);
-    esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
+    esub_snap.page = editor_subscreens::Subscreen::Players(Default::default());
     let s = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
         esub_snap,
@@ -942,10 +942,10 @@ fn audit_every_screen(
     // 25. editor_triggers (real English string-table texts + Conditions workbench)
     let mut et_snap = editor_triggers::Snapshot::read(&mut *host);
     et_snap.ui_hidden = false;
-    et_snap.active_sub = editor_triggers::TriggerSubScreen::Conditions;
+    et_snap.active_sub = crate::editor::editor_tsubs::TriggerSubScreen::Conditions;
     et_snap.has_live_entries = true;
     et_snap.selected_entry = Some(1);
-    et_snap.condition_type = editor_triggers::ConditionType::PlayerAttribute;
+    et_snap.condition_type = ee_sim::scenario::kinds::ConditionKind::PlayerAttribute;
     let s = editor_triggers::EditorTriggersScreen::new(editor_triggers::Assets { chrome }, et_snap);
     a.screen("editor_triggers", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;

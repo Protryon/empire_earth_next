@@ -8,12 +8,6 @@ use ee_base::plat_ui::{
 
 pub(super) const TOPS: [f32; 3] = [80.0, 220.0, 360.0];
 
-impl InstructionsFullSnapshot {
-    pub(super) fn fields(&self) -> [&str; 3] {
-        [&self.instructions_text, &self.hints_text, &self.history_text]
-    }
-}
-
 /// Only overflowing fields need a window and scroll bar.
 pub(super) struct Window {
     geometry: TextBoxGeometry,
@@ -46,27 +40,27 @@ impl EditorSubscreensScreen {
         value: &'a str,
         shown: Element<'a, Message, R>,
     ) -> Element<'a, Message, R> {
-        let control = INSTR_TEXT_BOXES[index];
+        let field = TEXT_BOXES[index];
         let Some((geometry, font)) = self.instruction_geometry(index) else {
-            return edit_box(shown, control, value, 11.5, 120.0, true);
+            return edit_box(shown, field, value, 11.5, 120.0);
         };
         let top = self.instruction_windows[index].as_ref().map_or(0, |window| window.scroll.top);
         let input = Element::new(Input {
-            control,
+            key: field,
             value,
             geometry,
             font,
             top,
             size: Size::new(965.0, 120.0),
-            edit: |control, text| Message::EditCell { control, text },
-            reveal: |control, row, _| Message::RevealInstruction { control, row },
+            edit: |field, text| Message::EditCell(Cell::Text(field), text),
+            reveal: |field, row, _| Message::RevealInstruction { field, row },
             lookup: Some(Message::SubmitText),
         });
         Stack::with_children(vec![shown, input]).width(Length::Fill).height(Length::Fill).into()
     }
 
-    pub(super) fn reveal_instruction(&mut self, control: u32, row: usize) {
-        let Some(index) = INSTR_TEXT_BOXES.iter().position(|&id| id == control) else { return };
+    pub(super) fn reveal_instruction(&mut self, field: TextField, row: usize) {
+        let Some(index) = TEXT_BOXES.iter().position(|&shown| shown == field) else { return };
         let Some(window) = &self.instruction_windows[index] else { return };
         let scroll = window.scroll;
         if !scroll.window(window.lines).contains(&row) {
@@ -76,7 +70,7 @@ impl EditorSubscreensScreen {
     }
 
     pub(super) fn instruction_window(&self, index: usize, top: u32) -> Option<Window> {
-        let value = self.snapshot.instr_full.fields()[index];
+        let value = self.cell(Cell::Text(TEXT_BOXES[index]));
         if value.is_empty() {
             return None;
         }
@@ -96,14 +90,14 @@ impl EditorSubscreensScreen {
         Some(Window { geometry, lines: view.lines.len(), text, scroll, bar: bar.rect })
     }
 
-    pub(super) fn scroll_instruction(&mut self, call: scroll::ListScrollCall) {
+    pub(super) fn scroll_instruction(&mut self, field: TextField, call: scroll::ListScrollCall) {
         use scroll::ListScrollCall::*;
-        let (control, input) = match call {
-            Step { control, by } | Wheel { control, by } => (control, BarInput::Step(by)),
-            Drag { control, x, y } => (control, BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 })),
-            Release { control, x, y } => (control, BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 })),
+        let input = match call {
+            Step { by } | Wheel { by } => BarInput::Step(by),
+            Drag { x, y } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
+            Release { x, y } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
         };
-        let Some(index) = INSTR_TEXT_BOXES.iter().position(|&id| id == control) else { return };
+        let Some(index) = TEXT_BOXES.iter().position(|&shown| shown == field) else { return };
         let Some(window) = &self.instruction_windows[index] else { return };
         let top = text_box::scroll(&window.geometry, window.lines, window.scroll.top as u32, input);
         self.instruction_windows[index] = self.instruction_window(index, top);

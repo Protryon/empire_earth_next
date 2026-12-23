@@ -6,7 +6,7 @@
 #![deny(non_snake_case, unreachable_patterns)]
 
 use crate::ids::{PlayerHandle, SavedUnitId, UnitHandle};
-use crate::units::rec::{player_handle_in, unit_in};
+use crate::units::rec::{player_key_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
 use crate::World;
@@ -207,10 +207,7 @@ pub(super) struct Visibility(pub Option<UnitHandle>);
 impl crate::units::player::PlayerQuery for Visibility {
     type Output = u32;
     fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u32 {
-        let pid = w
-            .player_id_of_addr(PlayerHandle::opt_raw(player))
-            .and_then(|id| w.player(id))
-            .map_or(0, |pl| pl.raw_id() as usize);
+        let pid = w.player_id_of_addr(player).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
         w.units()
             .get_by_handle(self.0)
             .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
@@ -269,7 +266,7 @@ impl Records for View<'_> {
         unit_in(self.0, unit).and_then(|u| u.unit.mComplexUnit.and_then(|id| self.0.units().key_of(id)))
     }
     fn player(&mut self, unit: Option<UnitHandle>) -> Option<PlayerHandle> {
-        PlayerHandle::from_u64(player_handle_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer)) as u64)
+        player_key_in(self.0, unit_in(self.0, unit).and_then(|u| u.rts.mPlayer))
     }
     fn transport_capacity(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.class(unit).map_or(0, |c| c.fields.mTransportCapacity as i32)

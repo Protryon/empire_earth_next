@@ -40,20 +40,20 @@ mod tests {
         s.fields_mut(epoch).mData = Some(data);
         s.fields_mut(epoch).mTree = Some(tree);
         world.set_player(slot, player);
-        let handle = world.player_handle(slot);
+        let handle = world.player_key(slot);
         for makes_unit in [false, true] {
             world.tech_mut().data_mut(data).unwrap().fields.mMakesUnit = makes_unit;
             for researched in [false, true] {
                 world.tech_mut().fields_mut(epoch).mIsResearched = researched;
                 for allowed in [false, true] {
                     world.tech_mut().fields_mut(epoch).mIsAvailable = allowed;
-                    let available = ScenarioPrerequisite(0).read(&world, crate::ids::PlayerHandle::from_u64(handle));
+                    let available = ScenarioPrerequisite(0).read(&world, handle);
                     assert_eq!(available, (makes_unit || researched) && allowed);
                     assert_eq!(world.tech().fields(epoch).mIsResearched, researched);
                 }
             }
         }
-        assert!(!ScenarioPrerequisite(1001).read(&world, crate::ids::PlayerHandle::from_u64(handle)));
+        assert!(!ScenarioPrerequisite(1001).read(&world, handle));
         world.tech_mut().finish_database(tree, 15);
         world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
         let published = || crate::world::PlayerView::from_world_handle(&world, handle).unwrap();

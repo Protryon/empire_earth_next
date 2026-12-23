@@ -4,7 +4,7 @@ use crate::combat::decide::{can_heal, EeCombatCanHealIn};
 use crate::combat::launch::{launch, EeCombatLaunchIn, EeCombatLaunchOut, EE_COMBAT_LAUNCH_KIND_ATTACH};
 use crate::combat::{ballistic, EeCombatBallisticIn, EeCombatBallisticOut};
 use crate::ids::UnitHandle;
-use crate::units::rec::{player_handle_in, unit_in};
+use crate::units::rec::{player_key_in, unit_in};
 use crate::units::unit_queries::UnitAddress;
 use crate::units::uu_line::*;
 
@@ -186,8 +186,7 @@ pub(crate) fn can_heal_in(
         threshold: healer.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0., |c| c.fields.mHealThreshold),
         same_unit: i32::from(target == unit),
         same_player: i32::from(
-            player_handle_in(w, healer.and_then(|u| u.rts.mPlayer))
-                == player_handle_in(w, other.and_then(|u| u.rts.mPlayer)),
+            player_key_in(w, healer.and_then(|u| u.rts.mPlayer)) == player_key_in(w, other.and_then(|u| u.rts.mPlayer)),
         ),
         allied: i32::from(super::cu_records::Query::Stance(unit).get(w, target) == 0),
         in_set: i32::from(in_set),

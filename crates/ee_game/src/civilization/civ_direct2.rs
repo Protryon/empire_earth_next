@@ -3,10 +3,9 @@
 use std::ffi::CString;
 
 use ee_base::fs;
-use ee_base::fs::spec::TempSpec;
 use ee_base::ustring::startup_path;
 
-use crate::civilization::civ_whole::{CivQuestion, SaveError};
+use crate::civilization::civ_whole::CivQuestion;
 use crate::civilization::CivSource;
 use crate::ui_host::game_cpp::{Cpp as _, EeScreensShimOut, EeScreensShimText, Ffi};
 use ee_sim::ids::PlayerId;
@@ -20,31 +19,6 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
     o.0.extend_from_slice(bytes);
 }
 
-/// The file `name` of the player's own civilizations.
-fn user_file(name: &EeScreensShimText) -> TempSpec {
-    TempSpec::startup_file(b"Users\\default\\Civilizations\\", name.bytes())
-}
-
-pub(crate) fn cbh_has_file(name: EeScreensShimText) -> bool {
-    user_file(&name).0.open(1).is_ok()
-}
-
-/// `bytes` written to the player's own file `name`, over the one that is there. No file is left after an error.
-pub(crate) fn cbh_save_file(name: EeScreensShimText, bytes: &[u8]) -> Result<(), SaveError> {
-    let mut file = user_file(&name);
-    let _ = file.0.basic_delete();
-    let saved = match file.0.create() {
-        Ok(()) => file.0.open(2).and_then(|()| file.0.write_bytes(bytes)).map(|_| ()).map_err(|_| SaveError::Write),
-        Err(fs::Error::Failed) => Err(SaveError::Name),
-        Err(_) => Err(SaveError::Create),
-    };
-    let _ = file.0.close();
-    if saved.is_err() {
-        let _ = file.0.basic_delete();
-    }
-    saved
-}
-
 // ---- EELoadCivilization's file (civ_load.rs)
 
 /// The civilization file `name` of `directory`, found on the data path, else on the startup volume. An error is the
@@ -56,12 +30,10 @@ pub(crate) fn civl_file(
 ) -> fs::Result<()> {
     let path = [directory.bytes(), name.bytes()].concat();
     let found = crate::gamecpp::startup::with_data_path(|data| data.find_owned(&path));
-    let mut file = found.and_then(Result::ok).map(|found| found.into_spec()).unwrap_or_else(|| {
-        let mut file = TempSpec::startup();
-        file.0.directory.assign_bytes(directory.bytes());
-        file.0.file.assign_bytes(name.bytes());
-        file
-    });
+    let mut file = found
+        .and_then(Result::ok)
+        .map(|found| found.into_spec())
+        .unwrap_or_else(|| crate::civilization::saved_file::spec(raw_bytes(&directory), raw_bytes(&name)));
     file.0.as_file_mut().open(1)?;
     let mut bytes = vec![0; file.0.as_file().length().unwrap_or(0) as usize];
     if !bytes.is_empty() && file.0.as_file_mut().read(&mut bytes).is_ok() {
@@ -218,11 +190,11 @@ pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     shim_out(out, &ee_data::text::quote_text(raw_bytes(&text)));
 }
 
-pub(crate) fn cbh_question(text: EeScreensShimText, form: i64, question: CivQuestion) {
+pub(crate) fn cbh_question(text: EeScreensShimText, question: CivQuestion) {
     use crate::menu::dialog::request::{Answer, Question, Request};
     let b = raw_bytes(&text);
     let line = ee_base::ustring::until_nul(b);
-    let yes = Question::Civilization { question, form };
+    let yes = Question::Civilization(question);
     crate::menu::dialog_inputs_ffi::show(
         crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),

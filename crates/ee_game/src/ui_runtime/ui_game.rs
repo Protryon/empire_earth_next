@@ -10,6 +10,7 @@ use crate::civilization::CivSource;
 use crate::sim_world::ReleasedWorld;
 use crate::ui_host::data_file::DataFile;
 use crate::ui_runtime::ui_objects::UiSignal;
+use ee_sim::ids::PlayerId;
 use ee_sim::World;
 
 /// What a loaded file is, as the game options' load type.
@@ -74,15 +75,15 @@ pub(crate) trait StartHost {
     /// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
     fn apply_engines(&mut self, world: &mut World);
     fn player_count(&mut self, world: &mut World) -> u32;
-    fn player_exists(&mut self, player: u32, world: &mut World) -> bool;
-    fn is_computer(&mut self, player: u32, world: &mut World) -> bool;
+    fn player_exists(&mut self, player: PlayerId, world: &mut World) -> bool;
+    fn is_computer(&mut self, player: PlayerId, world: &mut World) -> bool;
     /// The player's herds registered, then assigned.
-    fn assign_herds(&mut self, player: u32, world: &mut World);
+    fn assign_herds(&mut self, player: PlayerId, world: &mut World);
     /// The player's towns registered, then assigned.
-    fn assign_towns(&mut self, player: u32, world: &mut World);
+    fn assign_towns(&mut self, player: PlayerId, world: &mut World);
     /// The computer player's resource centres.
-    fn refresh_centres(&mut self, player: u32, world: &mut World);
-    fn refresh_town_groups(&mut self, player: u32, world: &mut World);
+    fn refresh_centres(&mut self, player: PlayerId, world: &mut World);
+    fn refresh_town_groups(&mut self, player: PlayerId, world: &mut World);
     fn reset_paths(&mut self, world: &mut World);
     fn enable_sight(&mut self, world: &mut World);
     fn restart_units(&mut self, world: &mut World);
@@ -174,31 +175,36 @@ pub(crate) trait StartHost {
     fn create_civilization(&mut self, civ: CivSource, world: &mut World);
 }
 
+/// Player 0, who owns what belongs to nobody.
+const GAIA: PlayerId = PlayerId::new(0).unwrap();
+
+/// `run` for every player of the world after player 0.
+fn each_player<H: StartHost>(h: &mut H, world: &mut World, run: impl Fn(&mut H, PlayerId, &mut World)) {
+    let mut slot = 1;
+    while slot < h.player_count(world) as usize {
+        let Some(player) = PlayerId::from_index(slot) else { break };
+        if h.player_exists(player, world) {
+            run(h, player, world);
+        }
+        slot += 1;
+    }
+}
+
 /// The restart of the world shared by the two scenario tests: the herds, the towns, the paths, the AI centres
 /// (or town groups), sight, the units, the land continents.
 fn restart_world(h: &mut impl StartHost, world: &mut World) {
-    if h.player_exists(0, world) {
-        h.assign_herds(0, world);
+    if h.player_exists(GAIA, world) {
+        h.assign_herds(GAIA, world);
     }
-    let mut player = 1;
-    while player < h.player_count(world) {
-        if h.player_exists(player, world) {
-            h.assign_towns(player, world);
-        }
-        player += 1;
-    }
+    each_player(h, world, |h, player, world| h.assign_towns(player, world));
     h.reset_paths(world);
-    let mut player = 1;
-    while player < h.player_count(world) {
-        if h.player_exists(player, world) {
-            if h.is_computer(player, world) {
-                h.refresh_centres(player, world);
-            } else {
-                h.refresh_town_groups(player, world);
-            }
+    each_player(h, world, |h, player, world| {
+        if h.is_computer(player, world) {
+            h.refresh_centres(player, world);
+        } else {
+            h.refresh_town_groups(player, world);
         }
-        player += 1;
-    }
+    });
     h.enable_sight(world);
     h.restart_units(world);
     h.update_land_continents(world);

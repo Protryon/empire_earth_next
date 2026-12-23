@@ -37,7 +37,7 @@ fn living(player: i64, x: i64, y: i64) -> Unit {
         complex: true,
         commandable: true,
         container: -1,
-        command: EE_SCENARIO_K_ACTION_IDLE,
+        command: EEUnitActionID::kActionIdle as i64,
         ..Default::default()
     }
 }
@@ -323,17 +323,14 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
     wall.wall = true;
     let mut w = World::new(2)
         .object(0, &[1, 2, 3])
-        .unit(1, Unit { category: EE_SCENARIO_K_CATEGORY_AIRPLANE, command: 1000, ..living(1, 0, 0) })
-        .unit(2, Unit { category: EE_SCENARIO_K_CATEGORY_GATE, ..living(1, 0, 0) })
+        .unit(1, Unit { category: EEUnitCategory::kUnitCategoryAirplane as i64, command: 1000, ..living(1, 0, 0) })
+        .unit(2, Unit { category: EEUnitCategory::kUnitCategoryGate as i64, ..living(1, 0, 0) })
         .unit(3, wall);
     let mut e = effect(1);
     e.mObjectAction = 1;
     execute(&mut w, &e, false, sim_world);
     let actions = of(&w, Trace::Action);
-    assert_eq!(
-        actions,
-        vec![format!("24 1 {EE_SCENARIO_K_ACTION_CIRCLE}"), format!("24 2 {EE_SCENARIO_K_ACTION_CLOSING}")]
-    );
+    assert_eq!(actions, vec!["24 1 1008", "24 2 15003"]);
     assert_eq!(of(&w, Trace::SetDisabled), vec!["26 1 1", "26 2 1", "26 3 1"]);
     assert_eq!(of(&w, Trace::SetCommandable), vec!["27 1", "27 2", "27 3"]);
 }
@@ -341,7 +338,7 @@ fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
 #[test]
 fn owner_converts_farms_last_and_the_newest_first() {
     let sim_world = &mut crate::World::new();
-    let farm = |id| Unit { ty: EE_SCENARIO_K_TYPE_FARM, ..living(1, id, 0) };
+    let farm = |id| Unit { ty: known::unit::B_FARM as i64, ..living(1, id, 0) };
     let mut w = World::new(4)
         .object(0, &[5, 9, 7, 8])
         .unit(5, farm(5))
@@ -523,7 +520,7 @@ fn the_ai_military_effects_do_nothing() {
 #[test]
 fn script_camera_follows_camera_objects() {
     let sim_world = &mut crate::World::new();
-    let cam = |x| Unit { ty: EE_SCENARIO_K_TYPE_CAMERA_OBJECT, ..living(0, x, 0) };
+    let cam = |x| Unit { ty: known::unit::X_CAMERA_OBJECT as i64, ..living(0, x, 0) };
     let mut w = World::new(2).object(4, &[1, 2]).unit(1, cam(1)).unit(2, cam(2));
     w.current = 1;
     let mut e = effect(2);

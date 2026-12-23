@@ -16,11 +16,18 @@ fn calls(ask: impl FnOnce(&mut GameHost<'_, Fake>, &mut World)) -> String {
 
 #[test]
 fn a_player_is_restarted() {
-    assert_eq!(calls(|h, w| h.assign_herds(2, w)), "player_register_herds(2)\nplayer_assign_herds(2)");
-    assert_eq!(calls(|h, w| h.assign_towns(2, w)), "player_register_towns(2)\nplayer_assign_towns(2)");
+    let second = PlayerId::new(2).unwrap();
+    assert_eq!(
+        calls(|h, w| h.assign_herds(second, w)),
+        "player_register_herds(PlayerId(2))\nplayer_assign_herds(PlayerId(2))"
+    );
+    assert_eq!(
+        calls(|h, w| h.assign_towns(second, w)),
+        "player_register_towns(PlayerId(2))\nplayer_assign_towns(PlayerId(2))"
+    );
     assert_eq!(calls(|h, w| h.rebuild_continents(w)), "ug_continents_clear()\nug_continents_build()");
     // an empty world has no player
-    assert_eq!(asked(Fake::default(), |h, w| (h.player_exists(2, w), h.is_computer(2, w))).0, (false, false));
+    assert_eq!(asked(Fake::default(), |h, w| (h.player_exists(second, w), h.is_computer(second, w))).0, (false, false));
 }
 
 #[test]
