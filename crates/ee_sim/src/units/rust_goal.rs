@@ -163,7 +163,7 @@ impl GoalPhase {
     fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::world::{GatherCall, GatherStep};
         loop {
-            let Some(call) = self.advance(sim_world, unit) else { return };
+            let Some(call) = owner.update_in(sim_world, |world| self.advance(world, unit)) else { return };
             self = match call {
                 #[cfg(not(test))]
                 GoalPause::Search { goal, state, search } => {

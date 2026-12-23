@@ -649,10 +649,13 @@ pub trait GroupHost: super::group_host::GroupWorld {
         let mut indices = 0..count;
         let mut released = None;
         loop {
-            if let Some(unit) = released.take() {
-                super::step::UnitStep::for_tick(sim_world, unit).change_membership(Membership::Clear);
-            }
-            match unlink_active_in(sim_world, group, &mut indices) {
+            let step = self.world_owner().update_in(sim_world, |world| {
+                if let Some(unit) = released.take() {
+                    super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
+                }
+                unlink_active_in(world, group, &mut indices)
+            });
+            match step {
                 Ok(next) => return next,
                 Err((unit, clear)) => {
                     destroy(self, clear, sim_world);
@@ -732,7 +735,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
         phase: Admission,
         sim_world: &mut crate::World,
     ) -> Option<Departure> {
-        phase.apply(sim_world, group, unit)
+        self.world_owner().update_in(sim_world, |world| phase.apply(world, group, unit))
     }
     /// Read the keys, sort and publish before another operation can change
     /// membership. Active groups refresh their speeds in the same edit.
@@ -747,7 +750,7 @@ pub trait GroupHost: super::group_host::GroupWorld {
 
     #[cfg(test)]
     fn fill_candidates(&self, fill: Fill, sim_world: &mut crate::World) -> crate::units::ffi::SelectedMembers {
-        fill.prepare_in(sim_world)
+        self.world_owner().update_in(sim_world, |world| fill.prepare_in(world))
     }
 
     /// Copy the current membership after releasing the old selection.
@@ -797,11 +800,10 @@ pub trait GroupHost: super::group_host::GroupWorld {
         batch: Option<&mut ClusterBatch>,
         sim_world: &mut crate::World,
     ) -> Option<PathDelivery> {
-        {
-            let world = &mut *sim_world;
+        self.world_owner().update_in(sim_world, |world| {
             let ready = work.take(world, g);
             next_path(world, world, g, ready, batch)
-        }
+        })
     }
     /// `delete goal`
     fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World);
@@ -833,11 +835,11 @@ const MOVEMENT_AIR: u8 = 1;
 const WOUNDED: f32 = 0.1;
 
 fn apply_group_mutation<H: GroupHost + ?Sized, M: PlayerMutation>(
-    _h: &H,
+    h: &H,
     m: M,
     sim_world: &mut crate::World,
 ) -> M::Output {
-    m.apply_in(sim_world)
+    h.world_owner().update_in(sim_world, |world| m.apply_in(world))
 }
 
 // ---- life
@@ -1293,7 +1295,7 @@ fn clear_with_notice(
     sim_world: &mut crate::World,
 ) -> Option<GroupId> {
     let g = h.resolve_group(sim_world, source)?;
-    let clear = ClearGroup::begin(sim_world, g);
+    let clear = h.world_owner().update_in(sim_world, |world| ClearGroup::begin(world, g));
     let group = clear.group;
     clear.finish(h, sim_world);
     if let Some(index) = button {
@@ -1637,7 +1639,9 @@ impl RemovePass<'_> {
         h: &mut super::group_host::GameGroups<'_>,
         sim_world: &mut crate::World,
     ) -> Option<usize> {
-        while let Some(call) = self.advance(sim_world) {
+        while let Some(call) =
+            super::group_host::GroupWorld::world_owner(h).update_in(sim_world, |world| self.advance(world))
+        {
             match call {
                 RemoveCall::Saved(index) => h.post_saved_group(index, sim_world),
                 RemoveCall::Release(last) => {
@@ -3119,7 +3123,7 @@ impl AdmissionPass<'_> {
         Some((group, unit, phase.apply(world, group, unit)?))
     }
     pub(super) fn run(mut self, h: &mut impl GroupHost, sim_world: &mut crate::World) {
-        while let Some((group, unit, departure)) = self.advance(sim_world) {
+        while let Some((group, unit, departure)) = h.world_owner().update_in(sim_world, |world| self.advance(world)) {
             self = Self::Member { group, unit, phase: departure.complete(h, unit, sim_world) };
         }
     }
@@ -3364,13 +3368,12 @@ pub fn fill<H: GroupHost>(
     if let Some(goal) = goal {
         h.delete_goal(goal, sim_world);
     }
-    let clear = {
-        let world = &mut *sim_world;
+    let clear = h.world_owner().update_in(sim_world, |world| {
         GroupOrder { group: g, goal: Some(None), reset_offsets: true, ..GroupOrder::new(g) }
             .apply_in(world)
             .expect("live group handle");
         ClearGroup::begin(world, g)
-    };
+    });
     clear.finish(h, sim_world);
     let fill = Fill { group: g, selection, count, sort: sort == 0, slot };
     let taken = h.fill_candidates(fill, sim_world);
