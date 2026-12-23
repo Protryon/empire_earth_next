@@ -39,6 +39,8 @@ pub struct ActiveMods {
     pub(crate) scripts: Option<ee_mods::Scripts>,
     /// The properties that the mods keep in a game.
     pub(crate) properties: Arc<[Property]>,
+    /// The computer players they add, in the order the mods ran.
+    pub(crate) computers: Vec<ee_mods::Computers>,
     /// The mods that are on and did not run, with why; or why none could.
     pub problems: Vec<String>,
     /// The mods this run of the game found, in the player's order, with the settings it uses.
@@ -92,6 +94,7 @@ fn load() -> ActiveMods {
         language: strings::resource_strings_language(),
         game_text: Arc::new(|id| strings::resource_string(u16::try_from(id).ok()?).map(str::to_string)),
         media: Some(folder.join(IMPORTED)),
+        game_ai: ee_base::plat_core::path::native_path(b"Data\\ai").ok(),
         skip_unsupported: false,
     };
     let base: ee_mods::Source = Arc::new(|name| crate::gamecpp::db_text::read_own_table(br"db\", name));
@@ -176,10 +179,13 @@ impl ActiveMods {
             let (stem, _) = name.rsplit_once('.')?;
             Some(stem.replace('/', "\\").into_bytes())
         });
-        let scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
+        let mut scripts = loaded.scripts.as_ref().map(ee_mods::Scripts::identity).unwrap_or_default();
+        let computers: Vec<_> = loaded.running.iter().filter_map(|m| m.computers.clone()).collect();
+        scripts.extend(computers.iter().flat_map(ee_mods::Computers::identity));
         Self {
             checksum: checksum(&simulation, &texts, &loaded.civilizations, &models, &scripts),
             pictures: pictures.collect(),
+            computers,
             media: media.iter().map(|m| m.folder.clone()).collect(),
             civilizations: loaded.civilizations,
             properties: loaded.properties.into(),
@@ -222,7 +228,8 @@ impl ActiveMods {
     }
 }
 
-/// FNV-1a over the mods, the tables, the civilizations, the models and the scripts with handlers; 0 without any, so
+/// FNV-1a over the mods, the tables, the civilizations, the models, the scripts with handlers and those of computer
+/// players; 0 without any, so
 /// that a game without mods is what it was.
 fn checksum(
     simulation: &[String],
@@ -360,6 +367,7 @@ mod tests {
             language: ee_mods::strings::ENGLISH,
             game_text: Arc::new(|_| None),
             media: Some(root.join("Mods").join(IMPORTED)),
+            game_ai: None,
             skip_unsupported: false,
         };
         let mods = ActiveMods::of(ee_mods::load(&base, &options).unwrap());

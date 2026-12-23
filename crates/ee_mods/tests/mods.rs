@@ -35,6 +35,7 @@ fn options(mods: PathBuf) -> Options {
         language: strings::ENGLISH,
         game_text: Arc::new(|_| None),
         media: None,
+        game_ai: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/ai")),
         skip_unsupported: false,
     }
 }
@@ -718,4 +719,37 @@ fn rules_belong_to_simulation_mods() {
     assert!(loaded.left_out[1].1.contains("cosmetic"), "{:?}", loaded.left_out[1].1);
     let combat = rules(&loaded).combat;
     assert_eq!((combat.minimum_damage, combat.morale_buildings.len()), (2, 0));
+}
+
+/// Writes a file of a test's mod.
+fn put(root: &Path, file: &str, text: &str) {
+    fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+    fs::write(root.join(file), text).unwrap();
+}
+
+#[test]
+fn a_mod_adds_computer_players_and_replaces_none() {
+    let mods: Vec<_> = ["a", "b", "c", "d", "e"].map(|name| (name, "", "")).into();
+    let root = mods_folder("computers", &mods);
+    let ais = r#"{"ais":[{"id":"mine","script":"mine.main"}]}"#;
+    put(&root, "a/Data/ai/ais.json", ais);
+    put(&root, "a/Data/AI/Mine/Main.lua", "return {}");
+    put(&root, "a/Data/ai/readme.txt", "");
+    put(&root, "b/Data/ai/ais.json", ais);
+    put(&root, "b/Data/ai/BOOM.lua", "return {}");
+    put(&root, "c/Data/ai/ais.json", ais);
+    put(&root, "c/Data/ai/mine/main.lua", "return {}");
+    put(&root, "d/Data/ai/d/main.lua", "return {}");
+    put(&root, "e/mod.ini", "[Mod]\nid=e\nversion=1\nDefaultOn=1\nKind=cosmetic\n");
+    put(&root, "e/Data/ai/ais.json", ais);
+    let loaded = run(root);
+    assert_eq!(loaded.running.len(), 1, "{:?}", loaded.log);
+    let mine = loaded.running[0].computers.as_ref().unwrap();
+    assert_eq!((&mine.folder[..], &mine.manifest[..]), ("a", ais.as_bytes()));
+    assert_eq!(mine.scripts.keys().collect::<Vec<_>>(), ["mine/main.lua"]);
+    let why: Vec<_> = loaded.left_out.iter().map(|(_, why)| &why[..]).collect();
+    for (why, part) in why.iter().zip(["ai/boom.lua", "ai/mine/main.lua", "no ais.json", "cosmetic"]) {
+        assert!(why.contains(part), "{why}");
+    }
+    assert!(loaded.log.contains(&"a: Data/ai/readme.txt: not a file the game reads".to_string()));
 }

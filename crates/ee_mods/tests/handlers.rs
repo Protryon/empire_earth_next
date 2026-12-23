@@ -29,6 +29,7 @@ fn run(test: &str, mods: &[(&str, &str, &str)]) -> Loaded {
         language: strings::ENGLISH,
         game_text: Arc::new(|_| None),
         media: None,
+        game_ai: None,
         skip_unsupported: false,
     };
     load(&base, &options).unwrap()

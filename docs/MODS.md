@@ -66,7 +66,7 @@ mod that should run did and the tables load.
 | `main.lua` | The script; it includes the others. Without it, every `.lua` file runs, in the order of the names |
 | `Strings/<langid>.txt` | Texts by key, one file per language (`0409.txt` is English) |
 | `config.ini` | Settings the player can change; the player's values are in `Mods/<folder>.ini` |
-| `Data/` | Models, pictures and sounds (below) |
+| `Data/` | Models, pictures and sounds, and computer players (below) |
 
 ```lua
 unit "s08 Imperial Battleship" { hit_points = 3500 }      -- changes a thing that is there
@@ -249,6 +249,27 @@ The simulation tells its events through `ee_sim::mods` (`World::announce`, `ask_
 joins them to the scripts (`ee_mods::handlers`). Each game starts the scripts again, twice: one state for the
 simulation, one for what the interface asks.
 
+## Computer players
+
+A simulation mod adds computer players with a `Data/ai` of its own, laid out as the game's (`data/ai`): `ais.json` lists
+them, and their Lua scripts lie in a folder of the mod's own name, so that they cannot meet another mod's.
+
+```
+Mods/My AI/Data/ai/ais.json          { "ais": [ { "id": "my_ai", "name": "My AI", "script": "my_ai.main",
+                                                  "random": true, "lobby_difficulties": ["easy", "hard"] } ] }
+Mods/My AI/Data/ai/my_ai/main.lua
+```
+
+- The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
+  the same closed state and under the same limits ([AI_LUA_PLAN.md](AI_LUA_PLAN.md)). They may `require` the game's
+  modules (`lib.units`), and an entry may name a script of the game's.
+- They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets
+  Random pick it.
+- A mod replaces none: a script that the game or a mod before it has stops the mod, and an entry with an id that is taken
+  is left out, with a line in the game's log. The lobby's Classic stays the game's.
+- The files are read once, at the start, and are part of the sum that every player of a game must share. A saved game
+  holds the ids of its computer players and does not load without them.
+
 ## Models, pictures and sounds
 
 A file in the mod's `Data` goes before the game's of the same name; of two mods, the later one's. `ee.mod.use("Folder")`
@@ -266,7 +287,7 @@ puts that folder's own `Data` on top.
   `python -I tools/eemodel/eemodel.py convert x.cem x.gltf` converts the original forms, both ways.
 - A model's picture is the graphic's `texture_name`, in `Data/Textures`. One inside the glTF is not used.
 - A picture of a mod is used at its own size: the 4x texture pack does not replace it.
-- A model or picture that cannot be read stops the mod. So does any other folder in `Data` (map scripts, for one): it is
+- A model or picture that cannot be read stops the mod. So does any other folder in `Data` but `ai` (map scripts, for one): it is
   not read from a mod yet.
 
 At its start the game writes what it needs to `Mods/.imported/<folder>`: each model as one `.glb`, read back and compared
@@ -282,7 +303,8 @@ be deleted at any time.
    are numbered by their new order, and every table that names one is written too.
 4. The result is compiled and compared with the edited rows, byte for byte. A difference fails the load.
 
-5. `media` imports the mod's models, pictures and sounds.
+5. `media` imports the mod's models, pictures and sounds, and `computers` reads its computer players
+   (`ee_game::cp_engine` puts them behind the game's own).
 
 In the game, `ee_game::mods::start` does this once, when the data path is first made. `gamecpp::db_text` serves the
 changed texts, and `update_data_paths` puts the imported folders in front of `Data`. With no mod on, nothing is read and nothing changes.
