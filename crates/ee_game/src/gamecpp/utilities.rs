@@ -14,7 +14,6 @@ use ee_audio::sound::managerobj::Node;
 use ee_base::error::checksum::ErrorChecksum;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
-use super::P;
 use ee_sim::ids::UnitHandleKey;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
