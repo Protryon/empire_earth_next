@@ -190,14 +190,9 @@ pub fn calamity_load_classes(
 }
 
 #[cfg(test)]
-pub(super) fn install_test_class(
-    owner: &crate::sim_world::WorldCell,
-    fields: EeCalamityClassFields,
-) -> cc::ClassSnapshot {
-    owner.update(std::panic::Location::caller(), |world| {
-        install_classes(vec![Some(CalamityClassRecord { fields, functor: None })], world);
-        world.calamity_classes.class(cc::ClassKey::Index(0)).expect("the class just installed")
-    })
+pub(super) fn install_test_class(fields: EeCalamityClassFields, world: &mut ee_sim::World) -> cc::ClassSnapshot {
+    install_classes(vec![Some(CalamityClassRecord { fields, functor: None })], world);
+    world.calamity_classes.class(cc::ClassKey::Index(0)).expect("the class just installed")
 }
 
 fn class_handles(sim_world: &ee_sim::World) -> Vec<P> {
@@ -552,7 +547,8 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 26, ..Default::default() });
+        let fields = EeCalamityClassFields { mClassEnum: 26, ..Default::default() };
+        let class = owner.update(std::panic::Location::caller(), |world| install_test_class(fields, world));
         let handle = class.handle as usize;
         let c = owner.update(std::panic::Location::caller(), |world| {
             let mut map = Box::new(ee_sim::world::Map::new(1.0));
@@ -576,7 +572,7 @@ mod tests {
         });
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| db.destroy_orders(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), unload_classes), 1);
     }
 
     #[test]
@@ -584,7 +580,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia::*;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 13, mID: 0, ..Default::default() });
+        let class =
+            install_test_class(EeCalamityClassFields { mClassEnum: 13, mID: 0, ..Default::default() }, sim_world);
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle as usize;
         let (handle, _) = sim_world.active_casts.activate_order(record, &class);
@@ -613,7 +610,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 15, mID: 0, ..Default::default() });
+        let class =
+            install_test_class(EeCalamityClassFields { mClassEnum: 15, mID: 0, ..Default::default() }, sim_world);
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle as usize;
         record.links.mSound = 42;
@@ -630,7 +628,8 @@ mod tests {
         let sim_world = &mut ee_sim::World::new();
         use ee_sim::tech::calamity_record::OrderMedia;
         let owner = crate::sim_world::WorldCell::isolated();
-        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 16, mID: 0, ..Default::default() });
+        let class =
+            install_test_class(EeCalamityClassFields { mClassEnum: 16, mID: 0, ..Default::default() }, sim_world);
         let mut record = Box::new(ee_sim::world::heads::CalamityHead::empty());
         record.links.mClass = class.handle as usize;
         record.links.mSecondarySound = 42;
@@ -674,7 +673,7 @@ mod tests {
         owner.inspect(std::panic::Location::caller(), |world| {
             assert!(expected.iter().all(|&handle| world.active_casts.get(handle).is_none()));
         });
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 4);
+        assert_eq!(owner.update(std::panic::Location::caller(), unload_classes), 4);
     }
 
     #[test]
@@ -683,7 +682,8 @@ mod tests {
         let shared = owner.shared();
         let env = &shared.environment;
         let db = &env.calamities;
-        let class = install_test_class(&owner, EeCalamityClassFields { mClassEnum: 20, ..Default::default() });
+        let fields = EeCalamityClassFields { mClassEnum: 20, ..Default::default() };
+        let class = owner.update(std::panic::Location::caller(), |world| install_test_class(fields, world));
         let handle = class.handle as usize;
         let make = || {
             let mut record = ee_sim::world::heads::CalamityHead::empty();
@@ -705,7 +705,7 @@ mod tests {
         let mut tick = ee_sim::tech::calamity_record::CalamityTick::begin(db, 10.);
         (&owner as &dyn ee_sim::world::game_hooks::GameWorld).update(|sim_world| tick.advance(&owner, sim_world));
         assert_eq!(owner.inspect(std::panic::Location::caller(), |world| world.active_casts.active_count()), 0);
-        assert_eq!(owner.update(std::panic::Location::caller(), |world| unload_classes(world)), 1);
+        assert_eq!(owner.update(std::panic::Location::caller(), unload_classes), 1);
     }
 
     #[test]
