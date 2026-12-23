@@ -15,13 +15,8 @@ use crate::units::player_units::Roster;
 use crate::units::rec;
 use crate::world::game_hooks::GameWorld;
 
-/// The node a host statement names by its handle (None for 0).
-pub(super) fn nd(handle: u64) -> Option<TechNodeId> {
-    to::from_handle(handle as i64)
-}
-
-pub(super) fn node_class(world: &crate::World, node: u64) -> i32 {
-    nd(node).and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.mUnitClass)
+pub(super) fn node_class(world: &crate::World, node: Option<TechNodeId>) -> i32 {
+    node.and_then(|id| world.tech().node_data(id)).map_or(0, |d| d.fields.mUnitClass)
 }
 
 pub(crate) fn technology_available(world: &crate::World, player: Option<PlayerHandle>, technology: i32) -> bool {
@@ -196,7 +191,7 @@ pub(super) enum ProductionFront {
 pub(super) struct Front {
     pub tech: i64,
     pub flags: i64,
-    pub node: u64,
+    pub node: TechNodeId,
     pub available: bool,
 }
 
@@ -213,7 +208,7 @@ impl RecordQuery for ProductionFront {
         let node = crate::tech::nodes::PlayerTechnology(tech as i32)
             .query_in(world, Roster::OwnerOf(unit))
             .expect("live node");
-        Some(Front { tech, flags, node: node.to_raw(), available: world.tech_available(node) })
+        Some(Front { tech, flags, node, available: world.tech_available(node) })
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
@@ -225,18 +220,19 @@ impl RecordQuery for ProductionFront {
         let tech = Query::Technology(0).recorded(peer, &mut read);
         let flags = if matches!(self, Self::Start) { Query::FrontFlag.recorded(peer, &mut read) } else { 0 };
         let node = read(Trace::ResearchNode, 0, tech) as u64;
-        Some(Front { tech, flags, node, available: read(Trace::NodeAvailable, node, 0) != 0 })
+        let available = read(Trace::NodeAvailable, node, 0) != 0;
+        Some(Front { tech, flags, node: TechNodeId::fixture(node as u32), available })
     }
 }
 
 /// The affordability check may have changed the producing player's stats.
 #[derive(Clone, Copy)]
-pub(super) struct ProductStats(pub u64);
+pub(super) struct ProductStats(pub TechNodeId);
 
 impl RecordQuery for ProductStats {
     type Value = Option<(i32, Option<UnitClassHandle>, f32)>;
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
-        let fields = &world.tech().node_data(nd(self.0)?)?.fields;
+        let fields = &world.tech().node_data(self.0)?.fields;
         if !fields.mMakesUnit {
             return None;
         }
@@ -252,10 +248,10 @@ impl RecordQuery for ProductStats {
     }
     #[cfg(test)]
     fn recorded(self, peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Self::Value {
-        if read(Trace::NodeMakesUnit, self.0, 0) == 0 {
+        if read(Trace::NodeMakesUnit, TechNodeId::tag(self.0), 0) == 0 {
             return None;
         }
-        let kind = read(Trace::NodeUnitClass, self.0, 0) as i32;
+        let kind = read(Trace::NodeUnitClass, TechNodeId::tag(self.0), 0) as i32;
         let class = UnitClassHandle::from_u64(Query::LookupClass(kind).recorded(peer, &mut read) as u64);
         let scale = f32::from_bits(read(Trace::BuildTimeScale, 0, i64::from(kind)) as u32);
         Some((kind, class, scale))
@@ -264,7 +260,7 @@ impl RecordQuery for ProductStats {
 
 #[derive(Clone, Copy)]
 pub(super) struct ProductionTime {
-    pub node: u64,
+    pub node: TechNodeId,
     pub flags: i64,
     pub scale: f32,
 }
@@ -275,7 +271,7 @@ impl RecordQuery for ProductionTime {
         if Query::InstantBuild.get(world, unit) != 0 {
             return 1;
         }
-        let node = nd(self.node).expect("live node");
+        let node = self.node;
         if self.flags & 1 != 0 && world.tech().node_data(node).is_some_and(|d| d.fields.mMakesUnit) {
             return 2;
         }
@@ -286,17 +282,15 @@ impl RecordQuery for ProductionTime {
         if Query::InstantBuild.recorded(peer, &mut read) != 0 {
             return 1;
         }
-        if self.flags & 1 != 0 && read(Trace::NodeMakesUnit, self.node, 0) != 0 {
+        if self.flags & 1 != 0 && read(Trace::NodeMakesUnit, TechNodeId::tag(self.node), 0) != 0 {
             return 2;
         }
-        ee_base::math::um::lrintf(read(Trace::NodeBuildTime, self.node, 0) as i32 as f32 * self.scale)
+        ee_base::math::um::lrintf(read(Trace::NodeBuildTime, TechNodeId::tag(self.node), 0) as i32 as f32 * self.scale)
     }
 }
 
-pub(super) fn queued_node(world: &crate::World, unit: Option<UnitHandle>, technology: i32) -> u64 {
-    crate::tech::nodes::PlayerTechnology(technology)
-        .query_in(world, Roster::OwnerOf(unit))
-        .map_or(0, TechNodeId::to_raw)
+pub(super) fn queued_node(world: &crate::World, unit: Option<UnitHandle>, technology: i32) -> Option<TechNodeId> {
+    crate::tech::nodes::PlayerTechnology(technology).query_in(world, Roster::OwnerOf(unit))
 }
 
 pub(super) struct CurrentResearch(Option<TechNodeId>);
@@ -307,8 +301,8 @@ impl CurrentResearch {
         Some(Self(researcher.current(world)?.1))
     }
 
-    pub(super) fn handle(&self) -> u64 {
-        self.0.map_or(0, TechNodeId::to_raw)
+    pub(super) fn node(&self) -> Option<TechNodeId> {
+        self.0
     }
 }
 
@@ -423,7 +417,7 @@ impl ResearchChange {
 pub(super) struct ResearchOffer(pub i64);
 
 pub(super) struct Offer {
-    pub node: u64,
+    pub node: Option<TechNodeId>,
     pub player: Option<PlayerHandle>,
     pub kind: i32,
 }
@@ -436,13 +430,12 @@ impl RecordQuery for ResearchOffer {
                 (u.rts.mPlayer.and_then(|id| world.player_key(id)), class.map_or(0, |c| c.fields.mUnitType as i32))
             })
             .unwrap_or_default();
-        let node =
-            crate::tech::nodes::PlayerTechnology(self.0 as i32).read(world, player).map_or(0, TechNodeId::to_raw);
+        let node = crate::tech::nodes::PlayerTechnology(self.0 as i32).read(world, player);
         Offer { node, player, kind }
     }
     #[cfg(test)]
     fn recorded(self, _peer: Option<u64>, mut read: impl FnMut(Trace, u64, i64) -> i64) -> Offer {
-        Offer { node: read(Trace::ResearchNode, 0, self.0) as u64, player: None, kind: 0 }
+        Offer { node: TechNodeId::tagged(read(Trace::ResearchNode, 0, self.0) as u64), player: None, kind: 0 }
     }
 }
 
@@ -665,11 +658,11 @@ mod slot_tests {
         fields.mMakesUnit = true;
         fields.mUnitClass = 2;
         fields.mBuildTime = 8;
-        let product = ProductStats(node.to_raw());
+        let product = ProductStats(node);
         assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 1.5)));
         world.upgrade_mut(stats).unwrap().fields.mBuildTimeScale = 2.0;
         assert_eq!(product.resolve(&world, Some(handle)), Some((2, Some(class), 2.0)));
-        let duration = ProductionTime { node: node.to_raw(), flags: 1, scale: 1.5 };
+        let duration = ProductionTime { node, flags: 1, scale: 1.5 };
         assert_eq!(duration.resolve(&world, Some(handle)), 2);
         world.tech_mut().data_mut(data).unwrap().fields.mMakesUnit = false;
         assert!(product.resolve(&world, Some(handle)).is_none());
@@ -755,7 +748,7 @@ mod slot_tests {
         building.unit.mUnitClass = Some(class_id);
         let (_, building) = world.units_mut().insert_unit(building, false);
         let offer = ResearchOffer(18).resolve(&world, Some(unit));
-        assert_eq!((offer.node, offer.player, offer.kind), (node.to_raw(), world.player_key(pid), 11));
+        assert_eq!((offer.node, offer.player, offer.kind), (Some(node), world.player_key(pid), 11));
         for completion in [Completion::Explicit(18), Completion::Queued] {
             let plan = completion.plan(&world, unit).unwrap();
             let pending = plan.research.unwrap();

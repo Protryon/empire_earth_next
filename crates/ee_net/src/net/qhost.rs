@@ -1,10 +1,8 @@
-//! The calls out of the client-side message queues (`lagloss`, `recplay`): the engine's events, threads, clock and
-//! floating-point control, the messages, the owner's callbacks and the record files, in the original's terms. One
-//! host serves both objects; the C++ owner (the client, the server) answers them.
+//! The calls out of the client, the server and the client's lag simulator (`lagloss`): the engine's events, threads,
+//! clock and floating-point control and the messages, in the original's terms, and the simulator's messages back to
+//! the client.
 
 use std::sync::{Mutex, PoisonError};
-
-use ee_base::fs;
 
 use crate::net::handles::NetError;
 
@@ -140,21 +138,6 @@ impl<T> ThreadSlot<T> {
     }
 }
 
-/// How a record file is opened (`kFileAccessRead` / `kFileAccessWrite`).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileAccess {
-    Read = 1,
-    Write = 2,
-}
-
-impl FileAccess {
-    /// The engine's `FSFileAccess` value.
-    pub fn bits(self) -> u32 {
-        self as u32
-    }
-}
-
 /// What a started thread runs; it holds the object it works on.
 pub type ThreadBody = Box<dyn FnOnce() + Send>;
 
@@ -182,27 +165,14 @@ pub fn thread_body(run: impl FnOnce() + Send + 'static, lost: impl FnOnce() + Se
     })
 }
 
-/// Which thread a `thread_new` starts (the recorded runs tell them apart by it): `LagLoss::lag_thread` and
-/// `RecPlay::playback_thread`.
+/// The thread `LagLoss` starts (the recorded runs tell the threads apart by it).
 pub const THREAD_LAG: u32 = 0;
-pub const THREAD_PLAYBACK: u32 = 1;
-
-/// Which queue hands its owner a message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Delivery {
-    /// The lag simulator, a received message
-    Received,
-    /// The recorder, a message to process
-    Played,
-}
 
 pub trait QHost {
     /// The engine's event (`TSEvent`) as this host makes it.
     type Event: Clone + Send + Sync + 'static;
     /// The engine's thread (`TSThread`) as this host starts it.
     type Thread: Send + Sync + 'static;
-    /// A record file (`FSFileSpec*`) the caller owns: the game's [`ee_base::fs::FileHandle`].
-    type File: Copy + Send + Sync + 'static;
     /// `TMGetTime`
     fn time(&self) -> u32;
     /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 0 NELagLossSimulator.cpp, 1 NERecordPlayback.cpp,
@@ -226,43 +196,16 @@ pub trait QHost {
     fn msg_reference(&self, m: Msg);
     fn msg_dereference(&self, m: Msg);
     fn msg_export_size(&self, m: Msg) -> u32;
-    /// `ExportMessage`: the export's first `buf.len()` bytes in `buf` (at most), its size returned
-    fn msg_export(&self, m: Msg, buf: &mut [u8]) -> u32;
     /// `NEMessage::ConvertMemoryToMessage` (None: the original's NULL buffer)
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg;
-    /// A message on to the queue's owner
-    fn deliver(&self, from: Delivery, m: Msg);
-    /// The lag simulator's message sent by its owner
-    fn send(&self, m: Msg) -> Result<(), NetError>;
-    fn file_create(&self, f: Self::File) -> fs::Result<()>;
-    fn file_delete(&self, f: Self::File) -> fs::Result<()>;
-    fn file_open(&self, f: Self::File, access: FileAccess) -> fs::Result<()>;
-    fn file_close(&self, f: Self::File);
-    fn file_write(&self, f: Self::File, data: &[u8]) -> fs::Result<()>;
-    fn file_write_u32(&self, f: Self::File, value: u32) -> fs::Result<()>;
-    /// `Read(unsigned long&)`
-    fn file_read_u32(&self, f: Self::File) -> fs::Result<u32>;
-    /// The playback's file ended inside its start time or a message (the original's verifications at `line` ended the
-    /// process). The playback goes on to the read that ends it.
-    fn record_cut_short(&self, _line: u32) {}
-    /// How many bytes the file had for `buf`.
-    fn file_read(&self, f: Self::File, buf: &mut [u8]) -> fs::Result<usize>;
 }
 
-/// `NETimestampedMessage::ExportMessage`: `[timestamp 4][message size 4][message]`, little-endian, the size from
-/// `ExportSize` and the bytes from `ExportMessage` (a shorter export leaves zeros; a different size fails the
-/// original's verification, NETimestampedMessage.cpp line 59).
-pub fn export_timestamped<H: QHost>(host: &H, m: Msg, timestamp: u32) -> Vec<u8> {
-    let size = host.msg_export_size(m);
-    let total = (size as usize).wrapping_add(8);
-    let mut out = vec![0u8; total];
-    out[..4].copy_from_slice(&timestamp.to_le_bytes());
-    out[4..8].copy_from_slice(&size.to_le_bytes());
-    let written = host.msg_export(m, &mut out[8..]);
-    if (written as usize).wrapping_add(8) != total {
-        host.verify(2, 59);
-    }
-    out
+/// The lag simulator's messages back to its client.
+pub trait LagHost: QHost {
+    /// A received message whose lag is over.
+    fn received(&self, m: Msg);
+    /// The simulator's message sent by its owner
+    fn send(&self, m: Msg) -> Result<(), NetError>;
 }
 
 #[cfg(test)]

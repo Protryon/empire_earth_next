@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::{PlayerHandle, UnitHandle};
+use crate::ids::{PlayerHandle, TechNodeId, UnitHandle};
 use crate::units::player::Node;
 use crate::units::player_stats::EeUnitsPlayerStats;
 
@@ -145,11 +145,11 @@ impl PlayerHost for World {
             0
         }
     }
-    fn node(&mut self, tech: i32) -> u64 {
-        self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
+    fn node(&mut self, tech: i32) -> Option<TechNodeId> {
+        self.nodes.iter().position(|n| n.0 == tech).and_then(|p| TechNodeId::tagged(p as u64 + 1))
     }
-    fn node_info(&mut self, node: u64) -> Node {
-        let n = self.nodes[node as usize - 1];
+    fn node_info(&mut self, node: Option<TechNodeId>) -> Node {
+        let n = self.nodes[TechNodeId::tag(node) as usize - 1];
         Node::for_test(n.1, n.2)
     }
     fn citizen_contains(&mut self, unit_type: u32) -> bool {
@@ -171,7 +171,7 @@ impl PlayerHost for World {
         if u.complex.is_some() && u.built && self.players > 0 {
             self.log.push(format!("research {tech}"));
         }
-        if self.node(tech) != 0 {
+        if self.node(tech).is_some() {
             self.log.push(format!("available {tech} false"));
         }
     }
@@ -206,11 +206,9 @@ impl PlayerHost for World {
     fn upgrade_type(&mut self, slot: usize) -> Option<Option<u32>> {
         self.upgrades.get(slot).map(|&v| u32::try_from(v).ok())
     }
-    fn unit_node(&mut self, u: UnitHandle) -> u64 {
-        self.order.first().map_or(0, |_| {
-            let tech = self.units[u.raw() - 1].technology;
-            self.nodes.iter().position(|n| n.0 == tech).map_or(0, |p| p as u64 + 1)
-        })
+    fn unit_node(&mut self, u: UnitHandle) -> Option<TechNodeId> {
+        self.order.first()?;
+        self.node(self.units[u.raw() - 1].technology)
     }
     fn play_state(&mut self) -> crate::units::player::PlayState {
         self.state

@@ -8,15 +8,13 @@
 //!   answer, the clients' response times and CPU loads, and the per-slot file transfer queues;
 //! - `lagloss`: `NELagLossSimulator` (with the `NETimestampedMessage`s it queued), the client's simulated lag and
 //!   loss with its lag thread;
-//! - `recplay`: `NERecordPlayback`, the client's and the server's message recorder and player with its playback
-//!   thread;
-//! - `client`: `NESynchronousClient`, the lock-step client with its main and receive threads, its lag simulator and
-//!   recorder;
+//! - `client`: `NESynchronousClient`, the lock-step client with its main and receive threads and its lag
+//!   simulator;
 //! - `tune`: the lock-step server's network and CPU tuning and its booting of laggers (NESynchronousServer's
 //!   TuneServer and the members it calls);
 //! - `server`: `NESynchronousServer`, the lock-step server with its main, send and transfer threads, its message
-//!   manager, tuning and recorder;
-//! - `qhost`: the two queues' calls out, and the timestamped record format;
+//!   manager and tuning;
+//! - `qhost`: the calls out of the client, the server and the lag simulator;
 //! - `native`: the engine's clock, events and threads the game's server and client call directly;
 //! - `protocol`: `NEProtocol`, the game's TCP/IP plug-in (`ee_net_tcp`) and the socket layer of each session;
 //! - `ffi`, `ffi_comms`, `ffi_client`, `ffi_tune`, `ffi_server`: the C ABI (`rust/ee_net.h`).
@@ -36,8 +34,6 @@ pub mod native;
 pub mod protocol;
 /// cbindgen:ignore
 pub mod qhost;
-/// cbindgen:ignore
-pub mod recplay;
 /// cbindgen:ignore
 pub mod relay_host;
 /// cbindgen:ignore

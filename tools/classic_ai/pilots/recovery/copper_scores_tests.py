@@ -52,6 +52,26 @@ class Copper(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit.world_probe(log, 1, 11)
 
+    def test_missed_copper_requires_a_verified_early_finish(self):
+        report = {"epoch_ms": {"1": [1, 500, 900], "2": [1, 600]},
+                  "players": [{"index": 1, "epoch": 2}, {"index": 2, "epoch": 1}]}
+        audit.check_missed(report, ["ordinary game"], 2)
+        self.assertTrue(all(v is None for v in audit.milestones([], 2, None, 1234).values()))
+        with self.assertRaises(ValueError):
+            audit.check_missed(report, [], 1)
+        with self.assertRaises(ValueError):
+            audit.check_missed(report, ["classic_lua rng.copper time=100"], 2)
+        report["players"][1]["epoch"] = 2
+        with self.assertRaises(ValueError):
+            audit.check_missed(report, [], 2)
+
+    def test_mixed_openings_fail_before_scoring(self):
+        from types import SimpleNamespace
+        series = {1: {7: {"ms": 100}}}
+        actors = [SimpleNamespace(roll_ms=t, game=(None, None, series), seat=1) for t in (None, 10)]
+        with self.assertRaisesRegex(ValueError, "inconsistent pre-Copper comparison"):
+            list(audit.score(actors))
+
     def test_alignment_skips_two_selection_draws(self):
         prefix = "EE-AI 100 p2 next next.print classic_lua rng."
         pick = prefix+"land rolled=horse used=horse choices=mace,horse |"

@@ -27,7 +27,10 @@ impl NativeOrder {
             Self::Location(_) | Self::Explore(_) => Ok(()),
             Self::Attack(a) if [a.target, a.attacker] == [None; 2] && a.saved.is_some() && a.convert <= 1 => Ok(()),
             Self::Build(b)
-                if matches!(b.target, Held::Saved(_)) && b.player.is_none() && b.class.is_none() && b.node == 0 =>
+                if matches!(b.target, Held::Saved(_))
+                    && b.player.is_none()
+                    && b.class.is_none()
+                    && b.node.is_none() =>
             {
                 Ok(())
             }

@@ -1,0 +1,20 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -90,6 +90,17 @@
+     local dog = "domestic_wolf"
+     local id = R.of_type(dog)[1]
+     if id then
++        local groups = memory.army and memory.army.groups or {}
++        local group, role = -1, "none"
++        for _, k in ipairs(ai.keys(groups)) do
++            for _, member in ipairs(groups[k].units) do
++                if member == id then
++                    group, role = k, groups[k].role or "unnamed"
++                end
++            end
++        end
++        print(string.format("classic_lua scout.roster id=%d held=%s group=%d role=%s",
++            id, ai.unit(id).held, group, role))
+         ex.ids[#ex.ids + 1] = id
+         ai.take({id})
+         print(string.format("classic_lua scout.dog id=%d", id))
