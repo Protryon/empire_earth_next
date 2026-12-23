@@ -1,0 +1,20 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -271,5 +271,16 @@
+             local u = ai.unit(id)
+             if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
+-                if force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
++                local helps = force <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE)
++                if helps and not army_only and targeted_retreat(memory) then
++                    helps = false
++                    for _, r in ipairs(raiders) do
++                        if 10000 * R.d2(u.x, u.y, r.x, r.y) <= (u.range or 0)^2
++                            and ai.can_hurt(u.type, r.type) then
++                            helps = true
++                            break
++                        end
++                    end
++                end
++                if helps then
+                     hp, at = hp + (u.hp or 0), at + u.attack
+                 end

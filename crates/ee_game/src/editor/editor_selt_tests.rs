@@ -1,5 +1,17 @@
 use super::*;
 
+fn player(slot: u8) -> PlayerId {
+    PlayerId::new(slot).unwrap()
+}
+
+fn handle(raw: usize) -> PlayerHandle {
+    PlayerHandle::from_raw(raw).unwrap()
+}
+
+fn load() -> GameAction {
+    GameAction::new(crate::commands::game_actions::ActionKind::ResetPlayers)
+}
+
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
 enum Step {
@@ -7,21 +19,20 @@ enum Step {
     ReadUnlock,
     WriteLock,
     WriteUnlock,
-    Player(u32),
+    Player(PlayerId),
     TerrainMesh(usize, bool),
-    Ghost(usize, i32, bool),
-    ReloadTech(usize, bool),
+    Ghost(PlayerHandle, i32, bool),
+    ReloadTech(PlayerHandle, bool),
     FlushPlacements,
-    AddPending(usize),
-    RemoveKilled(usize),
-    ReleasePending(usize),
+    AddPending(PlayerHandle),
+    RemoveKilled(PlayerHandle),
+    ReleasePending(PlayerHandle),
     Progress(Vec<u8>),
     LeaveEditor,
     TestFromEditor,
     TestFromGame,
     PostEvent(usize),
     ShowLoaded(usize),
-    ReleaseObject(usize),
 }
 use Step::*;
 
@@ -29,8 +40,8 @@ use Step::*;
 #[derive(Default)]
 struct Loader {
     log: Vec<Step>,
-    player: usize,
-    classes: Vec<(u32, PlacementClass)>,
+    player: Option<PlayerHandle>,
+    classes: Vec<(ClassId, PlacementClass)>,
     terrain: Option<TerrainMedia>,
 }
 
@@ -47,12 +58,12 @@ impl LoadHost for Loader {
         self.log.push(WriteUnlock);
         result
     }
-    fn player(&mut self, slot: u32) -> usize {
+    fn player(&mut self, slot: PlayerId) -> Option<PlayerHandle> {
         self.log.push(Player(slot));
         self.player
     }
-    fn class(&mut self, index: u32) -> Option<PlacementClass> {
-        self.classes.iter().find(|(id, _)| *id == index).map(|(_, class)| *class)
+    fn class(&mut self, class: ClassId) -> Option<PlacementClass> {
+        self.classes.iter().find(|(id, _)| *id == class).map(|(_, class)| *class)
     }
     fn terrain(&mut self, _: u32) -> Option<TerrainMedia> {
         self.terrain
@@ -63,22 +74,22 @@ impl LoadHost for Loader {
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
         self.log.push(TerrainMesh(terrain, load));
     }
-    fn make_ghost(&mut self, player: usize, unit_type: i32, turned: bool) {
+    fn make_ghost(&mut self, player: PlayerHandle, unit_type: i32, turned: bool) {
         self.log.push(Ghost(player, unit_type, turned));
     }
-    fn reload_tech(&mut self, player: usize, full: bool) {
+    fn reload_tech(&mut self, player: PlayerHandle, full: bool) {
         self.log.push(ReloadTech(player, full));
     }
     fn flush_placements(&mut self) {
         self.log.push(FlushPlacements);
     }
-    fn add_pending_units(&mut self, player: usize) {
+    fn add_pending_units(&mut self, player: PlayerHandle) {
         self.log.push(AddPending(player));
     }
-    fn remove_killed_units(&mut self, player: usize) {
+    fn remove_killed_units(&mut self, player: PlayerHandle) {
         self.log.push(RemoveKilled(player));
     }
-    fn release_pending_units(&mut self, player: usize) {
+    fn release_pending_units(&mut self, player: PlayerHandle) {
         self.log.push(ReleasePending(player));
     }
     fn show_progress(&mut self, text: &[u8]) {
@@ -96,11 +107,8 @@ impl LoadHost for Loader {
     fn post_event(&mut self, event: UiEvent) {
         self.log.push(PostEvent(event.number()));
     }
-    fn show_loaded(&mut self, object: usize) {
-        self.log.push(ShowLoaded(object));
-    }
-    fn release_object(&mut self, object: usize) {
-        self.log.push(ReleaseObject(object));
+    fn show_loaded(&mut self, load: GameAction) {
+        self.log.push(ShowLoaded(load.handle()));
     }
 }
 
@@ -131,7 +139,9 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
         let inbox = Inbox::new();
         let t = inbox.id();
         let event = UiEvent::numbered(41);
-        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(42)] {
+        let load = load();
+        let held = load.handle();
+        for job in [stop, LoadJob::PostEvent(event.clone()), LoadJob::ShowLoaded(load)] {
             queue::send(t, Command::Job(job)).unwrap();
         }
         let (reply, wait) = std::sync::mpsc::channel();
@@ -139,9 +149,8 @@ fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
         let mut h = Loader::default();
         main(&mut h, inbox);
         assert_eq!(event.holders(), 1);
-        assert_eq!(h.log.last(), Some(&ReleaseObject(42)));
-        assert!(!h.log.contains(&PostEvent(41)));
-        assert!(!h.log.contains(&ShowLoaded(42)));
+        assert!(crate::gamecpp::game_actions_cpp_host::with_fields(held, |_| ()).is_none(), "still held");
+        assert_eq!(h.log.len(), 1, "only the job that stops it runs: {:?}", h.log);
         assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
     }
 }
@@ -171,16 +180,18 @@ fn worker_leaves_the_world_alone_between_jobs() {
 #[test]
 fn the_jobs_dispatch() {
     let mut h = Loader::default();
+    let load = load();
+    let held = load.handle();
     for job in [
         LoadJob::Quit,
         LoadJob::PostEvent(UiEvent::numbered(44)),
-        LoadJob::ShowLoaded(45),
+        LoadJob::ShowLoaded(load),
         LoadJob::TestFromEditor,
         LoadJob::TestFromGame,
     ] {
         run_job(&mut h, job);
     }
-    assert_eq!(h.log, [LeaveEditor, PostEvent(44), ShowLoaded(45), ReleaseObject(45), TestFromEditor, TestFromGame,]);
+    assert_eq!(h.log, [LeaveEditor, PostEvent(44), ShowLoaded(held), TestFromEditor, TestFromGame,]);
 }
 
 #[test]
@@ -200,36 +211,36 @@ fn a_terrain_loads_and_unloads_its_meshes() {
 #[test]
 fn a_ghost_is_made_while_its_name_is_shown() {
     let mut class = PlacementClass { unit_type: 12, ..Default::default() };
-    let mut h = Loader { player: 10, classes: vec![(4, class)], ..Default::default() };
-    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
+    let mut h = Loader { player: Some(handle(10)), classes: vec![(ClassId::new(4), class)], ..Default::default() };
+    run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
     assert!(matches!(h.log.remove(3), Progress(text) if text.ends_with(b"(1)")));
-    assert_eq!(h.log, [ReadLock, Player(1), ReadUnlock, Ghost(10, 12, true), Progress(Vec::new()),]);
+    assert_eq!(h.log, [ReadLock, Player(player(1)), ReadUnlock, Ghost(handle(10), 12, true), Progress(Vec::new())]);
     // a land building is not turned
     class.land_building = true;
-    h.classes = vec![(4, class)];
+    h.classes = vec![(ClassId::new(4), class)];
     h.log.clear();
-    run_job(&mut h, LoadJob::Ghost { class: 4, player: 1 });
-    assert!(h.log.contains(&Ghost(10, 12, false)));
+    run_job(&mut h, LoadJob::Ghost { class: ClassId::new(4), player: player(1) });
+    assert!(h.log.contains(&Ghost(handle(10), 12, false)));
     // a missing class: nothing after the unlock
     h.log.clear();
-    run_job(&mut h, LoadJob::Ghost { class: 9, player: 1 });
-    assert_eq!(h.log, [ReadLock, Player(1), ReadUnlock]);
+    run_job(&mut h, LoadJob::Ghost { class: ClassId::new(9), player: player(1) });
+    assert_eq!(h.log, [ReadLock, Player(player(1)), ReadUnlock]);
 }
 
 #[test]
 fn a_tech_reload_settles_the_units_under_one_lock() {
-    let mut h = Loader { player: 10, ..Default::default() };
-    run_job(&mut h, LoadJob::ReloadTech { player: 2, full: true });
+    let mut h = Loader { player: Some(handle(10)), ..Default::default() };
+    run_job(&mut h, LoadJob::ReloadTech { player: player(2), full: true });
     assert_eq!(
         h.log,
         [
             WriteLock,
-            Player(2),
-            ReloadTech(10, true),
+            Player(player(2)),
+            ReloadTech(handle(10), true),
             FlushPlacements,
-            AddPending(10),
-            RemoveKilled(10),
-            ReleasePending(10),
+            AddPending(handle(10)),
+            RemoveKilled(handle(10)),
+            ReleasePending(handle(10)),
             WriteUnlock,
         ]
     );

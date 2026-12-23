@@ -73,7 +73,7 @@ if __name__ == "__main__":
     parser.add_argument("--label", required=True)
     parser.add_argument("--module", required=True, action="append")
     audit = parser.add_mutually_exclusive_group()
-    audit.add_argument("--audit-army", choices=("retire", "assembly", "both"))
+    audit.add_argument("--audit-army", choices=("retire", "assembly", "both", "militia"))
     audit.add_argument("--audit-cutters", action="store_true", help="use the same audit as granary_pairs.py")
     audit.add_argument("--audit-handoff", action="store_true", help="use the same audit as granary_pairs.py")
     audit.add_argument("--audit-forage", action="store_true", help="use the same audit as granary_pairs.py")
