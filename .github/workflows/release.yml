@@ -64,6 +64,7 @@ jobs:
           cp build/game/EE-AOC.exe dist/pkg/
           cp .github/release/README.txt dist/pkg/
           mkdir -p dist/pkg/Data && cp -R data/db data/ai data/lang dist/pkg/Data/
+          cp -R mods dist/pkg/Mods
           mkdir -p "dist/pkg/Data/Fonts"
           cp toolchain/fonts-cjk/*.otf "dist/pkg/Data/Fonts/"
           cp toolchain/fonts-cjk/LICENSE "dist/pkg/Data/Fonts/NotoSansCJK-LICENSE.txt"
@@ -113,6 +114,7 @@ jobs:
           cp build/game/ee-aoc dist/ee-aoc/
           cp .github/release/README.txt dist/ee-aoc/
           mkdir -p dist/ee-aoc/Data && cp -R data/db data/ai data/lang dist/ee-aoc/Data/
+          cp -R mods dist/ee-aoc/Mods
           mkdir -p "dist/ee-aoc/Data/Fonts"
           cp toolchain/fonts-cjk/*.otf "dist/ee-aoc/Data/Fonts/"
           cp toolchain/fonts-cjk/LICENSE "dist/ee-aoc/Data/Fonts/NotoSansCJK-LICENSE.txt"
@@ -161,6 +163,7 @@ jobs:
           cp .github/release/README.txt dist/pkg/
           mkdir -p "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data"
           cp -R data/db data/ai data/lang "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/"
+          cp -R mods "dist/pkg/Empire Earth AoC.app/Contents/Resources/Mods"
           mkdir -p "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts"
           cp toolchain/fonts-cjk/*.otf "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts/"
           cp toolchain/fonts-cjk/LICENSE "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts/NotoSansCJK-LICENSE.txt"

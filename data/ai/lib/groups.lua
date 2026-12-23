@@ -894,7 +894,7 @@ function M.note_spots(mem)
 end
 
 -- one group's step
-local function group_step(g, view, mem)
+local function group_step(g, view, mem, full_post)
     local recs, cx, cy, str = members(g)
     if #g.units == 0 then
         print(string.format("group gone id=%d task=%s lost=%d", g.id, g.task, g.lost or 0))
@@ -949,7 +949,14 @@ local function group_step(g, view, mem)
             return
         end
     end
-    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
+    local radius = g.task == "defend" and 6 or M.ENGAGE
+    -- At its exact post a guard uses one search for both circles.
+    -- Include the whole assigned area even when it exceeds six tiles.
+    if full_post and g.task == "defend" and (g.role == "army" or g.role == "pool") and not g.sea
+        and cx == g.x and cy == g.y and g.radius > radius then
+        radius = g.radius
+    end
+    local cands = candidates(g, cx, cy, radius)
     local fighting, land = fight(g, recs, cands)
     if fighting > 0 then
         set_state(g, "fighting")
@@ -1097,14 +1104,15 @@ M.over_share = over_share
 
 -- Exclude this call's one-off setup from the soft group cutoff. The Lua
 -- host still charges every instruction against the hard limit.
-function M.step(view, mem, setup)
+-- full_post opts into the full defence radius when a group is on its post.
+function M.step(view, mem, setup, full_post)
     M.init(mem)
     M.note_spots(mem)
     local all = M.all(mem)
     local max = mem.step_max
     if (max == nil or #all <= max) and mem.step_used_k == nil then
         for _, g in ipairs(all) do
-            group_step(g, view, mem)
+            group_step(g, view, mem, full_post)
         end
     elseif #all > 0 then
         if max == nil or max > #all then
@@ -1116,7 +1124,7 @@ function M.step(view, mem, setup)
             if k > 0 and over_share(mem.step_used_k, setup) then
                 break
             end
-            group_step(all[(first + k) % #all + 1], view, mem)
+            group_step(all[(first + k) % #all + 1], view, mem, full_post)
             done = done + 1
         end
         mem.step_next = first + done

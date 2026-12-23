@@ -1,5 +1,18 @@
 # Classic AI campaign
 
+## Guarding the full post
+
+From Copper, Classic's land guards now search their whole
+assigned radius when standing on the post. They could
+previously lose sight of a target on the last step home.
+In [32 paired starts](CLASSIC_GUARD_RANGE.md), citizen
+combat deaths fell from 1,612 to 1,335. Classic finished
+with 50 more workers, 160 more soldiers and 58,292 more
+deposits overall. The second set lost 59 workers from
+the final count despite fewer combat deaths. Outcomes
+were unchanged. Town attacks cost more troops and killed
+more enemy citizens. The pursuit limits remain experimental.
+
 ## Simulator timing
 
 On [four late saves](CLASSIC_REPLAY_TIMING.md), `1b1cb2f7f6`

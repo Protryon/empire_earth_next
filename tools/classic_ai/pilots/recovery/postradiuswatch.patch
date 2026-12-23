@@ -1,0 +1,8 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -956,5 +956,4 @@
+         and view.era >= require("lib.era").copper and cx == g.x and cy == g.y and g.radius > radius then
+         print(string.format("classic_lua guard.atpost id=%d r=%d", g.id, g.radius))
+-        radius = g.radius
+     end
+     local cands = candidates(g, cx, cy, radius)

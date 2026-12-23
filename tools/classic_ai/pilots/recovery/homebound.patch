@@ -1,0 +1,75 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -507,5 +507,5 @@
+ local function fight(g, recs, cands)
+     -- A target running into cover can still have a live attack order.
+-    -- Only cancel the raid's own pursuit, using the soldier's current id.
++    -- Only cancel this group's pursuit, using the soldier's current id.
+     local protected = cands.protected
+     if protected then
+@@ -894,6 +894,26 @@
+ end
+
++-- Targets near a group's last fight can lead defenders from one
++-- skirmish to the next. Bound pursuits by the town claim only for
++-- land groups posted inside it. Outposts keep their local defence.
++local function home_targets(g, cands, x, y, radius)
++    if not radius or radius <= 0 or x < 0 or g.task ~= "defend" or g.sea
++        or (g.role ~= "army" and g.role ~= "pool") or g.x < 0
++        or not near(g.x, g.y, x, y, radius) then return end
++    local keep = 0
++    for _, c in ipairs(cands) do
++        if near(c.u.x, c.u.y, x, y, radius) then
++            keep = keep + 1
++            cands[keep] = c
++        else
++            cands.protected = cands.protected or {}
++            cands.protected[c.u.id] = true
++        end
++    end
++    for j = keep + 1, #cands do cands[j] = nil end
++end
++
+ -- one group's step
+-local function group_step(g, view, mem)
++local function group_step(g, view, mem, home_range)
+     local recs, cx, cy, str = members(g)
+     if #g.units == 0 then
+@@ -951,4 +971,5 @@
+     end
+     local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    if home_range then home_targets(g, cands, tx, ty, home_range) end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+@@ -1098,5 +1119,6 @@
+ -- Exclude this call's one-off setup from the soft group cutoff. The Lua
+ -- host still charges every instruction against the hard limit.
+-function M.step(view, mem, setup)
++-- home_range optionally limits how far land defenders chase from town.
++function M.step(view, mem, setup, home_range)
+     M.init(mem)
+     M.note_spots(mem)
+@@ -1105,5 +1127,5 @@
+     if (max == nil or #all <= max) and mem.step_used_k == nil then
+         for _, g in ipairs(all) do
+-            group_step(g, view, mem)
++            group_step(g, view, mem, home_range)
+         end
+     elseif #all > 0 then
+@@ -1117,5 +1139,5 @@
+                 break
+             end
+-            group_step(all[(first + k) % #all + 1], view, mem)
++            group_step(all[(first + k) % #all + 1], view, mem, home_range)
+             done = done + 1
+         end
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4762,5 +4762,6 @@
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
+-    G.step(view, a, U.tree_work(view))
++    local home_range = view.era >= ERA.copper and not memory.t.deathmatch and view.claim_range
++    G.step(view, a, U.tree_work(view), home_range)
+     if tactics then
+         local all = G.all(a)
