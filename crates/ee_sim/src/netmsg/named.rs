@@ -27,6 +27,8 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
         t::CAST_CALAMITY => own_unit(record.u32(1)),
         // A friend's transport shows its passengers too.
         t::IMMEDIATE_CARGO_UNLOAD => own_unit(record.u32(1)) || own_unit(record.u32(2)),
+        // A click on a friend's unit takes it aboard (-1: the sender's selection).
+        t::LOAD_TRANSPORT => record.i32(2) == -1 || is_friends_unit(world, slot, record.u32(2)),
         _ => true,
     }
 }
@@ -34,6 +36,13 @@ pub fn is_for_its_sender(world: &World, slot: u8, record: &Record<'_>) -> bool {
 /// The player that has the unit now. Its number still names the first one.
 fn owner(world: &World, id: u32) -> Option<PlayerHandle> {
     world.player_key(world.units().get_by_handle(linked_unit(world, id)?)?.rts.mPlayer?)
+}
+
+/// Whether the player that has the unit counts the sender a friend. A player is its own friend.
+fn is_friends_unit(world: &World, slot: u8, id: u32) -> bool {
+    let (Some(owner), Some(sender)) = (owner(world, id), sender(world, slot)) else { return false };
+    let index = sender.rts.mPlayerID as usize;
+    world.player_by_handle(owner).is_some_and(|owner| owner.saved.mEnemies.get(index) == Some(&0))
 }
 
 #[cfg(test)]
@@ -157,5 +166,16 @@ mod tests {
         for (unit, runs) in UNITS {
             check(t::IMMEDIATE_CARGO_UNLOAD, 2, unit, runs);
         }
+    }
+
+    #[test]
+    fn a_transport_takes_only_a_friends_unit_aboard() {
+        for (unit, runs) in &UNITS[..6] {
+            check(t::LOAD_TRANSPORT, 2, *unit, *runs || *unit == FRIENDS);
+        }
+        let mut fields = [0; EE_NETMSG_RECORD_BYTES];
+        let mut record = Record::new(t::LOAD_TRANSPORT, &mut fields);
+        record.set_i32(2, -1);
+        assert!(is_for_its_sender(&table(), SLOT, &record));
     }
 }
