@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Arc;
 
 use super::database;
-use ee_base::fs::FileHandle;
+use ee_base::fs::{FileHandle, FsFile as _, GameFile, ResultCode as _};
 use ee_base::math::types::GeColor;
 use ee_base::ustring::ByteText;
 use ee_data::db_tables::Button;
@@ -36,7 +36,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::renderer::textures::TextureStage;
 use ee_sim::ids::ClassId;
 
-use super::db_text::{file_close, file_open_read, file_read};
 use super::persistent::Pf;
 use super::P;
 
@@ -118,32 +117,31 @@ fn copy_name(name: &mut ByteText, from: &EeDataName) {
 // ---- the record files and the use count
 
 /// EEDbReadLeadRecords: opens the file, reads the count, calls `begin(count)` (false: no records), then for every
-/// record `lead(index)` and `each(index, bytes)`; a failed read still hands the buffer on, and with `stop_on_error`
+/// record `lead(file, index)` and `each(index, bytes)`; a failed read still hands the buffer on, and with `stop_on_error`
 /// the loop ends after that record. Returns the last read status.
 pub(super) fn read_records(
-    file: FileHandle,
+    file: &mut GameFile,
     size: usize,
     begin: &mut dyn FnMut(u32) -> bool,
-    lead: &mut dyn FnMut(u32),
+    lead: &mut dyn FnMut(&mut GameFile, u32),
     each: &mut dyn FnMut(u32, &[u8]),
     stop_on_error: bool,
 ) -> i64 {
     let mut record = vec![0u8; size];
     let mut count: u32 = 0;
-    let _ = file_open_read(file);
-    let mut result = Pf(file).read_ulong(&mut count);
+    let _ = file.as_file_mut().open(1);
+    let mut result = i64::from(file.read_u32().store_in(&mut count));
     if result == DB_OK && begin(count) {
         for i in 0..count {
-            lead(i);
-            let mut read: u32 = 0;
-            result = file_read(file, &mut record, &mut read);
+            lead(file, i);
+            result = i64::from(file.read_bytes(&mut record).code());
             each(i, &record);
             if stop_on_error && result != DB_OK {
                 break;
             }
         }
     }
-    let _ = file_close(file);
+    let _ = file.as_file_mut().close();
     result
 }
 
@@ -362,7 +360,10 @@ fn texture_at(t: TerrainIndex, i: i32) -> Option<AnimatedTextureId> {
 
 /// EETerrainTable::Load(FSFileSpec*): the terrains read (each after its texture file name), their textures numbered
 /// over the table, the first named one the default terrain.
-pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>) -> i32 {
+pub fn terrain_load(
+    file: &mut GameFile,
+    library: &std::sync::Arc<ee_render::renderer::textures::TextureLibrary>,
+) -> i32 {
     database::edit_terrains(|tables| tables.default_terrain = -1);
     let base = Cell::new(0 as i32);
     // the terrain being read: owned by the load until its record is in, then published
@@ -374,11 +375,11 @@ pub fn terrain_load(file: FileHandle, library: &std::sync::Arc<ee_render::render
             database::edit_terrains(|tables| tables.terrains.resize(count as usize, None));
             true
         },
-        &mut |_| {
+        &mut |file, _| {
             let mut t = terrain_new(library.clone());
             let m = &mut t.members;
             m.mFirstTexture = base.get();
-            let _ = m.mTextureName.load(&mut { file });
+            let _ = m.mTextureName.load(file);
             terrain.set(Some(t));
         },
         &mut |i, record| {
@@ -581,7 +582,7 @@ pub fn terrain_textures(t: TerrainIndex) {
 // ---- the cliff terrains
 
 /// EECliffTerrainTable::Load: the cliff terrains (NULL for a row with a negative index).
-pub fn cliff_load(file: FileHandle) -> i32 {
+pub fn cliff_load(file: &mut GameFile) -> i32 {
     read_records(
         file,
         ee_data::tables::DbCliffTerrain::SIZE,
@@ -589,7 +590,7 @@ pub fn cliff_load(file: FileHandle) -> i32 {
             database::edit_terrains(|tables| tables.cliffs.resize_with(count as usize, || None));
             true
         },
-        &mut |_| {},
+        &mut |_, _| {},
         &mut |i, record| {
             let mut cliff = EeGameCliff {
                 fields: EeDataCliffTerrainFields::default(),
@@ -628,13 +629,13 @@ fn new_button(record: &[u8]) -> EeGameButton {
 }
 
 /// EEButtonObject::Load: the button images (stopping at the first read error).
-pub fn button_load(file: FileHandle) -> i32 {
+pub fn button_load(file: &mut GameFile) -> i32 {
     let mut images: Vec<std::sync::Arc<dyn Button>> = Vec::new();
     let status = read_records(
         file,
         ee_data::tables::DbButton::SIZE,
         &mut |_| true,
-        &mut |_| {},
+        &mut |_, _| {},
         &mut |_, record| images.push(std::sync::Arc::new(new_button(record))),
         true,
     );
@@ -659,14 +660,14 @@ impl Button for EeGameButton {
 // ---- the animal types
 
 /// EEAnimal::Load: the animal types (any loaded ones unloaded first), each one with the handle of its graphic.
-pub fn animal_load(file: FileHandle) -> i32 {
+pub fn animal_load(file: &mut GameFile) -> i32 {
     animal_unload();
     let mut animals = Vec::new();
     let status = read_records(
         file,
         ee_data::tables::DbAnimal::SIZE,
         &mut |_| true,
-        &mut |_| {},
+        &mut |_, _| {},
         &mut |_, record| {
             let (fields, m) = animal_fields(&DbAnimal::from_bytes(record));
             animals.push((fields, u64::try_from(m.media).map_or(0, crate::preload_media::media_get)));

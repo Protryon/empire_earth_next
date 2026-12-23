@@ -1871,10 +1871,6 @@ shims! {
     fn mfb_calamity_dereference(form: Option<FormKey>) = obj_direct::mfb_calamity_dereference;
     fn mfb_unit_hack_delete(form: Option<FormKey>) = ui14a_direct::mfb_unit_hack_delete;
     // the civilization manager's bodies (civ_manager_obj.rs, UI lane round 12)
-    fn civm_file_open(file: FileHandle) -> ee_base::fs::Result<()> = civ_direct2::civm_file_open;
-    fn civm_read_chunk(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_chunk;
-    fn civm_read_byte(file: FileHandle, out: EeScreensShimOut) -> ee_base::fs::Result<()> = civ_direct2::civm_read_byte;
-    fn civm_file_close(file: FileHandle) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
     // the civilization file load (civ_load.rs, UI lane round 12)
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;

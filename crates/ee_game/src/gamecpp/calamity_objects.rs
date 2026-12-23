@@ -163,22 +163,22 @@ pub fn calamity_destroy_all(
 pub fn calamity_load_classes(
     owner: &crate::sim_world::WorldCell,
     env: &ee_sim::world::environment::Environment,
-    file: ee_base::fs::FileHandle,
+    file: &mut ee_base::fs::GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i32 {
+    use ee_base::fs::{FsFile as _, ResultCode as _};
     assert!(std::ptr::eq(owner.shared().environment.as_ref(), env));
     if !sim_world.calamity_classes.loaded() {
         install_classes(Vec::new(), sim_world);
     }
     let mut count: u32 = 0;
-    let _ = super::db_text::file_open_read(file);
-    let mut result = crate::gamecpp::persistent::Pf(file).read_ulong(&mut count) as i32;
+    let _ = file.as_file_mut().open(1);
+    let mut result = file.read_u32().store_in(&mut count);
     if result == 0 {
         let mut rows = Vec::with_capacity(count as usize);
         for _ in 0..count {
-            let mut read: u32 = 0;
             let mut bytes = [0; std::mem::size_of::<EeCalamityData>()];
-            result = super::db_text::file_read(file, &mut bytes, &mut read) as i32;
+            result = file.read_bytes(&mut bytes).code();
             let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let supported = data.mID >= 0 && cc::target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE;
@@ -186,7 +186,7 @@ pub fn calamity_load_classes(
         }
         install_classes(rows, sim_world);
     }
-    let _ = super::db_text::file_close(file);
+    let _ = file.as_file_mut().close();
     result
 }
 

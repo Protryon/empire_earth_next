@@ -15,7 +15,7 @@ use crate::app::ambient::{
 
 use ee_audio::sound::managerobj::{Node, SampleId, SoundManagerId};
 use ee_audio::sound::objects::node_dereference;
-use ee_base::fs::{FileHandle, FsFile};
+use ee_base::fs::{FsFile, GameFile};
 use ee_base::random::LcgRandom;
 use ee_data::era::Era;
 
@@ -190,18 +190,17 @@ fn with_game<R>(body: impl FnOnce(&mut EeAppAmbientFields, &mut AmbientIoHost) -
 
 /// `Load`: the sound records from the file into their slots (a negative slot is unused) and the random generator
 /// seeded with the time -> the last read's status.
-fn load_sounds(m: &mut AmbientHead, file: FileHandle) -> i32 {
+fn load_sounds(m: &mut AmbientHead, file: &mut GameFile) -> i32 {
     let mut count: u32 = 0;
     let mut record = [0u8; RECORD_SIZE];
-    let mut cf = file;
-    let _ = cf.open(1);
+    let _ = file.as_file_mut().open(1);
     // mRandom.SetSeed(TMGetTime())
     m.mRandom.seed = ee_base::time::current_time();
-    let mut result = cf.read_u32().store_in(&mut count) as i64;
+    let mut result = file.read_u32().store_in(&mut count) as i64;
     if result == 0 {
         m.mSounds.resize_with(count as usize, SoundM::new);
         for _ in 0..count {
-            result = cf.read_bytes(&mut record).code() as i64;
+            result = file.read_bytes(&mut record).code() as i64;
             let slot = i32_at(&record, RECORD_INDEX);
             if slot >= 0 {
                 let Some(s) = m.mSounds.get_mut(slot as usize) else { continue };
@@ -211,7 +210,7 @@ fn load_sounds(m: &mut AmbientHead, file: FileHandle) -> i32 {
             }
         }
     }
-    let _ = cf.close();
+    let _ = file.as_file_mut().close();
     result as i32
 }
 
@@ -374,7 +373,7 @@ pub fn game_restart() {
 }
 
 /// `gAmbientSoundManager.Load(file)`.
-pub fn game_load(file: FileHandle) -> i32 {
+pub fn game_load(file: &mut GameFile) -> i32 {
     load_sounds(&mut manager(), file)
 }
 

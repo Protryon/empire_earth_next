@@ -6,7 +6,7 @@ use ee_sim::tech::nodes::EeTechTreeRecord;
 use ee_sim::tech::tech_ids::DatabaseEntry;
 use ee_sim::world::unit_class_fields::ButtonHandle;
 
-use crate::gamecpp::persistent::Pf;
+use ee_base::fs::{FsFile as _, GameFile, ResultCode as _};
 
 /// `kErrorOK`.
 const TB_OK: i64 = 0;
@@ -15,16 +15,16 @@ const TB_FIRST_NODE_ID: i32 = 1000;
 
 /// Read the complete entry before borrowing the database. As in the original,
 /// the class count supplies the status, even if a later class read fails.
-fn read_record(data: &ee_data::tables::SimulationData, f: Pf) -> (DatabaseEntry, i64) {
+fn read_record(data: &ee_data::tables::SimulationData, f: &mut GameFile) -> (DatabaseEntry, i64) {
     let mut bytes = [0; std::mem::size_of::<EeTechTreeRecord>()];
-    f.read_chars(&mut bytes);
+    let _ = f.read_text(&mut bytes);
     let record = EeTechTreeRecord::from_db_bytes(&bytes);
     let mut count: u32 = 0;
-    let result = f.read_ulong(&mut count);
+    let result = i64::from(f.read_u32().store_in(&mut count));
     // each class read in place (its read's result ignored, as the original's)
     let mut classes: Vec<u32> = vec![0; count as usize];
     for class in classes.iter_mut() {
-        f.read_ulong(class);
+        f.read_u32().store_in(class);
     }
     let button = ButtonHandle::from_index(data, record.mButton);
     (DatabaseEntry { record, classes, button }, result)
@@ -37,7 +37,7 @@ pub(super) fn load_epoch(
     _cell: &crate::sim_world::WorldCell,
     tree: TechTreeId,
     index: usize,
-    file: Pf,
+    file: &mut GameFile,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
     let (epoch, data) = {
@@ -45,7 +45,7 @@ pub(super) fn load_epoch(
         (w.tech_mut().prepare_epoch(tree, index), w.data().clone())
     };
     let mut node_count = 0;
-    file.read_ulong(&mut node_count);
+    file.read_u32().store_in(&mut node_count);
     let (entry, mut result) = read_record(&data, file);
     let epoch_id = entry.record.mID;
     ({
