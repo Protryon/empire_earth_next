@@ -3,6 +3,7 @@
 //! and cannot run here.
 
 use super::{carries, UnitEdit, UnitId};
+use crate::ids::UnitHandle;
 use crate::units::player_lists::PlayerList;
 use crate::units::world_save::{self, GhostInit, GhostRequest};
 use crate::units::{dop_records::RecordUpdate, kinds, uu_cases};
@@ -35,7 +36,7 @@ pub(in crate::units) fn stage_cargo(world: &mut World, id: UnitId) -> Result<(),
     {
         return Err("invalid native cargo or citizen queue");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     CitizensAndCargo.apply(world, handle);
     Ok(())
 }
@@ -51,7 +52,7 @@ pub(in crate::units) fn stage_parts(world: &mut World, id: UnitId) -> Result<(),
     {
         return Err("missing native part or carrier");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     if Parts.apply(world, handle) {
         return Err("invalid native carrier membership");
     }
@@ -67,7 +68,7 @@ pub(in crate::units) fn stage_held(world: &mut World, id: UnitId) -> Result<(), 
     {
         return Err("missing native holder or held unit");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     Held.apply(world, handle);
     Ok(())
 }
@@ -76,7 +77,7 @@ pub(super) struct CitizensAndCargo;
 
 impl RecordUpdate for CitizensAndCargo {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(id) = world.units().id_of_handle(target) else { return };
         let count = world.units().get(id).unwrap().complex.mCitizenBuildQueue.len();
         for i in 0..count {
@@ -121,7 +122,7 @@ pub(super) struct Parts;
 
 impl RecordUpdate for Parts {
     type Output = bool;
-    fn apply(self, world: &mut World, target: u64) -> bool {
+    fn apply(self, world: &mut World, target: UnitHandle) -> bool {
         let Some(id) = world.units().id_of_handle(target) else { return false };
         let pending = world.units().get(id).unwrap().pending_load_refs();
         let [previous, next, home, carrier] = pending
@@ -159,7 +160,7 @@ pub(super) struct Held;
 
 impl RecordUpdate for Held {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(id) = world.units().id_of_handle(target) else { return };
         let unit = world.units_mut().get_mut(id).unwrap();
         UnitEdit::Herd(None).apply(unit);
@@ -199,7 +200,7 @@ pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> R
     if refs.mine != u32::MAX && (unit.unit.mUnitClass.is_none() || ee_unit(world, refs.mine).is_none()) {
         return Err("missing native mine");
     }
-    let handle = unit.as_handle();
+    let handle = unit.key().ok_or("missing native unit")?;
     let owner = refs.owner;
     if owner != 0 && owner != u32::MAX && complex(world, owner).is_none() {
         world_save::native_target(world, crate::ids::SavedUnitId::new(owner), true)?;
@@ -214,12 +215,12 @@ pub(in crate::units) fn stage_owner_and_mine(world: &mut World, id: UnitId) -> R
 /// the player's roster. Resolve the archived owner before binding any links.
 /// The temporary ghost hold lasts until the first tick.
 #[cfg(not(test))]
-pub(super) fn missing_owner(world: &World, target: u64) -> Option<u32> {
+pub(super) fn missing_owner(world: &World, target: UnitHandle) -> Option<u32> {
     let owner = world.units().get_by_handle(target)?.pending_load_refs()?.owner;
     (owner != 0 && owner != u32::MAX && complex(world, owner).is_none()).then_some(owner)
 }
 
-fn owner_and_mine(world: &mut World, target: u64) -> bool {
+fn owner_and_mine(world: &mut World, target: UnitHandle) -> bool {
     let Some(unit) = world.units().get_by_handle(target) else { return false };
     let (owner, mine) = unit.pending_load_refs().map(|p| (p.owner, p.mine)).unwrap_or_default();
     let expected = owner != 0 && owner != u32::MAX;
@@ -266,7 +267,7 @@ impl Resource {
             Self::Gathered => refs.gathered_resource,
             Self::Last => refs.last_resource,
         };
-        let handle = unit.as_handle();
+        let handle = unit.key().ok_or("missing native unit")?;
         if saved != u32::MAX && ee_unit(world, saved).is_none() {
             // The save can still contain a worker's reference to an exhausted
             // resource no longer on its owner's list. Without a ghost of it
@@ -288,7 +289,7 @@ impl Resource {
 
 impl RecordUpdate for Resource {
     type Output = ();
-    fn apply(self, world: &mut World, target: u64) {
+    fn apply(self, world: &mut World, target: UnitHandle) {
         let Some(unit) = world.units_mut().get_by_handle_mut(target) else { return };
         // Discard the serialized link, never release it as a live holder.
         let saved = match self {
@@ -317,9 +318,8 @@ impl RecordUpdate for Resource {
         }
         match self {
             Self::Gathered => {
-                let handle = resource.as_handle();
-                crate::units::step::UnitStep::for_tick(world, target)
-                    .acquire_resource(crate::ids::UnitHandle::from_u64(handle));
+                let handle = resource.key();
+                crate::units::step::UnitStep::for_tick(world, target).acquire_resource(handle);
             }
             Self::Last => {
                 let units = world.units_mut();
@@ -330,7 +330,7 @@ impl RecordUpdate for Resource {
     }
 }
 
-fn bind_attacker(world: &mut World, target: u64, peer: Option<UnitId>) {
+fn bind_attacker(world: &mut World, target: UnitHandle, peer: Option<UnitId>) {
     let units = world.units_mut();
     let Some(unit) = units.get_by_handle_mut(target) else { return };
     unit.complex.mLastAttacker = peer;
@@ -347,7 +347,7 @@ pub(super) struct References {
 
 impl RecordUpdate for References {
     type Output = ControlFlow<GhostInit, bool>;
-    fn apply(self, world: &mut World, target: u64) -> Self::Output {
+    fn apply(self, world: &mut World, target: UnitHandle) -> Self::Output {
         let Some(unit) = world.units().get_by_handle(target) else { return ControlFlow::Continue(false) };
         let saved = unit.pending_load_refs().map_or(0, |p| p.last_attacker);
         let peer = complex(world, saved);
@@ -366,13 +366,13 @@ impl RecordUpdate for References {
 }
 
 pub(super) struct CreatedAttacker {
-    pub unit: u64,
+    pub unit: UnitHandle,
     pub init: GhostInit,
 }
 
 impl RecordUpdate for CreatedAttacker {
     type Output = bool;
-    fn apply(self, world: &mut World, target: u64) -> bool {
+    fn apply(self, world: &mut World, target: UnitHandle) -> bool {
         let ghost = self.init.apply(world, self.unit);
         let peer = world.units().id_of_handle(ghost.complex);
         bind_attacker(world, target, peer);

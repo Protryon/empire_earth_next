@@ -297,7 +297,7 @@ struct ModelInstall {
 impl RecordUpdate for ModelInstall {
     type Output = ();
 
-    fn apply(self, world: &mut crate::World, handle: u64) {
+    fn apply(self, world: &mut crate::World, handle: UnitHandle) {
         let mut step = UnitStep::for_tick(world, handle);
         self.change.install(&mut step, self.id, self.placement);
         if let Some(parts) = self.parts {

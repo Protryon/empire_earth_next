@@ -36,7 +36,7 @@ enum RepairPhase {
 impl RecordUpdate for BeginRepair {
     type Output = Option<PendingRepair>;
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let record = super::rec::unit_in(world, unit)?;
         if record.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
             return None;
@@ -47,7 +47,7 @@ impl RecordUpdate for BeginRepair {
             RestoreLinks.apply(world, unit)
         };
         let (major, minor) = self.0;
-        Some(PendingRepair { unit: UnitHandle::from_u64(unit)?, version: Version { major, minor }, phase })
+        Some(PendingRepair { unit: unit, version: Version { major, minor }, phase })
     }
 }
 
@@ -56,7 +56,7 @@ impl RecordUpdate for BeginRepair {
 struct RestoreLinks;
 impl RecordUpdate for RestoreLinks {
     type Output = RepairPhase;
-    fn apply(self, world: &mut crate::World, unit: u64) -> RepairPhase {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> RepairPhase {
         let Some(record) = super::rec::unit_mut_in(world, unit) else { return RepairPhase::Classless };
         if record.unit.mUnitClass.is_none() {
             UnitEdit::ClearClassless.apply(record);
@@ -110,7 +110,7 @@ struct AfterGoals {
 impl RecordUpdate for AfterGoals {
     type Output = (bool, std::ops::ControlFlow<super::world_save::GhostInit, bool>);
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         super::dop_records::RestorePatrol(self.status).apply(world, unit);
         let missing_transport = links::Parts.apply(world, unit);
         if let Some(key) = world.units().id_of_handle(unit) {
@@ -184,14 +184,18 @@ fn carries(carrier: &Unit, passenger: UnitId, id: u32) -> bool {
 
 /// Posting research can wake the media worker. Read the player's wonder
 /// entry after that post returns, even when the unit existed before it.
-fn research_post(world: &crate::World, unit: u64) -> Option<crate::world::preload::PreloadPost> {
+fn research_post(world: &crate::World, unit: UnitHandle) -> Option<crate::world::preload::PreloadPost> {
     let tech = super::rec::unit_in(world, unit)?.complex.mCurrentResearch;
     (tech != TECH_NONE).then(|| {
         crate::world::preload::PreloadPost::read(world, unit, crate::world::preload::MediaPost::LoadTechnology, tech)
     })
 }
 
-fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<super::player_units::wonders::Pending> {
+fn repair_wonder(
+    world: &crate::World,
+    handle: UnitHandle,
+    version: Version,
+) -> Option<super::player_units::wonders::Pending> {
     let (unit, class) = super::rec::unit_and_class_in(world, handle)?;
     let tech = class.map_or(0, |c| c.fields.mTechnology);
     let kind = unit
@@ -204,7 +208,7 @@ fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<
         .map(|n| n.fields.mKind);
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
     let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
-    Some(super::player_units::wonders::Pending::added(player, UnitHandle::from_u64(handle)?, loading))
+    Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
 fn wonder_timer(version: Version, kind: Option<i32>, hp: i32, built: bool) -> Option<bool> {
@@ -286,7 +290,7 @@ impl Repaired {
 impl RecordUpdate for Repaired {
     type Output = bool;
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> bool {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> bool {
         use crate::world::GoalKind;
         let goal = self.goal;
         let Some(record) = world.goals().get(goal) else {
@@ -298,7 +302,7 @@ impl RecordUpdate for Repaired {
                     GoalKind::AttackUnit(a) => *a,
                     _ => Default::default(),
                 };
-                let unit = UnitHandle::from_u64(unit);
+                let unit = Some(unit);
                 if attack.attacker != unit {
                     attack.attacker = unit;
                     world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
@@ -337,7 +341,7 @@ impl GoalRepairs {
     fn repaired(
         &mut self,
         world: &mut crate::World,
-        unit: u64,
+        unit: UnitHandle,
         RepairResult { goal, status }: RepairResult,
         classed: bool,
     ) {
@@ -371,7 +375,7 @@ enum GoalWork {
 
 impl RecordUpdate for (&mut GoalRepairs, Returned) {
     type Output = GoalWork;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let (walk, returned) = self;
         if matches!(walk.phase, RepairPhase::StartIdle) {
             walk.phase = RestoreLinks.apply(world, unit);
@@ -451,7 +455,7 @@ enum TailWork {
 /// trimmable goals are locations, whose teardown has no external work.
 pub(super) fn stage_effects(
     world: &mut crate::World,
-    unit: u64,
+    unit: UnitHandle,
     (major, minor): (u32, u32),
     auto: bool,
 ) -> Result<(), &'static str> {
@@ -475,7 +479,7 @@ pub(super) fn stage_effects(
 }
 
 impl RepairTail {
-    fn begin(world: &mut crate::World, unit: u64, version: Version) -> Self {
+    fn begin(world: &mut crate::World, unit: UnitHandle, version: Version) -> Self {
         use crate::tech::{area_effect::UnitEffectList, area_records::AreaLinks};
         let record = world.units().get_by_handle(unit).expect("live effect owner");
         if record.unit.mHitPoints < 1 {
@@ -483,10 +487,16 @@ impl RepairTail {
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
             .then_some(record.complex.mNumAreaEffects);
-        Self::Live(crate::units::cu_world::UnitEffects::rebuild(UnitHandle::from_u64(unit)), saved)
+        Self::Live(crate::units::cu_world::UnitEffects::rebuild(Some(unit)), saved)
     }
 
-    fn advance(&mut self, world: &mut crate::World, unit: u64, version: Version, auto: bool) -> Option<TailWork> {
+    fn advance(
+        &mut self,
+        world: &mut crate::World,
+        unit: UnitHandle,
+        version: Version,
+        auto: bool,
+    ) -> Option<TailWork> {
         use crate::units::{cu_world::EffectWork, dop_records::RecordEdit, goals};
         if !matches!(self, Self::Trim(_)) {
             let edit = match self {
@@ -524,7 +534,7 @@ impl RepairTail {
         None
     }
 
-    fn finish(world: &mut crate::World, unit: u64, version: Version) {
+    fn finish(world: &mut crate::World, unit: UnitHandle, version: Version) {
         use crate::units::{dop_records::RecordEdit, rec};
         let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
             return;

@@ -9,6 +9,7 @@ use super::{
     pm::{PushMove, PushResult},
 };
 use crate::combat::cg_query::CaptureScope;
+use crate::ids::UnitHandle;
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::{Link, LinkedUnit};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
@@ -83,7 +84,7 @@ enum Position {
 impl RecordUpdate for &mut Position {
     type Output = Option<PushResult>;
 
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         use super::uc_body::UnitEdit;
         let mut step = super::step::UnitStep::for_tick(world, unit);
         match self {
@@ -150,25 +151,20 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64, si
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
-pub fn create<H: CuHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> u64 {
+pub fn create<H: CuHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> UnitHandle {
     #[cfg(not(test))]
     {
-        crate::ids::UnitHandle::opt_u64(super::cu_life::UnitReset::Create.allocate(h.world_owner(), sim_world))
+        // A load holds its session, so the facing's draw always comes back.
+        super::cu_life::UnitReset::Create.allocate(h.world_owner(), sim_world).expect("a unit created in its session")
     }
     #[cfg(test)]
     {
         let unit = crate::units::eu_more::allocate_unit(true, sim_world);
-        h.reset_rts(crate::ids::UnitHandle::from_u64(unit), sim_world);
-        h.reset_unit(crate::ids::UnitHandle::from_u64(unit), sim_world);
-        h.reset_complex(crate::ids::UnitHandle::from_u64(unit), sim_world);
+        h.reset_rts(Some(unit), sim_world);
+        h.reset_unit(Some(unit), sim_world);
+        h.reset_complex(Some(unit), sim_world);
         unit
     }
-}
-
-/// Initialize only after publishing the new unit to its arena.
-fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
-    init(unit);
-    unit
 }
 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
@@ -268,7 +264,7 @@ pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
     /// Allocate a complex unit according to the pool debugging setting.
-    pub fn create_unit(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
+    pub fn create_unit(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> UnitHandle {
         create(&mut Game::for_owner(owner), sim_world)
     }
 
@@ -302,24 +298,21 @@ pub mod game {
         owner: &dyn crate::world::game_hooks::GameWorld,
         class: Option<crate::ids::UnitClassHandle>,
         transformation: &[[f32; 4]; 4],
-        player: u64,
+        player: Option<crate::ids::PlayerHandle>,
         goal_queues: u32,
         sim_world: &mut crate::World,
-    ) -> u64 {
-        create_init(
-            crate::ids::UnitHandle::opt_u64(crate::units::cu_life::UnitReset::Construct.allocate(owner, sim_world)),
-            |unit| {
-                crate::units::cu_life::init(
-                    &mut Game::for_owner(owner),
-                    crate::ids::UnitHandle::from_u64(unit),
-                    class,
-                    *transformation,
-                    crate::ids::PlayerHandle::from_u64(player),
-                    i64::from(goal_queues),
-                    sim_world,
-                );
-            },
-        )
+    ) -> Option<UnitHandle> {
+        let unit = crate::units::cu_life::UnitReset::Construct.allocate(owner, sim_world)?;
+        crate::units::cu_life::init(
+            &mut Game::for_owner(owner),
+            Some(unit),
+            class,
+            *transformation,
+            player,
+            i64::from(goal_queues),
+            sim_world,
+        );
+        Some(unit)
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -424,14 +417,8 @@ mod tests {
         let heap = create(&mut r, sim_world);
         crate::units::rec::with_units_mut(|arena| arena.configure_diagnostics(false, false));
         assert_eq!(ops(&r), [Trace::ResetRts, Trace::ResetUnit, Trace::ResetComplex]);
-        assert!(r.log.iter().all(|e| e.1 == heap));
-        let mut observed = None;
-        let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(crate::units::eu_more::allocate_unit(true, sim_world), |unit| {
-            assert!(crate::units::rec::with_unit(unit, |_| ()).is_some());
-            observed = Some((unit, args));
-        });
-        assert_eq!(observed, Some((pool, args)));
+        assert!(r.log.iter().all(|e| e.1 == heap.raw_u64()));
+        let pool = crate::units::eu_more::allocate_unit(true, sim_world);
         crate::units::rec::with_units_mut(|arena| {
             for (handle, pooled) in [(heap, false), (pool, true)] {
                 let entry = arena.remove_by_handle(handle).unwrap();

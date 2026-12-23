@@ -874,13 +874,8 @@ impl ResetStage {
             self = match self {
                 Self::Complete => return None,
                 Self::Start { identity } => {
-                    if let Some((class, player)) = identity {
-                        super::eu_more::init_complex(
-                            step.world,
-                            UnitHandle::opt_u64(unit),
-                            class,
-                            PlayerHandle::opt_u64(player),
-                        );
+                    if let Some(((class, player), unit)) = identity.zip(unit) {
+                        super::eu_more::init_complex(step.world, unit, class, player);
                     }
                     let id = step.key?;
                     let cleanup = LifeUpdate::ResetCollections.apply_to_unit(step.world.units_mut().get_mut(id)?);

@@ -63,7 +63,7 @@ impl CopyImage {
         let _ = super::step::UnitStep::for_tick(world, source.unit).retain();
         let bound = Links { unit: Some(source.unit), tile: Some(source.tile), player: None }.apply(world, target);
         if linked.complex.is_some() {
-            RecordEdit::Model(ModelView::Copy(self.other)).apply(world, target);
+            ImageEdit::Model(ModelView::Copy(self.other)).apply(world, target);
             None
         } else {
             Some(ImageMedia::read(world, bound.unit, false))

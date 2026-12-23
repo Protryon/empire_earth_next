@@ -21,22 +21,26 @@ impl HiddenHost for Mock {
     fn game_time(&self) -> i32 {
         self.time
     }
-    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<u64>> {
+    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<UnitHandle>> {
         self.read.borrow_mut().push((x, y));
         if x < 0 || y < 0 {
             return None;
         }
-        Some(self.tiles.get(&(x, y)).cloned().unwrap_or_default())
+        Some(self.tiles.get(&(x, y)).into_iter().flatten().map(|&unit| part(unit as usize)).collect())
     }
-    fn facts(&self, unit: u64) -> HiddenFacts {
-        self.facts.get(&unit).copied().unwrap_or_default()
+    fn facts(&self, unit: UnitHandle) -> HiddenFacts {
+        self.facts.get(&unit.raw_u64()).copied().unwrap_or_default()
     }
-    fn flags(&self, unit: u64) -> u8 {
-        *self.flags.get(&unit).unwrap_or(&0)
+    fn flags(&self, unit: UnitHandle) -> u8 {
+        *self.flags.get(&unit.raw_u64()).unwrap_or(&0)
     }
-    fn set_flags(&mut self, unit: u64, flags: u8) {
-        self.flags.insert(unit, flags);
+    fn set_flags(&mut self, unit: UnitHandle, flags: u8) {
+        self.flags.insert(unit.raw_u64(), flags);
     }
+}
+
+fn part(tag: usize) -> UnitHandle {
+    UnitHandle::fixture(tag)
 }
 
 fn complex_me(x: i64, y: i64) -> HiddenSelf {
@@ -63,13 +67,13 @@ fn moved_unit_hides_the_obstacles_around_it() {
     m.tiles.insert((3, 3), vec![1]);
     m.tiles.insert((3, 2), vec![10]);
     m.tiles.insert((4, 3), vec![20]);
-    m.facts.insert(10, HiddenFacts { obstacle: true, complex: 11, ..Default::default() });
-    m.facts.insert(11, HiddenFacts { next_part: 12, ..Default::default() });
+    m.facts.insert(10, HiddenFacts { obstacle: true, complex: Some(part(11)), ..Default::default() });
+    m.facts.insert(11, HiddenFacts { next_part: Some(part(12)), ..Default::default() });
     m.facts.insert(12, HiddenFacts::default());
     m.facts.insert(20, HiddenFacts::default());
     m.flags.insert(1, EE_UNITS_HIDDEN_MOVED | 0x40);
     m.flags.insert(10, 0x01);
-    let hidden = update_hidden(&mut m, 1, &complex_me(3, 3));
+    let hidden = update_hidden(&mut m, part(1), &complex_me(3, 3));
     // phase ((4999 + 2) / 1000) % 3 = 2
     assert_eq!(m.flags[&10], EE_UNITS_HIDDEN_HIDDEN | 2);
     assert_eq!(m.flags.get(&11), None, "the chain starts at the complex unit's next part");
@@ -84,30 +88,30 @@ fn moved_unit_hides_the_obstacles_around_it() {
 fn still_unit_clears_its_hidden_bit_and_cinematics_leave_it() {
     let mut m = Mock::default();
     m.flags.insert(1, EE_UNITS_HIDDEN_HIDDEN | 1);
-    assert!(!update_hidden(&mut m, 1, &complex_me(3, 3)));
+    assert!(!update_hidden(&mut m, part(1), &complex_me(3, 3)));
     assert_eq!(m.flags[&1], 1);
     m.cinematic = true;
     m.flags.insert(1, EE_UNITS_HIDDEN_HIDDEN | EE_UNITS_HIDDEN_MOVED);
-    assert!(update_hidden(&mut m, 1, &complex_me(3, 3)));
+    assert!(update_hidden(&mut m, part(1), &complex_me(3, 3)));
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN | EE_UNITS_HIDDEN_MOVED);
 }
 
 #[test]
 fn cloaked_enemy_rechecks_behind_obstacles_in_phase() {
     let mut m = Mock::default();
-    let me = HiddenSelf { cloaked: true, seen_by_local: false, next_part: 5, ..complex_me(3, 3) };
+    let me = HiddenSelf { cloaked: true, seen_by_local: false, next_part: Some(part(5)), ..complex_me(3, 3) };
     // a live unit that can be hidden on the west tile (read last of the four, so first)
     m.tiles.insert((2, 3), vec![30]);
-    m.facts.insert(30, HiddenFacts { complex: 31, ..Default::default() });
+    m.facts.insert(30, HiddenFacts { complex: Some(part(31)), ..Default::default() });
     m.facts.insert(31, HiddenFacts { can_be_hidden: true, hit_points: 5, ..Default::default() });
     m.facts.insert(5, HiddenFacts::default());
     // not due at game time 0: the phase 1 is ahead of (0 / 1000) % 3
     m.time = 0;
     m.flags.insert(1, EE_UNITS_HIDDEN_HIDDEN | 1);
-    assert!(update_hidden(&mut m, 1, &me), "phase 1 > 0: not due, still hidden");
+    assert!(update_hidden(&mut m, part(1), &me), "phase 1 > 0: not due, still hidden");
     assert!(m.read.borrow().is_empty());
     m.time = 1000;
-    assert!(update_hidden(&mut m, 1, &me));
+    assert!(update_hidden(&mut m, part(1), &me));
     // (1000 + 2) / 1000 % 3 = 1
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN | 1);
     assert_eq!(m.flags[&5], EE_UNITS_HIDDEN_HIDDEN | 1, "the parts follow");
@@ -115,7 +119,7 @@ fn cloaked_enemy_rechecks_behind_obstacles_in_phase() {
     // nothing around: cleared
     m.tiles.clear();
     m.read.borrow_mut().clear();
-    assert!(!update_hidden(&mut m, 1, &me));
+    assert!(!update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], 0);
     assert_eq!(*m.read.borrow(), vec![(2, 3), (2, 4), (3, 4), (3, 3)]);
 }
@@ -128,26 +132,32 @@ fn simple_unit_hidden_by_a_moving_object_or_an_unowned_food_source() {
     // a moving object (no complex unit, no obstacle)
     m.tiles.insert((3, 4), vec![40]);
     m.facts.insert(40, HiddenFacts { max_velocity: 1.0, ..Default::default() });
-    assert!(update_hidden(&mut m, 1, &me));
+    assert!(update_hidden(&mut m, part(1), &me));
     // (3000 + 2) / 1000 % 3 = 0
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN);
     // a dead food source of player 0 that is no citizen still hides; a citizen's does not
     m.time = 4000;
-    m.facts.insert(40, HiddenFacts { complex: 41, ..Default::default() });
+    m.facts.insert(40, HiddenFacts { complex: Some(part(41)), ..Default::default() });
     m.facts.insert(
         41,
-        HiddenFacts { complex: 41, can_be_hidden: true, resource_type: 2, resource_amount: 3, ..Default::default() },
+        HiddenFacts {
+            complex: Some(part(41)),
+            can_be_hidden: true,
+            resource_type: 2,
+            resource_amount: 3,
+            ..Default::default()
+        },
     );
-    assert!(update_hidden(&mut m, 1, &me));
+    assert!(update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN | 1);
     m.time = 5000;
     m.facts.get_mut(&41).unwrap().category = 6;
-    assert!(!update_hidden(&mut m, 1, &me));
+    assert!(!update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], 0);
     // a cinematic clears it
     m.cinematic = true;
     m.flags.insert(1, EE_UNITS_HIDDEN_HIDDEN | 2);
-    assert!(!update_hidden(&mut m, 1, &me));
+    assert!(!update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], 2);
 }
 
@@ -156,7 +166,7 @@ fn foundations_are_never_reported_hidden() {
     let mut m = Mock::default();
     let me = HiddenSelf { foundation: true, can_be_hidden: false, ..complex_me(3, 3) };
     m.flags.insert(1, EE_UNITS_HIDDEN_HIDDEN | 2);
-    assert!(!update_hidden(&mut m, 1, &me));
+    assert!(!update_hidden(&mut m, part(1), &me));
     assert_eq!(m.flags[&1], EE_UNITS_HIDDEN_HIDDEN | 2, "not due at phase 0");
 }
 

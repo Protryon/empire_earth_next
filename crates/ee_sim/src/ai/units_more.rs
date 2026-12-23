@@ -2116,7 +2116,7 @@ impl PlayerMutation for PrepareRoute<'_> {
             self.enemy,
             crate::astar::request::EePathAsgFlags {
                 player: 0,
-                flags: crate::units::gather_spot::class_terrain_flags_in(world, Some(citizen), 0),
+                flags: crate::units::gather_spot::class_terrain_flags_in(world, Some(citizen), None),
             },
         ))
     }

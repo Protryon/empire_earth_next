@@ -2440,12 +2440,7 @@ impl GatherHost for OpHost<'_> {
     ) -> Option<[f32; 3]> {
         // EEGatherFindSpot (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_find_spot(
-            self.owner,
-            unit.raw_u64(),
-            UnitHandle::opt_u64(resource),
-            sim_world,
-        );
+        return crate::units::gather_spot::game_find_spot(self.owner, unit, resource, sim_world);
         #[cfg(test)]
         {
             let _ = (unit, resource);
@@ -2573,12 +2568,7 @@ impl GatherHost for OpHost<'_> {
     fn accessible(&mut self, unit: UnitHandle, resource: Option<UnitHandle>, sim_world: &crate::World) -> bool {
         // EEGatherAccessible (gather_spot.rs; the goal host's case once)
         #[cfg(not(test))]
-        return crate::units::gather_spot::game_accessible(
-            self.owner,
-            unit.raw_u64(),
-            UnitHandle::opt_u64(resource),
-            sim_world,
-        );
+        return crate::units::gather_spot::game_accessible(self.owner, unit, resource, sim_world);
         #[cfg(test)]
         {
             let _ = (unit, resource);

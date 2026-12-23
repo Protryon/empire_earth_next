@@ -157,12 +157,12 @@ impl Link {
 struct TakeSavedQueue(usize);
 impl RecordUpdate for TakeSavedQueue {
     type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         let u = crate::units::rec::unit_mut_in(world, unit)?;
         if self.0 >= u.goal_queue_count() {
             return None;
         }
-        let empty = crate::units::goals::EeUnitsGoalQueue { unit: UnitHandle::from_u64(unit), ..Default::default() };
+        let empty = crate::units::goals::EeUnitsGoalQueue { unit: Some(unit), ..Default::default() };
         Some(match u.owned_goal_queue_mut(self.0) {
             Some(slot) => std::mem::replace(slot, empty),
             None => empty,
@@ -1073,10 +1073,9 @@ pub(super) struct QueueStep {
 
 impl RecordUpdate for QueueStep {
     type Output = Option<EeUnitsGoalQueue>;
-    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, unit: UnitHandle) -> Self::Output {
         if let Some((index, queue)) = self.finished {
-            crate::units::goals::QueueChange::Restore(index, queue)
-                .apply(world, crate::ids::UnitHandle::from_u64(unit)?);
+            crate::units::goals::QueueChange::Restore(index, queue).apply(world, unit);
         }
         TakeSavedQueue(self.next?).apply(world, unit)
     }

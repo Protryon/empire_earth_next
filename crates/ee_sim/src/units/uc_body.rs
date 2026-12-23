@@ -2180,7 +2180,12 @@ pub(crate) mod game {
                 Placement::Tile { tile, initialize } => {
                     let (unit, refresh) = self.records.records(
                         |world| {
-                            let unit = crate::units::eu_more::create_simple(world, class, tile, player);
+                            let unit = crate::units::eu_more::create_simple(
+                                world,
+                                class,
+                                tile,
+                                PlayerHandle::from_u64(player),
+                            );
                             let refresh = if initialize {
                                 crate::units::uck_dispatch::game::initialize_simple(world, class, unit)
                             } else {
@@ -2198,14 +2203,16 @@ pub(crate) mod game {
                     }
                     unit
                 }
-                Placement::Complex { matrix, queues } => crate::units::u12a_small::game::cu_create_init(
-                    self.placement_owner(),
-                    class,
-                    &matrix,
-                    player,
-                    queues,
-                    sim_world,
-                ),
+                Placement::Complex { matrix, queues } => {
+                    UnitHandle::opt_u64(crate::units::u12a_small::game::cu_create_init(
+                        self.placement_owner(),
+                        class,
+                        &matrix,
+                        PlayerHandle::from_u64(player),
+                        queues,
+                        sim_world,
+                    ))
+                }
             }
         }
         fn placement_world(

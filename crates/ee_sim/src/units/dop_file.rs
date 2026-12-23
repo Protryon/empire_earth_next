@@ -77,7 +77,7 @@ pub(super) fn load(world: &mut crate::World, image: u64, file: &mut impl FieldIo
         fields.mTransformation = t;
     }
     let _ = read_tail(file, &mut fields, major, minor);
-    RecordEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
+    ImageEdit::Model(super::dop_records::ModelView::Decoded(fields)).apply(world, image);
 }
 
 /// Read in file order, keeping every partial read. Even a failed model read
@@ -155,11 +155,11 @@ struct ObserveUnit {
     complex: u64,
 }
 
-impl RecordUpdate for ObserveUnit {
+impl RecordUpdate<u64> for ObserveUnit {
     type Output = (std::sync::Arc<crate::tech::area_records::AreaRecords>, Option<GraphicObjectHandle>);
     fn apply(self, world: &mut crate::World, dop: u64) -> Self::Output {
         let Self { unit, complex } = self;
-        RecordEdit::PackAmount(unit).apply(world, dop);
+        ImageEdit::PackAmount(unit).apply(world, dop);
         let source = rec::unit_in(world, unit);
         let class = source.and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
         // A linked foundation uses its own player and the source's class.
@@ -191,7 +191,7 @@ pub(super) struct PlaceImage {
     tile: u64,
 }
 
-impl RecordUpdate for PlaceImage {
+impl RecordUpdate<u64> for PlaceImage {
     type Output = ();
     fn apply(self, world: &mut crate::World, image: u64) {
         let _ = super::step::UnitStep::for_tick(world, self.unit).retain();

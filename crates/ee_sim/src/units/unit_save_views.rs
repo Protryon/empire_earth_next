@@ -51,9 +51,9 @@ impl RetainedLink {
 /// a destructor. Otherwise clear the link in the same edit that found it.
 impl RecordUpdate for RetainedLink {
     type Output = Option<super::cu_records::FinalRelease>;
-    fn apply(self, world: &mut crate::World, source: u64) -> Self::Output {
+    fn apply(self, world: &mut crate::World, source: UnitHandle) -> Self::Output {
         let handle = self.retained_in(world, source)?;
-        if let Some(last) = super::cu_records::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(handle)) {
+        if let Some(last) = super::cu_records::FinalRelease::take(world, Some(handle)) {
             return Some(last);
         }
         self.clear().apply(super::rec::unit_mut_in(world, source)?);

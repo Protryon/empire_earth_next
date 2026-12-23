@@ -6,6 +6,7 @@
 //! The walk is over [`HiddenHost`] (the views in the game, a mock in the tests): the same tiles in the same order,
 //! each flag written as the original wrote it (a later read of the same unit sees it).
 
+use crate::ids::UnitHandle;
 use crate::world::view::{MapView, UnitView, WorldView};
 
 /// `kHiddenFlagPhaseMask`, `kHiddenFlagMoved`, `kHiddenFlagHidden` (ee/EEUnitClassIDs.h)
@@ -23,8 +24,8 @@ const CATEGORY_NAVAL_CITIZEN: u64 = 0x16;
 /// What the walk reads of a unit on a tile (an `EEUnit*` of a tile node).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HiddenFacts {
-    /// `mComplexUnit` (0: none)
-    pub complex: u64,
+    /// `mComplexUnit`
+    pub complex: Option<UnitHandle>,
     /// its class's `mIsObstacle`, `mIsProjectile`, `mMaxVelocity`, `mCategory`
     pub obstacle: bool,
     pub projectile: bool,
@@ -37,8 +38,8 @@ pub struct HiddenFacts {
     pub owner: u32,
     /// `mCanBeHidden` (a complex unit's)
     pub can_be_hidden: bool,
-    /// `mNextPart` (a complex unit's; 0: none)
-    pub next_part: u64,
+    /// `mNextPart` (a complex unit's)
+    pub next_part: Option<UnitHandle>,
 }
 
 /// What the walk reads of the unit it updates.
@@ -54,8 +55,8 @@ pub struct HiddenSelf {
     pub foundation: bool,
     /// (complex only) the local player is its owner, or its owner is not the local player's enemy
     pub seen_by_local: bool,
-    /// `mNextPart` (complex only; 0: none)
-    pub next_part: u64,
+    /// `mNextPart` (complex only)
+    pub next_part: Option<UnitHandle>,
 }
 
 /// The world the walk reads and writes.
@@ -64,19 +65,19 @@ pub trait HiddenHost {
     fn in_cinematic(&self) -> bool;
     fn game_time(&self) -> i32;
     /// the units of the map's tile (x, y) in node order (None off the map; a node without a unit is left out)
-    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<u64>>;
-    fn facts(&self, unit: u64) -> HiddenFacts;
-    fn flags(&self, unit: u64) -> u8;
-    fn set_flags(&mut self, unit: u64, flags: u8);
+    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<UnitHandle>>;
+    fn facts(&self, unit: UnitHandle) -> HiddenFacts;
+    fn flags(&self, unit: UnitHandle) -> u8;
+    fn set_flags(&mut self, unit: UnitHandle, flags: u8);
 }
 
 /// The hidden bit set and the phase put into the low two bits (the original's xor; and 3; xor).
-fn mark(host: &mut dyn HiddenHost, unit: u64, phase: u8) {
+fn mark(host: &mut dyn HiddenHost, unit: UnitHandle, phase: u8) {
     let f = host.flags(unit) | EE_UNITS_HIDDEN_HIDDEN;
     host.set_flags(unit, f ^ ((f ^ phase) & EE_UNITS_HIDDEN_PHASE_MASK));
 }
 
-fn clear(host: &mut dyn HiddenHost, unit: u64, bits: u8) {
+fn clear(host: &mut dyn HiddenHost, unit: UnitHandle, bits: u8) {
     let f = host.flags(unit) & !bits;
     host.set_flags(unit, f);
 }
@@ -117,13 +118,13 @@ fn check_tiles(x: i64, y: i64, size: i64) -> Vec<(i64, i64)> {
 
 /// Whether a unit on a checked tile hides the unit: a complex one that can be hidden and is alive (or an
 /// unowned food resource that is no citizen), else a moving object that is no obstacle or projectile.
-fn blocks(host: &dyn HiddenHost, node_unit: u64) -> bool {
+fn blocks(host: &dyn HiddenHost, node_unit: UnitHandle) -> bool {
     let f = host.facts(node_unit);
-    if f.complex != 0 {
-        let c = host.facts(f.complex);
+    if let Some(complex) = f.complex {
+        let c = host.facts(complex);
         let resource = c.resource_type == RESOURCE_FOOD
             && c.resource_amount > 0
-            && c.complex != 0
+            && c.complex.is_some()
             && c.category != CATEGORY_LAND_CITIZEN
             && c.category != CATEGORY_NAVAL_CITIZEN
             && c.owner == 0;
@@ -134,7 +135,7 @@ fn blocks(host: &dyn HiddenHost, node_unit: u64) -> bool {
 }
 
 /// The check of a unit against the tiles around it (`chain`: its parts are marked with it).
-fn check(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf, chain: bool) {
+fn check(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf, chain: bool) {
     clear(host, unit, EE_UNITS_HIDDEN_HIDDEN | EE_UNITS_HIDDEN_PHASE_MASK);
     let phase = next_phase(host);
     let tiles = check_tiles(me.tile.0, me.tile.1, me.tile_size);
@@ -144,9 +145,9 @@ fn check(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf, chain: bool) {
             mark(host, unit, phase);
             if chain {
                 let mut part = me.next_part;
-                while part != 0 {
-                    mark(host, part, phase);
-                    part = host.facts(part).next_part;
+                while let Some(next) = part {
+                    mark(host, next, phase);
+                    part = host.facts(next).next_part;
                 }
             }
             return;
@@ -156,7 +157,7 @@ fn check(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf, chain: bool) {
 
 /// `EEComplexUnit::UpdateHidden` (`me.complex`) or `EEUnit::UpdateHidden`: returns whether the unit is hidden
 /// and no foundation.
-pub fn update_hidden(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf) -> bool {
+pub fn update_hidden(host: &mut dyn HiddenHost, unit: UnitHandle, me: &HiddenSelf) -> bool {
     if me.complex {
         if me.can_be_hidden && (!me.cloaked || me.seen_by_local) && me.tile.0 != OFF_MAP {
             if !host.in_cinematic() {
@@ -170,16 +171,10 @@ pub fn update_hidden(host: &mut dyn HiddenHost, unit: u64, me: &HiddenSelf) -> b
                                 continue;
                             }
                             mark(host, u, phase);
-                            let mut part = host.facts(u).complex;
-                            if part == 0 {
-                                continue;
-                            }
-                            loop {
-                                part = host.facts(part).next_part;
-                                if part == 0 {
-                                    break;
-                                }
-                                mark(host, part, phase);
+                            let mut part = host.facts(u).complex.and_then(|complex| host.facts(complex).next_part);
+                            while let Some(next) = part {
+                                mark(host, next, phase);
+                                part = host.facts(next).next_part;
                             }
                         }
                     }
@@ -217,10 +212,10 @@ impl<'w> WorldHidden<'w> {
         // An unpublished staging map does not yet participate in either.
         Self { world, map: super::rec::order_map(world) }
     }
-    fn unit(&self, unit: u64) -> Option<UnitView<'w>> {
+    fn unit(&self, unit: UnitHandle) -> Option<UnitView<'w>> {
         UnitView::from_world_handle(self.world, unit)
     }
-    fn me(&self, unit: u64) -> Option<HiddenSelf> {
+    fn me(&self, unit: UnitHandle) -> Option<HiddenSelf> {
         let u = self.unit(unit)?;
         let class = u.class_in(self.world)?;
         let mut me = HiddenSelf {
@@ -234,7 +229,7 @@ impl<'w> WorldHidden<'w> {
             me.can_be_hidden = c.mCanBeHidden;
             me.cloaked = u.cloakable() && u.cloaked();
             me.foundation = c.mIsFoundation;
-            me.next_part = u.next_part_id().and_then(|id| self.world.units().get(id)).map_or(0, |n| n.as_handle());
+            me.next_part = u.next_part_id().and_then(|id| self.world.units().key_of(id));
             let local = WorldView::from_world(self.world).and_then(|w| w.current_player_in(self.world));
             me.seen_by_local = match (local, u.player_in(self.world)) {
                 (Some(l), Some(p)) => l.handle() == p.handle() || p.enemy(l.id() as usize) == 0,
@@ -253,11 +248,11 @@ impl HiddenHost for WorldHidden<'_> {
     fn game_time(&self) -> i32 {
         self.world.unit_clock().map_or(0, |p| p.mGameTime)
     }
-    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<u64>> {
+    fn tile_units(&self, x: i64, y: i64) -> Option<Vec<UnitHandle>> {
         let tile = self.map?.tile(x, y)?;
-        Some(tile.units_in(self.world).flatten().map(|u| u.handle()).collect())
+        Some(tile.units_in(self.world).flatten().map(|u| u.key()).collect())
     }
-    fn facts(&self, unit: u64) -> HiddenFacts {
+    fn facts(&self, unit: UnitHandle) -> HiddenFacts {
         let Some(u) = self.unit(unit) else { return HiddenFacts::default() };
         let mut f = HiddenFacts {
             resource_type: u.resource_type(),
@@ -267,7 +262,7 @@ impl HiddenHost for WorldHidden<'_> {
             ..HiddenFacts::default()
         };
         if u.is_unit() {
-            f.complex = u.complex_unit_handle_in(self.world);
+            f.complex = u.complex_key_in(self.world);
             if let Some(c) = u.class_in(self.world) {
                 let cf = &c.unit_class().fields;
                 f.obstacle = cf.mIsObstacle;
@@ -278,14 +273,14 @@ impl HiddenHost for WorldHidden<'_> {
         }
         if u.is_complex() {
             f.can_be_hidden = u.complex_fields().mCanBeHidden;
-            f.next_part = u.next_part_id().and_then(|id| self.world.units().get(id)).map_or(0, |n| n.as_handle());
+            f.next_part = u.next_part_id().and_then(|id| self.world.units().key_of(id));
         }
         f
     }
-    fn flags(&self, unit: u64) -> u8 {
+    fn flags(&self, unit: UnitHandle) -> u8 {
         self.unit(unit).map_or(0, |u| u.hidden_flags())
     }
-    fn set_flags(&mut self, unit: u64, flags: u8) {
+    fn set_flags(&mut self, unit: UnitHandle, flags: u8) {
         if let Some(u) = self.unit(unit) {
             u.set_hidden_flags(flags);
         }
@@ -293,7 +288,7 @@ impl HiddenHost for WorldHidden<'_> {
 }
 
 /// Runs `UpdateHidden` directly over `&World` without acquiring any global hook or mutable `World` borrow.
-pub fn update_hidden_in(world: &crate::World, unit: u64) -> bool {
+pub fn update_hidden_in(world: &crate::World, unit: UnitHandle) -> bool {
     let mut host = WorldHidden::new(world);
     match host.me(unit) {
         Some(me) => update_hidden(&mut host, unit, &me),

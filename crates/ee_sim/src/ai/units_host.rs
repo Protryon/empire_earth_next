@@ -135,7 +135,7 @@ pub(super) fn facts(
             f.garrisoned = u.complex_fields().mGarrisonCount as i32;
             if let Some(class) = moving_class {
                 f.moves = true;
-                let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), u.handle());
+                let crosses = crate::units::gather_spot::class_terrain_flags_in(w, Some(class), Some(u.key()));
                 f.crosses_forest = crosses[k::TILE_FOREST];
                 f.crosses_cliff = crosses[k::TILE_CLIFF];
             }
