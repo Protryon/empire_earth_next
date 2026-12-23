@@ -88,6 +88,7 @@ pub struct World {
     #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
     /// The loaded game's maps while the game it replaces is torn down.
+    #[allow(clippy::vec_box)] // split off `maps` and put back whole
     incoming_maps: Vec<Box<Map>>,
     areas: AreaTable,
 
