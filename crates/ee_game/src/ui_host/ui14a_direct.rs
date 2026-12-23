@@ -1364,7 +1364,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(sim_world, gate.player as usize) as u64,
+        ee_sim::ids::PlayerHandle::from_raw(r::player_at(sim_world, gate.player as usize)),
         sim_world,
     )
 }

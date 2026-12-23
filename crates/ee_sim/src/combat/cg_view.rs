@@ -13,7 +13,7 @@ pub(crate) fn cg_set_transformation(
 ) {
     crate::units::u12a_small::set_transformation(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        UnitHandle::opt_u64(unit),
+        unit,
         &m.m,
         true,
         sim_world,

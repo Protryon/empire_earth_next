@@ -68,29 +68,23 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     unit.complex.mAIState = 290008;
     unit.complex.mIsAnimationPaused = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert(unit, false);
+    let (key, handle) = source.units_mut().insert_unit(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.units_mut().register_saved_id(id, key);
     let owner = source.player_mut(slot).unwrap();
     owner.saved.mResourceCaps[3] = 20;
     owner.rts.mUnitCount = 1;
     owner.rts.mNextUniqueID = 8;
-    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
+    owner.objects.mFirstUnit = UnitPtrHandle::from_raw(handle.raw());
     owner.objects.mLastUnit = owner.objects.mFirstUnit;
-    owner.buckets[7].first = handle as usize;
+    owner.buckets[7].first = handle.raw();
     owner.buckets[7].count = 1;
     let store = WorldStore::new(source);
     let mut host = Game::for_owner(&store);
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1130, false, sim_world)
-    });
-    store.update(|sim_world| start_production(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), sim_world));
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1131, false, sim_world)
-    });
-    store.update(|sim_world| {
-        queue_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), 1132, true, sim_world)
-    });
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1130, false, sim_world));
+    store.update(|sim_world| start_production(&mut host, Some(handle), sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1131, false, sim_world));
+    store.update(|sim_world| queue_research(&mut host, Some(handle), 1132, true, sim_world));
     let (stock, bytes) = store.update(|world| {
         let cx = &mut world.units_mut().get_mut(key).unwrap().complex;
         assert_eq!(cx.mCurrentResearch, 1130);
@@ -274,7 +268,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
     unit.complex.mIsBuilt = true;
     unit.complex.mIsCommandable = true;
     unit.complex.mCurrentResearch = 100000;
-    let (key, handle) = source.units_mut().insert(unit, false);
+    let (key, handle) = source.units_mut().insert_unit(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Rc::new(WorldStore::new(source));
@@ -282,7 +276,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
-    (store, handle)
+    (store, handle.raw_u64())
 }
 
 fn production_step(session: &std::rc::Rc<WorldStore>) {

@@ -9,13 +9,13 @@ use ee_base::math::types::GeTransformation;
 /// `unit->StartAction(action)`
 pub(crate) fn start_action(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<crate::ids::UnitHandle>,
     action: i64,
     sim_world: &mut crate::World,
 ) {
     crate::units::cu_body::start_action(
         &mut crate::units::cu_body::game::Game::for_owner(owner),
-        crate::ids::UnitHandle::from_u64(unit),
+        unit,
         action as i32 as i64,
         sim_world,
     );

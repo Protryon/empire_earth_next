@@ -5,6 +5,7 @@ use super::{
     super::{NativeComplex, NativeRoster, NativeUnitBase},
     NativeSetup, Phase,
 };
+use crate::ids::PlayerHandle;
 use crate::{
     ids::{ActionHandle, PlayerId, SavedUnitId, StatsHandle},
     save_versions::LoadSource,
@@ -172,9 +173,9 @@ impl NativeSetup {
                 let Some(cx) = complex else { continue };
                 let player = self.world.player(owner).ok_or("missing native override owner")?;
                 let bucket = player.buckets[base.id.sequence() as usize % EE_UNITS_PLAYER_UNIT_BUCKETS];
-                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw()) as u64;
+                let current = player_units::find_bucket_unit(self.world.units(), bucket, base.id.raw());
                 let unit = self.world.units().get_by_saved(base.id).ok_or("missing native override unit")?;
-                let handle = unit.as_handle();
+                let handle = unit.key().ok_or("unregistered native override unit")?;
                 let angles = crate::units::dop_load::live_apply(&mut self.world, handle, current, cx.live.clone())
                     .ok_or("stale native unit override")?;
                 angles.apply(&mut self.world);
@@ -274,10 +275,10 @@ fn allocate(
     let class = class.as_handle();
     let handle = if complex.is_some() {
         let unit = eu_more::publish_complex(world);
-        eu_more::init_complex(world, unit, Some(class), player);
+        eu_more::init_complex(world, unit, Some(class), PlayerHandle::from_u64(player));
         unit
     } else {
-        eu_more::create_simple(world, Some(class), [-10000; 2], player)
+        eu_more::create_simple(world, Some(class), [-10000; 2], PlayerHandle::from_u64(player))
     };
     let key = world.units().id_of_handle(handle).ok_or("missing native allocation")?;
     let unit = world.units().get(key).ok_or("stale native allocation")?;
@@ -314,10 +315,12 @@ fn allocate(
         }
     }
     if base.queued_for_delete {
-        player_units::queue_kill_in(world, player, handle, true).ok_or("missing native kill queue")?;
+        Some(handle)
+            .and_then(|unit| player_units::queue_kill_in(world, player, unit, true))
+            .ok_or("missing native kill queue")?;
     }
-    world.unit_ids.register(id.raw(), handle as usize);
-    us_fill::insert(world, handle, Some((u32::from(owner.raw()), player)));
+    world.unit_ids.register(id.raw(), handle.raw());
+    us_fill::insert(world, handle, Some((u32::from(owner.raw()), PlayerHandle::from_u64(player))));
     Ok(())
 }
 
@@ -329,7 +332,7 @@ fn link(world: &mut World, owner: PlayerId, order: &[SavedUnitId]) -> Result<(),
     let mut units = Vec::with_capacity(order.len());
     let mut heads = Vec::new();
     for &id in order {
-        let handle = world.units().get_by_saved(id).ok_or("missing native owner member")?.as_handle();
+        let handle = world.units().get_by_saved(id).and_then(|unit| unit.key()).ok_or("missing native owner member")?;
         let bucket = id.sequence() as usize % counts.len();
         if counts[bucket] == 0 {
             heads.push((bucket, handle));

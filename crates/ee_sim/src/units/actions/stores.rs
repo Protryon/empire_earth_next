@@ -306,7 +306,9 @@ impl ActionReads<'_> {
     pub(super) fn cancel_paths(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::CancelPaths, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::waypoints::cancel_paths(self.owner, crate::ids::UnitHandle::opt_u64(self.host.unit), sim_world);
+        if let Some(unit) = self.host.unit {
+            crate::units::waypoints::cancel_paths(self.owner, unit, sim_world);
+        }
     }
     pub(super) fn drop_path_after(&mut self, hold: Option<u32>, sim_world: &mut crate::World) {
         self.stores([Edit::Drop(hold)], sim_world);

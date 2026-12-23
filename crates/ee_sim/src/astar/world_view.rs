@@ -38,7 +38,11 @@ fn view_area_at(
 
 #[cfg(test)]
 pub(crate) mod cpp {
-    pub(super) fn passable_by(_: &crate::World, _u: u64, _w: u64) -> bool {
+    pub(super) fn passable_by(
+        _: &crate::World,
+        _u: crate::ids::UnitHandle,
+        _w: Option<crate::ids::UnitHandle>,
+    ) -> bool {
         true
     }
 }
@@ -660,7 +664,7 @@ impl ModView for SearchView<'_> {
             return true;
         }
         let world = self.world;
-        let other = UnitHandle::opt_u64(self.walker_handle(walker));
+        let other = self.walker_handle(walker);
         let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
@@ -669,7 +673,7 @@ impl ModView for SearchView<'_> {
                     Skip::Walls => u.class_in(world).is_some_and(|c| c.wall()),
                     Skip::Trees => u.class_in(world).is_some_and(|c| c.tree()),
                 };
-                (!skipped).then(|| u.handle())
+                (!skipped).then(|| u.key())
             });
             occupants.all(|unit| passable_by(world, unit, other))
         });
