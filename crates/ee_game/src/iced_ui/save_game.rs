@@ -8,9 +8,7 @@ use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::menu::save_load::{
-    EE_SCREENS_SL_CANCEL_SAVE, EE_SCREENS_SL_DELETE, EE_SCREENS_SL_SAVE_GAME, EE_SCREENS_SL_SAVE_SCENARIO,
-};
+use crate::menu::save_load::{FileKind, SaveLoadEvent};
 
 /// Form and control IDs (`dbuiforms.csv` / `dbuicontrols.csv`).
 pub const FORM_SAVE_GAME: u32 = 3;
@@ -18,23 +16,12 @@ pub const CONTROL_FILE_LIST: u32 = 4;
 pub const CONTROL_SAVE_NAME: u32 = 5;
 /// The Delete, Save and Cancel buttons' controls and their control events (`dbuicontrolevents`).
 const BUTTONS: [(u32, u32); 3] = [(7, 12), (8, 14), (9, 16)];
-/// The file list's selection-changed event (`save_game_change_focused_file`).
-#[cfg_attr(test, allow(dead_code))]
-const LIST_SELECTION_EVENT: u32 = 20;
 
 /// The screen event of button `control` of form 3 as its factory made it (`EECreateGameEvent`): Save saves a scenario
 /// in the editor (the fixture's `click`, EE-SIM's; the form is model-backed).
-pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<u32> {
+pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<SaveLoadEvent> {
     let &(_, id) = BUTTONS.iter().find(|(c, _)| *c == control)?;
-    let event = crate::menu::save_load::save_load_event_for(id, game.screen_active, game.in_editor);
-    (event != 0).then_some(event)
-}
-
-/// The event the form's factory hung on its file list's selection change (the selected file's name into the name
-/// box: `EE_SCREENS_SL_DISPLAY_NEW_FILE`).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn list_selection_event() -> u32 {
-    crate::menu::save_load::save_load_event_for(LIST_SELECTION_EVENT, false, false)
+    SaveLoadEvent::of_control(id, game.screen_active, game.in_editor)
 }
 
 /// Apply a save row click before a possible Save in the same batch. A queued name change
@@ -87,8 +74,8 @@ pub enum Action {
     SetEditText { control: u32, text: String },
     /// Select a row on the save model.
     SelectLine { form: u32, control: u32, line: u32 },
-    /// Dispatch a `menu::save_load` event (`EE_SCREENS_SL_*`).
-    Event(u32),
+    /// A button.
+    Event(SaveLoadEvent),
 }
 
 /// Snapshot of the save dialog's labels, file list, and current edit text (read on the UI thread).
@@ -203,12 +190,8 @@ impl SaveGameDialog {
         self.snapshot.selected
     }
 
-    fn save_event(&self) -> u32 {
-        if self.snapshot.in_editor {
-            EE_SCREENS_SL_SAVE_SCENARIO
-        } else {
-            EE_SCREENS_SL_SAVE_GAME
-        }
+    fn save_event(&self) -> SaveLoadEvent {
+        SaveLoadEvent::Save(FileKind::of(self.snapshot.in_editor))
     }
 
     /// Processes a widget message; returns actions for the UI thread.
@@ -232,9 +215,9 @@ impl SaveGameDialog {
                 }
                 actions
             }
-            Message::Delete => vec![Action::Event(EE_SCREENS_SL_DELETE)],
+            Message::Delete => vec![Action::Event(SaveLoadEvent::Delete)],
             Message::Save => vec![Action::Event(self.save_event())],
-            Message::Cancel => vec![Action::Event(EE_SCREENS_SL_CANCEL_SAVE)],
+            Message::Cancel => vec![Action::Event(SaveLoadEvent::CancelSave)],
         }
     }
 

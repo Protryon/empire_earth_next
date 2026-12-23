@@ -45,7 +45,7 @@ struct Driver {
     labels: BTreeMap<u32, usize>,
     combo: u32,
     backgrounds: BTreeMap<(u32, i32), Vec<u8>>,
-    triggers: Vec<u32>,
+    triggers: Vec<IntroEvent>,
     // carried
     live: i32,
     file: Option<Vec<u8>>,
@@ -67,27 +67,32 @@ fn hash(salt: u32, text: &[u8]) -> u32 {
     text.iter().fold(salt, |h, &b| h.wrapping_mul(31).wrapping_add(b as u32))
 }
 
-fn event_name(event: u32) -> &'static str {
+fn campaign_name(event: CampaignEvent) -> &'static str {
     match event {
-        EE_SCREENS_CS_OPEN => "class EEUIECSSEFormOpen",
-        EE_SCREENS_CS_CLOSE => "class EEUIECSSEFormClose",
-        EE_SCREENS_CS_SELECT_CAMPAIGN => "class EEUIECSSESelectCampaign",
-        EE_SCREENS_CS_SELECT_SCENARIO => "class EEUIECSSESelectScenario",
-        EE_SCREENS_CS_DIFFICULTY => "class EEUIECSSESelectDifficultyLevel",
-        EE_SCREENS_CS_START => "class EEUIECSSEStartScenario",
-        EE_SCREENS_CS_BACK => "class EEUIECSSEBack",
-        EE_SCREENS_SI_OPEN => "class EEUIESIEOpen",
-        EE_SCREENS_SI_CLOSE => "class EEUIESIEClose",
-        EE_SCREENS_SI_BACK => "class EEUIESIEBack",
-        EE_SCREENS_SI_BRIEFING => "class EEUIESIEBriefing",
-        EE_SCREENS_SI_HINTS => "class EEUIESIEHints",
-        EE_SCREENS_SI_HISTORY => "class EEUIESIEHistory",
-        EE_SCREENS_SI_MAP => "class EEUIESIEMap",
-        EE_SCREENS_SI_MOVIE => "class EEUIESIEMovie",
-        EE_SCREENS_SI_SOUND_OVER => "class EEUIESIESoundOver",
-        EE_SCREENS_SI_START => "class EEUIESIEStart",
-        EE_SCREENS_SI_MOUSE => "class EEUISIEMouse",
-        _ => panic!("event {event:#x}"),
+        CampaignEvent::Open => "class EEUIECSSEFormOpen",
+        CampaignEvent::Close => "class EEUIECSSEFormClose",
+        CampaignEvent::SelectCampaign => "class EEUIECSSESelectCampaign",
+        CampaignEvent::SelectScenario => "class EEUIECSSESelectScenario",
+        CampaignEvent::Difficulty => "class EEUIECSSESelectDifficultyLevel",
+        CampaignEvent::Start => "class EEUIECSSEStartScenario",
+        CampaignEvent::Back => "class EEUIECSSEBack",
+        CampaignEvent::MessageClosed => panic!("the callback has no event object"),
+    }
+}
+
+fn intro_name(event: IntroEvent) -> &'static str {
+    match event {
+        IntroEvent::Open => "class EEUIESIEOpen",
+        IntroEvent::Close => "class EEUIESIEClose",
+        IntroEvent::Back => "class EEUIESIEBack",
+        IntroEvent::Briefing => "class EEUIESIEBriefing",
+        IntroEvent::Hints => "class EEUIESIEHints",
+        IntroEvent::History => "class EEUIESIEHistory",
+        IntroEvent::Map => "class EEUIESIEMap",
+        IntroEvent::Movie => "class EEUIESIEMovie",
+        IntroEvent::SoundOver => "class EEUIESIESoundOver",
+        IntroEvent::Start => "class EEUIESIEStart",
+        IntroEvent::Mouse => "class EEUISIEMouse",
     }
 }
 
@@ -212,12 +217,12 @@ impl CampaignHost for Driver {
         self.show(6, true);
         self.show(5, true);
     }
-    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32) {
+    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: CampaignEvent) {
         let trigger = match trigger {
             CampaignTrigger::SelectionChanged => 0x3eb,
             CampaignTrigger::ButtonUp => 0x3f0,
         };
-        self.line(&format!("trigger {control} {trigger} {}", event_name(event)));
+        self.line(&format!("trigger {control} {trigger} {}", campaign_name(event)));
     }
     fn clear_scenarios(&mut self) {
         self.line("listclear 2");
@@ -437,12 +442,12 @@ impl IntroHost for Driver {
             }
         }
     }
-    fn post_event(&mut self, event: u32, world: &mut World) {
-        self.line(&format!("postevent {} 999", event_name(event)));
+    fn post_event(&mut self, event: IntroEvent, world: &mut World) {
+        self.line(&format!("postevent {} 999", intro_name(event)));
         let state = self.state.clone();
-        assert!(dispatch(self, &state, event, world));
+        intro_event(self, &state, event, world);
     }
-    fn queue_event(&mut self, event: u32) {
+    fn queue_event(&mut self, event: IntroEvent) {
         self.triggers.push(event);
     }
     fn open_scenario_load(&mut self, _: &mut World) {
@@ -558,26 +563,33 @@ fn tokens(line: &[u8]) -> Vec<Token> {
     out
 }
 
-const KINDS: [u32; 19] = [
-    EE_SCREENS_CS_OPEN,
-    EE_SCREENS_CS_SELECT_CAMPAIGN,
-    EE_SCREENS_CS_SELECT_SCENARIO,
-    EE_SCREENS_CS_DIFFICULTY,
-    EE_SCREENS_CS_START,
-    EE_SCREENS_CS_BACK,
-    EE_SCREENS_CS_CLOSE,
-    EE_SCREENS_CS_CLOSE_CALLBACK,
-    EE_SCREENS_SI_OPEN,
-    EE_SCREENS_SI_CLOSE,
-    EE_SCREENS_SI_BACK,
-    EE_SCREENS_SI_BRIEFING,
-    EE_SCREENS_SI_HINTS,
-    EE_SCREENS_SI_HISTORY,
-    EE_SCREENS_SI_MAP,
-    EE_SCREENS_SI_MOVIE,
-    EE_SCREENS_SI_SOUND_OVER,
-    EE_SCREENS_SI_START,
-    EE_SCREENS_SI_MOUSE,
+/// An event of one of the two forms.
+#[derive(Clone, Copy)]
+enum Kind {
+    Campaign(CampaignEvent),
+    Intro(IntroEvent),
+}
+
+const KINDS: [Kind; 19] = [
+    Kind::Campaign(CampaignEvent::Open),
+    Kind::Campaign(CampaignEvent::SelectCampaign),
+    Kind::Campaign(CampaignEvent::SelectScenario),
+    Kind::Campaign(CampaignEvent::Difficulty),
+    Kind::Campaign(CampaignEvent::Start),
+    Kind::Campaign(CampaignEvent::Back),
+    Kind::Campaign(CampaignEvent::Close),
+    Kind::Campaign(CampaignEvent::MessageClosed),
+    Kind::Intro(IntroEvent::Open),
+    Kind::Intro(IntroEvent::Close),
+    Kind::Intro(IntroEvent::Back),
+    Kind::Intro(IntroEvent::Briefing),
+    Kind::Intro(IntroEvent::Hints),
+    Kind::Intro(IntroEvent::History),
+    Kind::Intro(IntroEvent::Map),
+    Kind::Intro(IntroEvent::Movie),
+    Kind::Intro(IntroEvent::SoundOver),
+    Kind::Intro(IntroEvent::Start),
+    Kind::Intro(IntroEvent::Mouse),
 ];
 
 #[test]
@@ -663,25 +675,32 @@ fn replays_the_cpp_golden() {
         d.out = vec![lines[a].to_vec()];
         if kind == 19 {
             for id in 0..140u32 {
-                let code = scenario_intro_event_for(id);
-                if code != 0 {
-                    d.line(&format!("factory {id} {}", event_name(code)));
+                if let Some(event) = IntroEvent::of_control(id) {
+                    d.line(&format!("factory {id} {}", intro_name(event)));
                 }
                 match id {
-                    7 => d.line(&format!("formfactory 7 {}", event_name(EE_SCREENS_SI_OPEN))),
-                    10 => d.line(&format!("formfactory 10 {}", event_name(EE_SCREENS_SI_CLOSE))),
+                    7 => d.line(&format!("formfactory 7 {}", intro_name(IntroEvent::Open))),
+                    10 => d.line(&format!("formfactory 10 {}", intro_name(IntroEvent::Close))),
                     _ => {}
                 }
             }
         } else {
-            if kind != 7 {
-                d.line(&format!("event {}", event_name(KINDS[kind])));
+            match KINDS[kind] {
+                Kind::Campaign(event) => {
+                    if event != CampaignEvent::MessageClosed {
+                        d.line(&format!("event {}", campaign_name(event)));
+                    }
+                    campaign_event(&mut d, event, sim_world);
+                }
+                Kind::Intro(event) => {
+                    d.line(&format!("event {}", intro_name(event)));
+                    let state = d.state.clone();
+                    intro_event(&mut d, &state, event, sim_world);
+                }
             }
-            let state = d.state.clone();
-            assert!(dispatch(&mut d, &state, KINDS[kind], sim_world));
         }
         for code in std::mem::take(&mut d.triggers) {
-            d.line(&format!("totrigger {} 19", event_name(code)));
+            d.line(&format!("totrigger {} 19", intro_name(code)));
         }
         let intro_file = d.file.clone().unwrap_or_default();
         let result = cat(&[

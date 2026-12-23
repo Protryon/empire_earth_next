@@ -6,57 +6,59 @@
 
 use crate::iced_ui::nav::Model;
 use crate::menu::campaign_model::{CampaignList, Field};
-// ---- the events (EEScreenEvent::mEvent; the editor is form 24)
 
-pub const EE_SCREENS_CE_OPEN: u32 = 0x1801;
-/// The form's close event and the name box's change: nothing (the original's shared `return 0`).
-pub const EE_SCREENS_CE_CLOSE: u32 = 0x1802;
-pub const EE_SCREENS_CE_ADD_SCENARIO: u32 = 0x1803;
-pub const EE_SCREENS_CE_REMOVE_SCENARIO: u32 = 0x1804;
-pub const EE_SCREENS_CE_MOVE_UP: u32 = 0x1805;
-pub const EE_SCREENS_CE_MOVE_DOWN: u32 = 0x1806;
-pub const EE_SCREENS_CE_SAVE: u32 = 0x1807;
-/// The save posted by [`EE_SCREENS_CE_SAVE`] (it runs on form 24: the original's event held the form).
-pub const EE_SCREENS_CE_SAVE_CONTINUED: u32 = 0x1808;
-pub const EE_SCREENS_CE_SELECTED: u32 = 0x1809;
-/// The password box's Enter and the password page's OK.
-pub const EE_SCREENS_CE_PASSWORD: u32 = 0x180a;
-pub const EE_SCREENS_CE_DELETE: u32 = 0x180b;
-pub const EE_SCREENS_CE_NEW: u32 = 0x180c;
-pub const EE_SCREENS_CE_MAIN_SCREEN: u32 = 0x180d;
-pub const EE_SCREENS_CE_EDITOR: u32 = 0x180e;
-pub const EE_SCREENS_CE_NAME_CHANGED: u32 = 0x180f;
-/// The questions' answers (the host's callbacks, on the question's form).
-pub const EE_SCREENS_CE_SAVE_BEFORE_OPEN: u32 = 0x1810;
-pub const EE_SCREENS_CE_DISCARD_BEFORE_OPEN: u32 = 0x1811;
-pub const EE_SCREENS_CE_SAVE_BEFORE_NEW: u32 = 0x1812;
-pub const EE_SCREENS_CE_DISCARD_BEFORE_NEW: u32 = 0x1813;
-pub const EE_SCREENS_CE_SAVE_BEFORE_MAIN: u32 = 0x1814;
-pub const EE_SCREENS_CE_SHOW_MAIN: u32 = 0x1815;
-pub const EE_SCREENS_CE_SAVE_BEFORE_EDITOR: u32 = 0x1816;
-pub const EE_SCREENS_CE_SHOW_EDITOR: u32 = 0x1817;
-pub const EE_SCREENS_CE_DELETE_YES: u32 = 0x1818;
-
-pub fn is_campaign_editor_event(event: u32) -> bool {
-    (EE_SCREENS_CE_OPEN..=EE_SCREENS_CE_DELETE_YES).contains(&event)
+crate::menu::menu_event::screen_events! {
+    /// The editor's events (form 24).
+    pub enum CampaignEditorEvent {
+        Open = 0x1801,
+        Close = 0x1802,
+        AddScenario = 0x1803,
+        RemoveScenario = 0x1804,
+        MoveUp = 0x1805,
+        MoveDown = 0x1806,
+        Save = 0x1807,
+        /// Posted by `Save`, which shows a wait message first.
+        SaveContinued = 0x1808,
+        SelectCampaign = 0x1809,
+        /// The password box's Enter and the password page's OK.
+        Password = 0x180a,
+        Delete = 0x180b,
+        New = 0x180c,
+        ToMain = 0x180d,
+        ToEditor = 0x180e,
+        NameChanged = 0x180f,
+        /// The answers to the editor's questions, from here on.
+        SaveBeforeOpen = 0x1810,
+        DiscardBeforeOpen = 0x1811,
+        SaveBeforeNew = 0x1812,
+        DiscardBeforeNew = 0x1813,
+        SaveBeforeMain = 0x1814,
+        DiscardBeforeMain = 0x1815,
+        SaveBeforeEditor = 0x1816,
+        DiscardBeforeEditor = 0x1817,
+        DeleteYes = 0x1818,
+    }
 }
 
-/// The control event ids (`dbuicontrolevents` 190..202, `EECreateCampaignEditorEvent`) to their codes; 0 for another.
-pub fn event_for_control(id: u32) -> u32 {
-    match id {
-        190 => EE_SCREENS_CE_ADD_SCENARIO,
-        191 => EE_SCREENS_CE_DELETE,
-        192 => EE_SCREENS_CE_NAME_CHANGED,
-        193 => EE_SCREENS_CE_SAVE,
-        194 => EE_SCREENS_CE_SELECTED,
-        195 => EE_SCREENS_CE_MOVE_UP,
-        196 => EE_SCREENS_CE_MOVE_DOWN,
-        197 => EE_SCREENS_CE_REMOVE_SCENARIO,
-        198 => EE_SCREENS_CE_MAIN_SCREEN,
-        199 => EE_SCREENS_CE_EDITOR,
-        200 | 201 => EE_SCREENS_CE_PASSWORD,
-        202 => EE_SCREENS_CE_NEW,
-        _ => 0,
+impl CampaignEditorEvent {
+    /// The event of a control event id (`dbuicontrolevents` 190..202, `EECreateCampaignEditorEvent`).
+    #[cfg(test)]
+    pub(crate) fn of_control(id: u32) -> Option<Self> {
+        Some(match id {
+            190 => Self::AddScenario,
+            191 => Self::Delete,
+            192 => Self::NameChanged,
+            193 => Self::Save,
+            194 => Self::SelectCampaign,
+            195 => Self::MoveUp,
+            196 => Self::MoveDown,
+            197 => Self::RemoveScenario,
+            198 => Self::ToMain,
+            199 => Self::ToEditor,
+            200 | 201 => Self::Password,
+            202 => Self::New,
+            _ => return None,
+        })
     }
 }
 
@@ -552,21 +554,22 @@ fn ask<H: CampaignEditorHost + ?Sized>(h: &mut H, prompt: CampaignPrompt) {
     h.question(prompt, &text);
 }
 
-/// One of the editor's events; `None` for another form's, else its `ProcessEvent` result (a callback's is 0).
-pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    if !is_campaign_editor_event(event) {
-        return None;
-    }
-    Some(match event {
-        EE_SCREENS_CE_OPEN => {
+/// One of the editor's events: its `ProcessEvent` result (a question's answer is 0).
+pub fn dispatch<H: CampaignEditorHost + ?Sized>(
+    h: &mut H,
+    event: CampaignEditorEvent,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
+    match event {
+        CampaignEditorEvent::Open => {
             h.fill_backgrounds(true);
             h.reset(sim_world);
             let r = new_campaign(h, sim_world);
             refresh(h, sim_world);
             r
         }
-        EE_SCREENS_CE_ADD_SCENARIO | EE_SCREENS_CE_REMOVE_SCENARIO => {
-            let changed = if event == EE_SCREENS_CE_ADD_SCENARIO {
+        CampaignEditorEvent::AddScenario | CampaignEditorEvent::RemoveScenario => {
+            let changed = if event == CampaignEditorEvent::AddScenario {
                 selected_scenario(h, AVAILABLE_LIST).is_some_and(|name| h.add_scenario(&name))
             } else {
                 selected_scenario(h, SCENARIOS_LIST).is_some_and(|name| h.remove_scenario(&name))
@@ -578,8 +581,8 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
                 1
             }
         }
-        EE_SCREENS_CE_MOVE_UP | EE_SCREENS_CE_MOVE_DOWN => {
-            let delta = if event == EE_SCREENS_CE_MOVE_UP { -1 } else { 1 };
+        CampaignEditorEvent::MoveUp | CampaignEditorEvent::MoveDown => {
+            let delta = if event == CampaignEditorEvent::MoveUp { -1 } else { 1 };
             match selected_scenario(h, SCENARIOS_LIST) {
                 Some(name) if h.move_scenario(&name, delta) && move_selection(h, delta) => {
                     refresh(h, sim_world);
@@ -588,20 +591,20 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
                 _ => 1,
             }
         }
-        EE_SCREENS_CE_SAVE => {
+        CampaignEditorEvent::Save => {
             // Please wait, and the save posted (it runs after the message shows)
             let text = h.string(IDS_PLEASE_WAIT);
             h.message(&text, false);
             h.post_save_continuation();
             0
         }
-        EE_SCREENS_CE_SAVE_CONTINUED => {
+        CampaignEditorEvent::SaveContinued => {
             if read_form(h) {
                 if !h.save(sim_world) {
                     // the error's message closes the wait message
                     let text = h.error();
                     h.none_found(&text);
-                    return Some(0);
+                    return 0;
                 }
                 show_list(h, CampaignList::Campaigns, FILE_LIST, sim_world);
             }
@@ -609,7 +612,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             h.close_screen();
             0
         }
-        EE_SCREENS_CE_SELECTED => {
+        CampaignEditorEvent::SelectCampaign => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::Open);
                 0
@@ -617,7 +620,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
                 open_campaign(h, sim_world)
             }
         }
-        EE_SCREENS_CE_PASSWORD => {
+        CampaignEditorEvent::Password => {
             if let Some(password) = read_edit(h, PASSWORD_EDIT, true) {
                 read_form(h);
                 h.set_field(Field::Password, &password);
@@ -625,7 +628,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             3
         }
-        EE_SCREENS_CE_DELETE => {
+        CampaignEditorEvent::Delete => {
             if selected_campaign(h).is_some() {
                 ask(h, CampaignPrompt::Delete);
             } else {
@@ -634,7 +637,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             0
         }
-        EE_SCREENS_CE_NEW => {
+        CampaignEditorEvent::New => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::New);
                 0
@@ -642,7 +645,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
                 new_campaign(h, sim_world)
             }
         }
-        EE_SCREENS_CE_MAIN_SCREEN => {
+        CampaignEditorEvent::ToMain => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::Main);
             } else {
@@ -650,7 +653,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             0
         }
-        EE_SCREENS_CE_EDITOR => {
+        CampaignEditorEvent::ToEditor => {
             if unsaved(h) {
                 ask(h, CampaignPrompt::Editor);
             } else {
@@ -658,7 +661,7 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             0
         }
-        EE_SCREENS_CE_SAVE_BEFORE_OPEN => {
+        CampaignEditorEvent::SaveBeforeOpen => {
             // a save that adds a file to the list moves the selection down a line first
             let count = h.list_count(FILE_LIST);
             if save_now(h, sim_world) == 0 {
@@ -671,41 +674,41 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             0
         }
-        EE_SCREENS_CE_DISCARD_BEFORE_OPEN => {
+        CampaignEditorEvent::DiscardBeforeOpen => {
             open_campaign(h, sim_world);
             0
         }
-        EE_SCREENS_CE_SAVE_BEFORE_NEW => {
+        CampaignEditorEvent::SaveBeforeNew => {
             if save_now(h, sim_world) == 0 {
                 new_campaign(h, sim_world);
             }
             0
         }
-        EE_SCREENS_CE_DISCARD_BEFORE_NEW => {
+        CampaignEditorEvent::DiscardBeforeNew => {
             new_campaign(h, sim_world);
             0
         }
-        EE_SCREENS_CE_SAVE_BEFORE_MAIN => {
+        CampaignEditorEvent::SaveBeforeMain => {
             if save_now(h, sim_world) == 0 {
                 h.close_screen();
             }
             0
         }
-        EE_SCREENS_CE_SHOW_MAIN => {
+        CampaignEditorEvent::DiscardBeforeMain => {
             h.close_screen();
             0
         }
-        EE_SCREENS_CE_SAVE_BEFORE_EDITOR => {
+        CampaignEditorEvent::SaveBeforeEditor => {
             if save_now(h, sim_world) == 0 {
                 h.launch_scenario_editor(sim_world);
             }
             0
         }
-        EE_SCREENS_CE_SHOW_EDITOR => {
+        CampaignEditorEvent::DiscardBeforeEditor => {
             h.launch_scenario_editor(sim_world);
             0
         }
-        EE_SCREENS_CE_DELETE_YES => {
+        CampaignEditorEvent::DeleteYes => {
             // the selected file deleted, the next selection opened (or a new campaign); the error shown
             // (the error is the delete's, empty when nothing was selected)
             let deleted = selected_campaign(h).map(|name| h.delete(&name));
@@ -721,9 +724,8 @@ pub fn dispatch<H: CampaignEditorHost + ?Sized>(h: &mut H, event: u32, sim_world
             }
             0
         }
-        // the close event and the name's change
-        _ => 0,
-    })
+        CampaignEditorEvent::Close | CampaignEditorEvent::NameChanged => 0,
+    }
 }
 
 #[cfg(test)]
@@ -734,13 +736,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn events() {
-        assert!(is_campaign_editor_event(EE_SCREENS_CE_OPEN) && is_campaign_editor_event(EE_SCREENS_CE_DELETE_YES));
-        assert!(!is_campaign_editor_event(0x1800) && !is_campaign_editor_event(0x1819));
-        assert_eq!(event_for_control(189), 0);
-        assert_eq!(event_for_control(200), EE_SCREENS_CE_PASSWORD);
-        assert_eq!(event_for_control(201), EE_SCREENS_CE_PASSWORD);
-        assert_eq!(event_for_control(203), 0);
+    fn the_control_table() {
+        assert_eq!(CampaignEditorEvent::of_control(189), None);
+        assert_eq!(CampaignEditorEvent::of_control(200), Some(CampaignEditorEvent::Password));
+        assert_eq!(CampaignEditorEvent::of_control(201), Some(CampaignEditorEvent::Password));
+        assert_eq!(CampaignEditorEvent::of_control(203), None);
     }
 
     #[test]

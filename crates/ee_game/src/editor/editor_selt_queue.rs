@@ -46,12 +46,12 @@ impl Inbox {
         self.messages.recv().ok()
     }
 
+    #[cfg(test)]
     pub(crate) fn receive(&self) -> Option<Command> {
         self.messages.try_recv().ok()
     }
 
-    /// Remove the sender before draining any references still in the queue.
-    /// A concurrent post either gets drained or returns its payload to the caller.
+    /// Take no more commands. What is still queued goes with the inbox, and a later post returns its command.
     pub(crate) fn close(&self) {
         REGISTRY.lock().unwrap().senders.remove(&self.id);
     }
@@ -81,6 +81,8 @@ pub(crate) fn drain(id: LoaderId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::game_actions::ActionKind;
+    use crate::gamecpp::game_actions_cpp_host::GameAction;
 
     #[test]
     fn closed_and_stale_handles_return_the_message_to_its_owner() {
@@ -91,8 +93,10 @@ mod tests {
         old.close();
         let next = Inbox::new();
         assert_ne!(id, next.id());
-        let stale = send(id, Command::Job(LoadJob::ShowLoaded(8)));
-        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(8)))));
+        let load = GameAction::new(ActionKind::ResetPlayers);
+        let held = load.handle();
+        let stale = send(id, Command::Job(LoadJob::ShowLoaded(load)));
+        assert!(matches!(stale, Err(Command::Job(LoadJob::ShowLoaded(load))) if load.handle() == held));
         assert!(matches!(old.receive(), Some(Command::Job(LoadJob::PostEvent(e))) if e == event));
         assert!(old.receive().is_none() && next.receive().is_none());
         drain(id);
