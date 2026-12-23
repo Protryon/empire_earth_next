@@ -415,7 +415,7 @@ impl<'a, 'view> ScenarioEdit<'a, 'view> {
         state: &mut super::run_state::EeScenarioRunState,
         phase: super::group_orders::PatrolPhase,
         destination: [f32; 2],
-    ) -> Option<(u64, [f32; 2], super::group_orders::PatrolPhase)> {
+    ) -> Option<(crate::ids::PatrolGroupId, [f32; 2], super::group_orders::PatrolPhase)> {
         phase.advance(self.world, state, destination)
     }
 

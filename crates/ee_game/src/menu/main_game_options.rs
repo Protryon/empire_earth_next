@@ -109,7 +109,7 @@ impl Default for MainGameOptions {
 pub trait OptionsHost {
     fn pause(&mut self);
     fn return_to_editor(&mut self);
-    fn toggle_user_pause(&mut self, world: &mut ee_sim::World);
+    fn toggle_user_pause(&mut self);
     fn request_pause(&mut self);
     fn open_scenario_load(&mut self, world: &mut ee_sim::World);
     fn show_briefing(&mut self, world: &mut ee_sim::World);
@@ -257,7 +257,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         OptionsEvent::Pause => {
             if h.ticks_processed(sim_world) > 0 {
                 if h.is_server(sim_world) {
-                    h.toggle_user_pause(sim_world);
+                    h.toggle_user_pause();
                 } else {
                     h.request_pause();
                 }

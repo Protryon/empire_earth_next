@@ -1,5 +1,35 @@
 # Classic AI campaign
 
+## Stone shortages at working mines
+
+We tested [wooden towers](CLASSIC_WOODEN_TOWERS.md) when a
+regular guard request lacked stone. On 16 new maps three of seven
+towers fired. Buying the separate range upgrade helped the economy
+on one map, but across the four affected towns Classic still lost
+26 more citizens. No one died near the first sites in the next ten
+minutes even without the towers. Keep the normal range upgrade
+and leave this substitution off.
+
+## Workers near an attack offshore
+
+Classic now checks [the ship's range](CLASSIC_COASTAL_CREWS.md)
+before recalling a distant worker after a hit on a boat. In 16 maps,
+the first changed orders left 59 workers on the job. Over ten minutes
+they deposited 3,258 resources instead of 2,763 and lost one worker
+instead of two. Full games added 37 workers and 18,292 deposits but
+cost eight more citizens and 65 more soldiers. One win slipped past
+the 150-minute cutoff to 158:02.
+
+## Buying one substitute defender
+
+In three selected towns, [a cheaper backup unit](CLASSIC_BACKUP_DEFENDERS.md)
+helped two players avoid heavy losses. On 16 new maps Classic paid
+for all 32 additional requests, yet the observations with no soldiers
+under threat barely changed, from 142 to 141. The same two towns
+won. Citizen combat deaths rose by 20. We left this policy off.
+Ranking individual replacements by time to earn their price again
+changed only one of 141 observed choices.
+
 ## Keeping workers on the job under tower cover
 
 From Copper, [towers can handle a small raid](CLASSIC_TOWER_CREWS.md)

@@ -2,6 +2,7 @@
 //! the game registry until destruction. Lookups clone the Arc before invoking any event or keyboard code.
 //! Database keys and form-local copies use the system keyboard and delegate events to the form host.
 
+use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::ResultCode as _;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -93,7 +94,7 @@ struct HotKeyState {
     just_pressed: Option<UiEvent>,
     just_unpressed: Option<UiEvent>,
     pressed: Option<UiEvent>,
-    form: usize,
+    form: Option<FormKey>,
     modifier_state: u32,
     key_count: u32,
     enabled: bool,
@@ -135,7 +136,7 @@ impl EeUiHotKey {
     }
 
     /// Bind a temporary shortcut before publishing its key to the form.
-    pub fn create_bound(host: &'static dyn HotKeyHost, form: usize, scan: ScanCode) -> HotKey {
+    pub fn create_bound(host: &'static dyn HotKeyHost, form: Option<FormKey>, scan: ScanCode) -> HotKey {
         let key = Self::new_detached(host);
         key.set_form(form);
         key.set_key(scan.0);
@@ -143,7 +144,7 @@ impl EeUiHotKey {
     }
 
     /// Copies `other` into a new detached `EeUiHotKey` bound to `form`.
-    pub fn copy_detached(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: usize) -> HotKeyRef {
+    pub fn copy_detached(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: Option<FormKey>) -> HotKeyRef {
         let (key, modifiers) = {
             let o = other.lock();
             (o.key, o.modifiers)
@@ -170,7 +171,7 @@ impl EeUiHotKey {
     }
 
     /// Copies `other` into a new `EeUiHotKey` registered in the game registry, returning its key.
-    pub fn create_copy(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: usize) -> HotKey {
+    pub fn create_copy(host: &'static dyn HotKeyHost, other: &EeUiHotKey, form: Option<FormKey>) -> HotKey {
         let hk = Self::copy_detached(host, other, form);
         register(hk)
     }
@@ -241,11 +242,11 @@ impl EeUiHotKey {
         self.lock().modifiers[slot]
     }
 
-    pub fn form(&self) -> usize {
+    pub fn form(&self) -> Option<FormKey> {
         self.lock().form
     }
 
-    pub fn set_form(&self, form: usize) {
+    pub fn set_form(&self, form: Option<FormKey>) {
         self.lock().form = form;
     }
 
@@ -271,7 +272,7 @@ impl EeUiHotKey {
 
     /// Snapshot of all fields for the golden digest test.
     #[cfg(test)]
-    pub(crate) fn snapshot(&self) -> (usize, [usize; 3], [usize; 4], usize, u32, u32, bool, bool) {
+    pub(crate) fn snapshot(&self) -> Snapshot {
         let r = self.lock();
         (
             r.key,
@@ -286,6 +287,10 @@ impl EeUiHotKey {
         )
     }
 }
+
+/// A hot key's key, modifiers, events, form, modifier state, key count and flags.
+#[cfg(test)]
+type Snapshot = (usize, [usize; 3], [usize; 4], Option<FormKey>, u32, u32, bool, bool);
 
 /// One event member.
 struct Slot<'a>(&'a EeUiHotKey, HotKeyEvent);

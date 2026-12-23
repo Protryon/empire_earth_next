@@ -28,7 +28,7 @@ pub(crate) fn unit_stranded(world: &mut crate::World, unit: UnitHandle) {
     if let Some(note) = scope.as_mut() {
         note.word(super::LiveUnit(unit.into()).select_in(world).map_or(0xffff_fffe, |u| u.id()));
     }
-    Stranded { player, unit: unit.raw_u64() }.apply_in(world);
+    Stranded { player, unit: Some(unit) }.apply_in(world);
     if let Some(note) = scope {
         note.finish_event(world);
     }

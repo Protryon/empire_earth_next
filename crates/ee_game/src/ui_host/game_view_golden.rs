@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::hud::hud_views::with_test_world;
+use crate::lobby::lobby_form::{EeScreensLobbyPlayerRecord, LobbyPlayer};
 use crate::ui_host::game_cpp::Fake;
 
 /// A group's record as the driver printed it (only the group's fields are filled, the rest are 0), in its C layout.
@@ -219,10 +220,9 @@ impl Sample {
     fn slot(&self, index: u32) -> Fake {
         let mut f = Fake::default();
         if let Some((kind, local, name)) = self.slots.get(&index) {
-            f.answer("options_player", &[1])
-                .answer("lp_kind", &[(*kind).into()])
-                .answer("lp_is_local", &[(*local).into()]);
-            f.text("lp_name", name);
+            f.answer("options_player", &[1]);
+            let r = EeScreensLobbyPlayerRecord { kind: *kind, is_local: *local, ..Default::default() };
+            f.players.push_back(LobbyPlayer { r, name: name.clone() });
         }
         f
     }

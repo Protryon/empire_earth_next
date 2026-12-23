@@ -437,7 +437,12 @@ impl Effect {
                 return Some(Answer { trigger, event });
             }
             Effect::Start(action) => {
-                crate::units::uai_fwd_view::start_action(owner, unit, i64::from(action), sim_world);
+                crate::units::uai_fwd_view::start_action(
+                    owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    i64::from(action),
+                    sim_world,
+                );
             }
             Effect::Changed(change) => change.deliver(owner, sim_world),
             Effect::DropGoals => {
@@ -474,7 +479,7 @@ mod tests {
         unit.complex.mNextTriggerTime = u32::MAX;
         let goal = crate::units::goal_obj::goal_new_in(&mut world, 6, false, 12);
         unit.complex.mGoalState = Some(goal);
-        let (id, _) = world.units_mut().insert(unit, true);
+        let (id, _) = world.units_mut().insert_unit(unit, true);
         let read = |w: &crate::World| AIUnit::read(w, crate::world::UnitView::from_world_id(w, id).unwrap());
         let first = read(&world);
         assert_eq!(first.id, 55);
@@ -488,7 +493,7 @@ mod tests {
     #[test]
     fn gather_inactivity_does_not_reuse_a_previous_action() {
         let mut world = crate::World::new();
-        let (id, object) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (id, object) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         assert_eq!(inactive_action(&world, world.units().get(id).unwrap().complex.mGoalState), None);
         let goal = crate::units::goal_obj::goal_new_in(&mut world, crate::units::gather::GOAL_GATHER, false, 0);
@@ -515,7 +520,7 @@ mod tests {
     #[test]
     fn condition_uses_live_id_but_step_keeps_initial_id_even_after_removal() {
         let mut world = crate::World::new();
-        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (key, handle) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         let unit = world.units_mut().get_mut(key).unwrap();
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         unit.rts.mUnitID = 25;
@@ -552,9 +557,9 @@ mod tests {
         u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         u.rts.mUnitID = 17;
         u.complex.mNextTriggerTime = 0;
-        let (id, handle) = w.units_mut().insert(u, true);
+        let (id, handle) = w.units_mut().insert_unit(u, true);
         UnitEdit::Command(command).apply_in(w, handle);
-        (id, handle)
+        (id, handle.raw_u64())
     }
 
     fn triggered(ids: &[i64], target: u64) -> Trigger {

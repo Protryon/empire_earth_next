@@ -130,7 +130,7 @@ impl<C: Cpp> EditorHost for ManagerCall<'_, C> {
 
 /// `EEUIManager::CreateScenarioEditor`: the editor form on first use.
 pub(crate) fn create_editor(c: &mut impl Cpp, m: ManagerKey, sim_world: &mut ee_sim::World) {
-    if c.um_editor_form(m) == 0 {
+    if c.um_editor_form(m).is_none() {
         c.um_new_editor(m, sim_world);
     }
 }

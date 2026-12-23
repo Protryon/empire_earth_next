@@ -1,0 +1,5 @@
+seed,seat,policy,end_ms,first_change,ordered,fired,hits,enemies,upgrade,patches,first_build,first_crew,first_site,first_hit,observed_ms,old_site,new_site,old_all,new_all
+1105,1,stockreach,5670020,3666401,3,0,0,0,3812703,259/194/265,3665607,5,"59,80",,600000,0,0,0,0
+1108,1,stockreach,9000017,3252694,2,2,5,2,3362221,290/293,3251899,6,"71,83",3698805,600000,0,0,5,3
+1109,1,stockreach,9000017,3467209,1,1,79,8,4906790,227,3466414,3,"17,54",3857705,600000,0,0,5,1
+1116,1,stockreach,9000017,4378001,1,1,12,1,4515884,173,4377374,6,"99,56",5562233,600000,0,0,4,1

@@ -448,7 +448,7 @@ fn signal(message: u32, p1: i64, p2: i64, recorded: &[[i64; 5]]) -> Option<UiSig
 struct Nothing;
 
 impl game_event::Event for Nothing {
-    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, _: &mut World) -> i32 {
+    fn process(&self, _: Option<FormKey>, _: Option<crate::input::hotkeyobj::HotKey>, _: &mut World) -> i32 {
         0
     }
 }

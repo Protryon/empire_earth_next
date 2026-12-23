@@ -97,9 +97,9 @@ impl Session {
             unit.unit.mResourceAmount = 73;
             unit.complex.mCurrentResearch = 100000;
             unit.complex.mProductionTime = 123;
-            let (key, handle) = world.units_mut().insert(unit, false);
+            let (key, handle) = world.units_mut().insert_unit(unit, false);
             let bucket = &mut player.buckets[(id & 127) as usize];
-            bucket.first = handle as usize;
+            bucket.first = handle.raw();
             bucket.count = 1;
             key
         });
@@ -458,7 +458,12 @@ impl Session {
         });
         // Seed the original circle. The spell must remove it before adding the larger one.
         session.store.update(|sim_world| {
-            ee_sim::units::unit_calls::game::sight_here_in(&session.store, caster, true, sim_world)
+            ee_sim::units::unit_calls::game::sight_here_in(
+                &session.store,
+                ee_sim::ids::UnitHandle::from_u64(caster).unwrap(),
+                true,
+                sim_world,
+            )
         });
         session
     }

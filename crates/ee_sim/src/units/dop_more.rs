@@ -1,5 +1,6 @@
 //! Complex doppelganger models and the pre-0.201 foundation fix.
 
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::dm_dop::SavedImage;
 #[cfg(test)]
 use crate::units::dop_records::RecordEdit;
@@ -17,32 +18,32 @@ impl EeUnitsComplexDopFields {
 /// A retain only increments the holder count. Resolve both saved links and
 /// the tile together.
 struct RestoreImage;
-impl RecordUpdate for RestoreImage {
+impl RecordUpdate<u64> for RestoreImage {
     type Output = (Option<GraphicObjectHandle>, super::dm_dop::RestoredImage);
     fn apply(self, world: &mut crate::World, d: u64) -> Self::Output {
         use super::dm_body::Records;
         let saved = TakeImage.apply(world, d);
-        let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world).unwrap_or_default();
+        let unit = super::player_units::UnitQuery::WorldId(saved.unit).resolve(world);
         bind_source(world, d, unit);
         let player = world.player_at(i64::from(saved.player));
-        let (linked, image) = bind_viewer(world, d, player);
+        let (linked, image) = bind_viewer(world, d, PlayerHandle::from_u64(player));
         let model = saved.model.map(|index| GraphicObjectHandle::from_media_index(world.data(), index));
         (model, super::dm_dop::RestoredImage { linked, complex: image.complex })
     }
 }
 
-fn bind_source(world: &mut crate::World, d: u64, unit: u64) {
-    super::dm_dop::Links { unit: Some(unit), ..Default::default() }.apply(world, d);
-    if unit != 0 {
+fn bind_source(world: &mut crate::World, d: u64, unit: Option<UnitHandle>) {
+    super::dm_dop::Links { unit: Some(UnitHandle::opt_u64(unit)), ..Default::default() }.apply(world, d);
+    if unit.is_some() {
         let _ = super::step::UnitStep::for_tick(world, unit).retain();
     }
 }
 
-fn bind_viewer(world: &mut crate::World, d: u64, player: u64) -> (bool, super::dm_body::Image) {
+fn bind_viewer(world: &mut crate::World, d: u64, player: Option<PlayerHandle>) -> (bool, super::dm_body::Image) {
     use super::dm_body::Records;
-    super::dm_dop::Links { player: Some(player), ..Default::default() }.apply(world, d);
+    super::dm_dop::Links { player: Some(PlayerHandle::opt_u64(player)), ..Default::default() }.apply(world, d);
     let image = world.image(d);
-    let linked = image.unit != 0 && player != 0;
+    let linked = image.unit != 0 && player.is_some();
     if linked && !image.complex && image.tile != 0 {
         if let (Some(id), Some(map)) = (super::obj_fields::doppelganger_id(d), world.map_mut()) {
             if let Some(tile) =
@@ -65,12 +66,12 @@ pub(super) fn install_native(
     viewer: crate::ids::PlayerId,
     appearance: Option<EeUnitsComplexDopFields>,
 ) -> Result<Option<crate::ids::DoppelgangerId>, &'static str> {
-    use super::dop_records::{NewImage, RecordEdit};
+    use super::dop_records::{ImageEdit, NewImage};
     let map = world.map().ok_or("missing native image map")?;
     let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
-    let player = world.player(viewer).ok_or("missing native image viewer")?.as_handle();
+    let player = world.player(viewer).ok_or("missing native image viewer")?.handle();
     let Some(record) = world.units().get_by_saved(source) else { return Ok(None) };
-    let unit = record.as_handle();
+    let unit = record.key();
     if let Some(state) = appearance {
         let class = record.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("missing native image class")?;
         if !(1..=map.size()).contains(&i64::from(class.fields.mTileSize))
@@ -79,12 +80,12 @@ pub(super) fn install_native(
             return Err("invalid native image footprint");
         }
     }
-    let d = NewImage::Saved(appearance.is_some()).apply(world, 0).id;
+    let d = NewImage::Saved(appearance.is_some()).apply(world, None).id;
     super::dm_dop::Links { tile: Some(anchor), ..Default::default() }.apply(world, d);
     bind_source(world, d, unit);
-    bind_viewer(world, d, player);
+    bind_viewer(world, d, Some(player));
     if let Some(state) = appearance {
-        RecordEdit::Model(state).apply(world, d);
+        ImageEdit::Model(state).apply(world, d);
         PlaceModel { model: GraphicObjectHandle::NONE, last: u32::MAX }
             .apply(world, d)
             .ok_or("missing native image")?;
@@ -95,7 +96,7 @@ pub(super) fn install_native(
 /// Read both serialized links while clearing the saved model index. A failed
 /// repair must never unload an integer index as if it were a live model.
 struct TakeImage;
-impl RecordUpdate for TakeImage {
+impl RecordUpdate<u64> for TakeImage {
     type Output = SavedImage;
     fn apply(self, world: &mut crate::World, target: u64) -> SavedImage {
         let Some(d) = doppelganger_id(target).and_then(|id| world.doppelganger_mut(id)) else {
@@ -117,7 +118,7 @@ struct PlaceModel {
     last: u32,
 }
 
-impl RecordUpdate for PlaceModel {
+impl RecordUpdate<u64> for PlaceModel {
     type Output = Option<(bool, i32, i32)>;
     fn apply(self, world: &mut crate::World, target: u64) -> Self::Output {
         let d = world.doppelganger_mut(doppelganger_id(target)?)?;

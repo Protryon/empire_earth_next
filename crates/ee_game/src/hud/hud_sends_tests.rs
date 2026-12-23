@@ -54,7 +54,7 @@ fn the_screens_sends() {
         let m = main_game(MainGameMessage::SetBehavior(behavior), 2);
         assert_eq!((m.kind, ints(&m)), (message::SET_UNIT_BEHAVIOR, vec![number]));
     }
-    let m = change_resource(1, 2, 3, true);
+    let m = change_resource(1, Resource::Food, 3, true);
     assert_eq!((m.kind, ints(&m)), (message::ADD_REMOVE_RESOURCES, vec![3, 1, 2, 1]));
     let m = stance(4, true);
     assert_eq!((m.kind, ints(&m)), (message::SET_DIPLOMATIC_STANCE, vec![4, 1]));
@@ -84,7 +84,7 @@ fn the_tribute_and_the_hud_sends() {
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_TECHNOLOGY, vec![77, 5, 1, 0]));
     let m = portrait(ee_sim::ids::SavedUnitId::new(u32::MAX), Cancellation::Improvement(6));
     assert_eq!((m.kind, ints(&m)), (message::REMOVE_IMPROVEMENT, vec![i64::from(u32::MAX), 6]));
-    let trade = crate::hud::status_button::Trade { resource: 3, sell: true };
+    let trade = crate::hud::status_button::Trade { resource: Resource::Wood, sell: true };
     let m = status_button(ButtonMessage::Exchange { trade, shift: false }).unwrap();
     assert_eq!((m.kind, ints(&m)), (message::EXCHANGE_RESOURCES, vec![1, 3, 0]));
     assert_eq!(ints(&status_button(ButtonMessage::Patrol).unwrap()), vec![-1]);

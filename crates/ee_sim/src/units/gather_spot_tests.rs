@@ -21,29 +21,29 @@ struct World {
 }
 
 impl SpotMap for World {
-    fn unit_place(&mut self, _unit: u64) -> ([f32; 2], [i32; 2]) {
+    fn unit_place(&mut self, _unit: UnitHandle) -> ([f32; 2], [i32; 2]) {
         self.unit
     }
-    fn resource_sub_sector(&mut self, _resource: u64) -> u64 {
-        self.start
+    fn resource_sub_sector(&mut self, _resource: Option<UnitHandle>) -> Option<AreaHandle> {
+        AreaHandle::from_u64(self.start)
     }
-    fn sub_sector_at(&mut self, x: i32, y: i32) -> u64 {
-        self.subs.iter().find(|(t, _)| *t == [x, y]).map_or(0, |s| s.1)
+    fn sub_sector_at(&mut self, x: i32, y: i32) -> Option<AreaHandle> {
+        self.subs.iter().find(|(t, _)| *t == [x, y]).and_then(|s| AreaHandle::from_u64(s.1))
     }
-    fn is_neighbor(&mut self, start: u64, other: u64) -> bool {
-        self.neighbors.contains(&(start, other))
+    fn is_neighbor(&mut self, start: Option<AreaHandle>, other: Option<AreaHandle>) -> bool {
+        self.neighbors.contains(&(AreaHandle::opt_u64(start), AreaHandle::opt_u64(other)))
     }
-    fn kind(&mut self, sub: u64) -> i64 {
-        self.kinds.iter().find(|k| k.0 == sub).map_or(0, |k| k.1)
+    fn kind(&mut self, sub: Option<AreaHandle>) -> i64 {
+        self.kinds.iter().find(|k| k.0 == AreaHandle::opt_u64(sub)).map_or(0, |k| k.1)
     }
-    fn terrain_flags(&mut self, _unit: u64) -> [bool; 17] {
+    fn terrain_flags(&mut self, _unit: UnitHandle) -> [bool; 17] {
         self.flag_reads += 1;
         self.flags
     }
-    fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement> {
+    fn placement(&mut self, unit: UnitHandle, tile: [i32; 2]) -> Option<Placement> {
         (!self.no_tile.contains(&tile)).then_some(Placement {
             tile,
-            class: UnitClassHandle::from_u64(unit),
+            class: UnitClassHandle::from_u64(unit.raw_u64()),
             height: tile[0] as f32 * 0.25,
         })
     }
@@ -55,11 +55,11 @@ impl SpotWorld for World {
         self.reads += 1;
         f(self)
     }
-    fn resource_tiles(&mut self, _resource: u64) -> Vec<[i32; 2]> {
+    fn resource_tiles(&mut self, _resource: Option<UnitHandle>) -> Vec<[i32; 2]> {
         self.tiles.clone()
     }
-    fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
-        assert_eq!(UnitClassHandle::from_u64(unit), site.class);
+    fn place_on_tile(&mut self, unit: UnitHandle, site: &Placement, io: &mut [f32; 3]) -> bool {
+        assert_eq!(UnitClassHandle::from_u64(unit.raw_u64()), site.class);
         let [x, y] = site.tile;
         self.placed.push(site.tile);
         if let Some((at, next)) = self.change_after_try.take() {
@@ -85,7 +85,7 @@ fn a_failed_placement_can_change_the_next_subsector() {
         change_after_try: Some(([3, 3], 7)),
         ..Default::default()
     };
-    assert_eq!(find_spot(&mut w, 1, 2), Some([3.5, 3.5, 0.75]));
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), Some([3.5, 3.5, 0.75]));
     assert_eq!(w.placed, [[2, 2], [3, 3]]);
     assert_eq!(w.reads, 2); // sort in the first scan, reread only after failed placement
 }
@@ -100,7 +100,7 @@ fn the_nearest_tile_in_the_resources_sub_sector_wins() {
         room: vec![[2, 2], [5, 5], [10, 10]],
         ..Default::default()
     };
-    assert_eq!(find_spot(&mut w, 1, 2), Some([2.5, 2.5, 0.5]));
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), Some([2.5, 2.5, 0.5]));
     assert_eq!(w.placed, vec![[2, 2]]);
 }
 
@@ -122,12 +122,12 @@ fn a_full_tile_falls_through_to_the_next_and_others_last() {
         room: vec![[1, 1], [4, 4]],
         ..Default::default()
     };
-    assert_eq!(find_spot(&mut w, 1, 2), Some([4.5, 4.5, 1.0]));
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), Some([4.5, 4.5, 1.0]));
     assert_eq!(w.flag_reads, 1, "the flags are read for the neighbour only");
     // only the nearest tile of another sub sector: the second pass
     w.room = vec![[1, 1]];
     w.placed.clear();
-    assert_eq!(find_spot(&mut w, 1, 2), Some([1.5, 1.5, 0.25]));
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), Some([1.5, 1.5, 0.25]));
     assert_eq!(w.placed, vec![[3, 3], [4, 4], [1, 1]]);
     assert_eq!(w.flag_reads, 2, "once a search");
 }
@@ -142,10 +142,10 @@ fn the_gatherers_own_tile_is_taken_and_a_missing_map_tile_is_not() {
         no_tile: vec![[6, 6]],
         ..Default::default()
     };
-    assert_eq!(find_spot(&mut w, 1, 2), None);
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), None);
     assert!(w.placed.is_empty());
     w.no_tile.clear();
-    assert_eq!(find_spot(&mut w, 1, 2), Some([6.5, 6.5, 1.5]));
+    assert_eq!(find_spot(&mut w, UnitHandle::fixture(1), Some(UnitHandle::fixture(2))), Some([6.5, 6.5, 1.5]));
 }
 
 #[test]
@@ -172,7 +172,7 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
     let land = TerrainClass { domains: 2, water_kind: 0, can_cross_forest: false, unit_type: 5 };
     let f = terrain_flags(
         land,
-        1,
+        Some(UnitHandle::fixture(1)),
         1 << 14,
         &mut |t| {
             asked.push(t);
@@ -183,10 +183,10 @@ fn the_flags_of_a_land_unit_a_ship_and_an_aircraft() {
     assert!(f[TILE_LAND] && f[TILE_CLIFF] && f[TILE_FOREST] && !f[TILE_WATER] && !f[TILE_SPACE] && !f[TILE_GATE]);
     assert_eq!(asked, vec![0xa, 0, 9, 1, 1, 0xc], "the original's order, the water test twice");
     let ship = TerrainClass { domains: 4, water_kind: 1, can_cross_forest: true, unit_type: 5 };
-    let f = terrain_flags(ship, 0, 0, &mut |t| [1, 0xa].contains(&t), &mut |ty| ty == 5);
+    let f = terrain_flags(ship, None, 0, &mut |t| [1, 0xa].contains(&t), &mut |ty| ty == 5);
     assert!(f[TILE_WATER] && f[TILE_SHALLOWS] && !f[TILE_SHORE] && !f[TILE_SHALLOWS_SHORE] && f[TILE_NEAR_SHORE]);
     assert!(f[TILE_SHALLOWS_NEAR_SHORE] && f[TILE_FOREST] && f[TILE_GATE]);
     let air = TerrainClass { domains: 1, ..Default::default() };
-    let f = terrain_flags(air, 1, 0, &mut |_| false, &mut |_| unreachable!());
+    let f = terrain_flags(air, Some(UnitHandle::fixture(1)), 0, &mut |_| false, &mut |_| unreachable!());
     assert!(f[..TILE_SPACE].iter().all(|&b| b) && !f[TILE_SPACE]);
 }

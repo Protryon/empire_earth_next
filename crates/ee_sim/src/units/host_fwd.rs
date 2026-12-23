@@ -23,7 +23,7 @@ pub(crate) fn class_fields_in(
 }
 
 /// Resolve the tool style against the same session as the unit's technology tree.
-pub(crate) fn high_tech_tools(world: &crate::World, unit: u64) -> bool {
+pub(crate) fn high_tech_tools(world: &crate::World, unit: UnitHandle) -> bool {
     let epoch = crate::world::UnitView::from_world_handle(world, unit)
         .and_then(|view| view.player_in(world)?.player().objects.mTechnologies)
         .map_or(0, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
@@ -47,14 +47,18 @@ pub(crate) fn class_of_kind_in(
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` as a 4x4 matrix.
 pub(crate) fn unit_transform(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     sim_world: &crate::World,
 ) -> [[f32; 4]; 4] {
     with_unit_in(owner, unit, |u| u.physical_model.location.m, sim_world).unwrap_or([[0.0; 4]; 4])
 }
 
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
-pub(crate) fn unit_frame(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> u32 {
+pub(crate) fn unit_frame(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: UnitHandle,
+    sim_world: &crate::World,
+) -> u32 {
     with_unit_in(owner, unit, |u| u.physical_model.frame, sim_world).unwrap_or(0)
 }
 /// The model and its current animation are consumed together by sound and tag queries.
@@ -122,25 +126,17 @@ pub(super) fn pay_class(
 }
 
 pub(crate) fn unit_request(
-    unit: u64,
+    unit: Option<UnitHandle>,
     graphic_effect: u64,
     keeps_unit: bool,
 ) -> crate::world::effects::EffectRequest<'static> {
     use crate::world::effects::{EffectPlace, EffectRequest};
-    EffectRequest {
-        graphic_effect,
-        place: EffectPlace::Unit {
-            unit: crate::ids::UnitHandle::from_u64(unit),
-            keeps_unit,
-            tag_point: 0,
-            goal_index: 0,
-        },
-    }
+    EffectRequest { graphic_effect, place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 } }
 }
 
 pub(crate) fn emit_unit_effect(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     effect: u64,
     keeps_unit: bool,
     sim_world: &mut crate::World,
@@ -156,7 +152,7 @@ const POWER_CAMOUFLAGE: i32 = crate::tech_consts::EECivPowerID::kCivPowerCamoufl
 /// callback, so only carry the next effect index across the boundary.
 pub(crate) fn restore_cloaks(
     world: &mut crate::World,
-    unit: u64,
+    unit: UnitHandle,
     mut index: usize,
 ) -> Option<(usize, crate::app::minimap::live::UnitDot)> {
     use crate::units::rec;
@@ -172,7 +168,7 @@ pub(crate) fn restore_cloaks(
             + 1;
 
         // Camouflage can outlast a cloak aura.
-        let player = super::player_units::Roster::OwnerOf(unit);
+        let player = super::player_units::Roster::OwnerOf(Some(unit));
         if super::player_civ::has_power_in(world, player, POWER_CAMOUFLAGE)
             && world.tech().civ.power(POWER_CAMOUFLAGE).is_some_and(|power| {
                 let cx = &record.complex;
@@ -223,7 +219,7 @@ enum ModelAsset {
 
 pub(super) struct ModelTarget {
     id: crate::ids::UnitId,
-    handle: u64,
+    handle: UnitHandle,
     asset: ModelAsset,
     graphics: std::sync::Arc<crate::geom::graphic_store::GraphicTable>,
 }
@@ -233,8 +229,9 @@ impl super::cu_records::RecordQuery for ModelSource {
     fn resolve(self, world: &crate::World, unit: Option<UnitHandle>) -> Self::Value {
         let (id, handle) = if matches!(self, Self::Farm) {
             let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
-            (complex, world.units().key_of(complex))
+            (complex, world.units().key_of(complex)?)
         } else {
+            let unit = unit?;
             (world.units().id_of_handle(unit)?, unit)
         };
         let u = world.units().get(id)?;
@@ -251,13 +248,13 @@ impl super::cu_records::RecordQuery for ModelSource {
                 ModelAsset::Main(super::uu_body::foundation_graphic(world, u.rts.mPlayer, class()).raw() as u64)
             }
         };
-        Some(ModelTarget { id, handle: UnitHandle::opt_u64(handle), asset, graphics: world.graphics().clone() })
+        Some(ModelTarget { id, handle, asset, graphics: world.graphics().clone() })
     }
 }
 impl ModelSource {
     pub(super) fn install(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         foundation: bool,
         sim_world: &mut crate::World,
     ) {
@@ -268,12 +265,12 @@ impl ModelSource {
     fn place(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         change: ModelChange,
         sim_world: &mut crate::World,
     ) {
         use super::cu_records::RecordQuery;
-        if let Some(target) = self.live_in(owner, UnitHandle::from_u64(unit), sim_world) {
+        if let Some(target) = self.live_in(owner, Some(unit), sim_world) {
             target.install(owner, change, sim_world);
         }
     }
@@ -289,7 +286,7 @@ struct ModelInstall {
 impl RecordUpdate for ModelInstall {
     type Output = ();
 
-    fn apply(self, world: &mut crate::World, handle: u64) {
+    fn apply(self, world: &mut crate::World, handle: UnitHandle) {
         let mut step = UnitStep::for_tick(world, handle);
         self.change.install(&mut step, self.id, self.placement);
         if let Some(parts) = self.parts {
@@ -332,7 +329,7 @@ impl ModelTarget {
 /// Read the complex owner and publish scale and geometry only to that generation.
 pub fn place_farm(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    unit: u64,
+    unit: UnitHandle,
     built: Option<crate::world::unit::BuiltModel>,
     sim_world: &mut crate::World,
 ) {
@@ -408,7 +405,12 @@ impl crate::units::uh_body::PlacementServices for crate::units::uh_body::game::U
 }
 
 /// Gather goals count only on the pursuer walk, which also excludes launchers.
-pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, include_gather: bool) -> bool {
+pub(crate) fn pursuing_in(
+    world: &crate::World,
+    candidate: UnitHandle,
+    target: UnitHandle,
+    include_gather: bool,
+) -> bool {
     let query = super::unit_queries::UnitQueries { unit: candidate, class: None }.resolve(world);
     let Some(unit) = query.unit() else { return false };
     if include_gather && unit.complex.mLauncherClass.is_some() {
@@ -417,18 +419,19 @@ pub(crate) fn pursuing_in(world: &crate::World, candidate: u64, target: u64, inc
     let goal = query.current_goal();
     if goal.is_kind(K::kGoalAttackUnit) {
         let attacked = match goal.record.map(|g| &g.state) {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            _ => 0,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            _ => None,
         };
-        return super::rec::UnitKey::ComplexOf(attacked).resolve(query.world).map_or(0, |(_, u)| u.as_handle())
-            == target;
+        return super::rec::complex_of(query.world, attacked) == Some(target);
     }
-    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == UnitHandle::from_u64(target)
+    include_gather && goal.is_kind(K::kGoalGather) && goal.gather_resource() == Some(target)
 }
 
 impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game<'_> {
     fn set_scaled_model(&mut self, unit: Option<UnitHandle>, model: u64, sim_world: &mut crate::World) {
-        ModelSource::Scaled(model).place(self.world_owner(), UnitHandle::opt_u64(unit), ModelChange::Scaled, sim_world);
+        if let Some(unit) = unit {
+            ModelSource::Scaled(model).place(self.world_owner(), unit, ModelChange::Scaled, sim_world);
+        }
     }
     fn try_create_remains(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) {
         let owner = crate::units::cu_body::CuHost::world_owner(self);

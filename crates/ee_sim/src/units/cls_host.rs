@@ -279,15 +279,7 @@ impl TrHost for ClsGame<'_> {
         length
     }
     fn set_location(&mut self, unit: Option<UnitHandle>, point: Ge3DPoint, sim_world: &mut crate::World) {
-        crate::units::u12a_small::game::cu_set_location(
-            self.owner,
-            UnitHandle::opt_u64(unit),
-            point.x,
-            point.y,
-            point.z,
-            false,
-            sim_world,
-        );
+        crate::units::u12a_small::game::cu_set_location(self.owner, unit, point.x, point.y, point.z, false, sim_world);
     }
 }
 
@@ -513,10 +505,9 @@ impl ConditionAction {
                     let (kind, search) = *plan;
                     (kind, search.and_then(|plan| plan.run(h.owner, unit, sim_world)))
                 });
-                let result = result.map(|(kind, target)| (kind, UnitHandle::opt_u64(target)));
-                uai_cond::attack_nearby(h, UnitHandle::opt_u64(unit), goal, result, sim_world)
+                unit.is_some_and(|unit| uai_cond::attack_nearby(h, unit, goal, result, sim_world))
             }
-            ConditionEffect::Launch(next) => next.finish(h.owner, UnitHandle::opt_u64(unit), sim_world),
+            ConditionEffect::Launch(next) => next.finish(h.owner, unit, sim_world),
             ConditionEffect::Select(next) => next.finish(h.owner, UnitHandle::opt_u64(unit), sim_world),
         }
     }
@@ -544,14 +535,14 @@ impl CondHost for ClsGame<'_> {
         }
     }
     fn waypoint_step(&mut self, unit: Option<UnitHandle>, check: WaypointCheck, sim_world: &mut crate::World) -> bool {
-        crate::units::waypoints::waypoint_step(self.owner, UnitHandle::opt_u64(unit), check, sim_world)
+        unit.is_some_and(|unit| crate::units::waypoints::waypoint_step(self.owner, unit, check, sim_world))
     }
     fn in_reach(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
         crate::units::u12a_small::is_in_reach(
             Default::default(),
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
+            unit,
+            target,
             sim_world,
         )
     }
@@ -611,11 +602,10 @@ impl CondHost for ClsGame<'_> {
         unit: Option<UnitHandle>,
         sim_world: &mut crate::World,
     ) -> (Option<UnitHandle>, [f32; 3]) {
-        let (target, point) = uai_cond::drop_location(self, UnitHandle::opt_u64(unit), sim_world);
-        (UnitHandle::from_u64(target), point)
+        unit.map_or((None, [0.; 3]), |unit| uai_cond::drop_location(self, unit, sim_world))
     }
     fn obstacle(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-        uai_cond::obstacle(self.owner, UnitHandle::opt_u64(unit), sim_world)
+        unit.is_some_and(|unit| uai_cond::obstacle(self.owner, unit, sim_world))
     }
     fn attack_nearby(
         &mut self,
@@ -629,7 +619,7 @@ impl CondHost for ClsGame<'_> {
         ConditionAction::Attack(request).run(self, unit, sim_world)
     }
     fn start_next_build(&mut self, unit: Option<UnitHandle>, sim_world: &mut crate::World) -> bool {
-        uai_cond::start_next_build(self, UnitHandle::opt_u64(unit), sim_world)
+        unit.is_some_and(|unit| uai_cond::start_next_build(self, unit, sim_world))
     }
     fn member(
         &mut self,
@@ -638,7 +628,7 @@ impl CondHost for ClsGame<'_> {
         member: Member,
         sim_world: &mut crate::World,
     ) -> bool {
-        uai_cond::member(self, UnitHandle::opt_u64(unit), class, member, sim_world)
+        unit.is_some_and(|unit| uai_cond::member(self, unit, class, member, sim_world))
     }
     fn launch(&mut self, unit: Option<UnitHandle>, clearance: bool, sim_world: &mut crate::World) -> bool {
         ConditionAction::Launch(clearance).run(self, unit, sim_world)

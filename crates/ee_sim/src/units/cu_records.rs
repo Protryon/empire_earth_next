@@ -877,7 +877,7 @@ pub enum Change {
     Link(Link, Option<UnitHandle>),
     PreviousNext(bool),
     Stop,
-    PatrolGroup(u64),
+    PatrolGroup(Option<PatrolGroupId>),
     Field(Field),
 }
 
@@ -967,10 +967,10 @@ impl Change {
         }
         if let Self::PatrolGroup(route) = self {
             if let Some(unit) = id.and_then(|id| world.units_mut().get_mut(id)) {
-                unit.complex.mPatrolGroup = PatrolGroupId::from_raw(route);
+                unit.complex.mPatrolGroup = route;
             }
-            if route != 0 {
-                world.patrol_groups_mut().get_raw_mut(route).expect("live patrol group handle").retain();
+            if let Some(route) = route {
+                world.patrol_groups_mut().get_mut(route).expect("live patrol group handle").retain();
             }
             return false;
         }
@@ -1768,7 +1768,7 @@ mod recording {
                     0,
                     0,
                 ),
-                Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x, 0, 0),
+                Self::PatrolGroup(x) => (Trace::SetPatrolGroup, x.map_or(0, PatrolGroupId::to_raw), 0, 0),
                 Self::Field(field) => match field {
                     Field::Sound(x) => (Trace::SetSound, SoundInstanceHandle::opt_raw(x) as u64, 0, 0),
                     Field::TimeWarp => (Trace::SetTimeWarp, 0, 0, 0),
