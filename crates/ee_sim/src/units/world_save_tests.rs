@@ -520,7 +520,7 @@ fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_lon
     assert!(Pending::PlayerUnitOrder(vec![vec![5, 2]]).apply(&mut w).is_none());
     assert_eq!(crate::units::player_roster::unit_ids(&w, 0), [5, 2, 0x82]);
     for id in [2, 5] {
-        assert_ne!(restored_unit(&w, id), 0);
+        assert!(restored_unit(&w, id).is_some());
     }
     let order: Vec<_> = (1..=70).collect();
     let mut w = loaded(&order);
@@ -537,12 +537,12 @@ fn ghost_creation_requires_a_live_class_and_player() {
     let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), Some(PlayerHandle::fixture(7))).unwrap();
     assert_eq!(
         (init.record, init.class, init.player),
-        (record, Some(UnitClassHandle::fixture(12)), Some(PlayerHandle::fixture(7)))
+        (record, Some(UnitClassHandle::fixture(12)), PlayerHandle::fixture(7))
     );
     let mut world = crate::World::new();
     let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
     assert_eq!(simple.complex, None);
-    assert_ne!(simple.unit, 0);
+    assert!(simple.unit.is_some());
     assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
     let complex = GhostInit::new(
         EeUnitsWorldGhost { is_complex: true, ..record },

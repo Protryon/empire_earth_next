@@ -3428,7 +3428,7 @@ mod work_site_tests {
         assert!(matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::Idle));
         gather::Edit::Resource(Held::Object(target)).apply_in(session.0.lock().unwrap().goals_mut(), goal);
         assert!(
-            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target)
+            matches!(host.owner.update(|sim_world| host.naval_start(worker, goal, sim_world)), NavalAction::FindFish(crate::units::world::FishSearch { fish, kind: 3, range: 35 }) if fish == target.raw_u64())
         );
         assert_eq!(session.0.lock().unwrap().units().get(key).unwrap().complex.mCurrentPhysicsAction, 6);
     }

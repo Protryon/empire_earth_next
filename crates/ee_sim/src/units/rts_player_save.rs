@@ -581,10 +581,10 @@ mod tests {
                 world.units_mut().get_mut(previous).unwrap().rts.mNext = Some(id);
             }
             last = Some(id);
-            units.push(handle);
+            units.push(handle.raw_u64());
         }
         if let Some(&first) = units.first() {
-            pl.buckets[5] = EeRtsUnitBucket { first: first.raw(), count: count as u32 };
+            pl.buckets[5] = EeRtsUnitBucket { first: first as usize, count: count as u32 };
         }
         let player = world.register_unplaced_player(pl);
         (TestOwner(std::sync::Mutex::new(world)), player.raw_u64(), units)

@@ -1225,7 +1225,7 @@ fn copied_and_filled_groups_keep_the_source_formation_alive() {
 }
 
 // The receiving session has different handles and a live player bucket for each saved ID.
-fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHandle, [u64; 2]) {
+fn restore_roster(w: &World) -> (crate::world::view_tests::FakeWorld, PlayerHandle, [UnitHandle; 2]) {
     w.update_world(|world| {
         let mut player = Box::new(crate::world::Player::new());
         player.group_lists = Some(Default::default());

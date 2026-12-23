@@ -777,7 +777,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
     with_ref(&refs_of(store, PlayerHandle::from_u64(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
     });
-    worker
+    worker.raw_u64()
 }
 
 #[test]

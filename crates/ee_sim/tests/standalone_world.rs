@@ -660,7 +660,7 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
 
         let (next, reused) = store.update(|w| {
             let old = w.units_mut().remove(id).unwrap();
-            w.units_mut().insert(old.unit, false)
+            w.units_mut().insert_unit(old.unit, false)
         });
         assert_eq!(unit, reused);
         assert_ne!(next, id);

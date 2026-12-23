@@ -2003,14 +2003,14 @@ fn routing_fleet_slows_behind_a_teammate_and_resumes_when_clear() {
         w.u(front).stats.max_velocity = 1.;
         w.u(front).cx.mVelocity = 1.;
         for tick in 0..80 {
-            fleet_tick(&mut w, &mut sim, kind, &[rear.raw_u64(), front]);
+            fleet_tick(&mut w, &mut sim, kind, &[rear, front]);
             let gap = w.u(front).location.y() - w.u(rear).location.y();
             assert!((1. ..=1.51).contains(&gap), "tick {tick}: gap {gap}");
             assert!(w.u(rear).cx.mVelocity <= 1.);
         }
         w.u(front).stats.max_velocity = 2.;
         for _ in 0..60 {
-            fleet_tick(&mut w, &mut sim, kind, &[rear.raw_u64(), front]);
+            fleet_tick(&mut w, &mut sim, kind, &[rear, front]);
         }
         assert!(w.u(rear).cx.mVelocity > 1.9);
     }
@@ -2030,7 +2030,7 @@ fn routing_fleet_close_turn_reaches_distinct_slots_without_swapping_sides() {
             u.waypoints = vec![Ge3DPoint::new(x, y, 0.), Ge3DPoint::new(18., y, 0.)];
         }
         for tick in 0..640 {
-            fleet_tick(&mut w, &mut sim, kind, &[left.raw_u64(), right]);
+            fleet_tick(&mut w, &mut sim, kind, &[left, right]);
             let a = position(&w.u(left).location);
             let b = position(&w.u(right).location);
             assert!(b.x - a.x + a.y - b.y > 0. && a.distance_to_squared(b) >= 1., "tick {tick}: {a:?} {b:?}");
@@ -2078,7 +2078,7 @@ fn routing_ship_passes_a_stopped_friendly_without_pushing_it() {
         w.u(a).waypoints.push(Ge3DPoint::new(10., 13., 0.));
         w.u(a).arrived_within = 0.35;
         for tick in 0..340 {
-            fleet_tick(&mut w, &mut sim, kind, &[a.raw_u64(), b]);
+            fleet_tick(&mut w, &mut sim, kind, &[a, b]);
             let pa = position(&w.u(a).location);
             let pb = position(&w.u(b).location);
             assert_eq!((pb.x, pb.y), (10., 8.));
@@ -2159,7 +2159,7 @@ fn routing_friendly_ship_pass_charges_one_tick_even_when_pinned() {
             w.u(ship).cx.mVelocity = 1.;
             w.u(ship).cx.mCollisionResolutionCount = 500.;
             w.u(ship).waypoints.push(Ge3DPoint::new(10.01, 12., 0.));
-            fleet_tick(&mut w, &mut sim, kind, &[ship.raw_u64(), near, far]);
+            fleet_tick(&mut w, &mut sim, kind, &[ship, near, far]);
             assert_eq!(w.u(ship).location.x() < 10., !pinned);
             assert_eq!(w.u(ship).cx.mCollisionResolutionCount, 525.);
         }

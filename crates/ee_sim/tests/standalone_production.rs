@@ -129,7 +129,9 @@ fn paid_research_resumes_in_order_and_refunds_each_reservation_once() {
     let restored = WorldStore::new(dest);
     let mut host = Game::for_owner(&restored);
     for (tech, balance) in [(1131, 10), (1130, 17), (1132, 20), (1132, 20)] {
-        restored.update(|sim_world| remove_research(&mut host, Some(handle), tech, 0, sim_world));
+        restored.update(|sim_world| {
+            remove_research(&mut host, ee_sim::ids::UnitHandle::from_u64(handle), tech, 0, sim_world)
+        });
         restored.inspect(|world| assert_eq!(world.player(slot).unwrap().saved.mResourceCaps[3], balance));
     }
     restored.inspect(|world| {
@@ -273,7 +275,7 @@ fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));
-    (store, handle)
+    (store, handle.raw_u64())
 }
 
 fn production_step(session: &std::rc::Rc<WorldStore>) {

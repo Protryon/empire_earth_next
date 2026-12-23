@@ -721,7 +721,7 @@ mod tests {
         let mut world = crate::World::new();
         let (old, unit) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(false)), false);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (key, again) = world.units_mut().insert(reused, false);
+        let (key, again) = world.units_mut().insert_unit(reused, false);
         assert_eq!(again, unit);
         assert_eq!(world.units_mut().add_holder(key), Some(2));
         let release = |id| ReleaseStep::Holder { unit: Some(unit), generation: Some(id), inspect: project };
@@ -791,7 +791,7 @@ mod tests {
         };
         let mut reused = world.units_mut().remove(old).unwrap().unit;
         reused.complex.mTurretAngles.push(12.);
-        let (new, again) = world.units_mut().insert(reused, false);
+        let (new, again) = world.units_mut().insert_unit(reused, false);
         assert_eq!(handle, again);
         assert_ne!(old, new);
         let resume = Destruction::Node(target, NodeEdit::Cleared(model, ModelPlacement::cleared()));
@@ -819,7 +819,7 @@ mod tests {
         };
         assert_eq!(key, old);
         let reused = world.units_mut().remove(old).unwrap().unit;
-        let (new, again) = world.units_mut().insert(reused, false);
+        let (new, again) = world.units_mut().insert_unit(reused, false);
         assert_eq!(unit, again);
         let resume = Destruction::Node(target, NodeEdit::Verified(key));
         assert!(resume.advance(&mut world, &mut order).is_none());

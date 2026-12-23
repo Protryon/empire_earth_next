@@ -1069,7 +1069,7 @@ impl World {
     }
 
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
-    pub fn unit_id_of_handle(&self, handle: u64) -> Option<UnitId> {
+    pub fn unit_id_of_handle(&self, handle: impl crate::ids::UnitHandleKey) -> Option<UnitId> {
         self.units.id_of_handle(handle)
     }
 

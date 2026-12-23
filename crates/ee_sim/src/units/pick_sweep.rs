@@ -158,6 +158,7 @@ impl SelectionInputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::PlayerHandle;
 
     #[test]
     fn a_shared_store_emits_all_picks_before_the_fill_cases() {

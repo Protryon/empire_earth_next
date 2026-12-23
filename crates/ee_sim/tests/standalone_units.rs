@@ -535,7 +535,7 @@ fn roster_registration_is_republished_with_the_destination_handle() {
     archive.install(&mut target).unwrap();
     archive.restore(&mut target).unwrap();
     let live = UnitLookup::Live.resolve_in(&target, id.raw()) as u64;
-    assert_ne!(live, handle);
+    assert_ne!(live, handle.raw_u64());
     assert_eq!(target.units().get_by_saved(id).unwrap().as_handle(), live);
     assert!(target.units().get_by_handle(live).unwrap().rts.mInUnitStore);
     assert_eq!(UnitArchive::capture(&target).unwrap().encode().unwrap(), bytes);
