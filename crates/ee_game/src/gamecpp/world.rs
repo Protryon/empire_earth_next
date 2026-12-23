@@ -326,7 +326,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         super::world_stats::record_statistics(w, sim_world);
         crate::gamecpp::sim_calls::picker_reset(owner);
     }
-    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form() != 0 {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() && super::editor_form().is_some() {
         super::ui_editor_clear_selection(sim_world);
     }
     if super::wstr::len(

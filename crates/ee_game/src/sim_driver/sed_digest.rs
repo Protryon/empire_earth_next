@@ -937,10 +937,10 @@ fn toolbar_control(
 ) -> String {
     use crate::editor::editor_form::*;
     let (kind, x, y, help, details) = match row {
-        ToolbarRow::Tab(i) => {
-            let tab = EDITOR_TABS[i];
-            let checked = u8::from(state.current_tab == i);
-            ("EEUIFSEMainButton", tab.order * 44, 735, tab.help, format!(" k={checked} label=none btn fg=none"))
+        ToolbarRow::Tab(page) => {
+            let tab = page.tab();
+            let checked = u8::from(state.current_tab == page);
+            ("EEUIFSEMainButton", page as u32 * 44, 735, tab.help, format!(" k={checked} label=none btn fg=none"))
         }
         ToolbarRow::CivBuilder => (
             "UIButton",

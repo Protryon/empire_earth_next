@@ -321,3 +321,21 @@ The ground lies in the same place with the same textures. Single pixels differ, 
 - The version number in `main-menu`: 142.
 
 **The population 5/1000 instead of 5/250** is a rule. `2259d7aa25` (December 21) raised `unit_limit_default` in `data/db/dbworld.csv` from 500 to 2,000 and the largest choice from 1,200 to 5,000. The limit is shared by the players, here two. It is below the limit in every picture of the HUD (290), and it is also why the editor's options page and the random map page show other numbers.
+
+## Ninth round: the scenario editor's keys
+
+December 23, on `rust-editor-keys`.
+
+| Was | Now |
+| --- | --- |
+| The editor form's 63 numbered slots, read and written with `get(slot)` and `set(slot)` | fields and methods of `EditorForm` |
+| A page as 0 to 6 in four integer types | `EditorPage`. `from_index` is the one place that reads a number: a button's or a script's |
+| A tab as the word of its group, 0 for none | `TabKey` (the form and the page), in an `Option` |
+| A form as its word, 0 for the current editor | `FormKey`, in an `Option` where the current editor is meant |
+| A unit as a raw handle, a player as a slot, -1 for none (Units tab, walls and gates) | `UnitHandle`, `SavedUnitId`, `PlayerId` |
+| The Units tab's seven actions as numbers of a process-wide table | five fields of the tab; a click and a lasso need nothing kept |
+| The unit under the mouse, in the Units tab and in the World | only `World::editor` |
+
+- In `editor/`, parameters and fields named `form`, `shell`, `tab`, `group` or `unit` with a plain integer type went from 162 to 8.
+- One test went with the slot table it read and wrote number by number. The test that released the seven actions by number now checks that closing the tab lets an open gesture go.
+- What is left in `editor/`: the Players tab (`PlayersHost`) and the load thread's jobs (`LoadJob`) still take a player as a slot number, and unit classes are plain type numbers.

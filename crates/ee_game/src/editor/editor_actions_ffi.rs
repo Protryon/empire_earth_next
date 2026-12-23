@@ -1,7 +1,7 @@
 //! Apply queued editor paint and selection actions to the live world.
 
 use ee_base::math::types::GeRectangle;
-use ee_sim::ids::{PlayerId, SavedUnitId, UnitId};
+use ee_sim::ids::{PlayerId, SavedUnitId, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::units::cu_body::game::Game;
 use ee_sim::units::player_units;
@@ -172,13 +172,14 @@ impl SelectionHost for Selection<'_> {
         editor_form_ffi::selected_unit_count() as usize
     }
     fn selected(&self, index: usize, world: &World) -> Option<UnitId> {
-        world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world) as u64)
+        world.units().id_of_handle(editor_form_ffi::selected_unit(index as u32, world)?.raw_u64())
     }
     fn select(&mut self, unit: UnitId, world: &mut World) {
-        run_form_command(FormCommand::Select(unit_handle_opt_in(Some(unit), world)), world);
+        let unit = UnitHandle::from_raw(unit_handle_opt_in(Some(unit), world)).expect("live editor unit");
+        run_form_command(FormCommand::Select(unit), world);
     }
     fn deselect(&mut self, unit: Option<UnitId>, world: &mut World) {
-        run_form_command(FormCommand::Deselect(unit_handle_opt_in(unit, world)), world);
+        run_form_command(FormCommand::Deselect(UnitHandle::from_raw(unit_handle_opt_in(unit, world))), world);
     }
     fn deselect_first(&mut self, world: &mut World) {
         run_form_command(FormCommand::DeselectFirst, world);
