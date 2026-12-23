@@ -1850,7 +1850,7 @@ mod tests {
                 |l| l.boarding_line(unit, |handle| self.boarding_sample(handle, sim_world)),
                 |unit, index| {
                     Some(crate::units::uu_body::Replacement {
-                        unit: unit.raw_u64(),
+                        unit: Some(unit),
                         class: crate::ids::UnitClassHandle::from_u64(index as u64),
                         player: 0,
                     })
@@ -1858,7 +1858,11 @@ mod tests {
             )
         }
         fn replace_class(&mut self, r: crate::units::uu_body::Replacement, _sim_world: &mut crate::World) {
-            self.log.push(format!("replace {:x} {}", r.unit, crate::ids::UnitClassHandle::opt_u64(r.class) as i32));
+            self.log.push(format!(
+                "replace {:x} {}",
+                crate::ids::UnitHandle::opt_u64(r.unit),
+                crate::ids::UnitClassHandle::opt_u64(r.class) as i32
+            ));
         }
         fn hit_points(&mut self, u: UnitHandle, _sim_world: &crate::World) -> i32 {
             self.units.get(&u).map_or(0, |x| x.hit_points)

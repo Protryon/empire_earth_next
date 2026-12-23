@@ -918,14 +918,9 @@ impl super::step::UnitStep<'_> {
         search: Option<WaitingSearch>,
     ) -> Option<ResourcePause> {
         if let Some(WaitingSearch { old, units, sample }) = search {
-            let waiting = super::uu_body::waiting_gatherer(
-                &mut super::uu_cases::View(self.world),
-                UnitHandle::opt_u64(old),
-                units,
-                sample,
-            );
-            if waiting != 0 {
-                return Some(ResourcePause::Wake(UnitHandle::from_u64(waiting)));
+            let waiting = super::uu_body::waiting_gatherer(&mut super::uu_cases::View(self.world), old, units, sample);
+            if waiting.is_some() {
+                return Some(ResourcePause::Wake(waiting));
             }
         }
         self.detach_resource(resource).map(ResourcePause::Release)
@@ -1117,7 +1112,7 @@ where
                 // Finish both captures before the draw, even on an empty list.
                 let (old, units) = search.record(sim_world);
                 let Some(sample) = wait.finish(owner, sim_world) else { return Some(Ok(None)) };
-                self.stage = ClaimStage::Detach(Some(WaitingSearch { old: UnitHandle::from_u64(old), units, sample }));
+                self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
             }
             ClaimCall::Wake(unit, waiting) => {
                 #[cfg(not(test))]

@@ -242,7 +242,7 @@ impl crate::units::cu_body::UnitProperties for crate::units::cu_body::game::Game
     fn approach_attach(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) {
         crate::units::uu_fill::approach_attach_point(
             &mut crate::units::uu_line::game::Game::for_owner(self.world_owner()),
-            UnitHandle::opt_u64(unit),
+            unit,
             sim_world,
         );
     }

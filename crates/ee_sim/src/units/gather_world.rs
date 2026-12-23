@@ -191,11 +191,11 @@ impl FarmNotes {
 
     pub(super) fn drop_sites(&mut self, world: &crate::World, farm: Option<UnitHandle>) -> Vec<UnitHandle> {
         let mut handles = Vec::new();
-        let record = super::uu::UuView(super::uu::unit_record(world, UnitHandle::opt_u64(farm)));
+        let record = super::uu::UuView(super::uu::unit_record(world, farm));
         super::uu::farm_drop_sites(&mut super::uu_cases::View(world), record, &mut handles);
         if super::uu_note::recording(world) {
             let ids = super::uu_note::unit_ids_in(world, &handles);
-            self.0.push((super::uu_note::unit_id_in(world, UnitHandle::opt_u64(farm)), FarmCall::Sites(ids)));
+            self.0.push((super::uu_note::unit_id_in(world, farm), FarmCall::Sites(ids)));
         }
         handles.into_iter().filter_map(UnitHandle::from_u64).collect()
     }
@@ -207,15 +207,12 @@ impl FarmNotes {
         ring: &mut i32,
     ) -> Option<UnitHandle> {
         let before = *ring;
-        let record = super::uu::UuView(super::uu::unit_record(world, UnitHandle::opt_u64(site)));
+        let record = super::uu::UuView(super::uu::unit_record(world, site));
         let farm = super::uu::find_free_farm(world, record, true, ring);
-        let complex = super::rec::complex_of(world, UnitHandle::from_u64(farm));
+        let complex = super::rec::complex_of(world, farm);
         if super::uu_note::recording(world) {
-            let id = super::uu_note::unit_id_in(world, UnitHandle::opt_u64(complex));
-            self.0.push((
-                super::uu_note::unit_id_in(world, UnitHandle::opt_u64(site)),
-                FarmCall::Free { before, id, after: *ring },
-            ));
+            let id = super::uu_note::unit_id_in(world, complex);
+            self.0.push((super::uu_note::unit_id_in(world, site), FarmCall::Free { before, id, after: *ring }));
         }
         complex
     }
@@ -356,10 +353,10 @@ impl ResourceSite for &crate::World {
         super::unit_geom::distance_squared_to_unit_of_in(self, UnitHandle::opt_u64(complex), UnitHandle::opt_u64(other))
     }
     fn resource_spots(&mut self, resource: Option<UnitHandle>) -> Vec<(i32, i32)> {
-        super::uu_direct::resource_spots(self, UnitHandle::opt_u64(resource)).into_iter().map(|[x, y]| (x, y)).collect()
+        super::uu_direct::resource_spots(self, resource).into_iter().map(|[x, y]| (x, y)).collect()
     }
     fn place_on_tile(&mut self, unit: UnitHandle, class: Option<UnitClassHandle>, x: i32, y: i32) -> bool {
-        super::uu_direct::place_on_tile(self, unit.raw_u64(), class, [x, y])
+        super::uu_direct::place_on_tile(self, Some(unit), class, [x, y])
     }
 }
 

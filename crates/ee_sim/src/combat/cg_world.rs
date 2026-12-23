@@ -15,16 +15,12 @@ mod game {
         target: Option<UnitHandle>,
         sim_world: &crate::World,
     ) -> Option<Obstruction> {
-        let (blocked, blocker, x, y) = crate::units::uu_line::game::line_blocked_with_blocker(
-            owner,
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
-            sim_world,
-        );
+        let (blocked, blocker, x, y) =
+            crate::units::uu_line::game::line_blocked_with_blocker(owner, unit, target, sim_world);
         if !blocked {
             return None;
         }
-        let blocker = blocker.and_then(UnitHandle::from_u64);
+        let blocker = blocker.flatten();
         Some(blocker.map_or(Obstruction::Terrain([x, y]), Obstruction::Unit))
     }
     pub(crate) fn wall_spot(
@@ -35,13 +31,7 @@ mod game {
         sim_world: &crate::World,
     ) -> bool {
         let mut p = [point.x, point.y, point.z];
-        let found = crate::units::uu_ffi::wall_spot_in(
-            owner,
-            UnitHandle::opt_u64(unit),
-            UnitHandle::opt_u64(target),
-            &mut p,
-            sim_world,
-        );
+        let found = crate::units::uu_ffi::wall_spot_in(owner, unit, target, &mut p, sim_world);
         *point = Ge3DPoint::new(p[0], p[1], p[2]);
         found
     }
@@ -60,7 +50,7 @@ mod game {
         let mut p = [point.x, point.y, point.z];
         let found = crate::units::uu_ffi::pick_tile_near_in(
             owner,
-            (UnitHandle::opt_u64(unit), UnitHandle::opt_u64(target)),
+            (unit, target),
             crate::units::uu_ffi::Approach::Firing,
             &mut p,
             sim_world,

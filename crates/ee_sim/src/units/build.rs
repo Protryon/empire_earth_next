@@ -807,7 +807,7 @@ impl Construction for crate::World {
     }
 
     fn attack_part(&self, worker: UnitHandle, complex: UnitHandle) -> Option<UnitHandle> {
-        UnitHandle::from_u64(super::uu_spots::attack_part_in(self, worker.raw_u64(), complex.raw_u64()))
+        super::uu_spots::attack_part_in(self, Some(worker), Some(complex))
     }
     fn in_work_reach(&self, worker: UnitHandle, part: UnitHandle) -> bool {
         crate::combat::cg_query::cgq_in_work_reach(self, Some(worker), Some(part))

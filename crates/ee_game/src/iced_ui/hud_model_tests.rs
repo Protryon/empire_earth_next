@@ -117,17 +117,17 @@ fn only_the_action_and_research_ranges_of_form_11_own_command_slots() {
 #[test]
 fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     let mut model = HudModel::default();
-    model.bind_command(111, CommandTarget::Button(7));
+    model.bind_command(111, CommandTarget::Command(Command::from_button(7)));
     model.publish_command(
         111,
-        CommandTarget::Button(7),
+        CommandTarget::Command(Command::from_button(7)),
         CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
     );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
     // the copy's count is not the group's: only the group's recount, published, changes it
     model.publish_command(
         111,
-        CommandTarget::Button(7),
+        CommandTarget::Command(Command::from_button(7)),
         CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
     );
     let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0 };
@@ -144,8 +144,8 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
     model.staged_counts.insert(112, 1);
     model.finish_commands();
     assert_eq!(model.command(112), None);
-    model.bind_command(111, CommandTarget::Button(8));
-    model.publish_command(111, CommandTarget::Button(7), expected);
+    model.bind_command(111, CommandTarget::Command(Command::from_button(8)));
+    model.publish_command(111, CommandTarget::Command(Command::from_button(7)), expected);
     assert_eq!(model.command(111), Some(CommandFace::default()));
     model.clear_commands();
     assert_eq!(model.command(111), None);
@@ -206,10 +206,10 @@ fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selecti
     let mut model = HudModel::default();
     let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
     model.bind_command(111, citizen);
-    model.bind_command(78, CommandTarget::Button(3));
+    model.bind_command(78, CommandTarget::Command(Command::from_button(3)));
     model.bind_command(77, citizen);
     assert_eq!(model.command_input(111), Some((citizen, 0)));
-    assert_eq!(model.command_input(78), Some((CommandTarget::Button(3), 0)));
+    assert_eq!(model.command_input(78), Some((CommandTarget::Command(Command::from_button(3)), 0)));
     assert_eq!(model.command_input(77), None);
     model.command_refused(111, 33);
     model.clear_commands();
@@ -419,9 +419,9 @@ fn fixture_orders_require_a_bound_command_and_a_visible_widget() {
         bounds: iced_core::Rectangle { x: 120.0, y: 60.0, width: 40.0, height: 30.0 },
     }];
     assert_eq!(hud.fixture_command_center(18, &probes), None);
-    hud.bind_command(78, CommandTarget::Button(18));
+    hud.bind_command(78, CommandTarget::Command(Command::from_button(18)));
     assert_eq!(hud.fixture_command_center(18, &probes), None);
-    hud.bind_command(79, CommandTarget::Button(18));
+    hud.bind_command(79, CommandTarget::Command(Command::from_button(18)));
     assert_eq!(hud.fixture_command_center(18, &probes), Some((140.0, 75.0)));
     assert_eq!(hud.fixture_command_center(6, &probes), None);
     hud.clear_commands();
@@ -462,7 +462,7 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     for slot in (78..=86).chain(110..=205) {
         assert!(!crate::iced_ui::creates_toolkit_control(11, slot));
     }
-    panel.bind_command(78, CommandTarget::Button(3));
+    panel.bind_command(78, CommandTarget::Command(Command::from_button(3)));
     panel.bind_command(110, unit);
     assert_eq!(panel.research_technology(78), None);
     assert_eq!(panel.research_technology(110), Some(42));
@@ -635,7 +635,7 @@ fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_rea
     assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2 }));
 
     panel.add_queued(110, 1);
-    panel.bind_command(110, CommandTarget::Button(8));
+    panel.bind_command(110, CommandTarget::Command(Command::from_button(8)));
     panel.finish_commands();
     assert_eq!(panel.draw_snapshot().command(110), Some(CommandFace::default()));
     panel.clear_commands();

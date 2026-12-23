@@ -1971,8 +1971,18 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         );
         // Water state 2 admits the positive flag and forbids the negative one.
         let store = ee_sim::world::game_hooks::WorldStore::new(target);
-        assert!(!store.inspect(|sim_world| can_stand_on_in(&store, [2, 3], rebound, sim_world)));
-        assert!(store.inspect(|sim_world| can_stand_on_in(&store, [4, 3], rebound, sim_world)));
+        assert!(!store.inspect(|sim_world| can_stand_on_in(
+            &store,
+            [2, 3],
+            ee_sim::ids::UnitHandle::from_u64(rebound),
+            sim_world
+        )));
+        assert!(store.inspect(|sim_world| can_stand_on_in(
+            &store,
+            [4, 3],
+            ee_sim::ids::UnitHandle::from_u64(rebound),
+            sim_world
+        )));
         source.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
         assert!(UnitArchive::capture(&source).is_err());
         let mut wrong = prepared();

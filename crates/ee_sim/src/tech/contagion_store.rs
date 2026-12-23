@@ -374,9 +374,9 @@ impl EeContagionHelper {
         for id in std::mem::take(&mut self.unit_ids) {
             let unit = crate::units::uu_cases::world_unit_in(world, id);
             let Some(key) = world.units().id_of_handle(unit) else { continue };
-            mark(world.units_mut(), unit, self.class_flags, true);
+            mark(world.units_mut(), crate::ids::UnitHandle::opt_u64(unit), self.class_flags, true);
             world.units_mut().add_holder(key);
-            self.units.push(unit);
+            self.units.push(crate::ids::UnitHandle::opt_u64(unit));
         }
     }
 }

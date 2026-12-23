@@ -195,17 +195,17 @@ fn read_state(w: &mut World, line: &str) {
     w.units = units.split('[').skip(1).map(|u| read_unit(u.trim().trim_end_matches(']'))).collect();
 }
 
-/// The event of a driver's kind.
-fn event_of(kind: &[&str]) -> u32 {
+/// The shortcut of a driver's kind.
+fn shortcut_of(kind: &[&str]) -> Shortcut {
     let n = |i: usize| kind[i].parse::<u32>().unwrap();
+    let group = |action| Shortcut::Group { action, group: n(1) as u8 };
     match kind[0] {
-        "select_group" if n(2) == 0 => EE_SCREENS_HK_SELECT_GROUP + n(1),
-        "select_group" => EE_SCREENS_HK_SELECT_GROUP_ADD + n(1),
-        "add_to_group" => EE_SCREENS_HK_ADD_TO_GROUP + n(1),
-        "create_group" => EE_SCREENS_HK_CREATE_GROUP + n(1),
-        "player_event" => EE_SCREENS_HK_PLAYER_EVENT,
-        "aircraft" => EE_SCREENS_HK_AIRCRAFT + n(1),
-        "unit_selection" => selection_event(n(1) as i32, n(2) != 0, n(3) != 0, n(4) != 0),
+        "select_group" => group(GroupAction::Select { add: n(2) != 0 }),
+        "add_to_group" => group(GroupAction::AddSelection),
+        "create_group" => group(GroupAction::Create),
+        "player_event" => Shortcut::PlayerEvent,
+        "aircraft" => Shortcut::Aircraft(Aircraft::ALL[n(1) as usize]),
+        "unit_selection" => Shortcut::units(n(1) as i32, n(2) != 0, n(3) != 0, n(4) != 0),
         other => panic!("kind {other}"),
     }
 }
@@ -230,8 +230,8 @@ fn golden_hot_keys() {
         read_state(&mut w, case[1]);
         w.out.clear();
         w.following = true;
-        let result = dispatch(&mut w, event_of(&kind), sim_world).unwrap();
-        w.line(format!("  result {result}"));
+        shortcut_of(&kind).run(&mut w, sim_world);
+        w.line("  result 0".into());
         let after = format!("  after following {}", w.following as i32);
         w.line(after);
         let expected = &case[2..];

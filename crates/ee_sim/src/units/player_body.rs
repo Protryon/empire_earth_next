@@ -1162,8 +1162,8 @@ impl PulseTargets {
                 let amount = world.tech().civ.power(super::player_units::POWER_EXPLORATION).map_or(0., |p| p.mAmount);
                 let id = super::rec::unit_in(world, unit).map_or(0, |u| u.rts.mUnitID);
                 let handle = super::uu_cases::world_unit_in(world, id);
-                if handle != 0 {
-                    units.push(handle);
+                if handle.is_some() {
+                    units.push(crate::ids::UnitHandle::opt_u64(handle));
                 }
                 amount
             }

@@ -6,6 +6,7 @@
 #[cfg(not(test))]
 pub use super::cu_misc::remove_cloak_effect;
 use crate::astar::cm_query::PathRegion;
+use crate::ids::PlayerHandle;
 
 const TERRAIN_SPACE: i64 = 12;
 const ACTION_UNIT_ROTTING: i64 = 6002;
@@ -43,7 +44,7 @@ pub trait DockTerrain {
 }
 
 pub trait DockPlacement: DockTerrain {
-    fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
+    fn can_place(&mut self, free_camera: bool, player: Option<PlayerHandle>, tile: [i32; 2], point: [f32; 3]) -> bool;
 }
 
 /// `(long)` of a small float: a truncation
@@ -78,8 +79,7 @@ impl Appearance {
                 crate::world::WorldView::from_world(w).and_then(|v| v.current_player()).map(|p| p.handle())
             {
                 state.enemy = viewer != crate::units::rec::player_handle_in(w, u.rts_fields().mPlayer)
-                    && crate::units::cu_records::Query::StanceToward(crate::ids::PlayerHandle::from_u64(viewer))
-                        .get(w, u.handle())
+                    && crate::units::cu_records::Query::StanceToward(PlayerHandle::from_u64(viewer)).get(w, u.handle())
                         != 0
                     && !w
                         .player_id_of_addr(viewer as usize)
@@ -209,7 +209,7 @@ pub fn count_tiles_around<H: DockTerrain + ?Sized>(h: &mut H, x: i32, y: i32, an
 
 /// `EEIsSpaceDockSiteOpen(x, y, player)`: whether a space dock fits at (x, y): its inner tiles placeable, its border
 /// on the map with at least two land tiles, its inner land and space fitting a dock.
-pub fn space_dock_site_open(h: &mut impl DockPlacement, x: i32, y: i32, player: u64) -> bool {
+pub fn space_dock_site_open(h: &mut impl DockPlacement, x: i32, y: i32, player: Option<PlayerHandle>) -> bool {
     let mut blocking = 0;
     let mut inner = 0u16;
     let left = trunc(x as f32 - 1.5);
@@ -269,7 +269,11 @@ fn dock_pattern(h: &mut impl DockTerrain, [left, bottom]: [i32; 2], [right, top]
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
 #[cfg(not(test))]
-pub fn add_cloak_effect(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub fn add_cloak_effect(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<crate::ids::UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     super::uu_cases::UnitGraphic::Cloak.create(owner, unit, sim_world);
 }
 
@@ -392,7 +396,13 @@ pub mod game {
     }
 
     impl DockPlacement for &crate::World {
-        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(
+            &mut self,
+            free_camera: bool,
+            player: Option<PlayerHandle>,
+            tile: [i32; 2],
+            point: [f32; 3],
+        ) -> bool {
             crate::units::uu_adapt::can_place_at(
                 self,
                 free_camera,
@@ -530,9 +540,15 @@ mod tests {
         }
     }
     impl DockPlacement for Mock {
-        fn can_place(&mut self, free_camera: bool, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool {
+        fn can_place(
+            &mut self,
+            free_camera: bool,
+            player: Option<PlayerHandle>,
+            tile: [i32; 2],
+            point: [f32; 3],
+        ) -> bool {
             assert!(!free_camera);
-            self.placed.push((player, tile, point));
+            self.placed.push((PlayerHandle::opt_u64(player), tile, point));
             if self.erase_next {
                 self.tiles.remove(&(4, 5));
             }
@@ -583,7 +599,7 @@ mod tests {
     fn dock_scan_rechecks_the_next_tile_after_each_placement() {
         let mut h = grid(|x, _| if x == 5 { TERRAIN_SPACE } else { 1 });
         h.erase_next = true;
-        assert!(!space_dock_site_open(&mut h, 5, 5, 9));
+        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
         assert_eq!(h.placed, [(9, [4, 4], [5., 5., 0.])]);
     }
 
@@ -591,7 +607,7 @@ mod tests {
     fn a_site_needs_land_on_its_border() {
         // all space: no blocking border tile
         let mut h = grid(|_, _| TERRAIN_SPACE);
-        assert!(!space_dock_site_open(&mut h, 5, 5, 9));
+        assert!(!space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
         // inner (4..5, 4..5) one land tile, the border land, the rest space
         let mut h = grid(|x, y| {
             let border =
@@ -603,7 +619,7 @@ mod tests {
             }
         });
         // a space inner tile's 3 x 3 has at least five land tiles
-        assert!(space_dock_site_open(&mut h, 5, 5, 9));
+        assert!(space_dock_site_open(&mut h, 5, 5, PlayerHandle::from_raw(9)));
         assert_eq!(h.placed.iter().map(|(_, tile, _)| *tile).collect::<Vec<_>>(), [[4, 4], [4, 5], [5, 4], [5, 5]]);
         assert_eq!(h.placed[0], (9, [4, 4], [5., 5., 0.]));
     }
