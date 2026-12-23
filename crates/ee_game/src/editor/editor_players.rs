@@ -1118,6 +1118,7 @@ impl Players {
                 h.set_option_rule(rule, on, sim_world);
             }
         }
+        h.tell_mods(ee_data::mod_events::ViewEvent::EditorGamePageSaved, sim_world);
     }
 
     /// `SetPlayerCount`: rows 1..count shown on the page and the rest hidden, the player combo refilled (Human,

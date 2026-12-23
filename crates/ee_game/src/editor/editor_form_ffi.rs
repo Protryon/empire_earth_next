@@ -80,11 +80,11 @@ pub(crate) fn current_model() -> Option<EditorModel> {
 pub(crate) fn take_mods(panel: crate::editor::editor_mods::ModPanel) {
     use ee_mods::editor::KeyMoment;
     let Some(editor) = EDITORS.current() else { return };
-    let parts = panel.parts.clone();
-    editor.model.lock().mods = panel.into();
+    let panel = std::sync::Arc::new(panel);
+    editor.model.lock().mods = panel.clone();
     let shortcuts = crate::input::hud_shortcuts::live::Owner::Editor(&editor);
     // (the newest of equal shortcuts fires first, and the mods' go in their order)
-    for (at, key) in parts.keys.iter().enumerate().rev() {
+    for (at, key) in panel.heard_keys().rev() {
         let event = Some(UiEvent::new(EditorEvent::ModKey(at)));
         let events = match key.moment {
             KeyMoment::Press => [event, None, None, None],

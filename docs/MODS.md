@@ -316,7 +316,7 @@ ee.on("editor_paint_tile", function(x, y, height, slope, cliff)
     if ee.ui.value("Limit") then return slope <= (tonumber(ee.ui.value("Steepest")) or 1) end
 end)
 ee.on("editor_unit_listed", function(class, palette, owner, listed) return listed and class ~= 12 end)
-ee.ui.editor_key("ctrl+f9", "press", function(key, what)   -- the selected units in a line
+ee.ui.editor_key("ctrl+f10", "press", function(key, what)   -- the selected units in a line
     local places = {}
     for i, id in ipairs(ee.ui.editor_selection() or {}) do
         places[i] = { id = id, x = 20.5 + i, y = 20.5, facing = 0 }
@@ -366,7 +366,8 @@ Different from OpenEE64:
 - The editor cannot undo. `editor.undo_button`, `editor.redo_button` and `units.title_label` are names without a
   control: what stands beside one is left out, and the actions `undo` and `redo` never come.
 - The rows of the units tab begin at the right of its pane, not above it.
-- The editor's own keys (`1` to `8`, `T`, `;`, `/`) come before a mod's.
+- The editor's own keys (`1` to `8`, `T`, `;`, `/`) come before a mod's. `f9` takes a picture of the screen here: a
+  mod's key with it is left out, and `mods.log` says so.
 - A button of a mod's calls nothing yet: `ee.ui.on` comes with the mods' own screens.
 
 `ee_mods::editor` keeps what the scripts declared, `ee_game::editor::editor_mods` places it, and `ee_game::mods::editor`

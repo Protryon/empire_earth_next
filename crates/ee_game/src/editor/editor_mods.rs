@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorParts, EditorTab, Place, Side};
+use ee_base::lle_enums::KeyCode;
+use ee_mods::editor::{ControlKind, ControlName, ControlValue, EditorKey, EditorParts, EditorTab, Place, Side};
 
 use super::editor_elevation::{ElevationRow, ElevationTool};
 use super::editor_form::{
@@ -152,6 +153,9 @@ pub(crate) fn band_left(tab: EditorTab) -> f32 {
     }
 }
 
+/// Takes a picture of the screen everywhere, and the editor does not see it.
+const PICTURE_KEY: KeyCode = KeyCode::F9;
+
 impl ModPanel {
     /// Gives every row and control its place, in the mods' order: a mod's rows, then its controls. `text` is a
     /// string key's text -> the panel, and what has no place, for the mods' log.
@@ -214,7 +218,16 @@ impl ModPanel {
                 }
             }
         }
+        for key in parts.keys.iter().filter(|key| key.key == PICTURE_KEY) {
+            left_out
+                .push((key.of, format!("the scenario editor leaves out the key {}: F9 takes a picture", key.words)));
+        }
         (ModPanel { parts, controls, heights: rows.heights }, left_out)
+    }
+
+    /// The mods' keys that the editor hears, with their places in the list.
+    pub(crate) fn heard_keys(&self) -> impl DoubleEndedIterator<Item = (usize, &EditorKey)> {
+        self.parts.keys.iter().enumerate().filter(|(_, key)| key.key != PICTURE_KEY)
     }
 
     /// The mods' controls on the page, with their places in the list.
