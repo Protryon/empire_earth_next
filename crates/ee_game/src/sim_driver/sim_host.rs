@@ -16,7 +16,6 @@ use crate::menu::menu_event::MenuEvent;
 use crate::ui_runtime::ui_ids::{EELoadGameControl, EESinglePlayerLoadGameControl};
 
 use super::host::*;
-use crate::frame::FrameGuard as UiLock;
 
 use crate::gamecpp::{stats_capture, tech_capture};
 use ee_sim::app::capture as cap;
