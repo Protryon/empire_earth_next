@@ -25,7 +25,6 @@ The search only sees parameters and fields with that exact name. The compiler is
 
 - `ee_game/src/sim_driver/dump.rs` and `path_trace.rs`: the state dump and the path trace print the packed key.
 - `ee_game/src/test_fixture.rs` and `fixture/orders.rs`: the fixture's numbered calls carry every argument as an integer.
-- `ee_sim/src/units/goal_spec.rs`, `new_goal`: returns the packed key as a `usize`. Another lane was changing that signature, so it was left alone. Its test unpacks the result.
 
 Saves never held the packed key. They write each goal's kind and fields.
 
@@ -502,6 +501,35 @@ Found on the way: `farm_drop_sites` never ended for a farm that is gone, or whos
 | A footprint linked for a missing unit | Test | `uu_world_tests.rs` `a_footprint_for_no_unit_changes_no_tile`: no handle. The callers look the unit up first, so a handle of a unit that is gone does not get here |
 | A saved tile list with an empty entry | Ruled out | A tile holds a `Vec<UnitHandle>` |
 
+## The last numbers in `ee_sim`
+
+What was still passed as an integer in the simulation's production code: units off the map, a herd's player, the class upgrades, groups and the hot-key group a selection remembers, sounds, graphic objects and effects, buttons, upgrade tables, scripts, tiles, unit sets and the scenario manager. None is `None`.
+
+Conversions in `crates/ee_sim/src`, without tests, fixtures and `ids.rs`:
+
+| What | Before (landing-b25) | After |
+|---|---:|---:|
+| `Handle::` or `Id::` with `from_u64`, `from_raw`, `opt_u64`, `opt_raw` or `raw_u64` | 275 | 38 |
+| `.raw_u64()` and `.as_handle()` | 232 | 66 |
+
+Most of the 66 are `Player::handle`'s and a class's own typed accessors. The 38 are where a record is read from a table, a script or a saved game, and a few single ones that the list at the end names.
+
+The kinds of link:
+
+- `ImageLink` (`units/obj_fields.rs`) is `None`, a saved number, or a live handle. A loaded image uses it until its links are repaired.
+- `HotKeyLink` (`world/group.rs`) is `None`, a group, or a slot of a saved game.
+- `GraphicEffectId` is a row of the effect table, counted from one.
+- A slot's player is `SlotPlayer` (`units/cu_records.rs`), a typed read beside the integer queries.
+
+| Declared change | Before | Now |
+|---|---|---|
+| A placement for a player who is gone | Panicked ("live player") | Does nothing |
+| The hot-key alarm | Asked for its sound twice | Asks once |
+| A cue without a sound | Told "silent" from "no cue" | Both are no cue |
+| The free unit's set | Asked by the set's handle | Asked by its index. A missing set still contains nothing |
+
+The goals' debug text and the goal operations that nothing sent are deleted, with the tests that only called them.
+
 ## The game crate: players, units and classes
 
 `gamecpp/records.rs`, the picker, the camera, the effects' host, the ghosts of a save, the editor and the simulation driver name players, units and classes by handle. None is `None`.
@@ -565,9 +593,10 @@ Watch for mocks that returned 0 by default from a function that always creates a
 
 ## What remains
 
-- Convert `new_goal` in `goal_spec.rs` once its other signature change has landed.
-- `goal_queues_buf` in `world/unit.rs` still holds the addresses of a unit's queues. These are queue handles, not goals.
-- Unit and player handles, as above. Class handles still pass through integers at the edges: the callers in `ee_game` and `ee_render`, and the recorder.
+- The integer forms that tests still use: `UnitHandleKey` and `UnitAddress` for `u64`, `From<u64>` for `UnitKey` and `UnitRef`, `HandleKey` and `AreaKey` for `u64`, and `Unit::as_handle`. They go with the integer that `Units::insert` returns.
+- The calamity records' `mSound` and `mSecondarySound`, which hold sound nodes of the game crate, and `mEffectManager`, a slot of the game crate.
+- The media tables of `ee_data`, which hold a graphic object as a `usize`.
+- Player numbers at the edges: Gaia in `ai/units_bind.rs`, the loaded selections, and the accessors of `world/view.rs` that the game crate reads.
 
 ## Validation
 
@@ -627,4 +656,4 @@ What remains:
 - `preload_media.rs`: the graphic object and graphic effect handles. The render lists keep the same handle as `u64` (`EeGfxListUnit::head.source`), so both have to change together.
 - `preload.rs`: the player, with `player_class_media` and `records::player_at`.
 - `commands/queue.rs`'s `Action`.
-- The simulation still stores sounds as `usize` (`mSounds1`, the calamity class's `mSound`, `Audio`). The game crate converts where it reads them.
+- The calamity records still store their sounds as `usize`. The game crate converts where it reads them.
