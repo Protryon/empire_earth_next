@@ -11,6 +11,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+use crate::ids::{PlayerHandle, UnitHandle, UnitHandleKey};
 use crate::units::order::UpdateOrder;
 use crate::world::outputs::UnitSwap;
 
@@ -38,13 +39,13 @@ impl StepList {
 #[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct ActiveLists {
     /// Each pair holds both unit references until the physics flush.
-    swaps: Vec<[usize; 2]>,
+    swaps: Vec<[UnitHandle; 2]>,
     /// `mActivateQueue` (each entry holds a reference)
     pub activate: Vec<u32>,
     /// `mDeactivateQueue` (each entry holds a reference)
     pub deactivate: Vec<u32>,
     /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
-    unborn: Vec<u64>,
+    unborn: Vec<UnitHandle>,
     /// Ordered (unit, creator) pairs. Each entry holds its unit alive until flush.
     pub(crate) placements: Vec<(u64, u64)>,
     /// `mActiveUnits`' keys (each holds a reference, as does its entry in the stepped list)
@@ -75,7 +76,7 @@ impl ActiveLists {
 
     /// Even after assignment of an id, the waiting queue keeps its reference
     /// until it drains at the start of the tick.
-    pub(super) fn deactivate_unit(&mut self, unit: u64, id: u32) -> bool {
+    pub(super) fn deactivate_unit(&mut self, unit: UnitHandle, id: u32) -> bool {
         if self.unborn.contains(&unit) {
             return false;
         }
@@ -90,7 +91,11 @@ impl ActiveLists {
 
 /// The earliest matching pair determines the role, even when a unit is
 /// replaced twice before the world flushes.
-fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bool)) -> i32 {
+fn classify(
+    swaps: &[[UnitHandle; 2]],
+    unit: UnitHandle,
+    facts: impl Fn(UnitHandle) -> (Option<PlayerHandle>, bool),
+) -> i32 {
     let Some(&[old, new]) = swaps.iter().find(|pair| pair.contains(&unit)) else { return 0 };
     let (from, was_citizen) = facts(old);
     let (to, citizen) = facts(new);
@@ -109,13 +114,11 @@ fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bo
 
 /// Resolve the first matching replacement in the caller's unit snapshot.
 /// Keep staged player handles in comparisons during load and conversion.
-pub(crate) fn swap_kind(w: &crate::World, unit: u64) -> i32 {
-    if w.units().get_by_handle(unit).is_none() {
-        return 0;
-    }
-    classify(&w.active_lists.swaps, unit as usize, |handle| {
-        let u = w.units().get_by_handle(handle as u64).expect("referenced swap unit");
-        (crate::units::rec::player_handle_in(w, u.rts.mPlayer), u.complex.mIsCitizen)
+pub(crate) fn swap_kind(w: &crate::World, unit: impl UnitHandleKey) -> i32 {
+    let Some(unit) = unit.key().filter(|&unit| w.units().get_by_handle(unit).is_some()) else { return 0 };
+    classify(&w.active_lists.swaps, unit, |handle| {
+        let u = w.units().get_by_handle(handle).expect("referenced swap unit");
+        (u.rts.mPlayer.and_then(|id| w.player_key(id)), u.complex.mIsCitizen)
     })
 }
 
@@ -230,12 +233,12 @@ struct SwapCursor {
     installed: Option<crate::ids::ScenarioManagerId>,
     index: usize,
     pending: Option<UnitSwap>,
-    releases: Option<std::array::IntoIter<u64, 2>>,
+    releases: Option<std::array::IntoIter<UnitHandle, 2>>,
 }
 
 enum SwapStep {
     Camera,
-    Release([u64; 2]),
+    Release([UnitHandle; 2]),
     Done,
 }
 
@@ -272,7 +275,7 @@ impl SwapCursor {
             world.active_lists.swaps.clear();
             return SwapStep::Done;
         };
-        self.pending = Some(world.begin_unit_swap(old as u64, new as u64));
+        self.pending = Some(world.begin_unit_swap(old, new));
         SwapStep::Camera
     }
 }
@@ -282,14 +285,14 @@ impl SwapCursor {
 /// resolved. The iterators own their remaining work across those calls.
 #[derive(Default)]
 struct Transfers {
-    unborn: Option<std::vec::IntoIter<u64>>,
+    unborn: Option<std::vec::IntoIter<UnitHandle>>,
     activate: Option<std::vec::IntoIter<u32>>,
     deactivate: Option<std::vec::IntoIter<u32>>,
 }
 
 /// Capture only the notification batch. Each recipient is looked up again
 /// when its turn arrives, and the live queue can grow during notification.
-fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
+fn swap_notifications(world: &crate::World) -> (usize, Vec<[UnitHandle; 2]>) {
     let swaps = &world.active_lists.swaps;
     if swaps.is_empty() {
         return (0, Vec::new());
@@ -299,7 +302,7 @@ fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
 
 #[derive(Debug, PartialEq)]
 pub struct LastHolder {
-    handle: u64,
+    handle: UnitHandle,
     generation: crate::ids::UnitId,
 }
 
@@ -307,13 +310,14 @@ pub struct LastHolder {
 impl LastHolder {
     /// Run destruction only after leaving the edit that found the last reference.
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        owner.release_generation(crate::ids::UnitHandle::from_u64(self.handle), self.generation, sim_world);
+        owner.release_generation(Some(self.handle), self.generation, sim_world);
     }
 }
 
 /// A final reference stays live until the driver dispatches destruction.
 /// Normal decrements can finish directly on this borrow.
-fn release(world: &mut crate::World, handle: u64, count: usize) -> Option<LastHolder> {
+fn release(world: &mut crate::World, handle: impl UnitHandleKey, count: usize) -> Option<LastHolder> {
+    let handle = handle.key()?;
     let generation = world.units().id_of_handle(handle)?;
     for _ in 0..count {
         if world.units_mut().release_holder(generation)? == 0 {
@@ -323,8 +327,8 @@ fn release(world: &mut crate::World, handle: u64, count: usize) -> Option<LastHo
     None
 }
 
-fn held(world: &crate::World, id: u32) -> u64 {
-    world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held) as u64
+fn held(world: &crate::World, id: u32) -> Option<UnitHandle> {
+    UnitHandle::from_raw(world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held))
 }
 
 impl Transfers {
@@ -817,7 +821,7 @@ impl crate::World {
         for id in [pair.old, pair.new] {
             self.units_mut().add_holder(id).expect("resolved swap generation");
         }
-        self.active_lists.swaps.push([old as usize, new as usize]);
+        self.active_lists.swaps.push([old, new]);
         true
     }
 }
@@ -844,10 +848,11 @@ impl<'a> Lists<'a> {
     /// Validate the class, enqueue and retain the same generation before
     /// releasing the roster. Path points never step. Unassigned units may
     /// wait for deactivation only.
-    pub(crate) fn queue_unit(&self, handle: u64, activate: bool) {
+    pub(crate) fn queue_unit(&self, handle: impl UnitHandleKey, activate: bool) {
         const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
         self.with_lists(|lists, _, roster| {
             let Some(roster) = roster else { return };
+            let Some(handle) = handle.key() else { return };
             let Some(key) = roster.units.id_of_handle(handle) else { return };
             let Some(unit) = roster.units.get(key) else { return };
             let Some(class) = unit.unit.mUnitClass.and_then(|id| roster.classes.get(id)) else { return };
@@ -864,7 +869,7 @@ impl<'a> Lists<'a> {
     }
 
     /// Drain in insertion order, releasing the list borrow before any final dereference.
-    pub fn take_unborn(&self) -> Vec<u64> {
+    pub fn take_unborn(&self) -> Vec<UnitHandle> {
         self.with_lists(|lists, _, _| std::mem::take(&mut lists.unborn))
     }
 
@@ -912,13 +917,13 @@ mod swap_tests {
     #[test]
     fn a_removed_handle_is_not_classified_against_the_reused_slot() {
         let mut world = crate::World::new();
-        let (id, old) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        let (_, new) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
-        world.active_lists.swaps.push([old as usize, new as usize]);
+        let (id, old) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        let (_, new) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
+        world.active_lists.swaps.push([old, new]);
         assert_eq!(swap_kind(&world, old), 1);
         assert_eq!(swap_kind(&world, new), 3);
         let removed = world.units_mut().remove(id).unwrap();
-        let (_, replacement) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (_, replacement) = world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), true);
         assert_eq!(swap_kind(&world, old), 0);
         assert_eq!(swap_kind(&world, replacement), 0);
         drop(removed);
@@ -926,7 +931,11 @@ mod swap_tests {
 
     #[test]
     fn first_pair_wins_and_owner_change_precedes_citizen_change() {
-        let facts = |unit| (u64::from(unit == 3), unit == 1);
+        let facts = |unit: UnitHandle| ((unit.raw() == 3).then(|| PlayerHandle::fixture(1)), unit.raw() == 1);
+        let classify = |pairs: &[[usize; 2]], unit, facts| {
+            let pairs: Vec<_> = pairs.iter().map(|pair| pair.map(UnitHandle::fixture)).collect();
+            classify(&pairs, UnitHandle::fixture(unit), facts)
+        };
         let pairs = [[1, 2], [2, 3]];
         assert_eq!(classify(&pairs, 1, facts), 5);
         assert_eq!(classify(&pairs, 2, facts), 7);
@@ -1094,7 +1103,7 @@ mod swap_tests {
         let keys = [5, 6, 7, 20, 10].map(|id| install(&mut world, id, 1));
         world.active_lists.activate.push(5);
         world.active_lists.deactivate.push(6);
-        world.active_lists.unborn.push(world.units().handle_of(keys[2]).unwrap());
+        world.active_lists.unborn.push(world.units().key_of(keys[2]).unwrap());
         world.update_order.reset(&[20, 10]);
         world.active_lists.active.extend([10, 20]);
         world.collision_settings.set_unit(42);
@@ -1123,7 +1132,7 @@ mod swap_tests {
         let units = [u32::MAX, u32::MAX, 8].map(|id| {
             let mut unit = crate::world::Unit::new(true);
             unit.rts.mUnitID = id;
-            world.units_mut().insert(Box::new(unit), false).1
+            world.units_mut().insert_unit(Box::new(unit), false).1
         });
         world.active_lists.unborn.extend(units);
         let mut pending = Transfers::default();
@@ -1156,13 +1165,13 @@ mod swap_tests {
     #[test]
     fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
         let mut w = crate::World::new();
-        let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (key, handle) = w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false);
         assert!(w.queue_unit_swap(UnitSwap { old: key, new: key }));
         assert_eq!(w.units().holders(key), Some(3));
         w.set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
         let (limit, batch) = swap_notifications(&w);
         assert_eq!(limit, 4);
-        assert_eq!(batch, [[handle as usize; 2]]);
+        assert_eq!(batch, [[handle; 2]]);
         let mut cursor = SwapCursor::default();
         let mut world = w;
         assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));
@@ -1179,8 +1188,8 @@ mod swap_tests {
         use crate::world::outputs::Output;
         let mut w = crate::World::new();
         let [(old, a), (new, b)] =
-            [(); 2].map(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
-        w.active_lists.swaps.push([a as usize, b as usize]);
+            [(); 2].map(|_| w.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
+        w.active_lists.swaps.push([a, b]);
         w.units_mut().set_holders(new, 2);
         let mut cursor = SwapCursor::default();
         assert!(matches!(cursor.resume(&mut w), DrainStep::Deliver));
@@ -1201,13 +1210,13 @@ mod swap_tests {
     fn notifications_and_unit_releases_may_enqueue_during_flush() {
         use crate::world::outputs::Output;
         let mut world = crate::World::new();
-        let ids = [0; 4].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        let ids = [0; 4].map(|_| world.units_mut().insert_unit(Box::new(crate::world::Unit::new(true)), false));
         let [a, b, c, d] = ids.map(|(_, handle)| handle);
         let [first, second, third, fourth] = ids.map(|(key, _)| key);
         assert!(world.queue_unit_swap(UnitSwap { old: first, new: second }));
         let (_, batch) = swap_notifications(&world);
         assert!(world.queue_unit_swap(UnitSwap { old: second, new: third }));
-        assert_eq!(batch, [[a as usize, b as usize]]);
+        assert_eq!(batch, [[a, b]]);
         let mut cursor = SwapCursor::default();
         for expected in [[a, b], [b, c], [c, d]] {
             assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));

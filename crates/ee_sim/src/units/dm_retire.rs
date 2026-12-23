@@ -5,7 +5,7 @@
 use super::{Footprint, Records, Removal};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dm_dop::{ImageMedia, Links};
-use crate::units::dop_records::{ModelView, RecordEdit, RecordUpdate, RetireImage};
+use crate::units::dop_records::{ImageEdit, ModelView, RecordUpdate, RetireImage};
 use crate::world::unit_class_fields::GraphicObjectHandle;
 
 #[derive(Clone, Copy)]

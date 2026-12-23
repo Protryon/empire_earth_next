@@ -36,6 +36,7 @@ use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
 use crate::world::handle_map::HandleMap;
+use crate::world::keyed::Keyed;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
@@ -84,7 +85,9 @@ pub struct World {
     /// Kept by [`World::clear`]: a load stages its players while the game before it is still here.
     pub staged_roster: StagedRoster,
     /// Kept by [`World::clear`] too: one is the staged game's.
-    pub calamity_helpers: crate::tech::calamity_helper::CalamityHelpers,
+    pub calamity_helpers: Keyed<crate::tech::calamity_helper::CalamityHelper>,
+    /// The environment managers' records. Kept by [`World::clear`] too.
+    pub environments: Keyed<crate::records::EeEnvironmentFields>,
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
@@ -340,6 +343,7 @@ impl World {
             staging_players: [None; PlayerId::MAX_SLOTS],
             staged_roster: Default::default(),
             calamity_helpers: Default::default(),
+            environments: Default::default(),
             player_keys: Default::default(),
             map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),

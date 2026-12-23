@@ -51,7 +51,7 @@ pub(super) fn install(
         for slot in 1..seats.len() {
             players::set_stance(world, gaia, slot, 1);
         }
-        for player in roster {
+        for &player in roster {
             players::set_stance(world, player, 0, 1);
         }
     } else {

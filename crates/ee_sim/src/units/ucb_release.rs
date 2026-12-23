@@ -318,8 +318,8 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
             h.edit_unit(unit, UnitEdit::ExitingUnit(id), sim_world);
         }
         if rally == Rally::Explore {
-            h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA, sim_world);
-            h.unit_action_changed(cargo, sim_world);
+            h.start_unit_action(UnitHandle::from_u64(cargo), ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.unit_action_changed(UnitHandle::from_u64(cargo), sim_world);
         }
     }
 }
@@ -372,14 +372,14 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
 ) -> Option<GoalId> {
     let goal = order.goal;
     if goal.is_some() && order.rally == Rally::Attack {
-        let suits = h.goal_suits(goal, cargo, sim_world);
+        let suits = h.goal_suits(goal, UnitHandle::from_u64(cargo), sim_world);
         // Suitability can change the target. Resolve the attack and the fallback tile together afterward.
         #[cfg(not(test))]
         let destination = h.map_records(|world| attack_destination(world, goal, suits), sim_world);
         #[cfg(test)]
         let destination = {
             let target = h.attack_unit_target(goal);
-            if suits && target != 0 && h.alive(target) {
+            if suits && target.is_some() && h.alive(UnitHandle::opt_u64(target)) {
                 None
             } else {
                 Some(h.tile_coords(target, sim_world))
@@ -391,7 +391,7 @@ fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
         } else {
             h.clone_goal(goal, sim_world)
         }
-    } else if h.goal_suits(goal, cargo, sim_world) {
+    } else if h.goal_suits(goal, UnitHandle::from_u64(cargo), sim_world) {
         h.clone_goal(goal, sim_world)
     } else {
         h.read_goal_location(goal, position, sim_world);
@@ -562,7 +562,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
     #[cfg(test)]
     let (mut t, exit, [x, y], size, height) = {
         let mut t = GeTransformation::IDENTITY;
-        h.read_transform(unit, &mut t.m, sim_world);
+        h.read_transform(UnitHandle::from_u64(unit), &mut t.m, sim_world);
         let exit = h.exit(unit);
         if exit.id == u32::MAX {
             return;
@@ -570,9 +570,9 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
         (
             t,
             exit,
-            h.tile_coords(unit, sim_world),
+            h.tile_coords(UnitHandle::from_u64(unit), sim_world),
             h.class_profile(class, sim_world).tile_size as f32,
-            if exit.traffic == 3 { 0. } else { h.unit_ground_height(unit) },
+            if exit.traffic == 3 { 0. } else { h.unit_ground_height(UnitHandle::from_u64(unit)) },
         )
     };
     let cargo_id = exit.id;
@@ -618,7 +618,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let mut i = 0;
             while let Some(queued) = own_order {
                 let copy = copy_goal(h, queued, cargo, &mut position, sim_world);
-                h.queue_goal(cargo, copy, sim_world);
+                h.queue_goal(UnitHandle::from_u64(cargo), copy, sim_world);
                 i += 1;
                 own_order = next_order(h, cargo, (1, i), sim_world);
             }
@@ -629,7 +629,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             return;
         }
         ReleaseOrders::Rally { queue, mut goal } => {
-            h.clear_goal_queue(cargo, sim_world);
+            h.clear_goal_queue(UnitHandle::from_u64(cargo), sim_world);
             let mut i = 0usize;
             while let Some(rally) = next_order(h, unit, (queue, i), sim_world) {
                 if queue == 4 {
@@ -641,7 +641,7 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
                 } else {
                     goal = copy_goal(h, rally, cargo, &mut position, sim_world);
                 }
-                h.queue_goal(cargo, goal, sim_world);
+                h.queue_goal(UnitHandle::from_u64(cargo), goal, sim_world);
                 i += 1;
             }
         }
@@ -650,12 +650,12 @@ pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
             let mut target = [0.0f32; 3];
             h.read_goal_location(Some(own), &mut target, sim_world);
             let copy = drop_goal(h, cargo, target, true, sim_world);
-            h.queue_goal(cargo, Some(copy), sim_world);
+            h.queue_goal(UnitHandle::from_u64(cargo), Some(copy), sim_world);
         }
     }
     h.set_home(cargo, unit, sim_world);
-    h.start_unit_action(cargo, ACTION_TAKEOFF, sim_world);
-    h.unit_action_changed(cargo, sim_world);
+    h.start_unit_action(UnitHandle::from_u64(cargo), ACTION_TAKEOFF, sim_world);
+    h.unit_action_changed(UnitHandle::from_u64(cargo), sim_world);
     h.edit_unit(unit, UnitEdit::ExitingUnit(-1), sim_world);
 }
 
@@ -668,7 +668,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     h.clear_built(unit, sim_world);
-    crate::units::uc_create::base_unit_created(h, class, unit, sim_world);
+    crate::units::uc_create::base_unit_created(h, class, UnitHandle::from_u64(unit), sim_world);
     h.finish_building(class, unit, sim_world);
 }
 
@@ -723,31 +723,38 @@ pub fn update_armed<H: TickHost + UcbRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    let Some((frame, physics)) = h.start_tick(class, unit, TickStart::Armed, sim_world) else {
+    let Some((frame, physics)) = h.start_tick(class, UnitHandle::from_u64(unit), TickStart::Armed, sim_world) else {
         return;
     };
     #[cfg(test)]
     let (frame, physics) = {
-        let frame = h.animation_frame(unit, sim_world);
-        if h.disabled(unit) && h.living(unit, sim_world) {
+        let frame = h.animation_frame(UnitHandle::from_u64(unit), sim_world);
+        if h.disabled(unit) && h.living(UnitHandle::from_u64(unit), sim_world) {
             return;
         }
-        if h.foundation(unit, sim_world) && h.living(unit, sim_world) && !h.moving(unit) {
+        if h.foundation(UnitHandle::from_u64(unit), sim_world)
+            && h.living(UnitHandle::from_u64(unit), sim_world)
+            && !h.moving(unit)
+        {
             return;
         }
-        (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
+        (
+            frame,
+            h.class_profile(class, sim_world).physics
+                && h.tile_coords(UnitHandle::from_u64(unit), sim_world)[0] != -10000,
+        )
     };
     if physics {
-        h.step_physics(class, unit, sim_world);
+        h.step_physics(class, UnitHandle::from_u64(unit), sim_world);
         h.turn_turrets(unit, sim_world);
     }
-    h.advance_orbitals(unit, sim_world);
-    h.advance_camouflage(class, unit, sim_world);
-    h.advance_combat_timers(unit, sim_world);
+    h.advance_orbitals(UnitHandle::from_u64(unit), sim_world);
+    h.advance_camouflage(class, UnitHandle::from_u64(unit), sim_world);
+    h.advance_combat_timers(UnitHandle::from_u64(unit), sim_world);
     let attack = crate::units::uc_anim::animate(h, class, unit, sim_world);
     let command = h.finish_tick(unit.into(), Some(class), Some(CommandTick::Body), sim_world);
     if is_firing_command(command, true) {
-        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame, sim_world);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, UnitHandle::from_u64(unit), attack, frame, sim_world);
     }
 }
 
@@ -760,26 +767,26 @@ pub fn priest_update<H: BuildingActions + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) -> bool {
-    let (frame, physics) = UnitTick::remember(h, class, unit, sim_world);
+    let (frame, physics) = UnitTick::remember(h, class, UnitHandle::from_u64(unit), sim_world);
     if physics {
-        h.step_physics(class, unit, sim_world);
+        h.step_physics(class, UnitHandle::from_u64(unit), sim_world);
         h.turn_turrets(unit, sim_world);
-        h.advance_orbitals(unit, sim_world);
+        h.advance_orbitals(UnitHandle::from_u64(unit), sim_world);
     }
-    h.advance_effects(class, unit, sim_world);
-    h.advance_combat_timers(unit, sim_world);
-    h.advance_camouflage(class, unit, sim_world);
+    h.advance_effects(class, UnitHandle::from_u64(unit), sim_world);
+    h.advance_combat_timers(UnitHandle::from_u64(unit), sim_world);
+    h.advance_camouflage(class, UnitHandle::from_u64(unit), sim_world);
     let attack = crate::units::uc_anim::animate(h, class, unit, sim_world);
     crate::units::uc_body::refresh_sound(h, class, unit, sim_world);
     #[cfg(not(test))]
-    h.heal(unit, crate::units::uc_anim::Healing::Priest(class), sim_world);
+    h.heal(UnitHandle::from_u64(unit), crate::units::uc_anim::Healing::Priest(class), sim_world);
     #[cfg(test)]
     if h.update_healing(class, unit) {
-        crate::units::uc_anim::regenerate(h, class, unit, sim_world);
+        crate::units::uc_anim::regenerate(h, class, UnitHandle::from_u64(unit), sim_world);
     }
     let command = h.finish_tick(unit.into(), None, Some(CommandTick::Priest { class }), sim_world);
     if is_firing_command(command, false) {
-        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame, sim_world);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, UnitHandle::from_u64(unit), attack, frame, sim_world);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
         return true;
     } else if command == ACTION_RESOURCES_ROTTING {
@@ -805,7 +812,7 @@ pub fn create_unit_at<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
     let t = building_transform(GeTransformation { m }, placement.profile.unit_type);
-    create_placed(h, class, t, placement, foundation, creator, sim_world)
+    UnitHandle::opt_u64(create_placed(h, class, t, placement, foundation, UnitHandle::from_u64(creator), sim_world))
 }
 
 fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformation {
@@ -851,7 +858,7 @@ pub fn create_unit<H: PlacementHost + ?Sized>(
     let mut point = [0.; 3];
     let placement = h.placement_world(class, player as usize, PlacementSite::Building(tile, &mut point), sim_world);
     [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
-    create_placed(h, class, t, placement, foundation, creator, sim_world)
+    UnitHandle::opt_u64(create_placed(h, class, t, placement, foundation, UnitHandle::from_u64(creator), sim_world))
 }
 
 /// Mining scans use widened bounds, unlike the wrapping footprint traversal.
@@ -906,17 +913,21 @@ fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
     let origin = [floor(t.m[0][3]), floor(t.m[1][3])];
     let size = placement.profile.tile_size;
     let t = building_transform(t, placement.profile.unit_type);
-    let mine = create_placed(h, class, t, placement, foundation, creator, sim_world);
+    let mine = create_placed(h, class, t, placement, foundation, UnitHandle::from_u64(creator), sim_world);
     #[cfg(not(test))]
-    h.attach_mine(mine, origin, size, sim_world);
+    h.attach_mine(UnitHandle::opt_u64(mine), origin, size, sim_world);
     #[cfg(test)]
     for xy in mine_tiles(origin, size) {
         let tile = h.tile_at(xy);
-        if tile != 0 && h.snapshot_units(tile).into_iter().any(|other| other != 0 && h.try_mine(mine, other)) {
+        if tile != 0
+            && h.snapshot_units(tile)
+                .into_iter()
+                .any(|other| other != 0 && h.try_mine(UnitHandle::opt_u64(mine), other))
+        {
             break;
         }
     }
-    mine
+    UnitHandle::opt_u64(mine)
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
@@ -952,7 +963,7 @@ pub fn space_create_unit<H: PlacementHost + ?Sized>(
 ) -> u64 {
     let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
     t.m[2][3] = placement.profile.cruise;
-    create_placed(h, class, *t, placement, foundation, creator, sim_world)
+    UnitHandle::opt_u64(create_placed(h, class, *t, placement, foundation, UnitHandle::from_u64(creator), sim_world))
 }
 
 /// `BuildingGetSurroundingTiles(unit, tiles, corners, append)`: the tiles around a building; an airport's include
@@ -1063,7 +1074,9 @@ pub(crate) mod game {
                 false,
                 sim_world,
             );
-            crate::units::atc::cancel_takeoff(self.records.owner, cargo, sim_world);
+            if let Some(cargo) = UnitHandle::from_u64(cargo) {
+                crate::units::atc::cancel_takeoff(self.records.owner, cargo, sim_world);
+            }
         }
     }
 
@@ -1142,7 +1155,7 @@ pub(crate) mod game {
             );
         }
         fn turn_turrets(&mut self, unit: u64, sim_world: &mut crate::World) {
-            self.update_turrets(unit, sim_world);
+            self.update_turrets(UnitHandle::from_u64(unit), sim_world);
         }
 
         fn converting(&mut self, unit: u64, sim_world: &crate::World) -> bool {
@@ -1171,12 +1184,13 @@ pub(crate) mod game {
             .by_handle(objects.0)
             .is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
         if !airport {
+            let objects = (objects.0, UnitHandle::from_u64(objects.1));
             return uc_rest::game::base_ring(world, objects, corners, append, tiles);
         }
         if !append {
             tiles.clear();
         }
-        let ([x, y], size) = uc_rest::linked_parts(world, objects.1)
+        let ([x, y], size) = uc_rest::linked_parts(world, UnitHandle::from_u64(objects.1))
             .next()
             .map(|head| {
                 let size = head.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize);

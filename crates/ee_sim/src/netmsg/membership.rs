@@ -1,7 +1,7 @@
 //! Membership is applied inside the caller's fast-selection scope. Membership
 //! notifications can modify the selection before the next unit or replay pass.
 use super::{accepted, box_ids, t, Record, Simulation, View};
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::World;
 
@@ -91,8 +91,8 @@ impl AcceptedSelection {
         let active = p.objects.mActiveGroup;
         let mut selection = Selection { player: Some(p.handle()), active, ..Default::default() };
         match self.edit {
-            Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = accepted::linked_unit(world, id)?,
-            Edit::CreateSaved(_) if View(world).group_count(active?.to_raw()) == 0 => return None,
+            Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = Some(accepted::linked_unit(world, id)?),
+            Edit::CreateSaved(_) if View(world).group_count(Some(active?)) == 0 => return None,
             Edit::CreateSaved(index) | Edit::ClearSaved(index) | Edit::AddSaved(index) | Edit::Recall { index, .. } => {
                 let saved = p.objects.mGroups.get(index as usize).copied().flatten()?;
                 selection.saved = Some(saved);
@@ -100,7 +100,7 @@ impl AcceptedSelection {
                     world.groups().get(saved)?;
                     world.groups().get(active?)?;
                 }
-                if matches!(self.edit, Edit::ClearSaved(_)) && View(world).group_count(saved.to_raw()) == 0 {
+                if matches!(self.edit, Edit::ClearSaved(_)) && View(world).group_count(Some(saved)) == 0 {
                     return None;
                 }
             }
@@ -265,8 +265,7 @@ impl Selection {
         use crate::units::group_obj::MemberSource;
         let member = match edit {
             Edit::ToggleOne(id) => {
-                let group =
-                    world.player_by_handle(self.player)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
+                let group = world.player_by_handle(self.player)?.objects.mActiveGroup;
                 let remove = View(world).group_contains(group, View(world).complex(self.unit));
                 self.index += 1;
                 return Some(Action::Toggle { id: *id, remove });
@@ -280,8 +279,8 @@ impl Selection {
                     let id = *ids.get(self.index - 1)?;
                     self.index += 1;
                     // A unit without a complex unit adds nothing; the rest of the list still counts.
-                    let unit = accepted::linked_unit(world, id).map(|unit| View(world).complex(unit));
-                    if let Some(member) = unit.and_then(crate::ids::UnitHandle::from_u64) {
+                    let unit = accepted::linked_unit(world, id);
+                    if let Some(member) = View(world).complex(unit) {
                         break member;
                     }
                 }
@@ -291,7 +290,7 @@ impl Selection {
                 loop {
                     let member = *members.get(self.index)?;
                     self.index += 1;
-                    if !View(world).group_contains(self.active?.to_raw(), member.raw_u64()) {
+                    if !View(world).group_contains(Some(self.active?), Some(member)) {
                         break member;
                     }
                 }
@@ -309,14 +308,13 @@ struct Selection {
     active: Option<crate::ids::GroupId>,
     saved: Option<crate::ids::GroupId>,
     points: Vec<u64>,
-    unit: u64,
+    unit: Option<UnitHandle>,
     passes: u32,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::UnitHandle;
     use crate::ids::{PlayerId, SavedUnitId};
     use crate::netmsg::records::record_member;
     use crate::world::{Player, Unit};
@@ -340,13 +338,13 @@ mod tests {
             assert!(input.prepare(&w).is_none());
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mUnitID = id;
-            let (_, unit) = w.units_mut().insert(unit, false);
+            let (_, unit) = w.units_mut().insert_unit(unit, false);
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
-            bucket.first = unit as usize;
+            bucket.first = unit.raw();
             bucket.count = 1;
             assert_eq!(
                 input.prepare(&w),
-                Some(Selection { player: Some(player), unit, passes: 2, ..Default::default() })
+                Some(Selection { player: Some(player), unit: Some(unit), passes: 2, ..Default::default() })
             );
         });
         let payload =
@@ -416,14 +414,13 @@ mod tests {
         let mut world = World::new();
         let player = PlayerId::new(1).unwrap();
         world.set_player(player, Box::new(Player::new()));
-        let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (id, unit) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        let mut pass = Selection { player: world.player_key(player), unit, passes: 2, ..Default::default() };
+        let mut pass =
+            Selection { player: world.player_key(player), unit: Some(unit), passes: 2, ..Default::default() };
         let toggle = Edit::ToggleOne(23);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
-        let group = world
-            .groups_mut()
-            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
+        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
         world.player_mut(player).unwrap().objects.mActiveGroup = Some(group);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: true })));
         assert_eq!(pass.index, 2);

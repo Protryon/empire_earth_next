@@ -245,7 +245,7 @@ impl super::step::UnitStep<'_> {
         use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let dst = self.world.units().get(self.key?)?;
         if dst.rts.mObjectKind.mValue != EE_OBJECT_COMPLEX_UNIT {
-            super::eu_more::copy_from(self.world, UnitHandle::opt_u64(self.handle), UnitHandle::opt_u64(source));
+            super::eu_more::copy_from(self.world, self.handle?, source);
             return None;
         }
         if !super::rec::unit_in(self.world, source)
@@ -312,7 +312,7 @@ impl CopyPair<'_> {
         query.resolve(self.destination.world, self.source)
     }
     fn transform(&mut self) {
-        crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.source))
+        crate::units::uc_body::UnitEdit::CopyTransform(self.source)
             .apply_in(self.destination.world, self.destination.handle);
     }
     fn restore_behavior(&mut self) {
@@ -331,7 +331,8 @@ impl CopyPair<'_> {
     }
     fn upgrades(&self) -> [u64; 2] {
         [self.destination.handle, self.source].map(|handle| {
-            super::player_upgrades::class_upgrade_in(self.destination.world, UnitHandle::opt_u64(handle), None)
+            handle
+                .and_then(|unit| super::player_upgrades::class_upgrade_in(self.destination.world, unit, None))
                 .unwrap_or(0)
         })
     }
@@ -383,7 +384,7 @@ impl CopyPair<'_> {
             return Some(release);
         }
         super::goals::refresh_both_in(step.world, UnitHandle::opt_u64(step.handle));
-        super::eu_more::copy_from(step.world, UnitHandle::opt_u64(step.handle), UnitHandle::opt_u64(rts));
+        super::eu_more::copy_from(step.world, step.handle?, rts);
         None
     }
 
@@ -599,11 +600,7 @@ impl<H: CuHost + ?Sized> RecordedPair<'_, H> {
         self.host.read_peer(self.pair[0], self.pair[1], query, sim_world)
     }
     fn transform(&mut self, sim_world: &mut crate::World) {
-        self.host.edit_unit(
-            self.pair[0],
-            crate::units::uc_body::UnitEdit::CopyTransform(UnitHandle::opt_u64(self.pair[1])),
-            sim_world,
-        );
+        self.host.edit_unit(self.pair[0], crate::units::uc_body::UnitEdit::CopyTransform(self.pair[1]), sim_world);
     }
     fn restore_behavior(&mut self, sim_world: &mut crate::World) {
         self.host.write_record(self.pair[0], Change::RestoreBehavior, sim_world);
@@ -813,7 +810,7 @@ impl PendingModelRelease {
             return Ok(false);
         }
         cleared.install(step.world.units_mut().get_mut(self.key).expect("live unit"));
-        super::eu_more::release_node(step.world, UnitHandle::opt_u64(step.handle), None)?;
+        super::eu_more::release_node(step.world, step.handle.expect("live unit"), None)?;
         if last {
             step.world.units_mut().set_holders(self.key, 0);
         }
@@ -896,7 +893,8 @@ impl ResetStage {
                         Some(Affecting) => 2,
                     };
                     for &list in &[Generated, Affecting][start..] {
-                        if let Some(links) = AreaLinks::clear_unit(step.world, UnitHandle::opt_u64(unit), list) {
+                        let links = unit.and_then(|unit| AreaLinks::clear_unit(step.world, unit, list));
+                        if let Some(links) = links {
                             return Some(ResetBoundary::Release(list, links));
                         }
                     }
@@ -1028,8 +1026,8 @@ impl UnitReset {
         loop {
             let (unit, pending) = records.records(
                 |world| {
-                    let unit =
-                        *handle.get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world)));
+                    let unit = *handle
+                        .get_or_insert_with(|| UnitHandle::from_u64(super::eu_more::publish_complex(world).raw_u64()));
                     (unit, self.advance(world, unit, stage))
                 },
                 sim_world,

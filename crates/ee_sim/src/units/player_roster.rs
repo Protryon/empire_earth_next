@@ -331,7 +331,7 @@ impl Action {
             }
             Self::Removing { unit, id, index, .. } => {
                 remove(w, player, unit, id);
-                w.remove_stored_unit(unit.raw_u64());
+                w.remove_stored_unit(unit);
                 Self::after_removal(w, player, (unit, index), 0)
             }
             Self::ClearQueue { unit, index, queue } => Self::after_removal(w, player, (unit, index), queue + 1),
@@ -345,7 +345,7 @@ impl Action {
 
     fn invalidate(w: &mut World, unit: UnitHandle, deactivated: bool) -> Self {
         if !deactivated {
-            super::eu_more::deactivate(w, unit.raw_u64());
+            super::eu_more::deactivate(w, unit);
             if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid {
                 return Self::InvalidUnit(unit);
             }
@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 0);
         let pending =
             |world: &mut World| crate::app::active::Lists::InWorld(&std::cell::RefCell::new(world)).take_unborn();
-        assert_eq!(pending(&mut world), [unit]);
+        assert_eq!(pending(&mut world), crate::ids::UnitHandle::list(vec![unit]));
         assert_eq!(warning.advance(&mut world, None), Done);
         assert!(pending(&mut world).is_empty());
     }

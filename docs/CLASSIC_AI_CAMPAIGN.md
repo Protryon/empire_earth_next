@@ -16,6 +16,17 @@ range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
 map but cost 33 more citizen deaths across six starts.
 The pursuit limits remain experimental.
 
+## Returning from town attacks
+
+In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
+giving each leg a heading toward home cut deaths on the
+way back from 47 to 19. With the new rule from Copper,
+the next 16 full games gave Classic one more win and four
+extra epoch advances. It also lost seven more citizens in
+combat and deposited 0.8% less. Two retreats still took
+more than six minutes. The army blocked other attacks
+while it was trying to get home.
+
 ## Sending crews to upgrade buildings
 
 [Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
@@ -30,15 +41,13 @@ and deposited 10,577 less. The change is experimental.
 
 ## Simulator timing
 
-The [four late saves](CLASSIC_REPLAY_TIMING.md) ran
-17.14% faster on `e36e8e30d7` than on `855379d01a`.
-Speed rose from 28.38× to 33.25× real time. Including
-load and startup the gain was 13.79%. Mean peak memory
-rose from 165 to 176 MiB. On two longer games from minute
-45 the earlier change from `f540575408` to `855379d01a`
-saved 132 MiB and gained 34.61% in simulation. All
-559,824 communication checks matched across eight
-comparisons.
+On [two games from minute 45 to 150](CLASSIC_REPLAY_TIMING.md),
+`e36e8e30d7` ran 54.6% faster than `f540575408`. Speed rose
+from 23.46× to 36.27× real time and mean peak memory fell
+from 300 to 182 MiB. The last step from `855379d01a` alone
+improved these games by 15.0% and four late battles by
+17.1%. It cost about 12 MiB more per game. All 795,856
+communication checks matched across ten comparisons.
 
 ## Attacking a working mine
 

@@ -291,8 +291,8 @@ fn queued_timers_resume_after_the_callback_with_current_keys_and_build_mode() {
 
 fn healing(amount: i32) -> (World, u64, [UnitId; 4]) {
     use crate::app::unit_sets::{DbUnitSet, ReplaceSets};
-    use crate::ids::{ClassId, StatsHandle};
-    use crate::units::player_objects::{UnitPtrHandle, UnitSetHandle};
+    use crate::ids::{ClassId, StatsHandle, UnitSetHandle};
+    use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{unit_class_upgrade::UnitClassUpgrade, Unit, UnitClass};
     use ee_data::world_constants::EEWorldConstant as W;
     let (mut w, p) = queued(&[]);

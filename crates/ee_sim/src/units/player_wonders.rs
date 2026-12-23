@@ -45,13 +45,13 @@ impl Power {
         if self.kind == 4 {
             share_bonus_in(world, true);
         }
-        let healed =
-            (self.kind == 6 && self.add).then(|| crate::app::unit_sets::set_handle_in(world, self.set as u32 as usize));
+        let healed = (self.kind == 6 && self.add)
+            .then(|| crate::app::unit_sets::set_handle_in(world, self.set as u32 as usize))
+            .flatten();
         let pl = world.player_by_handle_mut(player).expect("wonder owner");
         self.apply(&mut pl.fields, &mut pl.saved);
         if self.kind == 6 {
-            pl.objects.mHealedUnitSet =
-                crate::units::player_objects::UnitSetHandle::from_raw(healed.unwrap_or(0) as usize);
+            pl.objects.mHealedUnitSet = healed;
         }
         if self.kind == 4 {
             share_bonus_in(world, false);
@@ -406,7 +406,7 @@ mod tests {
         store.update(|world| {
             let p = world.player_by_handle_mut(player).unwrap();
             assert!(p.fields.mHealsUnits);
-            assert_eq!(p.objects.mHealedUnitSet.raw(), 2);
+            assert_eq!(p.objects.mHealedUnitSet, crate::ids::UnitSetHandle::from_raw(2));
             assert_eq!(p.saved.mHealTimer, EE_UNITS_PLAYER_HEAL_INTERVAL);
             assert_eq!(p.fields.mWonderState.powers, [6]);
             p.saved.mHealTimer = 3.0;
@@ -415,7 +415,7 @@ mod tests {
         store.inspect(|world| {
             let p = world.player_by_handle(player).unwrap();
             assert!(!p.fields.mHealsUnits);
-            assert!(p.objects.mHealedUnitSet.is_null());
+            assert!(p.objects.mHealedUnitSet.is_none());
             assert_eq!(p.saved.mHealTimer, 3.0);
             assert!(p.fields.mWonderState.powers.is_empty());
         });

@@ -106,13 +106,13 @@ pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'s
 /// The final follow-up flag belongs to the post-effects waypoint trim.
 pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)) -> Result<bool, &'static str> {
     let owner = world.units().get(unit).ok_or("missing native queue owner")?;
-    let handle = owner.as_handle();
+    let handle = owner.key().ok_or("unregistered native queue owner")?;
     let count = owner.goal_queue_count();
     let mut auto = false;
     for index in 0..count {
         let queue =
             world.units().get(unit).and_then(|u| u.owned_goal_queue(index)).ok_or("missing owned native queue")?;
-        if queue.unit != UnitHandle::from_u64(handle) {
+        if queue.unit != Some(handle) {
             return Err("foreign native queue");
         }
         // Ghost allocation can grow the unit arena. Keep only goal IDs.
@@ -121,7 +121,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
             auto = Repaired::native(goal, version, index == 0).apply(world, handle);
         }
     }
-    goals::refresh_both_in(world, handle);
+    goals::refresh_both_in(world, handle.raw_u64());
     Ok(auto)
 }
 
@@ -140,7 +140,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
             let mut attack = *order;
             let target = attack.saved.map(|saved| saved.target).filter(|&id| id != u32::MAX);
             let target = target.ok_or("missing native attack target")?;
-            attack.target = UnitHandle::from_u64(super::native_target(world, SavedUnitId::new(target), false)?);
+            attack.target = Some(super::native_target(world, SavedUnitId::new(target), false)?);
             let restore = crate::combat::goal_attack::RestoreAttack {
                 goal: Some(goal),
                 live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
@@ -164,7 +164,7 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
                     continue;
                 }
                 let handle = super::native_target(world, SavedUnitId::new(id), complex)?;
-                target.link(UnitHandle::from_u64(handle)).apply_in(world.goals_mut(), goal);
+                target.link(Some(handle)).apply_in(world.goals_mut(), goal);
                 crate::units::step::UnitStep::for_tick(world, handle)
                     .retain()
                     .ok_or("unresolved native gather target")?;

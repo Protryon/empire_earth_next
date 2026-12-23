@@ -2,7 +2,7 @@
 //! doppelganger. File I/O, saved-ID callbacks and action dispatch stay with
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
-use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId, PlayerHandle};
+use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId, PlayerHandle, UnitHandle};
 use crate::save_versions::LoadSource;
 use crate::units::obj_fields::{doppelganger_id, EeUnitsComplexDopFields};
 use crate::units::rec;

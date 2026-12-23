@@ -64,7 +64,7 @@ impl NodeEdit {
                 }
             }
             Self::Verified(key) => {
-                if !super::eu_more::release_verified(step.world, crate::ids::UnitHandle::opt_u64(unit), key, last) {
+                if !super::eu_more::release_verified(step.world, unit.expect("live unit"), key, last) {
                     return NodeRelease::Replaced;
                 }
                 key
@@ -98,12 +98,10 @@ impl NodeRelease {
         {
             return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
         }
-        match super::eu_more::release_node(step.world, crate::ids::UnitHandle::opt_u64(unit), None) {
+        let unit = unit.expect("live unit");
+        match super::eu_more::release_node(step.world, unit, None) {
             Err(id) => Self::Verify(id),
-            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(
-                step.world,
-                crate::ids::UnitHandle::opt_u64(unit),
-            )),
+            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(step.world, unit)),
             Ok(()) => Self::Done,
         }
     }
@@ -144,7 +142,7 @@ pub mod game {
             if self.complex {
                 cu_body::invalidate(&mut Complex::for_owner(owner), Some(self.handle), sim_world)
             } else {
-                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle.raw_u64(), false, sim_world)
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
             }
         }
 

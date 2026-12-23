@@ -19,7 +19,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::app::{active::StepList, active_ffi};
-use crate::ids::{UnitClassHandle, UnitHandle, UnitId};
+use crate::ids::{PlayerHandle, UnitClassHandle, UnitHandle, UnitId};
 use crate::units::cu_records::FinalRelease;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::save_prim::SaveIo;
@@ -976,7 +976,7 @@ pub fn chain_ids(world: &crate::World) -> Vec<u32> {
     placed_units(world).map(|unit| unit.expect("saved unit").rts.mUnitID).collect()
 }
 
-fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(u64, i32)>) -> Option<Vec<u64>> {
+fn checked_chain(saved: &[u32], lookup: impl Fn(u32) -> Option<(UnitHandle, i32)>) -> Option<Vec<UnitHandle>> {
     let mut last_x = i32::MIN;
     let mut units = Vec::with_capacity(saved.len());
     for &id in saved {
@@ -1011,7 +1011,7 @@ pub fn restore_chain(world: &mut crate::World, saved: &[u32]) -> bool {
 fn link_chain(world: &mut crate::World, order: Vec<UnitHandle>) {
     let mut previous = super::placement::HEAD;
     for handle in order {
-        super::placement::link_in(world, handle, previous);
+        super::placement::link_in(world, handle.raw_u64(), previous);
         previous = handle.raw();
     }
 }
@@ -1442,7 +1442,7 @@ impl StepRestore {
         for (kind, ids) in StepList::SAVE_ORDER.into_iter().zip(lists) {
             let mut warnings = String::new();
             let mut change = ListChange::resolved(world, kind, ids, &mut warnings, |w, id| {
-                super::ffi::UnitLookup::Live.resolve_in(w, id) as u64
+                UnitHandle::from_u64(super::ffi::UnitLookup::Live.resolve_in(w, id) as u64)
             });
             assert!(warnings.is_empty() && change.advance(world).is_none(), "validated portable unit activity");
         }
@@ -1717,12 +1717,16 @@ impl GhostInit {
         if u64::from(ghost.player) >= view.num_players() {
             return None;
         }
-        let player = *view.rts().get().mPlayers.get(ghost.player as usize)? as u64;
-        Self::new(*ghost, Some(class), player)
+        let player = *view.rts().get().mPlayers.get(ghost.player as usize)?;
+        Self::new(*ghost, Some(class), PlayerHandle::from_raw(player))
     }
 
-    pub(super) fn new(record: EeUnitsWorldGhost, class: Option<UnitClassHandle>, player: u64) -> Option<Self> {
-        (class.is_some() && player != 0).then_some(Self { record, class, player })
+    pub(super) fn new(
+        record: EeUnitsWorldGhost,
+        class: Option<UnitClassHandle>,
+        player: Option<PlayerHandle>,
+    ) -> Option<Self> {
+        class.is_some().then_some(Self { record, class, player: player? })
     }
 
     /// Only complex constructors can reenter. Complete a simple resource
@@ -1731,7 +1735,7 @@ impl GhostInit {
         if self.record.is_complex {
             return GhostRequest::Create(self);
         }
-        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], self.player);
+        let unit = super::eu_more::create_simple(world, self.class, [-10000; 2], Some(self.player));
         GhostRequest::Ready(self.record.apply(world, unit))
     }
 }
@@ -1739,7 +1743,7 @@ impl GhostInit {
 impl RecordUpdate for GhostInit {
     type Output = GhostHandle;
     fn apply(self, world: &mut crate::World, unit: UnitHandle) -> GhostHandle {
-        super::eu_more::init_complex(world, unit, self.class, self.player);
+        super::eu_more::init_complex(world, unit, self.class, Some(self.player));
         self.record.apply(world, unit)
     }
 }

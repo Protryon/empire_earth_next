@@ -670,7 +670,10 @@ pub mod game {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(self.owner, image, Building::AddAt(unit), wall, sim_world);
+                use crate::ids::UnitHandle;
+                if let (Some(image), Some(unit)) = (UnitHandle::from_u64(image), UnitHandle::from_u64(unit)) {
+                    building(self.owner, image, Building::AddAt(unit), wall, sim_world);
+                }
             }
             #[cfg(test)]
             let _ = (image, unit, wall);
@@ -679,7 +682,10 @@ pub mod game {
             #[cfg(not(test))]
             {
                 use crate::app::minimap::live::{building, Building};
-                building(self.owner, image, Building::RemoveAt(at), wall, sim_world);
+                use crate::ids::UnitHandle;
+                if let Some(image) = UnitHandle::from_u64(image) {
+                    building(self.owner, image, Building::RemoveAt(at), wall, sim_world);
+                }
             }
             #[cfg(test)]
             let _ = (image, at, wall);

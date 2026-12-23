@@ -588,7 +588,7 @@ impl PathUnits for PathServices<'_> {
     }
     fn deliver_path(&mut self, unit: UnitHandle, delivery: PathDelivery<'_>, sim_world: &mut crate::World) {
         #[cfg(not(test))]
-        crate::units::waypoints::deliver_path(self.owner, unit.raw_u64(), delivery, sim_world);
+        crate::units::waypoints::deliver_path(self.owner, unit, delivery, sim_world);
         #[cfg(test)]
         if matches!(delivery, PathDelivery::Found(_)) {
             {

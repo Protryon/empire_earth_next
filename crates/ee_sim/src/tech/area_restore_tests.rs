@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::PlayerId;
+use crate::ids::{PlayerId, UnitHandle};
 use crate::tech::area_effect as ae;
 use crate::tech::area_effect_save::{EeAreaEffectSavedOwn, SavedUnit};
 use crate::tech::area_records::AreaVariant;
@@ -11,16 +11,16 @@ use crate::world::{
 
 const ID: u32 = 0x0100_0007;
 
-fn fixture() -> (World, UnitId, u64) {
+fn fixture() -> (World, UnitId, UnitHandle) {
     let mut world = World::new();
     let player = PlayerId::new(1).unwrap();
     let mut u = Box::new(Unit::new(true));
     u.rts.mUnitID = ID;
     u.rts.mPlayer = Some(player);
-    let (key, handle) = world.units_mut().insert(u, false);
+    let (key, handle) = world.units_mut().insert_unit(u, false);
     world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     let mut p = Box::new(Player::new());
-    p.buckets[7].first = handle as usize;
+    p.buckets[7].first = handle.raw();
     p.buckets[7].count = 1;
     world.set_player(player, p);
     (world, key, handle)

@@ -177,9 +177,7 @@ pub(super) enum Dive {
 impl Dive {
     pub(super) fn unit(self, world: &crate::World) -> Option<UnitHandle> {
         match self {
-            Self::Placement(parent) => {
-                UnitHandle::from_u64(super::rec::complex_handle_in(world, UnitHandle::opt_u64(parent)))
-            }
+            Self::Placement(parent) => super::rec::complex_of(world, parent),
             Self::Motion(unit) => unit,
         }
     }

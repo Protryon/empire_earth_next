@@ -2,6 +2,7 @@
 //! by the cast only after its visual and completion callbacks have run.
 
 use super::calamity_record::DisasterStep;
+use crate::ids::UnitHandle;
 use crate::world::{
     effects::{EffectPlace, EffectRequest},
     outputs::MediaRequest,
@@ -14,7 +15,7 @@ use crate::units::{cu_body, uck_dispatch};
 pub(super) fn launch(step: &DisasterStep<'_>, at: Ge3DPoint, sim_world: &mut crate::World) {
     MediaRequest::effect(EffectRequest {
         graphic_effect: step.class.effects[0],
-        place: EffectPlace::UnitToPoint { unit: step.links.mCasterUnit as u64, at, goal_index: 0 },
+        place: EffectPlace::UnitToPoint { unit: UnitHandle::opt_u64(step.links.mCasterUnit), at, goal_index: 0 },
     })
     .submit(step.owner, sim_world);
 }
@@ -26,7 +27,7 @@ fn spawn(
     step: &DisasterStep<'_>,
     height: f32,
     sim_world: &mut crate::World,
-) -> Option<(Option<crate::ids::UnitClassHandle>, u64)> {
+) -> Option<(Option<crate::ids::UnitClassHandle>, UnitHandle)> {
     let mut at = step.links.mTargetLocation;
     at.z = height;
     let created = uck_dispatch::game::create_centered(
@@ -36,20 +37,20 @@ fn spawn(
         step.fields.mPlayerNumber as i32,
         sim_world,
     )?;
-    (created.unit != 0).then_some((created.class, created.unit))
+    Some((created.class, UnitHandle::from_u64(created.unit)?))
 }
 
 /// The timer is visible before creation. Test the retained target in
 /// that same edit, after the sound observer can change the world.
 fn needs_volcano(step: &DisasterStep<'_>, world: &crate::World) -> bool {
     step.fields.mTimeAlive > step.class.volcano_delay as f32
-        && crate::units::rec::unit_in(world, step.links.mTargetUnit as u64).is_none()
+        && crate::units::rec::unit_in(world, step.links.mTargetUnit).is_none()
 }
 
 #[cfg(not(test))]
 pub(super) enum Target {
     CheckVolcano,
-    Created(u64),
+    Created(UnitHandle),
     Failed,
 }
 
@@ -58,18 +59,18 @@ pub(super) enum Target {
 fn replace_target(
     world: &mut crate::World,
     step: &mut DisasterStep<'_>,
-    previous: &mut Option<u64>,
-    target: u64,
+    previous: &mut Option<UnitHandle>,
+    target: UnitHandle,
 ) -> Option<crate::units::FinalRelease> {
     if let Some(unit) = previous.take() {
-        if let Some(last) = crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(unit)) {
+        if let Some(last) = crate::units::FinalRelease::take(world, Some(unit)) {
             return Some(last);
         }
     }
     let mut actor = crate::units::step::UnitStep::for_tick(world, target);
     actor.retain().expect("created disaster unit");
     step.fields.mTargetUnitID = actor.id;
-    step.links.mTargetUnit = target as usize;
+    step.links.mTargetUnit = Some(target);
     step.fields.mHasTargetUnit = true;
     step.commit_in(world);
     None
@@ -83,19 +84,19 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
         Spawn,
         Move(volcano::Move),
         Release(crate::units::FinalRelease),
-        Idle(u64),
+        Idle(UnitHandle),
         Bound(i32),
         Skip,
     }
-    let previous = step.links.mTargetUnit as u64;
-    let mut release = (previous != 0).then_some(previous);
-    let mut reset = None;
+    let previous = step.links.mTargetUnit;
+    let mut release = previous;
+    let mut reset: Option<UnitHandle> = None;
     let mut publish_timer = matches!(state, Target::CheckVolcano);
     let mut clearance: Option<volcano::Clearance> = None;
     loop {
-        let target = match state {
-            Target::Created(unit) => unit,
-            _ => previous,
+        let created = match state {
+            Target::Created(unit) => Some(unit),
+            _ => None,
         };
         let pause = step.owner.update_in(sim_world, |world| {
             if let Some(unit) = reset.take() {
@@ -121,14 +122,14 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
                     return Pause::Resume;
                 }
             }
-            if matches!(state, Target::Created(_)) {
+            if let Some(target) = created {
                 if let Some(last) = replace_target(world, step, &mut release, target) {
                     return Pause::Release(last);
                 }
             }
             // Failed placement still attempts both effects on the old link.
             Pause::Bound(if step.class.kind == kind::VOLCANO {
-                volcano::erupt(world, target, step.class.effects)
+                volcano::erupt(world, created.or(previous), step.class.effects)
             } else {
                 0
             })
@@ -139,14 +140,16 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
             Pause::Spawn => {
                 state = match spawn(step, step.fields.mHeight - 0.9, sim_world) {
                     Some((class, unit)) => {
-                        cu_body::game::complete_spawned(step.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+                        cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
                         clearance = Some(volcano::Clearance::new(class));
                         Target::Created(unit)
                     }
                     None => Target::Failed,
                 };
             }
-            Pause::Move(action) => reset = action.deliver(step.owner, sim_world),
+            Pause::Move(action) => {
+                reset = action.deliver(step.owner, sim_world).and_then(crate::ids::UnitHandle::from_u64)
+            }
             Pause::Idle(unit) => volcano::Move::idle(step.owner, unit, sim_world),
             Pause::Release(last) => last.finish(step.owner, sim_world),
             Pause::Bound(result) => {
@@ -159,8 +162,8 @@ pub(super) fn bind_target(step: &mut DisasterStep<'_>, mut state: Target, sim_wo
     }
 }
 
-fn attached(unit: u64) -> EffectPlace<'static> {
-    EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 }
+fn attached(unit: UnitHandle) -> EffectPlace<'static> {
+    EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 }
 }
 
 #[cfg(not(test))]
@@ -168,14 +171,22 @@ pub(super) fn create(step: &mut DisasterStep<'_>, sim_world: &mut crate::World) 
     let Some((_, unit)) = spawn(step, step.fields.mHeight, sim_world) else { return false };
     MediaRequest::effect(EffectRequest { graphic_effect: step.class.effects[1], place: attached(unit) })
         .submit(step.owner, sim_world);
-    cu_body::game::complete_spawned(step.owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
+    cu_body::game::complete_spawned(step.owner, Some(unit), sim_world);
     bind_target(step, Target::Created(unit), sim_world);
     true
 }
 
-pub(super) fn lightning(world: &crate::World, [storm, unit]: [u64; 2], graphic_effect: u64) -> EffectRequest<'static> {
+pub(super) fn lightning(
+    world: &crate::World,
+    [storm, unit]: [UnitHandle; 2],
+    graphic_effect: u64,
+) -> EffectRequest<'static> {
     let kind = world.shared.graphic_effects.read(graphic_effect as usize, |row| row.fields.mKind);
-    let place = if kind == Some(0x8) { attached(unit) } else { EffectPlace::BetweenUnits { from: storm, to: unit } };
+    let place = if kind == Some(0x8) {
+        attached(unit)
+    } else {
+        EffectPlace::BetweenUnits { from: storm.raw_u64(), to: unit.raw_u64() }
+    };
     EffectRequest { graphic_effect, place }
 }
 
@@ -197,8 +208,8 @@ mod tests {
         assert!(!needs_volcano(&step, &world));
         step.fields.mTimeAlive = 1010.;
         assert!(needs_volcano(&step, &world));
-        let (_, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        step.links.mTargetUnit = target as usize;
+        let (_, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        step.links.mTargetUnit = Some(target);
         assert!(!needs_volcano(&step, &world));
     }
 
@@ -213,25 +224,25 @@ mod tests {
             let mut world = crate::World::new();
             let class = ClassSnapshot::default();
             let mut step = DisasterStep::fixture(&owner, &class, CalamityHead::empty().links);
-            let (key, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+            let (key, old) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
             if !last {
                 world.units_mut().add_holder(key).unwrap();
             }
-            let (new, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-            step.links.mTargetUnit = old as usize;
+            let (new, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+            step.links.mTargetUnit = Some(old);
             let mut release = Some(old);
             let pending = replace_target(&mut world, &mut step, &mut release, target);
             assert_eq!(pending.is_some(), last);
             assert_eq!(release, None);
             if last {
-                assert_eq!(step.links.mTargetUnit, old as usize);
+                assert_eq!(step.links.mTargetUnit, UnitHandle::from_u64(old.raw_u64()));
                 assert_eq!(world.units().holders(new), Some(1));
                 world.units_mut().remove(key);
                 assert!(replace_target(&mut world, &mut step, &mut release, target).is_none());
             } else {
                 assert_eq!(world.units().holders(key), Some(1));
             }
-            assert_eq!(step.links.mTargetUnit, target as usize);
+            assert_eq!(step.links.mTargetUnit, UnitHandle::from_u64(target.raw_u64()));
             assert_eq!(world.units().holders(new), Some(2));
         }
     }
@@ -246,7 +257,13 @@ mod tests {
                 .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
                 as u64
         };
-        assert_eq!(lightning(&world, [5, 7], graphic(8)).place, attached(7));
-        assert_eq!(lightning(&world, [5, 7], graphic(0x40)).place, EffectPlace::BetweenUnits { from: 5, to: 7 });
+        assert_eq!(
+            lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(8)).place,
+            attached(UnitHandle::fixture(7))
+        );
+        assert_eq!(
+            lightning(&world, [UnitHandle::fixture(5), UnitHandle::fixture(7)], graphic(0x40)).place,
+            EffectPlace::BetweenUnits { from: 5, to: 7 }
+        );
     }
 }

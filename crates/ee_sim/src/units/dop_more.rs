@@ -67,7 +67,7 @@ pub(super) fn install_native(
     viewer: crate::ids::PlayerId,
     appearance: Option<EeUnitsComplexDopFields>,
 ) -> Result<Option<crate::ids::DoppelgangerId>, &'static str> {
-    use super::dop_records::{ModelView, NewImage, RecordEdit};
+    use super::dop_records::{ImageEdit, ModelView, NewImage};
     let map = world.map().ok_or("missing native image map")?;
     let anchor = map.tile_by_array_index(tile as usize).ok_or("missing native image tile")?.as_handle();
     let player = world.player(viewer).ok_or("missing native image viewer")?.as_handle();

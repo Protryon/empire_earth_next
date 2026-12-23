@@ -379,7 +379,7 @@ impl PlayerRecordIo for PlayerRecord {
                 super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
-                    player.raw_u64(),
+                    Some(player),
                     [off, off, 0.0],
                     -10000,
                     -10000,
@@ -387,6 +387,7 @@ impl PlayerRecordIo for PlayerRecord {
                     std::f32::consts::PI,
                     sim_world,
                 )
+                .expect("a loaded unit is created")
             }
             UnitPlan::ComplexStandIn => super::u12a_small::game::create_unit(owner, sim_world),
             UnitPlan::SimpleStandIn(unit) => unit,
@@ -403,7 +404,7 @@ impl PlayerRecordIo for PlayerRecord {
         if let Some(repair) = repair {
             repair.finish(owner, sim_world);
         }
-        super::unit_calls::game::clear(owner, unit, sim_world);
+        super::unit_calls::game::clear(owner, unit.raw_u64(), sim_world);
         super::cu_fwd_view::release_unit_ref_in(owner, Some(unit), sim_world);
     }
     type Pause = super::unit_file::SavePause;

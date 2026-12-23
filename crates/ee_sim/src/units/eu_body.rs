@@ -147,7 +147,7 @@ pub(super) trait Relocation {
     fn refresh_visibility(&mut self, visibility: MoveVisibility, to: (i64, i64), sim_world: &mut crate::World);
     fn leave(&mut self, origin: &MoveOrigin, to: (i64, i64), sim_world: &mut crate::World) -> bool;
     /// A leaf edit only. No movement callbacks while the world is borrowed.
-    fn relocate(&mut self, world: &mut crate::World, unit: u64, to: (i64, i64)) -> Option<bool> {
+    fn relocate(&mut self, world: &mut crate::World, unit: UnitHandle, to: (i64, i64)) -> Option<bool> {
         write_position(world, unit, to)
     }
     fn enter_region(&mut self, class: Option<UnitClassHandle>, to: (i64, i64), sim_world: &mut crate::World);
@@ -175,12 +175,12 @@ struct AfterMove {
 }
 
 impl AfterMove {
-    fn finish(self, world: &mut crate::World, unit: u64) {
+    fn finish(self, world: &mut crate::World, unit: UnitHandle) {
         if self.activate {
-            activate_on_entry(world, unit);
+            activate_on_entry(world, unit.raw_u64());
         }
         if self.resort {
-            super::placement::Change::Resort.apply_in(world, unit);
+            super::placement::Change::Resort.apply_in(world, unit.raw_u64());
         }
     }
 }
@@ -200,7 +200,7 @@ enum MoveStage {
 }
 
 impl MoveEdit {
-    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: u64, to: (i64, i64)) -> MoveStage {
+    fn apply(self, world: &mut crate::World, h: &mut impl Relocation, unit: UnitHandle, to: (i64, i64)) -> MoveStage {
         match self {
             Self::Begin { update } => {
                 return begin_move(world, unit, to, update).map_or(MoveStage::Done, MoveStage::Origin)
@@ -216,7 +216,7 @@ impl MoveEdit {
                     None => return MoveStage::Done,
                     Some(false) => {
                         if after.resort {
-                            super::placement::Change::Resort.apply_in(world, unit);
+                            super::placement::Change::Resort.apply_in(world, unit.raw_u64());
                         }
                         return MoveStage::Done;
                     }
@@ -225,16 +225,13 @@ impl MoveEdit {
                 // Adding tiles only retains references. Within a region
                 // no callback separates that edit from activation and sort.
                 let class = super::rec::unit_class_handle_in(world, unit);
-                super::uck_dispatch::add_to_tiles(
-                    world,
-                    super::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
-                );
+                super::uck_dispatch::add_to_tiles(world, super::unit_queries::UnitQueries { unit: Some(unit), class });
                 if !same_region {
                     return MoveStage::Enter { class, after };
                 }
-                after.finish(world, unit);
+                after.finish(world, unit.raw_u64());
             }
-            Self::Finish(after) => after.finish(world, unit),
+            Self::Finish(after) => after.finish(world, unit.raw_u64()),
         }
         MoveStage::Done
     }
@@ -243,7 +240,7 @@ impl MoveEdit {
 fn update_move(
     owner: &mut impl super::eu_more::UnitRecords,
     h: &mut impl Relocation,
-    unit: u64,
+    unit: UnitHandle,
     mut stage: MoveStage,
     to: (i64, i64),
     sim_world: &mut crate::World,
@@ -683,9 +680,10 @@ pub mod game {
     use crate::world::game_hooks::GameWorld;
 
     pub fn move_to_in(owner: &dyn GameWorld, unit: u64, to: (i64, i64), update: bool, sim_world: &mut crate::World) {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return };
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            &mut OwnedLiveUnit { owner, unit: Some(unit) },
             unit,
             MoveStage::Edit(MoveEdit::Begin { update }),
             to,
@@ -699,9 +697,10 @@ pub mod game {
         to: (i64, i64),
         sim_world: &mut crate::World,
     ) {
+        let Some(unit) = UnitHandle::from_u64(unit) else { return };
         update_move(
             &mut Game::for_owner(owner),
-            &mut OwnedLiveUnit { owner, unit: crate::ids::UnitHandle::from_u64(unit) },
+            &mut OwnedLiveUnit { owner, unit: Some(unit) },
             unit,
             MoveStage::Origin(origin),
             to,

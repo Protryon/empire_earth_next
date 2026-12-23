@@ -243,20 +243,19 @@ fn can_train(world: &World, p: PlayerView<'_>) -> bool {
         return true;
     };
     let unit_type = crate::unit_ids::EEUnitTypeID::kUnitTypeCitizen as i32;
-    let node = node.to_raw();
     // Always use the base price, including for a computer with a free epoch.
     #[cfg(not(test))]
     {
         super::player_econ::game::affordable(
             world,
             Some(p.key()),
-            crate::cp::player_game::AffordQuery { node, unit_type, count: 1 },
+            crate::cp::player_game::AffordQuery { node: Some(node), unit_type, count: 1 },
         )
     }
     #[cfg(test)]
     {
         use super::player::{AffordQuote, PlayerQuery};
-        AffordQuote { node, unit_class: unit_type, count: 1 }.read(world, Some(p.key())).1
+        AffordQuote { node: node.to_raw(), unit_class: unit_type, count: 1 }.read(world, Some(p.key())).1
     }
 }
 

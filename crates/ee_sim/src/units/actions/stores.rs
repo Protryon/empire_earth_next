@@ -297,27 +297,23 @@ impl ActionReads<'_> {
     pub(super) fn herd_attack_back(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::HerdAttackBack, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act_in(
-            self.owner,
-            crate::ids::UnitHandle::opt_u64(self.host.unit),
-            true,
-            sim_world,
-        );
+        if let Some(unit) = self.host.unit {
+            crate::cp::herd_game::unit_herd_act_in(self.owner, unit, true, sim_world);
+        }
     }
     pub(super) fn herd_unit_hit(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::HerdUnitHit, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::cp::herd_game::unit_herd_act_in(
-            self.owner,
-            crate::ids::UnitHandle::opt_u64(self.host.unit),
-            false,
-            sim_world,
-        );
+        if let Some(unit) = self.host.unit {
+            crate::cp::herd_game::unit_herd_act_in(self.owner, unit, false, sim_world);
+        }
     }
     pub(super) fn cancel_paths(&mut self, sim_world: &mut crate::World) {
         self.note(ActionNote::CancelPaths, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::waypoints::cancel_paths(self.owner, crate::ids::UnitHandle::opt_u64(self.host.unit), sim_world);
+        if let Some(unit) = self.host.unit {
+            crate::units::waypoints::cancel_paths(self.owner, unit, sim_world);
+        }
     }
     pub(super) fn drop_path_after(&mut self, hold: Option<u32>, sim_world: &mut crate::World) {
         self.stores([Edit::Drop(hold)], sim_world);

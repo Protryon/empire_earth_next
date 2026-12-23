@@ -22,11 +22,11 @@ impl UnitRecords for crate::World {
 
 pub(super) trait Lifecycle: UnitRecords {
     #[cfg(test)]
-    fn reset_complex(&mut self, unit: u64);
+    fn reset_complex(&mut self, unit: UnitHandle);
     #[cfg(test)]
-    fn free_node(&mut self, unit: u64);
-    fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World);
-    fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn free_node(&mut self, unit: UnitHandle);
+    fn removal_media(&mut self, unit: UnitHandle, complex: bool, sim_world: &mut crate::World);
+    fn invalidate(&mut self, unit: UnitHandle, sim_world: &mut crate::World);
 }
 
 /// RTSUnit::Reset preserves dynamic kind and store membership.
@@ -47,7 +47,7 @@ fn reset_rts(u: &mut crate::world::Unit) {
     u.tile_node = None;
 }
 
-fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
+fn initialize_rts(w: &mut crate::World, unit: UnitHandle, linked: bool) {
     let id = rec::unit_id_in(w, unit).expect("live unit");
     let u = w.units_mut().get_mut(id).expect("live unit");
     reset_rts(u);
@@ -62,11 +62,11 @@ fn initialize_rts(w: &mut crate::World, unit: u64, linked: bool) {
 /// A failed check can reenter and replace the unit. Only retry on the same generation.
 pub(super) fn release_node(
     w: &mut crate::World,
-    unit: u64,
+    unit: UnitHandle,
     verified: Option<crate::ids::UnitId>,
 ) -> Result<(), crate::ids::UnitId> {
     let id = if let Some(id) = verified {
-        if w.units().handle_of(id) != Some(unit) {
+        if w.units().key_of(id) != Some(unit) {
             return Ok(());
         }
         id
@@ -79,7 +79,7 @@ pub(super) fn release_node(
     }
     let key = record.rts.mUnitID;
     if key != u32::MAX {
-        w.unit_ids.unregister(key, unit as usize);
+        w.unit_ids.unregister(key, unit.raw());
     }
     w.remove_stored_unit(unit);
     let u = w.units_mut().get_mut(id).expect("live unit");
@@ -95,9 +95,9 @@ pub(super) fn verify_invalid_node() {
 
 /// If the verification callback reused the slot, the replacement must keep
 /// both its node and its holders. Check the generation before changing either.
-pub(super) fn release_verified(world: &mut crate::World, unit: u64, id: crate::ids::UnitId, last: bool) -> bool {
+pub(super) fn release_verified(world: &mut crate::World, unit: UnitHandle, id: crate::ids::UnitId, last: bool) -> bool {
     release_node(world, unit, Some(id)).expect("already verified");
-    !last || (world.units().handle_of(id) == Some(unit) && world.units_mut().set_holders(id, 0))
+    !last || (world.units().key_of(id) == Some(unit) && world.units_mut().set_holders(id, 0))
 }
 
 fn reset_unit(u: &mut crate::world::Unit) {
@@ -116,7 +116,7 @@ pub(super) fn reset_base(u: &mut crate::world::Unit) {
     reset_unit(u);
 }
 
-fn zero_holders(w: &mut crate::World, unit: u64) -> Option<crate::ids::UnitId> {
+fn zero_holders(w: &mut crate::World, unit: UnitHandle) -> Option<crate::ids::UnitId> {
     let id = rec::unit_id_in(w, unit)?;
     w.units_mut().set_holders(id, 0);
     Some(id)
@@ -157,7 +157,7 @@ fn publish(
 }
 
 #[cfg(test)]
-fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
+fn finish_complex(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut crate::World) {
     h.reset_complex(unit);
     h.records(|w| zero_holders(w, unit), sim_world);
 }
@@ -165,7 +165,7 @@ fn finish_complex(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::Worl
 /// Final store removal and unlinking must operate on the same generation.
 /// Return the entry to let its owned fields drop outside the world borrow.
 fn detach(w: &mut crate::World, id: crate::ids::UnitId) -> Option<crate::world::unit::UnitEntry> {
-    let unit = w.units().handle_of(id)?;
+    let unit = w.units().key_of(id)?;
     w.remove_stored_unit(unit);
     unlink_unit(w.units_mut(), id)
 }
@@ -180,7 +180,7 @@ impl BaseDestruction {
         Self(Retirement::Begin(id).advance(world))
     }
 
-    pub(super) fn after_free(world: &mut crate::World, unit: u64) -> Self {
+    pub(super) fn after_free(world: &mut crate::World, unit: UnitHandle) -> Self {
         Self(Retirement::AfterFree(unit).advance(world))
     }
 
@@ -195,13 +195,13 @@ impl BaseDestruction {
 
 pub(super) struct BaseNode {
     id: crate::ids::UnitId,
-    handle: u64,
+    handle: UnitHandle,
 }
 
 /// The base kind has no model callback. Release its node, clear the kind
 /// and detach in one borrow unless verification must run outside it.
 pub(super) enum Retirement {
-    AfterFree(u64),
+    AfterFree(UnitHandle),
     Begin(crate::ids::UnitId),
     RetryNode(BaseNode),
     RetryDetach(crate::ids::UnitId),
@@ -217,12 +217,13 @@ impl Retirement {
             Self::Begin(id) => {
                 let Some(record) = world.units_mut().get_mut(id) else { return Ok(None) };
                 record.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
-                (BaseNode { id, handle: record.as_handle() }, false)
+                let Some(handle) = record.key() else { return Ok(None) };
+                (BaseNode { id, handle }, false)
             }
             Self::RetryNode(base) => (base, true),
             Self::RetryDetach(id) => return Ok(detach(world, id)),
         };
-        if world.units().handle_of(base.id) != Some(base.handle) {
+        if world.units().key_of(base.id) != Some(base.handle) {
             return Ok(None);
         }
         if release_node(world, base.handle, verified.then_some(base.id)).is_err() {
@@ -255,30 +256,29 @@ pub(super) fn clear(record: &mut crate::world::Unit) {
 }
 
 #[cfg(test)]
-fn last_dereference(h: &mut impl Lifecycle, unit: u64, sim_world: &mut crate::World) {
+fn last_dereference(h: &mut impl Lifecycle, unit: UnitHandle, sim_world: &mut crate::World) {
     h.free_node(unit);
     assert!(h.records(|world| BaseDestruction::after_free(world, unit), sim_world).finish().is_none());
 }
-fn removal_media(world: &mut crate::World, unit: u64, complex: bool, now: i32) -> bool {
+fn removal_media(world: &mut crate::World, unit: UnitHandle, complex: bool, now: i32) -> bool {
     let foundation = complex && rec::unit_in(world, unit).is_some_and(|u| u.complex.mIsFoundation);
-    crate::units::uc_rest::unit_removed(world, unit, || now);
+    crate::units::uc_rest::unit_removed(world, Some(unit), || now);
     foundation
         && !world.shared.shutting_down()
         && !crate::world::WorldView::from_world(world).is_some_and(|v| v.clearing())
 }
 
-pub(super) fn remove(h: &mut impl Lifecycle, unit: u64, complex: bool, sim_world: &mut crate::World) {
+pub(super) fn remove(h: &mut impl Lifecycle, unit: UnitHandle, complex: bool, sim_world: &mut crate::World) {
     h.removal_media(unit, complex, sim_world);
     h.invalidate(unit, sim_world)
 }
 
 /// After media callbacks, resolve the current complex link when invalidating
 /// the roster entry. Queue the deactivation before any validity warning.
-pub(super) fn deactivate(world: &mut crate::World, unit: u64) {
+pub(super) fn deactivate(world: &mut crate::World, unit: UnitHandle) {
     UnitEdit::HitPoints(0).apply_in(world, unit);
     if let Some(complex) = rec::unit_in(world, unit).and_then(|u| u.unit.mComplexUnit) {
-        let handle = world.units().handle_of_opt(Some(complex));
-        crate::app::active_ffi::queue_unit_in(world, handle, false);
+        crate::app::active_ffi::queue_unit_in(world, world.units().handle_of_opt(Some(complex)), false);
     }
 }
 
@@ -286,11 +286,11 @@ fn scaled_health(points: i32, source_max: i32, target_max: i32) -> i32 {
     let fraction = points as f32 / source_max as f32;
     lrintf(target_max as f32 * fraction)
 }
-pub(super) fn copy_from(w: &mut crate::World, unit: u64, other: u64) {
+pub(super) fn copy_from(w: &mut crate::World, unit: UnitHandle, other: Option<UnitHandle>) {
     let other = rec::unit_in(w, other).filter(|x| x.rts.mObjectKind.mValue >= EE_OBJECT_UNIT);
-    let (source, points, kind, amount) = other
-        .map_or((0, 0, 0, 0), |u| (u.as_handle(), u.unit.mHitPoints, u.unit.mResourceType, u.unit.mResourceAmount));
-    let source_max = player_upgrades::max_hit_points_in(w, source).unwrap_or_default();
+    let (points, kind, amount) =
+        other.map_or((0, 0, 0), |u| (u.unit.mHitPoints, u.unit.mResourceType, u.unit.mResourceAmount));
+    let source_max = other.and_then(|u| player_upgrades::max_hit_points_in(w, u.key()?)).unwrap_or_default();
     let target_max = player_upgrades::max_hit_points_in(w, unit).unwrap_or_default();
     if let Some(dst) = rec::unit_mut_in(w, unit) {
         dst.unit.mResourceType = kind;
@@ -424,7 +424,7 @@ pub mod game {
 
     pub(crate) use super::{Game, OwnedGame};
     impl Lifecycle for OwnedGame<'_> {
-        fn removal_media(&mut self, unit: u64, complex: bool, sim_world: &mut crate::World) {
+        fn removal_media(&mut self, unit: UnitHandle, complex: bool, sim_world: &mut crate::World) {
             let deferred = self.records(
                 |world| {
                     let now = world.shared.clock.presentation_ms() as i32;
@@ -438,16 +438,14 @@ pub mod game {
             } else {
                 crate::units::upgrade_media::game::unit_class_media(
                     self.owner,
-                    unit,
+                    unit.raw_u64(),
                     crate::units::upgrade_media::Request::Unload,
                     sim_world,
                 );
             }
         }
-        fn invalidate(&mut self, unit: u64, sim_world: &mut crate::World) {
-            if let Some(unit) = crate::ids::UnitHandle::from_u64(unit) {
-                crate::units::player_roster::invalidate(self.owner, unit, sim_world);
-            }
+        fn invalidate(&mut self, unit: UnitHandle, sim_world: &mut crate::World) {
+            crate::units::player_roster::invalidate(self.owner, unit, sim_world);
         }
     }
 }

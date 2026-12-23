@@ -529,18 +529,24 @@ fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_lon
 #[test]
 fn ghost_creation_requires_a_live_class_and_player() {
     let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
-    assert!(GhostInit::new(record, None, 7).is_none());
-    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 0).is_none());
-    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 7).unwrap();
-    assert_eq!((init.record, init.class, init.player), (record, Some(UnitClassHandle::fixture(12)), 7));
+    assert!(GhostInit::new(record, None, Some(PlayerHandle::fixture(7))).is_none());
+    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), None).is_none());
+    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), Some(PlayerHandle::fixture(7))).unwrap();
+    assert_eq!(
+        (init.record, init.class, init.player),
+        (record, Some(UnitClassHandle::fixture(12)), Some(PlayerHandle::fixture(7)))
+    );
     let mut world = crate::World::new();
     let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
     assert_eq!(simple.complex, 0);
     assert_ne!(simple.unit, 0);
     assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
-    let complex =
-        GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, Some(UnitClassHandle::fixture(12)), 7)
-            .unwrap();
+    let complex = GhostInit::new(
+        EeUnitsWorldGhost { is_complex: true, ..record },
+        Some(UnitClassHandle::fixture(12)),
+        Some(PlayerHandle::fixture(7)),
+    )
+    .unwrap();
     assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
     assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
 }

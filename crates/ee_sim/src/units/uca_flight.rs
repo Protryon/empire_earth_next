@@ -290,12 +290,10 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
                 self.records.owner,
                 unit,
                 |world, aircraft| {
-                    let next = scan.select(|index| {
-                        atc::airport_slot(world, control, index, crate::ids::UnitHandle::opt_u64(aircraft))
-                    })?;
+                    let next = scan.select(|index| atc::airport_slot(world, control, index, aircraft?))?;
                     Some(cu_world::LinkChange {
                         previous: LinkedUnit::HomeBase.get(world, aircraft),
-                        next: crate::ids::UnitHandle::from_u64(next),
+                        next,
                         link: Link::HomeBase,
                     })
                 },

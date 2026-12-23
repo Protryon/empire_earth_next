@@ -3,6 +3,7 @@
 use super::{super::NativeRoster, NativePlayerState, NativePlayers};
 use crate::{
     cp::herd_world,
+    ids::HerdHandle,
     units::{player_lists::PlayerList, town_split},
     World,
 };
@@ -31,7 +32,7 @@ pub(super) fn stage_areas(
                 return Err("invalid native herd owner");
             }
             let area = herd_world::stage_native(world, herd)?;
-            world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Herds].push(area);
+            world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Herds].push(area.raw_u64());
         }
     }
     // EEApplySavedTowns restores the more specific town counter after
@@ -41,7 +42,7 @@ pub(super) fn stage_areas(
 }
 
 impl NativePlayerState {
-    fn staged_herds(&self, world: &World) -> Result<Vec<u64>, &'static str> {
+    fn staged_herds(&self, world: &World) -> Result<Vec<HerdHandle>, &'static str> {
         let id = self.staged.player.player;
         let player = world.player(id).ok_or("missing native herd owner")?;
         let handles = &player.lists.as_deref().ok_or("missing native herd list")?[PlayerList::Herds];
@@ -49,7 +50,7 @@ impl NativePlayerState {
         if !handles.is_empty() && handles.len() != self.herds.len() {
             return Err("incomplete native herd list");
         }
-        Ok(handles.clone())
+        handles.iter().map(|&herd| HerdHandle::from_u64(herd).ok_or("missing native herd")).collect()
     }
 
     pub(super) fn link_herds(&self, world: &mut World) -> Result<(), &'static str> {
