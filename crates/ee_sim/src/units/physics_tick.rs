@@ -382,7 +382,7 @@ mod tests {
         world.restore_loaded_seed();
         assert_eq!(world.gameplay_seed(), 1);
         assert_eq!(
-            world.shared.clock.saved(),
+            world.saved_physics(),
             EeUnitsPhysicsSaved {
                 mTickStartTime: i32::MAX,
                 mPreviousTickStartTime: i32::MIN,
@@ -415,20 +415,20 @@ mod tests {
         let mut replacement = crate::World::new();
         let receiver = world.shared.clone();
         for debt in [0, 3] {
-            let tick = receiver.clock.saved().mCurrentTick;
+            let tick = world.saved_physics().mCurrentTick;
             world.admit_live_batch(debt);
             // A timer callback changes the multiplier and may replace the session.
             world.set_physics_rate(16, 0.5);
             replacement.admit_timer_rate(&receiver, 16, 1.5);
-            assert_eq!(replacement.shared.clock.saved(), Default::default());
-            assert_eq!(receiver.clock.saved().mTicksPerGameSecond, 32.);
+            assert_eq!(replacement.saved_physics(), Default::default());
+            assert_eq!(world.saved_physics().mTicksPerGameSecond, 32.);
             world.admit_timer_rate(&receiver, 16, 1.5);
-            let saved = receiver.clock.saved();
+            let saved = world.saved_physics();
             assert_eq!(saved.mTicksPerGameSecond, 16.0 / 1.5);
             assert_eq!(saved.mTickTime, 93.75);
             assert_eq!(saved.mTicksToProcess, u32::from(debt));
             assert_eq!(saved.mCurrentTick, tick.wrapping_add(u32::from(debt)));
-            assert_eq!(receiver.clock.standalone_speed(), None);
+            assert_eq!(world.standalone_speed(), None);
         }
     }
 
@@ -437,11 +437,11 @@ mod tests {
         let mut world = crate::World::new();
         let clock = world.shared.clock.clone();
         world.set_physics_rate(2, 1.);
-        assert_eq!(clock.standalone_speed(), None);
+        assert_eq!(world.standalone_speed(), None);
         world.set_standalone_rate(3, 1.5);
-        assert_eq!(clock.standalone_speed(), Some(1.5));
+        assert_eq!(world.standalone_speed(), Some(1.5));
         world.set_physics_rate(2, 1.);
-        assert_eq!(clock.standalone_speed(), Some(1.));
+        assert_eq!(world.standalone_speed(), Some(1.));
     }
 
     #[test]
@@ -455,7 +455,7 @@ mod tests {
             mTicksToProcess: 1,
             mAreaEffectsClock: 4100.,
             mShiftModeClock: 3500.,
-            ..session.clock.saved()
+            ..world.saved_physics()
         });
         let clocks = Arc::strong_count(&session.clock);
         let tick = PhysicsTick::begin(&mut world, 7).unwrap();
@@ -468,11 +468,11 @@ mod tests {
         world.install_legacy_physics(saved);
         assert_eq!((player.game_time, player.tick_ms, player.elapsed), (500, 500, 500.));
         world.finish_physics_tick(16);
-        let saved = session.clock.saved();
+        let saved = world.saved_physics();
         assert_eq!(saved.mAreaEffectsClock, 2600.);
         assert_eq!(saved.mShiftModeClock, 0.);
         assert_eq!(saved.mNumTicksDone, 1);
-        assert_eq!(other.shared.clock.saved().mNumTicksDone, 0);
+        assert_eq!(other.saved_physics().mNumTicksDone, 0);
         assert_eq!(other.gameplay_seed(), untouched);
     }
 
@@ -531,7 +531,7 @@ mod tests {
         let draw = store.update(|world| world.draw());
         let tick = store.update(|world| world.consume_physics_tick(start, 14, draw)).unwrap();
         assert_eq!(tick.clock_ms, 62.5);
-        let after_start = clock.saved();
+        let after_start = store.inspect(|world| world.saved_physics());
         assert_eq!(after_start.mTicksToProcess, 3);
         assert_eq!(after_start.mPreviousTickStartTime, 12);
         assert_eq!(after_start.mTickStartTime, 14);
@@ -562,8 +562,8 @@ mod tests {
         let yaw = ((expected.generate() * 2.0 - 1.0) * 62.5) * 0.005;
         assert_eq!(weather.yaw.to_bits(), yaw.to_bits());
         assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
-        assert_eq!(clock.saved().mTimeOfDayStep, -0.25);
-        let player = clock.saved().player_tick();
+        assert_eq!(store.inspect(|world| world.saved_physics()).mTimeOfDayStep, -0.25);
+        let player = store.inspect(|world| world.saved_physics()).player_tick();
         assert_eq!((player.game_time, player.tick_ms), (900, 500));
         store.update(|world| world.finish_physics_tick(15));
     }

@@ -10,7 +10,7 @@
 //! the queue after the first end, so the next step read the state before or after them depending on when the update
 //! came (the gates' flakes under load). After the round every such event is processed before the end.
 
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::cell::Cell;
 use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -19,13 +19,29 @@ use super::editor::Step;
 /// The driver owns the receiver and a cancellation token. UI work never borrows
 /// the driver's stack. A late completion can answer only its own request.
 pub(crate) enum Act {
-    Step { words: Vec<String>, reply: mpsc::Sender<Step>, waiting: Weak<()> },
-    Marker { left: i64, rounds: i64, reply: mpsc::Sender<Step>, result: Step },
-    Call { code: fn(usize), arg: usize },
+    Step {
+        words: Vec<String>,
+        reply: mpsc::Sender<Step>,
+        waiting: Weak<()>,
+    },
+    Marker {
+        left: i64,
+        rounds: i64,
+        reply: mpsc::Sender<Step>,
+        result: Step,
+    },
+    Call {
+        code: fn(usize),
+        arg: usize,
+    },
+    /// The driver's use of a screen ([`on_ui`]).
+    Screen(Box<dyn FnOnce(&mut ee_sim::World) + Send>),
 }
 
-/// The time TMGetTime answers on the UI thread for the next step.
-static CLOCK: AtomicI64 = AtomicI64::new(1000);
+thread_local! {
+    /// The time TMGetTime answered on the UI thread in its last step. Each step is a second later.
+    static CLOCK: Cell<i64> = const { Cell::new(1000) };
+}
 
 fn post(act: Act) {
     #[cfg(not(test))]
@@ -69,7 +85,8 @@ impl Act {
                 if waiting.upgrade().is_none() {
                     return;
                 }
-                pin(CLOCK.load(Ordering::SeqCst));
+                CLOCK.set(CLOCK.get() + 1000);
+                pin(CLOCK.get());
                 let result = super::sed_steps::execute(&words, owner, session, sim_world);
                 post(Self::Marker { left: 3, rounds: 1, reply, result });
             }
@@ -84,6 +101,7 @@ impl Act {
                 crate::ui_runtime::game_event::release(event);
             }
             Self::Call { code, arg } => code(arg),
+            Self::Screen(run) => run(sim_world),
         }
     }
 }
@@ -91,6 +109,31 @@ impl Act {
 /// `code(arg)` run by the UI thread as an action of its own (the UI fixture's: was EETestFixture.cpp's FixtureAction).
 pub fn post_call(code: fn(usize), arg: usize) {
     post(Act::Call { code, arg });
+}
+
+fn on_ui_with<R: Send + 'static>(
+    timeout: Duration,
+    run: impl FnOnce(&mut ee_sim::World) -> R + Send + 'static,
+    submit: impl FnOnce(Act),
+) -> Option<R> {
+    let waiting = Arc::new(());
+    let still_waiting = Arc::downgrade(&waiting);
+    let (reply, result) = mpsc::channel();
+    submit(Act::Screen(Box::new(move |sim_world| {
+        if still_waiting.upgrade().is_some() {
+            let _ = reply.send(run(sim_world));
+        }
+    })));
+    result.recv_timeout(timeout).ok()
+}
+
+/// `run` on the UI thread, as an action of its own, and its answer: the screens' state belongs to that thread. The
+/// action needs the World, so the caller waits without it. None: the UI thread did not run it in time.
+pub(super) fn on_ui<R: Send + 'static>(
+    _released: &mut crate::sim_world::ReleasedWorld<'_>,
+    run: impl FnOnce(&mut ee_sim::World) -> R + Send + 'static,
+) -> Option<R> {
+    on_ui_with(Duration::from_secs(300), run, post)
 }
 
 /// Take the result once, releasing the mutex before posting another marker.
@@ -123,7 +166,6 @@ fn run_with(words: &[String], timeout: Duration, submit: impl FnOnce(Act)) -> St
 }
 
 pub(super) fn run(words: &[String]) -> Step {
-    CLOCK.fetch_add(1000, Ordering::SeqCst);
     run_with(words, Duration::from_secs(60), post)
 }
 
@@ -155,6 +197,35 @@ mod tests {
             done.process(0, None, sim_world);
         });
         assert_eq!(result, Step::Done(vec!["second".into()]));
+    }
+
+    #[test]
+    fn a_screen_is_used_on_the_ui_thread_and_answers_the_driver() {
+        let (queue, actions) = mpsc::channel::<Act>();
+        let ui = std::thread::spawn(move || {
+            let sim_world = &mut ee_sim::World::new();
+            actions.recv().unwrap().run(crate::sim_world::cell(), &Default::default(), sim_world);
+        });
+        let ui_thread = ui.thread().id();
+        let used_on = on_ui_with(
+            Duration::from_secs(60),
+            |_| std::thread::current().id(),
+            |act| {
+                queue.send(act).unwrap();
+            },
+        );
+        assert_eq!(used_on, Some(ui_thread));
+        ui.join().unwrap();
+    }
+
+    #[test]
+    fn a_screen_the_driver_no_longer_waits_for_is_left_alone() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut pending = None;
+        assert_eq!(on_ui_with(Duration::ZERO, |_| panic!("used"), |act| pending = Some(act)), None::<()>);
+        pending.unwrap().run(crate::sim_world::cell(), &Default::default(), sim_world);
+        // the UI thread ended with the action in its queue
+        assert_eq!(on_ui_with(Duration::from_secs(60), |_| (), drop), None);
     }
 
     #[test]

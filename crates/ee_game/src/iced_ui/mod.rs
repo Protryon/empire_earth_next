@@ -7,7 +7,7 @@
 //!   the toolkit runs its own events.
 //! - The graphics thread ([`draw_frame`], from `rts::graphics::render`): owns the screens and their iced runtime (the
 //!   renderer is not `Send`), loads each screen's pictures and fonts once, and draws the active screen into the frame
-//!   (GX's `draw_overlay`) at the game's pointer.
+//!   (`System::draw_overlay`) at the game's pointer.
 //! - The fixture ([`fixture_lines`], [`fixture_click`]): the active screen's probed widgets in `ui-state.txt` and a
 //!   click on one of them.
 //!
@@ -630,11 +630,9 @@ pub(crate) fn nav_press(control: u32, sim_world: &mut ee_sim::World) -> bool {
 /// What the load and save screens' events depend on in the game now ([`nav::GameState`]).
 #[cfg(not(test))]
 fn game_state(sim_world: &mut ee_sim::World) -> nav::GameState {
-    use crate::menu::save_load::{EE_SCREENS_GAME_IN_EDITOR, EE_SCREENS_GAME_SCREEN_ACTIVE};
-    let mut host = crate::menu::menus_ffi::Form::model();
     nav::GameState {
-        screen_active: host.op(EE_SCREENS_GAME_SCREEN_ACTIVE, 0, 0, 0, 0, sim_world) != 0,
-        in_editor: host.op(EE_SCREENS_GAME_IN_EDITOR, 0, 0, 0, 0, sim_world) != 0,
+        screen_active: crate::ui_host::game_view::screen_active(&mut crate::ui_host::game_cpp::Ffi, sim_world),
+        in_editor: crate::ui_runtime::ui_objects::in_scenario_editor(),
     }
 }
 
@@ -663,8 +661,21 @@ pub(crate) fn confirm_delete(target: nav::DeleteFile, remove: impl FnOnce(&[u8])
     }
 }
 
+/// The event a form's opener hangs on it before the push (0: none): the settings, the lobby and the in-game load
+/// screen take one, the other screens' lifecycle is fixed (`nav`).
+pub(crate) fn set_open_event(form: u32, event: u32) {
+    match form {
+        #[cfg(not(test))]
+        FORM_SETTINGS => crate::menu::settings_form_ffi::set_open_event(event),
+        #[cfg(not(test))]
+        FORM_RANDOM_MAP => crate::lobby::lobby_form_ffi::set_open_event(event),
+        FORM_IN_GAME_LOAD => set_nav_open_event(form, event),
+        _ => {}
+    }
+}
+
 /// The open event set on model-backed form `form` (0: none), run when it is pushed.
-pub(crate) fn set_nav_open_event(form: u32, event: u32) {
+fn set_nav_open_event(form: u32, event: u32) {
     mailbox(|m| m.nav.set_open_event(form, event));
 }
 
@@ -826,7 +837,7 @@ pub(crate) fn nav_pop(sim_world: &mut ee_sim::World) -> bool {
     pop_screen(true, sim_world)
 }
 
-/// [`nav_pop`] for a swap (`EE_SCREENS_OP_SWAP_FORM`, the UI thread's swap): the screen below is not activated, as
+/// [`nav_pop`] for a swap (a screen's or the UI thread's): the screen below is not activated, as
 /// the toolkit's `SwapForm` left the form below alone (the main game form's activation would resume the game the
 /// screen's opening paused, between the two screens).
 pub(crate) fn nav_pop_swapped(sim_world: &mut ee_sim::World) -> bool {
@@ -940,6 +951,9 @@ fn activate_row_music(screen: ScreenId) {
 /// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
+    if ee_audio::sound::managerobj::unheard() {
+        return;
+    }
     if let Some(sound) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::select(sound, &row_music(screen));
     }
@@ -969,16 +983,17 @@ pub(crate) fn with_campaign_manager<R>(f: impl FnOnce(&mut crate::menu::form_man
     mailbox(|m| f(m.campaign_form.get_or_insert_with(crate::menu::form_managers::CampaignManager::new)))
 }
 
-/// The scenario intro screen's manager (an `EEUISCIFormManager*`), made on first use, kept as the campaign's is.
+/// Borrow the scenario's introduction, made on its first use. Make no file or host call inside.
 #[cfg(not(test))]
-pub(crate) fn sci_form_manager() -> usize {
-    mailbox(|m| m.intro_form.get_or_insert_with(crate::menu::form_managers::SciManager::new).handle())
+pub(crate) fn with_scenario_intro<R>(f: impl FnOnce(&mut crate::menu::scenario_intro::ScenarioIntro) -> R) -> R {
+    mailbox(|m| f(m.intro_form.get_or_insert_default()))
 }
 
-/// The campaign scenario selection's and the scenario intro's managers deleted (the UI manager's destructor, which
-/// deleted the forms that held them), outside the mailbox's lock.
+/// The campaign selection and the scenario's introduction dropped with the UI manager; the introduction's files are
+/// deleted outside the mailbox's lock.
 #[cfg(not(test))]
 pub(crate) fn drop_form_managers() {
+    crate::menu::scenario_intro::live::delete_files();
     drop(mailbox(|m| {
         m.nav_events.clear();
         (m.campaign_form.take(), m.intro_form.take())

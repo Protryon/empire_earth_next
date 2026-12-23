@@ -151,7 +151,11 @@ impl Cast {
         let limit = range.wrapping_mul(range) as f32;
         if let Held::Object(t) = self.target {
             return if range == 0 {
-                crate::combat::leaves::goal_contact(world, unit, t)
+                crate::combat::leaves::goal_contact(
+                    world,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    crate::ids::UnitHandle::from_u64(t),
+                )
             } else {
                 distance_squared_to_unit_of_in(world, unit, t) <= limit
             };
@@ -413,13 +417,18 @@ impl CastCondition {
                 let (caster, class) = super::rec::unit_and_class_in(world, unit).expect("a live unit");
                 let class = class.expect("a unit's class").as_handle();
                 let at = match order.target {
-                    Held::Object(t) => AimAt::Target(t),
+                    Held::Object(t) => AimAt::Target(crate::ids::UnitHandle::from_u64(t)),
                     _ => {
                         let [x, y, _] = order.goal_location_in(world);
                         AimAt::Point([x, y])
                     }
                 };
-                return Self::Facing(Box::new(Aim::read(world, (Some(class), unit), caster, at)));
+                return Self::Facing(Box::new(Aim::read(
+                    world,
+                    (Some(class), crate::ids::UnitHandle::from_u64(unit)),
+                    caster,
+                    at,
+                )));
             }
             #[cfg(test)]
             CastTrigger::ValidTarget | CastTrigger::Facing => false,
@@ -654,7 +663,7 @@ mod tests {
     #[test]
     fn cast_trigger_keeps_the_target_seen_when_reading_the_active_goal() {
         use crate::units::{
-            cls_condition::{Focus, TriggerState},
+            cls_condition::{ActiveGoal, GoalTrigger},
             goal_obj,
         };
         let mut world = crate::World::new();
@@ -671,13 +680,14 @@ mod tests {
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(cast);
         world.units_mut().get_mut(key).unwrap().complex.mActiveGoal = Some(goal);
         let event = TRIGGER_ENEMY_UNIT_DESTROYED;
-        let state = TriggerState::read(&world, world.units().get(key), Focus::Evaluate(event as u32));
+        let active = ActiveGoal::read(&world, world.units().get(key), event as u32).unwrap();
+        let GoalTrigger::Call(call) = active.trigger else { panic!("a cast samples its target") };
         world.goals_mut().get_mut(goal).unwrap().state = GoalKind::Calamity(EMPTY);
         let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let targets = (caster, event as u64);
         assert_eq!(
             (&owner as &dyn crate::world::game_hooks::GameWorld)
-                .update(|sim_world| state.evaluation.unwrap().invoke_in(&owner, targets, sim_world)),
+                .update(|sim_world| call.invoke_in(&owner, targets, sim_world)),
             1
         );
         assert_eq!(

@@ -3,6 +3,7 @@
 //! selection after a cast because the command can change membership.
 
 use super::host::OrderMember;
+use crate::ids::PlayerHandle;
 use crate::units::group::{unit_type, world_complex_unit, world_unit, EE_ACTION_PREPARE_TO_MOVE};
 use crate::units::host::{EeGoalSpec, Formation, GoalHandle, GroupRef, Host, PlayerRef, EE_UNIT_ID_NONE};
 
@@ -36,7 +37,7 @@ pub(super) struct BuildingTechnology(pub i32);
 impl super::player::PlayerQuery for BuildingTechnology {
     type Output = Option<(i32, i32)>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player)?;
         let tech = world.tech();
         let node = tech.tree_get(player.objects.mTechnologies?, self.0)?;
@@ -51,13 +52,13 @@ pub(super) struct SplitTarget {
     pub target: u32,
 }
 impl super::player::PlayerQuery for SplitTarget {
-    type Output = (u64, u64);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    type Output = (u64, Option<crate::ids::UnitHandle>);
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let node =
             super::player::PlayerQuery::read(crate::tech::nodes::PlayerTechnology(self.technology), world, player);
         (
             node.map_or(0, crate::ids::TechNodeId::to_raw),
-            super::ffi::UnitLookup::Live.resolve_in(world, self.target) as u64,
+            crate::ids::UnitHandle::from_raw(super::ffi::UnitLookup::Live.resolve_in(world, self.target)),
         )
     }
 }
@@ -121,14 +122,15 @@ impl CastChecks for &crate::World {
     }
 
     fn eligible(&mut self, player: u64, caster: Caster, _sim_world: &crate::World) -> bool {
-        super::player::PlayerQuery::read(caster, self, player).is_some_and(|status| status.allowed())
+        super::player::PlayerQuery::read(caster, self, PlayerHandle::from_u64(player))
+            .is_some_and(|status| status.allowed())
     }
 }
 
 impl super::player::PlayerQuery for CastRequest {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
-        self.allowed(&mut &*world, player, world)
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> bool {
+        self.allowed(&mut &*world, PlayerHandle::opt_u64(player), world)
     }
 }
 
@@ -166,7 +168,7 @@ pub(super) struct Caster {
 impl super::player::PlayerQuery for Caster {
     type Output = Option<Eligibility>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let saved = if self.unit == EE_UNIT_ID_NONE {
             None
         } else {
@@ -555,8 +557,8 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
     player.saved.mNumCapitols = 1;
     let owner = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
-    assert_eq!(BuildingTechnology(0).read(&world, owner), Some((EE_UNIT_TYPE_CAPITOL, 1)));
-    assert!(super::uh_body::ResearchOptions(0).read(&world, owner).unwrap().epoch);
+    assert_eq!(BuildingTechnology(0).read(&world, Some(owner)), Some((EE_UNIT_TYPE_CAPITOL, 1)));
+    assert!(super::uh_body::ResearchOptions(0).read(&world, Some(owner)).unwrap().epoch);
 
     let class = crate::ids::ClassId::new(1);
     let mut fields = crate::world::UnitClass::new();
@@ -576,7 +578,7 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
         cost: 12,
         ..Default::default()
     })]);
-    let read = |check| Caster { unit: 22, technology: 0, check }.read(&world, owner);
+    let read = |check| Caster { unit: 22, technology: 0, check }.read(&world, Some(owner));
     assert_eq!(read(CastCheck::Single(5)), Some(Eligibility { kind: 3, contains: true, power: Some((11, 12)) }));
     assert!(read(CastCheck::All).unwrap().allowed());
     assert!(read(CastCheck::Split(5)).is_none());
@@ -588,8 +590,11 @@ fn technology_orders_distinguish_the_saved_caster_and_live_split_target() {
         technology: 0,
         scope: CastScope::Group,
     };
-    assert!(!request.read(&world, owner));
-    assert_eq!(SplitTarget { technology: 0, target: 22 }.read(&world, owner), (epoch.to_raw(), replacement));
+    assert!(!request.read(&world, Some(owner)));
+    assert_eq!(
+        SplitTarget { technology: 0, target: 22 }.read(&world, Some(owner)),
+        (epoch.to_raw(), crate::ids::UnitHandle::from_u64(replacement))
+    );
 }
 
 #[cfg(test)]

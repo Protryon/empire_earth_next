@@ -47,7 +47,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use ee_sim::ids::GoalId;
-use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{Header, PlayerView, UnitView, WorldRead, WorldView};
 
 use super::boxsel;
 use super::host::{self, Call, EeFixtureOp as Op};
@@ -770,7 +770,13 @@ fn can_gather(worker: u64, unit: &UnitView, tile: (i64, i64), visible: bool, wor
 
 fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &PlayerView, world: &ee_sim::World) -> bool {
     scope.owner.is_some_and(|owner| {
-        ee_sim::combat::cg_query::is_seen_by_for(owner, unit.handle(), player.handle(), true, world)
+        ee_sim::combat::cg_query::is_seen_by_for(
+            owner,
+            ee_sim::ids::UnitHandle::from_u64(unit.handle()),
+            ee_sim::ids::PlayerHandle::from_u64(player.handle()),
+            true,
+            world,
+        )
     })
 }
 
@@ -778,13 +784,13 @@ fn seen_by(scope: &crate::sim_world::WorldScope, unit: &UnitView, player: &Playe
 /// reach, into `plan.scout`.
 fn scout_target(
     fixture_owner: &crate::sim_world::WorldCell,
-    world: &WorldView,
+    header: Header,
     worker: (u64, (i64, i64)),
     plan: &mut OrderPlan,
     sim_world: &mut ee_sim::World,
 ) {
     let mut best = -1i64;
-    let Some(nature) = world.in_arena(sim_world).player(0) else { return };
+    let Some(nature) = header.of(sim_world).in_arena(sim_world).player(0) else { return };
     let (wx, wy) = worker.1;
     let mut targets = Vec::new();
     crate::gamecpp::records::visit_player_units(&nature, |_, u| targets.extend(u.unit_id()), sim_world);
@@ -820,8 +826,8 @@ fn choose(
     plan: &mut OrderPlan,
     sim_world: &mut ee_sim::World,
 ) {
-    let Some(world) = scope.view() else { return };
-    let Some(player) = world.in_arena(sim_world).current_player() else {
+    let Some(world) = scope.header() else { return };
+    let Some(player) = world.of(sim_world).in_arena(sim_world).current_player() else {
         plan.refusal = Some("no-player");
         return;
     };
@@ -868,7 +874,7 @@ fn choose(
         if matches!(kind, EE_FIXTURE_GATHER | EE_FIXTURE_REPAIR | EE_FIXTURE_REPAIR_QUEUED) { 1 } else { 0 },
         sim_world,
     );
-    let Some(player) = world.in_arena(sim_world).current_player() else {
+    let Some(player) = world.of(sim_world).in_arena(sim_world).current_player() else {
         plan.refusal = Some("no-player");
         return;
     };
@@ -898,7 +904,7 @@ fn choose(
         }
         if plan.target < 0 {
             plan.refusal = Some("no-target");
-            scout_target(fixture_owner, &world, worker, plan, sim_world);
+            scout_target(fixture_owner, world, worker, plan, sim_world);
         }
     } else if kind == EE_FIXTURE_REPAIR || kind == EE_FIXTURE_REPAIR_QUEUED {
         for (&id, at) in &points {
@@ -1049,7 +1055,7 @@ fn scout(kind: i32, plan: &mut OrderPlan, worker: &'static crate::sim_world::Wor
             scope.owner = Some(worker);
             let unit = unit_by_id(target, sim_world);
             let worker = own_complex(worker_id, sim_world);
-            let player = scope.view().and_then(|w| w.in_arena(sim_world).current_player());
+            let player = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).current_player());
             match (unit, worker, player) {
                 (Some(u), Some(w), Some(p)) => {
                     u.resource_amount() > 0

@@ -178,7 +178,11 @@ mod live {
                     Self::Apply(pass, cursor) => {
                         loop {
                             if let Some((target, graphic)) = cursor.as_mut().and_then(|c| c.advance(world)) {
-                                world.emit_effect(host_fwd::unit_request(target, graphic.raw() as u64, false));
+                                world.emit_effect(host_fwd::unit_request(
+                                    crate::ids::UnitHandle::opt_u64(target),
+                                    graphic.raw() as u64,
+                                    false,
+                                ));
                                 return Some(Callback::Publish);
                             }
                             let Some(unit) = pass.next(world) else { break };
@@ -260,6 +264,7 @@ mod live {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
     use crate::units::player_objects::UnitPtrHandle;
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit};
 
@@ -283,11 +288,11 @@ mod tests {
         unit.rts.mPlayer = Some(slot);
         let (id, handle) = world.units_mut().insert(unit, false);
         let group = world.groups_mut().alloc(Default::default());
-        world.groups_mut().get_mut(group).unwrap().units.push(handle);
+        world.groups_mut().get_mut(group).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
         let mut player = Box::new(Player::new());
         player.objects.mSelectedGroup = Some(group);
         player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         world.set_player(slot, player);
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
 
@@ -332,7 +337,7 @@ mod tests {
             player.objects.mFirstUnit = UnitPtrHandle::from_raw(handle as usize);
             // Slot 2 has been installed but is not in the published game yet.
             if slot != 2 {
-                header.rts.mPlayers[slot] = world.name_player(&mut player) as usize;
+                header.rts.mPlayers[slot] = world.name_player(&mut player).raw();
             }
             world.set_player(crate::ids::PlayerId::new(slot as u8).unwrap(), player);
             units.push((id, handle));

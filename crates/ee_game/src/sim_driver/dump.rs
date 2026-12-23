@@ -310,14 +310,7 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
                 put!(component);
             }
         }
-        put!(
-            model.model.map_or(0, |h| h.to_raw()),
-            model.collision_model.index,
-            model.collision_model.generation,
-            model.scale,
-            model.frame,
-            u8::from(model.built.is_some())
-        );
+        put!(model.model.map_or(0, |h| h.to_raw()), model.scale, model.frame, u8::from(model.built.is_some()));
         if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);
@@ -419,7 +412,7 @@ fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
             s.push_str(&hexf(f64::from(amount)));
         }
         s.push('\n');
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, handle);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, p.handle());
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -494,7 +487,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
     }
     let [tile_sum, physics_sum] = {
         let world = &*sim_world;
-        ee_sim::units::cu_life::tile_physics_parts(world, c as u64)
+        ee_sim::units::cu_life::tile_physics_parts(world, ee_sim::ids::UnitHandle::from_u64(c as u64))
     };
     let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
     let waypoints = h(O::DmCxWpCount, x, &[], sim_world);
@@ -692,13 +685,13 @@ mod tests {
         let first = world.register_unplaced_player(p);
         world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
         let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
-        let text = player_dump(&world, &[0, first, 0, last]);
+        let text = player_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
         assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines.len(), 4);
         assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
         assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
-        let snapshot = roster_dump(&world, &[0, first, 0, last]);
+        let snapshot = roster_dump(&world, &[0, first.raw_u64(), 0, last.raw_u64()]);
         assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
     }
 

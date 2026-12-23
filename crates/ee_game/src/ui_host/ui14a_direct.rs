@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::num::NonZeroUsize;
+use ee_sim::ids::PlayerHandle;
 
 use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
@@ -19,7 +20,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::hud::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
+use crate::hud::main_form_fields::{action, main_group_key, with_group, with_objects, with_poll};
 use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
@@ -67,7 +68,7 @@ fn id_of(unit: usize, sim_world: &ee_sim::World) -> V<'static> {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32, sim_world: &ee_sim::World) -> usize {
-    ctx.members(sim_world).get(i as usize).copied().unwrap_or(0) as usize
+    ctx.members(sim_world).get(i as usize).map_or(0, |unit| unit.raw())
 }
 /// A `(long)` message value of a 64-bit argument.
 fn long(v: i64) -> V<'static> {
@@ -411,10 +412,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
-    send(
-        M::kMessageEndCinematic,
-        &[V::float(crate::gamecpp::records::world_fields(&sim_world.shared).mSavedGameSpeed)],
-    );
+    send(M::kMessageEndCinematic, &[V::float(sim_world.world_record.mSavedGameSpeed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
     send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
@@ -455,22 +453,17 @@ pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    with_objects(form(rec), |o| {
-        if o.mBuild.handle() != 0 {
-            o.mBuild.fields().mTechnology = value as i32;
-        }
-    });
+    if let Some(build) = action(form(rec), |o| &o.mBuild) {
+        build.fields().mTechnology = value as i32;
+    }
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() == 0 {
-            return;
-        }
-        let mut a = o.mCalamity.fields();
+    if let Some(action) = action(form(rec), |o| &o.mCalamity) {
+        let mut a = action.fields();
         a.mTechnology = calamity;
         a.mCalamityClass = rec.o.mCalamity;
-    });
+    }
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -479,11 +472,9 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         |rec| rec.rts.mUnitID,
         sim_world,
     ) as i32;
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() != 0 {
-            o.mCalamity.fields().mCasterID = id;
-        }
-    });
+    if let Some(calamity) = action(form(rec), |o| &o.mCalamity) {
+        calamity.fields().mCasterID = id;
+    }
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {
@@ -510,7 +501,7 @@ fn player_economy<R>(
 ) -> R {
     {
         let world = sim_world;
-        read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
+        read(ee_sim::units::player_econ::game::EconomyView { world, player: PlayerHandle::from_u64(player as u64) })
     }
 }
 /// `mComplex->GetPlayer()`'s count of queued improvements.
@@ -561,8 +552,9 @@ fn player_register(
 ) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { player: world.at(player as i64) as u64, owner }
-        .register_areas(kind, sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { player, owner }.register_areas(kind, sim_world)
+    }
 }
 pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Herd, sim_world, owner)
@@ -570,8 +562,9 @@ pub(crate) fn player_register_herds(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_herds(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_herds(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_herds(sim_world)
+    }
 }
 pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     player_register(player, ee_sim::units::player_areas::AreaKind::Town, sim_world, owner)
@@ -579,8 +572,9 @@ pub(crate) fn player_register_towns(player: u32, sim_world: &mut ee_sim::World, 
 pub(crate) fn player_assign_towns(player: u32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     use ee_sim::units::player_areas::Areas;
     let world = r::PublishedWorld::from_world(sim_world);
-    ee_sim::units::player_native::OwnedPlayerAreas { owner, player: world.at(player as i64) as u64 }
-        .assign_towns(sim_world)
+    if let Some(player) = PlayerHandle::from_raw(world.at(player as i64)) {
+        ee_sim::units::player_native::OwnedPlayerAreas { owner, player }.assign_towns(sim_world)
+    }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
 fn load_string(id: i64, text: &mut ByteText) {
@@ -676,7 +670,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -689,7 +683,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -814,15 +808,8 @@ fn can_produce(
     reason: Option<&mut ByteText>,
     sim_world: &mut ee_sim::World,
 ) -> bool {
-    ee_sim::units::player_kind::can_produce(
-        owner,
-        es_direct::current_player(sim_world) as u64,
-        (technology, class, count),
-        true,
-        3,
-        reason,
-        sim_world,
-    )
+    let Some(player) = PlayerHandle::from_raw(es_direct::current_player(sim_world)) else { return false };
+    ee_sim::units::player_kind::can_produce(owner, player, (technology, class, count), true, 3, reason, sim_world)
 }
 pub(crate) fn can_produce_research(
     rec: &mut FormCallHead,
@@ -1049,7 +1036,11 @@ pub(crate) fn mg_queue_key(unit: usize, index: u32, sim_world: &ee_sim::World) -
 }
 pub(crate) fn mg_remove_cloak(unit: usize, sim_world: &mut ee_sim::World) {
     if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
-        ee_sim::units::uu_cloak::remove_cloak_effect(ui.owner, unit as u64, sim_world)
+        ee_sim::units::uu_cloak::remove_cloak_effect(
+            ui.owner,
+            ee_sim::ids::UnitHandle::from_u64(unit as u64),
+            sim_world,
+        )
     }
 }
 pub(crate) fn mg_add_cloak(unit: usize, sim_world: &mut ee_sim::World) {
@@ -1226,17 +1217,18 @@ pub(crate) fn update_command(
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
-    use ee_base::input::bindings::{key, UiKey};
+    use ee_base::input::bindings::MouseButton;
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
-    let changes = key(UiKey::RightMouse).map(|button| button.button_changes()).unwrap_or_default();
+    let changes = MouseButton::Right.entity().map(|button| button.button_changes()).unwrap_or_default();
     if changes.is_empty() {
         if !input_direct::mouse_right_down() {
             drag.cancel();
         } else if drag.can_face {
-            let Some(target) = drag.projected_target(at) else {
+            if !drag.has_arrow() {
                 return;
-            };
+            }
+            let target = drag.projected_target(at);
             drag.update(at, target, obj_direct::window_size(false) as f32);
         }
         hud_model::publish_drag(drag);
@@ -1277,14 +1269,7 @@ pub(crate) fn update_command(
         }
         let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
-        let angle = drag.facing.or_else(|| {
-            drag.can_face.then(|| {
-                cu::cu_bounds_reset();
-                cu::cu_group_bounds(sim_world);
-                cu::cu_bounds_center();
-                drag.group_facing(Ge2DPoint { x: cu::cu_center_x(), y: cu::cu_center_y() })
-            })
-        });
+        let angle = drag.facing.or_else(|| drag.can_face.then(|| drag.group_facing(cu::selection_center(sim_world))));
         drag.cancel();
         hud_model::publish_drag(drag.clone());
         execute(point, angle, dragged, change.shift, sim_world);
@@ -1328,7 +1313,7 @@ pub(crate) fn update_selection(
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = input_direct::map_modifiers(ee_base::input::bindings::UiKey::LeftMouse);
+    let mode = input_direct::map_modifiers(ee_base::input::bindings::MouseButton::Left);
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);
@@ -1408,7 +1393,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(&sim_world.shared, gate.player as usize) as u64,
+        r::player_at(sim_world, gate.player as usize) as u64,
         sim_world,
     )
 }

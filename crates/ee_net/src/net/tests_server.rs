@@ -1,19 +1,20 @@
 //! The server's golden (`golden_server.txt`, recorded by tests/net/ne_server_test over the Rust side, whose world
-//! traces equal the original C++ unit's): each recorded call is made again on a fresh Rust server whose hosts answer
-//! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main,
-//! send and transfer threads are real threads here too, handed the baton where the record's `sw` lines say; the
+//! traces equal the original C++ unit's; the transfer thread and the transfers' calls were taken out with that code): each recorded call is made again on a fresh Rust server whose hosts answer
+//! from the record, and every op the Rust makes must be the next recorded one, with the same arguments. The main
+//! and send threads are real threads here too, handed the baton where the record's `sw` lines say; the
 //! server's state after each step must be the recorded one. Then the out-of-sync order's edges.
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use ee_base::fs;
+use ee_net_tcp::plugin::{status_code, ProtocolError};
 
-use crate::net::msgmgr::BLOCK;
+use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server::*;
 
@@ -50,7 +51,9 @@ struct Shared {
     turn: Condvar,
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     failed: AtomicBool,
-    server: Mutex<Option<Weak<Server<Replay>>>>,
+    /// the published server the record names (0: none)
+    published: AtomicUsize,
+    allow_duplicates: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -113,9 +116,6 @@ impl Replay {
     fn num(&self, args: String) -> i64 {
         self.op(args).parse().unwrap()
     }
-    fn server(&self) -> Arc<Server<Replay>> {
-        self.0.server.lock().unwrap().as_ref().unwrap().upgrade().unwrap()
-    }
 }
 
 impl QHost for Replay {
@@ -128,10 +128,7 @@ impl QHost for Replay {
     fn verify(&self, unit: u32, line: u32) {
         self.num(format!("1 {unit} {line}"));
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {
@@ -147,9 +144,9 @@ impl QHost for Replay {
         self.num(format!("7 e{e}"));
     }
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
+        recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -157,13 +154,7 @@ impl QHost for Replay {
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
             host.wait_for(k);
-            let s = host.server();
-            match kind {
-                THREAD_SV_MAIN => s.main_thread(),
-                THREAD_SV_SEND => s.send_thread(),
-                THREAD_SV_XFER => s.xfer_thread(),
-                _ => host.fail(format!("thread kind {kind}")),
-            };
+            body();
             let end = host.pop();
             if end != "end" {
                 host.fail(format!("`{end}` where the thread ended"));
@@ -173,7 +164,7 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
+        (r == "0").then_some(k)
     }
     fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
@@ -201,7 +192,10 @@ impl QHost for Replay {
         let Some(data) = data else { self.fail("no bytes".into()) };
         id(&self.op(format!("16 {}", hex(&data[..4]))))
     }
-    fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
+    fn deliver(&self, _from: Delivery, _m: Msg) {
+        self.fail("the recorder delivers to the server".into())
+    }
+    fn send(&self, _m: Msg) -> Result<(), NetError> {
         self.fail("the recorder delivers to the server".into())
     }
     fn file_create(&self, _f: File) -> fs::Result<()> {
@@ -222,7 +216,7 @@ impl QHost for Replay {
     fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
+    fn file_read_u32(&self, _f: File) -> fs::Result<u32> {
         self.fail("no record file".into())
     }
     fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
@@ -232,6 +226,19 @@ impl QHost for Replay {
 
 fn mtok(m: Msg) -> String {
     format!("m{m}")
+}
+
+/// A recorded network status.
+fn status(code: i64) -> Result<(), ProtocolError> {
+    Err(match code {
+        0 => return Ok(()),
+        1 => ProtocolError::Taken,
+        3 => ProtocolError::BadIndex,
+        7 => ProtocolError::WouldBlock,
+        10 => ProtocolError::IndexRange,
+        // (9; the receive thread looks at no code, and the driver's own 17 is only recorded there)
+        _ => ProtocolError::Unavailable,
+    })
 }
 
 /// The message manager's calls out as the record numbers them (the old host op codes)
@@ -246,29 +253,18 @@ mod mm_op {
     pub const NEW_RESPONSE: u32 = 7;
     pub const PROCESS_SYSTEM_MESSAGE: u32 = 12;
     pub const RESET_CLIENT_CONNECTION: u32 = 17;
-    pub const XFER_STATUS: u32 = 18;
-    pub const XFER_SEND: u32 = 19;
-    pub const FILE_CLONE: u32 = 20;
-    pub const FILE_FREE: u32 = 21;
-    pub const FILE_IS_OPEN: u32 = 22;
-    pub const FILE_OPEN: u32 = 23;
-    pub const FILE_CLOSE: u32 = 24;
-    pub const FILE_LENGTH: u32 = 25;
-    pub const FILE_READ: u32 = 26;
-    pub const FILE_NAME: u32 = 27;
 }
 
 impl Replay {
+    fn published(&self) -> usize {
+        self.0.published.load(Ordering::SeqCst)
+    }
     fn mm_msg(&self, o: u32, m: Msg) -> i64 {
         self.num(format!("x{o} {}", mtok(m)))
-    }
-    fn mm_file(&self, o: u32, f: File) -> i64 {
-        self.num(format!("x{o} f{f}"))
     }
 }
 
 impl ManagerHost for Replay {
-    type File = File;
     fn msg_reference(&self, m: Msg) {
         self.mm_msg(mm_op::MSG_REFERENCE, m);
     }
@@ -284,8 +280,8 @@ impl ManagerHost for Replay {
     fn msg_slot(&self, m: Msg) -> u8 {
         self.mm_msg(mm_op::MSG_SLOT, m) as u8
     }
-    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
-        self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))) as u32
+    fn msg_send_to(&self, slot: u8, m: Msg) -> Result<(), ProtocolError> {
+        status(self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))))
     }
     fn msg_tick(&self, m: Msg) -> u32 {
         self.mm_msg(mm_op::MSG_TICK, m) as u32
@@ -299,47 +295,12 @@ impl ManagerHost for Replay {
     fn reset_client_connection(&self, slot: u8) {
         self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
     }
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-        self.num(format!("x{} {slot} {percent} {id} {status}", mm_op::XFER_STATUS));
-    }
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        self.num(format!("x{} {slot} {status} {}", mm_op::XFER_SEND, hex(data))) != 0
-    }
-    fn file_clone(&self, spec: File) -> File {
-        id(&self.op(format!("x{} f{spec}", mm_op::FILE_CLONE)))
-    }
-    fn file_free(&self, f: File) {
-        self.mm_file(mm_op::FILE_FREE, f);
-    }
-    fn file_is_open(&self, f: File) -> bool {
-        self.mm_file(mm_op::FILE_IS_OPEN, f) != 0
-    }
-    fn file_open(&self, f: File) -> bool {
-        self.mm_file(mm_op::FILE_OPEN, f) != 0
-    }
-    fn file_close(&self, f: File) {
-        self.mm_file(mm_op::FILE_CLOSE, f);
-    }
-    fn file_length(&self, f: File) -> u32 {
-        self.mm_file(mm_op::FILE_LENGTH, f) as u32
-    }
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
-        let ans = self.op(format!("x{} f{f}", mm_op::FILE_READ));
-        let (r, bytes) = ans.split_once(' ').unwrap();
-        let bytes = unhex(bytes);
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        let r: i64 = r.parse().unwrap();
-        (r >= 0).then_some(r as u32)
-    }
-    fn file_name(&self, f: File) -> Vec<u8> {
-        self.op(format!("x{} f{f}", mm_op::FILE_NAME)).into_bytes()
-    }
 }
 
 impl ServerHost for Replay {
     fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        WaitAny::from_status(self.num(format!("s0 {} {timeout}", list.join(","))) as i32)
+        recorded::wait_any(self.num(format!("s0 {} {timeout}", list.join(","))))
     }
     fn thread_priority(&self, t: &usize) {
         self.num(format!("s1 t{t}"));
@@ -350,52 +311,37 @@ impl ServerHost for Replay {
     fn sim_mode(&self) -> bool {
         self.num("s3".into()) != 0
     }
-    fn manager(&self) -> &dyn ManagerHost<File = File> {
+    fn manager(&self) -> &dyn ManagerHost {
         self
     }
-    fn protocol_count(&self) -> u32 {
-        self.num("s6".into()) as u32
-    }
-    fn protocol_get(&self, out: &mut usize) -> i32 {
-        let a = self.op("s7".into());
-        *out = 1;
-        a.split(' ').next().unwrap().parse().unwrap()
-    }
-    fn publish(&self, _protocol: usize, events: [&usize; 3], server: &mut usize, allow: bool) -> i32 {
-        let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], allow as u32));
+    fn publish(&self, input: &usize) -> Result<(), ProtocolError> {
+        // (whether a second game of the name may be published was the constructor's argument)
+        let twice = self.0.allow_duplicates.load(Ordering::SeqCst);
+        let a = self.op(format!("s8 p e{input} {}", twice as u32));
         let (r, v) = a.split_once(' ').unwrap();
-        if id(v) != 0 {
-            *server = id(v);
-        }
-        r.parse().unwrap()
+        self.0.published.store(id(v), Ordering::SeqCst);
+        status(r.parse().unwrap())
     }
-    fn allow_new_connections(&self, _protocol: usize, server: usize, allow: bool) {
-        self.num(format!("s9 p v{server} {}", allow as u32));
+    fn allow_new_connections(&self, allow: bool) {
+        self.num(format!("s9 p v{} {}", self.published(), allow as u32));
     }
-    fn accept_for_xfer(&self, _protocol: usize, server: usize) {
-        self.num(format!("s10 p v{server}"));
+    fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
+        status(self.num(format!("s11 p {}", start as u32)))
     }
-    fn search_for_game(&self, _protocol: usize, start: bool) -> i32 {
-        self.num(format!("s11 p {}", start as u32)) as i32
+    fn server_send_to(&self, slot: u8, data: &mut [u8]) -> Result<(), ProtocolError> {
+        status(self.num(format!("s12 v{} {slot} {}", self.published(), hex(data))))
     }
-    fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
-        self.num(format!("s12 v{server} {slot} {}", hex(data))) as i32
-    }
-    fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
-        let a = self.op(format!("s13 v{server}"));
+    fn server_receive_from(&self, buf: &mut [u8]) -> Result<(usize, u32), ProtocolError> {
+        let a = self.op(format!("s13 v{}", self.published()));
         let w: Vec<&str> = a.split(' ').collect();
-        *size = w[1].parse().unwrap();
-        *index = w[2].parse().unwrap();
-        let r: i32 = w[0].parse().unwrap();
-        if r == 0 {
-            buf.fill(0);
-            let bytes = unhex(w[3]);
-            buf[..bytes.len()].copy_from_slice(&bytes);
-        }
-        r
+        status(w[0].parse().unwrap())?;
+        buf.fill(0);
+        let bytes = unhex(w[3]);
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        Ok((w[1].parse().unwrap(), w[2].parse().unwrap()))
     }
-    fn server_close(&self, server: usize) {
-        self.num(format!("s14 v{server}"));
+    fn server_close(&self) {
+        self.num(format!("s14 v{}", self.published()));
     }
     fn msg_type(&self, m: Msg) -> u8 {
         self.num(format!("s15 m{m}")) as u8
@@ -416,14 +362,13 @@ impl ServerHost for Replay {
         let v: String = values.iter().map(|v| format!(" {v}")).collect();
         id(&self.op(format!("s19 {message_type}{v}")))
     }
-    fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32 {
+    fn msg_tick_response_input(&self, m: Msg, i: u32) -> Option<Msg> {
         let a = self.op(format!("s20 m{m} {i}"));
         let (r, input) = a.split_once(' ').unwrap();
-        *out = id(input);
-        r.parse().unwrap()
+        (r == "0").then(|| id(input))
     }
-    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
-        self.num(format!("s21 m{tick} m{input}")) as i32
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> bool {
+        self.num(format!("s21 m{tick} m{input}")) == 0
     }
     fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
         self.num(format!("s22 m{m} {id}"));
@@ -486,7 +431,8 @@ fn replay(lines: Vec<String>) {
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
-        server: Mutex::new(None),
+        published: AtomicUsize::new(0),
+        allow_duplicates: AtomicBool::new(false),
     }));
     ME.with(|m| m.set(0));
     let mut server: Option<Arc<Server<Replay>>> = None;
@@ -534,6 +480,9 @@ fn replay(lines: Vec<String>) {
         let mut r: i64 = 0;
         match w[0] {
             "new" => {
+                // the original's constructor looked up its protocol (`GetCount`, `GetProtocol(0)`); the game now
+                // hands the server its plug-in
+                assert_eq!((host.op("s6".into()), host.op("s7".into())), ("1".into(), "0 p".into()));
                 let a = ServerArgs {
                     max_players: n(1) as u8,
                     default_send_interval: n(2),
@@ -546,14 +495,13 @@ fn replay(lines: Vec<String>) {
                     send_interval_decrement: n(9),
                     current_communications_tick: n(10),
                     current_physics_tick: 0,
-                    allow_new_connections: w[11] == "1",
                 };
+                host.0.allow_duplicates.store(w[11] == "1", Ordering::SeqCst);
                 // the C++ base class's fields: the driver's (one human; the base takes the first tick)
                 let c = Arc::new(Comms::new(n(10)));
                 c.set(BaseField::NumHumanPlayers, 1);
                 comms = Some(c.clone());
                 let s = Server::new(host.clone(), c, a);
-                *host.0.server.lock().unwrap() = Some(Arc::downgrade(&s));
                 server = Some(s);
             }
             "free" => {
@@ -561,7 +509,7 @@ fn replay(lines: Vec<String>) {
                 s.release();
                 drop(s);
             }
-            "run" | "pass" | "packets" | "xferevent" => {}
+            "run" | "pass" | "packets" => {}
             "base" => {
                 // the driver's fields: the humans, multiplayer, paused, the average, the CTs processed
                 let f = [
@@ -576,16 +524,16 @@ fn replay(lines: Vec<String>) {
             _ => {
                 let s = server.as_ref().unwrap();
                 match w[0] {
-                    "startthreads" => s.start_threads(&**s as *const Server<Replay> as usize),
+                    "startthreads" => s.start_threads(),
                     "stopthreads" => s.stop_threads(),
-                    "input" => r = s.process_local_user_input(id(w[1]), n(2) as u8) as i64,
+                    "input" => s.process_local_user_input(id(w[1]), n(2) as u8),
                     "start" => s.set_event(SvEvent::StartGame),
                     "stop" => s.set_event(SvEvent::StopGame),
                     "pause" => s.pause_game(true),
                     "unpause" => s.pause_game(false),
                     "s2aw" => {
                         // The send thread can wait for the world inside a tick, and the caller can hold the world.
-                        r = s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64);
+                        s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)));
                     }
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),
@@ -594,21 +542,22 @@ fn replay(lines: Vec<String>) {
                     "reconnects" => s.start_waiting_for_reconnects(n(1)),
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
                     "setct" => s.set_field(SvSet::CurrentCommunicationsTick, n(1)),
-                    "xfer" => {
-                        r = if s.xfer_file_to_client(id(w[1]), 5, n(3) as u8).is_some() { 0 } else { 0x10 };
-                    }
-                    "abortxfer" => s.abort_xfer(n(1)),
                     "checksum" => s.log_checksum_response(n(1), n(2), SLOT_SERVER),
-                    "broadcast" => r = s.broadcast_message(id(w[1])) as i64,
+                    "broadcast" => r = status_code(s.broadcast_message(id(w[1]))).into(),
                     "remove" => {
                         s.remove_player_from_game_in_progress(n(1) as u8, w[2] == "1", w[3] == "1", w[4] == "1")
                     }
                     "send" => {
+                        // the record has -1 for no number, a failed send's code in the number's place
                         r = if w[2] == "1" {
-                            s.send_message_to_all(id(w[1]), w[4] == "1")
+                            s.send_message_to_all(id(w[1]), w[4] == "1").map_or(-1, i64::from)
                         } else {
-                            s.send_message_to(n(3) as u8, id(w[1]), w[4] == "1")
-                        } as i32 as i64
+                            match s.send_message_to(n(3) as u8, id(w[1]), w[4] == "1") {
+                                Ok(number) => i64::from(number),
+                                Err(NetError::Protocol(error)) => i64::from(error.code()),
+                                Err(_) => -1,
+                            }
+                        }
                     }
                     "locksct" => {
                         let _tick = s.lock_send_communications_tick();
@@ -627,7 +576,7 @@ fn replay(lines: Vec<String>) {
                         "1" => r = s.send_to_slot_for_player(n(2) as u8) as i64,
                         _ => s.clear_send_to_slot_array(),
                     },
-                    "search" => r = s.search_for_game(w[1] == "1") as i64,
+                    "search" => r = status_code(s.search_for_game(w[1] == "1")).into(),
                     "lowestcts" => s.mm().set_lowest_cts(n(1)),
                     "number" => r = s.mm().current_number() as i32 as i64,
                     "simtick" => s.sim_communications_tick(),
@@ -637,7 +586,7 @@ fn replay(lines: Vec<String>) {
             }
         }
         // (the world's own calls' rets come after the switches their threads made; the loop skips them)
-        if !matches!(w[0], "run" | "pass" | "packets" | "base" | "xferevent") {
+        if !matches!(w[0], "run" | "pass" | "packets" | "base") {
             expect_ret(&host, r);
         }
     }

@@ -95,8 +95,8 @@ impl MsgHost for Network<'_> {
     fn sender(&mut self, message: u64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(player_by_slot(i64::from(crate::lle::nemsg::originating_slot(message as P)), sim_world))
     }
-    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
-        PlayerHandle::from_raw(crate::gamecpp::records::player_at(self.shared, index as usize))
+    fn player(&mut self, index: i64, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(crate::gamecpp::records::player_at(sim_world, index as usize))
     }
     fn current(&mut self, sim_world: &ee_sim::World) -> Option<PlayerHandle> {
         PlayerHandle::from_raw(crate::gamecpp::map::local_player(sim_world))
@@ -210,7 +210,7 @@ impl Network<'_> {
                     Some(PlayerStep::Stance(order)) => {
                         let sender = order.sender;
                         order.finish(self.owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
-                        announce_stance(sender as P, message as P, sim_world);
+                        announce_stance(sender.raw(), message as P, sim_world);
                     }
                     Some(PlayerStep::Epoch(epoch)) => epoch.finish(self.owner, sim_world),
                     None => {}
@@ -238,10 +238,10 @@ impl Network<'_> {
                     input.begin(world)
                 } {
                     if let Some((id, player)) = result.departed {
-                        super::world::publish_departure(owner, id, player, sim_world);
+                        super::world::publish_departure(owner, id, player.raw_u64(), sim_world);
                     }
                     let (player, loss) = result.result();
-                    let player = PlayerHandle::from_u64(player);
+                    let player = Some(player);
                     super::world::finish_result(self.owner, loss, sim_world);
                     if player != self.current(sim_world) {
                         self.world_command(message, WorldCommand::ResignText { player }, sim_world);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 use crate::units::player_kind::EeUnitsPlayerKindTag;
 use crate::world::{Player, Unit};
 
@@ -60,8 +61,8 @@ fn resignation_publishes_departure_before_result_and_ignores_an_observer() {
     header.options.mIsScenarioGame = true;
     let player = seat(&mut world, 2);
     player.rts.mSlot = 7;
-    let sender = player.as_handle();
-    header.rts.mPlayers[2] = sender as usize;
+    let sender = player.handle();
+    header.rts.mPlayers[2] = sender.raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     let pending = AcceptedResignation { slot: 7 }.begin(&mut world).unwrap();
     assert_eq!(pending.departed, Some((2, sender)));
@@ -272,9 +273,9 @@ fn a_new_scenario_result_starts_one_final_sweep_before_team_clear_and_pause() {
     assert_eq!(teams_ffi::all_in(&world), &[vec![2]]);
     assert!(matches!(check.advance(&mut world), VictoryEvent::PauseServer));
     assert_eq!(teams_ffi::count_in(&world), 0);
-    assert!(!world.shared.clock.saved().mGameOver);
+    assert!(!world.saved_physics().mGameOver);
     assert!(matches!(check.advance(&mut world), VictoryEvent::Complete(1)));
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
     let mut repeated = BeforeScenario::read(&world, manager, false).after(manager, input());
     assert!(matches!(repeated.advance(&mut world), VictoryEvent::Complete(1)));
 }
@@ -287,11 +288,11 @@ fn a_cinematic_hides_the_result_until_it_ends() {
     world.scenario_mut().manager_mut(manager).unwrap().fields.mGameResult = 2;
     let mut hidden = before.after(manager, VictoryInput { cinematic: true, ..input() });
     assert_eq!(finish(&mut hidden, &mut world), (0, vec![]));
-    assert!(!world.shared.clock.saved().mGameOver);
+    assert!(!world.saved_physics().mGameOver);
     let mut exposed = BeforeScenario::read(&world, manager, true).after(manager, input());
     assert_eq!(finish(&mut exposed, &mut world), (2, vec![1, 2]));
     assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]
@@ -311,7 +312,7 @@ fn a_replaced_manager_receives_the_result_after_the_last_winner_announcement() {
     assert!(matches!(check.advance(&mut world), VictoryEvent::BeginEnd));
     assert_eq!(scenario_result(&world, manager), 2);
     assert_eq!(finish(&mut check, &mut world), (2, vec![]));
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]
@@ -321,7 +322,7 @@ fn a_forced_finish_bypasses_the_cinematic_and_leaves_the_scenario_result_alone()
     let mut check = VictoryCheck::forced(VictoryInput { cinematic: true, ..input() }, false);
     assert_eq!(finish(&mut check, &mut world), (2, vec![1, 2]));
     assert_eq!(scenario_result(&world, manager), 0);
-    assert!(world.shared.clock.saved().mGameOver);
+    assert!(world.saved_physics().mGameOver);
 }
 
 #[test]
@@ -334,7 +335,7 @@ fn migration_only_loses_active_dropped_seats_and_releases_the_slot_after_chat() 
     assert!(Migration { seat: 2, slot: 7 }.begin(&mut world).is_none());
     let loss = Migration { seat: 2, slot: u8::MAX }.begin(&mut world).unwrap();
     let handle = seat(&mut world, 2).as_handle();
-    assert!(input().departure(2, LOST).record(&mut world, handle, 2));
+    assert!(input().departure(2, LOST).record(&mut world, PlayerHandle::from_u64(handle).unwrap(), 2));
     let posted = loss.advance(&mut world).unwrap();
     let p = seat(&mut world, 2);
     assert_eq!((p.rts.mSlot, p.saved.mGameResult), (7, 0));

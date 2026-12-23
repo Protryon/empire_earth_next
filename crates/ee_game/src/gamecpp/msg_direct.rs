@@ -65,8 +65,7 @@ pub(crate) fn ui_swap_to_main_game(sim_world: &mut ee_sim::World) {
 
 /// `gUIManager->SwapForm(gUIManager->GetFormByID(kFormSplash))` (the splash form, 23).
 pub(crate) fn ui_swap_to_splash(sim_world: &mut ee_sim::World) {
-    use crate::hud::hud_views::{ui_message_by_id, ById};
-    ui_message_by_id(ById::Swap(crate::iced_ui::FORM_SPLASH), sim_world);
+    crate::iced_ui::navigate(crate::iced_ui::FORM_SPLASH, true, sim_world);
 }
 
 /// `gUIManager->SwapForm(gUIManager->GetScenarioEditorForm())`.
@@ -213,9 +212,9 @@ pub(crate) fn graphics_post_flag_5b(flag: bool) {
 pub(crate) fn scenario_set_last_chat(text: &[u8], sim_world: &mut ee_sim::World) {
     #[cfg(not(test))]
     {
-        if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
-            crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
-        ) {
+        if let Some(mid) =
+            ee_sim::ids::ScenarioManagerId::from_raw(sim_world.world_record.mScenarioManager as usize as u64)
+        {
             {
                 let world = &mut *sim_world;
                 if let Some(mgr) = world.scenario_mut().manager_mut(mid) {

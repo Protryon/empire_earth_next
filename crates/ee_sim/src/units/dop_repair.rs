@@ -1,7 +1,7 @@
 //! Resolve saved complex unit references in simulation order. World leases
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
-use crate::ids::{BehaviorId, GoalId, UnitId};
+use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -203,8 +203,7 @@ fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<
         .and_then(|node| world.tech().node_data(node))
         .map(|n| n.fields.mKind);
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
-    let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
-    assert_ne!(player, 0, "a player host");
+    let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 
@@ -299,6 +298,7 @@ impl RecordUpdate for Repaired {
                     GoalKind::AttackUnit(a) => *a,
                     _ => Default::default(),
                 };
+                let unit = UnitHandle::from_u64(unit);
                 if attack.attacker != unit {
                     attack.attacker = unit;
                     world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));
@@ -461,7 +461,11 @@ pub(super) fn stage_effects(
     while let Some(work) = tail.advance(world, unit, version, auto) {
         match work {
             TailWork::Effects(EffectWork::Install(owner, template)) => {
-                crate::tech::area_records::AreaRecords::stage_generated(world, owner, template.variant)?;
+                crate::tech::area_records::AreaRecords::stage_generated(
+                    world,
+                    UnitHandle::opt_u64(owner),
+                    template.variant,
+                )?;
             }
             TailWork::Effects(EffectWork::Release(_)) => return Err("occupied native generated list"),
             TailWork::Pop => super::goals::pop_restored_waypoint(world, unit)?,
@@ -479,7 +483,7 @@ impl RepairTail {
         }
         let saved = crate::save_versions::EESaveHasRunningState(version.major, version.minor)
             .then_some(record.complex.mNumAreaEffects);
-        Self::Live(crate::units::cu_world::UnitEffects::rebuild(unit), saved)
+        Self::Live(crate::units::cu_world::UnitEffects::rebuild(UnitHandle::from_u64(unit)), saved)
     }
 
     fn advance(&mut self, world: &mut crate::World, unit: u64, version: Version, auto: bool) -> Option<TailWork> {

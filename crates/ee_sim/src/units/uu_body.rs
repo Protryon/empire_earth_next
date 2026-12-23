@@ -2,7 +2,7 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle, UnitHandle};
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
@@ -153,13 +153,13 @@ impl Purchases {
 struct ConversionSource(u64);
 impl crate::units::player::PlayerQuery for ConversionSource {
     type Output = (u64, Option<Purchases>, ClassSummary);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let purchases = world.player_by_handle(player).map(|p| Purchases::copy_from(world, &p.civilization));
         let class = crate::units::rec::unit_in(world, self.0)
             .and_then(|u| world.class(u.unit.mUnitClass?))
             .map(ClassSummary::read)
             .unwrap_or_default();
-        (player, purchases, class)
+        (PlayerHandle::opt_u64(player), purchases, class)
     }
 }
 
@@ -167,7 +167,7 @@ impl crate::units::player::PlayerQuery for ConversionSource {
 struct Producers(Option<UnitClassHandle>);
 impl crate::units::player::PlayerQuery for Producers {
     type Output = (i32, Vec<u32>);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = world.unit_classes().by_handle(self.0);
         let technology = class.map_or(0, |class| world.technology_of(world.player_by_handle(player), class));
         let classes = crate::tech::nodes::PlayerTechnology(technology)
@@ -642,12 +642,12 @@ impl SiteData for crate::World {
     }
     fn attack_target(&self, goal: Option<GoalId>) -> u64 {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return 0 };
-        crate::units::rec::complex_handle_in(self, attack.target)
+        crate::units::rec::complex_handle_in(self, UnitHandle::opt_u64(attack.target))
     }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
         let target = super::rec::order_player(self, index as usize).map_or(0, |p| p.handle());
-        let (player, purchases, class) = ConversionSource(unit).read(self, target);
+        let (player, purchases, class) = ConversionSource(unit).read(self, PlayerHandle::from_u64(target));
         (player, purchases.unwrap_or_default(), class)
     }
     fn purchases(&self, player: u64) -> Purchases {
@@ -921,6 +921,7 @@ pub fn convert_unit<H: ConstructionHost + ?Sized>(
         let result = h.utility_result(new, sim_world);
         note.resume(sim_world).i(result.id).i(result.kind);
     }
+    sim_world.unit_converts(unit, new);
     new
 }
 
@@ -1303,26 +1304,26 @@ fn initialize_site(
 #[allow(clippy::too_many_arguments)]
 pub fn make_building<H: ConstructionHost + ?Sized>(
     h: &mut H,
-    player: u64,
+    player: PlayerHandle,
     unit_type: i64,
     x: i64,
     y: i64,
-    pay: impl FnOnce(&mut H, u64, Option<UnitClassHandle>, &mut crate::World),
-    place_pending: impl FnOnce(&mut H, u64, Option<u64>, &mut crate::World),
+    pay: impl FnOnce(&mut H, PlayerHandle, Option<UnitClassHandle>, &mut crate::World),
+    place_pending: impl FnOnce(&mut H, PlayerHandle, Option<u64>, &mut crate::World),
     sim_world: &mut crate::World,
 ) -> u64 {
     let request = h.read_site(
         |r| Creation {
             class: r.class_at(unit_type).handle,
             tile: [x as i32, y as i32],
-            player: r.player_id(player) as i32,
+            player: r.player_id(player.raw_u64()) as i32,
             foundation: true,
         },
         sim_world,
     );
     let class = request.class;
     let unit = h.create(request, sim_world);
-    let t = initialize_site(h, unit, player, unit_type == UNIT_TYPE_AIRPORT, sim_world);
+    let t = initialize_site(h, unit, player.raw_u64(), unit_type == UNIT_TYPE_AIRPORT, sim_world);
     let paid_site = (t != UNIT_TYPE_FARM && t != UNIT_TYPE_ROBOTIC_FARM).then(|| {
         pay(h, player, class, sim_world);
         unit
@@ -1504,7 +1505,7 @@ impl TileUpdate {
         let unit = step.handle;
         let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
         let tile = [ee_base::math::um::floor(point[0]), ee_base::math::um::floor(point[1])];
-        let input = UtilityInput { id: crate::units::uu_note::noted_unit(world, unit) };
+        let input = UtilityInput { id: crate::units::uu_note::noted_unit(world, UnitHandle::opt_u64(unit)) };
         let on_map = world.map().is_some_and(|m| m.tile(tile[0].into(), tile[1].into()).is_some());
         let (note, source_id) = input.begin(UtilityOperation::UpdateUnitTile, world);
         note.m(matrix).i(source_id);
@@ -1598,7 +1599,7 @@ pub(super) struct WonderHealth {
 
 impl super::player::PlayerQuery for &mut WonderHealth {
     type Output = Option<(u64, i64, f32)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         use super::player::WonderFactors;
         use super::player_upgrades::{UpgradeAt, UpgradeLink};
         use super::player_views::InSet;
@@ -1636,19 +1637,20 @@ impl HealthBatch {
         loop {
             let (player, upgrade, unit_type, factor) = match self {
                 Self::Initial { player, next } => {
-                    let item = super::player_upgrades::next_upgrade(world, *player, *next)?;
+                    let item = super::player_upgrades::next_upgrade(world, PlayerHandle::from_u64(*player), *next)?;
                     *next = item.index + 1;
                     (*player, item.upgrade, i64::from(item.unit_type as i32), item.factor)
                 }
                 #[cfg(not(test))]
                 Self::Wonder { player, scan, add } => {
                     use super::player::PlayerQuery;
-                    let (upgrade, unit_type, amount) = scan.read(world, *player)?;
+                    let (upgrade, unit_type, amount) = scan.read(world, PlayerHandle::from_u64(*player))?;
                     (*player, upgrade, unit_type, if *add { amount } else { -amount })
                 }
                 Self::Finished => return None,
             };
-            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, player) {
+            if let Some(post) = HealthUpgrade::begin(world, upgrade, unit_type, factor, PlayerHandle::from_u64(player))
+            {
                 return Some(post);
             }
         }
@@ -1702,7 +1704,7 @@ impl WonderHealth {
 /// The cursor records the last live handle or next pending index. Resolve
 /// the next entry only after an intervening UI post has completed.
 struct HealthWalk {
-    player: u64,
+    player: PlayerHandle,
     unit_type: u32,
     ratio: f32,
     previous: u64,
@@ -1720,12 +1722,10 @@ impl HealthUpgrade {
         upgrade: u64,
         unit_type: i64,
         factor: f32,
-        player: u64,
+        player: Option<PlayerHandle>,
     ) -> Option<Self> {
         let ratio = world.upgrade_max_hp(upgrade, factor)?;
-        if player == 0 {
-            return None;
-        }
+        let player = player?;
         HealthWalk { player, unit_type: unit_type as u32, ratio, previous: 0, pending: None }.advance(world)
     }
 
@@ -1864,7 +1864,7 @@ pub mod game {
     /// the caller resolves its network ID and assigns nearby farmers.
     pub(in crate::units) fn place(
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
+        player: PlayerHandle,
         unit_type: i32,
         [x, y]: [i32; 2],
         sim_world: &mut crate::World,
@@ -2016,7 +2016,7 @@ pub mod game {
                     let mut child = Game::for_owner(owner);
                     move_passengers(
                         &mut child,
-                        owners.player,
+                        PlayerHandle::opt_u64(owners.player),
                         other,
                         |h, mut cargo, player, sim_world| {
                             if conversion {
@@ -2034,15 +2034,16 @@ pub mod game {
 
         fn rebuild(&mut self, complex: u64, sim_world: &mut crate::World) {
             use crate::units::cu_body::game::{clear_built, complete_building};
-            clear_built(self.owner, complex, sim_world);
-            complete_building(self.owner, complex, false, true, sim_world);
+            clear_built(self.owner, UnitHandle::from_u64(complex), sim_world);
+            complete_building(self.owner, UnitHandle::from_u64(complex), false, true, sim_world);
         }
 
         fn replace_children(&mut self, unit: u64, new: u64, sim_world: &mut crate::World) {
             use crate::units::kinds::{class_kinds_of, EE_CLASS_KIND_GATE};
             let class = self.read_site(|r| r.unit_class(unit), sim_world);
             if class_kinds_of(class.category as u32) & EE_CLASS_KIND_GATE != 0 {
-                let gate = crate::units::unit_queries::UnitQueries { unit, class: class.handle };
+                let gate =
+                    crate::units::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class: class.handle };
                 crate::units::ucb_gate::game::on_replaced(
                     self.owner,
                     gate,
@@ -2063,8 +2064,8 @@ pub mod game {
     ) {
         crate::units::cu_cargo::load_cargo(
             &mut crate::units::cu_body::game::Game::for_owner(owner),
-            unit,
-            cargo,
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(cargo),
             false,
             conversion,
             sim_world,
@@ -2100,10 +2101,11 @@ pub mod game {
             refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
+            let Some(player) = PlayerHandle::from_u64(source.player) else { return };
             crate::units::selection::deselect_unit(
                 &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-                source.player,
-                source.complex,
+                player,
+                UnitHandle::from_u64(source.complex),
                 sim_world,
             );
         }
@@ -2117,8 +2119,9 @@ pub mod game {
         ) {
             use crate::units::{group_host::GameGroups, group_obj};
             let mut groups = GameGroups::for_owner(self.owner);
+            let Some(unit) = UnitHandle::from_u64(replacement.unwrap_or(unit)) else { return };
             match replacement {
-                Some(new) => group_obj::add(&mut groups, group, new, sim_world),
+                Some(_) => group_obj::add(&mut groups, group, unit, sim_world),
                 None => group_obj::remove_unit(&mut groups, group, unit, sim_world),
             }
         }
@@ -2164,11 +2167,16 @@ pub mod game {
                 };
                 let mut host = cu_body::game::Game::for_owner(self.owner);
                 match state {
-                    WallState::Animation(index) => {
-                        cu_body::set_animation(&mut host, new, i64::from(index), -1, false, sim_world)
-                    }
+                    WallState::Animation(index) => cu_body::set_animation(
+                        &mut host,
+                        UnitHandle::from_u64(new),
+                        i64::from(index),
+                        -1,
+                        false,
+                        sim_world,
+                    ),
                     WallState::GateCommand(action) => {
-                        cu_body::start_action(&mut host, new, i64::from(action), sim_world)
+                        cu_body::start_action(&mut host, UnitHandle::from_u64(new), i64::from(action), sim_world)
                     }
                 }
             }
@@ -2177,8 +2185,8 @@ pub mod game {
         fn reset_production(&mut self, unit: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::{cu_body, cu_small, cu_world, tech_cases::ResearchChange};
             let mut host = cu_body::game::Game::for_owner(self.owner);
-            cu_small::clear_all_goal_queues(&mut host, unit, sim_world);
-            cu_world::clear_production(&mut host, unit, sim_world);
+            cu_small::clear_all_goal_queues(&mut host, UnitHandle::from_u64(unit), sim_world);
+            cu_world::clear_production(&mut host, UnitHandle::from_u64(unit), sim_world);
             ResearchChange::finish_production(self.owner, unit, sim_world)
         }
 
@@ -2250,9 +2258,10 @@ pub mod game {
         fn reset_path(&mut self, unit: u64, sim_world: &mut crate::World) {
             use crate::units::cu_world::PendingLink;
             let mut resume = None;
-            while let Some((link, last)) =
-                self.records(|world| PendingLink::reset_attack_path(world, unit, resume.take()), sim_world)
-            {
+            while let Some((link, last)) = self.records(
+                |world| PendingLink::reset_attack_path(world, UnitHandle::from_u64(unit), resume.take()),
+                sim_world,
+            ) {
                 last.finish(self.owner, sim_world);
                 resume = Some(link);
             }
@@ -2260,8 +2269,8 @@ pub mod game {
         fn ignore_target(&mut self, unit: u64, target: u64, sim_world: &mut crate::World) {
             crate::units::cu_small::ignore_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                unit,
-                target,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(target),
                 sim_world,
             );
         }
@@ -2279,7 +2288,13 @@ pub mod game {
         }
         fn ignores_part(&mut self, unit: u64, part: u64, sim_world: &mut crate::World) -> bool {
             use crate::units::{cu_body, cu_small};
-            cu_small::is_target_ignored(&mut cu_body::game::Game::for_owner(self.owner), unit, part, false, sim_world)
+            cu_small::is_target_ignored(
+                &mut cu_body::game::Game::for_owner(self.owner),
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(part),
+                false,
+                sim_world,
+            )
         }
         fn production_classes(
             &self,
@@ -2319,7 +2334,7 @@ pub mod game {
             ) {
                 crate::units::cu_cargo::replace_research(
                     &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-                    complex,
+                    UnitHandle::from_u64(complex),
                     i64::from(old),
                     i64::from(new),
                     sim_world,
@@ -2412,23 +2427,29 @@ pub mod game {
     ) -> bool {
         use crate::units::{cu_body, cu_world, rec, uu_fill, uu_line};
         let owner = line.owner;
-        if cu_world::is_on_other_continent_than(&mut cu_body::game::Game::for_owner(owner), unit, target, sim_world) {
+        if cu_world::is_on_other_continent_than(
+            &mut cu_body::game::Game::for_owner(owner),
+            UnitHandle::from_u64(unit),
+            UnitHandle::from_u64(target),
+            sim_world,
+        ) {
             return false;
         }
         use uu_line::LfHost;
-        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, None, |h| {
-            crate::combat::leaves::DropPlan::aim(
-                h,
-                unit,
-                target,
-                |world| {
-                    let stats =
-                        rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-                    (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
-                },
-                sim_world,
-            )
-        });
+        let (_, drop, (arc, capture)) =
+            crate::combat::cg_context::with_stored_query_for(owner, UnitHandle::from_u64(unit), None, |h| {
+                crate::combat::leaves::DropPlan::aim(
+                    h,
+                    UnitHandle::from_u64(unit),
+                    UnitHandle::from_u64(target),
+                    |world| {
+                        let stats =
+                            rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                        (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
+                    },
+                    sim_world,
+                )
+            });
         // The live pitch recorder writes bytes only. No gameplay callback
         // intervenes between sampling the arc and using its wall flags.
         uu_fill::resolve_ballistic(line, arc.input(tag, drop), capture).0
@@ -2467,13 +2488,13 @@ pub mod game {
         const OFF_MAP: [[f32; 4]; 4] =
             [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
         let index = count.checked_sub(1)?;
-        Some(crate::units::cu_body::game::unload_cargo_at_matrix(
+        Some(UnitHandle::opt_u64(crate::units::cu_body::game::unload_cargo_at_matrix(
             owner,
-            container,
+            UnitHandle::from_u64(container),
             i64::from(index),
             &OFF_MAP,
             sim_world,
-        ))
+        )))
     }
 
     pub(crate) fn transfer_passengers(owner: &dyn GameWorld, unit: u64, container: u64, sim_world: &mut crate::World) {

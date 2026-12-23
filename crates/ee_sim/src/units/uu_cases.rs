@@ -5,6 +5,7 @@
 // an arm's constant that is not in scope would bind everything: refuse it
 #![deny(non_snake_case, unreachable_patterns)]
 
+use crate::ids::PlayerHandle;
 use crate::units::rec::{player_handle_in, unit_in};
 use crate::units::step::UnitStep;
 use crate::world::WorldView;
@@ -54,7 +55,7 @@ impl crate::World {
         {
             let world = self;
             if let Some(regions) = world.map_mut().and_then(|map| map.unit_regions_mut()) {
-                regions.footprint(x, y, size, complex, add);
+                regions.footprint(x, y, size, crate::ids::UnitHandle::from_u64(complex), add);
             }
             add && playing(WorldView::header_of(world), world.native_restore)
         }
@@ -85,7 +86,7 @@ pub(crate) fn scenario_unit_in(world: &World, id: u32) -> u64 {
             let id = crate::ids::SavedUnitId::new(id);
             id.player()
                 .and_then(|slot| world.player(slot))
-                .and_then(|p| crate::units::player_units::player_unit_in(world, p.as_handle(), id.raw()))
+                .and_then(|p| crate::units::player_units::player_unit_in(world, p.handle(), id.raw()))
                 .map_or(0, crate::world::Unit::as_handle)
         }
     }
@@ -195,8 +196,11 @@ pub(super) fn gate_candidates(world: &World, link: &crate::world::Unit, attacker
 pub(super) struct Visibility(pub u64);
 impl crate::units::player::PlayerQuery for Visibility {
     type Output = u32;
-    fn read(self, w: &crate::World, player: u64) -> u32 {
-        let pid = w.player_id_of_addr(player as usize).and_then(|id| w.player(id)).map_or(0, |pl| pl.raw_id() as usize);
+    fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> u32 {
+        let pid = w
+            .player_id_of_addr(PlayerHandle::opt_raw(player))
+            .and_then(|id| w.player(id))
+            .map_or(0, |pl| pl.raw_id() as usize);
         w.units()
             .get_by_handle(self.0)
             .and_then(|u| w.map()?.tile_at_pos(u.rts.mTile?))
@@ -213,18 +217,18 @@ impl View<'_> {
 
 impl Records for View<'_> {
     fn top_point(&mut self, unit: u64) -> Option<[f32; 3]> {
-        self.0.shared.graphics.top_point(self.graphic_handle(unit))
+        self.0.graphics().top_point(self.graphic_handle(unit))
     }
     fn box_top(&mut self, unit: u64) -> [f32; 3] {
         let handle = self.graphic_handle(unit);
         let complex = self.complex_record(unit);
         let animation = complex.map_or(0, |u| u.complex.mAnimation as usize);
         let frame = complex.map_or(0, |u| u.physical_model.frame);
-        self.0.shared.graphics.lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
+        self.0.graphics().lookup(handle as usize).map_or([0.; 3], |row| row.box_top(animation, frame))
     }
     fn tile_visibility(&mut self, unit: u64, player: u64) -> u32 {
         use crate::units::player::PlayerQuery;
-        Visibility(unit).read(self.0, player)
+        Visibility(unit).read(self.0, PlayerHandle::from_u64(player))
     }
 
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
@@ -350,7 +354,7 @@ impl UnitStep<'_> {
     }
 
     fn ensure_paid(self) {
-        if !View(self.world).paid(self.handle) {
+        if !View(self.world).paid(crate::ids::UnitHandle::opt_u64(self.handle)) {
             if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
                 unit.complex.mIsPaidFor = true;
             }
@@ -360,7 +364,9 @@ impl UnitStep<'_> {
     /// The checks and the resource write have no intervening game calls.
     /// Both kill callbacks run after releasing this borrow.
     pub(super) fn prepare_ambient_removal(self) -> bool {
-        let Some(has_resource) = super::uu_world_ops::ambient_resource(&mut View(self.world), self.handle) else {
+        let Some(has_resource) =
+            super::uu_world_ops::ambient_resource(&mut View(self.world), crate::ids::UnitHandle::opt_u64(self.handle))
+        else {
             return false;
         };
         if has_resource {
@@ -483,9 +489,16 @@ impl Attachment {
         step: super::step::UnitStep<'_>,
         id: crate::game_ids::EEGraphicEffectID,
     ) -> (Self, crate::world::effects::EffectCreated) {
-        let target =
-            Self { unit: step.handle, generation: step.key, effects: step.world.shared.graphic_effects.clone() };
-        let request = super::host_fwd::unit_request(step.handle, target.effects.get(id as u32) as u64, false);
+        let target = Self {
+            unit: crate::ids::UnitHandle::opt_u64(step.handle),
+            generation: step.key,
+            effects: step.world.shared.graphic_effects.clone(),
+        };
+        let request = super::host_fwd::unit_request(
+            crate::ids::UnitHandle::opt_u64(step.handle),
+            target.effects.get(id as u32) as u64,
+            false,
+        );
         (target, step.world.create_effect(request))
     }
 
@@ -525,15 +538,15 @@ mod game {
         fn add_build_target(&mut self, unit: u64, piece: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::add_build_target(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
-                piece,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(piece),
                 sim_world,
             );
         }
         fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::cu_life::clear_goals(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 0,
                 sim_world,
             );
@@ -541,7 +554,7 @@ mod game {
         fn start_idle(&mut self, unit: u64, sim_world: &mut crate::World) {
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::for_owner(self.0),
-                unit,
+                crate::ids::UnitHandle::from_u64(unit),
                 crate::unit_ids::EEUnitActionID::kActionIdle as i64,
                 sim_world,
             );
@@ -564,8 +577,8 @@ mod game {
         fn step_aside(&mut self, movement: crate::units::uu_world::SiteMove, sim_world: &mut crate::World) {
             crate::units::cu_life::game::ee_units_cu_step_aside(
                 self.0,
-                movement.complex,
-                (movement.player, movement.class),
+                crate::ids::UnitHandle::from_u64(movement.complex),
+                (crate::ids::PlayerHandle::from_u64(movement.player), movement.class),
                 (i64::from(movement.at[0]), i64::from(movement.at[1])),
                 movement.force,
                 sim_world,
@@ -593,7 +606,9 @@ mod game {
             );
         }
         fn pay(&mut self, class: Option<crate::ids::UnitClassHandle>, player: u64, sim_world: &mut crate::World) {
-            host_fwd::pay_class(self.0, player, class, sim_world);
+            if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+                host_fwd::pay_class(self.0, player, class, sim_world);
+            }
         }
         fn finish_wall(&mut self, unit: u64, completed_by: Option<u64>, sim_world: &mut crate::World) {
             Installation::Wall { completed_by }.run(self.0, unit, sim_world);
@@ -674,10 +689,10 @@ mod tests {
         assert!(!View(&w).paid(b));
         w.units_mut().get_mut(source).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(source.to_raw());
         let mut pending = crate::units::player_units::PendingCursor::construction(Some(a));
-        assert_eq!(pending.next(&mut w, 0), None);
+        assert_eq!(pending.next(&mut w, crate::ids::PlayerHandle::fixture(999)), None);
         assert!(View(&w).paid(b));
         w.units_mut().get_mut(site).unwrap().complex.mIsPaidFor = false;
-        assert_eq!(pending.next(&mut w, 0), None);
+        assert_eq!(pending.next(&mut w, crate::ids::PlayerHandle::fixture(999)), None);
         assert!(!View(&w).paid(b));
         w.units_mut().remove(site);
         let (_, replacement) = w.units_mut().insert(Box::new(Unit::new(true)), true);
@@ -779,7 +794,7 @@ mod tests {
         assert!(w.change_footprint([2, 3], 1, b, true));
         UnitStep::new(&mut w, b, false).ensure_paid();
         use crate::units::cu_records::{Change, Field as UnitField};
-        Change::Field(UnitField::ClearGarrison).apply(&mut w, b);
+        Change::Field(UnitField::ClearGarrison).apply(&mut w, crate::ids::UnitHandle::from_u64(b));
         let garrison = &w.units().get(second).unwrap().complex;
         assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
         assert!(View(&w).paid(b));

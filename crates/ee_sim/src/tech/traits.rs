@@ -5,8 +5,11 @@
 //! tags say which traits. Only the replacements that were made are state (`EeGameCivFields::mReplacedUnits`), since
 //! the player's technologies and units have changed with them. The changes to buttons, models and units go through the
 //! event engine, as the game's own technologies make them.
+//!
+//! A mod's handler can give a player tags, traits and replacements in the game too ([`crate::mods::Given`]).
 
 use crate::ids::{TechNodeId, TechTreeId};
+use crate::mods::Given;
 use crate::tech::store::{TechNodeData, TechStore};
 use crate::world::{Player, UnitClass};
 use ee_data::traits::{CivilizationMods, Look, LookModel, Replacement, Trait};
@@ -32,30 +35,42 @@ pub(crate) struct Drawn {
     pub scale: f32,
 }
 
-/// The traits of a player's civilization, in the order the mods declared them.
-fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player) -> Vec<&'a Trait> {
+/// The tags of a player: its premade civilization's, then what mods' handlers gave it.
+pub(crate) fn tags_of(mods: &CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<String> {
+    let premade = mods.premade_of(player.civilization.mPurchasedUpgrades.as_slice());
+    let own = premade.map_or_else(Vec::new, |file| mods.tags_of(file));
+    own.into_iter().chain(given.into_iter().flat_map(|g| &g.tags).cloned()).collect()
+}
+
+/// The traits of a player, in the order the mods declared them.
+fn traits_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<&'a Trait> {
     if mods.traits.is_empty() {
         return Vec::new();
     }
-    let premade = mods.premade_of(player.civilization.mPurchasedUpgrades.as_slice());
-    premade.map_or_else(Vec::new, |file| mods.traits_of(&mods.tags_of(file)))
+    let tags = tags_of(mods, player, given);
+    let has = |t: &&Trait| {
+        t.tags.iter().any(|tag| tags.contains(tag)) || given.is_some_and(|given| given.traits.contains(&t.name))
+    };
+    mods.traits.iter().filter(has).collect()
 }
 
-/// The replacements that the player's traits ask for and that are not made: of each unit the first.
-fn wanted(mods: &CivilizationMods, player: &Player) -> Vec<Replacement> {
+/// The replacements that the player's traits and gifts ask for and that are not made: of each unit the first.
+fn wanted(mods: &CivilizationMods, player: &Player, given: Option<&Given>) -> Vec<ReplacedUnit> {
     let done = &player.civilization.mReplacedUnits;
-    let mut out: Vec<Replacement> = Vec::new();
-    for r in traits_of(mods, player).into_iter().flat_map(|t| &t.replacements) {
+    let of_traits = traits_of(mods, player, given).into_iter().flat_map(|t| &t.replacements);
+    let of_traits = of_traits.map(|r| ReplacedUnit { old: r.old, new: r.new });
+    let mut out: Vec<ReplacedUnit> = Vec::new();
+    for r in of_traits.chain(given.into_iter().flat_map(|g| g.replacements.iter().copied())) {
         if !done.iter().any(|d| d.old == r.old) && !out.iter().any(|o| o.old == r.old) {
-            out.push(*r);
+            out.push(r);
         }
     }
     out
 }
 
 /// The looks that the player's traits give a unit, in any epoch.
-fn looks_of<'a>(mods: &'a CivilizationMods, player: &Player, unit_type: i32) -> Vec<&'a Look> {
-    traits_of(mods, player).into_iter().flat_map(|t| &t.looks).filter(|l| l.unit == unit_type).collect()
+fn looks_of<'a>(mods: &'a CivilizationMods, player: &Player, given: Option<&Given>, unit_type: i32) -> Vec<&'a Look> {
+    traits_of(mods, player, given).into_iter().flat_map(|t| &t.looks).filter(|l| l.unit == unit_type).collect()
 }
 
 /// What the traits say of a replacement: its button and its upgrades' name.
@@ -68,6 +83,11 @@ fn class_at(world: &crate::World, unit_type: i32) -> Option<&UnitClass> {
 }
 
 impl crate::World {
+    /// What mods' handlers gave the player.
+    pub(crate) fn given_to(&self, player: &Player) -> Option<&Given> {
+        self.mods.given(u8::try_from(player.raw_id()).ok().and_then(crate::ids::PlayerId::new)?)
+    }
+
     /// The units the player has in the place of others, in the order they were replaced.
     pub(crate) fn replaced_units(&self, player: impl crate::ids::PlayerKey) -> &[ReplacedUnit] {
         self.player_by_handle(player).map_or(&[], |p| &p.civilization.mReplacedUnits)
@@ -89,8 +109,12 @@ impl crate::World {
         for &epoch in store.tree_fields(tree).epochs() {
             let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
             for &node in std::iter::once(&epoch).chain(nodes) {
+                // most nodes fail on their own flag, before their data is read
+                if !store.node(node).is_some_and(|n| n.fields.mIsAvailable) {
+                    continue;
+                }
                 let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
-                if !store.is_available(node) || store.is_obsolete(node) {
+                if !self.tech_available(node) || store.is_obsolete(node) {
                     continue;
                 }
                 let technology = class_at(self, data.mUnitClass).map(|c| self.technology_of(Some(player), c));
@@ -106,7 +130,7 @@ impl crate::World {
 
     /// How the player's traits draw a unit in an epoch; None when no look of theirs is of that unit in any.
     pub(crate) fn drawn_as(&self, player: &Player, unit_type: i32, epoch: i32) -> Option<Drawn> {
-        let looks = looks_of(&self.data.civilizations, player, unit_type);
+        let looks = looks_of(&self.data.civilizations, player, self.given_to(player), unit_type);
         if looks.is_empty() {
             return None;
         }
@@ -128,7 +152,7 @@ impl crate::World {
         if let Some(made) = player.civilization.mReplacedUnits.iter().find(|r| r.new == unit_type) {
             return declared(mods, *made)?.button;
         }
-        looks_of(mods, player, unit_type).into_iter().find(|l| l.epochs.contains(&epoch))?.button
+        looks_of(mods, player, self.given_to(player), unit_type).into_iter().find(|l| l.epochs.contains(&epoch))?.button
     }
 
     /// The player's technology that makes the old unit makes the new one: its data a copy of its own, with the new
@@ -242,17 +266,24 @@ mod live {
         has
     }
 
+    /// The player's units of the old type become units of the new one.
+    pub(crate) fn convert_units(owner: &dyn GameWorld, player: PlayerHandle, units: ReplacedUnit, world: &mut World) {
+        let e =
+            EeScenarioEvEffect { mUnitClass: units.old, mNewUnitClass: units.new, mKind: CONVERT_UNITS, ..effect() };
+        run_trait_effect(owner, player, e, 0, world);
+    }
+
     /// The player's traits applied: every unit replaced that is not yet, then the looks of the epoch. `convert`: the
     /// player's units become the new ones; without it they stay, as a saved game or a scenario has them.
     pub fn apply(owner: &dyn GameWorld, player: PlayerHandle, convert: bool, world: &mut World) {
         let mods = world.data.civilizations.clone();
         let Some(p) = world.player_by_handle(player) else { return };
-        let (index, wanted) = (p.raw_id(), wanted(&mods, p));
-        for r in wanted {
+        let (index, wanted) = (p.raw_id(), wanted(&mods, p, world.given_to(p)));
+        for made in wanted {
+            let r = made;
             if class_at(world, r.old).is_none() || class_at(world, r.new).is_none() {
                 continue;
             }
-            let made = ReplacedUnit { old: r.old, new: r.new };
             if let Some(p) = world.player_by_handle_mut(player) {
                 p.civilization.mReplacedUnits.push(made);
             }
@@ -261,9 +292,7 @@ mod live {
             let line = format!("mods: player {index} has unit {} in place of unit {}{why}\n", r.new, r.old);
             ee_base::error::debug_out(line.as_bytes());
             if convert {
-                let e =
-                    EeScenarioEvEffect { mUnitClass: r.old, mNewUnitClass: r.new, mKind: CONVERT_UNITS, ..effect() };
-                run_trait_effect(owner, player, e, 0, world);
+                convert_units(owner, player, r, world);
             }
         }
         if let Some(epoch) = epoch_of(world, player) {
@@ -284,7 +313,7 @@ mod live {
         let mods = world.data.civilizations.clone();
         let Some(p) = world.player_by_handle(player) else { return };
         let mut units: Vec<i32> = Vec::new();
-        for look in traits_of(&mods, p).into_iter().flat_map(|t| &t.looks) {
+        for look in traits_of(&mods, p, world.given_to(p)).into_iter().flat_map(|t| &t.looks) {
             if !units.contains(&look.unit) {
                 units.push(look.unit);
             }
@@ -301,7 +330,7 @@ mod live {
 #[cfg(not(test))]
 pub use live::apply;
 #[cfg(not(test))]
-pub(crate) use live::{restore, show_epoch};
+pub(crate) use live::{convert_units, restore, show_epoch};
 
 #[cfg(test)]
 #[path = "traits_tests.rs"]

@@ -9,8 +9,9 @@
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
-use ee_sim::ids::UnitId;
+use ee_sim::ids::{PlayerHandle, UnitClassHandle, UnitId};
 use ee_sim::world::unit::Unit;
+use ee_sim::world::unit_class_fields::GraphicObjectHandle;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
@@ -403,7 +404,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
-        w.players.push(h);
+        w.players.push(h.raw_u64());
     }
     let mut map = Box::new(ee_sim::world::Map::new(1.0));
     map.rts.mSize = 64;
@@ -519,15 +520,12 @@ struct Host<'a> {
 }
 
 impl Host<'_> {
-    fn unit_of(&self, handle: u64) -> &KUnit {
-        let i = self.w.unit_handles.iter().position(|&h| h == handle).expect("a fake unit");
+    fn unit_by_id(&self, id: ee_sim::ids::UnitId) -> &KUnit {
+        let i = self.w.unit_ids.iter().position(|&u| u == id).expect("a fake unit");
         &self.f.units[i]
     }
-    fn unit_by_id(&self, id: ee_sim::ids::UnitId) -> &KUnit {
-        self.unit_of(self.w.sim_world.unit_handle(id).expect("a fake unit's handle"))
-    }
-    fn class_of(&self, handle: u64) -> &KClass {
-        let i = self.w.classes.iter().position(|&c| c == handle).expect("a fake class");
+    fn class_of(&self, handle: UnitClassHandle) -> &KClass {
+        let i = self.w.classes.iter().position(|&c| c == handle.raw_u64()).expect("a fake class");
         &self.g.classes[i]
     }
 }
@@ -536,9 +534,9 @@ impl FillHost for Host<'_> {
     fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
         map_z(x, y)
     }
-    fn model_frames(&mut self, object: u64, index: u64) -> u64 {
+    fn model_frames(&mut self, object: GraphicObjectHandle, index: usize) -> u32 {
         assert_eq!(index, 0);
-        self.g.model_frames[self.g.object_model0[object as usize - 1]]
+        self.g.model_frames[self.g.object_model0[object.raw() - 1]] as u32
     }
     fn water_tile(&mut self, x: i32, y: i32) -> bool {
         ((x + 2 * y) % 7 + 7) % 7 == 0
@@ -562,13 +560,13 @@ impl FillHost for Host<'_> {
     fn side_part(&mut self, unit: ee_sim::ids::UnitId) -> bool {
         self.unit_by_id(unit).complex.as_ref().unwrap().side
     }
-    fn land_building(&mut self, class: u64) -> bool {
+    fn land_building(&mut self, class: UnitClassHandle) -> bool {
         self.class_of(class).land
     }
-    fn ground_location(&mut self, class: u64, p: [f32; 3]) -> [f32; 3] {
+    fn ground_location(&mut self, class: UnitClassHandle, p: [f32; 3]) -> [f32; 3] {
         [p[0], p[1], p[2] + self.class_of(class).ground]
     }
-    fn group_contains(&mut self, _player: u64, unit: ee_sim::ids::UnitId) -> bool {
+    fn group_contains(&mut self, _player: PlayerHandle, unit: ee_sim::ids::UnitId) -> bool {
         let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
@@ -585,8 +583,8 @@ impl FillHost for Host<'_> {
     fn point_at(&mut self) {
         self.out.pointed = true;
     }
-    fn label(&mut self, player: u64) {
-        let i = self.w.players.iter().position(|&p| p == player).unwrap();
+    fn label(&mut self, player: PlayerHandle) {
+        let i = self.w.players.iter().position(|&p| p == player.raw_u64()).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
@@ -594,21 +592,21 @@ impl FillHost for Host<'_> {
         let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
         effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
-    fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
+    fn scaffolding(&mut self, player: i32, class: UnitClassHandle) -> GraphicObjectHandle {
         let s = self.class_of(class).scaffolding;
         if s < 0 {
-            return 0;
+            return GraphicObjectHandle::NONE;
         }
         // the upgrade table by type: the last class of the type wins (as the driver filled it)
         let kind = self.g.classes[s as usize].kind;
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
-        self.g.stats[player as usize * 24 + last].model + 1
+        GraphicObjectHandle::from_raw(self.g.stats[player as usize * 24 + last].model as usize + 1)
     }
-    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> Option<u64> {
-        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map(|&i| self.w.unit_handles[i])
+    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> Option<ee_sim::ids::UnitId> {
+        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map(|&i| self.w.unit_ids[i])
     }
-    fn waypoint(&mut self, _world: &ee_sim::World, carrier: u64, _x: i32, _y: i32) -> Option<[f32; 3]> {
-        self.unit_of(carrier).complex.as_ref().unwrap().waypoint
+    fn waypoint(&mut self, _world: &ee_sim::World, carrier: ee_sim::ids::UnitId, _x: i32, _y: i32) -> Option<[f32; 3]> {
+        self.unit_by_id(carrier).complex.as_ref().unwrap().waypoint
     }
 }
 
@@ -648,11 +646,11 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
     }
     let name = t[i].trim_matches('\'').to_string();
     let class: i64 = num(&t[i + 1], "c");
-    h.info = if class < 0 { 0 } else { classes[class as usize] as u64 };
+    h.info = if class < 0 { None } else { UnitClassHandle::from_raw(classes[class as usize]) };
     let source: i64 = num(&t[i + 2], "o");
     let source2: i64 = num(&t[i + 3], "o");
-    h.source = (source + 1) as u64;
-    h.source2 = (source2 + 1) as u64;
+    h.source = GraphicObjectHandle::from_raw((source + 1) as usize);
+    h.source2 = GraphicObjectHandle::from_raw((source2 + 1) as usize);
     let f: Vec<f32> = t[i + 4..i + 14].iter().map(|s| hex(s)).collect();
     (h.scale, h.selection_size, h.shadow_scale, h.ff4, h.ground_z) = (f[0], f[1], f[2], f[3], f[4]);
     (h.opacity, h.health, h.fraction, h.sub_model_offset_scale, h.fog_scale) = (f[5], f[6], f[7], f[8], f[9]);
@@ -688,7 +686,7 @@ fn parse_entry(t: &[String], classes: &[usize]) -> Entry {
 fn head_words(h: &EeGfxFillUnit) -> Vec<String> {
     let mut v: Vec<String> = h.transformation.m.iter().flatten().map(|f| format!("{:08x}", f.to_bits())).collect();
     v.extend(h.player_color.iter().chain(h.tint_color.iter()).map(|f| format!("{:08x}", f.to_bits())));
-    v.push(format!("info {:x} source {:x} source2 {:x}", h.info, h.source, h.source2));
+    v.push(format!("info {:?} source {:?} source2 {:?}", h.info, h.source, h.source2));
     for f in [
         h.scale,
         h.selection_size,
@@ -736,20 +734,19 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
     let pointed = if f.pointed >= 0 {
         let i = w.by_id[&(f.pointed as u32)];
         if f.units[i].hp > 0 {
-            w.unit_handles[i]
+            ee_sim::ids::UnitHandle::from_u64(w.unit_handles[i])
         } else {
-            0
+            None
         }
     } else {
-        0
+        None
     };
     EeGfxFillFrame {
         yaw,
         free_camera: f.free,
         sway_clock: f.sway,
-        player: w.players[f.current],
-        world_player: w.players[0],
-        map: w.map,
+        player: PlayerHandle::from_u64(w.players[f.current]),
+        world_player: PlayerHandle::from_u64(w.players[0]),
         picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,
@@ -791,8 +788,8 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         h
                     });
                     if let Some(prev) = &pool[i] {
-                        let class = classes.iter().position(|&c| c as u64 == prev.head.info);
-                        head.info = class.map_or(0, |c| classes[c] as u64);
+                        let class = classes.iter().position(|&c| UnitClassHandle::from_raw(c) == prev.head.info);
+                        head.info = class.and_then(|c| UnitClassHandle::from_raw(classes[c]));
                     }
                     head.source = want.head.source;
                     head.opacity = want.head.opacity;
@@ -836,7 +833,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                     let unit = UnitView::from_world_id(sw, w.unit_ids[ki]).unwrap();
                     let mut out = EeGfxFillObject {
                         location: [0.0; 3],
-                        object: num::<u64>(&line[5], "o") + 1,
+                        object: GraphicObjectHandle::from_raw(num::<usize>(&line[5], "o") + 1),
                         model_scale: 0.0,
                         selection_size: 0.0,
                         scale: 0.0,
@@ -860,7 +857,7 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         out.location[0].to_bits(),
                         out.location[1].to_bits(),
                         out.location[2].to_bits(),
-                        out.object - 1,
+                        out.object.raw() - 1,
                         out.model_scale.to_bits(),
                         out.selection_size.to_bits(),
                         out.scale.to_bits(),

@@ -46,12 +46,6 @@ impl ThreadPriority {
         }
     }
 
-    /// The priority of a Win32 level: the highest one not above it (Idle below -2, TimeCritical from 15 up,
-    /// Highest between 2 and 14).
-    pub fn from_level(level: i32) -> Self {
-        Self::ALL.iter().rev().copied().find(|p| p.level() <= level).unwrap_or(ThreadPriority::Idle)
-    }
-
     fn index(self) -> u8 {
         self as u8
     }
@@ -351,17 +345,6 @@ mod tests {
         assert_eq!(t.priority(), ThreadPriority::BelowNormal);
         t.set_priority(ThreadPriority::TimeCritical);
         assert_eq!(t.priority(), ThreadPriority::TimeCritical);
-    }
-
-    #[test]
-    fn levels_round_trip_and_round_down() {
-        for p in ThreadPriority::ALL {
-            assert_eq!(ThreadPriority::from_level(p.level()), p);
-        }
-        assert_eq!(ThreadPriority::from_level(99), ThreadPriority::TimeCritical);
-        assert_eq!(ThreadPriority::from_level(7), ThreadPriority::Highest);
-        assert_eq!(ThreadPriority::from_level(-7), ThreadPriority::Idle);
-        assert_eq!(ThreadPriority::from_level(i32::MIN), ThreadPriority::Idle);
     }
 
     #[cfg(target_os = "linux")]

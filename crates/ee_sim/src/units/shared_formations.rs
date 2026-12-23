@@ -40,9 +40,9 @@ impl SharedFormations {
         let mut handles = Vec::new();
         let mut groups = Vec::new();
         for slot in 0..players {
-            let formation = |group: Option<GroupId>| world.groups().get(group?).map(|g| g.formation);
+            let formation = |group: Option<GroupId>| world.groups().get(group?)?.formation;
             let indices = holders(world, slot).into_iter().map(|group| {
-                let handle = formation(group).filter(|&handle| handle != 0)?;
+                let handle = formation(group)?;
                 let index = handles.iter().position(|&h| h == handle).unwrap_or_else(|| {
                     handles.push(handle);
                     handles.len() - 1
@@ -118,7 +118,7 @@ impl SharedFormations {
             .iter()
             .map(|fields| {
                 let handle = formation_new_in(world, fields.mType);
-                if handle != 0 {
+                if let Some(handle) = handle {
                     *formation_fields_mut_in(world, handle) = *fields;
                 }
                 handle
@@ -133,8 +133,8 @@ impl SharedFormations {
             }
             for (group, index) in groups.into_iter().zip(saved) {
                 let Some(group) = group.filter(|&id| world.groups().get(id).is_some()) else { continue };
-                let handle = index.and_then(|index| handles.get(index as usize)).copied().unwrap_or(0);
-                if handle != 0 {
+                let handle = index.and_then(|index| handles.get(index as usize)).copied().flatten();
+                if handle.is_some() {
                     replace_group_in(world, group, FormationSource::Shared(handle));
                 }
             }

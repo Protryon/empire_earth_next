@@ -348,100 +348,105 @@ impl CampaignEditorHost for Driver {
         self.messages.push(true);
     }
 
-    fn control(&mut self, a: u32, call: ControlOp<'_>) -> ControlAnswer {
-        use ControlAnswer::{Text, Value};
-        // the model beside the fakes takes the same call (the files and the "none" line the fakes list)
-        let mut shadow = call.clone();
-        if let ControlOp::FillBackgrounds { lines, none, .. } = &mut shadow {
-            *lines = self.images.clone();
-            *none = b"S20009".to_vec();
+    fn fill_backgrounds(&mut self, setup: bool) {
+        fill_backgrounds(&mut self.shadow, self.images.clone(), b"S20009");
+        if setup {
+            self.line(b"volume 'C:'");
+            self.line(b"directory '\\Game\\data\\Scenarios\\'");
+            self.line(b"adddirectory 1");
+            self.line(b"string 20009");
+            self.extensions.push(b".jpg".to_vec());
+            self.extensions.push(b".JPG".to_vec());
+            self.line(b"searchpaths 44 1");
+            self.create_entries();
+            self.none_line();
+            self.line(b"deletepath");
+        } else {
+            self.line(b"string 20009");
+            self.create_entries();
+            self.none_line();
         }
-        apply(&mut self.shadow, a, shadow);
-        match call {
-            ControlOp::IsKind(kind) => Value(self.types[kind as usize].contains(&a) as u32),
-            ControlOp::FillBackgrounds { setup: true, .. } => {
-                assert_eq!(a, 44);
-                self.line(b"volume 'C:'");
-                self.line(b"directory '\\Game\\data\\Scenarios\\'");
-                self.line(b"adddirectory 1");
-                self.line(b"string 20009");
-                self.extensions.push(b".jpg".to_vec());
-                self.extensions.push(b".JPG".to_vec());
-                self.line(b"searchpaths 44 1");
-                self.create_entries();
-                self.none_line();
-                self.line(b"deletepath");
-                Value(0)
-            }
-            ControlOp::FillBackgrounds { setup: false, .. } => {
-                self.line(b"string 20009");
-                self.create_entries();
-                self.none_line();
-                Value(0)
-            }
-            ControlOp::ListSelected => {
-                let l = self.list(a);
-                Value(if !l.data.is_empty() && l.has { l.sel } else { u32::MAX })
-            }
-            ControlOp::ListCount => Value(self.list(a).data.len() as u32),
-            ControlOp::ListLine(line) => Text(self.list(a).data.get(line as usize).cloned().unwrap_or_default()),
-            ControlOp::ListAppend(parts) => {
-                self.line(&cat(&[format!("appendarray {a}").as_bytes(), &quoted(parts, b" ")]));
-                self.list(a).data.extend(parts.iter().cloned());
-                Value(0)
-            }
-            ControlOp::ListSelect { line, scroll } => {
-                self.says(format!("listselect {a} {line} 0 {}", scroll as u32));
-                let l = self.list(a);
-                let n = l.data.len() as u32;
-                l.sel = if n > 0 && line >= n { n - 1 } else { line };
-                l.has = true;
-                Value(0)
-            }
-            ControlOp::ListClearSelection => {
-                self.says(format!("clearselection {a}"));
-                self.list(a).has = false;
-                Value(0)
-            }
-            ControlOp::ListClear => {
-                self.says(format!("deleteall {a}"));
-                *self.list(a) = List::default();
-                Value(0)
-            }
-            ControlOp::ComboSelection => Value(self.combo),
-            ControlOp::ComboCount => Value(self.list(COMBO_LIST).data.len() as u32),
-            ControlOp::ComboLine(line) => {
-                assert_eq!(a, 44);
-                Text(self.list(COMBO_LIST).data.get(line as usize).cloned().unwrap_or_default())
-            }
-            ControlOp::ComboSelect(line) => {
-                self.says(format!("combosel {a} {line}"));
-                self.combo = line;
-                Value(0)
-            }
-            ControlOp::ComboEquals(line, text) => {
-                let mut line = self.list(COMBO_LIST).data[line as usize].clone();
-                let mut other = text.to_vec();
-                utf8::map_in_place(&mut line, utf8::fold);
-                utf8::map_in_place(&mut other, utf8::fold);
-                Value((line == other) as u32)
-            }
-            ControlOp::Group(enabled) => {
-                self.says(format!("group {a} {}", if enabled { "enable" } else { "disable" }));
-                Value(0)
-            }
-            ControlOp::EditText => Text(self.edits[&a][0].clone()),
-            ControlOp::AllText => Text(self.edits[&a].join(&b'|')),
-            ControlOp::SetEditText(text) => {
-                self.line(&cat(&[format!("edit {a} '").as_bytes(), text, b"'"]));
-                self.edits.insert(a, vec![text.to_vec()]);
-                Value(0)
-            }
-            ControlOp::SetLabel(text) => {
-                self.line(&cat(&[format!("label {a} '").as_bytes(), text, b"' 1"]));
-                Value(0)
-            }
-        }
+    }
+}
+
+/// The fakes' controls; the model beside them takes each of the changes too.
+impl EditorControls for Driver {
+    fn is_kind(&mut self, control: u32, kind: ControlKind) -> bool {
+        self.types[kind as usize].contains(&control)
+    }
+    fn list_selected(&mut self, control: u32) -> Option<u32> {
+        let l = self.list(control);
+        (!l.data.is_empty() && l.has).then_some(l.sel)
+    }
+    fn list_count(&mut self, control: u32) -> u32 {
+        self.list(control).data.len() as u32
+    }
+    fn list_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+        self.list(control).data.get(line as usize).cloned().unwrap_or_default()
+    }
+    fn list_append(&mut self, control: u32, lines: &[Vec<u8>]) {
+        EditorControls::list_append(&mut self.shadow, control, lines);
+        self.line(&cat(&[format!("appendarray {control}").as_bytes(), &quoted(lines, b" ")]));
+        self.list(control).data.extend(lines.iter().cloned());
+    }
+    fn list_select(&mut self, control: u32, line: u32, scroll: bool) {
+        EditorControls::list_select(&mut self.shadow, control, line, scroll);
+        self.says(format!("listselect {control} {line} 0 {}", scroll as u32));
+        let l = self.list(control);
+        let n = l.data.len() as u32;
+        l.sel = if n > 0 && line >= n { n - 1 } else { line };
+        l.has = true;
+    }
+    fn list_clear_selection(&mut self, control: u32) {
+        EditorControls::list_clear_selection(&mut self.shadow, control);
+        self.says(format!("clearselection {control}"));
+        self.list(control).has = false;
+    }
+    fn list_clear(&mut self, control: u32) {
+        EditorControls::list_clear(&mut self.shadow, control);
+        self.says(format!("deleteall {control}"));
+        *self.list(control) = List::default();
+    }
+    fn combo_selection(&mut self, _control: u32) -> Option<u32> {
+        (self.combo != u32::MAX).then_some(self.combo)
+    }
+    fn combo_count(&mut self, _control: u32) -> u32 {
+        self.list(COMBO_LIST).data.len() as u32
+    }
+    fn combo_line(&mut self, control: u32, line: u32) -> Vec<u8> {
+        assert_eq!(control, 44);
+        self.list(COMBO_LIST).data.get(line as usize).cloned().unwrap_or_default()
+    }
+    fn combo_select(&mut self, control: u32, line: u32) {
+        EditorControls::combo_select(&mut self.shadow, control, line);
+        self.says(format!("combosel {control} {line}"));
+        self.combo = line;
+    }
+    fn combo_equals(&mut self, _control: u32, line: u32, text: &[u8]) -> bool {
+        let mut line = self.list(COMBO_LIST).data[line as usize].clone();
+        let mut other = text.to_vec();
+        utf8::map_in_place(&mut line, utf8::fold);
+        utf8::map_in_place(&mut other, utf8::fold);
+        line == other
+    }
+    fn enable_group(&mut self, group: u32, enabled: bool) {
+        self.shadow.enable_group(group, enabled);
+        self.says(format!("group {group} {}", if enabled { "enable" } else { "disable" }));
+    }
+    fn first_line(&mut self, control: u32) -> Vec<u8> {
+        self.edits[&control][0].clone()
+    }
+    fn all_text(&mut self, control: u32) -> Vec<u8> {
+        self.edits[&control].join(&b'|')
+    }
+    fn set_edit_text(&mut self, control: u32, text: &[u8]) {
+        EditorControls::set_edit_text(&mut self.shadow, control, text);
+        self.line(&cat(&[format!("edit {control} '").as_bytes(), text, b"'"]));
+        self.edits.insert(control, vec![text.to_vec()]);
+    }
+    fn set_label(&mut self, control: u32, text: &[u8]) {
+        EditorControls::set_label(&mut self.shadow, control, text);
+        self.line(&cat(&[format!("label {control} '").as_bytes(), text, b"' 1"]));
     }
 }
 
@@ -463,7 +468,7 @@ const KINDS: [u32; 14] = [
 ];
 
 /// The model beside the fakes: each of the events' calls on form 24's controls goes to the driver's fakes (which
-/// print the golden's lines and answer) and, through [`apply`], to the screen's model; after each case the model's
+/// print the golden's lines and answer) and, through [`EditorControls`], to the screen's model; after each case the model's
 /// lists, background combo box and edit boxes must hold what the fakes hold (the toolkit-only lines checked on the
 /// model).
 impl Driver {

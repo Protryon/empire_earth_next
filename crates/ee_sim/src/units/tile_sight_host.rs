@@ -4,6 +4,7 @@
 
 use super::player::PlayerQuery;
 use crate::app::sight_capture::{map_recording, Scope, Sight};
+use crate::ids::PlayerHandle;
 use crate::units::dm_body;
 use crate::units::dop_records::RecordUpdate;
 use crate::units::rec::MapSource;
@@ -236,7 +237,7 @@ pub(super) struct SightPublication;
 
 impl super::player::PlayerQuery for SightPublication {
     type Output = crate::world::view::WorldPublication;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let p = world.player_by_handle(player).map(PlayerView::from_player);
         crate::world::view::WorldPublication::for_player(p)
     }
@@ -253,7 +254,7 @@ fn with_player_in(
     let publication = if player == 0 {
         crate::world::view::WorldPublication::for_player(None)
     } else {
-        SightPublication.read(sim_world, player)
+        SightPublication.read(sim_world, PlayerHandle::from_u64(player))
     };
     let token = publication.read_for(owner);
     f(&mut OwnedGame { owner, token: &token }, sim_world);
@@ -370,8 +371,8 @@ pub fn fog_seen_in(owner: &dyn GameWorld, player: u64, sim_world: &mut crate::Wo
     MapPass::Fog(player).commit_in(owner, None, sim_world)
 }
 
-pub fn explore_unseen_in(owner: &dyn GameWorld, player: u64, sim_world: &mut crate::World) {
-    MapPass::Explore(player).commit_in(owner, None, sim_world)
+pub fn explore_unseen_in(owner: &dyn GameWorld, player: crate::ids::PlayerHandle, sim_world: &mut crate::World) {
+    MapPass::Explore(player.raw_u64()).commit_in(owner, None, sim_world)
 }
 
 pub(crate) fn explore_unseen(world: &mut crate::World, player: u64) {
@@ -394,7 +395,7 @@ struct WaterSearch<'a> {
 
 impl super::player::PlayerQuery for WaterSearch<'_> {
     type Output = Option<(u64, [i32; 2])>;
-    fn read(self, w: &crate::World, player: u64) -> Self::Output {
+    fn read(self, w: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Self { scan, source, view } = self;
         scan.prepare(|[x, y], radius, shared| {
             if !w.sight_updates_enabled {
@@ -406,7 +407,7 @@ impl super::player::PlayerQuery for WaterSearch<'_> {
             };
             *source = MapSource::Installed(map);
             let local = tile_sight::local_player(w, view);
-            let visible = local == player
+            let visible = local == PlayerHandle::opt_u64(player)
                 || (shared
                     && w.player_by_handle(local)
                         .zip(w.player_by_handle(player))
@@ -438,7 +439,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
         {
             let world = sim_world;
             WaterSearch { scan, source: &mut self.source, view: self.game.token.view_in(world) }
-                .read(world, self.player)
+                .read(world, PlayerHandle::from_u64(self.player))
         }
     }
     fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World) {
@@ -549,7 +550,7 @@ mod tests {
 
         (
             TestOwner(Mutex::new(WorldAccess::new(world)), AtomicUsize::new(0)),
-            SightFixture { unit_id, unit, tile, player },
+            SightFixture { unit_id, unit, tile, player: player.raw_u64() },
         )
     }
 
@@ -736,7 +737,7 @@ mod tests {
         // Exploring unseen tiles in world B transitions world B's tile to explored (1),
         // then showing and hiding it spawns world B's own doppelganger ID 1.
         (&owner_b as &dyn crate::world::game_hooks::GameWorld)
-            .update(|sim_world| explore_unseen_in(&owner_b, b.player, sim_world));
+            .update(|sim_world| explore_unseen_in(&owner_b, PlayerHandle::from_u64(b.player).unwrap(), sim_world));
         assert_eq!(dm_body::game::Game::for_owner(&owner_b).read(|w| w.visibility(b.tile, 1)), 1);
         (&owner_b as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| player_sight_in(&owner_b, b.player, b.tile, [0, 0], false, true, sim_world));

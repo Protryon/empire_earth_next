@@ -412,14 +412,8 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn has_instructions(&mut self, world: &mut World) -> bool {
         self.c.mf_has_instructions(world)
     }
-    #[cfg(not(test))]
     fn log_entries(&mut self) -> u32 {
-        crate::menu::chat_log_ffi::ee_screens_chat_log_count() as u32
-    }
-    /// (the log's list is absent from a test build)
-    #[cfg(test)]
-    fn log_entries(&mut self) -> u32 {
-        0
+        self.rec.owner.map_or(0, crate::menu::chat_log_ffi::count)
     }
     fn show_result(&mut self, victory: bool, world: &mut World) {
         self.c.mf_pause_text(self.rec, victory.into(), world);
@@ -524,10 +518,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_poll_start(self.rec);
     }
     fn game_size(&mut self) -> [u32; 2] {
-        [self.c.game_size_width() as u32, self.c.game_size_height() as u32]
+        [self.c.game_size_width(), self.c.game_size_height()]
     }
     fn window_size(&mut self) -> [u32; 2] {
-        [self.c.game_window_width() as u32, self.c.game_window_height() as u32]
+        [self.c.game_window_width(), self.c.game_window_height()]
     }
     fn create_scroll(&mut self, edges: [f32; 4]) {
         self.c.mf_scroll_new(self.rec);
@@ -688,8 +682,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.civ_builder_button_blinking(blinking, world);
     }
     fn blink_briefing(&mut self, blinking: bool) {
-        crate::menu::sci_calls::get(self.c);
-        crate::menu::sci_calls::set_blinking(self.c, blinking);
+        crate::ui_host::game_calls::blink_briefing(self.c, blinking);
     }
     fn hold_old_media(&mut self) -> bool {
         self.c.mf_media_old_load(self.rec);

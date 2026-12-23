@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::uc_mock::Mock;
 
 #[test]
@@ -66,6 +66,8 @@ fn placement_reads_the_current_class_and_only_reorients_tile_creations() {
 fn base_create_unit_faces_pi_and_lists_the_shot() {
     let sim_world = &mut crate::World::new();
     let mut h = Mock::default().complex(1).allocating(80).unit_type(UNIT_TYPE_AIRPORT).domains(1);
+    let player = crate::ids::PlayerHandle::fixture(50);
+    h.placed_for = Some(player);
     let made = base_create_unit(&mut h, Some(UnitClassHandle::fixture(1)), 3, 4, 2, false, 0, sim_world);
     assert_eq!(made, 80);
     assert_eq!(h.projections[0][..2], [3.5, 4.5]);
@@ -74,14 +76,14 @@ fn base_create_unit_faces_pi_and_lists_the_shot() {
     assert!(h.notices.windows(3).any(|events| events
         == [
             CreationEvent::ComplexCreated(80),
-            CreationEvent::ClassMedia { player: 0, buttons: false },
+            CreationEvent::ClassMedia { player: player.raw_u64(), buttons: false },
             CreationEvent::UnitMedia { unit: 80, foundation: false },
         ]));
     assert!(h.notices.contains(&CreationEvent::Publish(Publication::Place {
         unit: 80,
         complex: 80,
         creator: 0,
-        player: 0,
+        player: player.raw_u64(),
         foundation: false,
         keep: false
     })));
@@ -548,7 +550,7 @@ fn buffered_launches_never_retry_tile_selection_or_clear_a_new_special_attack() 
     source.complex.mIsSpecialAttack = true;
     let (key, unit) = world.units_mut().insert(source, true);
     let mut pass = ShotPass {
-        source: UnitQueries { unit, class: None },
+        source: UnitQueries { unit: UnitHandle::from_u64(unit), class: None },
         target: 0,
         cargo: 0,
         launch: GeTransformation::IDENTITY,
@@ -780,7 +782,10 @@ fn a_weapon_on_a_part_binds_the_complex_owner_before_inheriting_motion() {
         assert_eq!(world.units().holders(target_id), Some(2));
         let goal = c.mActiveGoal.unwrap();
         let Some(GoalKind::AttackUnit(a)) = world.goals().kind_state(goal) else { panic!("missing attack") };
-        assert_eq!((a.attacker, a.target), (complex, target));
+        assert_eq!(
+            (a.attacker, a.target),
+            (crate::ids::UnitHandle::from_u64(complex), crate::ids::UnitHandle::from_u64(target))
+        );
     });
 }
 
@@ -804,7 +809,7 @@ fn death_spawn_reserves_its_ground_order_before_the_previous_owner_retires() {
     let ArmResult::Release(link, last) = launch.advance(UnitStep::for_tick(&mut w, shot), ArmStage::Launcher) else {
         panic!("expected final release");
     };
-    assert_eq!(last.unit, old);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(old));
     let c = &w.units().get(id).unwrap().complex;
     assert_eq!(c.mOwner, Some(previous));
     assert_eq!(c.mLauncherClass, Some(crate::ids::ClassId::new(3)));
@@ -839,7 +844,7 @@ fn bomber_transfer_keeps_projectile_but_refreshes_effect_and_recipient() {
     let mut actor = Box::new(Unit::new(true));
     actor.unit.mUnitClass = Some(bomber);
     let (_, unit) = world.units_mut().insert(actor, false);
-    let source = UnitQueries { unit, class: Some(class) };
+    let source = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
     let (id, shot) = world.units_mut().insert(Box::new(Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
     let mut t = GeTransformation::IDENTITY;

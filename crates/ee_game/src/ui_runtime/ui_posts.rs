@@ -1,8 +1,10 @@
 //! Non-owning access to the UI's TS queue, for the game's threads and for what the
 //! simulation posts (`Output::Ui`).
+use crate::menu::chat_log::ChatLog;
+use crate::ui_runtime::window_events::WindowState;
 use ee_base::ts::MessageThread;
 use ee_sim::world::ui_posts::UiPost;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 /// A chat log line (`EEChatLogEntry`).
@@ -72,7 +74,13 @@ impl PendingChat {
 pub struct UiRegistration {
     target: RwLock<Weak<UiPosts>>,
     pending: Mutex<PendingChat>,
+    /// The lines shown last, saved with the game.
+    pub(crate) chat_log: Mutex<ChatLog>,
     group: RwLock<Weak<PanelReset>>,
+    /// The percentage of the running load that was told last.
+    load_percent: AtomicU32,
+    /// The volumes from before the game window was minimised.
+    pub(crate) window: WindowState,
     /// TEST ONLY: the simulation driver answers the scenario dialogs, so none is shown.
     pub dialogs_answered: AtomicBool,
     /// The trigger tab is filling its controls from the open entry, not writing them back into it.
@@ -95,6 +103,14 @@ impl PanelReset {
 }
 
 impl UiRegistration {
+    /// `fraction` of a load done: the percentage, cut to a whole number, and whether the other players are told (at a
+    /// new step of 20 percent).
+    pub(crate) fn load_progress(&self, fraction: f32) -> (u32, bool) {
+        let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
+        let last = self.load_percent.swap(percent, Ordering::Relaxed);
+        (percent, last / 20 < percent / 20)
+    }
+
     /// Chat can arrive while the game holds a World borrow, so the one display
     /// setting stays beside the UI queue. The game sets it with the database.
     pub(crate) fn set_chat_time(&self, data: &ee_data::tables::SimulationData) {

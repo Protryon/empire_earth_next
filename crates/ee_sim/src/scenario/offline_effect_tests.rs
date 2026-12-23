@@ -120,7 +120,6 @@ fn resetting_a_trigger_uses_only_the_manager_that_owns_the_effect() {
 
 #[test]
 fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
-    use std::sync::Arc;
     let (owner, mut rules, id) = fixture(EeScenarioEffectFields {
         mType: 2,
         mPlayer: 7,
@@ -130,7 +129,6 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
         mPlayerAttributeAmount: 3,
         ..Default::default()
     });
-    let owner = Arc::new(owner);
 
     let slot = PlayerId::new(1).unwrap();
     owner.update(|world| {
@@ -141,8 +139,8 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
             world.set_player(slot, replacement);
         });
     });
-    (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| apply_offline(owner.as_ref(), &mut rules, id, false, &mut 0., sim_world))
+    (&owner as &dyn crate::world::game_hooks::GameWorld)
+        .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
     owner.inspect(|w| {
         let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
@@ -239,7 +237,7 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| apply_offline(&owner, &mut victory, id, false, &mut phase, sim_world))
             .unwrap();
-        let clock = owner.shared().clock.saved();
+        let clock = owner.inspect(|world| world.saved_physics());
         assert_eq!(clock.mTimeOfDayRuns, cycle > 0);
         assert_eq!((phase, clock.mTimeOfDayStep), (0.25, 0.125));
     }

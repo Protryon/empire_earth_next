@@ -1,11 +1,11 @@
 //! The GPU the game draws with: the wgpu instance, adapter, device and queue, chosen once from the `EE_WGPU_*`
 //! switches (DX12, else Vulkan, on Windows; WARP or the platform's software adapter when no GPU answers or
-//! `EE_WGPU_FALLBACK` asks for it). GX's display draws with a clone until it is gone (R4).
+//! `EE_WGPU_FALLBACK` asks for it; wgpu's empty backend in the headless simulation, which shows nothing).
 
 use wgpu::{
     Adapter, Backend, BackendOptions, Backends, DeviceDescriptor, DeviceType, Dx12BackendOptions, Dx12Compiler,
-    GlBackendOptions, Instance, InstanceDescriptor, InstanceFlags, Limits, MemoryHints, PowerPreference,
-    RequestAdapterOptions,
+    GlBackendOptions, Instance, InstanceDescriptor, InstanceFlags, Limits, MemoryHints, NoopBackendOptions,
+    PowerPreference, RequestAdapterOptions,
 };
 
 /// What to bring the device up with.
@@ -28,10 +28,12 @@ impl GpuConfig {
             Some("vulkan") => Backends::VULKAN,
             Some("gl") => Backends::GL,
             Some("metal") => Backends::METAL,
+            // a device costs a headless game 380 MB of committed memory, its threads and its start-up
+            _ if ee_base::plat_core::sim::SIM_MODE.get() => Backends::NOOP,
             _ => Backends::DX12 | Backends::VULKAN | Backends::METAL,
         };
         let flags = env("EE_WGPU_FLAGS")
-            .map_or(InstanceFlags::empty(), |text| instance_flags(crate::gx::cformat::strtoul_0(&text)));
+            .map_or(InstanceFlags::empty(), |text| instance_flags(crate::cformat::strtoul_0(&text)));
         GpuConfig {
             backends,
             flags,
@@ -104,7 +106,7 @@ impl Gpu {
                     shader_compiler: if config.dxc { Dx12Compiler::StaticDxc } else { Dx12Compiler::Fxc },
                     ..Dx12BackendOptions::default()
                 },
-                ..BackendOptions::default()
+                noop: NoopBackendOptions { enable: config.backends.contains(Backends::NOOP) },
             },
             ..InstanceDescriptor::default()
         });
@@ -149,6 +151,34 @@ impl Gpu {
             device_type: device_type_number(info.device_type),
         }
     }
+}
+
+/// How long a wait for the GPU polls before it gives up.
+pub(crate) const GPU_WAIT_MS: u64 = 10_000;
+
+/// Polls the device until `done`; false after [`GPU_WAIT_MS`]. A blocking device poll never returned in an x64 session
+/// on DX12/WARP. The time is real time, not the game's clock: a sped-up session's clock does not speed the GPU up (at
+/// 32 x the wait was shorter than WARP's first frames).
+pub(crate) fn poll_until(gpu: &Gpu, done: impl Fn() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    let mut spin = 0u32;
+    while !done() {
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
+        gpu.instance.poll_all(false);
+        if done() {
+            break;
+        }
+        if start.elapsed() > std::time::Duration::from_millis(GPU_WAIT_MS) {
+            return false;
+        }
+        if spin > 1000 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        } else if spin > 64 {
+            std::thread::yield_now();
+        }
+        spin += 1;
+    }
+    true
 }
 
 /// Runs a wgpu future to its end on this thread (they finish without an executor).
@@ -227,6 +257,13 @@ mod tests {
         assert!(!cfg.force_fallback && !cfg.dxc);
         assert_eq!(config(&[("EE_WGPU_BACKEND", "gl")]).backends, Backends::GL);
         assert_eq!(config(&[("EE_WGPU_FLAGS", "0x4")]).flags, InstanceFlags::DISCARD_HAL_LABELS);
+    }
+
+    #[test]
+    fn the_empty_backend_needs_no_adapter() {
+        let config = GpuConfig { backends: Backends::NOOP, ..config(&[]) };
+        let gpu = Gpu::new(&config, |error| panic!("{error}")).unwrap();
+        assert_eq!(gpu.info().backend, backend_number(Backend::Noop));
     }
 
     #[test]

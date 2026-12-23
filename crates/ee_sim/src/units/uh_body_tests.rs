@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -468,7 +468,7 @@ impl PlacementServices for Mock {
 fn research_uses_the_registered_nodes_own_class() {
     let mut world = crate::World::new();
     use crate::units::player::PlayerQuery;
-    assert!(ResearchOptions(1).read(&world, 0).is_none());
+    assert!(ResearchOptions(1).read(&world, None).is_none());
     let node = world.tech_mut().new_node(false);
     assert!(!ResearchProperties::from_node(&world, node).hero);
     let data = world.tech_mut().new_data();
@@ -554,7 +554,7 @@ fn a_visible_rally_target_uses_the_saved_class_even_while_ids_are_shadowed() {
     w.units_mut().register_saved_id(SavedUnitId::new(42), key);
     w.unit_ids.register(42, old as usize);
     let order = UnitQueries::order(42).resolve(&w);
-    assert_eq!(order.handle, old);
+    assert_eq!(order.handle, UnitHandle::from_u64(old));
     assert!(order.rally_attack(42, 0, None));
     assert!(!order.rally_attack(42, 0, Some(77)));
     assert!(rally_targetable(&w, 42, old, true));
@@ -699,7 +699,7 @@ fn order_targets_follow_live_registry_replacements_but_explicit_queries_keep_the
     world.unit_ids.register(23, original as usize);
     let direct = UnitQueries { unit: original, class: None };
     let order = UnitQueries::order(23);
-    assert_eq!(order.resolve(&world).handle, original);
+    assert_eq!(order.resolve(&world).handle, UnitHandle::from_u64(original));
     world.unit_ids.unregister(23, original as usize);
     assert!(order.resolve(&world).unit().is_none());
     assert_eq!(direct.resolve(&world).unit().unwrap().rts.mUnitID, 23);

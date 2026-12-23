@@ -1,7 +1,7 @@
 //! Choose the most specific unit class behavior before invoking any simulation callbacks.
 #[cfg(not(test))]
 use super::unit_queries::DispatchClass;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::{actions::ActionSequence, kinds::*, rec::UnitRef, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -40,7 +40,7 @@ impl ActionChange {
         let entry = super::upd_entry::ActionEntry::read(&target);
         Self {
             class,
-            unit: target.handle,
+            unit: UnitHandle::opt_u64(target.handle),
             action,
             #[cfg(not(test))]
             shot: matches!(action, Action::Missile | Action::Projectile)
@@ -463,7 +463,15 @@ pub mod game {
                 Action::Missile => shots::Action::Missile,
                 Action::Projectile => shots::Action::Projectile,
             };
-            self.shot.expect("shot action").run(owner, scope, self.class, self.unit, &self.entry, kind, sim_world);
+            self.shot.expect("shot action").run(
+                owner,
+                scope,
+                self.class,
+                crate::ids::UnitHandle::from_u64(self.unit),
+                &self.entry,
+                kind,
+                sim_world,
+            );
         }
     }
 
@@ -508,7 +516,7 @@ pub mod game {
                 update.shot.expect("shot update").run(
                     owner,
                     Some(class),
-                    unit,
+                    crate::ids::UnitHandle::from_u64(unit),
                     update.capture.as_deref(),
                     tick,
                     sim_world,

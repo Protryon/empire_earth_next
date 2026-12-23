@@ -193,7 +193,7 @@ fn classless_repairs_do_not_idle_or_repatrol_and_only_restore_attackers_in_old_s
         assert!(matches!(first, GoalWork::Repair(g, _) if g == Some(attack)));
         let next = (&mut walk, Returned::Goal { goal: Some(attack), status: 0 }).apply(&mut world, unit);
         assert!(matches!(next, GoalWork::Repair(g, _) if g == Some(patrol)));
-        let restored = matches!(world.goals().kind_state(attack), Some(crate::world::GoalKind::AttackUnit(a)) if a.attacker == unit);
+        let restored = matches!(world.goals().kind_state(attack), Some(crate::world::GoalKind::AttackUnit(a)) if a.attacker == crate::ids::UnitHandle::from_u64(unit));
         assert_eq!(restored, version.major == 0);
         // Even if the callback removes the entire queue, report its failure.
         world.units_mut().get_mut(key).unwrap().drain_owned_goal_queues();
@@ -274,7 +274,7 @@ fn repaired_records_follow_the_post_callback_goal_generation() {
     let Some(GoalKind::AttackUnit(attack)) = world.goals().kind_state(goal) else {
         panic!("missing restored attacker")
     };
-    assert_eq!(attack.attacker, unit);
+    assert_eq!(attack.attacker, crate::ids::UnitHandle::from_u64(unit));
     world.goals_mut().remove(goal);
     let next = world.goals_mut().alloc(Goal::kGoalLocation as u8, false, 0);
     world.goals_mut().set_kind_state(

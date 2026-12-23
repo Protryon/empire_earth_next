@@ -16,6 +16,7 @@
 //! `(epoch / step) * factor * amount` in `float`, truncated as `cvttss2si`), its `long` sums wrapping, no random
 //! draw.
 
+use crate::ids::PlayerHandle;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use std::ops::Bound::{Excluded, Unbounded};
 
@@ -65,13 +66,13 @@ impl TimerAction {
     fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
+        player: PlayerHandle,
         sim_world: &mut crate::World,
     ) -> Resume {
         match self {
             Self::Apply { key, improvement } => {
                 #[cfg(not(test))]
-                if let Some(refs) = super::player::refs_of(owner, player) {
+                if let Some(refs) = super::player::refs_of(owner, Some(player)) {
                     refs.apply_improvement(key as i32, improvement as i32, false, sim_world);
                 }
                 #[cfg(test)]
@@ -90,13 +91,13 @@ impl TimerAction {
 impl PlayerTick {
     /// Count down each key once. Resolve the installed slot again after
     /// every callback, including when the caller's handle is staged.
-    fn timers(self, w: &mut crate::World, player: u64, resume: Resume) -> Option<TimerAction> {
+    fn timers(self, w: &mut crate::World, player: PlayerHandle, resume: Resume) -> Option<TimerAction> {
         let after = match resume {
             Resume::Start => None,
             Resume::Flushed(key) => return Some(TimerAction::Advance(key)),
             Resume::Applied(key) => {
                 let entry = w
-                    .player_id_of_addr(player as usize)
+                    .player_id_of_addr(player)
                     .and_then(|id| w.player_mut(id))
                     .and_then(|p| p.fields.mQueued.map.get_mut(&key));
                 if let Some((timer, list)) = entry {
@@ -111,7 +112,7 @@ impl PlayerTick {
             Resume::Advanced { key, remove } => Some((key, remove)),
             Resume::Refreshed { unit, heal } => return heal_units(w, player, Some(unit), heal),
         };
-        let slot = w.player_id_of_addr(player as usize)?;
+        let slot = w.player_id_of_addr(player)?;
         let p = w.player_mut(slot)?;
         if let Some((key, true)) = after {
             p.fields.mQueued.map.remove(&key);
@@ -162,7 +163,7 @@ impl PlayerTick {
 /// refresh. The timer restarts only after the last callback has returned.
 fn heal_units(
     w: &mut crate::World,
-    player: u64,
+    player: PlayerHandle,
     previous: Option<crate::ids::UnitId>,
     heal: i32,
 ) -> Option<TimerAction> {
@@ -191,7 +192,7 @@ fn heal_units(
             }
         }
     }
-    let slot = w.player_id_of_addr(player as usize)?;
+    let slot = w.player_id_of_addr(player)?;
     w.player_mut(slot)?.saved.mHealTimer = EE_UNITS_PLAYER_HEAL_INTERVAL;
     None
 }
@@ -247,7 +248,7 @@ pub(crate) enum ViewedUnits {
 
 impl super::player::PlayerQuery for ViewedUnits {
     type Output = (bool, bool);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let player = world.player_by_handle(player);
         if let Self::Begin(time) = self {
             crate::app::player_capture::capture_player_state(world, player, time);
@@ -264,13 +265,13 @@ impl super::player::PlayerQuery for ViewedUnits {
 /// survives a callback, even when its slot in the roster stays the same.
 enum PlayerResume {
     Start,
-    Unviewed(u64),
-    Validate(u64),
-    HerdUpdated { player: u64, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
-    HerdKilled { player: u64, index: usize },
-    Growing { player: u64, index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
-    Events(u64),
-    Timers(u64, Resume),
+    Unviewed(PlayerHandle),
+    Validate(PlayerHandle),
+    HerdUpdated { player: PlayerHandle, index: usize, write: Option<Box<crate::astar::objects::HerdWrite>> },
+    HerdKilled { player: PlayerHandle, index: usize },
+    Growing { player: PlayerHandle, index: usize, herd: Box<crate::astar::objects::HerdSnapshot> },
+    Events(PlayerHandle),
+    Timers(PlayerHandle, Resume),
 }
 
 enum PlayerAction {
@@ -295,28 +296,28 @@ enum PlayerAction {
     Timer(TimerAction),
 }
 
-struct PlayerSweep<'a> {
+struct PlayerSweep {
     tick: PlayerTick,
-    roster: Option<crate::world::WorldView<'a>>,
+    roster: Option<crate::world::Header>,
     slots: std::ops::Range<usize>,
     events: Option<super::player_events::EventBatch>,
     validation: Option<super::group_obj::GroupValidation>,
 }
 
-impl<'a> PlayerSweep<'a> {
-    fn new(tick: PlayerTick, roster: Option<crate::world::WorldView<'a>>) -> Self {
-        let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+impl PlayerSweep {
+    fn new(tick: PlayerTick, roster: Option<crate::world::Header>, world: &crate::World) -> Self {
+        let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |header| header.of(world).num_players() as usize);
         Self { tick, roster, slots: 0..count, events: None, validation: None }
     }
 
     /// Skip missing slots and inactive herds inside the current borrow. The
     /// next player's capture follows the previous player's final timer edit.
-    fn advance(&mut self, world: &mut crate::World, resume: PlayerResume) -> Option<(u64, PlayerAction)> {
+    fn advance(&mut self, world: &mut crate::World, resume: PlayerResume) -> Option<(PlayerHandle, PlayerAction)> {
         use super::player::PlayerQuery;
         match resume {
             PlayerResume::Start => super::tick::begin_unit_tick(world),
             PlayerResume::Unviewed(player) => {
-                let unselect = ViewedUnits::AfterUnview.read(world, player).1;
+                let unselect = ViewedUnits::AfterUnview.read(world, Some(player)).1;
                 return Some((player, self.validate(world, player, unselect)));
             }
             PlayerResume::Validate(player) => return Some((player, self.validate(world, player, false))),
@@ -355,22 +356,22 @@ impl<'a> PlayerSweep<'a> {
                     if needs_flush {
                         return Some((player, PlayerAction::Timer(timer)));
                     }
-                    let remove = super::player_econ::advance_queue(world, player, key);
+                    let remove = super::player_econ::advance_queue(world, Some(player), key);
                     resume = Resume::Advanced { key, remove };
                 }
             }
         }
         let player = self.slots.find_map(|i| match self.roster {
-            Some(view) => view.player_handle(i),
-            None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.as_handle()),
+            Some(header) => header.of(world).player_key(i),
+            None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.handle()),
         })?;
-        let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, player);
+        let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, Some(player));
         Some((player, if unview { PlayerAction::Unview } else { self.validate(world, player, unselect) }))
     }
 
     /// Unselecting may replace the saved slots. Capture them only after
     /// that callback, then check each member in the current world.
-    fn validate(&mut self, world: &mut crate::World, player: u64, unselect: bool) -> PlayerAction {
+    fn validate(&mut self, world: &mut crate::World, player: PlayerHandle, unselect: bool) -> PlayerAction {
         if unselect {
             return PlayerAction::Unselect;
         }
@@ -382,14 +383,19 @@ impl<'a> PlayerSweep<'a> {
         self.herds_or_traffic(world, player, None)
     }
 
-    fn herds_or_traffic(&self, world: &mut crate::World, player: u64, position: Option<(usize, bool)>) -> PlayerAction {
+    fn herds_or_traffic(
+        &self,
+        world: &mut crate::World,
+        player: PlayerHandle,
+        position: Option<(usize, bool)>,
+    ) -> PlayerAction {
         let lists = world.player_by_handle(player).and_then(|p| p.lists.as_deref());
         let herds = lists.map(|l| l[super::player_lists::PlayerList::Herds].as_slice());
         let (end, recheck) = position.unwrap_or_else(|| (herds.expect("live player for mLists").len(), false));
         match self.herds(world, herds.unwrap_or_default(), end, recheck) {
             Some(PlayerAction::UpdateHerd { index, herd }) => self.grow(world, index, herd),
             Some(action) => action,
-            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player)),
+            None => PlayerAction::Traffic(super::atc::PendingTraffic::begin(world, player.raw_u64())),
         }
     }
 
@@ -430,14 +436,14 @@ impl PlayerTick {
     fn run_action(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
+        player: PlayerHandle,
         action: PlayerAction,
         sim_world: &mut crate::World,
     ) -> PlayerResume {
         use super::group_host::GameGroups;
         match action {
             PlayerAction::Unview => {
-                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, 0, true, sim_world);
+                super::selection::update_selection(&mut GameGroups::for_owner(owner), player, None, true, sim_world);
                 PlayerResume::Unviewed(player)
             }
             PlayerAction::Unselect => {
@@ -527,7 +533,7 @@ mod sweep {
 
     enum Work {
         Begin,
-        Player(u64, Box<PlayerAction>),
+        Player(crate::ids::PlayerHandle, Box<PlayerAction>),
         Unit(u32, UnitRef, UnitTurn),
         Ai(ActiveAi, ai::Effect),
         Class(u32, Option<uck_kinds::ClassUpdate>),
@@ -539,8 +545,8 @@ mod sweep {
     }
 
     pub struct UnitUpdates<'a> {
-        roster: Option<crate::world::WorldView<'a>>,
-        players: Option<PlayerSweep<'a>>,
+        roster: Option<crate::world::Header>,
+        players: Option<PlayerSweep>,
         units: UnitSweep,
         recording: &'a Recording,
         /// The unit the draws before this sweep were for.
@@ -566,9 +572,9 @@ mod sweep {
             if let Resume::Player(state) = std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
                 // Sample timing and the roster in the first edit, after any
                 // shift notification. Keep both through later player callbacks.
-                let players = sweep
-                    .players
-                    .get_or_insert_with(|| PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take()));
+                let players = sweep.players.get_or_insert_with(|| {
+                    PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take(), world)
+                });
                 if let Some((player, action)) = players.advance(world, state) {
                     sweep.work = Some(Work::Player(player, Box::new(action)));
                     return;
@@ -593,7 +599,7 @@ mod sweep {
     }
 
     impl<'a> UnitUpdates<'a> {
-        pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
+        pub fn new(roster: Option<crate::world::Header>, recording: &'a Recording) -> Self {
             Self {
                 roster,
                 players: None,

@@ -3,7 +3,7 @@
 
 use super::shots::{AttackTarget, Flight, FlightTimer, IgnitionRoll, Impact, ImpactEffect, ShotAnimation, ShotEnd};
 use crate::combat::world_views::stats_in;
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::{
     audio::{self, Playback},
     step::UnitStep,
@@ -21,19 +21,19 @@ pub(super) struct Shot<'a> {
     pub action: Option<&'a crate::units::upd_entry::ActionEntry>,
     #[cfg_attr(test, allow(dead_code))]
     pub capture: crate::combat::cg_query::CaptureScope,
-    pub unit: u64,
+    pub unit: Option<UnitHandle>,
     pub class: Option<UnitClassHandle>,
 }
 
-fn attack_target(world: &crate::World, goal: Option<GoalId>) -> u64 {
+fn attack_target(world: &crate::World, goal: Option<GoalId>) -> Option<UnitHandle> {
     match world.goals().kind_state(goal) {
         Some(GoalKind::AttackUnit(a)) => a.target,
-        _ => 0,
+        _ => None,
     }
 }
 
 impl ImpactEffect {
-    fn queue(self, world: &mut crate::World, unit: u64) {
+    fn queue(self, world: &mut crate::World, unit: Option<UnitHandle>) {
         use ee_base::math::types::Ge3DPoint;
         let request = match self {
             Self::Splash { graphic, at: [x, y, z] } => {
@@ -45,7 +45,12 @@ impl ImpactEffect {
                 UnitEdit::Position(x, y, Some(height)).apply_in(world, unit);
                 EffectRequest {
                     graphic_effect: graphic,
-                    place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+                    place: EffectPlace::Unit {
+                        unit: UnitHandle::opt_u64(unit),
+                        keeps_unit: false,
+                        tag_point: 0,
+                        goal_index: 0,
+                    },
                 }
             }
         };
@@ -125,7 +130,7 @@ impl PostFire {
                 #[cfg(not(test))]
                 if sight {
                     if let Some((prepared, point)) =
-                        crate::units::sight_host::PreparedSight::complex(step.world, unit, None)
+                        crate::units::sight_host::PreparedSight::complex(step.world, UnitHandle::opt_u64(unit), None)
                     {
                         return Ok(Resume::Sight(prepared, point, false));
                     }
@@ -141,13 +146,15 @@ impl PostFire {
         };
         let w = &mut *step.world;
         if matches!(self, Self::Fired | Self::Clear) {
-            if let Some(notice) = crate::units::eu_body::set_points_in(w, unit, 0) {
+            if let Some(notice) = crate::units::eu_body::set_points_in(w, UnitHandle::opt_u64(unit), 0) {
                 return Ok(Resume::Notify(notice, sight));
             }
         }
         #[cfg(not(test))]
         if sight {
-            if let Some((prepared, point)) = crate::units::sight_host::PreparedSight::complex(w, unit, None) {
+            if let Some((prepared, point)) =
+                crate::units::sight_host::PreparedSight::complex(w, UnitHandle::opt_u64(unit), None)
+            {
                 return Ok(Resume::Sight(prepared, point, true));
             }
         }
@@ -222,7 +229,7 @@ impl Shot<'_> {
         if sound != 0 {
             let at = crate::units::uck_dispatch::SpatialSound::read(
                 world,
-                step.handle,
+                UnitHandle::opt_u64(step.handle),
                 crate::units::unit_queries::DispatchClass::Given(class),
             )
             .parameters(world, sound);
@@ -248,7 +255,7 @@ impl Shot<'_> {
         let Some(u) = UnitView::from_world_id(w, key) else { return 0. };
         stats_in(w, &u).map_or(0., |stats| stats.upgrade().fields.mLineOfSight + u.sight())
     }
-    fn can_ignite(w: &crate::World, unit: u64) -> bool {
+    fn can_ignite(w: &crate::World, unit: Option<UnitHandle>) -> bool {
         let set = w
             .calamity_classes
             .class(crate::tech::calamity_class::ClassKey::Index(0x17))
@@ -283,7 +290,7 @@ impl Shot<'_> {
             .and_then(|id| w.units().get(id))
             .and_then(|cx| cx.complex.mGoalState);
         let target = attack_target(w, goal);
-        let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID);
+        let tid = crate::units::rec::unit_in(w, UnitHandle::opt_u64(target)).map_or(0, |t| t.rts.mUnitID);
         Some(CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }.issue(w))
     }
 
@@ -351,8 +358,7 @@ impl Shot<'_> {
             out.container = target
                 .and_then(|u| u.complex_unit_in(w))
                 .and_then(|u| u.container_id())
-                .and_then(|id| w.units().handle_of(id))
-                .unwrap_or(0);
+                .and_then(|id| w.units().key_of(id));
         }
         out
     }
@@ -447,7 +453,8 @@ impl UnitStep<'_> {
                 u.tile_in(w).map_or(0., |t| t.height())
             }
         }) {
-            crate::units::player_rest::CloakChange::Opacity(opacity).apply_in(w.units_mut(), self.handle);
+            crate::units::player_rest::CloakChange::Opacity(opacity)
+                .apply_in(w.units_mut(), UnitHandle::opt_u64(self.handle));
         }
         let clock = w.unit_clock();
         let elapsed = clock.map_or(1, |p| if p.mTickTimeMs == 0 { 1 } else { p.mTickTimeMs });
@@ -490,17 +497,32 @@ impl Shot<'_> {
             sim_world,
         );
     }
+    pub(super) fn announce_hit(&self, sim_world: &mut crate::World) {
+        sim_world.announce_unit(ee_data::mod_events::SimEvent::ProjectileHit, self.unit, &[]);
+    }
     pub(super) fn start_action(&self, action: i32, sim_world: &mut crate::World) {
         cu_body::start_action(&mut cu_body::game::Game::for_owner(self.owner), self.unit, i64::from(action), sim_world);
     }
     pub(super) fn action_changed(&self, sim_world: &mut crate::World) {
-        crate::units::uck_kinds::game::action_in_scope_in(self.owner, self.capture, self.class, self.unit, sim_world);
+        crate::units::uck_kinds::game::action_in_scope_in(
+            self.owner,
+            self.capture,
+            self.class,
+            UnitHandle::opt_u64(self.unit),
+            sim_world,
+        );
     }
     pub(super) fn create_remains(&self, sim_world: &mut crate::World) {
         self.remains().spawn(self.owner, sim_world);
     }
-    pub(super) fn retarget(&self, goal: Option<GoalId>, target: u64, sim_world: &mut crate::World) {
-        crate::units::goal_obj::invoke_in(self.owner, goal, GoalAction::SetTarget, (target, 0), sim_world);
+    pub(super) fn retarget(&self, goal: Option<GoalId>, target: Option<UnitHandle>, sim_world: &mut crate::World) {
+        crate::units::goal_obj::invoke_in(
+            self.owner,
+            goal,
+            GoalAction::SetTarget,
+            (UnitHandle::opt_u64(target), 0),
+            sim_world,
+        );
     }
     pub(super) fn switch_to_ground(&self, previous: Option<GoalId>, sim_world: &mut crate::World) {
         let mut point = [0.; 3];
@@ -573,9 +595,9 @@ mod tests {
         shot_id: UnitId,
         target_id: UnitId,
         container_id: UnitId,
-        shot_handle: u64,
-        target_handle: u64,
-        container_handle: u64,
+        shot_handle: Option<UnitHandle>,
+        target_handle: Option<UnitHandle>,
+        container_handle: Option<UnitHandle>,
         class_handle: UnitClassHandle,
         goal_id: GoalId,
     }
@@ -616,9 +638,12 @@ mod tests {
             player.saved.mPopulationCount = 50 + seed_offset;
             w.set_player(PlayerId::new(1).unwrap(), player);
 
-            let (shot_id, shot_handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let (target_id, target_handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-            let (container_id, container_handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+            let (shot_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+            let shot_handle = UnitHandle::from_u64(handle);
+            let (target_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+            let target_handle = UnitHandle::from_u64(handle);
+            let (container_id, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+            let container_handle = UnitHandle::from_u64(handle);
             let (cargo_id, _) = w.units_mut().insert(Box::new(Unit::new(true)), true);
 
             let goal_id = w.goals_mut().alloc(super::super::shots::GOAL_ATTACK_UNIT as u8, false, 0);
@@ -734,7 +759,7 @@ mod tests {
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let remains = shot.remains();
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 9.);
-        let ordinary = crate::units::uc_create::RemainsSource::Dying(ids.shot_handle);
+        let ordinary = crate::units::uc_create::RemainsSource::Dying(UnitHandle::opt_u64(ids.shot_handle));
         assert!(owner.inspect(|w| ordinary.placement(w)).is_none());
         owner.update(|w| {
             w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = false;
@@ -742,7 +767,7 @@ mod tests {
         });
         assert!(owner.inspect(|w| remains.placement(w)).is_none());
         let (request, transform) = owner.inspect(|w| ordinary.placement(w)).unwrap();
-        assert_eq!((request.target, transform.m[2][3]), (ids.shot_handle, 17.));
+        assert_eq!((request.target, transform.m[2][3]), (UnitHandle::opt_u64(ids.shot_handle), 17.));
         owner.update(|w| w.unit_classes_mut().by_handle_mut(ids.class_handle).unwrap().fields.mIsProjectile = true);
         assert_eq!(owner.inspect(|w| remains.placement(w)).unwrap().1.m[2][3], 17.);
     }
@@ -806,9 +831,7 @@ mod tests {
         let owner: &dyn GameWorld = &world;
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
-        let mut live = crate::World::new();
-        let records = crate::world::WorldView::fixture(&header).fixture_records().records;
-        let published = crate::world::view::PublishedWorld::new(records, &live.shared);
+        let published = crate::world::WorldView::fixture(&header).fixture_records();
         owner.update(|w| {
             w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);
@@ -819,15 +842,17 @@ mod tests {
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 16);
-        live.set_physics_rate(10, 1.);
-        live.publish_clock();
+        owner.update(|w| {
+            w.set_physics_rate(10, 1.);
+            w.publish_clock();
+        });
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))
             .water
             .is_none());
         assert_eq!(shot.owner.update(|sim_world| shot.flight(sim_world)).flight_time, 116);
-        live.retire_clock();
+        owner.update(crate::World::retire_clock);
         assert!(shot
             .owner
             .update(|sim_world| shot.finish(ShotEnd::Motion(FlightTimer::Projectile), false, sim_world))

@@ -5,8 +5,9 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use ee_sim::astar::cm_passes::{self, RegionJob};
+use ee_sim::ids::PlayerHandle;
 
-use super::{records as rec, P};
+use super::P;
 
 /// Apply a stance between two live player records.
 pub(crate) fn set_stance(
@@ -17,11 +18,12 @@ pub(crate) fn set_stance(
     flag: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let refs = ee_sim::units::player::refs_of(owner, player as u64).expect("live player");
+    let refs = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)).expect("live player");
+    let Some(other) = PlayerHandle::from_raw(other) else { return };
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
-        other as u64,
+        other,
         stance,
         flag,
         super::minimap::ee_gamecpp_minimap_redraw,
@@ -125,10 +127,7 @@ pub(crate) fn set_game_speed(
 ) {
     let Some(worker) = owner.try_physics() else { return };
     let Some(rate) = receiver_rate(session, worker.worker()) else { return };
-    ({
-        let world = &mut *sim_world;
-        rec::with_world_rts_mut(session, |header| speed.apply_live(world, session, rate, header));
-    });
+    speed.apply_live(sim_world, session, rate);
 }
 
 fn receiver_rate(

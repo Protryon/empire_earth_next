@@ -12,6 +12,7 @@ use super::host::*;
 use super::lobby::{self, PLAYER_TYPE, VISIBLE_SLOTS};
 use super::options::{self, Options, Process};
 use super::report::{self, Chosen, Defeat, PlayerSample, ReportInput, Sample};
+use crate::sim_world::ReleasedWorld;
 
 /// The forms the driver goes through (their ids) and the screen events of their buttons (ee_screens' codes).
 pub const FORM_MAIN: u32 = 12;
@@ -132,11 +133,15 @@ struct Out {
     load_failure: String,
     /// --games: the process's stderr while a game's own is in place
     process_stderr: Option<super::stdio::SavedStderr>,
+    /// --games: the game's number in the batch.
+    game: usize,
 }
 
 #[derive(Default)]
 struct Run {
     finished: bool,
+    /// The lobby's settings as set.
+    chosen: Vec<Chosen>,
     outcome: String,
     samples: Vec<Sample>,
     defeats: Vec<Defeat>,
@@ -168,6 +173,8 @@ struct Ticks {
     checksum_lines: u32,
     checksum_last_pt: u32,
     next_tick_dump: usize,
+    /// The log has the line that every tick is checked for non-finite values.
+    finite_noted: bool,
 }
 
 struct Times {
@@ -195,9 +202,6 @@ pub struct Driver {
     observe_ticks: std::sync::atomic::AtomicBool,
     ticks: Mutex<Ticks>,
     times: Mutex<Times>,
-    chosen: Mutex<Vec<Chosen>>,
-    left_game: Mutex<bool>,
-    game_index: Mutex<usize>,
 }
 
 static DRIVER: OnceLock<Driver> = OnceLock::new();
@@ -240,6 +244,7 @@ pub fn install(
         preamble_log: Vec::new(),
         load_failure: String::new(),
         process_stderr: None,
+        game: 0,
     };
     if !batch && !options.trace.is_empty() {
         out.trace = Some(open(&options.trace).map_err(|_| format!("cannot write {}", options.trace))?);
@@ -291,11 +296,9 @@ pub fn install(
             checksum_lines: 0,
             checksum_last_pt: 0,
             next_tick_dump: 0,
+            finite_noted: false,
         }),
         times: Mutex::new(Times { start, phase: start, game: None, phases: Vec::new() }),
-        chosen: Mutex::new(Vec::new()),
-        left_game: Mutex::new(false),
-        game_index: Mutex::new(0),
     };
     DRIVER.set(d).map_err(|_| "the driver is installed twice".to_string())?;
     Ok(DRIVER.get().expect("set"))
@@ -424,7 +427,6 @@ impl Driver {
     /// The report to --report (through a temporary file) or stdout.
     pub fn write_report(&self, code: i32, error: &str) {
         let options = self.opt().clone();
-        let chosen = lock(&self.chosen).clone();
         let (wall, wall_game, phases) = {
             let t = lock(&self.times);
             (t.start.elapsed().as_secs_f64(), t.game.map(|g| g.elapsed().as_secs_f64()), t.phases.clone())
@@ -434,7 +436,7 @@ impl Driver {
             let run = lock(&self.run);
             report::report(&ReportInput {
                 options: &options,
-                chosen: &chosen,
+                chosen: &run.chosen,
                 outcome: &run.outcome,
                 error,
                 wall_seconds: wall,
@@ -573,8 +575,7 @@ impl Driver {
         let p = self.game.physics(owner, sim_world);
         let ms = p.game_ms;
         if self.assert_finite() {
-            static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-            if FIRST.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            if !std::mem::replace(&mut lock(&self.ticks).finite_noted, true) {
                 self.note(&format!("FINITE checking every physics tick from game ms {ms}"));
             }
             if let Some(what) = self.game.first_non_finite(sim_world) {
@@ -629,7 +630,7 @@ impl Driver {
             self.game.dump_state(owner, &path, sim_world);
         }
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
-        let world = scope.view();
+        let world = scope.view_in(sim_world);
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
@@ -658,7 +659,7 @@ impl Driver {
                 run.results.resize(count, 0);
             }
             for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
-                let p = world.and_then(|w| w.in_arena(sim_world).player(i));
+                let p = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i));
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
                 let epoch = i64::from(epoch);
                 if epoch >= 0 {
@@ -719,11 +720,11 @@ impl Driver {
                 ticks.next_cast_ms += 300000;
                 let n = ticks.casts;
                 ticks.casts += 1;
-                self.game.cast_calamities(owner, world, n, sim_world);
+                self.game.cast_calamities(owner, scope.header(), n, sim_world);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                self.game.unit_sweep(&mut ticks.unit_sweep, owner, world, sim_world);
+                self.game.unit_sweep(&mut ticks.unit_sweep, owner, scope.header(), sim_world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten
@@ -733,7 +734,7 @@ impl Driver {
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.capture_cheats(owner, world, &shared.recording, sim_world);
+                self.game.capture_cheats(owner, scope.header(), &shared.recording, sim_world);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
@@ -827,7 +828,7 @@ impl Driver {
             let mut alive = 0;
             let mut others_done = true;
             for i in 1..count {
-                let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
+                let Some(p) = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
                 if i as i64 == current {
                     continue;
                 }
@@ -855,7 +856,7 @@ impl Driver {
         } else {
             let mut all = count > 1;
             for i in 1..count {
-                if let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) {
+                if let Some(p) = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i)) {
                     let result: u32 = p.player().saved.mGameResult;
                     if result == 0 {
                         all = false;
@@ -882,7 +883,7 @@ impl Driver {
                 let class = self.game.top_form_class();
                 self.fail(&format!("timed out waiting for {what} (top form {top} {class})"));
             }
-            sleep_ms(50);
+            sleep_ms(5);
         }
     }
 
@@ -891,10 +892,20 @@ impl Driver {
     }
 
     fn click(&self, form: u32, control: u32, session_cell: &crate::sim_world::WorldCell) {
-        match session_cell.command(|sim_world| self.game.click(form, control, sim_world)) {
-            0 => {}
-            1 => self.fail(&format!("click: form {form} control {control} is not on top")),
+        match self.game.click(form, control, &mut ReleasedWorld::new(session_cell)) {
+            Some(0) => {}
+            None => self.fail(&format!("click: the UI thread did not take control {control} of form {form}")),
+            Some(1) => self.fail(&format!("click: form {form} control {control} is not on top")),
             _ => self.fail(&format!("click: control {control} has no trigger event")),
+        }
+    }
+
+    /// The lobby combo's line picked; `gone` is the failure when the lobby is not on top.
+    fn pick(&self, control: i32, line: u32, gone: &str, session_cell: &crate::sim_world::WorldCell) {
+        match self.game.combo_select(control, line, &mut ReleasedWorld::new(session_cell)) {
+            Some(true) => {}
+            Some(false) => self.fail(gone),
+            None => self.fail(&format!("the UI thread did not take line {line} of control {control}")),
         }
     }
 
@@ -917,15 +928,12 @@ impl Driver {
             Err(e) => self.fail(&e),
         };
         if selection != index as i32 {
-            if !session_cell.command(|sim_world| self.game.combo_select(control, index as u32, sim_world)) {
-                self.fail(&format!("{label}: the lobby went away"));
-            }
+            self.pick(control, index as u32, &format!("{label}: the lobby went away"), session_cell);
             self.wait_for(&format!("{label} to stick"), 20.0, || {
                 self.game.combo_lines(control).is_some_and(|(_, s)| s == index as i32)
             });
-            sleep_ms(200); // the lobby's update round trip through the local server
         }
-        lock(&self.chosen).push(Chosen {
+        lock(&self.run).chosen.push(Chosen {
             control,
             label: label.to_string(),
             value: value.to_string(),
@@ -950,10 +958,11 @@ impl Driver {
         let n = options.computers;
         let filled = |c: i32| self.game.combo_lines(c).is_some_and(|(l, _)| !l.is_empty());
         self.wait_for("the lobby's combos", 60.0, || {
-            // each combo there and filled: the slots' lines come with the local server's first lobby update
-            (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k)) && [177, 179, 207].iter().all(|&c| filled(c))
+            // set up by the local server's updates, each combo there and filled
+            self.game.lobby_ready()
+                && (0..VISIBLE_SLOTS).all(|k| filled(PLAYER_TYPE + k))
+                && [177, 179, 207].iter().all(|&c| filled(c))
         });
-        sleep_ms(1500); // the local server's readiness and queued lobby updates (the harness waits 3 s)
         let mut choice = |name: &str| {
             let k = self.game.engine_choice(name);
             if k >= 0 {
@@ -983,8 +992,7 @@ impl Driver {
         for (control, value) in &list {
             self.select(*control, value, &format!("control {control}"), session_cell);
         }
-        sleep_ms(1000);
-        let chosen = lock(&self.chosen).clone();
+        let chosen = lock(&self.run).chosen.clone();
         for c in &chosen {
             if !self.game.combo_lines(c.control).is_some_and(|(_, s)| s == c.index) {
                 self.fail(&format!("lobby selection of control {} changed after setting it", c.control));
@@ -1068,13 +1076,11 @@ impl Driver {
         self.wait_form(FORM_LOBBY, 120.0);
         self.note("UI lobby (scenario)");
         self.wait_for("the lobby's game type box", 60.0, || {
-            self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
+            self.game.lobby_ready()
+                && self.game.combo_lines(175).is_some_and(|(l, _)| l.len() > 2)
                 && self.game.combo_lines(207).is_some_and(|(l, _)| !l.is_empty())
         });
-        sleep_ms(1500);
-        if !session_cell.command(|sim_world| self.game.combo_select(175, 2, sim_world)) {
-            self.fail("--scenario: no game type box on the lobby");
-        }
+        self.pick(175, 2, "--scenario: no game type box on the lobby", session_cell);
         self.wait_form(FORM_LOAD_SCENARIO, 120.0);
         self.select_listed(
             EE_SIM_DRIVER_LIST_SCENARIO,
@@ -1222,14 +1228,13 @@ impl Driver {
     fn reset_run(&self) {
         *lock(&self.run) = new_run();
         lock(&self.out).load_failure.clear();
-        lock(&self.chosen).clear();
         self.observe_ticks.store(false, std::sync::atomic::Ordering::Release);
         lock(&self.times).game = None;
     }
 
     /// --games: the next game's options, files and stderr in place.
     fn begin_game(&self, index: usize, game: &Options, after_game: bool, session_cell: &crate::sim_world::WorldCell) {
-        *lock(&self.game_index) = index;
+        lock(&self.out).game = index;
         *self.opt() = game.clone();
         self.reset_run();
         session_cell.command(|sim_world| {
@@ -1301,7 +1306,7 @@ impl Driver {
             }
         }
         let outcome = lock(&self.run).outcome.clone();
-        let index = *lock(&self.game_index);
+        let index = lock(&self.out).game;
         let what = if code == 2 {
             "error".to_string()
         } else if outcome.is_empty() {
@@ -1327,16 +1332,18 @@ impl Driver {
     /// The world's player count and map (under a scoped shared World read guard).
     fn world_ready(&self, session_cell: &'static crate::sim_world::WorldCell, loaded: bool, expected: usize) -> bool {
         let scope = crate::sim_world::WorldScope::read_session(session_cell);
-        let Some(w) = scope.view() else { return false };
-        let n = w.num_players() as usize;
-        (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
+        let Some(header) = scope.header() else { return false };
+        session_cell.inspect(std::panic::Location::caller(), |world| {
+            let w = header.of(world);
+            let n = w.num_players() as usize;
+            (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
+        })
     }
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
-    /// not copied).
-    fn play_game(&self, session_cell: &'static crate::sim_world::WorldCell) -> i32 {
+    /// not copied). `left`: another game was left for this one.
+    fn play_game(&self, left: bool, session_cell: &'static crate::sim_world::WorldCell) -> i32 {
         let mut code = 0;
-        let left = std::mem::replace(&mut *lock(&self.left_game), false);
         self.phase(if left { "leave" } else { "startup" });
         let options = self.opt().clone();
         for k in 0..options.saves.len() {
@@ -1381,17 +1388,22 @@ impl Driver {
                 && p.timer_running
                 && self.world_ready(session_cell, loaded, expected)
         });
-        sleep_ms(500);
+        if loaded {
+            sleep_ms(500);
+        } else {
+            self.wait_for("the loading's threads", 60.0, || self.game.loading_settled(session_cell));
+        }
         let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
-            let w = scope.view();
-            let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
-            let current = w.as_ref().map_or(-1, |w| w.current_player_index());
+            let header = scope.header();
+            let (count, current) = session_cell.inspect(std::panic::Location::caller(), |world| {
+                header.map(|h| h.of(world)).map_or((0, -1), |w| (w.num_players() as usize, w.current_player_index()))
+            });
             if loaded {
                 // the saved players carry their flags (the harness's loaded game: no civilization pre-empt)
                 let mut results = vec![0; count];
                 session_cell.inspect(std::panic::Location::caller(), |world| {
-                    if let Some(roster) = w.map(|v| v.in_arena(world)) {
+                    if let Some(roster) = header.map(|h| h.of(world).in_arena(world)) {
                         for (i, r) in results.iter_mut().enumerate().skip(1) {
                             if let Some(p) = roster.player(i) {
                                 *r = p.player().saved.mGameResult;
@@ -1405,7 +1417,9 @@ impl Driver {
         };
         if loaded {
             if !options.load_save.is_empty() {
-                if let Some(local) = scope.view().and_then(|v| v.current_player_handle()) {
+                if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
+                    scope.view_in(world).and_then(|v| v.current_player_handle())
+                }) {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }
@@ -1440,7 +1454,7 @@ impl Driver {
         } else {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
-            if let Some((owner, view)) = scope.owner.zip(scope.view()) {
+            if let Some((owner, view)) = scope.owner.zip(scope.header()) {
                 if !options.local_ai.is_empty() {
                     let result = session_cell.command(|world| self.game.prepare_local_ai(owner, view, &options, world));
                     match result {
@@ -1517,7 +1531,6 @@ impl Driver {
     /// --games: the game left as a player leaves it, then the post-game summary's exit, back to the single player
     /// menu, settled.
     fn leave_game(&self, session_cell: &crate::sim_world::WorldCell) {
-        *lock(&self.left_game) = true;
         self.game.cancel_game();
         let mut last = 0;
         let mut exited = false; // (the summary's exit once: a second close, still queued, would close the next form)
@@ -1538,16 +1551,9 @@ impl Driver {
             }
             (top == FORM_SINGLE || top == FORM_MAIN) && exited
         });
-        // (the menu settled: the form on top for 300 ms; a click into a form still opening was lost)
-        let mut since = Instant::now();
-        let mut top = self.game.top_form();
+        // (what leaving posted to the interface handled; a click into a form still opening was lost)
         self.wait_for("the single player menu to settle", 30.0, || {
-            let now = self.game.top_form();
-            if now != top {
-                top = now;
-                since = Instant::now();
-            }
-            (top == FORM_SINGLE || top == FORM_MAIN) && since.elapsed() > Duration::from_millis(300)
+            self.game.interface_idle() && matches!(self.game.top_form(), FORM_SINGLE | FORM_MAIN)
         });
     }
 
@@ -1587,7 +1593,7 @@ impl Driver {
         }
         self.wait_form(FORM_MAIN, 300.0);
         if !self.batch {
-            let code = self.play_game(session_cell);
+            let code = self.play_game(false, session_cell);
             self.quit(code);
         }
         let mut played = false; // a game ran and was not left yet
@@ -1597,12 +1603,12 @@ impl Driver {
                 Err(e) => self.marker(&format!("EE-SIM GAME {k} END 64 bad-options {e}")),
                 Ok(game) => {
                     self.begin_game(k, &game, played, session_cell);
-                    if played {
+                    let left = std::mem::replace(&mut played, true);
+                    if left {
                         self.leave_game(session_cell); // (a failure here is this game's: its report has the error)
                     }
-                    played = true;
                     self.start_game_output();
-                    let code = self.play_game(session_cell);
+                    let code = self.play_game(left, session_cell);
                     let code = self.end_game_output(code);
                     if code != 0 {
                         self.quit(code); // a wall timeout leaves a game running: the rest in a new process
@@ -1659,16 +1665,12 @@ impl Driver {
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();
         }
-        let ports = if o.port_offset >= 0 {
-            format!("{}/{}", 33334 + o.port_offset, 33335 + o.port_offset)
-        } else {
-            "any free".into()
-        };
+        let port = if o.port_offset >= 0 { (33334 + o.port_offset).to_string() } else { "any free".into() };
         if self.batch {
-            self.note(&format!("EE-SIM games from {games}, ports {ports}"));
+            self.note(&format!("EE-SIM games from {games}, port {port}"));
         } else {
             self.note(&format!(
-                "EE-SIM seed {}, {} computers, cap {:.0} game s, ports {ports}",
+                "EE-SIM seed {}, {} computers, cap {:.0} game s, port {port}",
                 o.seed, o.computers, o.game_seconds
             ));
         }

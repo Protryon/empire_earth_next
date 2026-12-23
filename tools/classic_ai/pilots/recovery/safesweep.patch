@@ -1,0 +1,39 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4242,8 +4242,9 @@
+ --   above PUSH.back_pct percent of its strength twice running, when it lost PUSH.trend_pct of its strength in the
+ --   last trend_n looks with that enemy at half its strength or more, when it is under PUSH.bleed_pct of what it left
+---   with, or after PUSH.out_ms. Nothing known left to take: disbanded where it stands (the pool takes them home).
++--   with, or after PUSH.out_ms. At an empty destination the pool takes them home. An intact party may first
++--   search in pairs for the last opponent for up to PUSH.search_ms if home is quiet and it has no other leads.
+ -- Unit-level commands only (lib.groups: ai.move, ai.attack); the memory and the seen units only (no fog deviation).
+ M.PUSH = {start = 30 * 60000, check_ms = 10000, min = 20, max = 48, ratio = 200, keep_pct = 20, keep_min = 4,
+-          tower_k = 4, town_r = 30, gap_ms = 180000, out_ms = 900000, judge_ms = 4000, judge_r = 12, back_pct = 150,
++          tower_k = 4, town_r = 30, gap_ms = 180000, out_ms = 900000, search_ms = 150000, judge_ms = 4000, judge_r = 12, back_pct = 150,
+           trend_n = 5, trend_pct = 20, bleed_pct = 60, cover_max = 0}
+
+@@ -4347,5 +4348,5 @@
+ local function spread_out(view, a, g)
+     if view.era < ERA.bronze or view.threat_strength ~= 0 or #g.units < M.PUSH.min
+-            or #g.units < (g.push_n or 0) or (g.target or 0) <= 0 or G.over_share(700)
++            or #g.units ~= g.push_n or (g.target or 0) <= 0 or G.over_share(700)
+             or #ai.memory{player = g.target, limit = 1} > 0
+             or #ai.seen{player = g.target, limit = 1} > 0 then return false end
+@@ -4382,5 +4383,5 @@
+     a.search_start = (first + count) % #sites
+     g.manual = true
+-    g.search_end = view.time + 150000
++    g.search_end = view.time + M.PUSH.search_ms
+     print(string.format("classic_lua sweep.start id=%d enemy=%d sites=%d pairs=%d", g.id, g.target, #sites, count))
+     return true
+@@ -4406,5 +4407,9 @@
+         elseif g.task == "push" and g.state == "arrived" then
+             if g.search_end then
+-                if view.time < g.search_end and view.threat_strength == 0 and #g.units >= g.push_n then
++                -- A lone straggler is what the pairs are looking for. A town or
++                -- several armed opponents call for a fresh attack as a group.
++                if view.time < g.search_end and view.threat_strength == 0 and #g.units == g.push_n
++                        and #ai.seen{player = g.target, category = "building", limit = 1} == 0
++                        and #ai.seen{player = g.target, armed = true, limit = 3} < 3 then
+                     return
+                 end

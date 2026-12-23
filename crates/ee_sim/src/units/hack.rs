@@ -53,7 +53,7 @@ impl Request {
 #[cfg(not(test))]
 impl super::player::PlayerQuery for Request {
     type Output = (i32, Option<Placement>);
-    fn read(self, world: &crate::World, sender: u64) -> Self::Output {
+    fn read(self, world: &crate::World, sender: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit_type = self.class(|| {
             crate::world::PlayerView::from_world_handle(world, sender)
                 .map_or(0, |p| p.player().fields.mHackUnitClass as i32)

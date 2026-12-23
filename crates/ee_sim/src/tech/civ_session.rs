@@ -243,6 +243,8 @@ impl Application<'_> {
         if self.traits {
             if let Some(player) = self.player {
                 crate::tech::traits::apply(self.owner, player, true, sim_world);
+                let args = [sim_world.script_player(player)];
+                sim_world.announce(ee_data::mod_events::SimEvent::CivilizationApplied, &args);
             }
         }
     }
@@ -452,13 +454,7 @@ impl<'a> CivilizationEdit<'a> {
                         .get(unit as i32 as usize)
                         .copied()
                         .unwrap_or(0);
-                    if let Some(post) = HealthUpgrade::begin(
-                        world,
-                        upgrade,
-                        i64::from(unit as i32),
-                        value,
-                        PlayerHandle::opt_u64(player),
-                    ) {
+                    if let Some(post) = HealthUpgrade::begin(world, upgrade, i64::from(unit as i32), value, player) {
                         return Some(Resume::Health(post));
                     }
                 }
@@ -645,7 +641,7 @@ impl CivHost for Session<'_> {
         };
         let effect = assets.graphic_effects.get(id as u32);
         if effect != 0 {
-            assets.graphic_effects.load(self.owner, &assets.graphics, effect, true, false, sim_world);
+            assets.graphic_effects.load(self.owner, effect, true, false, sim_world);
             self.change_player(player, PlayerChange::Media(effect), sim_world);
         }
     }
@@ -654,12 +650,9 @@ impl CivHost for Session<'_> {
             .run(&GameGroups::for_owner(self.owner), sim_world);
     }
     fn camouflage(&mut self, player: i32, sim_world: &mut crate::World) {
-        crate::units::player_body::camouflage(
-            &mut GameGroups::for_owner(self.owner),
-            PlayerHandle::opt_u64(self.player(player, sim_world)),
-            true,
-            sim_world,
-        );
+        if let Some(player) = self.player(player, sim_world) {
+            crate::units::player_body::camouflage(&mut GameGroups::for_owner(self.owner), player, true, sim_world);
+        }
     }
 }
 
@@ -670,9 +663,9 @@ mod tests {
     use crate::tech::civ::{EeTechCivCategory, EeTechCivLevel};
     use crate::world::game_hooks::TestOwner;
     use crate::world::view_tests::FakeWorld;
-    use crate::world::{unit::Unit, unit_class::UnitClass, view::WorldRecords, WorldView};
+    use crate::world::{unit::Unit, unit_class::UnitClass, WorldView};
 
-    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> (PlayerHandle, WorldRecords) {
+    fn install(owner: &dyn GameWorld, header: &mut FakeWorld) -> PlayerHandle {
         let handle = owner.update(|world| {
             let id = PlayerId::new(2).unwrap();
             let mut player = Box::new(Player::new());
@@ -686,9 +679,8 @@ mod tests {
             world.player_key(id).unwrap()
         });
         let publication = WorldView::fixture(header).fixture_records();
-        let records = publication.records.clone();
         owner.update(|world| crate::world::game_hooks::GameSession::publish(world, publication));
-        (handle, records)
+        handle
     }
 
     #[test]
@@ -697,7 +689,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, records) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 25, ..Default::default() });
@@ -722,7 +714,7 @@ mod tests {
         assert!(owner
             .update(|w| {
                 header.lobby.mAllowCustomCivs = false;
-                records.replace_standalone_lobby_options(header.lobby);
+                w.set_published_lobby_options(header.lobby);
                 CivilizationEdit::new(w, player.into()).purchase(1, None, Charge::Accepted { fallback_custom: true })
             })
             .is_some());
@@ -740,7 +732,7 @@ mod tests {
         let mut player = Box::new(Player::new());
         player.rts.mPlayerID = 4;
         player.lists = Some(Box::default());
-        let buyer = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let buyer = world.register_unplaced_player(player);
         let ready = CivilizationEdit::new(&mut world, buyer.into())
             .purchase(1, None, Charge::Accepted { fallback_custom: true })
             .unwrap();
@@ -787,7 +779,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
@@ -825,7 +817,7 @@ mod tests {
         let owner: &dyn GameWorld = &cell;
         let mut header = FakeWorld::default();
         header.lobby.mAllowCustomCivs = true;
-        let (player, records) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let slot = PlayerId::new(2).unwrap();
         owner.update(|world| {
             let tables = world.tech_mut().civ_mut();
@@ -854,7 +846,7 @@ mod tests {
             assert_eq!(civ.mAvailablePoints, 0);
             civ.mUnchanged = true;
             header.lobby.mAllowCustomCivs = false;
-            records.replace_standalone_lobby_options(header.lobby);
+            world.set_published_lobby_options(header.lobby);
         });
         owner.update(|sim_world| accepted.advance(ChoiceStep::AfterEffects(first.buyer), sim_world)).unwrap();
         let second = accepted.pending.take().unwrap();
@@ -907,7 +899,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
@@ -945,7 +937,7 @@ mod tests {
         header.lobby.mAllowCustomCivs = true;
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         owner.update(|w| {
             let tables = w.tech_mut().civ_mut();
             tables.categories.push(EeTechCivCategory { mCost: 4, ..Default::default() });
@@ -1048,7 +1040,7 @@ mod tests {
         let old = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         let new = world.register_upgrade(crate::world::UnitClassUpgrade::new(Some(id)));
         player.objects.upgrades = vec![0, old];
-        let handle = PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let handle = world.register_unplaced_player(player);
         let changes = [CivApply { stat: K_CIV_STAT_ATTACK, mode: K_CIV_MODE_ADD, ..Default::default() }];
         let batch = civ_apply::StatBatch { units: &[1, 1, 1], value: LevelValue::Fixed(2.), changes: &changes };
         let mut walk = StatWalk { batch, active: None };
@@ -1076,7 +1068,7 @@ mod tests {
         let mut p = Box::new(Player::new());
         p.objects.upgrades = vec![0, old];
         p.objects.mSelectedGroup = Some(crate::ids::GroupId::from_parts(73, 1));
-        let handle = PlayerHandle::from_u64(w.register_unplaced_player(p)).unwrap();
+        let handle = w.register_unplaced_player(p);
         let changes = [
             K_CIV_STAT_ATTACK,
             K_CIV_STAT_ATTACK,
@@ -1128,7 +1120,7 @@ mod tests {
         let mut header = FakeWorld::default();
         let cell = TestOwner::default();
         let owner: &dyn GameWorld = &cell;
-        let (player, _) = install(owner, &mut header);
+        let player = install(owner, &mut header);
         let expected = owner.update(|w| {
             let class_id = ClassId::new(1);
             let mut class = UnitClass::new();

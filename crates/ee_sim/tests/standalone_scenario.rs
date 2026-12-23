@@ -13,7 +13,7 @@ use ee_sim::{
     units::player_kind::EeUnitsPlayerKindTag,
     world::{
         game_hooks::{GameSession, LoadQueue, WorldStore},
-        view::{PublishedWorld, WorldRead, WorldRecords},
+        view::PublishedWorld,
         Player,
     },
     World,
@@ -33,13 +33,9 @@ fn published(owner: &WorldStore) -> ee_sim::world::Header {
     owner.inspect(|world| world.published()).expect("published world")
 }
 
-fn publish(world: &mut World, header: &Header) -> PublishedWorld {
-    let publication = PublishedWorld::new(
-        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-        &world.shared,
-    );
-    GameSession::publish(world, publication.clone());
-    publication
+fn publish(world: &mut World, header: &Header) {
+    let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
+    GameSession::publish(world, publication);
 }
 
 #[test]
@@ -56,7 +52,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
     header.fields.mScenarioManager = original.to_raw() as usize;
     header.fields.mInCinematic = true;
-    let publication = publish(&mut world, &header);
+    publish(&mut world, &header);
     let owner = WorldStore::new(world);
     let shared = owner.shared();
 
@@ -64,13 +60,13 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = replacement.to_raw() as usize;
     header.fields.mInCinematic = false;
-    publication.records.replace_standalone_fields(header.fields);
+    owner.update(|world| world.world_record = header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
         panic!("expected a result after the dialog")
     };
-    assert!(!shared.clock.saved().mGameOver);
+    assert!(!owner.inspect(|world| world.saved_physics()).mGameOver);
     assert_eq!(owner.update(|world| check.resolve_offline(world)), 1);
-    assert!(shared.clock.saved().mGameOver);
+    assert!(owner.inspect(|world| world.saved_physics()).mGameOver);
 }
 
 #[test]
@@ -82,7 +78,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
     world.set_player(PlayerId::new(1).unwrap(), human);
 
     let store = world.scenario_mut();
@@ -109,10 +105,9 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     manager.fields.mIsMovingCamera = true;
     manager.messages.resize(2);
     manager.timed.entries.push(EeScenarioTimedEntry { mTime: 100, ..Default::default() });
-    let publication = publish(&mut world, &header);
+    publish(&mut world, &header);
     let owner = WorldStore::new(world);
-    let read = WorldRead::from_store(&owner, &publication);
-    let view = read.view().unwrap();
+    let time_of_day = || owner.inspect(|world| world.published().unwrap().of(world).fields().get().mTimeOfDay);
     let shared = owner.shared();
 
     owner.update(|world| world.storms.install_manager(1));
@@ -142,7 +137,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         owner.update(|sim_world| startup.apply(step, sim_world));
     }
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
-    assert_eq!(view.fields().get().mTimeOfDay, 0.75);
+    assert_eq!(time_of_day(), 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
         assert!(!manager.fields.mB234);
@@ -152,7 +147,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let header = published(&owner);
     let tick = || owner.update(|sim_world| run_offline_round(id, 1, header, &owner, &shared, 1., 0.1, sim_world));
     tick();
-    assert_eq!(view.fields().get().mTimeOfDay, 0.25);
+    assert_eq!(time_of_day(), 0.25);
     let first = owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
         assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (100., 0.));
@@ -189,8 +184,8 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = id.to_raw() as usize;
-        let publication = publish(&mut world, &header);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
+        publish(&mut world, &header);
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.saved_physics() });
         world.publish_clock();
         for slot in 1..=2 {
             let mut player = Box::<Player>::default();
@@ -198,17 +193,17 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             player.rts.mObserverMode = false;
             player.kind.mKind = EeUnitsPlayerKindTag::Human;
             player.saved.mEndOfGameCount = 1;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut player) as usize;
+            header.rts.mPlayers[slot as usize] = world.name_player(&mut player).raw();
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
-        publication.records.replace_standalone_rts(header.rts);
+        world.rts_record = header.rts;
         let owner = WorldStore::new(world);
         let shared = owner.shared();
         let header = published(&owner);
         let tick = || owner.update(|sim_world| run_offline_round(id, 1, header, &owner, &shared, 1., 0.1, sim_world));
         assert_eq!(tick(), 0);
-        assert!(!shared.clock.saved().mGameOver);
+        assert!(!owner.inspect(|world| world.saved_physics()).mGameOver);
         owner.update(|world| {
             assert_eq!(teams_ffi::count_in(world), 2);
             if scripted {
@@ -238,7 +233,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
                 assert_eq!(p.rts.mSeesAll, slot == 1);
             }
         });
-        assert!(shared.clock.saved().mGameOver);
+        assert!(owner.inspect(|world| world.saved_physics()).mGameOver);
     }
 }
 
@@ -283,7 +278,7 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     fields.set_rectangle(EeScenarioAreaRect { mLeft: 1., mRight: 3., mTop: 1., mBottom: 3. });
     store.manager_mut(active).unwrap().lists.list_mut(Areas).push(area);
     assert!(AreaCache::for_manager(&mut world, empty, 0).is_none());
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 10, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 10, ..world.saved_physics() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert_eq!(cache.center(), (2, 2));
     assert!(cache.contains_tile((3, 3)));
@@ -296,11 +291,11 @@ fn explicit_area_uses_the_installed_roster_map_and_tick_without_publication() {
     // 3000 unread ticks, even when a map slot disappears in the meantime.
     world.units_mut().get_mut(key).unwrap().rts.mTileX = 0;
     world.map_mut().unwrap().set_grid_slot(1, 2, None);
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 3009, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 3009, ..world.saved_physics() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert!(!cache.contains_unit(id));
     assert_eq!(cache.refresh_tiles(), (tiles, 3009));
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 6009, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 6009, ..world.saved_physics() });
     let mut cache = AreaCache::for_manager(&mut world, active, 0).unwrap();
     assert_eq!(cache.refresh_tiles(), (vec![(1, 1), (2, 1), (2, 2)], 6009));
 }
@@ -325,10 +320,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
     header.rts.mMap = published as usize;
-    let publication = PublishedWorld::new(
-        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-        &live.shared,
-    );
+    let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);
     let offline = WorldStore::default();
@@ -621,7 +613,7 @@ fn headerless_object_requires_visibility_same_continent_and_a_nearby_unit() {
     // A staged map must not opt into a standalone match merely because
     // the path manager has been installed. Its island excludes the source.
     session.update(|w| {
-        w.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..w.shared.clock.saved() });
+        w.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..w.saved_physics() });
         let mut installed = EeAStarCmRecord::new();
         installed.width = 4;
         installed.height = 4;
@@ -793,7 +785,7 @@ fn a_group_draw_can_replace_the_trigger_without_committing_to_its_successor() {
         human.rts.mObserverMode = false;
         human.kind.mKind = EeUnitsPlayerKindTag::Human;
         world.set_player(slot, human);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let original = store.new_element(Triggers);
@@ -857,7 +849,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
     use ee_sim::units::game_over::OfflineVictory;
     let mut world = World::new();
     world.set_standalone_rate(2, 1.);
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12_345, ..world.saved_physics() });
     world.restore_gameplay_seed(17);
     let local = PlayerId::new(1).unwrap();
     let mut human = Box::new(Player::new());
@@ -962,7 +954,7 @@ fn timed_ai_effects_use_the_session_clock_and_release_each_attack_draw() {
             assert_eq!((f.mUnitsPerBarracks, f.mBarracksMax), (5, 3));
         }
         assert_eq!(w.gameplay_seed(), expected.seed);
-        assert_eq!(w.shared.clock.saved().mGameTime, 14_345);
+        assert_eq!(w.saved_physics().mGameTime, 14_345);
         let store = w.scenario();
         let queue = store.manager(manager).unwrap().lists.list(Pending);
         let choices: Vec<_> =
@@ -1059,7 +1051,7 @@ fn campaign_dialogue_rearms_the_cinematic_exit_until_the_local_message_is_comple
     player.buckets[5].first = handle as usize;
     player.buckets[5].count = 1;
     world.set_player(slot, player);
-    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
+    world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
     let store = world.scenario_mut();
     let id = store.new_manager();
     let speaker = store.new_element(Objects);
@@ -1284,7 +1276,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     human.rts.mObserverMode = false;
     human.kind.mKind = EeUnitsPlayerKindTag::Human;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut human) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut human).raw();
     world.set_player(PlayerId::new(1).unwrap(), human);
     world.storms.install_manager(1);
     world.publish_clock();
@@ -1315,7 +1307,7 @@ fn a_weather_projection_can_replace_the_next_timed_cycle_change() {
     support_session::update(&owner, |sim_world| {
         run_offline_round(id, 1, sim_world.published().unwrap(), &owner, &shared, 1., 0.1, sim_world)
     });
-    assert!(shared.clock.saved().mTimeOfDayRuns);
+    assert!(owner.store.inspect(|world| world.saved_physics()).mTimeOfDayRuns);
     owner.store.inspect(|world| {
         assert!(world.scenario().manager(id).unwrap().timed.entries.is_empty());
         let effect = world.scenario().element(next).unwrap().as_effect().unwrap();

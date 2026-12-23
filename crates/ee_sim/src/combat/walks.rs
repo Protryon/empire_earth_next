@@ -6,9 +6,7 @@
 //! The next candidate's links and fields always come from the current World.
 
 use crate::combat::ceil;
-
-/// An opaque C++ object (a unit, a tile node); 0 is none.
-pub type EeCombatHandle = u64;
+use crate::ids::UnitHandle;
 
 // ---- EEIsLineToUnitBlocked
 
@@ -132,17 +130,17 @@ pub struct EeCombatAreaIn {
     pub radius: f32,
     /// the damaging class's (the launcher's) `mFriendlyDamageFactor`
     pub friendly_factor: f32,
-    /// the direct target's complex unit (counted as hit already), or 0 (a `EeCombatHandle`)
-    pub target: u64,
+    /// the direct target's complex unit (counted as hit already)
+    pub target: Option<UnitHandle>,
 }
 
 /// One uninterrupted read up to the next hit.
 pub(super) trait AreaRead {
-    fn occupants(&self, x: i32, y: i32) -> Vec<EeCombatHandle>;
-    fn parent(&self, unit: EeCombatHandle) -> EeCombatHandle;
-    fn distance(&self, unit: EeCombatHandle) -> f32;
-    fn targetable(&self, unit: EeCombatHandle) -> bool;
-    fn same_player(&self, unit: EeCombatHandle) -> bool;
+    fn occupants(&self, x: i32, y: i32) -> Vec<UnitHandle>;
+    fn parent(&self, unit: UnitHandle) -> Option<UnitHandle>;
+    fn distance(&self, unit: UnitHandle) -> f32;
+    fn targetable(&self, unit: UnitHandle) -> bool;
+    fn same_player(&self, unit: UnitHandle) -> bool;
 }
 
 /// Scan columns before rows. The direct target is already accounted for.
@@ -151,11 +149,11 @@ pub(super) struct AreaScan {
     next_tile: Option<[i32; 2]>,
     top: i32,
     end: [i32; 2],
-    occupants: std::vec::IntoIter<u64>,
+    occupants: std::vec::IntoIter<UnitHandle>,
     radius_squared: f32,
     friendly: bool,
-    target: u64,
-    pub(super) victims: Vec<u64>,
+    target: Option<UnitHandle>,
+    pub(super) victims: Vec<UnitHandle>,
 }
 
 impl AreaScan {
@@ -175,12 +173,11 @@ impl AreaScan {
         }
     }
 
-    pub(super) fn next(&mut self, map: &impl AreaRead) -> Option<u64> {
+    pub(super) fn next(&mut self, map: &impl AreaRead) -> Option<UnitHandle> {
         loop {
             for handle in self.occupants.by_ref() {
-                let unit = map.parent(handle);
-                if unit == 0
-                    || unit == self.target
+                let Some(unit) = map.parent(handle) else { continue };
+                if Some(unit) == self.target
                     || self.victims.contains(&unit)
                     || map.distance(unit) > self.radius_squared
                     || !map.targetable(unit)
@@ -244,13 +241,13 @@ pub struct RegionCandidate {
 pub trait TargetHost {
     fn screen(
         &mut self,
-        unit: EeCombatHandle,
+        unit: Option<UnitHandle>,
         area: &EeCombatFindTargetIn,
         sim_world: &mut crate::World,
     ) -> Option<RegionCandidate>;
     /// Recheck eligibility after the region walk, including the ignored list
     /// whose expired entries may be removed during this call.
-    fn eligible(&mut self, unit: EeCombatHandle, skip_kind: bool, sim_world: &mut crate::World) -> bool;
+    fn eligible(&mut self, unit: Option<UnitHandle>, skip_kind: bool, sim_world: &mut crate::World) -> bool;
 }
 
 /// `EEUUGetUnitsInArea`: the units of the area's unit regions (column by column, each region from its back) whose
@@ -261,7 +258,7 @@ pub fn units_in_area(
     regions: &super::regions::EeCombatUnitRegions,
     host: &mut impl TargetHost,
     sim_world: &mut crate::World,
-) -> Vec<EeCombatHandle> {
+) -> Vec<Option<UnitHandle>> {
     let mut out = Vec::new();
     let (left, top, right, bottom) = regions.rect(i.left, i.top, i.right, i.bottom);
     let mut multiple = false;
@@ -288,7 +285,7 @@ pub fn units_in_area(
 /// animal that did not attack the unit), not of a kind-6 technology, targetable, no foundation, seen, not a part
 /// left out, of a class the unit attacks and not ignored. Returns its index.
 pub fn choose_target(
-    candidates: &[EeCombatHandle],
+    candidates: &[Option<UnitHandle>],
     skip_kind: bool,
     host: &mut impl TargetHost,
     sim_world: &mut crate::World,

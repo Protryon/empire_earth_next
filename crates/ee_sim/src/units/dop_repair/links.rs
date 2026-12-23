@@ -318,7 +318,8 @@ impl RecordUpdate for Resource {
         match self {
             Self::Gathered => {
                 let handle = resource.as_handle();
-                crate::units::step::UnitStep::for_tick(world, target).acquire_resource(handle);
+                crate::units::step::UnitStep::for_tick(world, target)
+                    .acquire_resource(crate::ids::UnitHandle::from_u64(handle));
             }
             Self::Last => {
                 let units = world.units_mut();
@@ -566,7 +567,7 @@ mod tests {
         player.rts.mPlayerID = 1;
         let mut header = FakeWorld::default();
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+        header.rts.mPlayers[1] = world.name_player(&mut player).raw();
         let saved = 0x0100_0001;
         let mut resource = Box::new(Unit::new(true));
         resource.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;

@@ -1,6 +1,6 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
@@ -81,7 +81,7 @@ impl LiveTick<'_> {
 }
 impl LiveUpdate<'_> {
     fn by_handle(&self) -> UnitQueries {
-        UnitQueries { unit: self.queries.unit.handle, class: self.queries.class }
+        UnitQueries { unit: UnitHandle::from_u64(self.queries.unit.handle), class: self.queries.class }
     }
 
     fn note(&self, op: i32, a: i64, b: i64, world: &crate::World) {
@@ -236,8 +236,9 @@ impl TickData for LiveTick<'_> {
             self.world.unit_notes().update(55, i64::from(resource), 1);
         }
         let id = self.queries.resolve(self.world).unit().and_then(|u| u.rts.mPlayer);
-        let player = crate::units::rec::player_handle_in(self.world, id);
-        crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
+        if let Some(player) = id.and_then(|id| self.world.player_key(id)) {
+            crate::units::player_kind::add_resource_in(self.world, player, resource, 1);
+        }
     }
     fn record_farm_food(&mut self) {
         self.timer_note(56);
@@ -351,14 +352,14 @@ impl UpdateSteps for LiveUpdate<'_> {
         self.note(45, 0, 0, sim_world);
         crate::units::cu_world::release_conversion_effect(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }
     fn start_production(&mut self, sim_world: &mut crate::World) {
         crate::units::cu_body::start_production(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            self.queries.unit.handle,
+            crate::ids::UnitHandle::from_u64(self.queries.unit.handle),
             sim_world,
         );
     }

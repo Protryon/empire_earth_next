@@ -6,14 +6,16 @@
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use crate::net::handles::{status_code, NetError};
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::RecPlay;
 use ee_base::fs;
+use ee_net_tcp::plugin::ProtocolError;
 
 /// A file: the record's number.
 type File = usize;
@@ -49,8 +51,6 @@ struct Shared {
     threads: Mutex<HashMap<usize, JoinHandle<()>>>,
     /// a thread found the Rust off the record: every waiter gives up
     failed: AtomicBool,
-    lag: Mutex<Option<Weak<LagLoss<Replay>>>>,
-    rec: Mutex<Option<Weak<RecPlay<Replay>>>>,
 }
 
 #[derive(Clone)]
@@ -98,6 +98,18 @@ impl Replay {
         if line != want {
             self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
         }
+        self.answer()
+    }
+    /// An op whose last argument the Rust does not pass.
+    fn op_starting(&self, args: String) -> String {
+        let want = format!("op {args}");
+        let line = self.pop();
+        if !line.starts_with(&want) {
+            self.fail(format!("the record has `{line}`, the Rust made `{want}`"));
+        }
+        self.answer()
+    }
+    fn answer(&self) -> String {
         loop {
             let line = self.pop();
             if let Some(answer) = line.strip_prefix("= ") {
@@ -109,6 +121,14 @@ impl Replay {
     }
     fn num(&self, args: String) -> i64 {
         self.op(args).parse().unwrap()
+    }
+}
+
+/// The callback's number in the records (1 is the lag simulator's send).
+fn delivery_code(from: Delivery) -> u32 {
+    match from {
+        Delivery::Received => 0,
+        Delivery::Played => 2,
     }
 }
 
@@ -126,10 +146,7 @@ impl QHost for Replay {
     fn record_cut_short(&self, line: u32) {
         self.verify(1, line);
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {
@@ -145,9 +162,9 @@ impl QHost for Replay {
         self.num(format!("7 e{e}"));
     }
     fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
-        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
+        recorded::wait(self.num(format!("8 e{e} {timeout}")))
     }
-    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
+    fn thread_new(&self, kind: u32, body: ThreadBody) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
@@ -155,13 +172,7 @@ impl QHost for Replay {
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
             host.wait_for(k);
-            if kind == THREAD_LAG {
-                let l = host.0.lag.lock().unwrap().as_ref().unwrap().upgrade().unwrap();
-                l.lag_thread();
-            } else {
-                let r = host.0.rec.lock().unwrap().as_ref().unwrap().upgrade().unwrap();
-                r.playback_thread();
-            }
+            body();
             let end = host.pop();
             if end != "end" {
                 host.fail(format!("`{end}` where the thread ended"));
@@ -171,7 +182,7 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
+        (r == "0").then_some(k)
     }
     fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
@@ -202,8 +213,15 @@ impl QHost for Replay {
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         id(&self.op(format!("16 {}", data.map_or("null".to_string(), hex))))
     }
-    fn deliver(&self, kind: u32, m: Msg) -> i32 {
-        self.num(format!("17 {kind} m{m}")) as i32
+    fn deliver(&self, from: Delivery, m: Msg) {
+        self.num(format!("17 {} m{m}", delivery_code(from)));
+    }
+    fn send(&self, m: Msg) -> Result<(), NetError> {
+        match self.num(format!("17 1 m{m}")) {
+            0 => Ok(()),
+            7 => Err(NetError::Protocol(ProtocolError::WouldBlock)),
+            other => self.fail(format!("a send answered {other}")),
+        }
     }
     fn file_create(&self, f: File) -> fs::Result<()> {
         fs::Error::check(self.num(format!("18 f{f}")) as i32)
@@ -223,11 +241,11 @@ impl QHost for Replay {
     fn file_write_u32(&self, f: File, value: u32) -> fs::Result<()> {
         fs::Error::check(self.num(format!("23 f{f} {value}")) as i32)
     }
-    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
-        let answer = self.op(format!("24 f{f} {value}"));
+    fn file_read_u32(&self, f: File) -> fs::Result<u32> {
+        // (the record also has what the original's variable held before)
+        let answer = self.op_starting(format!("24 f{f} "));
         let (r, v) = answer.split_once(' ').unwrap();
-        *value = v.parse().unwrap();
-        fs::Error::check(r.parse().unwrap())
+        fs::Error::check(r.parse().unwrap()).map(|()| v.parse().unwrap())
     }
     fn file_read(&self, f: File, buf: &mut [u8]) -> fs::Result<usize> {
         let answer = self.op(format!("25 f{f} {}", buf.len()));
@@ -253,8 +271,6 @@ fn replay(lines: Vec<String>) {
         turn: Condvar::new(),
         threads: Mutex::new(HashMap::new()),
         failed: AtomicBool::new(false),
-        lag: Mutex::new(None),
-        rec: Mutex::new(None),
     }));
     ME.with(|m| m.set(0));
     let mut lag: Option<Arc<LagLoss<Replay>>> = None;
@@ -279,8 +295,6 @@ fn replay(lines: Vec<String>) {
                 l.disable_send_loss();
                 let r = Arc::new(RecPlay::new(host.clone()));
                 r.pass_mode();
-                *host.0.lag.lock().unwrap() = Some(Arc::downgrade(&l));
-                *host.0.rec.lock().unwrap() = Some(Arc::downgrade(&r));
                 lag = Some(l);
                 rec = Some(r);
                 expect_ret(&host, 0);
@@ -296,16 +310,16 @@ fn replay(lines: Vec<String>) {
             }
             ["run"] | ["pass", _] => {}
             ["ll", "process", m] => {
-                let r = lag.as_ref().unwrap().process(msg(m));
-                expect_ret(&host, r as i64);
+                lag.as_ref().unwrap().process(msg(m));
+                expect_ret(&host, 0);
             }
             ["ll", "send", m] => {
                 let r = lag.as_ref().unwrap().send(msg(m));
-                expect_ret(&host, r as i64);
+                expect_ret(&host, status_code(r).into());
             }
             ["ll", "enablelag", a, b] => {
                 let l = lag.as_ref().unwrap();
-                l.enable_lag(0, a.parse().unwrap(), b.parse().unwrap());
+                l.enable_lag(a.parse().unwrap(), b.parse().unwrap());
                 expect_ret(&host, 0);
             }
             ["ll", "disablelag", f] => {
@@ -328,26 +342,26 @@ fn replay(lines: Vec<String>) {
                 expect_ret(&host, 0);
             }
             ["rp", "pass"] => {
-                let r = rec.as_ref().unwrap().pass_mode();
-                expect_ret(&host, r as i64);
+                rec.as_ref().unwrap().pass_mode();
+                expect_ret(&host, 0);
             }
             ["rp", "record", f] => {
                 let r = rec.as_ref().unwrap().record_mode_file(id(f));
                 expect_ret(&host, r.err().map_or(0, fs::Error::code) as i64);
             }
             ["rp", "recordnet"] => {
-                let r = rec.as_ref().unwrap().record_mode_network();
-                expect_ret(&host, r as i64);
+                rec.as_ref().unwrap().record_mode_network();
+                expect_ret(&host, 0);
             }
             ["rp", "play", f] => {
                 let r = rec.as_ref().unwrap();
-                let started = r.playback_mode_file(&**r as *const RecPlay<Replay> as usize, id(f));
+                let started = r.playback_mode_file(id(f));
                 // the original's creation result: kErrorFailed when the thread did not start
                 expect_ret(&host, if started { 0 } else { 9 });
             }
             ["rp", "playnet"] => {
-                let r = rec.as_ref().unwrap().playback_mode_network();
-                expect_ret(&host, r as i64);
+                rec.as_ref().unwrap().playback_mode_network();
+                expect_ret(&host, 0);
             }
             ["rp", "toggle", kind] => {
                 let r = rec.as_ref().unwrap();
@@ -433,8 +447,7 @@ impl QHost for Plain {
     fn verify(&self, _unit: u32, line: u32) {
         self.log(format!("verify {line}"));
     }
-    fn fpu_start(&self) {}
-    fn fpu_check(&self) {}
+    fn round_to_nearest(&self) {}
     fn event_new(&self) -> usize {
         1
     }
@@ -446,7 +459,9 @@ impl QHost for Plain {
     fn event_wait(&self, _e: &usize, _timeout: u32) -> Wait {
         Wait::Set
     }
-    fn thread_new(&self, _kind: u32, _obj: usize) -> Option<usize> {
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<usize> {
+        // (a thread that runs on and does nothing: a body dropped is a thread that did not start)
+        std::mem::forget(body);
         Some(9)
     }
     fn thread_name(&self, _t: &usize, name: &str) {
@@ -470,9 +485,12 @@ impl QHost for Plain {
         self.log(format!("message {}", hex(data.unwrap())));
         0
     }
-    fn deliver(&self, kind: u32, m: Msg) -> i32 {
-        self.log(format!("deliver {kind} {m}"));
-        0
+    fn deliver(&self, from: Delivery, m: Msg) {
+        self.log(format!("deliver {} {m}", delivery_code(from)));
+    }
+    fn send(&self, m: Msg) -> Result<(), NetError> {
+        self.log(format!("deliver 1 {m}"));
+        Ok(())
     }
     fn file_create(&self, f: File) -> fs::Result<()> {
         self.file(format!("create {f}"))
@@ -491,13 +509,12 @@ impl QHost for Plain {
     fn file_write_u32(&self, _f: File, value: u32) -> fs::Result<()> {
         self.file(format!("write32 {value}"))
     }
-    fn file_read_u32(&self, f: File, value: &mut u32) -> fs::Result<()> {
+    fn file_read_u32(&self, f: File) -> fs::Result<u32> {
         let mut bytes = [0; 4];
         match self.file_read(f, &mut bytes) {
-            Ok(4) => *value = u32::from_le_bytes(bytes),
-            _ => return Err(fs::Error::EndOfFile),
+            Ok(4) => Ok(u32::from_le_bytes(bytes)),
+            _ => Err(fs::Error::EndOfFile),
         }
-        Ok(())
     }
     fn file_read(&self, _f: File, buf: &mut [u8]) -> fs::Result<usize> {
         self.0.reads.lock().unwrap().push(buf.len());
@@ -512,8 +529,8 @@ impl QHost for Plain {
 #[test]
 fn lagged_messages_sort_after_equal_times() {
     let host = Plain::default();
-    let l = LagLoss::new(host.clone());
-    l.enable_lag(0, 50, 50);
+    let l = Arc::new(LagLoss::new(host.clone()));
+    l.enable_lag(50, 50);
     *host.0.clock.lock().unwrap() = 100;
     l.process(1);
     *host.0.clock.lock().unwrap() = 90;
@@ -530,10 +547,10 @@ fn the_loss_roll_is_the_original_expression() {
     *host.0.clock.lock().unwrap() = 1;
     let l = LagLoss::new(host.clone());
     l.enable_send_loss(1.13);
-    l.send(5);
+    assert_eq!(l.send(5), Ok(()));
     l.enable_send_loss(1.12);
     // the second draw is far larger: sent
-    l.send(6);
+    assert_eq!(l.send(6), Ok(()));
     let ops = host.0.ops.lock().unwrap().clone();
     assert_eq!(ops, vec!["deref 5", "deliver 1 6"]);
 }
@@ -568,9 +585,9 @@ fn a_record_that_ends_early_ends_the_playback() {
     for length in 0..=whole.len() {
         let host = Plain::default();
         *host.0.content.lock().unwrap() = whole[..length].to_vec();
-        let r = RecPlay::new(host.clone());
-        r.playback_mode_file(0, 4);
-        assert_eq!(r.playback_thread(), 0);
+        let r = Arc::new(RecPlay::new(host.clone()));
+        r.playback_mode_file(4);
+        r.playback_thread();
         // a message whose size is there is passed on, whole or not
         let messages = usize::from(length >= 12) + usize::from(length >= 23);
         let ops = host.0.ops.lock().unwrap().clone();
@@ -584,9 +601,9 @@ fn a_record_that_ends_early_ends_the_playback() {
 fn a_records_size_is_read_in_pieces() {
     let host = Plain::default();
     *host.0.content.lock().unwrap() = [&[0; 8][..], &[0xff; 4], &[1; 70_000]].concat();
-    let r = RecPlay::new(host.clone());
-    r.playback_mode_file(0, 4);
-    assert_eq!(r.playback_thread(), 0);
+    let r = Arc::new(RecPlay::new(host.clone()));
+    r.playback_mode_file(4);
+    r.playback_thread();
     assert_eq!(*host.0.reads.lock().unwrap(), [4, 4, 4, 1 << 16, 1 << 16, 4]);
 }
 

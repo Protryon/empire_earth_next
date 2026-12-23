@@ -274,7 +274,7 @@ impl Members {
             return;
         }
         if let Some(Action::Fanatic { unit, notice }) = &mut self.action {
-            *notice = crate::units::cu_world::go_fanatic(world, *unit);
+            *notice = crate::units::cu_world::go_fanatic(world, crate::ids::UnitHandle::from_u64(*unit));
             return;
         }
         let Some(Action::Run(step)) = &self.action else { return };
@@ -285,13 +285,7 @@ impl Members {
             quote.credit(world);
         }
         if let Some(UnitCommand::Disband { player, source, fraction }) = step.command {
-            crate::units::player_econ::game::refund_in(
-                world,
-                PlayerHandle::opt_u64(player),
-                source.technology,
-                source.kind,
-                fraction,
-            );
+            crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
             const DISBAND_EMITTER: u32 = 0xbc;
             let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
             world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect as u64, true));

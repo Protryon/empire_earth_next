@@ -1,0 +1,10 @@
+seed,seat,policy,from_ms,through_ms,first_order_ms,priests,targets,posted,towers,targeted_swaps,conversion_checks,conversion_orders,conversion_refused,now_ours,order_price,unknown_price,other_ends,spell_checks,spell_orders,spell_refused,spell_spent,post_checks,orders_to_towers,after_post,swaps,joined,joined_price,joined_unknown,left,left_price,left_unknown
+796,2,control,7260206,8880032,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+796,2,holdold,7260206,8880032,8098163,3,4,0,0,3,0,4,0,3,315,0,1,0,0,0,0,0,0,0,9,3,315,0,0,0,0
+796,2,slowold,7260206,8880032,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,1,105,0,0,0,0
+801,1,control,6840401,8580041,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+801,1,holdold,6840401,8580041,7336358,13,33,0,0,20,0,35,0,20,1745,0,15,0,0,0,0,0,0,0,27,21,1850,0,0,0,0
+801,1,slowold,6840401,8580041,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,8,1,70,0,0,0,0
+804,2,control,6120491,8820011,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+804,2,holdold,6120491,8820011,7392275,1,2,0,0,0,0,2,0,0,0,0,2,0,0,0,0,0,0,0,27,0,0,0,0,0,0
+804,2,slowold,6120491,8820011,,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,43,0,0,0,0,0,0

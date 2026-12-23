@@ -11,7 +11,7 @@ use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::qhost::FileAccess;
-use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
+use ee_sim::netmsg::ffi::{ee_netmsg_message_kind, EE_NETMSG_KIND_ENGINE, EE_NETMSG_KIND_GAME};
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
 
@@ -139,11 +139,11 @@ pub fn counts_towards_throttle(m: usize) -> bool {
 }
 
 /// `GetSendToAllAndWaitMessageID(out)`.
-pub fn s2aw_id(m: usize, out: &mut u32) -> bool {
+pub fn s2aw_id(m: usize) -> Option<u32> {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m, out),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m, out),
-        _ => false,
+        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m),
+        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m),
+        _ => None,
     }
 }
 
@@ -210,7 +210,7 @@ pub(super) fn is_defined(kind: u8) -> bool {
         ffi::ee_netmsg_class_of_type, ne_records::ee_netmsg_ne_type, records::ee_netmsg_record_class,
     };
     match kind {
-        0x20..=0x3c => ee_netmsg_ne_type(kind).class_id != u32::MAX,
+        0x20..=0x3a => ee_netmsg_ne_type(kind).class_id != u32::MAX,
         0x41..=0xfd => {
             crate::gamecpp::msg_objs::builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind))
         }
@@ -221,7 +221,7 @@ pub(super) fn is_defined(kind: u8) -> bool {
 /// Select the factory from the type byte within the received packet. A type that names no message gives 0.
 pub(super) fn convert_memory(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
     match data.get(1) {
-        Some(0x20..=0x3c) => super::netrecord::build(data, recording),
+        Some(0x20..=0x3a) => super::netrecord::build(data, recording),
         Some(0x41..=0xfd) => {
             let message = crate::gamecpp::msg_objs::ee_gamecpp_msg_build(data);
             if let Some(recording) = recording {
@@ -238,51 +238,22 @@ pub(crate) fn value(m: usize, i: u32) -> usize {
     super::netrecord::value(m, i)
 }
 
-/// `AddPlayerInput(input)`.
-pub(crate) fn add_input(m: usize, input: usize) -> i32 {
+/// `AddPlayerInput(input)`: whether it had room.
+pub(crate) fn add_input(m: usize, input: usize) -> bool {
     super::netrecord::add_player_input(m, input)
 }
 
-/// The transfer message's (fixed) size (`NEMRecord::XferExportSize`).
-pub(crate) fn xfer_export_size() -> u32 {
-    ee_netmsg_fixed_size(ee_netmsg_ne_type(NEMessageID::kNetMessageXferMessage as u8).class_id)
-}
-
 /// The caller owns returned bytes and keeps the handle alive through the callback.
-pub(crate) fn message_io(
-    owner: &'static crate::sim_world::WorldCell,
-    recording: std::sync::Arc<ee_sim::app::capture::Recording>,
-    closing: crate::sim_world::Closing,
-) -> MessageIo {
+pub(crate) fn message_io(recording: std::sync::Arc<ee_sim::app::capture::Recording>) -> MessageIo {
     MessageIo {
         export: export_msg_bytes,
         import: Box::new(move |data| convert_memory(data, Some(&recording))),
         make_fixed,
         wait_id: s2aw_id,
         player_input: super::netrecord::player_input,
-        import_transfer,
-        transfer_data,
-        set_transfer_data: copy_xfer_block,
-        create_transfer_file: Box::new(move |name, size| {
-            let create = |world: &mut ee_sim::World| crate::gamecpp::server::create_transfer_file(name, size, world);
-            owner.command_until(&closing, create).flatten()
-        }),
-        file_name: |file| {
-            let name = file.file_name();
-            let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
-            name[..end].to_vec()
-        },
         file_write: |mut file, data| file.write_bytes(data),
         file_read: |mut file, buf| file.read_bytes(buf),
         file_read_u32: |mut file| file.read_u32(),
-    }
-}
-
-fn import_transfer(data: &[u8]) -> usize {
-    if data.get(1) == Some(&(NEMessageID::kNetMessageXferMessage as u8)) {
-        super::netrecord::build(data, None)
-    } else {
-        0
     }
 }
 
@@ -319,25 +290,6 @@ pub fn export_msg_bytes(msg: usize) -> Vec<u8> {
         bytes.truncate(used as usize);
         bytes
     })
-}
-
-fn with_xfer_block<R>(msg: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
-    let t = message_type(msg);
-    assert_eq!(t, NEMessageID::kNetMessageXferMessage as u8);
-    let size = ee_sim::netmsg::ne_records::ee_netmsg_ne_field(t, 2).size;
-    super::netrecord::with_field(msg, (2, size as usize), f)
-}
-
-/// Copy into the transfer block, retaining the padding after a short final chunk.
-pub fn copy_xfer_block(msg: usize, data: &[u8]) {
-    if !data.is_empty() {
-        with_xfer_block(msg, |block| block[..data.len()].copy_from_slice(data));
-    }
-}
-
-/// The receive loop may release the record as soon as it has copied the block.
-pub(super) fn transfer_data(msg: usize) -> Vec<u8> {
-    with_xfer_block(msg, |block| block.to_vec())
 }
 
 /// The queues' messages and record files; their clocks, events and threads are the engine's own.
@@ -377,10 +329,7 @@ mod tests {
     use ee_net::net::qhost::QHost;
 
     fn queue() -> QueueAdapter {
-        QueueAdapter {
-            services: Box::new(GameQueue),
-            io: message_io(crate::sim_world::cell(), Default::default(), Default::default()),
-        }
+        QueueAdapter { services: Box::new(GameQueue), io: message_io(Default::default()) }
     }
 
     #[test]
@@ -389,7 +338,7 @@ mod tests {
         let session = Arc::new(ee_sim::world::game_hooks::SharedWorld::default());
         let recording = Arc::downgrade(&session.recording);
         let retired = Arc::downgrade(&session);
-        let io = message_io(crate::sim_world::cell(), session.recording.clone(), Default::default());
+        let io = message_io(session.recording.clone());
         drop(session);
         assert!(retired.upgrade().is_none());
         assert!(recording.upgrade().is_some());
@@ -414,7 +363,6 @@ mod tests {
         q.msg_dereference(original);
         assert_eq!(q.msg_from_bytes(None), 0);
         assert_eq!(q.msg_from_bytes(Some(&[])), 0);
-        assert_eq!((q.io.import_transfer)(&wire), 0);
         let copy = q.msg_from_bytes(Some(&wire));
         assert_ne!(copy, 0);
         assert_eq!((q.io.export)(copy), wire);
@@ -422,28 +370,14 @@ mod tests {
     }
 
     #[test]
-    fn transfer_import_and_file_writes_use_only_the_valid_bytes() {
+    fn a_record_file_reads_back_what_was_written() {
         let q = queue();
-        let kind = NEMessageID::kNetMessageXferMessage as u8;
-        let msg = (q.io.make_fixed)(kind, &[1, 3]);
-        (q.io.set_transfer_data)(msg, b"abcxxxx");
-        let wire = (q.io.export)(msg);
-        q.msg_dereference(msg);
-        assert_eq!((q.io.import_transfer)(&wire[..wire.len() - 1]), 0);
-        let received = (q.io.import_transfer)(&wire);
-        assert_ne!(received, 0);
-        let n = value(received, 1);
-        assert_eq!(n, 3);
-        let data = (q.io.transfer_data)(received);
-        q.msg_dereference(received);
         let file = crate::gamecpp::persistent::MemFile::new(32, 1);
         assert_eq!(q.file_write_u32(file.handle(), 0x12345678), Ok(()));
-        assert_eq!((q.io.file_write)(file.handle(), &data[..n]), Ok(3));
+        assert_eq!((q.io.file_write)(file.handle(), b"abc"), Ok(3));
         assert_eq!(file.handle().length(), Ok(7));
         crate::gamecpp::mem_file_rewind(file.handle());
-        let mut number = 0;
-        assert_eq!(q.file_read_u32(file.handle(), &mut number), Ok(()));
-        assert_eq!(number, 0x12345678);
+        assert_eq!(q.file_read_u32(file.handle()), Ok(0x12345678));
         let mut out = [0; 3];
         assert_eq!(q.file_read(file.handle(), &mut out), Ok(out.len()));
         assert_eq!(&out, b"abc");

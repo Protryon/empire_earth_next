@@ -1,153 +1,294 @@
 //! The campaign scenario select and scenario intro forms' host over the C++ calls (`scenario_screens.rs`;
 //! `UI Events/EEScreens.cpp`), their state and the intro's control-event table.
-// `c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the host's `u32` stay
-#![allow(clippy::unnecessary_cast)]
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
-use crate::menu::menus_ffi::Form;
+use ee_sim::World;
+
+use crate::iced_ui::nav::Model;
+use crate::menu::menus_ffi::{model_backdrop_file, model_set_backdrop, on_model, pick_on_model, Form};
 use crate::menu::scenario_screens::*;
 use crate::ui_host::{
     game_calls,
-    game_cpp::{Ffi, IntroFlag},
+    game_cpp::{Cpp, EeScreensShimText, Ffi, IntroFlag},
+    game_texts, game_view, texts_calls,
 };
+use crate::ui_runtime::ui_objects_ffi;
 
-/// The intro's briefing sound (the UI thread's; locked only around its own reads and writes).
-static SCENARIO_SCREENS: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
-
-/// One of the two forms' events; false for another form's.
-pub(crate) fn dispatch(_host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
-    is_scenario_event(event)
-        && crate::menu::scenario_screens::dispatch(&mut Form::model(), &SCENARIO_SCREENS, event, sim_world)
+thread_local! {
+    /// The intro's briefing sound (the UI thread's; borrowed only around its own reads and writes).
+    static SCENARIO_SCREENS: RefCell<ScenarioScreens> = const { RefCell::new(ScenarioScreens::new()) };
 }
 
-impl ScenarioHost for Form {
-    fn show_single_player(&mut self, world: &mut ee_sim::World) {
+/// One of the two forms' events; false for another form's.
+pub(crate) fn dispatch(_host: &mut Form, event: u32, world: &mut World) -> bool {
+    is_scenario_event(event)
+        && SCENARIO_SCREENS
+            .with(|state| crate::menu::scenario_screens::dispatch(&mut Form::model(), state, event, world))
+}
+
+/// `f` on the campaign scenario select screen's model.
+fn select<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
+    on_model(SC_FORM_SELECT, f)
+}
+
+/// `f` on the scenario intro screen's model.
+fn intro<R: Default>(f: impl FnOnce(&mut Model) -> R) -> R {
+    on_model(SC_FORM_INTRO, f)
+}
+
+impl CampaignView for Form {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
+    }
+    fn difficulty(&mut self, _: &World) -> u32 {
+        game_view::difficulty(&mut Ffi).cast_unsigned()
+    }
+    fn all_open(&mut self, _: &World) -> bool {
+        game_view::all_scenarios_open(&mut Ffi)
+    }
+    fn scenarios(&mut self, _: &mut World) -> Vec<Vec<u8>> {
+        texts_calls::campaign_scenarios(&mut Ffi)
+    }
+    fn completed(&mut self, world: &mut World) -> Vec<Vec<u8>> {
+        texts_calls::completed_scenarios(&mut Ffi, world)
+    }
+    fn progress(&mut self, completed: usize, scenarios: usize) -> Vec<u8> {
+        texts_calls::campaign_progress(&mut Ffi, completed, scenarios)
+    }
+    fn description(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_description(&mut Ffi)
+    }
+}
+
+impl CampaignHost for Form {
+    fn show_difficulty(&mut self) {
+        select(|m| m.set_display_mode(SC_CS_DIFFICULTY, 1));
+        select(|m| m.set_display_mode(SC_CS_DIFFICULTY_LABEL, 1));
+    }
+    fn set_trigger(&mut self, control: u32, trigger: CampaignTrigger, event: u32) {
+        // (a button's press is the iced screen's)
+        if trigger == CampaignTrigger::SelectionChanged {
+            select(|m| m.set_selection_event(control, event));
+        }
+    }
+    fn clear_scenarios(&mut self) {
+        select(|m| m.list_clear(SC_CS_SCENARIOS));
+    }
+    fn append_scenario(&mut self, text: &[u8]) {
+        select(|m| m.list_append(SC_CS_SCENARIOS, text));
+    }
+    fn scenario_count(&mut self) -> u32 {
+        select(|m| m.list_count(SC_CS_SCENARIOS))
+    }
+    fn scenario_line(&mut self, line: u32) -> Vec<u8> {
+        select(|m| m.list_line(SC_CS_SCENARIOS, line))
+    }
+    fn selected_line(&mut self) -> u32 {
+        select(|m| m.list_selection(SC_CS_SCENARIOS))
+    }
+    fn select_line(&mut self, line: u32) {
+        pick_on_model(SC_FORM_SELECT, |m| m.list_select(SC_CS_SCENARIOS, line, true));
+    }
+    fn selected_campaign(&mut self) -> Vec<u8> {
+        select(|m| m.list_line(SC_CS_CAMPAIGNS, m.list_selection(SC_CS_CAMPAIGNS)))
+    }
+    fn clear_difficulties(&mut self) {
+        select(|m| m.combo_clear(SC_CS_DIFFICULTY));
+    }
+    fn append_difficulty(&mut self, text: &[u8]) {
+        select(|m| m.combo_append(SC_CS_DIFFICULTY, text));
+    }
+    fn selected_difficulty(&mut self) -> u32 {
+        select(|m| m.combo_selection(SC_CS_DIFFICULTY))
+    }
+    fn select_difficulty(&mut self, level: u32) {
+        pick_on_model(SC_FORM_SELECT, |m| m.combo_select(SC_CS_DIFFICULTY, level));
+    }
+    fn set_description(&mut self, text: &[u8]) {
+        select(|m| m.set_label(SC_CS_DESCRIPTION, text));
+    }
+    fn show_progress(&mut self, text: Option<&[u8]>) {
+        select(|m| m.set_display_mode(SC_CS_PROGRESS, text.is_some().into()));
+        if let Some(text) = text {
+            select(|m| m.set_label(SC_CS_PROGRESS, text));
+        }
+    }
+    fn remove_map(&mut self) {
+        select(|m| m.remove_backdrop());
+    }
+    fn show_map(&mut self) {
+        game_calls::campaign_backdrop(&mut Ffi, |_, file| model_set_backdrop(SC_FORM_SELECT, file));
+    }
+    fn open_intro(&mut self, world: &mut World) {
+        ui_objects_ffi::open_form(SC_FORM_INTRO, world);
+    }
+    fn close_screen(&mut self) {
+        ui_objects_ffi::close_form();
+    }
+    fn report_and_close(&mut self, text: &[u8]) {
+        Ffi.tp_message_close_campaign(EeScreensShimText::of(text));
+    }
+
+    fn show_single_player(&mut self, world: &mut World) {
         game_calls::show_single_player(&mut Ffi, world);
     }
-    fn update_campaign_checksum(&mut self, world: &mut ee_sim::World) {
+    fn campaign_name(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_name(&mut Ffi)
+    }
+    fn set_campaign_name(&mut self, name: &[u8]) {
+        Ffi.tp_campaign_name(EeScreensShimText::of(name));
+    }
+    fn set_scenario_name(&mut self, name: &[u8]) {
+        Ffi.tp_cs_scenario_name(EeScreensShimText::of(name));
+    }
+    fn campaign_extension(&mut self, _: &mut World) -> Vec<u8> {
+        game_view::campaign_extension(&mut Ffi)
+    }
+    fn built_in(&mut self, name: &[u8], world: &mut World) -> Option<u32> {
+        Some(Ffi.tp_campaign_built_in(EeScreensShimText::of(name), world)).filter(|&checksum| checksum != 0)
+    }
+    fn load_campaign(&mut self, name: &[u8], world: &mut World) -> Result<(), Vec<u8>> {
+        if game_texts::load_campaign(&mut Ffi, name, world) {
+            Ok(())
+        } else {
+            Err(game_view::campaign_error(&mut Ffi))
+        }
+    }
+    fn update_checksum(&mut self, world: &mut World) {
         game_calls::campaign_update_checksum(&mut Ffi, world);
     }
-    fn set_campaign_difficulty(&mut self, level: i32, world: &mut ee_sim::World) {
+    fn checksum(&mut self, _: &World) -> u32 {
+        game_view::campaign_checksum(&mut Ffi)
+    }
+    fn add_archive(&mut self, valid: bool, file: &[u8], world: &mut World) -> bool {
+        game_texts::add_campaign_archive(&mut Ffi, valid, file, world)
+    }
+    fn set_difficulty(&mut self, level: i32, world: &mut World) {
         game_calls::cs_set_difficulty(&mut Ffi, level, world);
     }
-    fn post_intro_event(&mut self, event: u32, _world: &mut ee_sim::World) {
+    fn scenario_loads(&mut self, name: &[u8], world: &mut World) -> bool {
+        game_texts::campaign_scenario_loads(&mut Ffi, name, world)
+    }
+    fn prepare_intro(&mut self, name: &[u8], world: &mut World) -> bool {
+        game_texts::prepare_campaign_intro(&mut Ffi, name, world)
+    }
+}
+
+impl IntroView for Form {
+    fn string(&mut self, id: u32, _: &mut World) -> Vec<u8> {
+        game_calls::string(id)
+    }
+    fn text(&mut self, page: IntroPage, _: &mut World) -> Vec<u8> {
+        game_view::intro_text(&mut Ffi, page)
+    }
+    fn flags(&mut self, _: &World) -> IntroFlags {
+        game_view::intro_flags(&mut Ffi)
+    }
+    fn open_map(&mut self) -> bool {
+        Ffi.intro_open_map()
+    }
+    fn open_sound(&mut self) -> bool {
+        Ffi.intro_open_sound()
+    }
+}
+
+impl IntroHost for Form {
+    fn show_title(&mut self, text: Option<&[u8]>) {
+        if let Some(text) = text {
+            intro(|m| m.set_label(SC_SI_TITLE, text));
+        }
+        intro(|m| m.set_display_mode(SC_SI_TITLE, text.is_some().into()));
+    }
+    fn show_button(&mut self, control: u32, visible: bool) {
+        intro(|m| m.set_display_mode(control, visible.into()));
+    }
+    fn enable_buttons(&mut self) {
+        intro(|m| m.set_group_enabled(0, true));
+    }
+    fn show_background(&mut self, id: u32, visible: bool) {
+        intro(|m| m.set_background_visible(id, visible));
+    }
+    fn set_tab_stop(&mut self, stop: u32) {
+        intro(|m| m.set_tab_stop(stop));
+    }
+    fn set_text(&mut self, text: &[u8]) {
+        intro(|m| m.set_label(SC_SI_TEXT, text));
+    }
+    fn clear_text(&mut self) {
+        intro(|m| m.label_clear(SC_SI_TEXT));
+    }
+    fn text_lines(&mut self) -> u32 {
+        intro(|m| m.label_line_count(SC_SI_TEXT))
+    }
+    fn scroll_to(&mut self, line: u32) {
+        intro(|m| m.set_label_start_line(SC_SI_TEXT, line));
+    }
+    fn remove_map(&mut self) {
+        intro(|m| m.remove_backdrop());
+    }
+    fn show_map(&mut self) {
+        let mut c = Ffi;
+        let file = game_calls::intro_map_file(&mut c);
+        if model_backdrop_file(SC_FORM_INTRO).as_deref() != Some(file.as_slice()) {
+            intro(|m| m.remove_backdrop());
+            if c.intro_open_map() {
+                model_set_backdrop(SC_FORM_INTRO, &file);
+            }
+        }
+    }
+    fn post_event(&mut self, event: u32, _: &mut World) {
         game_calls::post_event(&mut Ffi, event);
     }
-    fn stop_intro_blinking(&mut self, _world: &mut ee_sim::World) {
-        game_calls::si_blink_off(&mut Ffi);
+    fn queue_event(&mut self, event: u32) {
+        crate::iced_ui::queue_nav_event(event);
     }
-    fn set_scroll_to_end(&mut self, enabled: bool, _world: &mut ee_sim::World) {
+    fn open_scenario_load(&mut self, world: &mut World) {
+        ui_objects_ffi::open_form(SC_FORM_SCENARIO_LOAD, world);
+    }
+    fn open_main_game(&mut self) {
+        ui_objects_ffi::open_main_game();
+    }
+    fn close_screen(&mut self) {
+        ui_objects_ffi::close_form();
+    }
+    fn stop_blinking(&mut self) {
+        game_calls::blink_briefing(&mut Ffi, false);
+    }
+    fn sleep(&mut self, milliseconds: u32) {
+        ee_base::plat_core::time::sleep(milliseconds);
+    }
+
+    fn stop_sound(&mut self, sound: u32, _: &World) {
+        game_view::stop_sound(&mut Ffi, sound);
+    }
+    fn play_sound(&mut self, last: Option<u32>) -> Option<u32> {
+        game_calls::si_play_sound(&mut Ffi, last)
+    }
+    fn set_sound_latency(&mut self, milliseconds: u32, _: &World) {
+        game_view::set_sound_latency(&mut Ffi, milliseconds);
+    }
+    fn mute(&mut self, _: &World) {
+        game_view::set_master_volume(&mut Ffi, 0.0);
+    }
+
+    fn set_scroll_to_end(&mut self, enabled: bool) {
         game_calls::si_set_flag(&mut Ffi, IntroFlag::ScrollToEnd, enabled);
     }
-    fn clear_in_game(&mut self, _world: &mut ee_sim::World) {
+    fn clear_in_game(&mut self) {
         game_calls::si_set_flag(&mut Ffi, IntroFlag::InGame, false);
     }
-    fn clear_loading(&mut self, _world: &mut ee_sim::World) {
+    fn clear_loading(&mut self) {
         game_calls::si_set_flag(&mut Ffi, IntroFlag::LoadingFromGame, false);
     }
-    fn open_intro_map(&mut self, _world: &mut ee_sim::World) -> bool {
-        game_calls::si_open_map(&mut Ffi) != 0
-    }
-    fn open_intro_sound(&mut self, _world: &mut ee_sim::World) -> bool {
-        game_calls::si_open_sound(&mut Ffi) != 0
-    }
-    fn play_intro_sound(&mut self, sound: u32, _world: &mut ee_sim::World) -> u32 {
-        game_calls::si_play_sound(&mut Ffi, sound)
-    }
-    fn load_scenario_spec(&mut self, _world: &mut ee_sim::World) -> bool {
+    fn take_scenario(&mut self) -> bool {
         game_calls::si_get_scenario(&mut Ffi) != 0
     }
-    fn post_load_saved_game(&mut self, _world: &mut ee_sim::World) {
+    fn post_load(&mut self) {
         game_calls::si_post_load(&mut Ffi);
     }
-    fn start_scenario(&mut self, campaign: bool, world: &mut ee_sim::World) {
+    fn start_game(&mut self, campaign: bool, world: &mut World) {
         let owner = crate::ui_runtime::ui_objects::ui().expect("active menu interface").owner;
         game_calls::si_start_game(&mut Ffi, campaign, world, owner);
-    }
-
-    fn open_screen(&mut self, _from: u32, id: u32, world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_form(id, world);
-    }
-    fn close_screen(&mut self, _from: u32, _world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::close_form();
-    }
-    fn open_main_game(&mut self, _from: u32, _world: &mut ee_sim::World) {
-        crate::ui_runtime::ui_objects_ffi::open_main_game();
-    }
-
-    fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32 {
-        // a model-backed screen's controls whose op names the control (`a`), not the form: its model's
-        use crate::menu::menus::EE_SCREENS_OP_SHOW;
-        use crate::menu::menus_ffi::{control_call, model_set_backdrop, ControlCall};
-        use crate::menu::settings_form::{
-            EE_SCREENS_OP_BACKGROUND, EE_SCREENS_OP_COMBO_CLEAR, EE_SCREENS_OP_COMBO_SELECT, EE_SCREENS_OP_GROUP,
-        };
-        let call = match op {
-            EE_SCREENS_OP_ADD_TRIGGER => {
-                crate::iced_ui::queue_nav_event(a);
-                return 0;
-            }
-            EE_SCREENS_OP_SHOW => Some(ControlCall::DisplayMode(b)),
-            EE_SCREENS_OP_COMBO_CLEAR => Some(ControlCall::ComboClear),
-            EE_SCREENS_OP_COMBO_SELECT => Some(ControlCall::ComboSelect(b)),
-            // (the model's backgrounds are by id: the map backdrop, -2, and the others' visibility; the backdrop's
-            // removal names no control)
-            EE_SCREENS_OP_REMOVE_BACKGROUND if a == SC_BACKGROUND_MAP => Some(ControlCall::RemoveBackdrop),
-            EE_SCREENS_OP_BACKGROUND if c == 0 => Some(ControlCall::BackgroundVisible(b != 0)),
-            EE_SCREENS_OP_GROUP if c == 0 => Some(ControlCall::GroupEnabled(b != 0)),
-            EE_SCREENS_OP_TAB_STOP => Some(ControlCall::TabStop(a)),
-            EE_SCREENS_OP_LABEL_CLEAR => Some(ControlCall::LabelClear),
-            EE_SCREENS_OP_LABEL_LINE_COUNT => Some(ControlCall::LabelLineCount),
-            EE_SCREENS_OP_LABEL_START_LINE => Some(ControlCall::LabelStartLine(b)),
-            EE_SCREENS_GAME_CS_MAP_BACKDROP => {
-                // the campaign's map into the screen's model (there is no form to hang a background on)
-                crate::ui_host::game_calls::campaign_backdrop(&mut crate::ui_host::game_cpp::Ffi, |_, file| {
-                    model_set_backdrop(form, file)
-                });
-                return 0;
-            }
-            EE_SCREENS_GAME_SI_MAP_BACKDROP => {
-                // the scenario's map into the screen's model, unless its backdrop already is that file
-                use crate::ui_host::game_cpp::Cpp;
-                let mut c = crate::ui_host::game_cpp::Ffi;
-                let file = crate::ui_host::game_calls::intro_map_file(&mut c);
-                if crate::menu::menus_ffi::model_backdrop_file(form).as_deref() != Some(file.as_slice()) {
-                    control_call(form, 0, ControlCall::RemoveBackdrop);
-                    if c.intro_open_map() {
-                        model_set_backdrop(form, &file);
-                    }
-                }
-                return 0;
-            }
-            _ => None,
-        };
-        if let Some(call) = call {
-            return control_call(form, a, call).value();
-        }
-        self.op(op, a, b, c, d, sim_world)
-    }
-    fn text(&mut self, _form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(which, arg, sim_world)
-    }
-    fn put_text(&mut self, form: u32, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) -> u32 {
-        use crate::menu::menus_ffi::{control_call, ControlCall};
-        let call = match which {
-            crate::menu::settings_form::EE_SCREENS_TEXT_COMBO_APPEND => Some(ControlCall::ComboAppend(text)),
-            // a one-line label's text (the intro's title)
-            crate::menu::menus::EE_SCREENS_TEXT_LABEL => Some(ControlCall::SetLabel(text)),
-            _ => None,
-        };
-        if let Some(call) = call {
-            return control_call(form, arg, call).value();
-        }
-        self.put(which, arg, text, sim_world)
-    }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
-    }
-    fn combo_selection(&mut self, form: u32, control: u32) -> u32 {
-        crate::iced_ui::with_nav_model(form, |model| model.combo_selection(control)).unwrap_or(0)
     }
 }

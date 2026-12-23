@@ -26,28 +26,25 @@ fn the_window_mode() {
     assert_eq!(f.calls(), "game_window()");
     // full screen
     let mut f = Fake::default();
-    f.answer("game_window", &[8]).answer("game_window_os", &[9]);
+    f.answer("game_window", &[9]);
     run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
         f.calls(),
-        "game_window()\ngame_window_os(8)\nsettings_window_mode()\nwindow_set_fixed_size(9, 0)\nwindow_set_fullscreen(9, 1)"
+        "game_window()\nsettings_window_mode()\nwindow_set_fixed_size(GameWindow(9), 0)\nwindow_set_fullscreen(GameWindow(9), 1)"
     );
     // windowed: four fifths of the display, then fixed
     let mut f = Fake::default();
-    f.answer("game_window", &[8])
-        .answer("game_window_os", &[9])
-        .answer("settings_window_mode", &[1])
-        .answer("display_logical_size", &[1]);
+    f.answer("game_window", &[9]).answer("settings_window_mode", &[1]).answer("display_logical_size", &[1]);
     f.out("display_logical_size", 1920).out("display_logical_size", 1080);
     run(&mut f, EE_SCREENS_GAME_WINDOW_MODE, 0, 0, 0, sim_world);
     assert_eq!(
-        f.log[3..],
+        f.log[2..],
         [
-            "window_set_fullscreen(9, 0)",
-            "window_set_fixed_size(9, 0)",
+            "window_set_fullscreen(GameWindow(9), 0)",
+            "window_set_fixed_size(GameWindow(9), 0)",
             "display_logical_size(out, out)",
-            "window_set_size(9, [1536, 864])",
-            "window_set_fixed_size(9, 1)"
+            "window_set_size(GameWindow(9), [1536, 864])",
+            "window_set_fixed_size(GameWindow(9), 1)"
         ]
     );
 }
@@ -169,7 +166,7 @@ fn the_lobby_start_and_boot() {
         f.calls(),
         "lobby_info_reset()\nserver_allow_new_players(false)\nserver_set_game_state(2)\n\
          server_set_load_responses(false)\nlobby_net()\nlobby_info_load()\nlobby_info_flags()\nlobby_info_set_flags(6)\n\
-         lobby_info_set_players(5)\nlobby_info_set_humans(3)\nlobby_info_store()\nserver_stop_ping()\nserver_reset_xfer()\n\
+         lobby_info_set_players(5)\nlobby_info_set_humans(3)\nlobby_info_store()\nserver_stop_ping()\n\
          server_set_load_state(true)\nserver_allow_new_players(false)"
     );
     // a computer slot's boot (4): both counts down (wrapping, as the unsigned chars)
@@ -185,18 +182,6 @@ fn the_lobby_start_and_boot() {
          lobby_info_players()\nlobby_info_set_players(1)\nserver_refuse_boot(50, {p:?})\nlobby_net()"
         )
     );
-}
-
-#[test]
-fn the_lobby_transfer() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0, sim_world), Some(0));
-    assert_eq!(f.calls(), "lobby_has_file()");
-    let mut f = Fake::default();
-    f.answer("lobby_has_file", &[1]).out("server_xfer_lobby_file", 44);
-    assert_eq!(run(&mut f, EE_SCREENS_GAME_LE_XFER, 2, 9, 0, sim_world), Some(44));
-    assert_eq!(f.calls(), "lobby_has_file()\nserver_abort_xfer(9)\nserver_xfer_lobby_file(2, out)");
 }
 
 #[test]

@@ -236,7 +236,7 @@ struct GroundCreated(crate::ids::ScenarioElementId);
 impl UnitMutation for GroundCreated {
     type Output = Result<CreatedUnit, PendingChange>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
-        crate::units::cu_more::game::place_unit_on_ground(world, unit);
+        crate::units::cu_more::game::place_unit_on_ground(world, crate::ids::UnitHandle::from_u64(unit));
         CreationView::new(world).placed_unit(unit, Some(self.0))
     }
 }
@@ -282,7 +282,7 @@ impl<'a> CreationView<'a> {
         let world = self.0;
         let tech = world.unit_classes().by_handle(class).map_or(0, |k| k.fields.mTechnology);
         crate::tech::nodes::PlayerTechnology(tech)
-            .read(world, owner.raw_u64())
+            .read(world, Some(owner))
             .and_then(|n| world.tech().node_data(n))
             .is_some_and(|d| d.fields.mKind == 6)
     }
@@ -686,7 +686,7 @@ mod live {
                             |unit, sim_world| {
                                 units::cu_misc::take_off_map(
                                     &mut units::cu_body::game::Game::for_owner(owner),
-                                    unit,
+                                    crate::ids::UnitHandle::from_u64(unit),
                                     sim_world,
                                 )
                             },
@@ -707,7 +707,7 @@ mod live {
                             Destination::Unload { container, id } => {
                                 units::cu_body::game::unload_cargo_by_id_matrix(
                                     scene.owner(),
-                                    container,
+                                    crate::ids::UnitHandle::from_u64(container),
                                     i64::from(id),
                                     &state.mTransformation.m,
                                     sim_world,
@@ -726,7 +726,7 @@ mod live {
                     PlacementAction::Start(area, unit, command) => {
                         units::cu_body::start_action(
                             &mut units::cu_body::game::Game::for_owner(scene.owner()),
-                            unit,
+                            crate::ids::UnitHandle::from_u64(unit),
                             command,
                             sim_world,
                         );
@@ -743,7 +743,7 @@ mod live {
     }
 
     fn finish_building(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        units::cu_body::game::complete_building(owner, unit, false, true, sim_world);
+        units::cu_body::game::complete_building(owner, crate::ids::UnitHandle::from_u64(unit), false, true, sim_world);
     }
 
     fn create_wall(
@@ -759,7 +759,7 @@ mod live {
         units::uu_ffi::plan_wall_in(
             scene.owner(),
             ([point.x, point.y], [point.x, point.y]),
-            (class, owner.raw_u64()),
+            (class, owner),
             units::uu_world::WallPlacement::Complete(&mut |u, sim_world| finish_building(scene.owner(), u, sim_world)),
             true,
             &mut run.wall_pieces,
@@ -940,13 +940,9 @@ mod live {
                     Spawn::Prepare(request, unit, Creation::Oriented)
                 }
                 SpawnAction::Publish(object, unit, recipient) => {
-                    units::player_units::add_pending_units(
-                        scene.owner(),
-                        PlayerHandle::opt_u64(recipient),
-                        false,
-                        true,
-                        sim_world,
-                    );
+                    if let Some(recipient) = recipient {
+                        units::player_units::add_pending_units(scene.owner(), recipient, false, true, sim_world);
+                    }
                     units::placement::flush_in(scene.owner(), sim_world);
                     Spawn::Ground(object, unit)
                 }

@@ -14,7 +14,7 @@ use crate::app::capture_record;
 use crate::units::eu_hit::game::run_take_hit;
 use crate::units::pm::{
     AircraftContact, CarrierDeck, CollisionCandidate, EeUnitsPmClass, EeUnitsPmStats, EeUnitsPmTile, EeUnitsPmUnit,
-    MotionGoal, PmHost, StepTile, SurfaceHit,
+    MotionGoal, PmHost, PushInputs, StepTile, SurfaceHit,
 };
 use crate::units::pm_flight::{self, FlightHost};
 use crate::units::rec::{self, UnitRef};
@@ -136,7 +136,7 @@ pub(super) fn swim_state(w: &crate::World, u: &crate::world::Unit) -> Option<boo
         return None;
     }
     let model = crate::units::host_fwd::UnitModel::linked(w, Some(u));
-    if model.graphics.with_fields(model.handle, |g| g.mFrameCounts[2])? <= 1 {
+    if model.graphics.fields(model.handle)?.mFrameCounts[2] <= 1 {
         return None;
     }
     const TERRAIN_DEEP_WATER: i64 = 1;
@@ -410,7 +410,7 @@ impl PmHost for Game<'_> {
             |world, unit, class| {
                 let has_parts = source == super::pm::TurnSource::Braking && {
                     let model = super::uu_body::linked_graphic(world, unit, class);
-                    world.shared.graphics.turret_count(model.raw() as u64) > 0
+                    world.graphics().turret_count(model.raw() as u64) > 0
                 };
                 super::pm::TurnSample {
                     input: pm_flight::turn_input_in(world, unit, class, facing),
@@ -486,7 +486,7 @@ impl PmHost for Game<'_> {
     fn set_animation(&mut self, obj: u64, a: i32, b: i32, paused: bool, sim_world: &mut crate::World) {
         crate::units::cu_body::set_animation(
             &mut crate::units::cu_body::game::Game::for_owner(self.owner),
-            obj,
+            crate::ids::UnitHandle::from_u64(obj),
             a as i64,
             b as i64,
             paused,
@@ -498,7 +498,7 @@ impl PmHost for Game<'_> {
         if let Some(action) = change.run(self.owner, sim_world) {
             super::cu_body::start_action(
                 &mut super::cu_body::game::Game::for_owner(self.owner),
-                obj,
+                crate::ids::UnitHandle::from_u64(obj),
                 i64::from(action),
                 sim_world,
             );
@@ -515,9 +515,8 @@ impl PmHost for Game<'_> {
         let units = [self.row(pair.u), pair.o.into()].map(|u| UnitRef { id: u.id_in(sim_world.units()), ..u });
         sim_world.prepare_update(|world| {
             let [mover, peer] = units;
-            let inputs = |source| {
-                super::pm::PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source)
-            };
+            let inputs =
+                |source| PushInputs::read(UnitQueries { unit: mover, class: None }.resolve(world), peer, source);
             let edit = pair.prepare(stage, inputs)?;
             Continue(move |world: &mut crate::World| {
                 pair.apply(&mut super::pm::ContactUnits { world, pair: units }, edit)
@@ -531,7 +530,13 @@ impl PmHost for Game<'_> {
             |source| {
                 let attack = source.stats().map_or(0., |s| s.mAttack);
                 let class = source.unit().and_then(|u| source.world.class(u.unit.mUnitClass?));
-                let amount = crate::combat::damage::trample_in(source.world, obj, other, class, attack)?;
+                let amount = crate::combat::damage::trample_in(
+                    source.world,
+                    crate::ids::UnitHandle::from_u64(obj),
+                    crate::ids::UnitHandle::from_u64(other),
+                    class,
+                    attack,
+                )?;
                 let player = source.view().and_then(|u| u.player_in(source.world)).map_or(0, |p| p.id());
                 Some((amount, player))
             },
@@ -550,8 +555,15 @@ impl PmHost for Game<'_> {
         )
     }
     fn contact_snapshot(&mut self, obj: u64, sim_world: &crate::World) -> (f32, Vec<u64>) {
-        read_unit(self.owner, self.row(obj), |u| (u.complex.mCollisionRadius, u.contacts().to_vec()), sim_world)
-            .unwrap_or_default()
+        let Some(unit) = self.row(obj).get_in(sim_world.units()) else { return Default::default() };
+        let contacts = PushInputs::after_near_misses(sim_world, unit, unit.contacts());
+        (unit.complex.mCollisionRadius, contacts.to_vec())
+    }
+    fn next_contacts<'c>(&mut self, obj: u64, contacts: &'c [u64], sim_world: &crate::World) -> &'c [u64] {
+        match self.row(obj).get_in(sim_world.units()) {
+            Some(unit) if !contacts.is_empty() => PushInputs::after_near_misses(sim_world, unit, contacts),
+            _ => contacts,
+        }
     }
     fn occupants(&mut self, x: i32, y: i32, sim_world: &crate::World) -> Vec<u64> {
         rec::MapSource::Active(0)
@@ -695,7 +707,13 @@ impl FlightHost for Game<'_> {
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
         // SAFETY: live unit on the simulation thread
-        crate::combat::cg_query::find_drop_location_for(self.owner, obj, 0, &mut p, sim_world);
+        crate::combat::cg_query::find_drop_location_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(obj),
+            None,
+            &mut p,
+            sim_world,
+        );
         p
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16], sim_world: &mut crate::World) {

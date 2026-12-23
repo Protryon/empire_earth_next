@@ -132,6 +132,7 @@ pub(super) fn message(id: EEMessageID, mode: Execution, values: &[Value]) -> Mes
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ids::UnitHandle;
 
     fn start(slot: CommandSlot, world: &mut crate::World, order: &Message) -> CommandStep {
         let mut bytes = order.fields();
@@ -143,7 +144,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 5;
-        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
+        let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
@@ -180,11 +181,13 @@ mod tests {
     fn gate_order_finishes_and_restores_the_slot_before_selection_cleanup() {
         let mut world = crate::World::new();
         let (uid, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
-        let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });
+        let group = world
+            .groups_mut()
+            .alloc(crate::world::Group { units: vec![UnitHandle::from_u64(unit).unwrap()], ..Default::default() });
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
         p.objects.mActiveGroup = Some(group);
-        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
+        let player = world.name_player(&mut p);
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         let mut published = crate::world::view_tests::FakeWorld::default();
@@ -208,7 +211,7 @@ mod tests {
         buyer.saved.mResourceCaps[2] = 0;
         buyer.saved.mResourceCaps[5] = 10_000;
         buyer.saved.mResourceTrade[0] = 0;
-        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut buyer)).unwrap();
+        let player = world.name_player(&mut buyer);
         let id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(id, buyer);
         let mut competitor = Box::new(crate::world::Player::new());
@@ -216,7 +219,7 @@ mod tests {
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 3;
         let rival = crate::ids::PlayerId::new(1).unwrap();
-        published.rts.mPlayers[1] = world.name_player(&mut competitor) as usize;
+        published.rts.mPlayers[1] = world.name_player(&mut competitor).raw();
         world.set_player(rival, competitor);
         published.rts.mPlayers[2] = player.raw();
         let order = message(

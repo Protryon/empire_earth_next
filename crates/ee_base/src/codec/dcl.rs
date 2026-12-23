@@ -61,6 +61,13 @@ const NO_POS: u16 = 0xffff;
 const MAX_CHAIN: u32 = 0x1000;
 const OUT_PIECE: usize = 0x800;
 
+/// Bytes found again: `length` of them, `distance` bytes back.
+#[derive(Clone, Copy)]
+struct Match {
+    length: u32,
+    distance: u32,
+}
+
 struct Imploder<'a> {
     input: &'a [u8],
     input_pos: usize,
@@ -141,18 +148,14 @@ impl Imploder<'_> {
         }
     }
 
-    /// The longest copy for position `pos` (its length, 0 if none; the distance in `distance`). Only positions before
-    /// `pos` are in the chains.
-    fn find_copy(&self, pos: u32, distance: &mut u32) -> u32 {
+    /// The longest copy for position `pos`. Only positions before `pos` are in the chains.
+    fn find_copy(&self, pos: u32) -> Option<Match> {
         let here = pos as usize;
-        let mut limit = self.end - pos;
-        let mut best = 0u32;
-        if limit > PK_MAX_COPY {
-            limit = PK_MAX_COPY;
-        }
+        let limit = (self.end - pos).min(PK_MAX_COPY);
         if limit < PK_MIN_COPY {
-            return 0;
+            return None;
         }
+        let mut best = None;
         let mut tries = MAX_CHAIN;
         let mut candidate = self.head[self.hash(pos)];
         while candidate != NO_POS && tries != 0 {
@@ -162,16 +165,18 @@ impl Imploder<'_> {
                 break; // the chains run from the newest position back
             }
             let w = &self.window;
-            if w[there + best as usize] == w[here + best as usize] && w[there] == w[here] && w[there + 1] == w[here + 1]
+            let longest = best.map_or(0, |copy: Match| copy.length);
+            if w[there + longest as usize] == w[here + longest as usize]
+                && w[there] == w[here]
+                && w[there + 1] == w[here + 1]
             {
                 let mut length = 2u32;
                 while length < limit && w[there + length as usize] == w[here + length as usize] {
                     length += 1;
                 }
                 // a 2-byte copy has only 8 distance bits
-                if !(length == PK_MIN_COPY && back > 256) && length > best {
-                    best = length;
-                    *distance = back;
+                if !(length == PK_MIN_COPY && back > 256) && length > longest {
+                    best = Some(Match { length, distance: back });
                     if length == limit {
                         break;
                     }
@@ -201,49 +206,41 @@ impl Imploder<'_> {
         shift
     }
 
-    fn read_more(&mut self, input_ended: &mut bool) {
-        while !*input_ended && (self.end as usize) < WINDOW {
-            let size = WINDOW - self.end as usize;
-            let got = size.min(self.input.len() - self.input_pos);
-            if got == 0 {
-                *input_ended = true;
-            } else {
-                let start = self.end as usize;
-                self.window[start..start + got].copy_from_slice(&self.input[self.input_pos..self.input_pos + got]);
-                self.input_pos += got;
-                self.end += got as u32;
-            }
-        }
+    /// Fills the window from the input; whether the input ended before it was full.
+    fn read_more(&mut self) -> bool {
+        let start = self.end as usize;
+        let got = (WINDOW - start).min(self.input.len() - self.input_pos);
+        self.window[start..start + got].copy_from_slice(&self.input[self.input_pos..self.input_pos + got]);
+        self.input_pos += got;
+        self.end += got as u32;
+        start + got < WINDOW
     }
 
     fn compress(&mut self) {
         let mut pos = 0u32;
-        let mut input_ended = false;
         loop {
-            self.read_more(&mut input_ended);
+            let input_ended = self.read_more();
             // before the input ends, only positions with a full longest copy of lookahead
             let stop = if input_ended { self.end } else { self.end - PK_MAX_COPY };
             while pos < stop {
-                let mut distance = 0u32;
-                let mut next_distance = 0u32;
-                let mut length = self.find_copy(pos, &mut distance);
-                if length != 0 && length < 8 && pos + 1 < self.end {
+                let mut copy = self.find_copy(pos);
+                if let Some(Match { length, distance }) = copy.filter(|copy| copy.length < 8 && pos + 1 < self.end) {
                     // lazy: a longer copy one byte later wins (by one byte only when this copy is far)
                     self.insert_up_to(pos);
-                    let next = self.find_copy(pos + 1, &mut next_distance);
+                    let next = self.find_copy(pos + 1).map_or(0, |next| next.length);
                     if next > length && (next > length + 1 || distance > 0x81) {
-                        length = 0;
+                        copy = None;
                     }
                 }
-                if length == 0 {
+                if let Some(Match { length, distance }) = copy {
+                    self.put_copy(length, distance);
+                    self.insert_up_to(pos + length - 1);
+                    pos += length;
+                } else {
                     let c = self.window[pos as usize];
                     self.put_literal(c);
                     self.insert_up_to(pos);
                     pos += 1;
-                } else {
-                    self.put_copy(length, distance);
-                    self.insert_up_to(pos + length - 1);
-                    pos += length;
                 }
             }
             if input_ended {

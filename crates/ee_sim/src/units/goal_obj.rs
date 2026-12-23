@@ -4,7 +4,7 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 
 use crate::units::gather::GOAL_GATHER;
@@ -421,7 +421,13 @@ impl GoalSeed {
                 if !world.goals().executes_orders() {
                     return Some(goal);
                 }
-                crate::combat::goal_attack::create_in(world, goal, attacker, target, convert);
+                crate::combat::goal_attack::create_in(
+                    world,
+                    goal,
+                    UnitHandle::from_u64(attacker),
+                    UnitHandle::from_u64(target),
+                    convert,
+                );
                 return Some(goal);
             }
             Self::BuildByWorker { worker, target } => {
@@ -453,7 +459,7 @@ impl GoalSeed {
                 if !world.goals().executes_orders() {
                     return Some(goal);
                 }
-                crate::combat::goal_heal::create_in(world, goal, patient);
+                crate::combat::goal_heal::create_in(world, goal, UnitHandle::from_u64(patient));
                 return Some(goal);
             }
             Self::TownPatrol(group) => {
@@ -705,7 +711,7 @@ impl<U: super::unit_queries::UnitAddress> GoalMutation for UnloadOrder<U> {
         if !world.goals().executes_orders() {
             return (goal, None);
         }
-        (goal, super::unload::prepare_in(world, (goal, transport), self.tile))
+        (goal, super::unload::prepare_in(world, (goal, UnitHandle::opt_u64(transport)), self.tile))
     }
 }
 
@@ -825,6 +831,29 @@ impl GoalOrder {
     }
 }
 
+/// A goal's answer to a trigger when its record and the units it names hold it: no search, no recorded query and no
+/// change to the world. `None` leaves the trigger to [`GoalAction::Evaluate`], which gives the same answers.
+fn known_answer(world: &World, goal: &crate::world::Goal, unit: &crate::world::Unit, event: u32) -> Option<bool> {
+    use super::rust_goal::{base_condition, GOAL_PATROL};
+    use crate::world::GoalKind;
+    #[cfg(test)]
+    if !world.goals().executes_orders() {
+        return None;
+    }
+    let trigger = i64::from(event);
+    match (goal.kind, &goal.state) {
+        (GOAL_GATHER, GoalKind::Gather(gather)) => gather.known_answer(world, unit, trigger),
+        (GOAL_LOCATION, GoalKind::Location(location)) => location.known_answer(trigger),
+        (GOAL_PATROL, _) => Some(base_condition(trigger)),
+        (super::build::GOAL_BUILD_REPAIR, _) if !super::build::is_site_trigger(trigger) => {
+            Some(base_condition(trigger))
+        }
+        // The combat conditions are recorded.
+        (kind, _) if !world.shared.recording.active() => crate::combat::goals::known_answer(kind, event),
+        _ => None,
+    }
+}
+
 /// Keep the saved goal identity even when its generation has expired. Callers
 /// take only owned condition fields or a prepared operation out of the borrow.
 pub(super) struct GoalLink<'w> {
@@ -865,10 +894,15 @@ impl<'w> GoalLink<'w> {
         self.record.and_then(crate::units::location::movement_of)
     }
 
-    pub(super) fn evaluate(&self, unit: u64, event: u32) -> GoalCall {
-        GoalRecord::from_base(self.world, self.id, self.record)
-            .prepare_targeted(self.id, GoalAction::Evaluate, Some((unit, u64::from(event))))
-            .2
+    /// The goal's answer to a trigger of `unit`, or the call that finds it.
+    pub(super) fn evaluate(&self, unit: &crate::world::Unit, event: u32) -> super::cls_condition::GoalTrigger {
+        use super::cls_condition::GoalTrigger;
+        if let Some(answer) = self.record.and_then(|goal| known_answer(self.world, goal, unit, event)) {
+            return GoalTrigger::Answered(answer);
+        }
+        let targets = Some((unit.as_handle(), u64::from(event)));
+        let record = GoalRecord::from_base(self.world, self.id, self.record);
+        GoalTrigger::Call(record.prepare_targeted(self.id, GoalAction::Evaluate, targets).2)
     }
 
     pub(super) fn prepare(&self, action: GoalAction) -> GoalCall {
@@ -954,10 +988,10 @@ impl GoalCall {
         let record = goals.get_mut(goal);
         if let Some(attack) = record.filter(|g| g.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT) {
             match &mut attack.state {
-                GoalKind::AttackUnit(state) => state.attacker = owner,
+                GoalKind::AttackUnit(state) => state.attacker = UnitHandle::from_u64(owner),
                 state => {
                     *state = GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-                        attacker: owner,
+                        attacker: UnitHandle::from_u64(owner),
                         ..Default::default()
                     })
                 }
@@ -1478,11 +1512,19 @@ mod tests {
         let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         let version = crate::units::dop_repair::Version { major: 1, minor: 0 };
         for (target, status) in [(43, 3), (41, 0)] {
-            let saved = EeCombatHealGoal { target, elapsed: 81, location: [1, 2, 3] };
+            let saved = EeCombatHealGoal {
+                target: None,
+                saved: std::num::NonZeroU32::new(target),
+                elapsed: 81,
+                location: [1, 2, 3],
+            };
             world.goals_mut().set_kind_state(goal, crate::world::GoalKind::Heal(saved));
             assert_eq!(GoalLinks::repair_queued(&mut world, goal, version), Some(status));
             let expected = if status == 0 { handle } else { 0 };
-            assert_eq!(GoalRecord::in_world(&world, goal).heal(), EeCombatHealGoal { target: expected, ..saved });
+            assert_eq!(
+                GoalRecord::in_world(&world, goal).heal(),
+                EeCombatHealGoal { target: UnitHandle::from_u64(expected), saved: None, ..saved }
+            );
         }
         assert_eq!(world.units().holders(parent), Some(2));
         assert_eq!(world.units().holders(part), Some(1));
@@ -1573,9 +1615,14 @@ mod tests {
             let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
             let attack = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
             world.goals_mut().get_mut(attack).unwrap().path_attempts = i32::MAX;
-            world
-                .goals_mut()
-                .set_kind_state(heal, GoalKind::Heal(EeCombatHealGoal { target, elapsed: 11, ..Default::default() }));
+            world.goals_mut().set_kind_state(
+                heal,
+                GoalKind::Heal(EeCombatHealGoal {
+                    target: UnitHandle::from_u64(target),
+                    elapsed: 11,
+                    ..Default::default()
+                }),
+            );
             let link = GoalLink::read(world, Some(heal));
             let point = link.prepare(GoalAction::Location);
             let sum = link.prepare(GoalAction::Checksum);
@@ -1714,7 +1761,7 @@ mod tests {
             goal,
             GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
                 sidestep: 5,
-                target: 44,
+                target: UnitHandle::from_raw(44),
                 ..Default::default()
             }),
         );
@@ -1722,7 +1769,10 @@ mod tests {
             update_attempts(&mut goals, goal, attempts, Some(8), reset);
             let g = goals.get(goal).unwrap();
             let GoalKind::AttackUnit(a) = &g.state else { panic!() };
-            assert_eq!((g.action, g.path_attempts, a.sidestep, a.target), (8, attempts, expected, 44));
+            assert_eq!(
+                (g.action, g.path_attempts, a.sidestep, a.target),
+                (8, attempts, expected, UnitHandle::from_raw(44))
+            );
         }
     }
 
@@ -2402,7 +2452,10 @@ mod tests {
                 let (id, handle) = w.units_mut().insert(u, true);
                 let u_mut = w.units_mut().get_mut(id).unwrap();
                 u_mut.unit.mComplexUnit = Some(id);
-                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: handle, ..Default::default() }));
+                u_mut.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
+                    unit: UnitHandle::from_u64(handle),
+                    ..Default::default()
+                }));
                 handle
             });
             (cell, unit)

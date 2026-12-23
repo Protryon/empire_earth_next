@@ -40,8 +40,6 @@ impl Drop for HostRegistration {
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub rts_record: parking_lot::RwLock<crate::records::EeRtsWorldFields>,
-    pub world_record: parking_lot::RwLock<crate::records::EeWorldFields>,
     pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// Spans game resets while this session remains alive.
@@ -53,8 +51,6 @@ pub struct SharedWorld {
     pub effect_random: Arc<super::effects::EffectRandom>,
     pub graphic_effects: Arc<super::graphic_effects::GraphicEffects>,
     pub graphics: Arc<crate::geom::graphic_store::GraphicLibrary>,
-    pub models: crate::geom::model_library::ModelReader,
-    pub collision: crate::geom::collision::CollisionStore,
     pub areas: Arc<AreaRecords>,
     pub environment: Arc<super::environment::Environment>,
     pub camera: Arc<super::camera_targets::CameraTargets>,
@@ -68,11 +64,10 @@ pub struct SharedWorld {
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
-/// keep the original catalogs alive, but only observe
-/// the clock and never retain the session or an editable physics record.
+/// keep the original catalogs alive, but never
+/// retain the session, its clock or an editable physics record.
 #[derive(Debug)]
 pub struct EffectResources {
-    pub clock: crate::units::physics_save::ClockObservation,
     pub recording: Arc<Recording>,
     pub farm_sway: std::sync::OnceLock<crate::geom::farm::SwayCircle>,
     pub effect_handles: super::effect_store::EffectHandles,
@@ -97,7 +92,6 @@ impl SharedWorld {
     pub fn effect_resources(&self) -> &Arc<EffectResources> {
         self.effect_resources.get_or_init(|| {
             Arc::new(EffectResources {
-                clock: crate::units::physics_save::ClockObservation::new(&self.clock),
                 recording: self.recording.clone(),
                 farm_sway: Default::default(),
                 effect_handles: self.effect_handles.clone(),
@@ -133,8 +127,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            rts_record: Default::default(),
-            world_record: Default::default(),
             host_world: Default::default(),
             shutdown: Default::default(),
             recording: environment.calamities.recording.clone(),
@@ -149,8 +141,6 @@ impl Default for SharedWorld {
             sounds: areas.sounds.clone(),
             areas,
             log: Default::default(),
-            models: Default::default(),
-            collision: Default::default(),
             environment,
             camera: Default::default(),
             ghost_units: Default::default(),
@@ -400,7 +390,8 @@ pub enum Access<'a> {
     Fixture,
 }
 
-/// A scenario's change to the published header, visible to its next instruction.
+/// A scenario's change to the published records, visible to its next
+/// instruction ([`crate::World::project_header`]).
 #[derive(Clone, Copy, Debug)]
 pub enum ScenarioHeader {
     Cinematic(bool),
@@ -792,21 +783,6 @@ impl WorldStore {
         self.arena.read(caller, f)
     }
 
-    /// Queue a synchronous host callback that needs to borrow this store
-    /// again. It runs before the edit returns, with the World free.
-    pub fn after_edit(&self, callback: impl FnOnce() + Send + 'static) {
-        if self.arena.world.try_borrow().is_ok() {
-            callback();
-        } else {
-            self.arena.after_edit.borrow_mut().push(Box::new(callback));
-        }
-    }
-
-    /// Whether an edit has ended and its callbacks run now.
-    pub fn runs_callbacks(&self) -> bool {
-        self.arena.runs_callbacks.get()
-    }
-
     pub fn write_at<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
         self.arena.write(caller, f)
     }
@@ -854,8 +830,6 @@ pub struct WorldAccess {
     shared: Arc<SharedWorld>,
     world: RefCell<crate::World>,
     phases: RefCell<Vec<Deferred>>,
-    after_edit: RefCell<Vec<Box<dyn FnOnce() + Send>>>,
-    runs_callbacks: Cell<bool>,
     caller: Cell<&'static Location<'static>>,
 }
 
@@ -866,8 +840,6 @@ impl WorldAccess {
             shared: Arc::clone(&world.shared),
             world: RefCell::new(world),
             phases: RefCell::default(),
-            after_edit: RefCell::default(),
-            runs_callbacks: Cell::default(),
             caller: Cell::new(Location::caller()),
         }
     }
@@ -947,30 +919,20 @@ impl WorldAccess {
         struct Edit<'a> {
             world: RefMut<'a, crate::World>,
             before: Option<usize>,
-            access: &'a WorldAccess,
         }
         impl Drop for Edit<'_> {
             fn drop(&mut self) {
                 if let Some(before) = self.before {
                     self.world.outputs.truncate(before);
-                    self.access.after_edit.borrow_mut().clear();
                 }
             }
         }
         let world = self.borrow(caller);
         let before = Some(world.outputs.len());
-        let mut edit = Edit { world, before, access: self };
+        let mut edit = Edit { world, before };
         let result = f(&mut edit.world);
         edit.before = None;
         drop(edit);
-        let callbacks = self.after_edit.take();
-        if !callbacks.is_empty() {
-            self.runs_callbacks.set(true);
-            for callback in callbacks {
-                callback();
-            }
-            self.runs_callbacks.set(false);
-        }
         result
     }
 }
@@ -1020,7 +982,7 @@ impl GameSession {
     /// Publish this session's stable RTS records before host initialization.
     /// Release the arena before database compilation or network callbacks.
     pub fn publish(world: &mut crate::World, records: super::view::PublishedWorld) -> Self {
-        world.published_rts = Some(records);
+        world.publish(records);
         Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
     }
 }
@@ -1271,36 +1233,6 @@ mod phase_tests {
         assert_eq!(seen, [notice(1), notice(2), notice(3)]);
         assert_eq!(*other.delivered.lock().unwrap(), [vec![notice(9)]]);
         assert!(session.delivered.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn callbacks_reenter_after_the_edit_in_order_and_unwinding_discards_them() {
-        thread_local! {
-            static STORE: WorldStore = WorldStore::default();
-        }
-        STORE.with(|store| {
-            let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                store.update(|_| {
-                    store.after_edit(|| panic!("abandoned callback"));
-                    panic!("abandon edit");
-                });
-            }));
-            assert!(failed.is_err());
-            store.update(|world| {
-                for unit in [1, 2] {
-                    store.after_edit(move || {
-                        STORE.with(|store| {
-                            assert!(store.runs_callbacks());
-                            store.update(|world| world.request_replant(unit))
-                        })
-                    });
-                }
-                assert!(!world.has_outputs());
-            });
-            assert!(!store.runs_callbacks());
-            let expected = [1, 2].map(|id| Output::ProposeReplant { unit_id: crate::ids::SavedUnitId::new(id) });
-            assert_eq!(store.update(|world| world.take_outputs()).unwrap(), expected);
-        });
     }
 
     #[test]

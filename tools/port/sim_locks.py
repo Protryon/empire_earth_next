@@ -3,20 +3,17 @@
 The simulation runs on one thread and its caller owns it. Whatever its host's threads
 share, ee_game synchronizes. This check fails on a lock type (std, parking_lot,
 ee_base::ts, or a crate that wraps one) named in ee_sim code that a non-test build
-compiles. ALLOWED lists the files that still have one, with the number of names each
-may contain. The numbers only go down: a file with fewer fails too, until its entry is
-lowered or removed (docs/progress/sim-no-locks.md has each lock and its replacement).
+compiles. None is allowed (docs/progress/sim-no-locks.md has each lock there was and its
+replacement).
 
 A type of a lower crate can hold the lock instead, as ee_base's RandomStream once did. The
 check reads those crates, finds every type with a lock inside, however deep, and fails
-where ee_sim names one that LOWER does not list. A process service that locks its own
+where ee_sim names one. A process service that locks its own
 table (ee_base's open files and debug output) is not the simulation's state and passes.
 
---list prints every remaining site. Aliases and macro expansions can hide a lock from
+Aliases and macro expansions can hide a lock from
 a source check, so review a new dependency or wrapper type as if it were one.
 """
-import argparse
-from collections import Counter
 import importlib.util
 from pathlib import Path
 import re
@@ -39,20 +36,8 @@ LOCK = re.compile(
     r'\b(?:\w*Mutex\w*|\w*RwLock\w*|ReadWriteLock|ReentrantLock\w*|ReentrantGuard|ReentrantArcGuard'
     r'|Condvar|Barrier|Semaphore|Spin[Ll]ock|ArcSwap\w*|arc_swap)\b')
 
-ALLOWED = {
-    'geom/collision.rs': 3,
-    'geom/graphic_store.rs': 8,
-    'geom/model_library.rs': 8,
-    'units/physics_save.rs': 2,
-    "world/game_hooks.rs": 2,
-    'world/view/header.rs': 4,
-}
-
-
-# The crates below ee_sim, and their lock-holding types that ee_sim still names. A type
-# goes once ee_sim no longer names it. The sites are not counted.
+# The crates below ee_sim.
 CRATES = ('ee_base', 'ee_data', 'ee_models', 'ee_lua')
-LOWER = set()
 
 ITEM = re.compile(r'\b(struct|enum|union|type)\s+(\w+)')
 PATH = re.compile(r'\b(' + '|'.join(CRATES) + r')\s*::\s*')
@@ -144,15 +129,6 @@ def lower_locks(sources, held):
                     yield path, text.count('\n', 0, at) + 1, f'{m[1]}::{name}'
 
 
-def check_lower(rows, allowed):
-    found = {name for _, _, name in rows}
-    for path, line, name in rows:
-        if name not in allowed:
-            yield f'{path}:{line}: {name} holds a lock. Keep the state in the World, or synchronize in ee_game'
-    for name in sorted(allowed - found):
-        yield f'{name} is no longer used. Remove it from LOWER'
-
-
 def prepare(files):
     sources = {}
     for path, text in files:
@@ -200,33 +176,25 @@ def locks(files):
                 yield path, text.count('\n', 0, m.start()) + 1, m[0]
 
 
-def check(rows, allowed):
-    """One message for each file whose count differs from its entry."""
-    found = Counter(path.removeprefix(SOURCE) for path, _, _ in rows)
-    for path in sorted(found.keys() | allowed.keys()):
-        have, limit = found[path], allowed.get(path, 0)
-        if have > limit:
-            yield f'{path}: {have} lock names, {limit} allowed. Synchronize in ee_game instead'
-        elif have < limit:
-            yield f'{path}: {have} lock names left of {limit}. Lower its entry in ALLOWED'
+def check(rows, lower):
+    """One message for each lock: none is allowed."""
+    advice = 'Keep the state in the World, or synchronize in ee_game'
+    for path, line, name in rows:
+        yield f'{path}:{line}: {name}. {advice}'
+    for path, line, name in lower:
+        yield f'{path}:{line}: {name} holds a lock. {advice}'
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--list', action='store_true', help='print every remaining site')
-    args = ap.parse_args()
     files = list(census.sources(ROOT))
     rows = list(locks(files))
     lower = list(lower_locks(prepare(files), lock_types(lower_sources(ROOT))))
-    if args.list:
-        for path, line, name in rows + lower:
-            print(f'{path}:{line}: {name}')
-    problems = list(check(rows, ALLOWED)) + list(check_lower(lower, LOWER))
+    problems = list(check(rows, lower))
     for problem in problems:
         print('sim locks:', problem, file=sys.stderr)
     if problems:
         return 1
-    print(f'sim locks: PASS ({len(rows)} names left in {len(ALLOWED)} files, {len(LOWER)} lower types)')
+    print('sim locks: PASS (none)')
     return 0
 
 

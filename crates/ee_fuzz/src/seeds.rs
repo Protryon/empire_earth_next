@@ -16,7 +16,7 @@ use ee_sim::astar::storage::{Storage, StorageKind};
 use ee_sim::ids::{AreaHandle, PlayerId, SavedUnitId};
 use ee_sim::netmsg::classes::TYPES;
 use ee_sim::netmsg::codec::Input;
-use ee_sim::netmsg::engine::{EE_NETMSG_NE_XFER_MESSAGE, ENGINE_TYPES};
+use ee_sim::netmsg::engine::ENGINE_TYPES;
 use ee_sim::netmsg::ffi::{self, Member, Outgoing};
 use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::Kind;
@@ -59,7 +59,7 @@ pub fn netmsg() -> Vec<Vec<u8>> {
     let types = TYPES.iter().chain(&ENGINE_TYPES);
     let mut seeds: Vec<Vec<u8>> = types.map(|&(kind, class)| message(kind, class, &[])).collect();
     let of_type = |kind: u8, inputs: &[Vec<u8>]| message(kind, ffi::ee_netmsg_class_of_type(kind), inputs);
-    let nested = [0x4c, 0x3c, 0x26].map(|kind| of_type(kind, &plain));
+    let nested = [0x4c, 0x24, 0x26].map(|kind| of_type(kind, &plain));
     seeds.extend([0x26, 0x27].map(|kind| of_type(kind, &nested)));
     seeds
 }
@@ -113,35 +113,6 @@ pub fn tcp_datagrams() -> Vec<Vec<u8>> {
         wire(&[(1, &announcement), (1, &[]), (2, &[9]), (0, &connect)]),
         wire(&[(1, &[77; 0x200]), (1, &[3; 0x201])]),
     ]
-}
-
-/// A transfer record: 0 the header, 1 a block, 2 the end, 3 cancelled.
-fn transfer(id: u8, size: u32, data: &[u8]) -> Vec<u8> {
-    let mut block = vec![0u8; 0x400];
-    block[..data.len()].copy_from_slice(data);
-    let size = size.to_le_bytes();
-    let members = vec![Member::Fixed(std::slice::from_ref(&id)), Member::Fixed(&size), Member::Fixed(&block)];
-    let message = Outgoing { header: [0, 0x3b, 0xff, 0], members };
-    let mut out = vec![0; ffi::export_size(EE_NETMSG_NE_XFER_MESSAGE, &message) as usize];
-    ffi::export(EE_NETMSG_NE_XFER_MESSAGE, &message, &mut out);
-    out
-}
-
-fn pieces(stream: &[u8], size: usize) -> Vec<u8> {
-    stream.chunks(size).flat_map(|c| [&(c.len() as u16).to_le_bytes()[..], c].concat()).collect()
-}
-
-pub fn client_receive() -> Vec<Vec<u8>> {
-    let mut header = [1u32.to_le_bytes(), 1500u32.to_le_bytes()].concat();
-    header.extend_from_slice(b"map.scn\0");
-    let whole = [
-        transfer(0, header.len() as u32, &header),
-        transfer(1, 0x400, &[7; 0x400]),
-        transfer(1, 476, &[8; 476]),
-        transfer(2, 0, &[]),
-    ]
-    .concat();
-    vec![pieces(&whole, 1033), pieces(&whole, 700), pieces(&whole, 1460), pieces(&transfer(3, 0, &[]), 1033)]
 }
 
 pub fn recording() -> Vec<Vec<u8>> {

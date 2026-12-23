@@ -283,7 +283,7 @@ mod tests {
     use super::*;
     use crate::content::Content;
 
-    fn index(table: &str) -> std::rc::Rc<Index> {
+    fn index(table: &str) -> std::sync::Arc<Index> {
         let db = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
         let read =
             move |name: &str| ["csv", "yaml"].iter().find_map(|e| std::fs::read(db.join(format!("{name}.{e}"))).ok());

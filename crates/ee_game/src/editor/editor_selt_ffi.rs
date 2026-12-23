@@ -6,7 +6,6 @@ use crate::sim_world::WorldScope;
 use crate::ui_runtime::game_event::EventKey;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use ee_base::fs::FileHandle;
-use ee_base::util::fp;
 use ee_sim::units::player_objects::HumanPlayerHandle;
 use ee_sim::units::player_rest::EditorClassMedia;
 use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
@@ -158,7 +157,7 @@ impl TextHost for TextFiles<'_> {
     fn ask(&mut self, job: Localization, question: &[u8]) {
         use crate::menu::dialog::request::{Answer, Request};
         let request = Request::new(question.to_vec(), [Some(Answer::Localization(job)), None]);
-        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION, request, false);
+        crate::menu::dialog_inputs_ffi::show(crate::menu::dialog::Display::Question, request);
     }
 }
 
@@ -183,18 +182,6 @@ struct Worker<'a> {
 }
 
 impl LoadHost for Worker<'_> {
-    fn rounding(&mut self) -> u32 {
-        self.owner.command(|_| fp::rounding())
-    }
-
-    fn reset_rounding(&mut self) {
-        self.owner.command(|_| fp::round_to_nearest());
-    }
-
-    fn sleep(&mut self) {
-        self.owner.command(|_| ee_base::plat_core::time::sleep(1));
-    }
-
     // A player lookup and a tech reload each span several commands. The guard is held outside the commands: dropping
     // an inner one must never release the writer under a nested reader.
     fn reading<R>(&mut self, work: impl FnOnce(&mut Self) -> R) -> R {
@@ -208,7 +195,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn player(&mut self, slot: u32) -> usize {
-        self.owner.command(|world| crate::gamecpp::records::player_at(&world.shared, slot as usize) as usize)
+        self.owner.command(|world| crate::gamecpp::records::player_at(world, slot as usize) as usize)
     }
 
     fn class(&mut self, index: u32) -> Option<PlacementClass> {
@@ -229,7 +216,7 @@ impl LoadHost for Worker<'_> {
     }
 
     fn has_map(&mut self) -> bool {
-        self.owner.command(|world| crate::gamecpp::records::world_rts(&world.shared).mMap != 0)
+        self.owner.command(|world| world.rts_record.mMap != 0)
     }
 
     fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
@@ -239,7 +226,9 @@ impl LoadHost for Worker<'_> {
 
     fn all_media(&mut self, player: usize, load: bool) {
         let media = if load { EditorClassMedia::load } else { EditorClassMedia::unload };
-        self.owner.command(|world| sync_class_media(self.owner, media(player as u64), world));
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) {
+            self.owner.command(|world| sync_class_media(self.owner, media(player), world));
+        }
     }
 
     fn epoch_media(&mut self, player: usize, epoch: u32, load: bool) {
@@ -263,7 +252,7 @@ impl LoadHost for Worker<'_> {
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {
         use crate::gamecpp::db_media::{terrain_mesh, TerrainIndex};
         self.owner.command(|world| {
-            let map = crate::gamecpp::records::world_rts(&world.shared).mMap;
+            let map = world.rts_record.mMap;
             terrain_mesh(TerrainIndex::from_handle(terrain), &mut self.owner.terrain_views.write(map), load);
         });
     }
@@ -286,7 +275,7 @@ impl LoadHost for Worker<'_> {
 
     fn reload_tech(&mut self, player: usize, full: bool) {
         use ee_sim::units::player_rest::{ReloadProgress, TechTreeReload};
-        let player = player as u64;
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         self.owner.command(|world| {
             let mut reload = TechTreeReload::new(player, full);
             loop {
@@ -294,7 +283,7 @@ impl LoadHost for Worker<'_> {
                 match reload.apply(self.owner, work, world) {
                     ReloadProgress::Continue => {}
                     ReloadProgress::RefreshPurchased => {
-                        crate::civilization::refresh_purchased(self.owner, player, world)
+                        crate::civilization::refresh_purchased(self.owner, player.raw_u64(), world)
                     }
                     ReloadProgress::Finished => break,
                 }
@@ -309,20 +298,23 @@ impl LoadHost for Worker<'_> {
     }
 
     fn add_pending_units(&mut self, player: usize) {
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         self.owner.command(|world| {
-            ee_sim::units::player_units::add_pending_units(self.owner, player as u64, false, false, world);
+            ee_sim::units::player_units::add_pending_units(self.owner, player, false, false, world);
         });
     }
 
     fn remove_killed_units(&mut self, player: usize) {
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         self.owner.command(|world| {
-            ee_sim::units::player_roster::remove_killed_units(self.owner, player as u64, world);
+            ee_sim::units::player_roster::remove_killed_units(self.owner, player, world);
         });
     }
 
     fn release_pending_units(&mut self, player: usize) {
+        let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) else { return };
         self.owner.command(|world| {
-            ee_sim::units::player_units::release_pending_units(self.owner, player as u64, world);
+            ee_sim::units::player_units::release_pending_units(self.owner, player, world);
         });
     }
 

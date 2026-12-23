@@ -4,7 +4,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::fs::FileHandle;
-use ee_base::ustring::startup_path;
 
 use super::wstr;
 use super::P;
@@ -66,34 +65,23 @@ pub(crate) fn new_connection_response(
 }
 
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
-pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: P) -> P {
+pub(crate) fn new_slot_info(server: super::session_objs::SessionId, player: u8, slot: u8, address: &[u8]) -> P {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
-    let address = wstr::bytes(address);
     let firewalled = super::session_objs::with_seats(server, |seats| seats.firewalled(slot)).unwrap_or(false);
     let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(&address)];
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(i64::from(firewalled)), V::string(address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 
-/// `server->GetClientAddress(slot, out)`.
-pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8, out: P) {
-    // No live server: no client has an address.
-    let Some(engine) = super::session_objs::handles(server).server else {
-        return;
-    };
-    let (Some(protocol), Some(published)) = (engine.protocol(), engine.server()) else {
-        return;
-    };
-    let (r, addr) = ee_net::net::ffi_protocol::pr_client_address(protocol, published, slot as u32);
-    if r == 0 {
-        wstr::assign(out, &addr);
-    }
+/// `server->GetClientAddress(slot, out)`: `None` without a live server or a client on that slot.
+pub(crate) fn client_address(server: super::session_objs::SessionId, slot: u8) -> Option<Vec<u8>> {
+    super::session_objs::handles(server).server?.client_address(slot)
 }
 
-/// `EEGetLocalAddress(protocol, the network adapter)`: the protocol's local address.
-pub(crate) fn local_address(protocol: P) -> P {
+/// `EEGetLocalAddress(protocol, the network adapter)`: this machine's address on the network of the current session.
+pub(crate) fn local_address() -> Vec<u8> {
     let adapter = super::global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    crate::lobby::launch::local_address(protocol, adapter)
+    ee_net::net::protocol::current().map_or_else(Vec::new, |protocol| protocol.plugin().get_local_address(adapter))
 }
 
 // ---- the user interface
@@ -113,11 +101,6 @@ pub(crate) fn ui_host_migrated() {
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
     UiSignal::LobbyForm.post();
-}
-
-/// `gUserInterface->PostLobbyShowTransferProgress(x, y)` (0x439).
-pub(crate) fn ui_transfer(x: i64, y: i64) {
-    UiSignal::TransferProgress(x as i32, y as i32).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
@@ -147,10 +130,10 @@ pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool)
     {
         use crate::menu::dialog::{
             request::{Answer, Request},
-            EE_SCREENS_DIALOG_MESSAGE,
+            Display,
         };
         let req = Request::new(text.to_vec(), [handler.map(|f| Answer::Handler(f, Vec::new())), None]);
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, req);
     }
     #[cfg(test)]
     let _ = (text, handler, flag);
@@ -246,95 +229,9 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
 
 // ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
 
-/// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
-pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
-    wstr::indexed_bytes(name, (length - 4) as u32, length as u32)
-}
-
-/// The data folder of a transfer's file by its extension (gSavedGameExtension, gScenarioExtension,
-/// gCampaignExtension, compared ignoring case); None for another.
-pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
-    use super::global_objects as g;
-    let (saved, scenario, campaign) = (g::gSavedGameExtension, g::gScenarioExtension, g::gCampaignExtension);
-    if mbs_iequal(extension, saved) {
-        Some(b"Saved Games\\")
-    } else if mbs_iequal(extension, scenario) {
-        Some(b"Scenarios\\")
-    } else if mbs_iequal(extension, campaign) {
-        Some(b"Campaigns\\")
-    } else {
-        None
-    }
-}
-
-/// `file->SetVolume(gStartupVolume)`.
-pub(crate) fn file_set_volume_startup(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false).clone());
-}
-
-/// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
-pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
-    let mut d = b"data\\".to_vec();
-    d.extend_from_slice(folder);
-    file.with(|f| {
-        let dir = &mut f.spec_mut().directory;
-        *dir = startup_path(true).clone();
-        dir.append_bytes(&d);
-    });
-}
-
 /// `file->SetFile(name)`.
 pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
     file.with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
-}
-
-/// `file->Open(access) == kErrorOK` (1 read, 2 write).
-pub(crate) fn file_open(file: FileHandle, access: u32) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().open(access)) == Ok(())
-}
-
-/// `file->Close()`.
-pub(crate) fn file_close(file: FileHandle) {
-    let _ = file.with(|f| f.as_file_mut().as_spec_mut().close());
-}
-
-/// `file->Delete()`.
-pub(crate) fn file_delete_on_disk(file: FileHandle) {
-    let _ = file.with(|f| f.as_file_mut().as_spec_mut().basic_delete());
-}
-
-/// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
-pub(crate) fn file_create_write(file: FileHandle) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().create()) == Ok(()) && file_open(file, 2)
-}
-
-/// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
-pub(crate) fn file_clone(source: FileHandle) -> FileHandle {
-    let copy = super::file_spec_new();
-    copy.with(|f| source.with(|s| f.spec_mut().assign(s.spec())));
-    copy
-}
-
-/// `delete file`.
-pub(crate) fn file_free(file: FileHandle) {
-    super::file_spec_delete(file);
-}
-
-/// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`:
-/// the file found, else None.
-pub(crate) fn open_lobby_game_file(saved: bool, sim_world: &ee_sim::World) -> Option<FileHandle> {
-    #[cfg(not(test))]
-    {
-        let name =
-            wstr::bytes(super::records::lobby_options_ptr(&sim_world.shared) + super::global_objects::OPT_MAP_TYPE);
-        let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        crate::ui_host::ui15a_direct::find_save_game_file(&name, directory).ok()
-    }
-    #[cfg(test)]
-    {
-        let _ = saved;
-        None
-    }
 }
 
 #[cfg(test)]

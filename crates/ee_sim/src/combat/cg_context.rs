@@ -4,7 +4,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::rust_goal::GoalAction;
 use std::cell::RefCell;
 
@@ -26,7 +26,12 @@ pub(super) fn goal_location(
     ee_base::math::types::Ge3DPoint::new(p[0], p[1], p[2])
 }
 
-pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
+pub(super) fn assist(
+    owner: &dyn GameWorld,
+    helper: Option<UnitHandle>,
+    goal: Option<GoalId>,
+    sim_world: &mut crate::World,
+) {
     let clone = crate::units::goal_obj::clone_goal_in(owner, goal, sim_world);
     // GetStartAction only queries the cloned goal. Resolve it outside the
     // helper's borrow, then check the script and class together.
@@ -56,7 +61,7 @@ pub(super) fn assist(owner: &dyn GameWorld, helper: u64, goal: Option<GoalId>, s
         sim_world,
     );
     // The goal or action may have changed the helper's class.
-    crate::units::uck_kinds::game::current_action(owner, helper, true, sim_world);
+    crate::units::uck_kinds::game::current_action(owner, UnitHandle::opt_u64(helper), true, sim_world);
 }
 
 /// `mHelpGoal->GetStartAction()`
@@ -68,7 +73,7 @@ fn start_action(owner: &dyn GameWorld, help_goal: Option<GoalId>, sim_world: &mu
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).
 pub(super) fn with_context_for<R>(
     owner: &dyn GameWorld,
-    (unit, goal): (u64, Option<GoalId>),
+    (unit, goal): (Option<UnitHandle>, Option<GoalId>),
     class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut EeCombatWorldHost<'_>) -> R,
 ) -> R {
@@ -79,7 +84,7 @@ pub(super) fn with_context_for<R>(
 
 pub(crate) fn with_stored_query_for<R>(
     owner: &dyn GameWorld,
-    unit: u64,
+    unit: Option<UnitHandle>,
     class: Option<UnitClassHandle>,
     body: impl FnOnce(&mut Stored<'_, EeCombatWorldHost<'_>>) -> R,
 ) -> R {

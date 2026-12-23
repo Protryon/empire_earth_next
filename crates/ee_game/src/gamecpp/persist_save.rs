@@ -83,7 +83,7 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_camera(
         super::camera_io::CameraIoHost::new(sim_world, ui.owner, &ui.owner.camera).location(),
     ));
-    let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
+    let fields = sim_world.world_record;
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
@@ -109,10 +109,9 @@ fn player_names_text(names: &[Vec<u8>]) -> Vec<u8> {
 fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], sim_world: &ee_sim::World) {
     let players = super::message::num_players(sim_world);
     #[cfg(not(test))]
-    let scenario = crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as P;
-    let names: Vec<Vec<u8>> = (1..players)
-        .map(|i| super::player_name(super::records::player_at(&sim_world.shared, i as usize), sim_world))
-        .collect();
+    let scenario = sim_world.world_record.mScenarioManager as P;
+    let names: Vec<Vec<u8>> =
+        (1..players).map(|i| super::player_name(super::records::player_at(sim_world, i as usize), sim_world)).collect();
     let date = super::persist_text::date_text();
     header.edit(|f| {
         f.mName.assign_bytes(name);
@@ -145,7 +144,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
         super::records::world_options_ptr(super::records::world_handle(&sim_world.shared)),
         sim_world,
     );
-    let max_players = crate::gamecpp::records::world_fields(&sim_world.shared).mMaxPlayers as u32;
+    let max_players = sim_world.world_record.mMaxPlayers as u32;
     header.edit(|f| f.mNumPlayers = max_players);
 }
 
@@ -270,6 +269,9 @@ pub(crate) fn write_save(
     file: FileHandle,
     sim_world: &mut ee_sim::World,
 ) -> i64 {
+    // The game goes on as if it had not been saved: the other players' do not know of it.
+    let kept = sim_world.mods.before_save();
+    sim_world.announce(ee_data::mod_events::SimEvent::GameSaving, &[]);
     let header = super::persist_parts::Header::new(sim_world);
     let list = SaveChunks(build_chunks(owner, sim_world), sim_world);
     fill_header(name, &header, &list.0, list.1);
@@ -278,6 +280,8 @@ pub(crate) fn write_save(
     if r == PF_OK {
         r = write_chunks(&list.0, file, list.1);
     }
+    drop(list);
+    sim_world.mods.after_save(kept);
     r
 }
 
@@ -497,7 +501,7 @@ fn load_into_game(
     sim_world: &mut ee_sim::World,
     world_cell: &'static crate::sim_world::WorldCell,
 ) -> i64 {
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true);
+    sim_world.world_record.mLoadingSavedGame = true;
     let r = if !reload {
         load_game_state(state, file, sim_world, world_cell)
     } else {
@@ -510,7 +514,10 @@ fn load_into_game(
             c"::gResource->GetString((long)a[0], ::gLoadSaveErrorMessage) == keseOK",
         );
     }
-    crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false);
+    sim_world.world_record.mLoadingSavedGame = false;
+    if reload && r == PF_OK {
+        crate::mods::running::announce_beginning(true, sim_world);
+    }
     r
 }
 
@@ -1085,10 +1092,9 @@ fn restore_players(state: StagedGame, helper: P, sim_world: &mut ee_sim::World) 
                     super::state::loaded_push(pl);
                     let retained: Vec<_> =
                         (0..super::state::players_len()).map(|j| super::state::player(j) as u64).collect();
-                    ({
-                        let world = &mut *sim_world;
-                        ee_sim::units::player_rest::remove_ally(world, &retained, pl as u64);
-                    });
+                    if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(pl) {
+                        ee_sim::units::player_rest::remove_ally(sim_world, &retained, player);
+                    }
                     let options = crate::gamecpp::records::state_options_ptr(st);
                     crate::gamecpp::records::edit_options_player(
                         super::global_objects::opt_slot(options, i as u32 - 1),

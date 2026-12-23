@@ -107,7 +107,7 @@ fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, FileHandle)) 
 }
 
 /// The campaign's background image (a file of Scenarios, below the scenario prefix) given to `show` when the data
-/// path has it (`EE_SCREENS_GAME_CS_MAP_BACKDROP`: the model owns it); the
+/// path has it (the model owns it); the
 /// found spec deleted after.
 pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&mut C, &[u8])) {
     let mut name = Vec::new();
@@ -125,7 +125,7 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
 }
 
 /// The scenario intro's map picture's file (`GetMap`'s, below Scenarios unless it names the folder):
-/// `EE_SCREENS_GAME_SI_MAP_BACKDROP`'s backdrop, the scenario model owns it.
+/// the intro's backdrop, the scenario model owns it.
 pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
     let file = spec_file(c, |c, spec| {
         c.intro_get_map(spec);
@@ -193,11 +193,7 @@ pub(crate) fn test_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) {
 
 pub(crate) fn window_mode<C: Cpp + ?Sized>(c: &mut C) {
     // the settings' window mode on the game window (the caller resizes the game)
-    let game_window = c.game_window();
-    let window = if game_window != 0 { c.game_window_os(game_window) } else { 0 };
-    if window == 0 {
-        return;
-    }
+    let Some(window) = c.game_window() else { return };
     if c.settings_window_mode() == 0 {
         c.window_set_fixed_size(window, 0);
         c.window_set_fullscreen(window, 1);
@@ -232,17 +228,19 @@ pub(crate) fn si_set_flag<C: Cpp + ?Sized>(c: &mut C, flag: IntroFlag, enabled: 
     c.intro_set_flag(flag, enabled);
 }
 
-pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) -> u32 {
-    // the briefing sound once (below Sounds\ unless its file names the folder)
+/// The briefing sound once (below Sounds\ unless its file names the folder): its instance.
+pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, last: Option<u32>) -> Option<u32> {
+    // the sound manager's number for no instance
+    const NO_SOUND: u32 = u32::MAX;
     let file = spec_file(c, |c, spec| {
         c.intro_get_sound(spec);
     });
     let file = in_folder(file, b"Sounds\\");
     c.sound_set_latency(500);
-    let (mut sample, mut id): (u32, u32) = (0, sound);
+    let (mut sample, mut id): (u32, u32) = (0, last.unwrap_or(NO_SOUND));
     c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
     c.sound_register_one_shot(sample, id);
-    id
+    (id != NO_SOUND).then_some(id)
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(
@@ -327,7 +325,7 @@ pub(crate) fn le_lobby_rejoin<C: Cpp + ?Sized>(c: &mut C) -> u32 {
 }
 
 pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u8) {
-    // Start: the server closed to new players (WON's game told the humans and players), its transfers reset
+    // Start: the server closed to new players (WON's game told the humans and players)
     c.lobby_info_reset();
     c.server_allow_new_players(false);
     c.server_set_game_state(2);
@@ -341,7 +339,6 @@ pub(crate) fn le_start_server<C: Cpp + ?Sized>(c: &mut C, humans: u8, players: u
         c.lobby_info_store();
     }
     c.server_stop_ping();
-    c.server_reset_xfer();
     c.server_set_load_state(true);
     c.server_allow_new_players(false);
 }
@@ -357,17 +354,6 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
     let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
     (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
-}
-
-pub(crate) fn le_xfer<C: Cpp + ?Sized>(c: &mut C, slot: u8, previous: u32) -> u32 {
-    // Cancel the previous transfer before assigning a new transfer ID to this slot.
-    if !c.lobby_has_file() {
-        return 0;
-    }
-    c.server_abort_xfer(previous);
-    let mut id: u32 = 0;
-    c.server_xfer_lobby_file(slot, OutUL::of(&mut id));
-    id
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {
@@ -568,8 +554,8 @@ pub(crate) fn hk_shift<C: Cpp + ?Sized>(c: &mut C) -> u32 {
     c.key_shift_value() as u32
 }
 
-pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> u32 {
-    c.sc_ch_mouse_inside(form) as u32
+pub(crate) fn ch_mouse_inside<C: Cpp + ?Sized>(c: &mut C, form: usize) -> bool {
+    c.sc_ch_mouse_inside(form)
 }
 
 pub(crate) fn cl_unpause<C: Cpp + ?Sized>(c: &mut C) {
@@ -627,15 +613,6 @@ pub(crate) fn mg_zoom_style<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_
 
 pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
-}
-
-pub(crate) fn pgs_protocol<C: Cpp + ?Sized>(c: &mut C) {
-    c.sc_pgs_protocol();
-}
-
-pub(crate) fn pgs_sci_delete<C: Cpp + ?Sized>(c: &mut C) {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::delete_objects(c, m);
 }
 
 pub(crate) fn pgs_save<C: Cpp + ?Sized>(c: &mut C) {
@@ -726,14 +703,6 @@ pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_
     c.rc_show_single_player(sim_world);
 }
 
-pub(crate) fn save_send<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_send(sim_world);
-}
-
-pub(crate) fn save_post<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_post(sim_world);
-}
-
 pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Opening Play Scenario queues a server pause. Cancel can reactivate the
     // HUD before that request takes effect, when Activate still sees a running
@@ -744,19 +713,16 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_open_saved_main_form();
 }
 
-pub(crate) fn si_blink_off<C: Cpp + ?Sized>(c: &mut C) {
-    crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::set_blinking(c, false);
-}
-
-pub(crate) fn si_open_map<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_map(c, m) as u32
-}
-
-pub(crate) fn si_open_sound<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_sound(c, m) as u32
+/// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
+pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
+    use crate::hud::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+    let form = c.sci_main_form();
+    c.sci_set_info_blinking(form, blinking);
+    if form != 0 {
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
+        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+    }
 }
 
 pub(crate) fn si_get_scenario<C: Cpp + ?Sized>(c: &mut C) -> u32 {

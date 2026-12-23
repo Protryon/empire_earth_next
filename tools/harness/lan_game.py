@@ -12,6 +12,8 @@ discovery browser and the Internet's staging room, read through the fixture's `l
 instead of the LAN list. --lobby-only and --launch-holds capture the lobby's screens for iced_compare --exercise won.
 
 With --chat-smoke: a staging chat line each way.
+With --share-file saved: the host saves the game, both leave it and the host hosts another that plays the save. The
+joiner runs on a second stage without the save, so it can only have it from the host's pocket lobby.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes (the joiner back on the LAN page, out of
 the game).
@@ -20,7 +22,7 @@ The Internet lobby is tools/harness/internet_game.py's (--with-game drives its s
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json.
 Exit 0 on PASS.
 Slot: --slot K (else EE_HARNESS_SLOT; tools/harness/slot.py run) holds both ends: they share the stage
-build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the TCP protocol's 33334/33335, the LAN discovery
+build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the game's port 33334, the LAN discovery
 broadcast 8585 and the lobby port 8888: the joiner reaches the host's game port by its own offset, and another slot's
 games broadcast on another port, so its LAN list shows only this slot's game); the mutexes are s<K>-host and
 s<K>-joiner. Unslotted, the ends use the default ports: then no other LAN game may run.
@@ -45,6 +47,7 @@ import fixture_game
 from ai_game import GAME
 from fixture_driver import MAIN
 
+SHARED_SAVE = 'GateShare'    # --share-file saved: the multiplayer saved game's name
 LEGACY_GAME_FORM = 30        # the retired lobby return form must stay off the stack
 
 
@@ -771,7 +774,92 @@ def iced_join_prompt(g, what, timeout=90):
     g.iced_widget('lan_join_password', f'the password prompt ({what})', timeout=30)
 
 
-def play(a, ends, out, summary):
+def save_game(g, path):
+    """The pause menu's Save Game: the name of `path` typed, Save. Every player's game writes the save into its own
+    Saved Games. -> the size of `path`."""
+    fg = fixture_game
+    fixture_driver.dismiss(g, g.state())
+    fg.press(g, None, fg.GAME, 'hud_options', (fg.PAUSE,), 'the pause menu')
+    fg.press(g, None, fg.PAUSE, 'save_game', (fg.SAVE_GAME,), 'Save Game')
+    g.itype('save_name', path.stem, 'the save\'s name')
+    g.iclick('save', 'Save')
+    # back in the game once written; a message the game shows meanwhile is answered with its OK
+    end, size = time.monotonic() + 60, -1
+    while True:
+        g.check_alive()
+        st = g.state()
+        raw = g.raw()
+        if 'ok' in iced_keys(raw):
+            text = [line[len('modal_dialog text '):] for line in raw.splitlines()
+                    if line.startswith('modal_dialog text ')]
+            g.iclick('ok', f'the save\'s message {text}')
+        elif st['form'] in (fg.GAME, fg.PAUSE) and path.is_file():
+            if path.stat().st_size == size and size > 0:
+                break
+            size = path.stat().st_size
+        if time.monotonic() > end:
+            raise RuntimeError(f'no {path} after the save (form {st["form"]})')
+        time.sleep(1)
+    fixture_driver.dismiss(g, g.state())
+    return size
+
+
+def choose_saved_game(host, path):
+    """The staging room's Game Type: Saved Game, which lists the stage's saved games (sorted as here), the row of
+    `path`, Load. -> the rows."""
+    rows = sorted((p.name for p in path.parent.iterdir() if p.suffix.lower() == '.ees'), key=str.lower)
+    host.iclick('ws_game_mode', 'Game Type: Saved Game')
+    host.iclick(f'lobby_file_row_{rows.index(path.name)}', f'the saved game {path.stem}')
+    host.iclick('lobby_file_load', 'Load')
+    return rows
+
+
+def ready_and_launch(a, host, joiner, launches):
+    """The joiner ready, the game started (this process' launch number `launches`) and loading at both ends."""
+    before = host.wait_net(lambda s: s['staging'] >= 2, 'both in the room', 60)['ready']
+    joiner.iclick('ws_ready', 'Ready')
+    host.wait_net(lambda s: s['ready'] > before, 'the joiner ready', 30)
+    host.iclick('ws_launch', 'Start Game')
+    wait_launched((host, joiner), launches)
+
+
+def wait_launched(ends, launches):
+    for g in ends:
+        g.wait_net(lambda s: s['launched'] >= launches, 'the launch handed to the game', 60)
+    for g in ends:
+        st = g.wait(lambda s: s['form'] in (SPLASH, GAME), 'loading or running the LAN game', 180)
+        if LEGACY_GAME_FORM in st['stack']:
+            raise RuntimeError(f'[{g.label}] obsolete lobby return form during launch: {st["stack"]}')
+        g.note(f'GAME launch; forms {st["stack"]}')
+
+
+def share_saved_game(a, host, joiner, ends, out, summary, saves):
+    """The game saved, left by both and played on from the save in a second LAN game, whose room gives the joiner the
+    file. `saves`: the save's path at the host and at the joiner."""
+    shared, joiner_shared = saves
+    size = save_game(host, shared)
+    host.note(f'SAVED {shared.name} ({size} bytes)')
+    for g in (joiner, host):
+        net_return_via_summary(g)
+    net_host_game(host, a.game_name + 'b')
+    net_join_game(joiner, a.discovery_timeout)
+    joiner_shared.unlink(missing_ok=True)
+    rows = choose_saved_game(host, shared)
+    for g in ends:
+        g.wait_net(lambda s: s['file'] == 1, 'the saved game held', 120)
+    host.note(f'SHARED {shared.name}: held at both ends')
+    shared.unlink()   # the launch writes it again, at both ends, from the room's bytes
+    ready_and_launch(a, host, joiner, 2)
+    for path in saves:
+        if not path.is_file():
+            raise RuntimeError(f'the launch did not write {path} from the room\'s file')
+    if joiner_shared.read_bytes() != shared.read_bytes():
+        raise RuntimeError(f'{joiner_shared} is not the host\'s {shared.name}')
+    again = summary['again'] = dict(saved=size, rows=rows)
+    play(a, ends, out, again, 'again')
+
+
+def play(a, ends, out, summary, name='play'):
     """Both ends running the launched game: the same players, physics advancing for --play-seconds, multiplayer."""
     tel = {}
     for g in ends:
@@ -781,8 +869,9 @@ def play(a, ends, out, summary):
         raise RuntimeError(f'the ends see different player counts: {tel}')
     if tel['host']['world_players'] < 3:   # the two humans and Gaia
         raise RuntimeError(f'only {tel["host"]["world_players"]} world players')
+    fixture_driver.check_all_play(tel)
     for g in ends:
-        g.capture('game')
+        g.capture('game' if name == 'play' else f'game-{name}')
     start = time.monotonic()
     samples = []
     last = {g.label: g.state()['telemetry'] for g in ends}
@@ -807,18 +896,19 @@ def play(a, ends, out, summary):
         samples.append(row)
         ends[0].note(f'PLAY t+{row["wall_s"]:.0f}s host PT {row["host"]["pt"]} CT {row["host"]["ct"]} joiner PT '
                   f'{row["joiner"]["pt"]} CT {row["joiner"]["ct"]}')
-    (out / 'samples.json').write_text(json.dumps(samples, indent=1) + '\n')
+    (out / ('samples.json' if name == 'play' else f'samples-{name}.json')).write_text(json.dumps(samples, indent=1) + '\n')
     summary['final'] = {g.label: g.state()['telemetry'] for g in ends}
     for g in ends:
-        g.capture('play')
+        g.capture(name)
     for g in ends:
         if summary['final'][g.label].get('ticks', 0) <= tel[g.label]['ticks']:
             raise RuntimeError(f'[{g.label}] no physics tick during the play')
         if not summary['final'][g.label].get('multiplayer'):
             raise RuntimeError(f'[{g.label}] the communications are not a multiplayer session')
+    fixture_driver.check_all_play(summary['final'])   # the drop can come just after the start
 
 
-def exercise_lobby(a, host, joiner, ends, out, summary, password):
+def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
     """The LAN game on the lobby protocol: the host's pocket lobby, the join by discovery (or --direct-join), the
     staging room, the launch over the LAN sockets, the play, the return."""
     net_host_game(host, a.game_name, password=password, launch_holds=a.launch_holds)
@@ -844,14 +934,10 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password):
         summary['result'] = 'PASS'
         return
     host.iclick('ws_launch', 'Start Game')
-    for g in ends:
-        g.wait_net(lambda s: s['launched'] >= 1, 'the launch handed to the game', 60)
-    for g in ends:
-        st = g.wait(lambda s: s['form'] in (SPLASH, GAME), 'loading or running the LAN game', 180)
-        if LEGACY_GAME_FORM in st['stack']:
-            raise RuntimeError(f'[{g.label}] obsolete lobby return form during launch: {st["stack"]}')
-        g.note(f'GAME launch; forms {st["stack"]}')
+    wait_launched(ends, 1)
     play(a, ends, out, summary)
+    if saves is not None:
+        share_saved_game(a, host, joiner, ends, out, summary, saves)
     if a.return_via_summary:
         net_return_via_summary(joiner)
         summary['return_via_summary'] = True
@@ -859,26 +945,23 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password):
 
 
 def wait_lobby_port_free(slot_num, timeout=75):
-    """Wait for the slot's TCP ports (33334, 33335, 8888 + offset) to leave TIME_WAIT after an earlier run."""
+    """Wait for the slot's lobby port (TCP 8888 + offset) to leave TIME_WAIT after an earlier run."""
     import slot as harness_slot
     offset = harness_slot.port_offset(slot_num)
-    ports = [33334 + offset, 33335 + offset, 33336 + offset, 8888 + offset]
+    port = 8888 + offset
     end = time.monotonic() + timeout
     announced = False
     while True:
-        busy = []
-        for port in ports:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(('0.0.0.0', port))
+                return
             except OSError:
-                busy.append(port)
-            finally:
-                s.close()
-        if not busy or time.monotonic() >= end:
+                pass
+        if time.monotonic() >= end:
             return
         if not announced:
-            print(f'waiting for TCP port(s) {busy} to leave TIME_WAIT...', flush=True)
+            print(f'waiting for TCP port {port} to leave TIME_WAIT...', flush=True)
             announced = True
         time.sleep(2)
 
@@ -901,11 +984,18 @@ def exercise_lan(a, info=None):
                    config=pins, started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    result='FAIL', game_name=a.game_name)
     ends = []
+    saves = joiner_stage = None
+    if a.share_file:
+        # the joiner on its own install: every player writes a multiplayer save, and it must fetch the host's
+        joiner_stage = fixture_game.second_stage('joiner')
+        saves = [pathlib.Path(d) / 'Data' / 'Saved Games' / f'{SHARED_SAVE}.ees' for d in (fixture_game.STAGE, joiner_stage)]
+        for path in saves:
+            path.unlink(missing_ok=True)
     try:
         host = End(a, out, 'host')
         ends.append(host)
         time.sleep(3)   # the game log's name is the start second
-        joiner = End(a, out, 'joiner')
+        joiner = End(a, out, 'joiner', joiner_stage)
         ends.append(joiner)
         summary['protocol'] = 'lobby'
         open_lan_screen(host, info)
@@ -920,7 +1010,7 @@ def exercise_lan(a, info=None):
         summary['password_join'] = bool(password)
         set_lan_name(host, 'lanhost')
         set_lan_name(joiner, 'lanjoiner')
-        exercise_lobby(a, host, joiner, ends, out, summary, password)
+        exercise_lobby(a, host, joiner, ends, out, summary, password, saves)
     except Exception as e:
         summary['error'] = str(e)
         print(f'FAIL {e}', flush=True)
@@ -930,6 +1020,8 @@ def exercise_lan(a, info=None):
         try:
             summary['game_logs'] = [str(p) for p in (fixture_game.STAGE / 'Logs').glob('game-*.log')]
             fixture_driver.copy_game_logs(fixture_game.STAGE, out)
+            if joiner_stage is not None:
+                fixture_driver.copy_game_logs(joiner_stage, out)
         except OSError as error:
             summary['game_log_error'] = str(error)
         summary['log'] = sum((g.log_lines for g in ends), [])
@@ -974,6 +1066,9 @@ def main():
                     help='with --lobby-only: then start the game with both ends\' load held (the loading screens '
                          'captured at the same frame), halt both at a fixed tick and capture the host\'s pause menu '
                          '(iced_compare --exercise won: splash-mp, pause-menu-mp); seeds both ends')
+    ap.add_argument('--share-file', choices=('saved',),
+                    help='after play the host saves the game, and a second LAN game plays the save, which the joiner '
+                         'gets from the host\'s lobby')
     ap.add_argument('--return-via-summary', action='store_true',
                     help='after play the joiner exits via the summary and verifies that the LAN lobby resumes')
     ap.add_argument('--discovery-timeout', type=float, default=120, help='seconds for the LAN list to show the game')
@@ -990,6 +1085,8 @@ def main():
     a.exe = a.exe.resolve()
     if a.return_via_summary and a.lobby_only:
         ap.error('--return-via-summary requires a played LAN match')
+    if a.share_file and a.lobby_only:
+        ap.error('--share-file needs a played LAN match')
     if a.launch_holds and not a.lobby_only:
         ap.error('--launch-holds needs --lobby-only')
     if not a.exe.exists():

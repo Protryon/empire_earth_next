@@ -173,7 +173,10 @@ fn helicopter_orders_keep_the_issued_goal_and_release_the_world_before_reservati
         let heal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
         world.goals_mut().set_kind_state(
             heal,
-            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal { target: unit, ..Default::default() }),
+            GoalKind::Heal(crate::combat::goal_heal::EeCombatHealGoal {
+                target: crate::ids::UnitHandle::from_u64(unit),
+                ..Default::default()
+            }),
         );
         world.units_mut().get_mut(id).unwrap().complex.mGoalState = Some(heal);
         let Approach::Heal(patient) = Helicopter::Priest.prepare(world, unit).2 else {
@@ -559,7 +562,7 @@ fn an_upgrade_copies_its_class_then_reapplies() {
         media.push((handle.raw_u64(), slot as i64, value as u64));
     }
     assert!(owner.update(|world| refresh.advance(world, player)).is_none());
-    owner.update(|w| drop(w.take_player_by_addr(player as usize)));
+    owner.update(|w| drop(w.take_player_by_addr(player.raw())));
     assert_eq!(
         media,
         [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))

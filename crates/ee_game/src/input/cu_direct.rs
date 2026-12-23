@@ -3,34 +3,13 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use std::sync::Mutex;
-
 use crate::input::command_units_ops;
-use crate::ui_host::{game_cpp::Ffi, obj_direct};
-use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle, GeTransformation};
+use crate::ui_host::obj_direct;
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use ee_render::camera::{FrameViewport, GameCamera};
 use ee_render::gfx::raster::{EeGfxModel, EeGfxTexture};
 use ee_render::renderer::system::System;
 use ee_render::renderer::textures::AnimatedTextureId;
-
-/// The values the arrow's draw and the point computations keep between calls (the C++ scratch slots).
-struct State {
-    target: Ge3DPoint,
-    bounds: GeRectangle,
-    center: Ge2DPoint,
-}
-
-const ZERO: Ge3DPoint = Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 };
-
-static STATE: Mutex<State> = Mutex::new(State {
-    target: ZERO,
-    bounds: GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 },
-    center: Ge2DPoint { x: 0.0, y: 0.0 },
-});
-
-fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    f(&mut STATE.lock().unwrap_or_else(|e| e.into_inner()))
-}
 
 // ---- the facing arrow's draw
 
@@ -50,54 +29,20 @@ fn draw_model(g: &mut System, m: EeGfxModel, transform: GeTransformation, scale:
 fn cu_ortho() -> bool {
     crate::gamecpp::records::with_settings(|s| s.mB5D6)
 }
-pub(crate) fn cu_target_x() -> f32 {
-    state(|s| s.target.x)
-}
-pub(crate) fn cu_target_y() -> f32 {
-    state(|s| s.target.y)
-}
-pub(crate) fn cu_target_z() -> f32 {
-    state(|s| s.target.z)
-}
-pub(crate) fn cu_point_set(x: f32, y: f32, z: f32) {
-    state(|s| s.target = Ge3DPoint { x, y, z })
-}
-/// `EEPointUnitOrTile(GE2DPoint(x, y), tile, target, true)`.
-pub(crate) fn cu_point_at(x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
-    let screen = Ge2DPoint { x, y };
-    let pick = crate::gamecpp::utilities::point_unit_or_tile(screen, true, sim_world);
-    state(|s| s.target = pick.position);
-    pick.hit
+/// The unit or tile (water too) under the screen point: its map point, `None` on a miss.
+pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
+    let pick = crate::gamecpp::utilities::point_unit_or_tile(at, true, sim_world);
+    pick.hit.then_some(pick.position)
 }
 
-// ---- the selected group's centre
-
-pub(crate) fn cu_bounds_reset() {
-    state(|s| s.bounds = GeRectangle { bottom: 0.0, left: 0.0, right: 0.0, top: 0.0 })
-}
-/// The selected units' bounds for the current player.
-pub(crate) fn cu_group_bounds(sim_world: &ee_sim::World) {
-    let mut out = [0f32; 4];
-    state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
-    ({
-        let world = sim_world;
-        let player =
-            ee_sim::world::WorldView::from_world(world).and_then(|w| w.current_player()).map_or(0, |p| p.handle());
-        ee_sim::units::group_obj::selected_bounds(world, player, &mut out);
-    });
-    state(|s| s.bounds = GeRectangle { bottom: out[0], left: out[1], right: out[2], top: out[3] })
-}
-pub(crate) fn cu_bounds_center() {
-    state(|s| {
-        let b = s.bounds;
-        s.center = Ge2DPoint { x: (b.right - b.left) * 0.5 + b.left, y: (b.bottom - b.top) * 0.5 + b.top };
-    })
-}
-pub(crate) fn cu_center_x() -> f32 {
-    state(|s| s.center.x)
-}
-pub(crate) fn cu_center_y() -> f32 {
-    state(|s| s.center.y)
+/// The centre of the current player's selected units.
+pub(crate) fn selection_center(sim_world: &ee_sim::World) -> Ge2DPoint {
+    let mut bounds = [0f32; 4];
+    if let Some(player) = ee_sim::world::WorldView::from_world(sim_world).and_then(|w| w.current_player()) {
+        ee_sim::units::group_obj::selected_bounds(sim_world, player.key(), &mut bounds);
+    }
+    let [bottom, left, right, top] = bounds;
+    Ge2DPoint { x: (right - left) * 0.5 + left, y: (bottom - top) * 0.5 + top }
 }
 
 // ---- the click and the arrow model
@@ -154,7 +99,7 @@ impl Arrow {
         Self { graphics, camera, model, texture }
     }
 
-    pub fn project(&self, at: Ge2DPoint, height: f32) -> Ge3DPoint {
+    pub fn project(&self, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
         ground(&self.camera.frame, at, height)
     }
 
@@ -181,19 +126,7 @@ impl Drop for Arrow {
     }
 }
 
-pub(crate) fn point_at(at: Ge2DPoint, sim_world: &ee_sim::World) -> Option<Ge3DPoint> {
-    let mut f = [at.x, at.y, 0., 0., 0.];
-    let hit = command_units_ops::point_at(&mut Ffi, &mut f, sim_world);
-    hit.then_some(Ge3DPoint { x: f[2], y: f[3], z: f[4] })
-}
-
-pub(crate) fn ground(frame: &FrameViewport, at: Ge2DPoint, height: f32) -> Ge3DPoint {
-    let point = command_units_ops::ground(&frame.snapshot(), at, height, cu_ortho());
-    // SolveForZ leaves the previous pick intact when the ray runs parallel to the plane.
-    state(|s| {
-        if let Some(p) = point {
-            s.target = p;
-        }
-        s.target
-    })
+/// The point under `at` on the plane at `height`; `None` when the ray runs parallel to it.
+pub(crate) fn ground(frame: &FrameViewport, at: Ge2DPoint, height: f32) -> Option<Ge3DPoint> {
+    command_units_ops::ground(&frame.snapshot(), at, height, cu_ortho())
 }

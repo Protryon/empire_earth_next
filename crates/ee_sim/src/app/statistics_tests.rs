@@ -194,7 +194,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
     arena.restore_gameplay_seed(27);
     arena.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 10_000,
-        ..arena.shared.clock.saved()
+        ..arena.saved_physics()
     });
     let players = [0, 1, 2].map(|id| {
         let mut player = Box::new(crate::world::Player::new());
@@ -212,7 +212,7 @@ fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archiv
             player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
             player.stats_store.set(7, 100, 57, 0);
         }
-        arena.register_unplaced_player(player)
+        arena.register_unplaced_player(player).raw_u64()
     });
     let settings = ScoreSettings {
         current: 1,

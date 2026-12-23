@@ -1,0 +1,16 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4439,4 +4439,13 @@
+         return
+     end
++    -- Do not block a raid for a push that cannot depart after
++    -- leaving its share of the guards at home.
++    local guards = math.max(o.keep_min, #ids * o.keep_pct // 100)
++    if view.era >= ERA.copper and #ids - guards < o.min then
++        if not G.role(a, "raid") then
++            print(string.format("classic_lua push.open n=%d guards=%d", #ids, guards))
++        end
++        return
++    end
+     a.push_hold = true
+     if G.role(a, "raid") ~= nil then

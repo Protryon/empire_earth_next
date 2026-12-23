@@ -51,7 +51,7 @@ fn start_doors(
 pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
     use crate::units::player_units::{queue_kill_key, Roster};
     let world = &mut *step.world;
-    let player = Roster::OwnerOf(step.handle).resolve(world);
+    let player = Roster::OwnerOf(crate::ids::UnitHandle::opt_u64(step.handle)).resolve(world);
     let mut current = step.key;
     while let Some(key) = current {
         current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);
@@ -210,8 +210,18 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
-            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
+            live::start_action(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                i64::from(super::ACTION_IDLE),
+                sim_world,
+            );
+            crate::units::uck_kinds::game::current_action(
+                self.owner,
+                crate::ids::UnitHandle::opt_u64(unit),
+                false,
+                sim_world,
+            );
         }
     }
     pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
@@ -225,7 +235,7 @@ impl ActionReads<'_> {
             let unit = self.host.unit;
             crate::units::uc_rest::find_target_near(
                 &mut crate::units::uc_body::game::Game::for_owner(self.owner),
-                unit,
+                crate::ids::UnitHandle::opt_u64(unit),
                 crate::units::uc_rest::HealingRange::FromStats,
                 sim_world,
             )
@@ -254,7 +264,7 @@ impl ActionReads<'_> {
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
                 self.owner,
-                self.host.unit,
+                crate::ids::UnitHandle::opt_u64(self.host.unit),
                 sim_world,
             );
             if storage != 0 {
@@ -282,8 +292,8 @@ impl ActionReads<'_> {
                         return None;
                     }
                     let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                    (attack.target != 0)
-                        .then(|| (id, ucn_noted::nearest_target_building(world, self.host.class, attack.target)))
+                    let target = attack.target?.raw_u64();
+                    Some((id, ucn_noted::nearest_target_building(world, self.host.class, target)))
                 },
                 sim_world,
             );
@@ -349,7 +359,12 @@ impl ActionReads<'_> {
             self.host.step(
                 |mut step| {
                     if let Some(point) = step.height_point(height) {
-                        let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
+                        let value = ucn_noted::height_at_in(
+                            step.world,
+                            self.host.class,
+                            crate::ids::UnitHandle::opt_u64(step.handle),
+                            point,
+                        );
                         step.finish_height(height, value);
                     }
                 },

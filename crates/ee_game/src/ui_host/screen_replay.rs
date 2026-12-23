@@ -85,7 +85,7 @@ pub(crate) fn call(
             );
             0
         }
-        EE_SCREENS_GAME_SI_PLAY_SOUND => si_play_sound(c, a),
+        EE_SCREENS_GAME_SI_PLAY_SOUND => si_play_sound(c, Some(a)).unwrap_or(u32::MAX),
         EE_SCREENS_GAME_SI_START_GAME => {
             si_start_game(c, a != 0, sim_world, world_cell);
             0
@@ -116,7 +116,6 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, a, sim_world),
-        EE_SCREENS_GAME_LE_XFER => le_xfer(c, a as u8, b),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0
@@ -177,7 +176,7 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_HK_SHIFT => hk_shift(c),
-        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form),
+        EE_SCREENS_OP_CH_MOUSE_INSIDE => ch_mouse_inside(c, form).into(),
         EE_SCREENS_GAME_CL_UNPAUSE => {
             cl_unpause(c);
             0
@@ -219,12 +218,8 @@ pub(crate) fn call(
             pgs_set_page(c, a as i32);
             0
         }
-        EE_SCREENS_GAME_PGS_PROTOCOL => {
-            pgs_protocol(c);
-            0
-        }
         EE_SCREENS_GAME_PGS_SCI_DELETE => {
-            pgs_sci_delete(c);
+            c.intro_delete_files();
             0
         }
         EE_SCREENS_GAME_PGS_SAVE => {
@@ -333,24 +328,16 @@ pub(crate) fn call(
             c.rc_campaign_all_open(a != 0);
             0
         }
-        EE_SCREENS_GAME_SAVE_SEND => {
-            save_send(c, sim_world);
-            0
-        }
-        EE_SCREENS_GAME_SAVE_POST => {
-            save_post(c, sim_world);
-            0
-        }
         EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM => {
             open_saved_main_form(c, sim_world);
             0
         }
         EE_SCREENS_GAME_SI_BLINK_OFF => {
-            si_blink_off(c);
+            blink_briefing(c, false);
             0
         }
-        EE_SCREENS_GAME_SI_OPEN_MAP => si_open_map(c),
-        EE_SCREENS_GAME_SI_OPEN_SOUND => si_open_sound(c),
+        EE_SCREENS_GAME_SI_OPEN_MAP => c.intro_open_map().into(),
+        EE_SCREENS_GAME_SI_OPEN_SOUND => c.intro_open_sound().into(),
         EE_SCREENS_GAME_SI_GET_SCENARIO => si_get_scenario(c),
         EE_SCREENS_GAME_SI_POST_LOAD => {
             si_post_load(c);
@@ -448,7 +435,6 @@ mod tests {
             EE_SCREENS_GAME_MG_SET_CAMERA_MODE,
             EE_SCREENS_GAME_MG_ZOOM_STYLE,
             EE_SCREENS_GAME_PGS_SET_PAGE,
-            EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
             EE_SCREENS_GAME_PDCS_PAUSE,
@@ -510,8 +496,6 @@ mod tests {
             EE_SCREENS_GAME_LOBBY_END,
             EE_SCREENS_GAME_SHOW_SINGLE_PLAYER,
             EE_SCREENS_GAME_CAMPAIGN_ALL_OPEN,
-            EE_SCREENS_GAME_SAVE_SEND,
-            EE_SCREENS_GAME_SAVE_POST,
             EE_SCREENS_GAME_SI_BLINK_OFF,
             EE_SCREENS_GAME_SI_OPEN_MAP,
             EE_SCREENS_GAME_SI_OPEN_SOUND,

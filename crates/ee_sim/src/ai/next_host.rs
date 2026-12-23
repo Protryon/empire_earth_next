@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::goals::CombatOrder;
 
 use crate::astar::cm::EeAStarCmTable;
@@ -15,7 +15,7 @@ const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 pub(super) fn area_hull(world: &crate::World, player: PlayerHandle, tile: [i32; 2]) -> Option<(i32, i32)> {
     let area = crate::units::player_rest::nearest_area(
         &mut crate::units::player_rest::game::Towns(world),
-        player.raw_u64(),
+        player,
         tile[0],
         tile[1],
         true,
@@ -78,13 +78,13 @@ fn order_common(
     sim_world: &mut crate::World,
 ) {
     if reference {
-        crate::units::cu_fwd_view::add_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::add_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
     pw::clear_goals(owner, unit, sim_world);
-    order.assign(owner, unit, sim_world);
+    order.assign(owner, UnitHandle::from_u64(unit), sim_world);
     pw::start_action(owner, unit, ACTION_PREPARE_TO_MOVE, sim_world);
     if reference {
-        crate::units::cu_fwd_view::release_unit_ref_in(owner, unit, sim_world);
+        crate::units::cu_fwd_view::release_unit_ref_in(owner, crate::ids::UnitHandle::from_u64(unit), sim_world);
     }
 }
 
@@ -95,7 +95,13 @@ pub(super) fn order_attack(
     reference: bool,
     sim_world: &mut crate::World,
 ) {
-    order_common(owner, unit, reference, CombatOrder::Attack { target, flag: false }, sim_world);
+    order_common(
+        owner,
+        unit,
+        reference,
+        CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: false },
+        sim_world,
+    );
 }
 
 pub(super) fn order_move(

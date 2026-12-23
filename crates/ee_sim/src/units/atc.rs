@@ -16,7 +16,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::player::PlayerMutation;
-use crate::ids::{AtcId, SavedUnitId, UnitId};
+use crate::ids::{AtcId, PlayerHandle, SavedUnitId, UnitId};
 use crate::world::game_hooks::GameWorld;
 use ee_base::math::types::GeTransformation;
 use std::collections::VecDeque;
@@ -373,7 +373,12 @@ impl Delivery {
                 #[cfg(not(test))]
                 {
                     let handle = sim_world.units().handle_of_opt(Some(unit));
-                    super::cu_fwd_view::finish_release(owner, handle, last, sim_world);
+                    super::cu_fwd_view::finish_release(
+                        owner,
+                        crate::ids::UnitHandle::from_u64(handle),
+                        last,
+                        sim_world,
+                    );
                 }
                 #[cfg(test)]
                 let _ = (unit, last);
@@ -1255,7 +1260,7 @@ impl TrafficJob for TrafficLoss {
             queue.advance(world)?;
         }
         use super::cu_records::{Change, Field};
-        Change::Field(Field::ClearCollision).apply(world, self.unit);
+        Change::Field(Field::ClearCollision).apply(world, crate::ids::UnitHandle::from_u64(self.unit));
         Continue(())
     }
 }
@@ -1439,7 +1444,10 @@ pub(super) struct PendingTraffic {
 }
 impl PendingTraffic {
     pub(super) fn begin(world: &mut crate::World, player: u64) -> Option<Box<Self>> {
-        let mut job = PlayerTraffic::<Airports>::new(super::player::PlayerLookup::SlotOf(player), Default::default());
+        let mut job = PlayerTraffic::<Airports>::new(
+            super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(player)),
+            Default::default(),
+        );
         let callback = job.drain(world).break_value()?;
         Some(Box::new(Self { job, callback }))
     }

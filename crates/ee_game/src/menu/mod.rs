@@ -18,8 +18,6 @@ pub(crate) mod debug_sound_calls;
 #[cfg(not(test))]
 pub(crate) mod debug_sound_ffi;
 pub mod dialog;
-#[cfg(test)]
-pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod dialog_inputs_ffi;
 pub mod diplomacy;
@@ -42,24 +40,19 @@ pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 pub(crate) mod save_load_ffi;
+pub(crate) mod scenario_intro;
 pub mod scenario_screens;
 #[cfg(not(test))]
 pub(crate) mod scenario_screens_ffi;
-pub(crate) mod sci_calls;
 pub mod settings;
 pub mod settings_form;
 #[cfg(not(test))]
 pub(crate) mod settings_form_ffi;
 pub mod settings_model;
 pub(crate) mod shell_calls;
-#[cfg(test)]
-pub mod shells;
-#[cfg(test)]
-pub mod shells_dialog;
 pub mod shells_saved;
 pub mod single_player;
 pub(crate) mod single_player_ffi;
 pub mod splash;
 #[cfg(not(test))]
 pub(crate) mod splash_ffi;
-pub(crate) mod toolkit;

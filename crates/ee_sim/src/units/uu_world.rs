@@ -323,7 +323,10 @@ pub fn selection_bounds<H: UuHost + ?Sized>(
             include_tile(reader.record(first), true);
             for &unit in &units[1..] {
                 let v = reader.record(unit);
-                let actor = super::unit_queries::UnitQueries { unit, class: v.0.class_obj };
+                let actor = super::unit_queries::UnitQueries {
+                    unit: crate::ids::UnitHandle::from_u64(unit),
+                    class: v.0.class_obj,
+                };
                 let include = match filter {
                     1 => !reader.moves_on(actor, 1),
                     2 => reader.moves_on(actor, 1),
@@ -401,21 +404,14 @@ pub(super) fn gather_distance_squared(
     at: Option<[f32; 3]>,
     _sim_world: &crate::World,
 ) -> f32 {
-    let unit_position = at.is_none().then(|| reader.unit_point(unit));
-    let (on_map, [tile_x, tile_y]) = reader.unit_tile(target);
+    let from = at.unwrap_or_else(|| reader.unit_point(unit));
+    let from = Ge2DPoint { x: from[0], y: from[1] };
+    let (on_map, [x, y]) = reader.unit_tile(target);
     if on_map {
         let p = reader.drop_point(target);
-        let from = at.or(unit_position).unwrap_or_default();
-        Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(Ge2DPoint { x: from[0], y: from[1] })
+        Ge2DPoint { x: p[0], y: p[1] }.distance_to_squared(from)
     } else {
-        let tile = Ge2DPoint { x: tile_x as f32 + 0.5, y: tile_y as f32 + 0.5 };
-        match at {
-            Some(l) => Ge2DPoint { x: l[0], y: l[1] }.distance_to_squared(tile),
-            None => {
-                let l = reader.record(unit).0.location;
-                (l[0] - tile.x) * (l[0] - tile.x) + (l[1] - tile.y) * (l[1] - tile.y)
-            }
-        }
+        from.distance_to_squared(Ge2DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5 })
     }
 }
 
@@ -572,9 +568,9 @@ pub(super) fn link_footprint(
         let Some(active) = step.world.map_mut().filter(|m| map == 0 || m.as_handle() == map) else { break };
         let Some(tile) = active.tile_mut(x.into(), y.into()) else { continue };
         if add {
-            tile.add_unit_raw(step.handle);
+            tile.add_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle));
             step.retain();
-        } else if tile.remove_unit_raw(step.handle) {
+        } else if tile.remove_unit_raw(crate::ids::UnitHandle::opt_u64(step.handle)) {
             if let Some(last) = super::cu_records::FinalRelease::take(step.world, step.handle) {
                 return Some(last);
             }
@@ -1553,10 +1549,12 @@ impl DepositCredit {
     /// Re-resolve ownership and the resource type after emitting the bonus
     /// effect, which can change either participant.
     pub(super) fn credit(self, world: &mut crate::World, container: u64, carrier: u64) -> (u64, u32) {
-        let player = super::player_units::Roster::OwnerOf(container).resolve(world);
+        let player = super::player_units::Roster::OwnerOf(container).resolve_key(world);
         let resource = world.units().get_by_handle(carrier).map_or(0, |u| u.unit.mResourceType);
-        super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
-        (player, resource)
+        if let Some(player) = player {
+            super::player_kind::add_resource_in(world, player, resource as i32, self.amount);
+        }
+        (crate::ids::PlayerHandle::opt_u64(player), resource)
     }
 
     pub(super) fn finish(self, world: &mut crate::World, container: u64, carrier: u64) {

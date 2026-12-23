@@ -5,6 +5,7 @@ use super::{
     area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY, area_records::Search, calamity_class::ClassSnapshot,
     calamity_record::UnitSpell, calamity_update::kind,
 };
+use crate::ids::UnitHandle;
 use crate::units::{cu_world, player_units::Roster, rec::MapSource, UnitMembership};
 use crate::World;
 use ee_base::math::{types::Ge2DPoint, um::floor};
@@ -41,7 +42,7 @@ enum Action {
 
 fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<u64>) -> Option<Action> {
     while let Some(unit) = candidates.pop() {
-        let membership = UnitMembership { unit, index: class.unit_set as usize };
+        let membership = UnitMembership { unit: UnitHandle::from_u64(unit), index: class.unit_set as usize };
         if !membership.resolve(world) {
             continue;
         }

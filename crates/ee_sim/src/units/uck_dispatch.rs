@@ -1,7 +1,7 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
 use super::unit_queries::DispatchClass;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use crate::units::kinds::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -280,7 +280,9 @@ impl SpatialSound {
 
     pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
         let mut params = self.render(world, sound);
-        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
+        if self.visibility.is_some_and(|unit| {
+            !crate::combat::leaves::seen_by_in(world, crate::ids::UnitHandle::from_u64(unit), None, true)
+        }) {
             params[0] = 0.;
         }
         params
@@ -317,8 +319,8 @@ pub(super) struct SoundClass(pub DispatchClass, pub u64);
 #[cfg(not(test))]
 impl super::cu_records::RecordQuery for SoundClass {
     type Value = [f32; 3];
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
+    fn resolve(self, world: &crate::World, unit: Option<crate::ids::UnitHandle>) -> Self::Value {
+        SpatialSound::read(world, crate::ids::UnitHandle::opt_u64(unit), self.0).parameters(world, self.1)
     }
 }
 
@@ -438,7 +440,8 @@ fn begin_tiles(
     let origin = source.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
     let (handle, at, size) = match placement {
         TilePlacement::Footprint => {
-            let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
+            let (record, note) =
+                FootprintNote::begin(world, UnitHandle::opt_u64(actor.unit), if add { 66 } else { 67 });
             let size = record.class().tile_size();
             let at = note.at;
             *capture = Some(note);
@@ -448,9 +451,7 @@ fn begin_tiles(
             let Some(tile) = source.and_then(|u| u.rts.mTile) else { return TileWork::Done };
             (actor.unit, [i32::from(tile.x), i32::from(tile.y)], 1)
         }
-        TilePlacement::Submerged | TilePlacement::OwnTile => {
-            (super::rec::complex_handle_in(world, actor.unit), origin, 1)
-        }
+        TilePlacement::Submerged | TilePlacement::OwnTile => (super::rec::complex_of(world, actor.unit), origin, 1),
         TilePlacement::Resource | TilePlacement::Ambient => {
             if placement == TilePlacement::Resource && source.is_some_and(|u| u.rts.mIsQueuedForDelete) {
                 return TileWork::Done;
@@ -465,7 +466,7 @@ fn begin_tiles(
         TilePlacement::Footprint => Some(super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())),
         _ => None,
     };
-    edit_tiles(world, handle, tiles, add, fixed_map)
+    edit_tiles(world, UnitHandle::opt_u64(handle), tiles, add, fixed_map)
 }
 
 pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> bool {
@@ -644,7 +645,12 @@ pub mod game {
                 let work = match resume.take() {
                     None => {
                         let class = crate::units::rec::unit_class_handle_in(world, unit);
-                        begin_tiles(world, crate::units::unit_queries::UnitQueries { unit, class }, false, &mut capture)
+                        begin_tiles(
+                            world,
+                            crate::units::unit_queries::UnitQueries { unit: UnitHandle::from_u64(unit), class },
+                            false,
+                            &mut capture,
+                        )
                     }
                     Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
                 };
@@ -656,7 +662,7 @@ pub mod game {
                         Boundary::Done(remaining_region(world, unit))
                     }
                     TileWork::Release { last, remaining, fixed_map } => {
-                        resume = Some((last.unit, remaining, fixed_map));
+                        resume = Some((crate::ids::UnitHandle::opt_u64(last.unit), remaining, fixed_map));
                         Boundary::Release(last)
                     }
                 }
@@ -775,14 +781,14 @@ pub mod game {
             Initializer::Fortress => ucx_transports::fortress_created(host, class, unit, sim_world),
             Initializer::Gate => ucb_gate::gate_unit_created(
                 &mut OwnedGate(host.records.owner),
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 sim_world,
             ),
             Initializer::Helicopter => Lift::Aircraft.create(host, class, unit, pose, sim_world),
             Initializer::HelicopterTransport => Lift::HelicopterTransport.create(host, class, unit, pose, sim_world),
             Initializer::SpaceBuilding => ucb_gate::space_unit_created(
                 &mut OwnedGate(host.records.owner),
-                crate::units::unit_queries::UnitQueries { class, unit },
+                crate::units::unit_queries::UnitQueries { class, unit: UnitHandle::from_u64(unit) },
                 sim_world,
             ),
             Initializer::SpaceTransport => Lift::SpaceTransport.create(host, class, unit, pose, sim_world),

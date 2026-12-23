@@ -467,7 +467,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(pid, player);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));
@@ -545,10 +545,10 @@ fn a_forced_move_waits_and_search_reset_reads_the_post_callback_class() {
     let key = crate::ids::ClassId::new(3);
     world.unit_classes_mut().insert(key, class);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(key);
-    Change::RestartSearch.apply(&mut world, unit);
+    Change::RestartSearch.apply(&mut world, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 777);
     world.units_mut().get_mut(id).unwrap().unit.mUnitClass = None;
-    Change::RestartSearch.apply(&mut world, unit);
+    Change::RestartSearch.apply(&mut world, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().get(id).unwrap().complex.mTargetSearchTimer, 0);
 }
 

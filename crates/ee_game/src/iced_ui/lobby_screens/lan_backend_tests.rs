@@ -165,10 +165,7 @@ fn a_hosted_lan_game_joined_on_the_staging_screen_and_launched_direct() {
     wait(&mut [&mut host, &mut bob], &mut launches, "the launches", |_, got| got.len() == 2);
     for launch in launches {
         let direct = lan_launch::direct_launch(launch, None, None, None).expect("a direct route");
-        assert_eq!(
-            (direct.host.to_string().as_str(), direct.game_port, direct.transfer_port),
-            ("127.0.0.1", 40334, 40335)
-        );
+        assert_eq!((direct.host.to_string().as_str(), direct.game_port), ("127.0.0.1", 40334));
     }
 }
 

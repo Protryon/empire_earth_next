@@ -10,7 +10,7 @@ use crate::fixture::host::{EeFixtureCall, EeFixtureOp};
 use crate::gamecpp as gc;
 use crate::sim_driver::sed_host::EeSimDriverSed;
 use crate::sim_driver::sim_ops::EeSimDriverSim;
-use ee_sim::ids::GoalId;
+use ee_sim::ids::{GoalId, PlayerHandle};
 
 /// `kActionGetNextPatrolPoint` (unit_ids.h).
 const K_ACTION_GET_NEXT_PATROL_POINT: i32 = 8020;
@@ -108,7 +108,7 @@ pub fn fixture_direct(
             }
             {
                 let world: &ee_sim::World = sim_world;
-                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+                i64::from(ee_sim::units::cu_world::can_delete(world, ee_sim::ids::UnitHandle::from_u64(c.h)))
             }
         }
         Op::Distance => {
@@ -130,7 +130,7 @@ pub fn fixture_direct(
         .unwrap_or(0),
         Op::FxShiftModifier => K_MODIFIER_SHIFT,
         Op::FxMapSize => {
-            if crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
+            if sim_world.rts_record.mMap == 0 {
                 0
             } else {
                 rec::world_map_rts(sim_world).mSize as i64
@@ -140,29 +140,30 @@ pub fn fixture_direct(
             let Some(player) = ee_sim::world::WorldView::from_world(world).and_then(|v| v.current_player()) else {
                 return 0;
             };
-            ee_sim::units::player_lists::active_group(world, player.handle()).map_or(0, |group| group.to_raw() as i64)
+            ee_sim::units::player_lists::active_group(world, player.key()).map_or(0, |group| group.to_raw() as i64)
         })(sim_world),
         Op::FxGroupUnitCount => ee_sim::ids::GroupId::from_raw(c.h)
             .map_or(0, |group| ee_sim::units::group_obj::members(sim_world, group).len() as i64),
         Op::FxGroupUnit => ee_sim::ids::GroupId::from_raw(c.h)
             .and_then(|group| ee_sim::units::group_obj::members(sim_world, group).get(i[0] as i32 as usize))
-            .map_or(0, |&unit| unit as i64),
+            .map_or(0, |&unit| unit.raw_u64() as i64),
         Op::FxNearestTown => {
             if c.h == 0 {
                 0
             } else {
-                ee_sim::units::cu_world::find_nearest_town(
+                ee_sim::ids::TownHandle::opt_u64(ee_sim::units::cu_world::find_nearest_town(
                     &mut ee_sim::units::cu_body::game::Game::for_owner(owner),
-                    c.h,
+                    ee_sim::ids::UnitHandle::from_u64(c.h),
                     sim_world,
-                ) as i64
+                )) as i64
             }
         }
         Op::FxGoalAttackTarget => {
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world).target as i64
+            let attack = ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world);
+            ee_sim::ids::UnitHandle::opt_raw(attack.target) as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
@@ -170,15 +171,10 @@ pub fn fixture_direct(
         }
         #[cfg(not(test))]
         Op::PlayerUnit => {
-            if c.h == 0 {
-                0
-            } else {
-                {
-                    let world: &ee_sim::World = sim_world;
-                    ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
-                        .map_or(0, |record| record.as_handle() as i64)
-                }
-            }
+            let world: &ee_sim::World = sim_world;
+            PlayerHandle::from_u64(c.h)
+                .and_then(|player| ee_sim::units::player_units::player_unit_in(world, player, i[0] as u32))
+                .map_or(0, |record| record.as_handle() as i64)
         }
         #[cfg(test)]
         Op::PlayerUnit => 0,
@@ -194,16 +190,7 @@ pub fn fixture_direct(
             .unwrap_or(0)
         }
         Op::Window => {
-            if gc::rast::current().is_none() {
-                return Some(0);
-            }
-            // There is no screen during rasterizer reactivation after settings changes.
-            let screen = gc::rast::screen_index();
-            if screen >= gc::rast::rast().screen_count() {
-                return Some(0);
-            }
-            let window = gc::rast::rast_on(screen).window_handle();
-            let Some((width, height)) = ee_render::ge::smallobj::window_client_size(window) else { return Some(0) };
+            let Some((width, height)) = gc::published_window_size() else { return Some(0) };
             c.i[0] = i64::from(width);
             c.i[1] = i64::from(height);
             1
@@ -311,15 +298,13 @@ pub(super) fn ally(
     other: usize,
     sim_world: &mut ee_sim::World,
 ) {
-    if other == 0 {
-        return;
-    }
-    let Some(refs) = ee_sim::units::player::refs_of(owner, player as u64) else { return };
-    let has_map = gc::records::world_rts(&sim_world.shared).mMap != 0;
+    let Some(other) = PlayerHandle::from_raw(other) else { return };
+    let Some(refs) = ee_sim::units::player::refs_of(owner, PlayerHandle::from_u64(player as u64)) else { return };
+    let has_map = sim_world.rts_record.mMap != 0;
     ee_sim::units::player_diplomacy::set_stance(
         owner,
         &refs,
-        other as u64,
+        other,
         0,
         has_map,
         gc::minimap::ee_gamecpp_minimap_redraw,
@@ -685,30 +670,21 @@ mod tests {
     }
 
     #[test]
-    fn scripted_placements_share_the_live_tools_and_reject_retired_tabs() {
-        use crate::input::mouse_modes::{EeScreensSeUnitParts as Parts, UnitPartsOwner};
-        use std::sync::Arc;
-        assert!(Parts::lookup(0).is_none());
-        let mut active = Arc::new(UnitPartsOwner::take(Parts::register()));
-        let retained = Arc::clone(&active);
-        let id = active.id();
-        let tools = Parts::lookup(id).unwrap();
-        assert_eq!(tools.wall.editor_tab(), Some(id));
-        assert_eq!(tools.gate.editor_tab(), Some(id));
-        tools.wall.set(|w| w.start.x = 17.5);
-        tools.gate.set(|g| g.direction = 3);
-        let call = Parts::lookup(id).unwrap();
-        active = Arc::new(UnitPartsOwner::take(Parts::register()));
-        assert!(Parts::lookup(id).is_some());
-        drop(retained);
-        assert!(Parts::lookup(id).is_none());
-        assert_eq!(call.wall.snapshot().start.x, 17.5);
-        assert_eq!(call.gate.snapshot().direction, 3);
-        let next = active.id();
-        assert_ne!(next, id);
-        assert_eq!(Parts::lookup(next).unwrap().wall.snapshot().start.x, -99.0);
+    fn scripted_placements_share_the_live_tools_of_their_own_tab() {
+        use crate::input::mouse_modes::UnitTools;
+        let active = UnitTools::new();
+        assert!(active.wall.get(|w| w.editor) && active.gate.get(|g| g.editor));
+        let call = active.clone();
+        active.wall.set(|w| w.start.x = 17.5);
+        call.gate.set(|g| g.direction = 3);
+        assert_eq!(active.gate.snapshot().direction, 3);
+        assert!(call.wall.is(&active.wall) && call.gate.is(&active.gate));
+        // the tab is replaced while the call goes on
         drop(active);
-        assert!(Parts::lookup(next).is_none());
+        let next = UnitTools::new();
+        assert_eq!(call.wall.snapshot().start.x, 17.5);
+        assert!(!call.wall.is(&next.wall) && !call.gate.is(&next.gate));
+        assert_eq!(next.wall.snapshot().start.x, -99.0);
     }
 
     #[test]

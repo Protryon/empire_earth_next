@@ -4,28 +4,22 @@ use crate::net::msgmgr::Msg;
 use crate::net::native;
 use ee_base::fs::{self, FileHandle};
 
-use crate::net::qhost::{FileAccess, Msg as QMsg, QHost, Wait};
+use crate::net::handles::NetError;
+use crate::net::qhost::{Delivery, FileAccess, Msg as QMsg, QHost, ThreadBody, Wait};
 
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
 pub type MessageImporter = dyn Fn(&[u8]) -> Msg + Send + Sync;
-/// Makes the received transfer's file, open for writing (None: none made).
-pub type TransferFileMaker = dyn Fn(&[u8], u32) -> Option<FileHandle> + Send + Sync;
 
-/// Message and file handles are opaque. The caller owns all buffers, including
-/// the returned transfer block, so callbacks never retain temporary addresses.
+/// Message and file handles are opaque.
 pub struct MessageIo {
     pub export: fn(Msg) -> Vec<u8>,
     pub import: Box<MessageImporter>,
     pub make_fixed: fn(u8, &[u32]) -> Msg,
-    pub wait_id: fn(Msg, &mut u32) -> bool,
-    pub player_input: fn(Msg, u32, &mut Msg) -> i32,
-    pub import_transfer: fn(&[u8]) -> Msg,
-    pub transfer_data: fn(Msg) -> Vec<u8>,
-    pub set_transfer_data: fn(Msg, &[u8]),
-    /// The received transfer's file, made and open for writing (None: none made).
-    pub create_transfer_file: Box<TransferFileMaker>,
-    pub file_name: fn(FileHandle) -> Vec<u8>,
+    /// The tick a message sent to all is waited for with (none for a type without one).
+    pub wait_id: fn(Msg) -> Option<u32>,
+    /// A tick's or its response's input by number.
+    pub player_input: fn(Msg, u32) -> Option<Msg>,
     /// How many bytes were written.
     pub file_write: fn(FileHandle, &[u8]) -> fs::Result<usize>,
     /// How many bytes were read.
@@ -72,11 +66,8 @@ impl QHost for QueueAdapter {
     fn verify(&self, unit: u32, line: u32) {
         native::verify(unit, line)
     }
-    fn fpu_start(&self) {
-        native::fpu_start()
-    }
-    fn fpu_check(&self) {
-        native::fpu_check()
+    fn round_to_nearest(&self) {
+        native::round_to_nearest()
     }
     fn event_new(&self) -> native::Event {
         native::event_new()
@@ -92,8 +83,8 @@ impl QHost for QueueAdapter {
     fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         native::event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
-        native::thread_new(kind, obj)
+    fn thread_new(&self, _kind: u32, body: ThreadBody) -> Option<native::Thread> {
+        native::thread_new(body)
     }
     fn thread_name(&self, t: &native::Thread, name: &str) {
         native::thread_name(t, name)
@@ -120,8 +111,9 @@ impl QHost for QueueAdapter {
         data.map_or(0, &self.io.import)
     }
     /// The client (`ClientQ`) and the server (`Back`) answer their queues' callbacks themselves; nothing reaches here.
-    fn deliver(&self, _kind: u32, _m: QMsg) -> i32 {
-        0
+    fn deliver(&self, _from: Delivery, _m: QMsg) {}
+    fn send(&self, _m: QMsg) -> Result<(), NetError> {
+        Ok(())
     }
     fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.services.file_create(f)
@@ -141,9 +133,8 @@ impl QHost for QueueAdapter {
     fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.services.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
-        *value = (self.io.file_read_u32)(f)?;
-        Ok(())
+    fn file_read_u32(&self, f: FileHandle) -> fs::Result<u32> {
+        (self.io.file_read_u32)(f)
     }
     fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         (self.io.file_read)(f, buf)
@@ -218,13 +209,8 @@ pub(crate) mod tests {
             export: |m| vec![m as u8; 3],
             import: Box::new(|bytes| bytes.len()),
             make_fixed: |_, _| 0,
-            wait_id: |_, _| false,
-            player_input: |_, _, _| 0,
-            import_transfer: |_| 0,
-            transfer_data: |_| Vec::new(),
-            set_transfer_data: |_, _| {},
-            create_transfer_file: Box::new(|_, _| None),
-            file_name: |_| Vec::new(),
+            wait_id: |_| None,
+            player_input: |_, _| None,
             file_write: |_, data| Ok(data.len()),
             file_read: |_, _| Ok(0),
             file_read_u32: |_| Ok(0),
@@ -294,7 +280,8 @@ pub(crate) mod tests {
         q.msg_dereference(6);
         assert_eq!(q.msg_from_bytes(Some(&[1, 2])), 2);
         assert_eq!(q.msg_from_bytes(None), 0);
-        assert_eq!(q.deliver(1, 6), 0);
+        q.deliver(Delivery::Received, 6);
+        assert_eq!(q.send(6), Ok(()));
         assert_eq!(
             *log.calls.lock().unwrap(),
             [Call::Reference(6), Call::ExportSize(6), Call::WriteU32(two, 1), Call::Dereference(6)]

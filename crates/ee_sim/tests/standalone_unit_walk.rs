@@ -54,17 +54,17 @@ fn return_orders_resolve_the_base_in_the_session_and_skip_landed_aircraft() {
         }
         let holder = world.name_player(&mut player);
         let selected = world.groups_mut().alloc(Group {
-            player: holder,
+            player: Some(holder),
             kind: GroupKind::Selected,
             references: 1,
             ..Default::default()
         });
         player.objects.mSelectedGroup = Some(selected);
         let group = world.groups_mut().alloc(Group {
-            player: player.as_handle(),
+            player: Some(player.handle()),
             kind: GroupKind::Selected,
             references: 1,
-            units: vec![a, b],
+            units: [a, b].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).unwrap()).to_vec(),
             ..Default::default()
         });
         player.objects.mActiveGroup = Some(group);

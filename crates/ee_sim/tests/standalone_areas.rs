@@ -49,7 +49,7 @@ fn gate_proximity_uses_installed_unit_regions_and_ground_distance() {
         u.physical_model.location.m[0][3] = x;
         u.physical_model.location.m[1][3] = y;
         let (_, handle) = w.units_mut().insert(u, false);
-        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
         handle
     };
     let boundary = add(5.5, 3.);
@@ -311,7 +311,7 @@ impl Match {
             let mut map = Box::new(Map::new(1.));
             map.rts.mSize = 1;
             map.init_unit_regions(1, 1);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
             world.install_map(map);
             let manager = ee_sim::scenario::stream::new_offline_manager(world.scenario_mut());
             world.set_standalone_rate(2, 1.);
@@ -326,7 +326,7 @@ impl Match {
     fn interval(&mut self, expected_hp: i32) -> EeAreaEffectRunning {
         use ee_sim::units::tick_driver::offline::{advance, Inputs};
         self.store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 4, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 4, ..world.saved_physics() })
         });
         for tick in 1..=4 {
             let input = Inputs { round: Some(&mut self.round), scenario_game: true, ..Default::default() };
@@ -359,7 +359,7 @@ fn restored_global_and_local_healing_follow_the_same_placement_and_retirement_ti
         assert_eq!(initial.active.len(), 3);
         let mut file = encode(&live.store);
         let mut replay = Match::new(radius, None);
-        let saved = live.store.shared().clock.saved();
+        let saved = live.store.inspect(|world| world.saved_physics());
         replay.store.update(|world| world.install_legacy_physics(saved));
         let seed = live.store.inspect(|world| world.gameplay_seed());
         replay.store.update(|world| world.restore_gameplay_seed(seed));
@@ -464,7 +464,7 @@ fn checkpoint_preserves_the_area_clock_and_retiring_aliases_without_replaying_he
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
     let step = |game: &mut Match| {
         game.store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
         });
         let inputs = Inputs { round: Some(&mut game.round), scenario_game: true, ..Default::default() };
         advance(&game.store, inputs).unwrap().unwrap().area_due
@@ -527,9 +527,8 @@ fn area_restore_checks_all_templates_before_taking_holders() {
     let checkpoint = source.store.inspect(AreaCheckpoint::capture).unwrap();
     let target = Match::new(2., None);
     target.retire();
-    let shared = target.store.shared();
     let second = target.store.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mAreaEffectsClock: 875., ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mAreaEffectsClock: 875., ..world.saved_physics() });
         let t = world.area_template(1).unwrap();
         let mut fields = t.fields;
         fields.mID += 1;
@@ -540,7 +539,7 @@ fn area_restore_checks_all_templates_before_taking_holders() {
         target.store.update(|world| checkpoint.restore(world)).unwrap_err(),
         AreaCheckpointError::InvalidTemplate
     );
-    assert_eq!(shared.clock.saved().mAreaEffectsClock, 875.);
+    assert_eq!(target.store.inspect(|world| world.saved_physics()).mAreaEffectsClock, 875.);
     assert_eq!(target.store.inspect(|w| w.units().holders(target.generator)), Some(1));
     target.store.update(|w| w.area_templates[1] = Some(second));
     target.store.update(|sim_world| checkpoint.restore(sim_world).unwrap().deliver(&target.store, sim_world));
@@ -652,7 +651,7 @@ fn turn_replay_rebinds_placements_and_releases_retiring_effects_on_the_original_
     let mut reference = fixture(true);
     reference.store.update(|world| {
         world.start_offline_projectiles();
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 13, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 13, ..world.saved_physics() })
     });
     let mut uninterrupted = Server::default();
     let bytes = uninterrupted.checkpoint_turn(&reference.store).unwrap();

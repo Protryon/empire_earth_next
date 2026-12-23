@@ -5,7 +5,7 @@
 use super::{NativeComplex, NativeOrder};
 use crate::{
     combat::goal_dispatch::GOAL_ATTACK_UNIT,
-    ids::{SavedUnitId, UnitId},
+    ids::{SavedUnitId, UnitHandle, UnitId},
     units::{
         build::GOAL_BUILD_REPAIR,
         dop_records::RecordUpdate,
@@ -25,11 +25,7 @@ impl NativeOrder {
     fn check_saved_links(&self) -> Result<(), &'static str> {
         match self {
             Self::Location(_) | Self::Explore(_) => Ok(()),
-            Self::Attack(a)
-                if u32::try_from(a.target).is_ok() && u32::try_from(a.attacker).is_ok() && a.convert <= 1 =>
-            {
-                Ok(())
-            }
+            Self::Attack(a) if [a.target, a.attacker] == [None; 2] && a.saved.is_some() && a.convert <= 1 => Ok(()),
             Self::Build(b)
                 if matches!(b.target, Held::Saved(_)) && b.player == 0 && b.class.is_none() && b.node == 0 =>
             {
@@ -69,8 +65,11 @@ impl NativeComplex {
             }
         }
         for queue in &self.queues {
-            let mut staged =
-                EeUnitsGoalQueue { unit: handle, goals: Vec::with_capacity(queue.goals.len()), timer: queue.timer };
+            let mut staged = EeUnitsGoalQueue {
+                unit: UnitHandle::from_u64(handle),
+                goals: Vec::with_capacity(queue.goals.len()),
+                timer: queue.timer,
+            };
             let goals = world.goals_mut();
             for (base, order) in &queue.goals {
                 let (kind, body) = order.saved_body();
@@ -113,7 +112,7 @@ pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)
     for index in 0..count {
         let queue =
             world.units().get(unit).and_then(|u| u.owned_goal_queue(index)).ok_or("missing owned native queue")?;
-        if queue.unit != handle {
+        if queue.unit != UnitHandle::from_u64(handle) {
             return Err("foreign native queue");
         }
         // Ghost allocation can grow the unit arena. Keep only goal IDs.
@@ -139,11 +138,9 @@ fn repair_goal(world: &mut World, goal: Option<crate::ids::GoalId>, version: (u3
         }
         (GOAL_ATTACK_UNIT, GoalKind::AttackUnit(order)) => {
             let mut attack = *order;
-            let target = u32::try_from(attack.target).map_err(|_| "invalid native attack target")?;
-            if target == u32::MAX {
-                return Err("missing native attack target");
-            }
-            attack.target = super::native_target(world, SavedUnitId::new(target), false)?;
+            let target = attack.saved.map(|saved| saved.target).filter(|&id| id != u32::MAX);
+            let target = target.ok_or("missing native attack target")?;
+            attack.target = UnitHandle::from_u64(super::native_target(world, SavedUnitId::new(target), false)?);
             let restore = crate::combat::goal_attack::RestoreAttack {
                 goal: Some(goal),
                 live: crate::save_versions::EESaveHasLiveState(version.0, version.1),
@@ -183,6 +180,7 @@ mod tests {
     use super::super::NativeQueue;
     use super::*;
     use crate::{
+        combat::goal_attack::{EeCombatAttackGoal, SavedAttack},
         units::{build::Build, gather::Gather, goals::GoalTimer, rust_goal::GoalBase},
         world::Unit,
     };
@@ -202,9 +200,8 @@ mod tests {
         queue.goals.push((saved, NativeOrder::Location(Default::default())));
         queue.goals.push((
             GoalBase { id: 45, ..saved },
-            NativeOrder::Attack(crate::combat::goal_attack::EeCombatAttackGoal {
-                attacker: 7,
-                target: 21,
+            NativeOrder::Attack(EeCombatAttackGoal {
+                saved: Some(SavedAttack { attacker: 7, target: 21 }),
                 ..Default::default()
             }),
         ));
@@ -252,7 +249,7 @@ mod tests {
         assert!(worker.complex.mGoalState.is_none() && worker.complex.mActiveGoal.is_none());
         for (index, q) in saved.queues.iter().enumerate() {
             let restored = worker.owned_goal_queue(index).unwrap();
-            assert_eq!(restored.unit, handle);
+            assert_eq!(restored.unit, UnitHandle::from_u64(handle));
             assert_eq!(restored.timer, q.timer);
             assert_eq!(restored.goals.len(), q.goals.len());
             for (&raw, (base, body)) in restored.goals.iter().zip(&q.goals) {
@@ -316,7 +313,8 @@ mod tests {
         assert_eq!(worker.complex.mGoalState, queue[0]);
         assert_eq!(worker.complex.mActiveGoal, queue[1]);
         let GoalKind::AttackUnit(attack) = world.goals().kind_state(queue[1]).unwrap() else { panic!() };
-        assert_eq!((attack.attacker, attack.target, attack.tile), (attacker, victim, [8, 3]));
+        assert_eq!([attack.attacker, attack.target], [attacker, victim].map(UnitHandle::from_u64));
+        assert_eq!((attack.saved, attack.tile), (None, [8, 3]));
         let order = worker.owned_goal_queue(2).unwrap().goals[0];
         let GoalKind::Gather(gather) = world.goals().kind_state(order).unwrap() else { panic!() };
         assert_eq!(gather.handles(), (attacker, victim));

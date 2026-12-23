@@ -7,7 +7,7 @@ use ee_sim::app::{
     active::StepList,
     active_ffi::{active_list_in, queue_unit_in},
 };
-use ee_sim::ids::{ActionHandle, ClassId, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
+use ee_sim::ids::{ActionHandle, ClassId, PlayerHandle, PlayerId, SavedUnitId, StatsHandle, TechNodeId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::{
     batch::TickHeader,
@@ -438,7 +438,7 @@ impl Driver {
         if fresh {
             world.restore_gameplay_seed(seed);
             world.set_physics_rate(1, 1.0);
-            let mut s = world.shared.clock.saved();
+            let mut s = world.saved_physics();
             s.mGameClock = 238_000.;
             s.mTicksToProcess = ticks;
             s.mCivTimerRuns = true;
@@ -450,7 +450,7 @@ impl Driver {
         }
         let store = WorldStore::new(world);
         if fresh {
-            let refs = player::refs_of(&store, player).unwrap();
+            let refs = player::refs_of(&store, Some(player)).unwrap();
             for unit in ambient {
                 player::with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, unit, true, sim_world)));
             }
@@ -461,7 +461,7 @@ impl Driver {
             delivered: Mutex::default(),
             processed: 0,
             reservations: 0,
-            player,
+            player: player.raw_u64(),
             passengers,
             technology,
             effects,
@@ -503,7 +503,7 @@ impl Driver {
         );
         // Every fixture command is a broadcast input, including ignored modes.
         // Account for it in the same order as the game's server queue.
-        let n = shared.clock.saved().mNumTicksDone + 1;
+        let n = self.store.inspect(|world| world.saved_physics()).mNumTicksDone + 1;
         if let Some((_, _, cursor)) = round.as_mut() {
             assert_eq!(cursor.processed as u32, self.processed);
             if restored.is_none() {
@@ -534,7 +534,7 @@ impl Driver {
         let purchase = if n.is_multiple_of(2) || (n > 1 && n % 8 == 1) {
             self.processed = self.processed.wrapping_add(1);
             let owner: &dyn GameWorld = if connected { &*self } else { self.store.as_ref() };
-            let refs = player::refs_of(owner, self.player).unwrap();
+            let refs = player::refs_of(owner, PlayerHandle::from_u64(self.player)).unwrap();
             let node = self.technology.to_raw();
             let mut pending = self.reservations;
             let result = player::with_ref(&refs, |account| {
@@ -635,7 +635,7 @@ impl Driver {
                 let shift_due = players.shift_due;
                 let (units, capture) = self.store.update(|sim_world| players.update_units(None, sim_world));
                 capture.unwrap();
-                let calamities = units.after_effects();
+                let calamities = self.store.inspect(|world| units.after_effects(world));
                 // A scripted ignition targets the first passenger. The second
                 // passenger is exposed to the same spread test as a live helper.
                 let passengers = self.passengers.expect("physics fire fixture");
@@ -731,7 +731,7 @@ impl Driver {
             processed: self.processed,
             collision: world.collision_settings,
             period: world.collision_period(),
-            clock: shared.clock.saved(),
+            clock: world.saved_physics(),
             civ,
             weather,
             time_of_day: self.time_of_day,
@@ -788,7 +788,7 @@ impl Driver {
 
     pub(super) fn checkpoint(&self, frame: &Frame) -> Archive {
         let mut archive = Archive::clock(frame);
-        assert_eq!(self.store.shared().clock.saved().mNumTicksDone, frame.clock.mNumTicksDone);
+        assert_eq!(self.store.inspect(|world| world.saved_physics()).mNumTicksDone, frame.clock.mNumTicksDone);
         archive.write_ulong(frame.processed);
         archive.write_ulong(frame.collision.unit());
         archive.write_ulong(frame.collision.flags());

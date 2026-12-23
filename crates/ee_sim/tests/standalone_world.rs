@@ -38,10 +38,10 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![unit],
+            units: vec![ee_sim::ids::UnitHandle::from_u64(unit).unwrap()],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });
@@ -85,7 +85,7 @@ fn optional_probes_do_not_create_an_implicit_world() {
     assert!(read.with_unit(1, |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
-    assert!(read.view().is_none());
+    assert!(read.header().is_none());
 }
 
 #[cfg(feature = "test-world")]
@@ -140,7 +140,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
             saved.mCurrentTick += 1;
             saved.mGameTime += elapsed;
             world.install_legacy_physics(saved);
-            let clock = world.shared.clock.snapshot().unwrap();
+            let clock = world.published_physics().unwrap();
             let draw = world.draw_int(0, 1000);
             (world.tick_count(), clock.mCurrentTick, clock.mGameTime, draw, world.gameplay_seed())
         })
@@ -159,7 +159,7 @@ fn interleaving_a_second_session_preserves_the_entire_input_trace() {
         });
         step(&other, elapsed * 2);
     }
-    assert_eq!(other.shared().clock.saved().mGameTime, 1250);
+    assert_eq!(other.inspect(|world| world.saved_physics()).mGameTime, 1250);
 }
 
 #[test]
@@ -215,8 +215,8 @@ fn standalone_worlds_keep_tech_pricing_and_unit_lookups_isolated_without_hooks()
     let node_b = setup(&second, 350);
     assert_eq!(node_a, node_b);
 
-    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(2, 1.0));
-    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(2, 1.0));
+    let cost_a = first.inspect(|w| PreparedCost::in_world(w, node_a, 3).resource(w, 2, 1.0));
+    let cost_b = second.inspect(|w| PreparedCost::in_world(w, node_b, 3).resource(w, 2, 1.0));
     assert_eq!(cost_a, 120);
     assert_eq!(cost_b, 350);
 
@@ -285,7 +285,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
-        lists[PlayerList::Allies].push(player_a);
+        lists[PlayerList::Allies].push(player_a.raw_u64());
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
@@ -304,12 +304,18 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a = first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world));
-    let group_b = second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world));
+    let group_a =
+        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, Some(player_a), 0, sim_world));
+    let group_b =
+        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, Some(player_b), 0, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
-    first.update(|sim_world| group_obj::add(&mut groups_a, group_a, unit_a, sim_world));
-    second.update(|sim_world| group_obj::add(&mut groups_b, group_b, unit_b, sim_world));
+    first.update(|sim_world| {
+        group_obj::add(&mut groups_a, group_a, ee_sim::ids::UnitHandle::from_u64(unit_a).unwrap(), sim_world)
+    });
+    second.update(|sim_world| {
+        group_obj::add(&mut groups_b, group_b, ee_sim::ids::UnitHandle::from_u64(unit_b).unwrap(), sim_world)
+    });
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 1);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 1);
     first.update(|sim_world| group_obj::clear(&mut groups_a, group_a, sim_world));
@@ -378,16 +384,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
     });
 
-    let town_a = first
-        .update(|sim_world| new_town_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), 1, sim_world));
-    let town_b = second
-        .update(|sim_world| new_town_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), 1, sim_world));
-    let herd_a = first.update(|sim_world| {
-        new_herd_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), (3, 1), sim_world)
-    });
-    let herd_b = second.update(|sim_world| {
-        new_herd_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), (4, 1), sim_world)
-    });
+    let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
+    let town_b = second.update(|sim_world| new_town_in(&second, player_b, 1, sim_world));
+    let herd_a = first.update(|sim_world| new_herd_in(&first, player_a, (3, 1), sim_world));
+    let herd_b = second.update(|sim_world| new_herd_in(&second, player_b, (4, 1), sim_world));
     assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
     assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
     first.update(|sim_world| delete_town_in(&first, town_a, sim_world));
@@ -627,7 +627,8 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         let (id, unit) = store.update(|w| w.units_mut().insert(Box::new(Unit::new(true)), false));
         assert!(plan(EffectEntry::Unit, GraphicKind(9), true, true, false).create);
         let first = effects.add(1, true, 0);
-        let held = store.update(|sim_world| owner.retain_effect_unit(unit, sim_world));
+        let held =
+            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), sim_world));
         assert_eq!(held, Some(id));
         assert_eq!(store.inspect(|w| w.units().holders(id)), Some(2));
 
@@ -638,16 +639,19 @@ fn effect_holders_survive_handle_reuse_without_releasing_the_replacement() {
         assert_eq!(unit, reused);
         assert_ne!(next, id);
         let second = effects.add(2, true, 0);
-        let current = store.update(|sim_world| owner.retain_effect_unit(reused, sim_world));
+        let current =
+            store.update(|sim_world| owner.retain_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), sim_world));
         assert_eq!(current, Some(next));
         effects.queue_destroy(first);
         assert_eq!(effects.take_destroyed(), Some(first));
-        store.update(|sim_world| owner.release_effect_unit(unit, held, sim_world));
+        store.update(|sim_world| owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(unit), held, sim_world));
         effects.unlink(effects.find(first));
         assert!(effects.erase(first));
         assert_eq!(effects.head(), effects.find(second));
         assert_eq!(store.inspect(|w| w.units().holders(next)), Some(2));
-        store.update(|sim_world| owner.release_effect_unit(reused, current, sim_world));
+        store.update(|sim_world| {
+            owner.release_effect_unit(ee_sim::ids::UnitHandle::from_u64(reused), current, sim_world)
+        });
         (first, second, store.inspect(|w| w.units().holders(next).unwrap()))
     }
 
@@ -732,7 +736,6 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
     }
 
     fn advance(owner: &dyn GameWorld, unit: u32) -> (u32, u32) {
-        let shared = support_session::inspect(owner, |w| w.shared.clone());
         restore_simulation(owner);
         support_session::update(owner, |w| {
             let mut saved = w.physics_snapshot(None);
@@ -743,7 +746,7 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
             w.improvement_rejected(draw.to_le_bytes().to_vec());
         });
         support_session::update(owner, |w| w.request_replant(unit + 1));
-        (shared.clock.saved().mCurrentTick, support_session::inspect(owner, |w| w.gameplay_seed()))
+        support_session::inspect(owner, |w| (w.saved_physics().mCurrentTick, w.gameplay_seed()))
     }
 
     let live = Connected::default();
@@ -776,11 +779,10 @@ fn restored_tick_and_ordered_outputs_match_between_connected_and_standalone_stor
 #[test]
 fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_times() {
     fn run(store: &WorldStore, yaw: f32, start: u32) -> (u32, i32, i32, u32, [u32; 4]) {
-        let shared = store.shared();
         let tick = store
             .update(|world| ee_sim::units::physics_tick::PhysicsTick::begin(world, start))
             .expect("live physics tick");
-        let saved = shared.clock.saved();
+        let saved = store.inspect(|world| world.saved_physics());
         let (angle, direction) = saved.advance_wind(yaw, store.update(|world| world.draw()));
         store.update(|world| world.finish_physics_tick(start.wrapping_add(13)));
         (
@@ -793,18 +795,17 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
     }
 
     let live = WorldStore::default();
-    let shared = live.shared();
     live.update(|world| {
         world.set_physics_rate(16, 1.0);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 9,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     live.update(|world| world.restore_gameplay_seed(755));
     let first = run(&live, 0.0, 5);
     assert_eq!(first.1, 62);
-    let checkpoint = shared.clock.saved();
+    let checkpoint = live.inspect(|world| world.saved_physics());
     let seed = live.inspect(|world| world.gameplay_seed());
     let replay = WorldStore::default();
     let mut yaw = f32::from_bits(first.4[0]);
@@ -819,8 +820,11 @@ fn physics_time_and_weather_replay_across_a_clock_restore_with_different_host_ti
         assert_eq!(run(&replay, yaw, 5000 + i * 200), tick);
         yaw = f32::from_bits(tick.4[0]);
     }
-    assert_eq!(shared.clock.saved().mNumTicksDone, 9);
-    assert_ne!(shared.clock.saved().mTickStartTime, replay.shared().clock.saved().mTickStartTime);
+    assert_eq!(live.inspect(|world| world.saved_physics()).mNumTicksDone, 9);
+    assert_ne!(
+        live.inspect(|world| world.saved_physics()).mTickStartTime,
+        replay.inspect(|world| world.saved_physics()).mTickStartTime
+    );
     assert_eq!(live.inspect(|world| world.gameplay_seed()), replay.inspect(|world| world.gameplay_seed()));
 }
 
@@ -867,10 +871,10 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: Some(holder),
             kind: GroupKind::Active,
             references: 1,
-            units: vec![handle],
+            units: vec![ee_sim::ids::UnitHandle::from_u64(handle).unwrap()],
             ..Default::default()
         });
         player.group_lists = Some(EeUnitsPlayerGroups { pending: vec![group], ..Default::default() });

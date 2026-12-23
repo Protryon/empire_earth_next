@@ -1,0 +1,49 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -377,4 +377,25 @@
+ end
+
++-- Count troops that can respond at home. The army in the view
++-- also includes parties away from town.
++local function ore_guard(view)
++    return R.memo("ore_guard", function()
++        local x, y = R.town(view)
++        if not x then return false end
++        local ids = ai.units{category = "soldier", near = {x, y, view.claim_range}}
++        local home = 0
++        if #ids > 0 then
++            local cols = ai.get(ids, {"hp", "attack", "inside"})
++            for k = 1, #ids do
++                if not cols.inside[k] then
++                    home = home + (cols.hp[k] or 0) * (cols.attack[k] or 0)
++                end
++            end
++        end
++        print(string.format("classic_lua reserve.local home=%d total=%d threat=%d", home, view.army_strength, view.threat_strength))
++        return home > view.threat_strength
++    end)
++end
++
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+ function M.can_afford(view, memory, cost, n, class, is_epoch)
+@@ -438,4 +459,20 @@
+     if memory.t.personality.claim_needed then
+         local rm = R.state(memory)
++        -- If the last miner leaves during an advance, protect that
++        -- metal alone while the rest of the economy keeps working.
++        if view.era == ERA.copper and share == 1000 and memory.civ and memory.civ.advancing
++            and M.hire_for_jobs(memory) then
++            for _, r in ipairs({"gold", "iron"}) do
++                if (cost[r] or 0) > 0 and (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0
++                    and ore_guard(view) then
++                    R.memo("last_metal", function()
++                        print(string.format("classic_lua reserve.metal kind=%s class=%s stock=%d recent=%d own=%d threat=%d",
++                            r, class or "tech", view.stock[r], view.income[r], view.army_strength, view.threat_strength))
++                        return true
++                    end)
++                    return false
++                end
++            end
++        end
+         -- If the iron crew leaves while saving for Copper, keep paying
+         -- for immediate defenders and workers. Only use the surplus to

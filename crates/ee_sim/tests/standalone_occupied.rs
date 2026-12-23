@@ -23,7 +23,7 @@ fn generated(occupied: bool) -> WorldStore {
     world.set_standalone_rate(4, 1.);
     world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mCurrentTick: 171,
-        ..world.shared.clock.saved()
+        ..world.saved_physics()
     });
     world.restore_gameplay_seed(544);
     world.start_offline_projectiles();
@@ -82,7 +82,7 @@ fn generated(occupied: bool) -> WorldStore {
             world.units_mut().add_holder(key);
             let map = world.map_mut().unwrap();
             map.tile_mut(2, 1).unwrap().add_unit_raw(handle);
-            map.unit_regions_mut().unwrap().add(1, 0, 0);
+            map.unit_regions_mut().unwrap().add(1, 0, None);
         }
     }
     drop(world.take_outputs());
@@ -116,11 +116,11 @@ fn occupied_match_rebinds_two_seats_and_land_routes_before_resuming() {
     let tile = map.tile(2, 1).unwrap();
     assert_eq!(tile.height(), 6.);
     assert_eq!(tile.units(), &[one, two]);
-    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[0, 0]);
+    assert_eq!(map.unit_regions_ref().unwrap().region(1, 0).unwrap().as_slice(), &[None, None]);
     let target = WorldStore::new(world);
     let resumed = archive.restore_turn(&target, None).unwrap();
     assert_eq!(target.inspect(|world| world.gameplay_seed()), 544);
-    assert_eq!(target.shared().clock.saved().mCurrentTick, 171);
+    assert_eq!(target.inspect(|world| world.saved_physics()).mCurrentTick, 171);
     assert_eq!(MatchArchive::save(&target, &resumed, sections(MatchUnits::All)).unwrap(), bytes);
 }
 

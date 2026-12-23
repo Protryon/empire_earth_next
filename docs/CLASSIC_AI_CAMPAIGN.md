@@ -1,5 +1,154 @@
 # Classic AI campaign
 
+## Repeated losses on the way to wood
+
+Classic now [tries a different stand](CLASSIC_CUTTER_LOSSES.md)
+after losing two recently assigned cutters at the same tree
+or on its approach. Of the same 70 workers in saved-game
+tests, 17 brought wood back before reassignment instead of
+six. Across 24 full Low starts the changed seats lost 193
+fewer citizens in land combat and deposited 28,369 more.
+The last eight starts were worse for both measures, including
+25 extra citizen deaths on 864. A safer route to the
+alternative remains an open question.
+
+## Replaying the third playtest matchup
+
+The [two-seat comparison](CLASSIC_PLAYTEST_RECHECK.md) puts the
+Game 3 opponent and `7abc1c2273` on the same simulator. The
+newer scripts finished three games ahead and one behind on
+16 Low maps played from both seats. The other 28 hit minute
+150. In the same seats against a fixed opponent they lost
+1,430 fewer citizens in land combat. Wood accounts for 96%
+of the fall in deposits. The original High setup also showed
+better recovery after minute 91, though Classic in the
+player's seat still banked over twice as much.
+
+## A last visible target
+
+An intact party reaching an empty town can now attack the
+[last visible armed unit](CLASSIC_LAST_ATTACK.md) if it can
+reach the area. On 823 the troops killed an exposed Copper
+Frigate and won at 172:28 instead of 240:24. Three other
+games kept their original checksums, including the search
+for a hidden Prophet on 763. Sending earlier attacks is
+still experimental. On 840 it delayed victory by 33:31.
+
+## Priests at home
+
+In [three late defenses](CLASSIC_TEMPLE_DEFENSE.md), commanding
+idle Priests brought over 25 enemies worth 2,160 at listed prices.
+Automatic targeting brought over two worth 175. Twenty of the
+25 came on one map. On two later defenses the new orders cost
+93 more citizens in combat and lost one town before the cutoff.
+Posting Priests by existing towers also had mixed results.
+Both remain experiments. The new reports separate orders from
+confirmed changes of ownership.
+
+## A late save and the faster simulator
+
+The [minute 121 reload on 804](CLASSIC_SAVE_REPLAY.md)
+changed bow damage 16 minutes later. Save 0.300 preserves
+the values of improved classes through research replay.
+All four replays on 795 and 804 now match through minute
+150. With identical saves and checksums, the latest
+performance batch through `60307e5944` ran the simulation
+26.2% faster in the two late battles. The new
+[town search](CLASSIC_TOWN_SEARCH.md) also replayed
+through victory from a save made while pairs were looking
+for the last opponent.
+
+## Sixteen more towns
+
+The [fresh games on 793–808](CLASSIC_TOWN_DEFENSE.md)
+tested four ideas from earlier replays. Delaying a second
+distant helper on unfinished buildings cut land combat
+deaths from 747 to 639. Deaths after a distant repair order
+fell from 113 to 51. The towns lost 21 fewer completed
+buildings overall but 13 more completed wall pieces or gates.
+Food deposits and military strength fell. Limiting only
+[wall and gate helpers](CLASSIC_TOWN_DEFENSE.md#restricting-the-second-helper-to-walls-and-gates)
+saved 42 combat deaths on three selected maps. It changed
+two of the next eight windows and led to 30 more deaths
+and an earlier defeat. Keep the current repair pass.
+
+Removing Prophet requests saved 79 land combat deaths but
+left 291 fewer troops and lost the win at the 150-minute
+limit. Keep training while testing how to use those units.
+
+An [extra attack from Dark](CLASSIC_TOWN_DEFENSE.md#playing-803-to-victory)
+slowed two wins and brought a third forward by 36 minutes
+48 seconds. On 803 five extra parties lost more military
+value than they killed, yet took out 37 workers and 67
+completed buildings before the final attack.
+
+## Repair assignments
+
+[Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
+204 worker combat deaths in ten selected situations. On
+16 fresh maps the same policy lost an extra town. Both
+narrower rules saved workers in the earlier problem areas.
+That led to the test on unfinished buildings above.
+
+[One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
+build. On 49 of those orders the town lacked enough wood
+for a new plot. Waiting for the first builder cut 190 orders
+across six follow-up games with little change to staffing.
+Food delivered fell by 989. We kept the current farm rule.
+
+## Town attacks
+
+Classic now [searches for the last enemy](CLASSIC_TOWN_SEARCH.md)
+when an intact attack party reaches an empty destination
+and has no visible or remembered target. On 763 it sent
+24 pairs to check explored land outside current vision
+and won 72 seconds later. Two other arrivals kept their
+original orders.
+
+On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
+sent 39 parties against towns instead of 27. The enemy lost
+131 more land citizens and we lost 131 more troops. We extended
+eight changed games from 150 to 210 minutes and checked all
+earlier ticks. On 767 Classic won 41 minutes sooner. On 783
+and 790 it gave up two wins. Keep the current attack rule.
+
+[Attack rosters](CLASSIC_ATTACK_ROSTERS.md) now link each party
+to its own hits and losses. Three early attacks got 76 workers
+on 767. On 792 two earlier parties got one worker between them
+and the ordinary attack got 19. All twelve instrumented replays
+matched their original ticks.
+
+[Waiting for 48 departing troops](CLASSIC_FULL_ATTACKS.md)
+kept both wins and saved 40 minutes on 767 and 19 on 779.
+On 792 the first party left about three minutes earlier
+and the victory came 34 minutes later. We tested
+waiting for Dark there and got the original victory back.
+
+## Copper defense and missing miners
+
+On 745 the town spent 1,235 of its 1,241 gold when the
+miners left. [Holding both metals](CLASSIC_COPPER_GAPS.md)
+advanced Bronze by 22 minutes. On a second map a longer
+blockade made that policy costly. We also tested replacing
+soldiers from the reserve. It saved 37 land citizens across
+four early windows, then lost a town in the longer follow-up.
+Both spending rules remain experimental.
+
+The [same test with more maps](CLASSIC_COPPER_GAPS.md#who-paid-for-the-reserve)
+found a player with no army trying to pay for 13 Spearmen.
+Holding the iron for Bronze cost 59 extra combat deaths.
+In the 745 case the temple alone accounted for 1,075 gold.
+
+## Temple units
+
+Across 64 starts, Classic paid for [177 Prophets](CLASSIC_TEMPLE_CREWS.md)
+and issued no spell commands. Limiting the explicit allocation
+missed a second way the army requests them. On six towns,
+blocking both temple classes as automatic counters saved 59
+combat deaths among land citizens, with 48 fewer military
+units left. One idle Prophet kept 763 going at least 22
+minutes after P1 lost the rest of the town.
+
 ## Warships and army composition
 
 The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
@@ -26,6 +175,14 @@ walkable destination increased citizen kills by raiders from 53
 to 59 in the first four tests and from 202 to 214 in another six.
 Favoring metal sites found more workers in the second set, but
 the raids killed fewer known miners than with reachability alone.
+
+Regular land parties now use that reachability check from
+Copper. In [32 full pairs](CLASSIC_RAID_TARGETS.md#full-games-and-the-default)
+they finished with 137 fewer land citizens lost and 133 more
+enemy land deaths overall. The outcome remained six wins,
+four losses and 22 time limits. On 750 the raiders themselves
+killed 83 fewer citizens. We count the party's kills separately
+from losses across the whole battlefield.
 
 ## Obsolete orders and blocked sites
 
@@ -65,6 +222,11 @@ to 980, soldiers lost from 2,834 to 2,667 and buildings lost from
 One fewer town reached Middle. The [independent repair and recall
 tests](CLASSIC_SECOND_TOWER.md#fresh-maps-681696) on these openings
 did not earn a change to the default.
+
+[A live Priest conversion](CLASSIC_ARMY_IDS.md#when-an-id-changes-sides)
+revealed that a group of two soldiers still counted both after
+one switched sides. The group now drops that soldier even if
+the other can still see him.
 
 ## Retreat destinations and repairs
 

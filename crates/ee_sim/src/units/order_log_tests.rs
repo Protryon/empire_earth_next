@@ -1,6 +1,7 @@
 //! order_log.rs: the lines from records and worlds made up here.
 
 use super::*;
+use crate::ids::UnitHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
 /// a record by member index
@@ -148,7 +149,10 @@ fn a_borrowed_log_resolves_saved_targets_and_keeps_empty_group_slots() {
     unit.rts.mTileY = 8;
     let (key, handle) = world.units_mut().insert(unit, false);
     world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(91), key);
-    let group = world.groups_mut().alloc(crate::world::Group { units: vec![handle, 0], ..Default::default() });
+    let group = world.groups_mut().alloc(crate::world::Group {
+        units: vec![UnitHandle::from_u64(handle).unwrap(), UnitHandle::fixture(999)],
+        ..Default::default()
+    });
     let mut player = crate::world::Player::new();
     player.objects.mActiveGroup = Some(group);
     let mut game = Game { world: &world, player: PlayerView::from_player(&player) };

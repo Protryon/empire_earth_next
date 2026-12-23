@@ -4,11 +4,11 @@
 //! The searches walk a region's units in that order and take the first match, so the order is game state: a save
 //! keeps it (`order`, `restore`, save version 0.257).
 //!
-//! The table is a Rust object the map owns (`EEMap::mUnitRegions` is its pointer); every handle a C++ unit pointer
-//! (0 for a part with no complex unit, as the original's `GetComplexUnit()` gave NULL). The callers in C++ read a
+//! The table is a Rust object the map owns (`EEMap::mUnitRegions` is its pointer); an entry is `None`
+//! for a part with no complex unit, as the original's `GetComplexUnit()` gave NULL. The callers in C++ read a
 //! region as a slice (`ee_combat_regions_units`), valid until the table next changes, as the original's vector was.
 
-use crate::combat::walks::EeCombatHandle;
+use crate::ids::UnitHandle;
 
 /// The unit regions of a map.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,7 +20,7 @@ pub struct EeCombatUnitRegions {
     origin: [u32; 2],
     dimensions: [u32; 2],
     /// The regions, column-major as the original's array (`x * height + y`).
-    regions: Vec<Vec<EeCombatHandle>>,
+    regions: Vec<Vec<Option<UnitHandle>>>,
 }
 
 impl EeCombatUnitRegions {
@@ -51,11 +51,11 @@ impl EeCombatUnitRegions {
     }
 
     /// `GetRegion(x, y)`: none off the grid (the coordinates unsigned, as the original's compare).
-    pub fn region(&self, x: u32, y: u32) -> Option<&Vec<EeCombatHandle>> {
+    pub fn region(&self, x: u32, y: u32) -> Option<&Vec<Option<UnitHandle>>> {
         self.index(x, y).map(|index| &self.regions[index])
     }
 
-    fn region_mut(&mut self, x: u32, y: u32) -> Option<&mut Vec<EeCombatHandle>> {
+    fn region_mut(&mut self, x: u32, y: u32) -> Option<&mut Vec<Option<UnitHandle>>> {
         let index = self.index(x, y)?;
         Some(&mut self.regions[index])
     }
@@ -82,12 +82,12 @@ impl EeCombatUnitRegions {
     }
 
     /// The region at `index` of the array.
-    pub fn at(&self, index: usize) -> Option<&Vec<EeCombatHandle>> {
+    pub fn at(&self, index: usize) -> Option<&Vec<Option<UnitHandle>>> {
         self.regions.get(index)
     }
 
     /// `Add`: appends `unit` to region (x, y) when there is one.
-    pub fn add(&mut self, x: u32, y: u32, unit: EeCombatHandle) {
+    pub fn add(&mut self, x: u32, y: u32, unit: Option<UnitHandle>) {
         if let Some(r) = self.region_mut(x, y) {
             r.push(unit);
         }
@@ -95,7 +95,7 @@ impl EeCombatUnitRegions {
 
     /// `footprint` of the tiles (x, y) to (x + size - 1, y + size - 1): `unit` added to (`add`) or removed from every
     /// region under them (`EEAddBuildingRegion`, `EERemoveBuildingRegion`).
-    pub fn footprint(&mut self, x: i32, y: i32, size: i32, unit: EeCombatHandle, add: bool) {
+    pub fn footprint(&mut self, x: i32, y: i32, size: i32, unit: Option<UnitHandle>, add: bool) {
         let last = size.wrapping_sub(1);
         let (left, top, right, bottom) = self.rect(x, y, x.wrapping_add(last), y.wrapping_add(last));
         for rx in left..=right {
@@ -110,7 +110,7 @@ impl EeCombatUnitRegions {
     }
 
     /// `RTSRegion::Remove`: erases the first copy of `unit` from region (x, y) (the others keep their order).
-    pub fn remove(&mut self, x: u32, y: u32, unit: EeCombatHandle) {
+    pub fn remove(&mut self, x: u32, y: u32, unit: Option<UnitHandle>) {
         if let Some(r) = self.region_mut(x, y) {
             if let Some(i) = r.iter().position(|&u| u == unit) {
                 r.remove(i);
@@ -125,10 +125,10 @@ impl EeCombatUnitRegions {
 
     /// `GetValues(tiles)`: the units of the regions under the rectangle (its low edges at least 0), the regions
     /// column by column, then walked from the last region and each from its last unit.
-    pub fn values(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<EeCombatHandle> {
+    pub fn values(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
         let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
         let (min_x, min_y) = (min_x.max(0), min_y.max(0));
-        let mut found: Vec<&Vec<EeCombatHandle>> = Vec::new();
+        let mut found: Vec<&Vec<Option<UnitHandle>>> = Vec::new();
         for x in min_x..=max_x {
             for y in min_y..=max_y {
                 if let Some(r) = self.region(x as u32, y as u32) {
@@ -141,7 +141,7 @@ impl EeCombatUnitRegions {
 
     /// `EEGetUnitsInRectangle`'s walk (ee/EEUnitCollector.h): the units of the regions under the rectangle (no edge
     /// clamped: a region off the grid is skipped), column by column, each region from its last unit.
-    pub fn walk(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<EeCombatHandle> {
+    pub fn walk(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
         let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
         let mut out = Vec::new();
         for x in min_x..=max_x {
@@ -154,9 +154,18 @@ impl EeCombatUnitRegions {
         out
     }
 
+    /// The units of [`Self::values`] in no particular order, a unit in two regions twice.
+    pub fn under(&self, [left, top, right, bottom]: [i32; 4]) -> impl Iterator<Item = Option<UnitHandle>> + '_ {
+        let (min_x, min_y, max_x, max_y) = self.rect(left, top, right, bottom);
+        (min_x.max(0)..=max_x)
+            .flat_map(move |x| (min_y.max(0)..=max_y).filter_map(move |y| self.region(x as u32, y as u32)))
+            .flatten()
+            .copied()
+    }
+
     /// `CollectValues(tiles, values, std::less)`: [`Self::values`] sorted by handle (the original's pointer order)
     /// without duplicates.
-    pub fn collect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<EeCombatHandle> {
+    pub fn collect(&self, left: i32, top: i32, right: i32, bottom: i32) -> Vec<Option<UnitHandle>> {
         let mut v = self.values(left, top, right, bottom);
         v.sort();
         v.dedup();
@@ -165,7 +174,7 @@ impl EeCombatUnitRegions {
 
     /// The saved order: the number of regions holding two units or more, then for each its index, its size and its
     /// units' ids (`id_of`; -1 for none).
-    pub fn order(&self, id_of: impl Fn(EeCombatHandle) -> u32) -> Vec<u32> {
+    pub fn order(&self, id_of: impl Fn(Option<UnitHandle>) -> u32) -> Vec<u32> {
         let mut out = vec![0u32];
         for (index, r) in self.regions.iter().enumerate() {
             if r.len() < 2 {
@@ -174,7 +183,7 @@ impl EeCombatUnitRegions {
             out[0] += 1;
             out.push(index as u32);
             out.push(r.len() as u32);
-            out.extend(r.iter().map(|&u| if u != 0 { id_of(u) } else { u32::MAX }));
+            out.extend(r.iter().map(|&u| if u.is_some() { id_of(u) } else { u32::MAX }));
         }
         out
     }
@@ -182,7 +191,7 @@ impl EeCombatUnitRegions {
     /// Puts back a saved region's order: when region `index` (one of the table's) holds the units of `ids` (the same
     /// number, each id's first unit not yet taken), they are put in that order and true is answered; otherwise the
     /// region is left as it is (false).
-    pub fn restore(&mut self, index: usize, ids: &[u32], id_of: impl Fn(EeCombatHandle) -> u32) -> bool {
+    pub fn restore(&mut self, index: usize, ids: &[u32], id_of: impl Fn(Option<UnitHandle>) -> u32) -> bool {
         let region = &mut self.regions[index];
         if region.len() != ids.len() {
             return false;
@@ -190,7 +199,8 @@ impl EeCombatUnitRegions {
         let mut taken = vec![false; region.len()];
         let mut units = Vec::with_capacity(region.len());
         for &id in ids {
-            let Some(n) = (0..region.len()).find(|&n| !taken[n] && region[n] != 0 && id_of(region[n]) == id) else {
+            let Some(n) = (0..region.len()).find(|&n| !taken[n] && region[n].is_some() && id_of(region[n]) == id)
+            else {
                 return false;
             };
             taken[n] = true;
@@ -202,7 +212,7 @@ impl EeCombatUnitRegions {
 }
 
 /// A unit's id for the saved order (the unit's `mUnitID` in `w`; `u32::MAX` without a record).
-fn unit_id_in(w: &crate::World, unit: EeCombatHandle) -> u32 {
+fn unit_id_in(w: &crate::World, unit: Option<UnitHandle>) -> u32 {
     crate::combat::store::unit_of_in(w, unit).map_or(u32::MAX, |r| r.id)
 }
 

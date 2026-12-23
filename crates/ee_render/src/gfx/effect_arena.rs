@@ -1,6 +1,8 @@
-//! The live effects (the original's `EEEffect*` objects): a generational arena of [`Effect`]s under their
-//! [`EffectId`]s. An id is a plain value (the manager's store keys, the map regions and the weather storms hold
-//! it); a destroyed effect's id never reaches another effect (its slot's generation moves on).
+//! The live effects (the original's `EEEffect*` objects) of one graphics owner ([`GameMedia`](crate::media::GameMedia)
+//! holds them): a generational arena of [`Effect`]s under their [`EffectId`]s, the maps' effect regions and the
+//! render queues. An id is a plain value (the manager's store keys, the map regions and the weather storms hold it);
+//! a destroyed effect's id never reaches another effect (its slot's generation moves on). [`LiveEffects::at`] joins
+//! an id with the effects it belongs to, for the calls on it.
 //!
 //! Each effect has its own lock: the simulation's updates and the render queues' fill may reach it from different
 //! threads. Within one thread an effect is borrowed once: an effect's operation lends its parts to its answers
@@ -11,7 +13,8 @@ use std::cell::RefCell;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use crate::gfx::effect_obj::Effect;
+use crate::gfx::effect_obj::{EeGfxEffectWorld, Effect, RegionTables, RenderQueue};
+use crate::gfx::manager_obj::EeGfxManagerWorld;
 
 /// An effect's handle in the arena: its slot and the slot's generation when it was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,87 +43,161 @@ impl EffectId {
     pub fn from_key(key: usize) -> Option<Self> {
         NonZeroU64::new(key as u64).map(EffectId)
     }
-
-    /// Whether the effect is still alive.
-    pub fn is_live(self) -> bool {
-        cell(self).is_some()
-    }
 }
 
-type Cell = parking_lot::ReentrantMutex<RefCell<Effect>>;
+pub(crate) type Cell = parking_lot::ReentrantMutex<RefCell<Effect>>;
 
 struct Slot {
     generation: u32,
     effect: Option<Arc<Cell>>,
 }
 
+#[derive(Default)]
 struct Arena {
     slots: Vec<Slot>,
     free: Vec<u32>,
 }
 
-static ARENA: parking_lot::Mutex<Arena> = parking_lot::Mutex::new(Arena { slots: Vec::new(), free: Vec::new() });
+/// The live effects, their map regions and their render queues, and the game's answers to them.
+#[derive(Default)]
+pub struct LiveEffects {
+    /// none in tests that ask nothing
+    game: Option<(EeGfxEffectWorld, EeGfxManagerWorld)>,
+    arena: parking_lot::Mutex<Arena>,
+    /// the maps' effect regions
+    pub(super) regions: parking_lot::Mutex<RegionTables>,
+    /// one queue per pass (the original's `gEffectQueues[5]`), each effect referenced while queued
+    pub(super) queues: parking_lot::Mutex<[RenderQueue; 5]>,
+}
 
-/// A new live effect.
-pub(crate) fn insert(effect: Effect) -> EffectId {
-    let cell = Arc::new(parking_lot::ReentrantMutex::new(RefCell::new(effect)));
-    let mut a = ARENA.lock();
-    match a.free.pop() {
-        Some(index) => {
-            let slot = &mut a.slots[index as usize];
-            slot.effect = Some(cell);
-            EffectId::pack(index, slot.generation)
+/// One effect of its owner's, live or not: what a call on it needs.
+#[derive(Clone, Copy)]
+pub struct EffectRef<'a> {
+    pub(super) effects: &'a LiveEffects,
+    id: EffectId,
+}
+
+/// An effect kept by an owner that outlives a call (a storm keeps its visual).
+#[derive(Clone)]
+pub struct EffectLink {
+    effects: Arc<LiveEffects>,
+    id: EffectId,
+}
+
+impl EffectLink {
+    pub fn new(effects: &Arc<LiveEffects>, id: EffectId) -> Self {
+        Self { effects: Arc::clone(effects), id }
+    }
+
+    pub fn get(&self) -> EffectRef<'_> {
+        self.effects.at(self.id)
+    }
+}
+
+impl LiveEffects {
+    pub fn new(world: EeGfxEffectWorld, manager: EeGfxManagerWorld) -> Self {
+        Self { game: Some((world, manager)), ..Self::default() }
+    }
+
+    /// The game's answers to the effects.
+    ///
+    /// # Panics
+    /// When the effects were made without a game.
+    pub(crate) fn world(&self) -> &EeGfxEffectWorld {
+        &self.game.as_ref().expect("the effects' game").0
+    }
+
+    /// The game's answers to the effect manager.
+    ///
+    /// # Panics
+    /// When the effects were made without a game.
+    pub(crate) fn manager_world(&self) -> &EeGfxManagerWorld {
+        &self.game.as_ref().expect("the effects' game").1
+    }
+
+    /// The effect `id` names here.
+    pub fn at(&self, id: EffectId) -> EffectRef<'_> {
+        EffectRef { effects: self, id }
+    }
+
+    /// A new live effect.
+    pub(crate) fn insert(&self, effect: Effect) -> EffectRef<'_> {
+        let cell = Arc::new(parking_lot::ReentrantMutex::new(RefCell::new(effect)));
+        let mut a = self.arena.lock();
+        let id = match a.free.pop() {
+            Some(index) => {
+                let slot = &mut a.slots[index as usize];
+                slot.effect = Some(cell);
+                EffectId::pack(index, slot.generation)
+            }
+            None => {
+                let index = u32::try_from(a.slots.len()).expect("fewer than 2^32 effects");
+                a.slots.push(Slot { generation: 0, effect: Some(cell) });
+                EffectId::pack(index, 0)
+            }
+        };
+        self.at(id)
+    }
+}
+
+impl<'a> EffectRef<'a> {
+    /// The game's answers to the effects.
+    pub(crate) fn world(self) -> &'a EeGfxEffectWorld {
+        self.effects.world()
+    }
+
+    pub fn id(self) -> EffectId {
+        self.id
+    }
+
+    fn cell(self) -> Option<Arc<Cell>> {
+        let a = self.effects.arena.lock();
+        let slot = a.slots.get(self.id.index())?;
+        if slot.generation != self.id.generation() {
+            return None;
         }
-        None => {
-            let index = u32::try_from(a.slots.len()).expect("fewer than 2^32 effects");
-            a.slots.push(Slot { generation: 0, effect: Some(cell) });
-            EffectId::pack(index, 0)
+        slot.effect.clone()
+    }
+
+    /// Whether the effect is still alive.
+    pub fn is_live(self) -> bool {
+        self.cell().is_some()
+    }
+
+    /// The effect taken out of the arena (its id dead from now on), to be destroyed by the caller.
+    pub(crate) fn remove(self) -> Option<Arc<Cell>> {
+        let mut a = self.effects.arena.lock();
+        let slot = a.slots.get_mut(self.id.index())?;
+        if slot.generation != self.id.generation() {
+            return None;
         }
+        let cell = slot.effect.take();
+        slot.generation = slot.generation.wrapping_add(1);
+        a.free.push(self.id.index() as u32);
+        cell
+    }
+
+    /// `f` over a live effect (`None`: the effect is gone).
+    ///
+    /// # Panics
+    /// When this thread already borrows the effect.
+    pub(crate) fn try_with<R>(self, f: impl FnOnce(&mut Effect) -> R) -> Option<R> {
+        let cell = self.cell()?;
+        let guard = cell.lock();
+        let mut effect = guard.try_borrow_mut().expect("an effect borrowed once at a time on a thread");
+        Some(f(&mut effect))
+    }
+
+    /// `f` over a live effect.
+    ///
+    /// # Panics
+    /// When the effect is gone or this thread already borrows it.
+    pub(crate) fn with<R>(self, f: impl FnOnce(&mut Effect) -> R) -> R {
+        self.try_with(f).expect("a live effect")
     }
 }
 
-fn cell(id: EffectId) -> Option<Arc<Cell>> {
-    let a = ARENA.lock();
-    let slot = a.slots.get(id.index())?;
-    if slot.generation != id.generation() {
-        return None;
-    }
-    slot.effect.clone()
-}
-
-/// The effect taken out of the arena (its id dead from now on), to be destroyed by the caller.
-pub(crate) fn remove(id: EffectId) -> Option<Arc<Cell>> {
-    let mut a = ARENA.lock();
-    let slot = a.slots.get_mut(id.index())?;
-    if slot.generation != id.generation() {
-        return None;
-    }
-    let cell = slot.effect.take();
-    slot.generation = slot.generation.wrapping_add(1);
-    a.free.push(id.index() as u32);
-    cell
-}
-
-/// `f` over a live effect (`None`: the effect is gone).
-///
-/// # Panics
-/// When this thread already borrows the effect.
-pub(crate) fn try_with<R>(id: EffectId, f: impl FnOnce(&mut Effect) -> R) -> Option<R> {
-    let cell = cell(id)?;
-    let guard = cell.lock();
-    let mut effect = guard.try_borrow_mut().expect("an effect borrowed once at a time on a thread");
-    Some(f(&mut effect))
-}
-
-/// `f` over a live effect.
-///
-/// # Panics
-/// When the effect is gone or this thread already borrows it.
-pub(crate) fn with<R>(id: EffectId, f: impl FnOnce(&mut Effect) -> R) -> R {
-    try_with(id, f).expect("a live effect")
-}
-
-/// `f` over an effect taken out of the arena by [`remove`].
+/// `f` over an effect taken out of the arena by [`EffectRef::remove`].
 pub(crate) fn with_removed<R>(cell: &Cell, f: impl FnOnce(&mut Effect) -> R) -> R {
     let guard = cell.lock();
     let mut effect = guard.try_borrow_mut().expect("a destroyed effect is not borrowed");

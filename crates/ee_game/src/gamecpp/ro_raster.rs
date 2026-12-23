@@ -22,13 +22,12 @@ fn camera_yaw() -> f32 {
     super::ro_views::snapshot().camera_yaw
 }
 /// The main viewport as the frame set it and the orthographic view (what `GetScreenPoint` projects through).
-fn frame_view(media: &ee_render::media::GameMedia) -> (ee_render::geval::viewport::GeViewport, bool) {
+fn frame_view(media: &ee_render::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool) {
     (media.camera.frame.snapshot(), super::orthographic())
 }
 fn depth_range(g: &mut System, near: f32, far: f32) {
     let viewport = g.renderer().media().camera.frame.set_depth_range(near, far);
-    rast::rast().set_viewport_in(g, &viewport);
-    rast::scene_viewport(g.renderer(), &viewport);
+    rast::scene_viewport(g, &viewport);
 }
 
 /// Goal text uses Tahoma 10 and the scene viewport.
@@ -63,18 +62,13 @@ fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_
     }
 }
 
-fn texture_32bit() -> bool {
-    let screen = super::global_objects::with_settings(|p| p.mScreenID as u32);
-    super::screen_supports_32(super::ColorTarget::Texture, screen)
-}
 fn camera_inverse(media: &ee_render::media::GameMedia) -> GeTransformation {
     media.camera.frame.snapshot().camera_inverse
 }
 fn camera_pitch() -> f32 {
     super::ro_views::snapshot().camera_pitch
 }
-
-/// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).
+/// The renderer as the draw lists call it.
 static RASTER: EeGfxRaster = EeGfxRaster {
     lighting: super::render_object::apply_lighting_kind_in,
     model_draw,
@@ -85,7 +79,7 @@ static RASTER: EeGfxRaster = EeGfxRaster {
     draw_text,
     load_texture: ro_models::load_texture,
     screen_line: held::record_effect_line,
-    texture_32bit,
+    texture_32bit: || true,
     bar_set: held::bar_set,
     bar_draw: held::bar_draw,
     screen_lines: held::record_placement_lines,

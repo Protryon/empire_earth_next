@@ -219,23 +219,17 @@ pub fn pcolor(pl: P, sim_world: &ee_sim::World) -> [f32; 3] {
 
 /// `EEUnit::Reference()` on a unit (its head's counter; were EEContagionManager.cpp's `CgUnitReference`).
 pub(crate) fn unit_reference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
-    ee_sim::units::cu_fwd_view::unit_reference_in(owner, u as u64, sim_world);
+    ee_sim::units::cu_fwd_view::unit_reference_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world);
 }
 
 /// `EEUnit::Dereference()` on a unit (the count down, or its `LastDereference`; were `CgUnitDereference`).
 pub(crate) fn unit_dereference(owner: &dyn ee_sim::world::game_hooks::GameWorld, u: P, sim_world: &mut ee_sim::World) {
     // SAFETY: as `unit_reference`
-    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, u as u64, sim_world)
+    ee_sim::units::cu_fwd_view::release_unit_ref_in(owner, ee_sim::ids::UnitHandle::from_u64(u as u64), sim_world)
 }
 
 enum HostCmd<'a> {
     FwriteBytes(FileHandle, &'a [u8]),
-    #[cfg(not(test))]
-    RastClear(
-        &'a ee_render::renderer::system::Graphics,
-        Option<ee_render::ge::cppobj::SurfaceShell>,
-        ee_base::math::types::GeRectangle,
-    ),
     #[cfg(not(test))]
     UiEditorClearSelection,
     MessageShow(&'a std::ffi::CStr, &'a std::ffi::CStr, u32),
@@ -244,14 +238,6 @@ enum HostCmd<'a> {
 fn exec_host(cmd: HostCmd<'_>, sim_world: &mut ee_sim::World) -> isize {
     match cmd {
         HostCmd::FwriteBytes(file, bytes) => file.with(|f| f.spec_mut().write_stream(bytes)) as isize,
-        #[cfg(not(test))]
-        HostCmd::RastClear(graphics, surf, rect) => {
-            use ee_render::dx7::gx::RawHost;
-            let surface = surf.expect("a surface");
-            let surface = surface.surface();
-            graphics.with_gx(|gx| surface.fill(gx, &mut RawHost, Some(rect), [0.0; 3], 1.0));
-            0
-        }
         #[cfg(not(test))]
         HostCmd::UiEditorClearSelection => {
             crate::editor::editor_form_ffi::run_form_command(
@@ -288,17 +274,9 @@ pub(crate) fn campaign_load_file(
 pub(crate) fn urandom_int(rng: &mut ee_base::random::LcgRandom, lo: i32, hi: i32) -> i32 {
     rng.generate_int(lo, hi)
 }
-/// A held surface's reference given back (`surface->Dereference()`), on the graphics thread's terms.
-pub(crate) fn release_surface(
-    graphics: &ee_render::renderer::system::Graphics,
-    surface: ee_render::ge::cppobj::HeldSurface,
-) {
-    crate::rts::graphics::release(graphics, surface);
-}
-
-/// Loads or unloads an `EEMedia` handle (an `EEGraphicObject` or `EEGraphicEffect`).
-pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    crate::preload_media::media_load_inner(p, load)
+/// Loads or unloads a graphic object's media.
+pub(crate) fn media_load(object: ee_sim::world::unit_class_fields::GraphicObjectHandle, load: bool) -> i32 {
+    crate::preload_media::media_load_inner(object.raw(), load)
 }
 
 /// Loads or unloads a sound object by sound-table index.
@@ -505,11 +483,11 @@ pub(crate) fn entry_client_start_threads() {
 /// Replaces `world.mMap`, deleting any previous map.
 pub(crate) fn world_set_map(owner: &crate::sim_world::WorldCell, w: P, map: P, sim_world: &mut ee_sim::World) {
     let _ = w;
-    let old = records::world_rts(&sim_world.shared).mMap as P;
+    let old = sim_world.rts_record.mMap as P;
     if old != 0 {
         app_direct_ops::st_delete_map(owner, old, sim_world);
     }
-    records::with_world_rts_mut(&sim_world.shared, |r| r.mMap = map);
+    sim_world.rts_record.mMap = map;
 }
 
 pub(crate) use weather::delete_manager as delete_environment;
@@ -531,10 +509,9 @@ pub(crate) fn entry_new_client(world_cell: &'static crate::sim_world::WorldCell)
     session_objs::client_new(world_cell);
 }
 
-/// Creates a new server and makes its session the current one.
+/// Creates a single player game's server and makes its session the current one.
 pub(crate) fn entry_new_server(world_cell: &'static crate::sim_world::WorldCell) {
-    let adapter = global_objects::with_settings(|p| p.mNetworkAdapter as u32);
-    session_objs::server_new(b"EEName", adapter, 0, 0, true, true, world_cell);
+    session_objs::server_new(b"EEName", None, 0, 0, world_cell);
 }
 
 /// Deletes the current network session (which stays current unless `detach` is true).
@@ -570,47 +547,6 @@ pub(crate) fn viewport_set_view_rect(camera: &ee_render::camera::GameCamera, rec
         *vp
     });
     rast::publish_projection(camera, &vp);
-}
-
-pub(crate) enum ColorTarget {
-    Display,
-    Texture,
-}
-
-/// Queries 32-bit support on the selected screen.
-pub(crate) fn screen_supports_32(target: ColorTarget, sid: u32) -> bool {
-    #[cfg(not(test))]
-    {
-        rast::rast_on(sid)
-            .with_display(|display| match target {
-                ColorTarget::Display => display.device32,
-                ColorTarget::Texture => display.texture32,
-            })
-            .unwrap_or(false)
-    }
-    #[cfg(test)]
-    {
-        let _ = (target, sid);
-        false
-    }
-}
-
-/// Clears the primary (`secondary=false`) or secondary (`secondary=true`) surface of `screen` to black.
-pub(crate) fn rast_clear(
-    graphics: &ee_render::renderer::system::Graphics,
-    secondary: bool,
-    screen: u32,
-    rect: &ee_base::math::types::GeRectangle,
-    sim_world: &mut ee_sim::World,
-) {
-    #[cfg(not(test))]
-    {
-        let r = rast::rast_on(screen);
-        let surf = if secondary { r.secondary_surface() } else { r.primary_surface() };
-        exec_host(HostCmd::RastClear(graphics, surf, *rect), sim_world);
-    }
-    #[cfg(test)]
-    let _ = (graphics, secondary, screen, rect);
 }
 
 /// Loads or unloads a player's unit-class upgrade media.
@@ -655,27 +591,25 @@ pub(crate) fn ts_lock(lock: P) -> std::sync::Arc<ee_base::ts::ReadWriteLock> {
     LOCKS.get(lock).expect("live session lock")
 }
 
-/// The game window's owner: None before the window is made and after it is deleted.
-static GAME_WINDOW: std::sync::Mutex<Option<ee_render::ge::game_hosts::OwnedWindow>> = std::sync::Mutex::new(None);
+/// The game window: None before it is made and after it is deleted.
+static GAME_WINDOW: std::sync::Mutex<Option<ee_render::window::SharedWindow>> = std::sync::Mutex::new(None);
 
 /// The game window, or None before the window is made and after it is deleted.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn game_window() -> Option<ee_render::ge::cppobj::WindowShell> {
-    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|window| window.shell())
+pub(crate) fn game_window() -> Option<ee_render::window::SharedWindow> {
+    GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Read both published dimensions without borrowing the window during a platform call.
 pub(crate) fn published_window_size() -> Option<(u32, u32)> {
-    let owner = GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-    let key = owner.as_ref()?.shell().handle();
-    ee_render::ge::smallobj::window_client_size(key)
+    Some(game_window()?.client_size())
 }
 
-/// The previous owner is returned to the caller for teardown.
+/// The previous window is returned to the caller for teardown.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_game_window(
-    window: Option<ee_render::ge::game_hosts::OwnedWindow>,
-) -> Option<ee_render::ge::game_hosts::OwnedWindow> {
+    window: Option<ee_render::window::SharedWindow>,
+) -> Option<ee_render::window::SharedWindow> {
     std::mem::replace(&mut *GAME_WINDOW.lock().unwrap_or_else(|e| e.into_inner()), window)
 }
 
@@ -844,34 +778,6 @@ pub(crate) fn goal_cast(
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::GoalId> {
     goal.filter(|&goal| goal_kind(goal, sim_world) == kind)
-}
-
-/// Render target pixel format (`ge_direct::desc(render_target(screen)).mPixelFormat`).
-pub(crate) fn target_pixel_format(screen: u32) -> ee_render::gestate::PixelFormatId {
-    #[cfg(not(test))]
-    {
-        let rt = rast::rast_on(screen).render_target().expect("a render target");
-        crate::rts::ge_direct::desc(rt).mPixelFormat
-    }
-    #[cfg(test)]
-    {
-        let _ = screen;
-        ee_render::gestate::PixelFormatId::A8R8G8B8
-    }
-}
-
-/// Render target pixel depth (`ge_direct::desc(render_target(screen)).mPixelDepth`).
-pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
-    #[cfg(not(test))]
-    {
-        let rt = rast::rast_on(screen).render_target().expect("a render target");
-        crate::rts::ge_direct::desc(rt).mPixelDepth as i64
-    }
-    #[cfg(test)]
-    {
-        let _ = screen;
-        0
-    }
 }
 
 /// Rewinds a live `MemoryFile` to byte offset 0.

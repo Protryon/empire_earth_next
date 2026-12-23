@@ -3,6 +3,7 @@
 
 use super::leaves::{sight_in, Sight};
 use super::store::{player_of_in, stats_of_in, unit_of_in};
+use crate::ids::{PlayerHandle, UnitHandle};
 use crate::units::step::FinalRelease;
 use crate::world::UnitView;
 use crate::World;
@@ -26,28 +27,26 @@ impl Behavior {
     }
 }
 
-fn attacker_in(world: &World, unit: u64) -> Option<u64> {
-    let id = world.units().get_by_handle(unit)?.complex.mLastAttacker?;
-    Some(world.units().handle_of(id).unwrap_or(0))
+fn attacker_in(world: &World, unit: Option<UnitHandle>) -> Option<UnitHandle> {
+    world.units().key_of(world.units().get_by_handle(unit)?.complex.mLastAttacker?)
 }
 
 #[derive(Clone, Copy)]
 struct Retaliation {
-    unit: u64,
-    target: u64,
+    unit: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     attacker_id: u32,
 }
 
 impl Retaliation {
-    fn begin(world: &World, unit: u64) -> (Self, Sight) {
+    fn begin(world: &World, unit: Option<UnitHandle>) -> (Self, Sight) {
         let attacker = world
             .units()
             .get_by_handle(unit)
             .and_then(|u| u.complex.mLastAttacker)
             .and_then(|id| world.units().get(id));
-        let (target, attacker_id) = attacker.map_or((0, 0), |u| (u.as_handle(), u.rts.mUnitID));
-        let player =
-            UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map_or(0, |p| p.handle());
+        let (target, attacker_id) = attacker.map_or((None, 0), |u| (u.key(), u.rts.mUnitID));
+        let player = UnitView::from_world_handle(world, unit).and_then(|u| u.player_in(world)).map(|p| p.key());
         (Self { unit, target, attacker_id }, sight_in(world, target, Some(player), true))
     }
 
@@ -67,7 +66,7 @@ impl Retaliation {
 
     /// The defending player can change during retaliation. Citizens do
     /// not call allies against nature, and nature never calls for help.
-    fn recruit_for(self, world: &World) -> Option<u64> {
+    fn recruit_for(self, world: &World) -> Option<PlayerHandle> {
         let caller = unit_of_in(world, self.unit)?;
         if player_of_in(world, caller.player)?.id == 0 {
             return None;
@@ -78,13 +77,13 @@ impl Retaliation {
                 return None;
             }
         }
-        Some(caller.player)
+        caller.player
     }
 }
 
 /// Read each helper just before asking it. An earlier helper may have changed
 /// its owner, its orders, or even whether it is still alive.
-fn eligible_in(world: &World, helper: u64, player: u64) -> bool {
+fn eligible_in(world: &World, helper: Option<UnitHandle>, player: Option<PlayerHandle>) -> bool {
     let Some(unit) = unit_of_in(world, helper) else { return false };
     if unit.hit_points <= 0
         || unit.player != player
@@ -102,7 +101,7 @@ fn eligible_in(world: &World, helper: u64, player: u64) -> bool {
 
 /// Check the current order after the recorded ignore test. An idle unit may
 /// help, as may one besieging a land building with no attack strength.
-fn available_in(world: &World, helper: u64) -> bool {
+fn available_in(world: &World, helper: Option<UnitHandle>) -> bool {
     let Some(unit) = unit_of_in(world, helper) else { return false };
     if unit.goal_kind == -1 {
         return true;
@@ -120,16 +119,16 @@ fn available_in(world: &World, helper: u64) -> bool {
 }
 
 #[cfg(not(test))]
-pub(super) fn can_attack_in(world: &World, unit: u64, target: u64) -> bool {
-    let class = crate::units::rec::unit_class_handle_in(world, target);
-    crate::units::uh_body::attack_class(world, unit, class)
+pub(super) fn can_attack_in(world: &World, unit: Option<UnitHandle>, target: Option<UnitHandle>) -> bool {
+    let class = crate::units::rec::unit_class_handle_in(world, UnitHandle::opt_u64(target));
+    crate::units::uh_body::attack_class(world, UnitHandle::opt_u64(unit), class)
 }
 
 impl Retaliation {
     /// Assistance can replace the original attacker. The last holder must
     /// keep the current link visible to destruction callbacks.
     fn release_attacker(self, world: &mut World) -> Option<FinalRelease> {
-        FinalRelease::take(world, attacker_in(world, self.unit)?)
+        FinalRelease::take(world, UnitHandle::from_u64(attacker_in(world, self.unit)?.raw_u64()))
     }
 
     fn clear_attacker(self, world: &mut World) {
@@ -138,7 +137,7 @@ impl Retaliation {
         }
     }
 
-    fn order(world: &mut World, unit: u64) -> (Self, crate::units::goals::PendingCombatOrder) {
+    fn order(world: &mut World, unit: Option<UnitHandle>) -> (Self, crate::units::goals::PendingCombatOrder) {
         let (response, sight) = Self::begin(world, unit);
         let seen = sight.resolve(world, response.target, true);
         let order = crate::units::goals::CombatOrder::Retaliate {
@@ -150,14 +149,18 @@ impl Retaliation {
 }
 
 #[cfg(not(test))]
-pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+pub(crate) fn attacked(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: Option<UnitHandle>,
+    sim_world: &mut crate::World,
+) {
     use super::{capture_units::game::ActionSample, cg_context, cg_query, cg_world};
     use std::ops::ControlFlow::{Break, Continue};
 
     enum Next {
         Resume,
-        Search(u64, super::world::AttackSearch),
-        Assist(u64),
+        Search(UnitHandle, super::world::AttackSearch),
+        Assist(UnitHandle),
         Release(FinalRelease),
         Done(u32),
     }
@@ -185,7 +188,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
             }
             let target = response.target;
             let (player, nearby) = candidates.get_or_insert_with(|| {
-                response.recruit_for(w).map(|p| (p, cg_world::nearby_allies(w, unit, 5.))).unwrap_or_default()
+                response.recruit_for(w).map(|p| (Some(p), cg_world::nearby_allies(w, unit, 5.))).unwrap_or_default()
             });
             loop {
                 // Do not repeat eligibility or the recorded ignore check
@@ -194,10 +197,11 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
                     (helper, Some(route))
                 } else {
                     let Some(near) = nearby.pop() else { break };
-                    if !eligible_in(w, near, *player)
-                        || !can_attack_in(w, near, target)
-                        || super::world::is_target_ignored(w, near, target, true)
-                        || !available_in(w, near)
+                    let helper = Some(near);
+                    if !eligible_in(w, helper, *player)
+                        || !can_attack_in(w, helper, target)
+                        || super::world::is_target_ignored(w, helper, target, true)
+                        || !available_in(w, helper)
                     {
                         continue;
                     }
@@ -205,10 +209,10 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
                 };
                 let [x, y] = &mut tile;
                 let mut request = cg_query::ReachRequest::Candidate(x, y);
-                match request.advance(w, [near, target], route) {
+                match request.advance(w, [Some(near), target], route) {
                     Continue(search) => return Next::Search(near, search),
                     Break(true) => return Next::Assist(near),
-                    Break(false) => super::world::ignore_target(w, near, target),
+                    Break(false) => super::world::ignore_target(w, Some(near), target),
                 }
             }
             if !released {
@@ -217,7 +221,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
                 }
             }
             response.clear_attacker(w);
-            sample = ActionSample::read(w, unit, 0);
+            sample = ActionSample::read(w, unit, None);
             Next::Done(response.attacker_id)
         })(sim_world);
         if let Some(pending) = order {
@@ -226,7 +230,7 @@ pub(crate) fn attacked(owner: &dyn crate::world::game_hooks::GameWorld, unit: u6
         match next {
             Next::Resume => {}
             Next::Search(near, search) => completed = Some((near, search.run(owner, sim_world))),
-            Next::Assist(near) => cg_context::assist(owner, near, goal, sim_world),
+            Next::Assist(near) => cg_context::assist(owner, Some(near), goal, sim_world),
             Next::Release(release) => {
                 release.finish(owner, sim_world);
                 released = true;
@@ -248,7 +252,7 @@ mod tests {
     use crate::world::{Player, Unit, UnitClass, UnitClassUpgrade};
     use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
 
-    fn arena() -> (World, [u64; 3]) {
+    fn arena() -> (World, [Option<UnitHandle>; 3]) {
         let mut w = World::new();
         let mut data = SimulationData::default();
         data.behaviors.push(Some((
@@ -280,7 +284,7 @@ mod tests {
         });
         let target = w.units().id_of_handle(handles[1]);
         w.units_mut().get_by_handle_mut(handles[0]).unwrap().complex.mLastAttacker = target;
-        (w, handles)
+        (w, handles.map(UnitHandle::from_u64))
     }
 
     #[test]
@@ -301,9 +305,9 @@ mod tests {
         assert_eq!(response.destination(&w, false), Some([2., 5., 0.]));
         let next = w.units().id_of_handle(helper);
         w.units_mut().get_by_handle_mut(unit).unwrap().complex.mLastAttacker = next;
-        assert_eq!(attacker_in(&w, unit), Some(helper));
+        assert_eq!(attacker_in(&w, unit), helper);
         w.units_mut().remove(next.unwrap());
-        assert_eq!(attacker_in(&w, unit), Some(0));
+        assert_eq!(attacker_in(&w, unit), None);
     }
 
     #[test]
@@ -320,7 +324,7 @@ mod tests {
         let goal = pending.finish(owner, sim_world);
         owner.inspect(|world| {
             assert_eq!(super::super::goal_objects::GoalRecord::in_world(world, goal).attack().target, target);
-            assert_eq!(attacker_in(world, unit), Some(target));
+            assert_eq!(attacker_in(world, unit), target);
         });
     }
 
@@ -335,7 +339,7 @@ mod tests {
         assert!(response.release_attacker(&mut w).is_none());
         assert_eq!(w.units().holders(changed), Some(1));
         assert!(response.release_attacker(&mut w).is_some());
-        assert_eq!(attacker_in(&w, unit), Some(helper));
+        assert_eq!(attacker_in(&w, unit), helper);
         response.clear_attacker(&mut w);
         assert_eq!(attacker_in(&w, unit), None);
         assert_eq!(response.attacker_id, 77);
@@ -347,33 +351,33 @@ mod tests {
         let (response, _) = Retaliation::begin(&w, unit);
         let second = PlayerId::new(2).unwrap();
         w.player_mut(second).unwrap().rts.mPlayerID = 0;
-        assert_eq!(response.recruit_for(&w), Some(w.player_handle(PlayerId::new(1).unwrap())));
+        assert_eq!(response.recruit_for(&w), w.player_key(PlayerId::new(1).unwrap()));
         w.unit_classes_mut().get_mut(ClassId::new(1)).unwrap().fields.mCategory = NAVAL_CITIZEN;
         assert_eq!(response.recruit_for(&w), None);
         w.units_mut().get_by_handle_mut(unit).unwrap().rts.mPlayer = Some(second);
         w.player_mut(second).unwrap().rts.mPlayerID = 2;
-        assert_eq!(response.recruit_for(&w), Some(w.player_handle(second)));
+        assert_eq!(response.recruit_for(&w), w.player_key(second));
     }
 
     #[test]
     fn helpers_need_live_allied_units_with_matching_movement_and_target_permissions() {
         let (mut w, [unit, _, helper]) = arena();
         let player = Retaliation::begin(&w, unit).0.recruit_for(&w).unwrap();
-        assert!(eligible_in(&w, helper, player));
-        assert!(!eligible_in(&w, helper, w.player_handle(PlayerId::new(2).unwrap())));
+        assert!(eligible_in(&w, helper, Some(player)));
+        assert!(!eligible_in(&w, helper, PlayerHandle::from_u64(w.player_handle(PlayerId::new(2).unwrap()))));
         let class = ClassId::new(3);
         w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = true;
-        assert!(!eligible_in(&w, helper, player));
+        assert!(!eligible_in(&w, helper, Some(player)));
         w.unit_classes_mut().get_mut(class).unwrap().fields.mIsMelee = false;
         w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(1));
-        assert!(!eligible_in(&w, helper, player));
+        assert!(!eligible_in(&w, helper, Some(player)));
         w.units_mut().get_by_handle_mut(helper).unwrap().complex.mBehavior = Some(BehaviorId::new(0));
         w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = true;
-        assert!(!eligible_in(&w, helper, player));
+        assert!(!eligible_in(&w, helper, Some(player)));
         w.unit_classes_mut().get_mut(class).unwrap().fields.mIsProjectile = false;
-        assert!(eligible_in(&w, helper, player));
+        assert!(eligible_in(&w, helper, Some(player)));
         w.units_mut().get_by_handle_mut(helper).unwrap().unit.mHitPoints = 0;
-        assert!(!eligible_in(&w, helper, player));
+        assert!(!eligible_in(&w, helper, Some(player)));
     }
 
     #[test]

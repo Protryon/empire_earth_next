@@ -718,6 +718,13 @@ function M.on_events(memory, events, time)
     -- in that time, the herd there is given up
     memory.tower_hits = memory.tower_hits or {}
     for _, e in ipairs(events) do
+        if memory.rm and memory.rm.cutting then
+            if e.kind == "died" then
+                R.cutter_lost(memory.rm, e.unit, e.killer, time)
+            elseif e.kind == "swapped" or e.kind == "converted" then
+                memory.rm.cutting[e.unit] = nil
+            end
+        end
         -- A lethal first hit can remove the worker before ai.unit returns it.
         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then
             local a = ai.unit(e.killer)

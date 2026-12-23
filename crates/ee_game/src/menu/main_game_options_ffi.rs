@@ -1,24 +1,35 @@
 //! In-game options on the active iced navigation model. Game effects call the
 //! session services directly. Only the posted Play Scenario flag is shared
-//! across events, and no callback runs while its mutex is held.
+//! across events, and no callback runs while it is borrowed.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
+use crate::hud::{hud_sends, main_game::MainGameHost};
+use crate::iced_ui::nav::{HotKey, Trigger};
 use crate::menu::main_game_options::*;
-use crate::menu::menus::EE_SCREENS_TEXT_STRING;
-use crate::menu::menus_ffi::Form;
-use crate::ui_host::{game_calls, game_cpp::Ffi};
+use crate::menu::menus_ffi::{on_model, Form};
+use crate::ui_host::{
+    game_calls,
+    game_cpp::{Cpp, EeScreensShimText, Ffi},
+    game_view,
+};
+use crate::ui_runtime::{
+    ui_objects::{self, UiSignal},
+    ui_objects_ffi,
+};
 
-/// The Play Scenario event's posted flag (the UI thread's; locked only around its own reads and writes).
-static MAIN_GAME_OPTIONS: Mutex<MainGameOptions> = Mutex::new(MainGameOptions::new());
+thread_local! {
+    /// The Play Scenario event's posted flag (the UI thread's; borrowed only around its own reads and writes).
+    static MAIN_GAME_OPTIONS: RefCell<MainGameOptions> = const { RefCell::new(MainGameOptions::new()) };
+}
 
 /// One of the menu's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    crate::menu::main_game_options::dispatch(host, &MAIN_GAME_OPTIONS, event, sim_world)
+    MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world))
 }
 
 /// The menu's open event (`EE_SCREENS_GO_OPEN`, which its opener hangs on the form) run at its screen's push on the
-/// formless host, whose control ops are the top screen's model's (`menus_ffi::Form::op`).
+/// formless host, whose control ops are the top screen's model's.
 pub(crate) fn opened(sim_world: &mut ee_sim::World) {
     dispatch(&mut Form::model(), EE_SCREENS_GO_OPEN, sim_world);
 }
@@ -50,20 +61,78 @@ impl OptionsHost for Form {
         game_calls::post_event(&mut Ffi, event);
     }
 
-    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> u32 {
-        crate::ui_runtime::ui_objects_ffi::open_form(id, world)
+    fn resign(&mut self) {
+        hud_sends::send(&hud_sends::resign());
     }
-    fn close_screen(&mut self, _world: &mut ee_sim::World) -> u32 {
-        crate::ui_runtime::ui_objects_ffi::close_form()
+    fn restart(&mut self) {
+        UiSignal::Restart.post();
     }
 
-    fn call(&mut self, op: u32, a: u32, b: u32, c: u32, sim_world: &mut ee_sim::World) -> u32 {
-        self.op(op, a, b, c, 0, sim_world)
+    fn open_screen(&mut self, id: u32, world: &mut ee_sim::World) -> i32 {
+        ui_objects_ffi::open_form(id, world) as i32
     }
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], sim_world: &mut ee_sim::World) {
-        self.put(which, arg, text, sim_world);
+    fn close_screen(&mut self, _world: &mut ee_sim::World) -> i32 {
+        ui_objects_ffi::close_form() as i32
     }
-    fn string(&mut self, id: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.get(EE_SCREENS_TEXT_STRING, id, sim_world)
+    fn set_settings_open_event(&mut self, event: u32) {
+        crate::menu::settings_form_ffi::set_open_event(event);
+    }
+
+    fn is_server(&mut self, world: &ee_sim::World) -> bool {
+        MainGameHost::is_server(self, world)
+    }
+    fn is_multiplayer(&mut self, world: &ee_sim::World) -> bool {
+        MainGameHost::is_multiplayer(self, world)
+    }
+    fn ticks_processed(&mut self, world: &ee_sim::World) -> u32 {
+        MainGameHost::ticks_processed(self, world)
+    }
+    fn in_editor(&mut self) -> bool {
+        ui_objects::in_scenario_editor()
+    }
+    fn user_paused(&mut self, world: &ee_sim::World) -> bool {
+        game_view::user_paused(world)
+    }
+    fn resign_hidden(&mut self, world: &ee_sim::World) -> bool {
+        game_view::resign_hidden(&mut Ffi, world)
+    }
+    fn cannot_exit(&mut self, _: &ee_sim::World) -> bool {
+        game_view::cannot_exit(&mut Ffi)
+    }
+    fn has_briefing_screen(&mut self, _: &ee_sim::World) -> bool {
+        game_view::form_available(crate::iced_ui::FORM_SCENARIO_INTRO)
+    }
+
+    fn stop_options_blinking(&mut self) {
+        crate::ui_host::ui_direct::options_button_seen();
+    }
+    fn clear_hot_keys(&mut self) {
+        self.on_top(|m| m.clear_hot_keys());
+    }
+    fn add_hot_key(&mut self, key: u32, event: u32) {
+        self.on_top(|m| m.add_hot_key(HotKey { key, modifier: HotKey::NO_MODIFIER, event }));
+    }
+    fn set_button_event(&mut self, button: Button, event: u32) {
+        self.on_top(|m| m.set_trigger(button.control(), Trigger::ButtonUp, event));
+    }
+    fn show_button(&mut self, button: Button, shown: bool) {
+        self.on_top(|m| m.set_display_mode(button.control(), shown.into()));
+    }
+    fn set_button_text(&mut self, button: Button, text: &[u8]) {
+        // The pause menu owns its button captions even if the opener still has a toolkit form.
+        on_model(crate::iced_ui::FORM_PAUSE_MENU, |m| m.set_label(button.control(), text));
+    }
+    fn set_button_help(&mut self, button: Button, id: u32) {
+        self.on_top(|m| m.set_string_id(button.control(), id));
+    }
+
+    fn ask(&mut self, text: &[u8], yes: u32) {
+        Ffi.tp_go_question(yes, EeScreensShimText::of(text));
+    }
+    fn message(&mut self, text: &[u8]) {
+        Ffi.tp_message(EeScreensShimText::of(text), true);
+    }
+    fn string(&mut self, id: u32, _: &mut ee_sim::World) -> Vec<u8> {
+        game_calls::string(id)
     }
 }

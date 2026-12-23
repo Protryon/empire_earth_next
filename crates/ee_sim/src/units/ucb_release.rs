@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -302,7 +302,7 @@ pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
 ) {
     let Departure { cargo, refresh, rally, .. } = choice;
     #[cfg(not(test))]
-    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), cargo, unit, refresh, rally, sim_world);
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), (cargo, unit), refresh, rally, sim_world);
     #[cfg(test)]
     let rally = if refresh {
         h.clear_orders(cargo, true);
@@ -350,7 +350,7 @@ fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -
         crate::world::GoalKind::AttackUnit(attack)
             if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
         {
-            super::rec::unit_in(world, attack.target)
+            super::rec::unit_in(world, UnitHandle::opt_u64(attack.target))
         }
         _ => None,
     });
@@ -514,13 +514,13 @@ struct PassengerExit {
 
 impl PassengerExit {
     fn read(world: &crate::World, unit: u64, id: u32) -> Option<Self> {
-        let cargo = super::cu_records::Query::Passenger(i64::from(id)).get(world, unit) as u64;
+        let cargo = super::cu_records::LinkedUnit::Passenger(i64::from(id)).get(world, unit);
         let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
         let scale = |u: &crate::world::Unit| {
             world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| s.fields.mScale)
         };
         Some(Self {
-            cargo,
+            cargo: UnitHandle::opt_u64(cargo),
             frame: passenger.physical_model.frame,
             carrier_scale: scale(super::rec::unit_in(world, unit)?),
             flight: scale(passenger).zip(class.map(|c| c.fields.mCruiseAltitude)),
@@ -1037,17 +1037,17 @@ pub(crate) mod game {
     impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
         fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32, sim_world: &mut crate::World) {
             use crate::units::{
-                cu_records::{Link, Query},
+                cu_records::{Link, LinkedUnit},
                 step::StepUnit,
             };
             cu_world::replace_link(
                 self.records.owner,
-                StepUnit::ComplexOf(mine),
+                StepUnit::ComplexOf(UnitHandle::from_u64(mine)),
                 |world, complex| {
                     let next = mine_deposit(world, mine, origin, size)?;
                     Some(cu_world::LinkChange {
-                        previous: Query::Mine.get(world, complex) as u64,
-                        next,
+                        previous: LinkedUnit::Mine.get(world, complex),
+                        next: UnitHandle::from_u64(next),
                         link: Link::Mine,
                     })
                 },
@@ -1057,8 +1057,8 @@ pub(crate) mod game {
         fn return_to_base(&mut self, unit: u64, cargo: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_cargo(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
-                unit,
-                cargo,
+                UnitHandle::from_u64(unit),
+                UnitHandle::from_u64(cargo),
                 false,
                 false,
                 sim_world,
@@ -1079,13 +1079,26 @@ pub(crate) mod game {
             yaw: f32,
             sim_world: &mut crate::World,
         ) -> (u64, ReleaseOrders) {
-            crate::units::cu_cargo::release_from_building(self.records.owner, unit, id, &location.m, yaw, sim_world)
+            let (cargo, orders) = crate::units::cu_cargo::release_from_building(
+                self.records.owner,
+                UnitHandle::from_u64(unit),
+                id,
+                &location.m,
+                yaw,
+                sim_world,
+            );
+            (UnitHandle::opt_u64(cargo), orders)
         }
         fn set_home(&mut self, cargo: u64, base: u64, sim_world: &mut crate::World) {
-            cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base, sim_world)
+            cu_world::set_home_base(
+                &mut cu_body::game::Game::for_owner(self.records.owner),
+                UnitHandle::from_u64(cargo),
+                UnitHandle::from_u64(base),
+                sim_world,
+            )
         }
         fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World) {
-            cu_body::game::clear_built(self.records.owner, unit, sim_world);
+            cu_body::game::clear_built(self.records.owner, UnitHandle::from_u64(unit), sim_world);
         }
         fn finish_building(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             use crate::units::eu_more::UnitRecords;
@@ -1139,7 +1152,7 @@ pub(crate) mod game {
         fn end_conversion(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
             cu_world::release_conversion_effect(
                 &mut cu_body::game::Game::for_owner(self.records.owner),
-                unit,
+                UnitHandle::from_u64(unit),
                 sim_world,
             );
             ucp_people::game::hide_effects(self, class, unit, sim_world);

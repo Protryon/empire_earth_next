@@ -279,7 +279,13 @@ impl Helicopter {
         let target = match approach {
             Approach::Aim => {
                 let mut enemy = [0.; 3];
-                crate::combat::cg_query::find_drop_location_for(owner, unit, 0, &mut enemy, sim_world);
+                crate::combat::cg_query::find_drop_location_for(
+                    owner,
+                    crate::ids::UnitHandle::from_u64(unit),
+                    None,
+                    &mut enemy,
+                    sim_world,
+                );
                 crate::units::uu_ffi::aim_point_in(owner, unit, enemy, sim_world)
             }
             Approach::Heal(point) => point,
@@ -416,7 +422,7 @@ pub(super) fn inverse_max_velocity(world: &crate::World, unit: &crate::world::Un
         .mActiveGroup
         .and_then(|id| world.groups().get(id))
         .filter(|g| g.fields.mMovesTogether)
-        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.as_handle()), |g| g.fields.mInverseSpeed)
+        .map_or_else(|| FloatField::InverseMaxVelocity.resolve(world, unit.key()), |g| g.fields.mInverseSpeed)
 }
 
 /// Toggle the high bit under the same borrow as the timer read.
@@ -534,7 +540,7 @@ impl HealingRange {
     fn resolve(self, world: &crate::World, unit: u64) -> f32 {
         use crate::units::cu_records::{FloatField, RecordQuery};
         let range = match self {
-            Self::FromStats => FloatField::LineOfSight.resolve(world, unit),
+            Self::FromStats => FloatField::LineOfSight.resolve(world, crate::ids::UnitHandle::from_u64(unit)),
             Self::Explicit(range) => range,
         };
         if range == 0. {
@@ -836,7 +842,12 @@ pub mod game {
             crate::units::uu_fill::game::ee_units_lf_can_heal(self.records.owner, unit, other, sim_world) != 0
         }
         fn target_reachable(&mut self, unit: u64, other: u64, sim_world: &mut crate::World) -> bool {
-            crate::combat::cg_query::can_reach_unit(self.records.owner, unit, other, sim_world)
+            crate::combat::cg_query::can_reach_unit(
+                self.records.owner,
+                crate::ids::UnitHandle::from_u64(unit),
+                crate::ids::UnitHandle::from_u64(other),
+                sim_world,
+            )
         }
     }
     impl UcRestRust for crate::units::uc_body::game::SessionGame<'_> {

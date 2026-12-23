@@ -13,8 +13,7 @@ fn tile(w: &crate::World, handle: u64) -> Option<&crate::world::Tile> {
 }
 
 impl SaveView for crate::World {
-    type Tail =
-        (super::obj_fields::EeUnitsComplexDopFields, std::sync::Arc<crate::geom::graphic_store::GraphicLibrary>);
+    type Tail = (super::obj_fields::EeUnitsComplexDopFields, std::sync::Arc<crate::geom::graphic_store::GraphicTable>);
     fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail> {
         let Some(image) = doppelganger_id(handle).and_then(|id| self.doppelganger(id)) else {
             return SaveRecord::default();
@@ -22,7 +21,7 @@ impl SaveView for crate::World {
         let ids = rec::unit_in(self, image.base.mUnit.raw() as u64)
             .filter(|unit| unit.rts.mIsValid)
             .map(|unit| (unit.rts.mUnitID, self.viewer(image.base.mPlayer.raw() as u64).id as u32));
-        SaveRecord { ids, tail: image.base.mIsComplex.then(|| (image.complex, self.shared.graphics.clone())) }
+        SaveRecord { ids, tail: image.base.mIsComplex.then(|| (image.complex, self.graphics().clone())) }
     }
 }
 
@@ -30,7 +29,12 @@ impl Records for crate::World {
     fn seen_by(&self, unit: u64, player: u64) -> bool {
         #[cfg(not(test))]
         {
-            crate::combat::leaves::seen_by_in(self, unit, Some(player), true)
+            crate::combat::leaves::seen_by_in(
+                self,
+                crate::ids::UnitHandle::from_u64(unit),
+                Some(crate::ids::PlayerHandle::from_u64(player)),
+                true,
+            )
         }
         #[cfg(test)]
         {
@@ -157,7 +161,7 @@ fn ordinary_source_and_orphaned_image_use_only_their_own_records() {
     assert_eq!(live.ids, Some((47, 0)));
     let (tail, graphics) = live.tail.unwrap();
     assert_eq!(tail.mFrame, 73);
-    assert!(std::sync::Arc::ptr_eq(&graphics, &world.shared.graphics));
+    assert!(std::sync::Arc::ptr_eq(&graphics, world.graphics()));
     world.units_mut().remove(id);
     let orphan = world.image(key.to_raw());
     let record = world.save_record(key.to_raw());

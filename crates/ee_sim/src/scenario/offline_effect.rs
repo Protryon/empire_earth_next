@@ -1005,7 +1005,7 @@ impl EffectCall {
             #[cfg(not(test))]
             Call::Unselect { effect, player } => {
                 let mut groups = crate::units::group_host::GameGroups::for_owner(_owner);
-                crate::units::player_body::unselect_all_units(&mut groups, player.raw_u64(), sim_world);
+                crate::units::player_body::unselect_all_units(&mut groups, player, sim_world);
                 Some(effect)
             }
             #[cfg(not(test))]
@@ -1023,6 +1023,7 @@ impl EffectCall {
                         .._inputs
                     },
                     offline_speed: speed,
+                    offline_clock: sim_world.standalone_daylight(),
                     offline_local: local,
                     offline: Some(trigger),
                     owner: Some(_owner),

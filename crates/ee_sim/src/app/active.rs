@@ -185,11 +185,11 @@ pub(crate) fn player_limit(world: &crate::World) -> usize {
         .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
 }
 
-pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<crate::ids::PlayerHandle> {
     if let Some(view) = crate::world::WorldView::from_world(world) {
-        return view.player(index).map(|p| p.handle());
+        return view.player(index).map(|p| p.key());
     }
-    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::as_handle)
+    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::handle)
 }
 
 /// Commit pending simulation work in physics order. Resolve each slot again
@@ -307,7 +307,7 @@ pub struct LastHolder {
 impl LastHolder {
     /// Run destruction only after leaving the edit that found the last reference.
     pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
-        owner.release_generation(self.handle, self.generation, sim_world);
+        owner.release_generation(crate::ids::UnitHandle::from_u64(self.handle), self.generation, sim_world);
     }
 }
 
@@ -1149,7 +1149,7 @@ mod swap_tests {
         assert_eq!(player_at(&world, 2), None);
         let previous = player_at(&world, 3).unwrap();
         let old = world.set_player(slot, Box::default()).unwrap();
-        assert_eq!(old.as_handle(), previous);
+        assert_eq!(old.handle(), previous);
         assert_ne!(player_at(&world, 3).unwrap(), previous);
     }
 

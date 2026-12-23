@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// The player whose units are placed.
+    pub placed_for: Option<crate::ids::PlayerHandle>,
     pub launch_tags: Vec<u64>,
     pub pitch_maps: Vec<u64>,
     pub roll_maps: Vec<u64>,
@@ -395,7 +397,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
                 }
             }
             if let Some(player) = check_player {
-                self.notices.push(CreationEvent::ClassMedia { player, buttons: false });
+                self.notices.push(CreationEvent::ClassMedia { player: player.raw_u64(), buttons: false });
             }
             return;
         }
@@ -420,7 +422,7 @@ impl crate::units::uc_body::PlacementHost for Mock {
             PlacementSite::Mine(tile, height) => *height = self.ground_height_at(tile),
             PlacementSite::Matrix | PlacementSite::TileCenter(_) => {}
         }
-        crate::units::uc_body::PlacementWorld { profile, ..Default::default() }
+        crate::units::uc_body::PlacementWorld { profile, player: self.placed_for, ..Default::default() }
     }
 }
 impl crate::units::uc_body::TickHost for Mock {
@@ -459,7 +461,7 @@ impl crate::units::uc_body::UnitActionHost for Mock {
         }
         let mut model = ee_base::math::types::GeTransformation::IDENTITY;
         self.read_transform(unit, &mut model.m, sim_world);
-        let handle = crate::geom::model_handle::ModelHandle::new(0, std::num::NonZeroU32::MIN);
+        let handle = crate::geom::catalog::ModelId::from_raw(1).unwrap();
         let tags = (0..self.ripple_points.len()).map(|idx| (handle, idx as u32)).collect();
         Some(super::uc_anim::RippleSource { model, tags })
     }

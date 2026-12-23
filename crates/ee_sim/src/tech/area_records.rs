@@ -458,13 +458,10 @@ impl AreaMedia {
         sim_world: &mut crate::World,
     ) {
         match self {
-            Self::Effect(effect, load) => {
-                records.graphic_effects.load(owner, &records.graphics, effect.raw(), load, false, sim_world)
-            }
+            Self::Effect(effect, load) => records.graphic_effects.load(owner, effect.raw(), load, false, sim_world),
             Self::Object(object, load) => {
                 crate::units::upgrade_media::load_object(
                     owner,
-                    &records.graphics,
                     &records.graphic_effects,
                     &records.sounds,
                     object.raw(),
@@ -748,7 +745,7 @@ impl AreaRecords {
         mut step: crate::units::step::UnitStep<'_>,
         effect: AreaEffectHandle,
     ) -> Option<AreaEffectHandle> {
-        let owner = AreaOwnerHandle::from_raw(step.handle as usize)?;
+        let owner = AreaOwnerHandle::from_raw(step.handle?.raw())?;
         step.retain()?;
         let player = crate::world::UnitView::from_world_handle(step.world, step.handle)
             .and_then(|v| v.player_in(step.world).map(|p| p.id() as i32))
@@ -824,7 +821,9 @@ impl AreaRecords {
                 }
                 pair
             };
-            let last = unit.and_then(|u| crate::units::FinalRelease::take(world, u.raw() as u64));
+            let last = unit.and_then(|u| {
+                crate::units::FinalRelease::take(world, crate::ids::UnitHandle::from_u64(u.raw() as u64))
+            });
             if last.is_some() || links != Default::default() || world.has_outputs() {
                 return Some(Pause::Destructor(links, last));
             }
@@ -1610,8 +1609,8 @@ mod tests {
             owner.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(unit as usize);
             world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
             let player = world.register_unplaced_player(owner);
-            crate::units::uu_body::mark_generated(world, player);
-            world.take_player_by_addr(player as usize).unwrap();
+            crate::units::uu_body::mark_generated(world, player.raw_u64());
+            world.take_player_by_addr(player.raw()).unwrap();
         });
         session.inspect(|w| assert_eq!(w.units().get(id).unwrap().complex.mAreaEffects.items, [morale, healing]));
         session.inspect(|w| {

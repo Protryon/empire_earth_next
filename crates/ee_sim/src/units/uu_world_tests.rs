@@ -3,7 +3,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 use crate::astar::cm_query::PathRegion;
-use crate::ids::UnitClassHandle;
+use crate::ids::{UnitClassHandle, UnitHandle};
 use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
@@ -174,7 +174,7 @@ impl SearchTerrain for World {
         self.position(obj)
     }
     fn crosses_trees(&mut self, actor: crate::units::unit_queries::UnitQueries) -> bool {
-        self.can_move_on_terrain(actor.class, actor.unit, 0xe)
+        self.can_move_on_terrain(actor.class, UnitHandle::opt_u64(actor.unit), 0xe)
     }
 }
 
@@ -611,7 +611,7 @@ fn footprint_holders_follow_only_installed_tiles_and_yield_at_the_last_release()
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let mut tiles = footprint_order([0, 0], 3);
     let pending = link_footprint(UnitStep::for_tick(&mut world, unit), map, &mut tiles, false).unwrap();
-    assert_eq!(pending.unit, unit);
+    assert_eq!(pending.unit, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(tiles.next(), Some([1, 2]));
     for [x, y] in footprint_order([0, 0], 2) {
@@ -665,7 +665,10 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     unit.unit.mComplexUnit = Some(id);
     let fort_view = UuView(unit_record(&world, fort));
     let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
-    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[fort]);
+    assert_eq!(
+        world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(),
+        &[crate::ids::UnitHandle::from_u64(fort)]
+    );
     assert_eq!(scan.next_removal(&mut world), Some(tree));
     assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
     let (_, same_tile) = plant(&mut world, 0, 0);
@@ -706,11 +709,11 @@ fn clearance_uses_the_replacement_footprint_but_records_the_source_tile() {
     );
     assert_eq!(
         ClearanceSite::Current { unit: replacement }.resolve(&world),
-        SiteInputs { unit: replacement, class: Some(class), player: handle, at: [6, 9], force: false }
+        SiteInputs { unit: replacement, class: Some(class), player: handle.raw_u64(), at: [6, 9], force: false }
     );
     assert_eq!(
         ClearanceSite::Volcano { caster: replacement, kind: 4, at: [8, 7] }.resolve(&world),
-        SiteInputs { unit: 0, class: Some(class), player: handle, at: [8, 7], force: true }
+        SiteInputs { unit: 0, class: Some(class), player: handle.raw_u64(), at: [8, 7], force: true }
     );
 }
 
@@ -924,7 +927,7 @@ fn deposit_uses_the_current_owner_and_keeps_the_load_until_after_tracing() {
     // These records can change between planning and applying the credit.
     world.units_mut().get_by_handle_mut(container).unwrap().rts.mPlayer = Some(player);
     world.units_mut().get_by_handle_mut(carrier).unwrap().unit.mResourceType = 2;
-    assert_eq!(credit.credit(&mut world, container, carrier), (handle, 2));
+    assert_eq!(credit.credit(&mut world, container, carrier), (handle.raw_u64(), 2));
     assert_eq!(world.player_by_handle(handle).unwrap().saved.mResourceCaps[2], 13);
     assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 9);
     credit.finish(&mut world, container, carrier);

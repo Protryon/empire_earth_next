@@ -1,8 +1,10 @@
-# Lane rust-paths1: typed handles in the path search and combat
+# Lane rust-paths1: typed handles in the path search, combat and the unit files
 
 Goal: in `ee_sim`'s `astar/`, `combat/`, `formations/`, `geom/` (without `collision.rs`, `graphic_store.rs` and `model_library.rs`), `terrain/` and `rmap/`, units, players, groups, classes and areas are named by the typed handles and ids of `ids.rs`, with `Option` for none, instead of `u64` or `usize` where 0 or -1 means none. The form and the recipe are in [typed-handles.md](typed-handles.md), "Units: `UnitHandle`".
 
-Base: `d4fec742cd`.
+The second half of the lane does the same in the unit's own files of `ee_sim/src/units`: `cu_*`, `uu_*`, `uc_*`, `cls_*`, `uc?_*`, `uh*`, `eu_*`, `dm*`, `u12a`, `build*`, `load*`, `sight*`, `calamity*`, `placement*`, `tile*` and `audio`. The other files of `units/` belong to lane `rust-players1`.
+
+Base: `d4fec742cd` for the first half, `c7c21f381d` for the unit files.
 
 ## Counts
 
@@ -17,13 +19,26 @@ git grep -hP "$P" <commit> -- crates/ee_sim/src/astar | wc -l
 | Directory | All before | All now | Units before | Units now |
 | --- | ---: | ---: | ---: | ---: |
 | `astar` | 249 | 12 | 122 | 0 |
-| `combat` | 362 | 361 | 326 | 325 |
-| `formations` | 6 | 6 | 6 | 6 |
-| `geom` | 16 | 17 | 1 | 1 |
-| `rmap` | 9 | 9 | 2 | 2 |
+| `combat` | 362 | 1 | 326 | 0 |
+| `formations` | 6 | 1 | 6 | 1 |
+| `geom` | 16 | 16 | 1 | 1 |
+| `rmap` | 9 | 1 | 2 | 1 |
 | `terrain` | 0 | 0 | 0 | 0 |
 
-What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
+The one left in `combat` is a test helper's player number. What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
+
+The unit files have more names, so their pattern is longer:
+
+```
+Q='\b(\w+_)?(unit|player|goal|group|class|target|attacker|victim|walker|patient|healer|shooter|launcher|caster|source|handle|contact|owner|area|sector|sub|town|herd|forest|continent|complex|other|object|candidate|part)s?\d?: *&?(mut )?(\[|Vec<|Option<|&\[)*(u64|usize)\b'
+git grep -hP "$Q" <commit> -- 'crates/ee_sim/src/units/cu_*' | wc -l
+```
+
+| Files | Before (`c7c21f381d`) | Now |
+| --- | ---: | ---: |
+| `cu_*` | 815 | 24 |
+
+Of the 24 left in `cu_*`, 13 are the host of the AI conditions (`UaiHost`, lane `rust-players1`), 3 are patrol groups, 2 are continent numbers, 2 are counts and 2 are graphics. The others are a test helper and the list of waiting workers that `uu_body` shuffles.
 
 ## Done
 
@@ -31,7 +46,13 @@ What is left in `astar` is the keys of searches and requests, which are none of 
 
 2. The path search names areas by `AreaHandle`, `HerdHandle` and `TownHandle`, and by `AreaRef` where it can be any of the three. The tables, the neighbour lists and the graph search hold `Option<AreaHandle>`. The callers in `units/`, `cp/`, `scenario/` and `app/` convert in the call, except where a whole function only handles pathing areas (the storm's terrain, the terrain archive, the AI's area reader): those are typed.
 
-## Next
+3. `combat/` names units by `UnitHandle`, players by `PlayerHandle` and upgrades by `StatsHandle`. `EeCombatHandle` (a `u64` that could be any of these) is gone. An attack or heal goal used to hold the saved ids of its units in the handle fields between the load and `RepairPointers`. The ids are now in a field of their own, `saved`, and the handles are `None` until the repair. Where a missing record and a record that names no unit are two different answers (`stored_complex`, the player of `is_seen_by`), the type is `Option<Option<_>>`. The callers in `units/`, `cp/`, `scenario/`, `tech/`, `ai/` and `ee_game` convert in the call.
 
-3. `combat/`. An attack or heal goal holds the saved ids of its units in the same fields between the load and `RepairPointers`: that needs a type of its own.
-4. `formations/`, `rmap/`, `geom/`.
+4. `formations/`, `geom/` and `rmap/` name units and players by their handles. A group still lists its units as `u64`, so `formations::units::members_of` turns such a list into handles: it goes when `Group::units` is typed. A path request owns its members now, instead of borrowing the group's list. The random map's players are `Option<PlayerHandle>`, up to the two callers in `ee_game` that build the list.
+
+5. `cu_*` (the complex unit) names units by `Option<UnitHandle>`, players by `Option<PlayerHandle>` and towns by `Option<TownHandle>`. A link from one unit to another (container, holder, home base, cargo slot and so on) used to be read as a number through `Query`. Those links are now `LinkedUnit`, a query of its own that answers `Option<UnitHandle>`. `UnitStep::handle` and the lookups in `rec.rs` are typed too. The callers in the rest of `units/` and in `ee_game` and `ee_render` convert in the call.
+
+## Left for others
+
+- A formation is still named by a `u64` (`Group::formation`, 0 for none, written and read in `units/`), and a map by its handle's number.
+- `geom/graphic_store.rs` names a graphic object by a `u64` or `usize`. The model lanes own that file.

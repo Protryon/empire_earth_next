@@ -73,7 +73,7 @@ fn a_dead_unit_does_not_turn_its_turrets_back() {
 fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angles() {
     use crate::geom::{
         graphic::TurretLayout,
-        graphic_store::{GraphicAllocation, GraphicTable},
+        graphic_store::{GraphicDefinition, GraphicTable},
         model_info::{self, ModelInfo},
     };
     use crate::units::step::UnitStep;
@@ -82,15 +82,11 @@ fn turret_location_callback_rechecks_the_installed_graphic_before_applying_angle
     let (mut model, shared) = model_info::tests::sample();
     model.sub_models[0].name = b"turret_base".to_vec();
     let layout = TurretLayout::from_model(&ModelInfo::from_cem(&model, &shared));
-    let mut row = GraphicAllocation {
-        record: Default::default(),
-        names: Box::new(std::array::from_fn(|_| Box::default())),
-        parts: Default::default(),
-    };
-    row.record.fields.mMediaIndex = 7;
+    let mut row = GraphicDefinition::default();
+    row.fields.mMediaIndex = 7;
     let mut table = GraphicTable::default();
-    let handle = table.push_with_layout(row, &world.shared.collision, layout);
-    drop(world.shared.graphics.replace(table, |_| {}));
+    let handle = table.push_with_layout(row, layout);
+    world.install_graphics(table);
     let goal = world.goals_mut().alloc(GOAL_HEAL_UNIT, false, 0);
     let mut unit = Box::new(Unit::new(true));
     unit.complex.mGoalState = Some(goal);
@@ -115,7 +111,7 @@ fn turrets_aim_at_a_simple_target_tile() {
     world.goals_mut().set_kind_state(
         id,
         crate::world::GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal {
-            target,
+            target: crate::ids::UnitHandle::from_u64(target),
             ..Default::default()
         }),
     );
@@ -248,7 +244,7 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     assert!(members(&w).is_empty());
     w.units_mut().get_mut(id).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
     region(&mut w, handle, true);
-    assert_eq!(members(&w), [handle]);
+    assert_eq!(members(&w), [crate::ids::UnitHandle::from_u64(handle)]);
     region(&mut w, handle, false);
     assert!(members(&w).is_empty());
     for kind in [0x104, 0xdf] {
@@ -515,7 +511,7 @@ fn animation_uses_the_installed_tick_only_after_standalone_admission() {
     unit.complex.mAnimation = 8;
     let (_, handle) = world.units_mut().insert(Box::new(unit), false);
     let sample = |world: &crate::World| {
-        AnimationSnapshot::for_tick(&world.shared.graphics, || AnimationSnapshot::sample(world, None, handle))
+        AnimationSnapshot::for_tick(world.graphics(), || AnimationSnapshot::sample(world, None, handle))
     };
     world.set_physics_rate(10, 1.);
     assert_eq!(sample(&world).tick_ms, 0);
@@ -548,7 +544,7 @@ fn missing_graphic_retries_the_state_then_reads_the_late_clock() {
     let world = crate::World::new();
     let mut unit = crate::world::Unit::new(true);
     let mut reads = 0;
-    let input = AnimationSnapshot::for_tick(&world.shared.graphics, || {
+    let input = AnimationSnapshot::for_tick(world.graphics(), || {
         reads += 1;
         unit.complex.mAnimation = reads;
         unit.physical_model.frame = reads + 5;

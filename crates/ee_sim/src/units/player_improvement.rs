@@ -1,7 +1,7 @@
 //! Read the linked class, upgrade and queue from the same player. A payment
 //! can change all three, so the queue edit after payment resolves them again.
 use super::*;
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::units::player_upgrades::{ClassAt, Quote, UpgradeLevel};
 
 #[derive(Clone, Copy)]
@@ -12,7 +12,7 @@ pub(crate) struct Order {
 
 impl Order {
     #[cfg(not(test))]
-    pub(crate) fn level_in(self, world: &crate::World, player: u64) -> i32 {
+    pub(crate) fn level_in(self, world: &crate::World, player: Option<PlayerHandle>) -> i32 {
         let level = Progress(self).read(world, player).map_or(-1, |(level, _)| level);
         crate::units::player_econ::game::record_level(world, player, self, level);
         level
@@ -20,14 +20,14 @@ impl Order {
 
     /// Prefer a waiting entry over the running one. Recount after every
     /// removal because the last matching order may now be running.
-    pub(crate) fn cancel_next(self, world: &mut crate::World, player: u64) {
-        let waiting = Progress(self).read(world, player).map_or(0, |(_, count)| count);
+    pub(crate) fn cancel_next(self, world: &mut crate::World, player: PlayerHandle) {
+        let waiting = Progress(self).read(world, Some(player)).map_or(0, |(_, count)| count);
         #[cfg(not(test))]
-        crate::units::player_econ::game::record_waiting(world, player, self, waiting);
+        crate::units::player_econ::game::record_waiting(world, Some(player), self, waiting);
         let not_running = waiting != 0;
         PlayerEdit { world, player }.cancel(self, not_running);
         #[cfg(not(test))]
-        crate::units::player_econ::game::record_removal(world, player, self, not_running);
+        crate::units::player_econ::game::record_removal(world, Some(player), self, not_running);
     }
 
     pub(super) fn enqueue(self, queue: &mut EeUnitsQueued, front: bool) {
@@ -53,7 +53,7 @@ impl Order {
 pub(in crate::units) struct Progress(pub Order);
 impl PlayerQuery for Progress {
     type Output = Option<(i32, i32)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let order = self.0;
         let level = UpgradeLevel(order.unit_type, order.index).read(world, player)?;
         Some(order.progress(level, order.queue(&world.player_by_handle(player)?.fields)))
@@ -104,7 +104,7 @@ impl Offer {
 
 impl PlayerQuery for Order {
     type Output = Option<Offer>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.unit_type as usize).read(world, player)?;
         if class.tech == crate::tech::tree::TECH_NONE {
             return None;
@@ -128,7 +128,7 @@ pub(super) struct ClassCharge {
 }
 impl PlayerQuery for ClassCharge {
     type Output = (u32, Option<(u64, f32)>);
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let unit_type =
             crate::units::rec::ClassRef::Handle(Some(self.class)).resolve(world).map_or(0, |c| c.fields.mUnitType);
         (unit_type, Charge(Order { unit_type, index: self.index }).read(world, player))
@@ -138,7 +138,7 @@ impl PlayerQuery for ClassCharge {
 pub(super) struct Charge(pub Order);
 impl PlayerQuery for Charge {
     type Output = Option<(u64, f32)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let class = ClassAt(self.0.unit_type as usize).read(world, player)?;
         if !class.improvements || class.tech == crate::tech::tree::TECH_NONE {
             return None;
@@ -153,7 +153,7 @@ impl PlayerQuery for Charge {
 pub(in crate::units) struct CheckBuy(pub Order);
 impl PlayerQuery for CheckBuy {
     type Output = Result<Option<UnitClassHandle>, Rejection>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         let Some(offer) = self.0.read(world, player) else { return Ok(None) };
         offer.can_buy(|tech, scale| {
             let Some(id) = PlayerNode(tech).read(world, player) else { return false };
@@ -182,7 +182,12 @@ pub(in crate::units) enum Advance {
 
 impl PlayerEdit<'_> {
     pub(super) fn settle(&mut self, price: Price, payment: Payment) {
-        payment.apply(&mut Account::new(&mut *self.world, self.player, price));
+        if let Payment::Technology(fraction) = payment {
+            if price.paid_by_mod(self.world, Some(self.player), fraction) {
+                return;
+            }
+        }
+        payment.apply(&mut Account::new(&mut *self.world, Some(self.player), price));
     }
     #[cfg(not(test))]
     pub(in crate::units) fn pay_technology(&mut self, node: u64, unit_class: i32, fraction: f32) {
@@ -191,8 +196,8 @@ impl PlayerEdit<'_> {
 
     #[cfg(not(test))]
     pub(in crate::units) fn buy_and_queue(&mut self, order: Order) {
-        let Ok(Some(class)) = CheckBuy(order).read(self.world, self.player) else { return };
-        let scope = crate::ids::PlayerHandle::from_u64(self.player)
+        let Ok(Some(class)) = CheckBuy(order).read(self.world, Some(self.player)) else { return };
+        let scope = Some(self.player)
             .and_then(|buyer| crate::cp::player_game::improvement_scope(self.world, buyer, class, order.index));
         self.pay_class(class, order.index);
         if let Some(scope) = scope {
@@ -202,14 +207,14 @@ impl PlayerEdit<'_> {
     }
 
     pub(super) fn pay_class(&mut self, class: UnitClassHandle, index: i32) -> u32 {
-        let (unit_type, charge) = ClassCharge { class, index }.read(self.world, self.player);
+        let (unit_type, charge) = ClassCharge { class, index }.read(self.world, Some(self.player));
         if let Some((node, scale)) = charge {
             self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
         }
         unit_type
     }
     pub(super) fn pay_order(&mut self, order: Order) {
-        if let Some((node, scale)) = Charge(order).read(self.world, self.player) {
+        if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
             self.settle(Price { node, unit_class: 0 }, Payment::Improvement(scale));
         }
     }
@@ -219,7 +224,7 @@ impl PlayerEdit<'_> {
 
     #[cfg(test)]
     pub(super) fn enqueue_if_available(&mut self, order: Order, front: bool) {
-        if matches!(CheckBuy(order).read(self.world, self.player), Ok(Some(_))) {
+        if matches!(CheckBuy(order).read(self.world, Some(self.player)), Ok(Some(_))) {
             order.enqueue(self.queue(), front);
         }
     }
@@ -227,7 +232,7 @@ impl PlayerEdit<'_> {
     /// Price from the reduced queue, but reset the timer only after the refund.
     pub(super) fn cancel(&mut self, order: Order, not_running: bool) {
         let Some(at) = order.remove(self.queue(), not_running) else { return };
-        if let Some((node, scale)) = Charge(order).read(self.world, self.player) {
+        if let Some((node, scale)) = Charge(order).read(self.world, Some(self.player)) {
             self.settle(Price { node, unit_class: 0 }, Payment::Refund { fraction: 1., improvement: Some(scale) });
         }
         order.finish_removal(self.queue(), at);
@@ -241,7 +246,7 @@ impl PlayerEdit<'_> {
             let list = std::mem::take(&mut self.queue().entry(unit_type).1);
             for item in list {
                 let order = Order { unit_type, index: item as i32 };
-                if order.read(self.world, self.player).as_ref().is_some_and(Offer::can_resume) {
+                if order.read(self.world, Some(self.player)).as_ref().is_some_and(Offer::can_resume) {
                     order.enqueue(self.queue(), false);
                 }
             }
@@ -257,14 +262,16 @@ impl PlayerEdit<'_> {
         let fields = &world.player_by_handle(player).expect("improvement owner").fields;
         let Some(entry) = fields.mQueued.map.get(&unit_type) else { return Advance::Missing };
         let Some(&index) = entry.1.first() else { return Advance::Empty };
-        if ClassAt(unit_type as usize).read(world, player).is_none() {
+        if ClassAt(unit_type as usize).read(world, Some(player)).is_none() {
             return Advance::Empty;
         }
         let order = Order { unit_type, index: index as i32 };
-        let Some(offer) = order.read(world, player).filter(Offer::can_improve) else { return Advance::Missing };
+        let Some(offer) = order.read(world, Some(player)).filter(Offer::can_improve) else {
+            return Advance::Missing;
+        };
         let time = if fields.mInstantBuild { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
         world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(unit_type).0 = time;
-        if CurrentPlayer.read(world, player) == Some(player) {
+        if CurrentPlayer.read(world, Some(player)) == Some(player) {
             crate::world::ui_posts::UiPost::RefreshGroup.queue(world);
         }
         Advance::Started
@@ -274,7 +281,7 @@ impl PlayerEdit<'_> {
         use crate::units::player_upgrades::UpgradeStats;
         let world = &mut *self.world;
         let index = order.unit_type as usize;
-        let [base, flight, power, old] = UpgradeStats(index).read(world, self.player)?;
+        let [base, flight, power, old] = UpgradeStats(index).read(world, Some(self.player))?;
         let handle = *world.player_by_handle(self.player)?.objects.upgrades.get(index)?;
         let (upgrade, classes, data) = world.upgrade_with_data_mut(handle)?;
         let (class, projectile) = upgrade.linked_classes(classes);
@@ -282,7 +289,7 @@ impl PlayerEdit<'_> {
         match order.index {
             8 => {
                 let capacity = if base > 0 { flight } else { power };
-                let stats = UpgradeStats(index).read(world, self.player).unwrap_or_default();
+                let stats = UpgradeStats(index).read(world, Some(self.player)).unwrap_or_default();
                 crate::units::player_units::Capacity::from_stats(stats).rescale(
                     world,
                     self.player,
@@ -345,7 +352,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
     pub(in crate::units) fn apply_level(
         &mut self,
         session: &dyn crate::world::game_hooks::GameWorld,
-        player: u64,
+        player: PlayerHandle,
         (unit_type, index): (i32, i32),
         lower: bool,
         sim_world: &mut crate::World,
@@ -353,7 +360,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
         use crate::units::player_units::ImprovedUnits;
         use std::ops::ControlFlow;
         #[cfg(not(test))]
-        let mut capture = crate::units::player_econ::game::GameEcon::improvement(session, player);
+        let mut capture = crate::units::player_econ::game::GameEcon::improvement(session, Some(player));
         #[cfg(not(test))]
         let mut first = Some(&mut capture);
         #[cfg(not(test))]
@@ -366,7 +373,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 let edit = &mut PlayerEdit { world, player };
                 let sight = |edit: &PlayerEdit<'_>| {
                     ImprovedUnits(unit_type)
-                        .read(edit.world, player)
+                        .read(edit.world, Some(player))
                         .into_iter()
                         .filter_map(|(_, u)| (u.complex != 0).then_some(u.complex))
                         .collect::<Vec<_>>()
@@ -375,7 +382,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     return pass.resume(edit.world);
                 }
                 if *before {
-                    crate::units::player_upgrades::UpgradeStats(unit_type as usize).read(edit.world, player)?;
+                    crate::units::player_upgrades::UpgradeStats(unit_type as usize).read(edit.world, Some(player))?;
                     *before = false;
                     let units = sight(edit);
                     if !units.is_empty() {
@@ -388,7 +395,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                 }
                 let (old, new) = change?;
                 let units = ImprovedUnits(unit_type)
-                    .read(edit.world, player)
+                    .read(edit.world, Some(player))
                     .into_iter()
                     .map(|(unit, _)| unit)
                     .collect::<Vec<_>>()
@@ -399,7 +406,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
             let notice = sim_world.prepare_update(|_world| {
                 #[cfg(not(test))]
                 if let Some(capture) = first.take() {
-                    trace = Some(capture.start(_world, player));
+                    trace = Some(capture.start(_world, Some(player)));
                 }
                 // An invalid type still produces a capture, without draining pending outputs.
                 let Ok(ty) = u32::try_from(unit_type) else { return ControlFlow::Break(None) };

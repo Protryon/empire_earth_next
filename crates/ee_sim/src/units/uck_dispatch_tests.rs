@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::UnitHandle;
 
 #[test]
 fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
@@ -184,14 +185,14 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     u.rts.mTileX = 0;
     u.rts.mTileY = 0;
     let (id, unit) = world.units_mut().insert(u, true);
-    let actor = UnitQueries { unit, class: Some(class) };
+    let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
     add_to_tiles(&mut world, actor);
     assert_eq!(world.units().holders(id), Some(5));
     assert_eq!(world.units_mut().release_holder(id), Some(4));
     let TileWork::Release { last, mut remaining, .. } = begin_tiles(&mut world, actor, false, &mut None) else {
         panic!("expected teardown")
     };
-    assert_eq!(last.unit, unit);
+    assert_eq!(last.unit, crate::ids::UnitHandle::from_u64(unit));
     assert_eq!(world.units().holders(id), Some(1));
     assert_eq!(remaining.next(), Some([1, 2]));
     for x in 0..2 {
@@ -205,7 +206,7 @@ fn ambient_footprint_pauses_with_the_next_tile_pending_only_on_final_release() {
     let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(2), resource);
     world.units_mut().get_mut(id).unwrap().rts.mIsQueuedForDelete = true;
     assert!(matches!(
-        begin_tiles(&mut world, UnitQueries { unit, class: Some(class) }, true, &mut None),
+        begin_tiles(&mut world, UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) }, true, &mut None),
         TileWork::Done
     ));
     assert_eq!(world.units().holders(id), Some(1));
@@ -233,7 +234,7 @@ fn a_building_uses_its_own_class_size_and_keeps_its_initial_map_through_release(
     u.rts.mTileY = 0;
     u.unit.mUnitClass = Some(id);
     let (key, unit) = world.units_mut().insert(u, true);
-    let actor = UnitQueries { unit, class: Some(class) };
+    let actor = UnitQueries { unit: UnitHandle::from_u64(unit), class: Some(class) };
     let mut capture = None;
     assert!(matches!(begin_tiles(&mut world, actor, true, &mut capture), TileWork::Done));
     let note = capture.take().unwrap();
@@ -291,7 +292,7 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     player.rts.mPlayerID = 7;
     let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
-    assert_eq!(CreationPlayer::Handle(handle).resolve(&world, 0), Some(7));
+    assert_eq!(CreationPlayer::Handle(handle.raw_u64()).resolve(&world, 0), Some(7));
     assert_eq!(CreationPlayer::Handle(0).resolve(&world, 0), Some(0));
     assert_eq!(CreationPlayer::Producer.resolve(&world, 0), None);
     assert_eq!(CreationPlayer::Explicit(-1).resolve(&world, 0), Some(-1));

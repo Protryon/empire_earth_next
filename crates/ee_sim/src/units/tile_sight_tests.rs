@@ -27,7 +27,7 @@ fn fixture() -> (World, [u64; 5]) {
         p.lists = Some(Box::<EeUnitsPlayerLists>::default());
         let handle = w.name_player(&mut p);
         w.set_player(PlayerId::from_index(id).unwrap(), p);
-        handle
+        handle.raw_u64()
     });
     (w, players)
 }
@@ -210,21 +210,21 @@ fn staged_owner_visibility_keeps_exploration_distinct_from_raw_tile_counts() {
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
     let player = w.register_unplaced_player(player);
-    w.stage_player(id, player as usize);
+    w.stage_player(id, player.raw());
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(id);
     let (_, unit) = w.units_mut().insert(unit, true);
     assert!(query.for_owner(&w, unit));
     assert!(!query.for_owner(&w, 0));
-    assert!(query.read(&w, player));
-    assert!(!sees_tile_in(&w, player, [0, 0], true));
+    assert!(query.read(&w, Some(player)));
+    assert!(!sees_tile_in(&w, player.raw_u64(), [0, 0], true));
     assert!(sees_tile_in(&w, 0, [0, 0], false));
     assert!(!sees_tile_in(&w, 0, [0, 0], true));
     w.player_by_handle_mut(player).unwrap().rts.mSeesAll = true;
-    assert!(sees_tile_in(&w, player, [0, 0], true));
-    assert!(!sees_tile_in(&w, player, [0, 0], false));
-    assert!(!sees_tile_in(&w, player, [-1, 0], true));
-    assert!(!VisibleTile(0).read(&w, player));
+    assert!(sees_tile_in(&w, player.raw_u64(), [0, 0], true));
+    assert!(!sees_tile_in(&w, player.raw_u64(), [0, 0], false));
+    assert!(!sees_tile_in(&w, player.raw_u64(), [-1, 0], true));
+    assert!(!VisibleTile(0).read(&w, Some(player)));
 }
 
 #[test]

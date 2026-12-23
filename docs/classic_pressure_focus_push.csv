@@ -1,0 +1,5 @@
+seed,seat,policy,from_ms,through_ms,first_ms,checks,below_minimum,quiet_lead,one_tower,two_towers,with_samson,with_guns,with_siege,any_siege,opened,allowed,raids,pushes,sent,small,retreats,back_losing,back_attrition,back_bled,back_time,finished,finished_sent,finished_left,nowhere
+823,1,control,10080851,14400026,10183508,0,0,0,0,0,0,0,0,0,0,0,13,12,576,0,2,0,0,0,2,12,576,574,11
+823,1,focuswatch,10080851,14400026,10183508,0,0,0,0,0,0,0,0,0,0,0,13,12,576,0,2,0,0,0,2,12,576,574,11
+823,1,control,10080851,10320023,10183508,0,0,0,0,0,0,0,0,0,0,0,2,1,48,0,0,0,0,0,0,2,96,94,2
+823,1,focusone,10080851,10320023,10183508,0,0,0,0,0,0,0,0,0,0,0,1,1,48,0,0,0,0,0,0,1,48,46,1

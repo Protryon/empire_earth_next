@@ -11,6 +11,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 use crate::units::player::{with_ref, EeUnitsPlayerRefs, Player, PlayerEdit, PlayerHost};
 use crate::world::game_hooks::GameWorld;
@@ -21,7 +22,7 @@ const POWER_ENEMY_SIGHT: i32 = 5;
 /// Save loading fills ally lists before the players occupy their slots.
 /// The old game can still own those same player IDs. References are not
 /// retained for the Allies list, so no callbacks interrupt this traversal.
-pub fn restore_shared_sight(w: &mut crate::World, players: &[usize]) {
+pub fn restore_shared_sight(w: &mut crate::World, players: &[PlayerHandle]) {
     use super::player_lists::PlayerList;
     for (i, &other) in players.iter().enumerate() {
         for (j, &player) in players.iter().enumerate() {
@@ -29,15 +30,15 @@ pub fn restore_shared_sight(w: &mut crate::World, players: &[usize]) {
                 continue;
             }
             let shares = w
-                .player_by_handle(player as u64)
-                .zip(w.player_by_handle(other as u64))
+                .player_by_handle(player)
+                .zip(w.player_by_handle(other))
                 .is_some_and(|(a, b)| a.saved.mSharedLOS && a.is_allied_with(b));
             if shares {
                 let lists = w
-                    .player_by_handle_mut(player as u64)
+                    .player_by_handle_mut(player)
                     .and_then(|p| p.lists.as_deref_mut())
                     .expect("live player for mLists");
-                lists[PlayerList::Allies].push(other as u64);
+                lists[PlayerList::Allies].push(other.raw_u64());
             }
         }
     }
@@ -68,7 +69,7 @@ impl TeamChange {
 }
 
 struct Reconcile {
-    other: u64,
+    other: PlayerHandle,
     change: TeamChange,
 }
 
@@ -112,13 +113,13 @@ impl Departure {
         } else {
             crate::ids::PlayerId::from_index(slot as usize).and_then(|id| PlayerView::from_slot_in(world, id))
         };
-        let Some(handle) = player.map(|p| p.handle()) else { return false };
+        let Some(handle) = player.map(|p| p.key()) else { return false };
         Self::Disconnected.record(world, handle, slot)
     }
 
     /// Finish marks the player as observing before team changes. Disconnect
     /// checks the old observer state and releases the slot after team changes.
-    pub fn record(self, world: &mut crate::World, handle: u64, slot: u32) -> bool {
+    pub fn record(self, world: &mut crate::World, handle: PlayerHandle, slot: u32) -> bool {
         if matches!(self, Self::Finished { won: false, local: true, .. }) && world.defeat_guard.prevent_local_defeat() {
             return false;
         }
@@ -154,20 +155,20 @@ impl Departure {
 #[derive(Clone, Copy)]
 pub enum StancePhase {
     BeforeSight,
-    Finish { other: u64 },
+    Finish { other: PlayerHandle },
 }
 
-fn publish_stance(world: &mut crate::World, player: u64, (target, stance): (usize, u32), phase: StancePhase) {
+fn publish_stance(world: &mut crate::World, player: PlayerHandle, (target, stance): (usize, u32), phase: StancePhase) {
     if let StancePhase::Finish { other } = phase {
         let records = crate::world::view::WorldPublication::for_player(
             world.player_by_handle(player).map(crate::world::PlayerView::from_player),
         );
-        let local = records.view_in(world).and_then(|view| view.current_player_handle());
+        let local = records.view_in(world).and_then(|view| view.current_player_key());
         if let Some(local) = local.filter(|&p| p == player || p == other) {
             super::player_body::refresh_terrain_visibility(world, local);
         }
     }
-    super::players::set_stance(world, player, target, stance);
+    super::players::set_stance(world, player.raw_u64(), target, stance);
     if matches!(phase, StancePhase::Finish { .. }) {
         super::player_units::share_bonus_in(world, true);
         super::player_units::share_bonus_in(world, false);
@@ -177,15 +178,15 @@ fn publish_stance(world: &mut crate::World, player: u64, (target, stance): (usiz
 /// Both players and their lists belong to the same borrowed simulation.
 /// Sight, event, selection and redraw calls happen outside this phase.
 pub trait Relations {
-    fn view(&self, player: u64, toward: usize) -> View;
+    fn view(&self, player: Option<PlayerHandle>, toward: usize) -> View;
     fn enemy_sight_powers(&self) -> usize;
-    fn reconcile(&mut self, other: u64, change: TeamChange) -> bool;
-    fn ally(&mut self, player: u64, other: u64, add: bool);
-    fn set_sharer(&mut self, other: u64, add: bool);
+    fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool;
+    fn ally(&mut self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, add: bool);
+    fn set_sharer(&mut self, other: PlayerHandle, add: bool);
     fn share_sight(&mut self, enabled: bool);
-    fn reset_wonders(&mut self, other: u64);
+    fn reset_wonders(&mut self, other: PlayerHandle);
     fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase);
-    fn viewing(&self, other: u64) -> bool;
+    fn viewing(&self, other: PlayerHandle) -> bool;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -201,7 +202,7 @@ pub trait Diplomacy {
     fn sight(
         &mut self,
         session: &dyn GameWorld,
-        player: u64,
+        player: Option<PlayerHandle>,
         on: bool,
         scope: SightScope,
         sim_world: &mut crate::World,
@@ -221,15 +222,17 @@ impl PlayerEdit<'_> {
         })
     }
 
-    fn resolve(&self, p: u64) -> u64 {
-        if p == 0 {
-            self.player
-        } else {
-            p
-        }
+    fn resolve(&self, player: Option<PlayerHandle>) -> PlayerHandle {
+        player.unwrap_or(self.player)
     }
 
-    fn list(&mut self, player: u64, list: super::player_lists::PlayerList, other: u64, add: bool) {
+    fn list(
+        &mut self,
+        player: Option<PlayerHandle>,
+        list: super::player_lists::PlayerList,
+        other: Option<PlayerHandle>,
+        add: bool,
+    ) {
         // Ally and sight lists are plain handles. Add always appends and
         // removal erases only the first match, including duplicate powers.
         let player = self.resolve(player);
@@ -246,15 +249,15 @@ impl PlayerEdit<'_> {
         }
         let lists = seat.lists.as_deref_mut().expect("live player for mLists");
         if add {
-            lists[list].push(other)
+            lists[list].push(other.raw_u64())
         } else {
-            lists.remove(list, other);
+            lists.remove(list, other.raw_u64());
         }
     }
 }
 
 impl Relations for PlayerEdit<'_> {
-    fn view(&self, player: u64, toward: usize) -> View {
+    fn view(&self, player: Option<PlayerHandle>, toward: usize) -> View {
         let Some(p) = self.world.player_by_handle(self.resolve(player)) else { return View::default() };
         View {
             id: p.raw_id() as usize,
@@ -267,30 +270,30 @@ impl Relations for PlayerEdit<'_> {
             .player_by_handle(self.player)
             .map_or(0, |pl| pl.fields.mWonderState.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count())
     }
-    fn reconcile(&mut self, other: u64, change: TeamChange) -> bool {
-        Reconcile { other: self.resolve(other), change }.apply_in(self.world)
+    fn reconcile(&mut self, other: PlayerHandle, change: TeamChange) -> bool {
+        Reconcile { other, change }.apply_in(self.world)
     }
-    fn ally(&mut self, player: u64, other: u64, add: bool) {
+    fn ally(&mut self, player: Option<PlayerHandle>, other: Option<PlayerHandle>, add: bool) {
         self.list(player, super::player_lists::PlayerList::Allies, other, add)
     }
     fn share_sight(&mut self, enabled: bool) {
         self.world.player_by_handle_mut(self.player).expect("sight owner").saved.mSharedLOS = enabled;
     }
-    fn set_sharer(&mut self, other: u64, add: bool) {
-        self.list(0, super::player_lists::PlayerList::SightSharers, other, add)
+    fn set_sharer(&mut self, other: PlayerHandle, add: bool) {
+        self.list(None, super::player_lists::PlayerList::SightSharers, Some(other), add)
     }
-    fn reset_wonders(&mut self, other: u64) {
-        super::player_rest::WonderChange::Restart { other: self.resolve(other) }.update(self.world, self.player);
+    fn reset_wonders(&mut self, other: PlayerHandle) {
+        super::player_rest::WonderChange::Restart { other }.update(self.world, self.player);
     }
     fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
         publish_stance(self.world, self.player, (target, stance), phase)
     }
-    fn viewing(&self, other: u64) -> bool {
+    fn viewing(&self, other: PlayerHandle) -> bool {
         let Some(pl) = self.world.player_by_handle(self.player) else { return false };
         let handle = pl.objects.mViewedUnit.raw() as u64;
         super::rec::unit_in(self.world, handle)
             .and_then(|u| u.rts.mPlayer)
-            .is_some_and(|id| self.world.player_handle(id) == self.resolve(other))
+            .is_some_and(|id| self.world.player_key(id) == Some(other))
     }
 }
 
@@ -312,7 +315,7 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
     fn sight(
         &mut self,
         session: &dyn GameWorld,
-        player: u64,
+        player: Option<PlayerHandle>,
         on: bool,
         scope: SightScope,
         sim_world: &mut crate::World,
@@ -324,8 +327,8 @@ impl Diplomacy for EeUnitsPlayerRefs<'_> {
         #[cfg(not(test))]
         crate::units::selection::update_selection(
             &mut crate::units::group_host::GameGroups::for_owner(self.owner),
-            self.resolve(0),
-            0,
+            self.resolve(None),
+            None,
             true,
             sim_world,
         );
@@ -345,27 +348,27 @@ enum StanceAction {
 
 #[derive(Clone, Copy)]
 struct StanceEdit {
-    other: u64,
+    other: PlayerHandle,
     stance: u32,
 }
 
 impl StanceEdit {
     // A network slot can differ from the player's raw ID during slot changes.
     fn start(self, r: &mut impl Relations, map: bool, target: u32) -> (bool, StanceAction) {
-        let allied = r.view(0, target as usize).stance == 0;
+        let allied = r.view(None, target as usize).stance == 0;
         (allied, self.begin(r, map))
     }
 
     fn begin(&self, r: &mut impl Relations, map: bool) -> StanceAction {
-        let me = r.view(0, 0);
-        let other = r.view(self.other, me.id);
-        let old = r.view(0, other.id).stance;
+        let me = r.view(None, 0);
+        let other = r.view(Some(self.other), me.id);
+        let old = r.view(None, other.id).stance;
         if old == self.stance {
             return StanceAction::Unchanged;
         }
         if me.save_vis && other.save_vis {
             if self.stance == 0 && !map {
-                r.ally(0, self.other, true);
+                r.ally(None, Some(self.other), true);
             } else if self.stance == 0 || old == 0 {
                 let count = r.enemy_sight_powers();
                 if count != 0 {
@@ -396,7 +399,7 @@ impl StanceEdit {
 enum SightChange {
     Sweep { on: bool, scope: SightScope },
     Sharing(bool),
-    Sharer { other: u64, add: bool },
+    Sharer { other: PlayerHandle, add: bool },
 }
 
 impl SightChange {
@@ -404,7 +407,7 @@ impl SightChange {
         self,
         host: &mut (impl PlayerHost + ?Sized),
         session: &dyn GameWorld,
-        player: u64,
+        player: PlayerHandle,
         sim_world: &mut crate::World,
     ) {
         use super::player_events::EventBatch;
@@ -470,7 +473,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
         ids: [u32; 2],
-        other: u64,
+        other: PlayerHandle,
         stance: u32,
         map: bool,
         redraw: impl FnOnce(&mut H, &mut crate::World),
@@ -501,7 +504,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     fn set_diplomatic_stance(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         stance: u32,
         map: bool,
         redraw: impl FnOnce(&mut H, &mut crate::World),
@@ -527,11 +530,11 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                 StanceAction::Unchanged => break,
                 StanceAction::Share { count, me, target } => {
                     for _ in 0..count {
-                        self.h.request_sharing(owner, other, !joining, sim_world);
+                        self.h.request_sharing(owner, other.raw_u64(), !joining, sim_world);
                     }
                     self.h.relations(
                         |r| {
-                            let reciprocal = r.view(other, me).stance;
+                            let reciprocal = r.view(Some(other), me).stance;
                             edit.after_sharing(r, target, reciprocal)
                         },
                         sim_world,
@@ -539,18 +542,18 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
                 }
                 StanceAction::Sight { target } => {
                     let scope = if joining { SightScope::UnitsAndEvents } else { SightScope::Units };
-                    for p in [0, other] {
+                    for p in [None, Some(other)] {
                         self.h.sight(owner, p, false, scope, sim_world);
                     }
                     self.h.relations(
                         |r| {
-                            r.ally(0, other, joining);
-                            r.ally(other, 0, joining);
+                            r.ally(None, Some(other), joining);
+                            r.ally(Some(other), None, joining);
                             r.store_stance(target, stance, StancePhase::BeforeSight);
                         },
                         sim_world,
                     );
-                    for p in [0, other] {
+                    for p in [None, Some(other)] {
                         self.h.sight(owner, p, true, scope, sim_world);
                     }
                     self.h.relations(
@@ -581,7 +584,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     pub fn sight_sharer(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        other: u64,
+        other: PlayerHandle,
         add: bool,
         sim_world: &mut crate::World,
     ) {
@@ -592,9 +595,9 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
             }
         }
         // A separate sight session cannot edit the player's own lists.
-        self.h.sight(owner, 0, false, SightScope::Land, sim_world);
+        self.h.sight(owner, None, false, SightScope::Land, sim_world);
         self.h.relations(|r| r.set_sharer(other, add), sim_world);
-        self.h.sight(owner, 0, true, SightScope::Land, sim_world);
+        self.h.sight(owner, None, true, SightScope::Land, sim_world);
     }
 
     /// `SetSharedLOS`: on a change, every unit's sight and the events off, the flag, then on again.
@@ -603,9 +606,9 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
         if let super::player::PlayerBacking::Test { saved, .. } = &self.backing {
             let session = &super::player::UnusedWorld;
             if saved.borrow().mSharedLOS != flag {
-                self.h.sight(session, 0, false, SightScope::UnitsAndEvents, sim_world);
+                self.h.sight(session, None, false, SightScope::UnitsAndEvents, sim_world);
                 self.h.relations(|r| r.share_sight(flag), sim_world);
-                self.h.sight(session, 0, true, SightScope::UnitsAndEvents, sim_world);
+                self.h.sight(session, None, true, SightScope::UnitsAndEvents, sim_world);
             }
             return;
         }
@@ -617,7 +620,7 @@ impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
 /// Invalidate the minimap before checking the reciprocal stance.
 pub struct WorldStance {
     pub ids: [u32; 2],
-    pub players: [u64; 2],
+    pub players: [PlayerHandle; 2],
     pub stance: u32,
     pub map: bool,
 }
@@ -626,7 +629,7 @@ pub struct WorldStance {
 /// after releasing that edit, up to the redraw and team reconciliation.
 #[must_use]
 pub struct PendingStance {
-    pub sender: u64,
+    pub sender: PlayerHandle,
     ids: [u32; 2],
     edit: StanceEdit,
     allied: bool,
@@ -635,7 +638,7 @@ pub struct PendingStance {
 
 impl PendingStance {
     pub fn finish(self, owner: &dyn GameWorld, redraw: impl FnOnce(&mut crate::World), sim_world: &mut crate::World) {
-        let refs = crate::units::player::refs_of(owner, self.sender).expect("live player");
+        let refs = crate::units::player::refs_of(owner, Some(self.sender)).expect("live player");
         with_ref(&refs, |player| {
             player.finish_stance(owner, self.edit, self.action, |_, world| redraw(world), sim_world);
             player.reconcile_stance(self.ids, self.edit, self.allied, sim_world);
@@ -659,7 +662,7 @@ impl WorldStance {
         sim_world: &mut crate::World,
     ) {
         let Self { ids, players, stance, map } = self;
-        let refs = crate::units::player::refs_of(owner, players[0]).expect("live player");
+        let refs = crate::units::player::refs_of(owner, Some(players[0])).expect("live player");
         with_ref(&refs, |player| {
             player.change_stance(owner, ids, players[1], stance, map, |_, sim_world| redraw(sim_world), sim_world);
         });
@@ -669,7 +672,7 @@ impl WorldStance {
 pub fn set_stance(
     owner: &dyn crate::world::game_hooks::GameWorld,
     refs: &EeUnitsPlayerRefs<'_>,
-    other: u64,
+    other: PlayerHandle,
     stance: u32,
     map: bool,
     redraw: impl FnOnce(&mut crate::World),
@@ -680,7 +683,7 @@ pub fn set_stance(
 
 pub fn set_shared_los(refs: &EeUnitsPlayerRefs<'_>, enabled: bool, sim_world: &mut crate::World) {
     let mut host = *refs;
-    SightChange::Sharing(enabled).run(&mut host, refs.owner, refs.resolve(0), sim_world);
+    SightChange::Sharing(enabled).run(&mut host, refs.owner, refs.resolve(None), sim_world);
 }
 
 #[cfg(test)]

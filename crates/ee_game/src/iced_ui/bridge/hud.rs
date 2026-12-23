@@ -227,6 +227,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
             let Some(target) = hud_target(
                 &mut crate::ui_host::game_cpp::Ffi,
                 map.as_ref().map(|map| &map.pixel_to_map),
+                &manager.owner.minimap.layout().bounds,
                 event,
                 size_fraction,
                 border,
@@ -297,20 +298,13 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             }
             // port: the changed computers sent (their AI and difficulty), then OK's event
             diplomacy::Action::Ok { computers } => {
-                use crate::menu::diplomacy::{DiplomacyHost, EE_SCREENS_DS_OK, EE_SCREENS_GAME_DS_COMPUTER};
-                let mut host = crate::menu::menus_ffi::Form::model();
+                use crate::hud::hud_sends;
                 for (player, c) in computers {
                     let Some(difficulty) = c.difficulty else { continue };
-                    host.call(
-                        EE_SCREENS_GAME_DS_COMPUTER,
-                        player,
-                        u32::from(c.engine),
-                        u32::from(difficulty),
-                        0,
-                        sim_world,
-                    );
+                    hud_sends::send(&hud_sends::computer_ai(player, c.engine, difficulty));
                 }
-                crate::menu::diplomacy_ffi::dispatch(&mut host, EE_SCREENS_DS_OK, sim_world);
+                let mut host = crate::menu::menus_ffi::Form::model();
+                crate::menu::diplomacy_ffi::dispatch(&mut host, crate::menu::diplomacy::EE_SCREENS_DS_OK, sim_world);
             }
         },
         InGameAction::DebugSound(message) => crate::menu::debug_sound_ffi::run(message, sim_world),
@@ -323,8 +317,9 @@ pub(super) fn run_in_game_action(action: InGameAction, sim_world: &mut ee_sim::W
             // the radio checked on the screen's model, which fires the event its open hung on the radio's check
             // (the recipients' chat type), as the toolkit's radio did
             chat_input::Action::SelectRecipient(control) => {
-                let mut host = crate::menu::menus_ffi::Form::model();
-                host.op(crate::menu::settings_form::EE_SCREENS_OP_CHECK_RADIO, control, 0, 0, 0, sim_world);
+                if let Some(form) = crate::iced_ui::nav_top_form() {
+                    crate::menu::menus_ffi::pick_on_model(form, |m| m.check_radio(control));
+                }
             }
             chat_input::Action::Event(event) => {
                 let mut host = crate::menu::menus_ffi::Form::model();

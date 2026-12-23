@@ -97,8 +97,8 @@ impl Default for SavedWorld {
 impl SavedWorld {
     pub(super) fn capture(zoom: f32, sim_world: &ee_sim::World) -> Self {
         let snapshot = ee_sim::app::teams_ffi::snapshot_with_wonders(sim_world, 0);
-        let world = crate::gamecpp::records::world_fields(&sim_world.shared);
-        let rts = crate::gamecpp::records::world_rts(&sim_world.shared);
+        let world = sim_world.world_record;
+        let rts = sim_world.rts_record;
         Self {
             teams: snapshot.teams,
             pending_replants: Vec::new(),
@@ -145,7 +145,7 @@ pub(super) fn load(
         load_live(&mut ctx, sim_world);
         saved.tile_types = ctx.tile_types;
     }
-    chat_log_io(file, false);
+    chat_log_io(destination.owner, file, false);
     main_form_io(file, major, minor, false)
 }
 
@@ -187,12 +187,12 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
 }
 
 #[cfg(not(test))]
-fn chat_log_io(file: Pf, save: bool) {
-    crate::menu::chat_log_ffi::chat_log_io(file, save);
+fn chat_log_io(owner: &crate::sim_world::WorldCell, file: Pf, save: bool) {
+    crate::menu::chat_log_ffi::chat_log_io(owner, file, save);
 }
 
 #[cfg(test)]
-fn chat_log_io(_file: Pf, _save: bool) {}
+fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: Pf, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (screens hud_more_ffi.rs).
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
@@ -248,7 +248,10 @@ pub(super) fn save(
         }
         save_live(&mut ctx, sim_world);
     }
-    chat_log_io(file, true);
+    let Some(source) = source else {
+        return super::persistent::PF_FAILED as i32;
+    };
+    chat_log_io(source, file, true);
     main_form_io(file, major, minor, true)
 }
 
@@ -298,6 +301,8 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::GhostScale => EESaveHasGhostScale,
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
         SaveFeature::SharedFormations => EESaveHasSharedFormations,
+        SaveFeature::ImprovedStats => EESaveHasImprovedStats,
+        SaveFeature::Mods => EESaveHasModState,
     }
 }
 
@@ -516,7 +521,12 @@ impl WorldHost for PwCtx<'_> {
         part(self, false, section, false, sim_world);
     }
     fn after_load(&mut self, pending: Pending, sim_world: &mut ee_sim::World) {
-        if matches!(pending, Pending::PlayerRules(_)) && !self.saved_game {
+        if matches!(pending, Pending::PlayerRules(_) | Pending::Mods(_)) && !self.saved_game {
+            return;
+        }
+        // The game that goes on from the save takes it as it begins, before its first tick.
+        if let Pending::Mods(saved) = pending {
+            sim_world.mods.stage(saved);
             return;
         }
         ({
@@ -649,7 +659,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
                     let attack = super::goal_cast(owner, goal, 2, sim_world);
                     if attack.is_some() {
                         add_held_ghost(
-                            ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target as P,
+                            ee_sim::ids::UnitHandle::opt_raw(
+                                ee_sim::combat::goal_attack::attack_of_for(owner, attack, sim_world).target,
+                            ),
                             &mut dead,
                             &mut simple,
                             sim_world,
@@ -915,6 +927,8 @@ mod tests {
             (GhostScale, 285),
             (PlayerRules, 298),
             (SharedFormations, 299),
+            (ImprovedStats, 300),
+            (Mods, 301),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

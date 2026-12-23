@@ -264,7 +264,11 @@ fn count_unit(c: &mut EeAppAmbientCounts, u: P, sim_world: &ee_sim::World) {
         super::records::UnitKey::Handle(u),
         |world, unit| {
             let point = ee_sim::astar::hull::EeHullPoint::new(unit.rts.mTileX, unit.rts.mTileY);
-            Some(ee_sim::units::player_lists::town_contains_in(world, local as u64, point))
+            Some(ee_sim::units::player_lists::town_contains_in(
+                world,
+                ee_sim::ids::PlayerHandle::from_raw(local)?,
+                point,
+            ))
         },
         sim_world,
     )
@@ -374,11 +378,7 @@ pub fn game_count_frame() -> bool {
 pub fn game_update(sim_world: &ee_sim::World) {
     let terrain = super::map::terrain_in(sim_world);
     with_game(|m, counts, host| {
-        ambient::update(
-            m,
-            counts,
-            &mut AmbientIoHost(host.0, Some(terrain), super::records::world_fields(&sim_world.shared).mTimeOfDay),
-        )
+        ambient::update(m, counts, &mut AmbientIoHost(host.0, Some(terrain), sim_world.world_record.mTimeOfDay))
     });
 }
 

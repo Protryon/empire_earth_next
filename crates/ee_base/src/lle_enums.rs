@@ -186,71 +186,6 @@ pub enum MouseEntity {
     OtherButton = 6,
 }
 
-/// FSFile::SetPosition inOrigin: FSFileSpec::SetPosition maps it to the SetFilePointer move method
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileOrigin {
-    /// FSFileSpec::SetPosition -> FILE_BEGIN
-    Begin = 0,
-    /// FSFileSpec::SetPosition -> FILE_END
-    End = 1,
-    /// FSFileSpec::SetPosition -> FILE_CURRENT
-    Current = 2,
-}
-
-/// UMSetFloatingPointPrecision / UMGetFloatingPointPrecision: the float.h _PC_* precision-control value (_controlfp(x, _MCW_PC), UMath.cpp)
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloatPrecision {
-    /// float.h _PC_64
-    Bits64 = 0,
-    /// float.h _PC_53
-    Bits53 = 0x10000,
-    /// float.h _PC_24
-    Bits24 = 0x20000,
-}
-
-/// UGetOSType (Utilities.cpp 0x100837eb) results from GetVersion. Names are provisional.
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OsType {
-    /// UGetOSType 0x100837eb returns 1 for Win32 platform, version 4.0..4.9 (95) (provisional name)
-    Windows95 = 1,
-    /// UGetOSType 0x100837eb returns 2 for Win32 platform, 4.10+ (98/ME) (provisional name)
-    Windows98 = 2,
-    /// UGetOSType 0x100837eb returns 3 for NT platform, major >= 5 (2000/XP) (provisional name)
-    WindowsNt5 = 3,
-    /// UGetOSType 0x100837eb returns 4 for NT major < 5, or Win32s/major < 4 (provisional name)
-    WindowsNt4 = 4,
-}
-
-/// SEConductor::TransitionTo inCommand: the transition pattern (DirectMusic embellishment) the conductor plays
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransitionCommand {
-    /// DmEmbellishment_GROOVE (default)
-    Groove = 0,
-    /// DmEmbellishment_FILL
-    Fill = 1,
-    /// DmEmbellishment_BREAK
-    Break = 2,
-    /// DmEmbellishment_INTRO
-    Intro = 3,
-    /// DmEmbellishment_END
-    End = 4,
-    /// end only (the engine has no end-and-intro)
-    EndAndIntro = 5,
-}
-
-/// SEConductor::TransitionTo inFlags: the boundary (DirectMusic's composer flags; the engine transitions on a measure)
-#[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransitionFlags {
-    Measure = 0,
-    Modulate = 1,
-    Long = 2,
-}
-
 /// The Error System's codes (proven: the "theResult == keseOK" assert text; the others are the codes the Thread, Time
 /// and File System units return, names provisional). One name per value: the original's aliases (`keseOK`, and
 /// `kErrorAlreadyExists`, `kErrorAlreadyOpen`, `kErrorIOFailed`) share a value with another name.
@@ -314,11 +249,6 @@ mod tests {
             (KeyCode::NoKey as u32, 0x7fff),
             (ModifierState::Alt as u32, 4),
             (MouseEntity::OtherButton as u32, 6),
-            (FileOrigin::Current as u32, 2),
-            (FloatPrecision::Bits24 as u32, 0x20000),
-            (OsType::WindowsNt4 as u32, 4),
-            (TransitionCommand::EndAndIntro as u32, 5),
-            (TransitionFlags::Long as u32, 2),
             (ErrorCode::EndOfFile as u32, 0x12),
             (ErrorCode::BadPath as u32, 0xe),
             (FileAccess::Append as u32, 4),

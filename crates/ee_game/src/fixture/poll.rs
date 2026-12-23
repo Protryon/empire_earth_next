@@ -4,15 +4,22 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use ee_sim::world::WorldView;
+use ee_sim::world::Header;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
-// the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::{FrameImage, PresentedFrame};
+// the renderer's TEST ONLY frame hook and read-back
+use ee_render::renderer::settings::{FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
+
+/// The fixture runs.
+#[cfg(not(test))]
+pub(super) fn is_on() -> bool {
+    DIRECTORY.get().is_some()
+}
+
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
 static FRAMES_WRITTEN: AtomicU64 = AtomicU64::new(0);
 
@@ -57,9 +64,8 @@ pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
         }
         Call::new(Op::SetSwitch).i(&[2, value]).go(owner, sim_world);
         host::stderr(&format!(
-            "TEST UI port offset {value} (TCP {}/{}, LAN broadcast {}, lobby {})\n",
+            "TEST UI port offset {value} (game {}, LAN broadcast {}, lobby {})\n",
             33334 + value,
-            33335 + value,
             8585 + value,
             8888 + value
         ));
@@ -179,17 +185,19 @@ fn hold_pointer(
 /// The game's telemetry lines (plain reads: the scroll check compares polls a second apart).
 fn telemetry(
     fixture_owner: &crate::sim_world::WorldCell,
-    world: Option<WorldView<'_>>,
+    header: Option<Header>,
     out: &mut String,
     sim_world: &mut ee_sim::World,
 ) {
+    let world = header.map(|h| h.of(sim_world));
     let players = world.map_or(0, |w| w.num_players());
+    let (map, local) = (world.and_then(|w| w.map_handle()).is_some(), world.map_or(0, |w| w.current_player_index()));
     let physics = Call::new(Op::Physics).run(fixture_owner, sim_world);
     let (ms, ticks, over) = if physics.result != 0 { (physics.i(0), physics.i(1), physics.i(2)) } else { (-1, 0, 0) };
     out.push_str(&format!(
         "game ms {ms} ticks {ticks} over {over} players {players} map {} local {}\n",
-        i32::from(world.and_then(|w| w.map_handle()).is_some()),
-        world.map_or(0, |w| w.current_player_index())
+        i32::from(map),
+        local
     ));
     let comms = Call::new(Op::Comms).run(fixture_owner, sim_world);
     if comms.result != 0 {
@@ -213,7 +221,7 @@ fn telemetry(
         ));
     }
     for i in 0..players.min(17) as usize {
-        let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
+        let Some(p) = header.and_then(|h| h.of(sim_world).in_arena(sim_world).player(i)) else { continue };
         let saved = &p.player().saved;
         let s: [i32; 7] = saved.mResourceCaps;
         out.push_str(&format!(
@@ -294,7 +302,7 @@ fn poll(
     }
     let mut telem = String::new();
     if host::world_ready() {
-        telemetry(worker, ee_sim::world::WorldRead::for_outputs(sim_world).view(), &mut telem, sim_world);
+        telemetry(worker, sim_world.published(), &mut telem, sim_world);
     }
     let mut selection = super::boxsel::snapshot(worker, sim_world); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
@@ -373,12 +381,9 @@ fn poll(
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
-        // the Internet lobby service's state, also once the lobby is hidden for its launched game
+        // the Internet's and the LAN lobby's state, also once the lobby is hidden for its launched game
         #[cfg(not(test))]
-        out.push_str(&crate::iced_ui::lobbynet_line());
-        // the LAN lobby service's state (`lan.protocol: lobby` only)
-        #[cfg(not(test))]
-        out.push_str(&crate::iced_ui::lannet_line());
+        out.push_str(&super::lobby::services());
         out.push_str(&telem);
         out.push_str(&selection);
         let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
@@ -571,9 +576,8 @@ fn execute(
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
         super::scene::camera(b as f32 / 100.0, c as f32 / 100.0, sim_world);
         result = "camera-moved";
-    } else if let Some(forced) = (cfg!(feature = "test_profile") && op == "dialog" && on_form)
-        .then(|| super::force::ForcedDialog::try_from(b).ok())
-        .flatten()
+    } else if let Some(forced) =
+        (cfg!(feature = "test_profile") && op == "dialog" && on_form).then(|| super::force::forced_dialog(b)).flatten()
     {
         super::force::dialog(forced);
         result = "dialog-shown";

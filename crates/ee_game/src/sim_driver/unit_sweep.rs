@@ -5,7 +5,7 @@ use ee_sim::units::{
     sweep_game::UnitSweepHost,
     unit_sweep::{ring_tiles, Command, Orders, ProducerPlans, Production},
 };
-use ee_sim::world::{game_hooks::GameWorld, PlayerView, UnitView, WorldView};
+use ee_sim::world::{game_hooks::GameWorld, Header, PlayerView, UnitView, WorldView};
 
 trait PlacementHost {
     fn create_unit(
@@ -40,16 +40,25 @@ impl PlacementHost for UnitSweepHost<'_> {
         ) as u64
     }
     fn add_pending(&mut self, player: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(player) {
+            ee_sim::units::player_units::add_pending_units(self.0, player, false, true, sim_world);
+        }
     }
     fn flush_placements(&mut self, sim_world: &mut ee_sim::World) {
         ee_sim::units::placement::flush_in(self.0, sim_world);
     }
     fn finish(&mut self, unit: u64, sim_world: &mut ee_sim::World) {
-        ee_sim::units::cu_body::game::set_built(self.0, unit, true, false, true, sim_world);
+        ee_sim::units::cu_body::game::set_built(
+            self.0,
+            ee_sim::ids::UnitHandle::from_u64(unit),
+            true,
+            false,
+            true,
+            sim_world,
+        );
     }
     fn place_on_ground(&mut self, world: &mut ee_sim::World, unit: u64) {
-        ee_sim::units::cu_more::game::place_unit_on_ground(world, unit);
+        ee_sim::units::cu_more::game::place_unit_on_ground(world, ee_sim::ids::UnitHandle::from_u64(unit));
     }
 }
 /// Class `class`'s new unit at (x, y) for `player`: its id first (the player's insert gives it: finishing it
@@ -133,7 +142,7 @@ fn find_spot(
 fn make_producers(
     h: &mut UnitSweepHost<'_>,
     owner: &dyn GameWorld,
-    world: WorldView<'_>,
+    world: Header,
     producers: &mut [u32; 5],
     player: u64,
     sim_world: &mut ee_sim::World,
@@ -144,7 +153,7 @@ fn make_producers(
     while let Some(view) = PlayerView::from_world_handle(sim_world, player) {
         let plan = pending.next(sim_world, view, producers);
         let Some((i, ty, class, origin)) = plan else { break };
-        let Some((x, y)) = find_spot(owner, world, player, ty, origin, sim_world) else { continue };
+        let Some((x, y)) = find_spot(owner, world.of(sim_world), player, ty, origin, sim_world) else { continue };
         let id = create(h, owner, class, player, (x, y), sim_world);
         if id != 0 {
             producers[i] = id as u32;
@@ -163,7 +172,7 @@ pub struct UnitSweep {
 
 impl UnitSweep {
     /// Finish each placed producer synchronously on the invoking driver's input stream.
-    pub(super) fn run(&mut self, owner: &dyn GameWorld, world: Option<WorldView<'_>>, sim_world: &mut ee_sim::World) {
+    pub(super) fn run(&mut self, owner: &dyn GameWorld, world: Option<Header>, sim_world: &mut ee_sim::World) {
         let call = i64::from(self.calls);
         self.calls += 1;
         let (made, failed) = self.sweep(&mut UnitSweepHost(owner), call & 1 != 0, owner, world, sim_world);
@@ -176,18 +185,18 @@ impl UnitSweep {
         h: &mut UnitSweepHost<'_>,
         odd_sweep: bool,
         owner: &dyn GameWorld,
-        world: Option<WorldView<'_>>,
+        world: Option<Header>,
         sim_world: &mut ee_sim::World,
     ) -> (i64, i64) {
         let Some(world) = world else { return (0, 0) };
-        let n = world.num_players() as usize;
+        let n = world.of(sim_world).num_players() as usize;
         let producers = &mut self.producers;
         if producers.len() < n {
             producers.resize(n, [0; 5]);
         }
         let mut anchors = vec![0u64; n];
         for (p, a) in anchors.iter_mut().enumerate().skip(1) {
-            let Some(player) = world.player_handle(p) else { continue };
+            let Some(player) = world.of(sim_world).player_handle(p) else { continue };
             *a = make_producers(h, owner, world, &mut producers[p], player, sim_world);
         }
         let (mut made, mut failed) = (0, 0);
@@ -196,7 +205,7 @@ impl UnitSweep {
             if anchors[p] == 0 {
                 continue;
             }
-            let Some(player) = world.player_handle(p) else { continue };
+            let Some(player) = world.of(sim_world).player_handle(p) else { continue };
             let mut q = p;
             loop {
                 q = if q + 1 < n { q + 1 } else { 1 };

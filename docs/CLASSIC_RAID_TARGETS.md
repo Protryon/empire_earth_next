@@ -275,3 +275,144 @@ for seed in 730 736 737 739; do
     python3 -I "$p/raid_parties.py" --log "$seat" "$file/game.log" --log "$seat" "$file/old.log"
 done
 ```
+
+## Full games and the default
+
+From Copper on, regular land raids now request reachable
+targets. The [test](../tools/classic_ai/raid_targets_tests.lua)
+checks an offshore sighting, a guarded site, a reachable
+alternative, the fallback town and the case where none can be
+reached. It also checks the Stone opening, home defense and
+roster logging through a soldier upgrade.
+
+We played each map from Prehistoric twice with a 150-minute
+limit. The changed player alternates by seed. The opponent
+keeps the same scripts throughout each pair. The
+[first 16](classic_pressure_walkland.csv) use the version
+before roster logging. The [next 16](classic_pressure_crosslands.csv)
+use the newer simulator and the same roster logging on both
+sides. Both sets have seven pairs with a changed simulation
+tick. Outcomes use the actual end of each game. Other totals
+use each pair's last common sample.
+
+| Across 16 pairs | 729–744 before | Reachable | 745–760 before | Reachable |
+| --- | ---: | ---: | ---: | ---: |
+| Wins / losses / time limits | 5 / 3 / 8 | 4 / 3 / 9 | 1 / 1 / 14 | 2 / 1 / 13 |
+| Bronze / Dark / Middle or later | 14 / 11 / 9 | 14 / 11 / 9 | 15 / 12 / 9 | 15 / 12 / 9 |
+| Own / enemy land citizen deaths | 1,332 / 1,753 | 1,297 / 1,836 | 1,684 / 1,535 | 1,582 / 1,585 |
+| Boats lost | 192 | 197 | 279 | 271 |
+| Military deaths | 2,400 | 2,316 | 2,861 | 2,847 |
+| Buildings lost | 594 | 586 | 847 | 854 |
+| Workers left | 1,925 | 1,921 | 1,861 | 1,888 |
+| Army left, own / enemy | 826 / 731 | 780 / 776 | 715 / 966 | 955 / 995 |
+| Deposits | 1,391,747 | 1,385,522 | 1,500,354 | 1,520,933 |
+| Enemy deposits | 1,341,585 | 1,319,166 | 1,685,781 | 1,671,556 |
+| Enemy iron / gold deposited | 160,803 / 153,530 | 156,519 / 151,555 | 207,574 / 191,786 | 208,389 / 189,161 |
+| Military exchange at cost | +5,465 | −4,145 | +18,670 | +21,925 |
+| Net advantage | +80,200 | +94,643 | −161,596 | −115,736 |
+
+The [party records](classic_pressure_crosslands_raid_parties.csv)
+in the second set show 110 tracked departures before and
+101 after. In both cases 71 parties killed a citizen. The
+members' confirmed citizen kills **fell from 466 to 381**.
+On 750 alone the count went from 85 to two. The first change
+was at 104:46, after the same 22 soldiers left. The group
+fled after 139 seconds instead of 318. The new game had five
+fewer raids and one fewer town attack.
+
+[The first set's town orders](classic_pressure_walkland_push.csv)
+show 12 attacks becoming ten. On 737 a win at 128:21 became
+a time limit. [The second set's orders](classic_pressure_crosslands_push.csv)
+show ten becoming 12. On 754 the first town attack moved
+from 133:49 to 106:48. There were three attacks instead of
+one and a win at 145:31 in place of the time limit. On 749
+alone our land losses fell by 82 and enemy land deaths rose
+by 83. These few games account for much of the change.
+
+The case for the default is direct. A land party has no way
+to follow a boat offshore. Both sets also ended with fewer
+land losses and more enemy land deaths in total. The outcomes
+give six wins and four losses either way, with 22 time limits.
+There is no evidence here of a higher win rate or of more
+reliable attacks on miners. Approaching a busy coast and
+choosing when to attack the town still need separate checks.
+
+## Replaying the full games
+
+Use the second set of 16 saves above, `d2a10c3159`,
+the `save298` runner, and `set_base 1bf0016232`.
+Use [score_pair](CLASSIC_REPAIRS_AND_STORAGE.md#reproduction)
+to score both sets at the common cutoff. `dryraid` changes only
+the target check in this first set.
+
+```bash
+seeds=({729..744})
+for seed in "${seeds[@]}"; do
+    play_pressure "$work/saves" dryraid "$seed" "$((1+seed%2))" 9000
+done
+score_pair "$work/saves" selfplan dryraid walkland --module army.lua
+```
+
+For the new maps, set `exe` to the release build at `e362e762cc`.
+Use its installation and the scripts with member logging on both
+sides. The [member report](../tools/classic_ai/pilots/recovery/raid_parties.py)
+reads the full logs through the last common sample.
+
+```bash
+runner=$work/run299
+mkdir "$runner"
+git archive e362e762cc data/ai data/db data/lang tools | tar -xf - -C "$runner"
+set_base c497ad81fa
+seeds=({745..760})
+for seed in "${seeds[@]}"; do
+    seat=$((1+seed%2))
+    play_pressure "$work/saves" selfplan "$seed" "$seat" 9000 2700000
+    play_pressure "$work/saves" crosscrew "$seed" "$seat" 9000
+done
+score_pair "$work/saves" selfplan crosscrew crosslands --module army.lua
+python3 -I "$p/raid_parties.py" --scores "$work/crosslands.csv" \
+    "$work/saves/selfplan" "$work/saves/crosscrew" >"$work/crosslands_raid_parties.csv"
+lua tools/classic_ai/raid_targets_tests.lua "$work/scripts/crosscrew/classic_lua/army.lua"
+```
+
+## How the 750 raids separated
+
+A [replay from minute 45](classic_pressure_coasttargets.csv)
+reproduced the first 6,394 saved-game ticks for the changed seat
+through minute 136. [The destination records](classic_pressure_coasttargets_sights.csv)
+put group 28 at (33,64) a few seconds after setting out. The
+original target (79,28) was unreachable water. A boat was
+visible there later. With the change the group chose (67,28)
+on land. At 105:15 it could see seven workers near its goal.
+
+Both groups ran into soldiers around (53,49). Each killed
+one citizen. In the control the group killed 20 soldiers and
+lost 16. With the reachable target it killed 11 and lost 13.
+**All 83 fewer citizen kills were on subsequent departures.**
+There was one more group with the new rule, against six more
+in the control. Looking only at the total would suggest that
+aiming at the boat was especially productive. The first fight
+does not support that interpretation.
+
+With the `run299` installation and the 750 save above, run
+the [observers](../tools/classic_ai/pilots/recovery/coastwatch.patch)
+with and without the target rule. The following check compares
+the second observer with the corresponding full game using the
+same alignment as the save verification.
+
+```bash
+games=()
+play_window coastroute 750 1 45 136 coastwatch crosssight
+results coasttargets
+python3 -I "$p/raid_parties.py" --sites "${games[@]}" >"$work/coasttargets_sights.csv"
+python3 -I - "$work/saves/crosscrew/750" "$work/coastroute/crosssight/750" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, "tools")
+import sim_oracle as sim
+a, b = (sim.tick_lines(Path(p) / "ticks") for p in sys.argv[1:])
+status, detail = sim.load_difference(a, b, int(b[-1][1]["ms"]))
+assert status == "ok", detail
+print(detail)
+PY
+```

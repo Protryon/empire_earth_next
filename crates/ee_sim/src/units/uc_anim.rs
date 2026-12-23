@@ -5,7 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::animate::{animate as animate_clock, EeUnitsAnimateIn};
 use crate::units::rec::UnitRef;
 use crate::units::turret::{turn_turrets as turn, EeUnitsTurretsIn};
@@ -113,21 +113,23 @@ impl AnimationSnapshot {
     }
 
     fn for_tick(
-        graphics: &crate::geom::graphic_store::GraphicLibrary,
+        graphics: &crate::geom::graphic_store::GraphicTable,
         mut sample: impl FnMut() -> Self,
     ) -> EeUnitsAnimateIn {
         let mut before = sample();
         if let Some(model) = before.model {
             // Freeze the clock before the first lookup. A missing graphic
             // retries against the live model, state and pause flag.
-            if let Some(input) = graphics.with_fields(model, |graphic| before.input(graphic)) {
+            if let Some(input) = graphics.fields(model).map(|graphic| before.input(graphic)) {
                 return input;
             }
             before = sample();
         }
         let mut input =
             EeUnitsAnimateIn { state: before.input.state, paused: before.input.paused, ..Default::default() };
-        graphics.with_fields(before.fallback_model, |graphic| apply_animation_model(&mut input, graphic));
+        if let Some(graphic) = graphics.fields(before.fallback_model) {
+            apply_animation_model(&mut input, graphic);
+        }
         // Foundation and retry paths read the clock after graphics.
         sample().complete_late(&mut input);
         input
@@ -245,12 +247,14 @@ fn attack_model(
         |target| {
             let graphic = UnitGraphic::read(target.world, target.unit()?);
             let (state, frame) = graphic.attack_progress()?;
-            Some((target.world.shared.graphics.clone(), graphic.model(), state, frame))
+            Some((target.world.graphics().clone(), graphic.model(), state, frame))
         },
         sim_world,
     )?;
     let mut input = EeUnitsAnimateIn { state, ..Default::default() };
-    graphics.with_fields(model, |graphic| apply_animation_model(&mut input, graphic));
+    if let Some(graphic) = graphics.fields(model) {
+        apply_animation_model(&mut input, graphic);
+    }
     Some((input, frame))
 }
 
@@ -285,7 +289,7 @@ pub fn animate<H: UnitActionHost + ?Sized>(
     let (i, idle) = {
         let world = &*sim_world;
         let mut idle = None;
-        let i = AnimationSnapshot::for_tick(&world.shared.graphics, || {
+        let i = AnimationSnapshot::for_tick(world.graphics(), || {
             let sample = AnimationSnapshot::sample(world, class, row);
             // Only a paused idle loop can require a draw. The model
             // lookup may retry with a different animation.
@@ -376,13 +380,12 @@ pub fn fire_on_attack_frame<H: crate::units::uc_body::TickHost + ?Sized>(
 }
 
 impl super::step::UnitStep<'_> {
-    /// The catalog lookup pins a single immutable layout. It never takes
-    /// the renderer's mutable storage lock or calls the goal under this borrow.
+    /// The goal is never called under this borrow.
     pub(super) fn aim_turrets(self, point: Option<[f32; 2]>) -> Option<GoalId> {
         let unit = self.world.units().get(self.key?)?;
         let class = unit.unit.mUnitClass.and_then(|id| self.world.class(id));
         let handle = super::uu_body::linked_graphic(self.world, unit, class).raw();
-        let row = self.world.shared.graphics.lookup(handle)?;
+        let row = self.world.graphics().lookup(handle)?;
         let mounts = row.turret_mounts();
         if mounts.is_empty() {
             return None;
@@ -449,13 +452,14 @@ impl TurretAim {
                 let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
                     return Self::Point([0.; 2]);
                 };
-                let complex = crate::units::rec::complex_handle_in(world, attack.target);
+                let target = UnitHandle::opt_u64(attack.target);
+                let complex = crate::units::rec::complex_handle_in(world, target);
                 if let Some(target) = crate::units::rec::unit_in(world, complex) {
                     let matrix = &target.physical_model.location.m;
                     Self::Point([matrix[0][3], matrix[1][3]])
                 } else {
                     Self::Point(
-                        crate::units::rec::unit_in(world, attack.target)
+                        crate::units::rec::unit_in(world, target)
                             .map_or([0.; 2], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32]),
                     )
                 }
@@ -674,8 +678,9 @@ fn create_ripples<H: UnitActionHost + ?Sized>(
             {
                 let world = &mut *sim_world;
                 let frame = world.units().get_by_handle(unit).map_or(0, |u| u.physical_model.frame);
+                let models = world.graphics().models();
                 for tag in remaining.by_ref() {
-                    let location = model.apply_point(world.shared.models.tag_chain(tag, frame).offset());
+                    let location = model.apply_point(models.tag_chain(tag, frame).offset());
                     let xy = [floor(location.x) as i32, floor(location.y) as i32];
                     let ground = super::uc_body::placement_tile(world, xy).map_or(0., |(_, tile)| tile.height());
                     let Some(at) = ripple(location, ground) else { continue };
@@ -941,9 +946,9 @@ pub(super) fn region(world: &mut crate::World, simple: u64, add: bool) {
     let Some(table) = world.map_mut().and_then(|map| map.unit_regions_mut()) else { return };
     let [x, y] = tile.map(|axis| axis.wrapping_div(table.size()) as u32);
     if add {
-        table.add(x, y, complex)
+        table.add(x, y, UnitHandle::from_u64(complex))
     } else {
-        table.remove(x, y, complex)
+        table.remove(x, y, UnitHandle::from_u64(complex))
     }
 }
 

@@ -327,10 +327,10 @@ fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
     let f = crate::world::view_tests::fixture(sim_world);
     write_world(|world| {
         let handle = f.soldier_addr as u64;
-        assert_eq!(tile_physics_checksum(world, 0), 0);
-        assert_eq!(tile_physics_checksum(world, handle), soldier_checksum());
+        assert_eq!(tile_physics_checksum(world, None), 0);
+        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), soldier_checksum());
         world.units_mut().get_mut(f.soldier_id).unwrap().rts.mObjectKind.mValue = 1;
-        assert_eq!(tile_physics_checksum(world, handle), 0);
+        assert_eq!(tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(handle)), 0);
     });
 }
 
@@ -685,7 +685,7 @@ fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
     });
     let handle = world.register_unplaced_player(player);
     let mut record = Record::payload(tag(b"SMEW"));
-    effect_players(&mut record, &world, &[None, crate::ids::PlayerHandle::from_u64(handle)]);
+    effect_players(&mut record, &world, &[None, Some(handle)]);
     let values = words(&record);
     assert_eq!(&values[..3], &[2, 0, 1]);
     // Player result and flags, then one enemy word per slot precede the counts.
@@ -764,7 +764,7 @@ fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
     let (handle, manager, pending) = write_world(|world| {
         let mut player = Box::new(crate::world::Player::new());
         player.saved.mResourceCaps[0] = 72;
-        let handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+        let handle = world.register_unplaced_player(player);
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let pending = store.new_element(ScenarioElementKind::Effects);

@@ -112,7 +112,7 @@ fn dialog_key() -> usize {
 }
 
 /// The receiving HUD can outlive the simulation that published its dialog.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct QueuedDialog {
     pub message: Arc<EESMDialogMessage>,
     pub worker: std::sync::Weak<crate::physics::EePhysicsObject>,
@@ -265,6 +265,23 @@ pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
     UI.owner()
 }
 
+/// Says in the game's log that `what`, which only the UI thread has, was used on another thread: that thread finds
+/// it empty.
+pub(crate) fn check_ui_thread(what: &str) {
+    if let Some(thread) = ui().and_then(|ui| ui.mThread.clone()).filter(|thread| !thread.is_current()) {
+        let current = std::thread::current();
+        let line = wrong_thread(what, current.name(), thread.id());
+        ee_base::error::debug_out_str(&line);
+        eprintln!("{line}");
+        debug_assert!(false, "{what} belongs to the UI thread");
+    }
+}
+
+fn wrong_thread(what: &str, name: Option<&str>, ui: Option<std::thread::ThreadId>) -> String {
+    let id = std::thread::current().id();
+    format!("ERROR: {what} was used on thread {} ({id:?}), not on the UI thread ({ui:?})", name.unwrap_or("unnamed"))
+}
+
 /// Before game objects are initialized and after UI teardown there are
 /// no map choices. Holding a catalog does not keep the UI thread alive.
 pub(crate) fn map_generators() -> ee_sim::rmap::object::GeneratorCatalog {
@@ -281,6 +298,15 @@ pub(crate) fn ui_set_load_progress(fraction: f32) {
     }
     #[cfg(test)]
     let _ = fraction;
+}
+
+/// Wait until the interface has handled every signal posted so far, up to `timeout_ms` -> whether it has.
+pub(crate) fn wait_for_queue(timeout_ms: u32) -> bool {
+    let Some(rec) = ui() else { return false };
+    let Some(done) = &rec.mMessageQueueDone else { return false };
+    done.reset();
+    UiSignal::QueueDone.post_to(&rec);
+    done.wait_timeout(timeout_ms)
 }
 
 pub(crate) fn ui_set_loading_text(id: i32) {
@@ -467,22 +493,6 @@ pub(crate) fn start_loading_message(in_editor: bool) -> u32 {
     }
 }
 
-/// `SetLoadProgress`'s last percentage (0x565370).
-static LAST_LOAD_PERCENT: AtomicU32 = AtomicU32::new(0);
-
-/// `SetLoadProgress(fraction)`: the percentage (the fraction clamped to [0, 1], times 100, truncated) and whether
-/// the others are told (a new 20 percent step), the last percentage updated.
-pub(crate) fn load_progress(fraction: f32) -> (u32, bool) {
-    let percent = (fraction.clamp(0.0, 1.0) * 100.0) as u32;
-    let last = LAST_LOAD_PERCENT.swap(percent, Ordering::Relaxed);
-    (percent, last / 20 < percent / 20)
-}
-
-#[cfg(test)]
-pub(crate) fn reset_load_progress() {
-    LAST_LOAD_PERCENT.store(0, Ordering::Relaxed);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,6 +510,16 @@ mod tests {
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mLocalPlayer), 2 * p + l);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, _reserved_icon), 2 * p + 2 * l + 2);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mIsQuitting), 2 * p + 2 * l + 3);
+    }
+
+    #[test]
+    fn a_wrong_thread_is_named_in_the_log() {
+        let ui = std::thread::current().id();
+        let spawned = std::thread::Builder::new().name("net".into());
+        let line = spawned.spawn(move || wrong_thread("the save", std::thread::current().name(), Some(ui)));
+        let line = line.unwrap().join().unwrap();
+        assert!(line.starts_with("ERROR: the save was used on thread net ("), "{line}");
+        assert!(line.contains(&format!("{ui:?}")), "{line}");
     }
 
     #[test]
@@ -707,13 +727,13 @@ mod tests {
 
     #[test]
     fn load_progress_clamps_and_steps() {
-        reset_load_progress();
-        assert_eq!(load_progress(-1.0), (0, false));
-        assert_eq!(load_progress(0.19), (19, false));
-        assert_eq!(load_progress(0.2), (20, true));
-        assert_eq!(load_progress(0.39), (39, false));
-        assert_eq!(load_progress(2.0), (100, true));
-        assert_eq!(load_progress(0.5), (50, false));
-        assert_eq!(load_progress(0.61), (61, true));
+        let ui = crate::ui_runtime::ui_posts::UiRegistration::default();
+        assert_eq!(ui.load_progress(-1.0), (0, false));
+        assert_eq!(ui.load_progress(0.19), (19, false));
+        assert_eq!(ui.load_progress(0.2), (20, true));
+        assert_eq!(ui.load_progress(0.39), (39, false));
+        assert_eq!(ui.load_progress(2.0), (100, true));
+        assert_eq!(ui.load_progress(0.5), (50, false));
+        assert_eq!(ui.load_progress(0.61), (61, true));
     }
 }

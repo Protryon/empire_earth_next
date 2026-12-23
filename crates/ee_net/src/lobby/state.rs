@@ -52,11 +52,6 @@ impl Connection {
             _ => None,
         }
     }
-
-    /// Whether a session is held: an account's, or a LAN game's.
-    pub fn in_session(&self) -> bool {
-        self.account().is_some() || self.lan_member().is_some()
-    }
 }
 
 /// The room the player is in.

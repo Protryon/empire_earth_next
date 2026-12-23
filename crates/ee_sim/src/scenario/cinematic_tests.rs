@@ -1,6 +1,7 @@
 //! The cinematics and the round's dialog statements as streams over a recording round.
 
 use super::*;
+use crate::ids::UnitHandle;
 use crate::scenario::fields::EeScenarioTriggerFields;
 use crate::scenario::{lists::ScenarioElementKind, store::ScenarioManager};
 struct Fixture {
@@ -229,7 +230,7 @@ fn published_player(
     player: &mut crate::world::Player,
 ) -> crate::world::view_tests::FakeWorld {
     let mut scene = crate::world::view_tests::FakeWorld::default();
-    scene.rts.mPlayers[1] = world.name_player(player) as usize;
+    scene.rts.mPlayers[1] = world.name_player(player).raw();
     scene.rts.mNumPlayers = 2;
     scene
 }
@@ -312,7 +313,7 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
         links.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw),
     );
     let (old, handle) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_raw_mut(selected).unwrap().units.push(handle);
+    world.groups_mut().get_raw_mut(selected).unwrap().units.push(UnitHandle::from_u64(handle).unwrap());
     let mut pending = None;
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_some());
     assert!(pending.is_some());
@@ -323,12 +324,12 @@ fn selection_copy_resumes_the_original_pair_and_reads_fresh_members() {
     // the already selected pair, reading the source after that callback.
     world.units_mut().remove(old);
     let (added, member) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-    world.groups_mut().get_raw_mut(active).unwrap().units.push(member);
+    world.groups_mut().get_raw_mut(active).unwrap().units.push(UnitHandle::from_u64(member).unwrap());
     let _previous = world.set_player(slot, Box::new(Player::new()));
     world.initialize_player_groups(slot);
     assert!(Transition::new(&mut world, id, None).copy_selection(1, &mut pending).is_none());
     assert!(pending.is_none());
-    assert_eq!(world.groups().get_raw(selected).unwrap().units, [member]);
+    assert_eq!(world.groups().get_raw(selected).unwrap().units, UnitHandle::known([member]));
     assert_eq!(world.units().holders(added), Some(2));
     let next = world.player(slot).unwrap().objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw);
     assert!(world.groups().get_raw(next).unwrap().units.is_empty());

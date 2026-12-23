@@ -74,6 +74,7 @@ local function list(f, player)
     return ids
 end
 ai = {
+    me = function() return 1 end,
     keys=keys, time=function() return view.time end,
     unit=function(id)
         local u = units[id]

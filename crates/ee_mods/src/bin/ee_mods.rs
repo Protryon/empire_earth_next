@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::rc::Rc;
+use std::sync::Arc;
 
 struct Command {
     mods: PathBuf,
@@ -82,13 +82,13 @@ fn main() -> ExitCode {
     };
     let db = c.db.clone();
     let base: Source =
-        Rc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| fs::read(db.join(format!("{name}.{ext}"))).ok()));
+        Arc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| fs::read(db.join(format!("{name}.{ext}"))).ok()));
     let texts = game_texts(&c.strings);
     let mut options = Options {
         mods: c.mods.clone(),
         order: Vec::new(),
         language: strings::ENGLISH,
-        game_text: Rc::new(move |id| texts.get(&id).cloned()),
+        game_text: Arc::new(move |id| texts.get(&id).cloned()),
         media: c.media.clone(),
         skip_unsupported: c.skip_unsupported,
     };

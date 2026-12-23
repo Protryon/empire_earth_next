@@ -43,7 +43,7 @@ impl Session {
         player.buckets[5].first = handle as usize;
         player.buckets[5].count = 1;
         world.set_player(slot, player);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mTickSeconds: 0.5, ..world.saved_physics() });
         let store = world.scenario_mut();
         let manager = store.new_manager();
         let object = store.new_element(Objects);
@@ -902,7 +902,7 @@ fn task_orders_validate_before_drawing_then_move_the_installed_group() {
             let groups = world.player(slot).unwrap().group_lists.as_ref().unwrap();
             assert_eq!(groups.pending.len(), 1);
             let group = world.groups().get(groups.pending[0]).unwrap();
-            assert_eq!(group.units, [world.units().handle_of(s.key).unwrap()]);
+            assert_eq!(group.units, [world.units().key_of(s.key).unwrap()]);
             let plan = &world.goals().get(group.goal).unwrap().state;
             if action == 7 {
                 assert!(matches!(plan, GoalKind::Explore(_)));
@@ -1133,7 +1133,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
                 obj.mFields.mAttributeMin = 10;
                 obj.mFields.mAttributeMax = 11;
             }
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.saved_physics() });
         });
         let apply = |s: &mut Session| {
             s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
@@ -1161,7 +1161,7 @@ fn creation_handles_range_plus_nature_and_all_possible_human_owners() {
         s.owner.inspect(|world| {
             let player = world.player(destination).unwrap();
             let saved = SavedUnitId::from_parts(destination, 7).raw();
-            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
             assert_eq!(unit.rts.mPlayer, Some(destination));
             assert_eq!(unit.rts.mTile, Some(TilePos::new(4, 5)));
             assert_eq!(world.upgrade(player.objects.upgrades[id as usize]).unwrap().fields.mRange, 6.);
@@ -1258,7 +1258,7 @@ fn nature_creates_simple_blocking_mines_and_food_with_their_resource_amounts() {
         s.owner.inspect(|world| {
             let player = world.player(slot).unwrap();
             let saved = SavedUnitId::from_parts(slot, 6).raw();
-            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
             assert_eq!(unit.rts.mPlayer, Some(slot));
             assert_eq!(unit.unit.mComplexUnit, None);
             assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
@@ -1291,7 +1291,7 @@ fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
         obj.mFields.mIsSelectOnMap = true;
         obj.mFields.mClass = 0;
         obj.mUnits.items = vec![saved(4), saved(5), saved(6), saved(7)];
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.saved_physics() });
     });
     let apply = |s: &mut Session| {
         s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world))
@@ -1315,7 +1315,7 @@ fn stored_land_copies_keep_their_selection_and_skip_expired_and_dead_members() {
         let player = world.player(slot).unwrap();
         assert_eq!(player.rts.mNextUniqueID, 10);
         for seq in 7..10 {
-            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved(seq)).unwrap();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved(seq)).unwrap();
             assert_eq!(unit.rts.mPlayer, Some(slot));
             assert_eq!(unit.unit.mUnitClass, Some(ClassId::new(31)));
             assert!(unit.rts.mTile.is_some());
@@ -1368,7 +1368,7 @@ fn loaded_creation_distinguishes_none_off_map_and_an_empty_placement_search() {
             assert_eq!(player.rts.mNextUniqueID, 7 + count);
             assert_eq!(created.len(), count as usize);
             for &saved in created {
-                let u = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+                let u = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
                 assert_eq!((u.rts.mTileX, u.rts.mTileY), (-10000, -10000));
                 assert!(u.rts.mTile.is_none());
                 // Linked RTS units keep a chain node even without a map tile.
@@ -1433,7 +1433,7 @@ fn near_creation_reuses_stored_sight_or_rebuilds_an_adjacent_selection() {
         s.owner.inspect(|world| {
             let player = world.player(slot).unwrap();
             let saved = SavedUnitId::from_parts(slot, 7).raw();
-            let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+            let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
             let tile = unit.rts.mTile.unwrap();
             if mode == 2 {
                 assert_eq!(tile.x.abs_diff(3).max(tile.y.abs_diff(4)), 1);
@@ -1475,7 +1475,7 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
         f.set_anchor(4, 5);
         f.mSelectMode = 1;
         store.element_mut(s.object).unwrap().as_object_mut().unwrap().mUnits.items.clear();
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.shared.clock.saved() });
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 4000, ..world.saved_physics() });
         world.areas_mut().alloc(EeAStarCmTable::Continents).1
     });
     let apply = |s: &mut Session, continents: Option<&EeAStarCmRecord>| {
@@ -1516,7 +1516,7 @@ fn continent_creation_requires_the_installed_sparse_area_before_drawing() {
     s.owner.inspect(|world| {
         let player = world.player(slot).unwrap();
         let saved = SavedUnitId::from_parts(slot, 7).raw();
-        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
         assert_eq!(unit.rts.mTile, Some(TilePos::new(4, 5)));
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
     });
@@ -1812,7 +1812,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
             let mut sets = vec![DbUnitSet::default(); 55];
             sets[54].mID = 54;
             ReplaceSets(&sets).apply_in(world);
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..world.shared.clock.saved() });
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 12345, ..world.saved_physics() });
         });
     }
     if span == 2 {
@@ -1863,7 +1863,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
         assert_eq!(player.rts.mNextUniqueID, 7);
         assert!(player.lists.as_deref().unwrap()[PlayerList::Pending].is_empty());
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [saved]);
-        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
         assert_eq!(unit.unit.mUnitClass, Some(class_id));
         if building {
             assert_eq!(unit.complex.mRegenerationTimer, 1000);
@@ -1930,7 +1930,7 @@ fn create_unit_in(mut s: Session, id: u16, category: ee_sim::unit_ids::EEUnitCat
     apply(&mut s, lock).unwrap();
     s.owner.inspect(|world| {
         let player = world.player(slot).unwrap();
-        let unit = ee_sim::units::player_units::player_unit_in(world, player.as_handle(), saved).unwrap();
+        let unit = ee_sim::units::player_units::player_unit_in(world, player.handle(), saved).unwrap();
         assert!(unit.complex.mIsLocked);
     });
     s
@@ -2041,7 +2041,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         world.set_player(target, player);
         world.initialize_player_groups(target);
         let from = world.player(PlayerId::new(1).unwrap()).unwrap();
-        let handle = player_unit_in(world, from.as_handle(), saved).unwrap().as_handle();
+        let handle = player_unit_in(world, from.handle(), saved).unwrap().as_handle();
         let health = world.class(class).unwrap().fields.mHitPoints;
         let source = world.units_mut().get_by_handle_mut(handle).unwrap();
         source.unit.mHitPoints = health / 2;
@@ -2080,7 +2080,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         // simulation must reject the entire transfer before consuming an ID.
         let handle = s.owner.update(|world| {
             let slot = PlayerId::new(1).unwrap();
-            let handle = player_unit_in(world, world.player_handle(slot), saved).unwrap().as_handle();
+            let handle = player_unit_in(world, world.player_key(slot).unwrap(), saved).unwrap().as_handle();
             assert!(world.map_mut().unwrap().tile_mut(4, 5).unwrap().remove_unit_raw(handle));
             handle
         });
@@ -2127,7 +2127,7 @@ fn assert_transfer(id: u16, category: ee_sim::unit_ids::EEUnitCategory, rebuild:
         assert_eq!(world.scenario().element(other).unwrap().as_object().unwrap().mUnits.items, [saved]);
         assert_eq!(world.scenario().element(s.object).unwrap().as_object().unwrap().mUnits.items, [replacement]);
         let owner = world.player(target).unwrap();
-        let unit = player_unit_in(world, owner.as_handle(), replacement).unwrap();
+        let unit = player_unit_in(world, owner.handle(), replacement).unwrap();
         assert_eq!(unit.rts.mPlayer, Some(target));
         assert_eq!(unit.unit.mUnitClass, Some(class));
         assert_eq!(unit.rts.mTile, Some(TilePos::new(3, 4)));
@@ -2423,7 +2423,7 @@ fn area_graphics_use_the_same_draws_and_cache_with_or_without_presentation() {
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), 91);
     s.owner.update(|world| {
         install_task_map(world);
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 123, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 123, ..world.saved_physics() })
     });
     fire(&mut s, weather).unwrap();
     assert_eq!(s.owner.inspect(|world| world.gameplay_seed()), 91);
@@ -2482,7 +2482,7 @@ fn continent_graphics_refresh_the_area_from_the_explicit_round_input() {
     });
     let weather = s.schedule(graphic_effect(2, true));
     s.owner.update(|world| {
-        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 42, ..world.shared.clock.saved() })
+        world.install_legacy_physics(EeUnitsPhysicsSaved { mCurrentTick: 42, ..world.saved_physics() })
     });
     assert_eq!(
         s.owner.update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, weather, false, &mut 0., sim_world)),
@@ -2655,7 +2655,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             let handle = unit.as_handle();
             let map = world.map_mut().unwrap();
             map.init_unit_regions(1, 8);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
             let store = world.scenario_mut();
             let id = store.new_element(Areas);
             store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
@@ -2730,12 +2730,12 @@ fn cinematic_entry_clears_both_live_selections_and_preserves_saved_groups() {
         world.initialize_player_groups(slot);
         world.units_mut().get_mut(s.key).unwrap().rts.mIsValid = true;
         let p = world.player(slot).unwrap();
-        (p.as_handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().handle_of(s.key).unwrap())
+        (p.handle(), p.objects.mActiveGroup, p.objects.mGroups[3], world.units().key_of(s.key).unwrap())
     });
     let mut groups = GameGroups::for_owner(&s.owner);
     s.owner.update(|sim_world| group_obj::add(&mut groups, active.unwrap(), member, sim_world));
     s.owner.update(|sim_world| group_obj::add(&mut groups, saved.unwrap(), member, sim_world));
-    s.owner.update(|sim_world| selection::update_selection(&mut groups, player, member, false, sim_world));
+    s.owner.update(|sim_world| selection::update_selection(&mut groups, player, Some(member), false, sim_world));
     s.owner.update(|sim_world| group_obj::copy_player_selection(&mut groups, player, sim_world));
     let verify = |empty| {
         s.owner.inspect(|world| {
@@ -2799,7 +2799,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             // the creation effect's ID collision preflight.
             w.player_mut(slot).unwrap().buckets[5] = Default::default();
             w.units_mut().remove(s.key).unwrap();
-            let actor = player_unit_in(w, w.player_handle(slot), saved).unwrap().as_handle();
+            let actor = player_unit_in(w, w.player_key(slot).unwrap(), saved).unwrap().as_handle();
             if category == kUnitCategoryAirplane {
                 let cx = &mut w.units_mut().get_by_handle_mut(actor).unwrap().complex;
                 cx.mFlightTime -= 23;
@@ -2845,7 +2845,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
         });
         archive.install(&mut dest).unwrap();
         archive.restore(&mut dest).unwrap();
-        let unit = player_unit_in(&dest, dest.player_handle(slot), saved).unwrap();
+        let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap();
         assert_eq!(dest.units().pooled_handles().contains(&unit.as_handle()), !heap);
         assert_eq!(unit.complex, expected);
         assert_eq!(unit.physical_model.location, pose);
@@ -2858,7 +2858,7 @@ fn checkpoint_installs_scenario_aircraft_and_charges_only_their_own_controller_o
             dest.atcs_mut().get_mut(key).unwrap().used_cargo = 3;
         }
         assert_eq!(UnitArchive::capture(&dest).unwrap().encode().unwrap(), bytes);
-        let unit = player_unit_in(&dest, dest.player_handle(slot), saved).unwrap().as_handle();
+        let unit = player_unit_in(&dest, dest.player_key(slot).unwrap(), saved).unwrap().as_handle();
         let units = dest.units_mut();
         units.get_by_handle_mut(unit).unwrap().complex.mInitialContactLocation.x = 45.;
         units.remove_by_handle(unit).unwrap();
@@ -2898,8 +2898,18 @@ fn town_patrol_retains_the_town_hold_and_checks_its_stable_id_before_install() {
     let player = source.player_handle(slot);
     let manager = source.scenario_mut().new_manager();
     let owner = WorldStore::new(source);
-    owner.update(|sim_world| refresh_town_groups_in(&owner, player, sim_world));
-    owner.update(|sim_world| ee_sim::units::player_units::add_pending_units(&owner, player, false, true, sim_world));
+    owner.update(|sim_world| {
+        refresh_town_groups_in(&owner, ee_sim::ids::PlayerHandle::from_u64(player).unwrap(), sim_world)
+    });
+    owner.update(|sim_world| {
+        ee_sim::units::player_units::add_pending_units(
+            &owner,
+            ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
+            false,
+            true,
+            sim_world,
+        )
+    });
     owner.update(|sim_world| ee_sim::app::active::flush_scenario(&owner, manager, sim_world));
     owner.update(|sim_world| ee_sim::app::active::update_active_units(&owner, sim_world));
     let bytes = owner.inspect(|world| {
@@ -2962,7 +2972,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             // restore the archive itself will populate the region index.
             map.init_unit_regions(2, 4);
             if let Some(ship) = ship {
-                map.unit_regions_mut().unwrap().add(0, 1, ship);
+                map.unit_regions_mut().unwrap().add(0, 1, ee_sim::ids::UnitHandle::from_u64(ship));
             }
             for x in 0..8 {
                 for y in 0..8 {
@@ -3071,8 +3081,15 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // Patrol creation queues the marker units. Finish the player pass to
     // assign saved IDs and release the pending holds before checkpointing.
     let player = s.owner.inspect(|w| w.player_handle(slot));
-    s.owner
-        .update(|sim_world| ee_sim::units::player_units::add_pending_units(&s.owner, player, false, true, sim_world));
+    s.owner.update(|sim_world| {
+        ee_sim::units::player_units::add_pending_units(
+            &s.owner,
+            ee_sim::ids::PlayerHandle::from_u64(player).unwrap(),
+            false,
+            true,
+            sim_world,
+        )
+    });
     s.owner.update(|sim_world| ee_sim::app::active::flush_scenario(&s.owner, s.round.victory.manager, sim_world));
     s.owner.update(|sim_world| ee_sim::app::active::update_active_units(&s.owner, sim_world));
     let inspect = |w: &World| {
@@ -3083,7 +3100,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
         assert!(groups.pending.is_empty());
         assert_eq!(groups.running.len(), 1);
         let group = w.groups().get(groups.running[0]).unwrap();
-        assert_eq!(group.units, [unit.as_handle()]);
+        assert_eq!(group.units, [unit.key().unwrap()]);
         let route = patrol::group_in(w, group.goal);
         assert_eq!(patrol::group_in(w, member), route);
         assert_eq!(player.lists.as_deref().unwrap()[PlayerList::Patrols], [route]);
@@ -3112,7 +3129,12 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
     // On arrival at the first point the patrol step reads the active script
     // command to decide whether to advance. Save before that step runs.
     s.owner.update(|sim_world| {
-        start_action(&mut Game::for_owner(&s.owner), actor, kActionGetNextPatrolPoint as i64, sim_world)
+        start_action(
+            &mut Game::for_owner(&s.owner),
+            ee_sim::ids::UnitHandle::from_u64(actor),
+            kActionGetNextPatrolPoint as i64,
+            sim_world,
+        )
     });
     assert_eq!(s.owner.inspect(command), Some(kActionGetNextPatrolPoint as u32));
     let bytes = s.owner.inspect(|w| UnitArchive::capture(w).unwrap().encode().unwrap());
@@ -3240,7 +3262,7 @@ fn walk_patrol(
     }
     let tick = |store: &Rc<WorldStore>| {
         store.update(|world| {
-            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.shared.clock.saved() })
+            world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 1, ..world.saved_physics() })
         });
         assert!(advance(store, Inputs::default()).unwrap().is_some());
         let goal = store.inspect(|w| {

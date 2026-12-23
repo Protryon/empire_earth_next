@@ -1,0 +1,47 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4251,5 +4251,5 @@
+ -- hit points x attack of seen or remembered records (towers / tower_k); ids: seen units, recs: memory records
+ local function foe_strength(recs, tower_k)
+-    local s = 0
++    local s, strongest = 0, 0
+     for _, m in ipairs(recs) do
+         local c = ai.class(m.type)
+@@ -4259,9 +4259,10 @@
+             if m.category == "building" or m.building then
+                 v = v // tower_k
++                strongest = math.max(strongest, v)
+             end
+             s = s + v
+         end
+     end
+-    return s
++    return s, strongest
+ end
+
+@@ -4501,6 +4502,24 @@
+         towers[#towers + 1] = {type = m.type, hp = m.hp, building = true}
+     end
+-    local tower_foe = foe_strength(towers, o.tower_k)
++    local tower_foe, top = foe_strength(towers, o.tower_k)
+     local ahead = own * 100 >= (army_foe + tower_foe) * o.ratio
++    -- Measure the units leaving for the edge of town. Use twice the
++    -- strongest remembered defense to bound the cost of fighting two.
++    if not ahead and top > 0 and view.era >= ERA.dark and view.epoch >= (e.epoch or 0) + 2
++            and view.threat_strength == 0 and G.role(a, "raid") == nil then
++        local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
++        local n = math.min(o.max, #ids - keep)
++        if n == o.max then
++            local cols = ai.get(ids, {"hp", "attack"})
++            local ready = 0
++            for k = 1, n do
++                ready = ready + (cols.hp[k] or 0) * (cols.attack[k] or 0)
++            end
++            if ready * 100 >= (army_foe + 2 * top) * o.ratio then
++                ahead = true
++                print(string.format("classic_lua push.edge ready=%d top=%d all=%d", ready, top, tower_foe))
++            end
++        end
++    end
+     if view.time % 60000 < o.check_ms then
+         print(string.format("classic_lua army.push look n=%d own=%d army=%d towers=%d ratio=%d cit=%d/%d epoch=%d/%d%s",

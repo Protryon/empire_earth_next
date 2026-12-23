@@ -1,5 +1,5 @@
 //! The graphics thread object's own bodies (was EEGraphics.cpp): the frame's start and end under the world lock of
-//! the frame lock mode, the game's graphics messages, the surfaces' restore and the screenshot's file. The object's
+//! the frame lock mode, the game's graphics messages and the screenshot's file. The object's
 //! members are its record (rts graphics.rs `EeRtsGraphicsFields`, the class folded in LLE/UI round 8); the engine's
 //! bodies are called directly; each other C++ call is a case of EEGraphics.cpp's `EEGraphicsOp`.
 //!
@@ -27,14 +27,6 @@ fn engine_pass(system: &mut System, g: GraphicsId, which: RenderPass) {
     let _ = (system, g, which);
 }
 
-/// A message posted to the graphics object's thread.
-fn post(g: GraphicsId, message: u32) {
-    #[cfg(not(test))]
-    let _ = crate::rts::graphics::post_direct(g, message, (0, 0));
-    #[cfg(test)]
-    let _ = (g, message);
-}
-
 /// EEGraphics::FrameStarting: the frame's data copied under the world lock
 /// (the read lock and the UI's for modes 0 and 1, the write lock for 2 and 3; 1 and 3 keep it until FrameDone).
 #[cfg(not(test))]
@@ -58,12 +50,7 @@ pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell
     let camera = owner.shared().camera.clone();
     camera.set_scene_current(false);
     camera.set_lists_current(false);
-    owner.inspect(std::panic::Location::caller(), |sim_world| {
-        super::ro_views::take_render_snapshot(
-            crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),
-            sim_world,
-        )
-    });
+    owner.inspect(std::panic::Location::caller(), super::ro_views::take_render_snapshot);
     engine_pass(system, g, RenderPass::FrameStarting);
     let mode = lock_mode(g);
     if mode == 0 {
@@ -116,7 +103,6 @@ pub fn ee_gamecpp_gfx_handle_message(
     g: GraphicsId,
     message: u32,
     p1: P,
-    p2: P,
 ) {
     // The UI can be waiting for a pause or queue acknowledgement during
     // an edit: nothing here waits for the World while it is in the queue's
@@ -138,7 +124,7 @@ pub fn ee_gamecpp_gfx_handle_message(
             if !try_release_scene(owner) {
                 // Whoever has the World may wait for a message behind this one.
                 ee_base::plat_core::time::sleep(1);
-                let _ = crate::rts::graphics::post_direct(g, message, (p1, p2));
+                let _ = crate::rts::graphics::post_direct(g, message, (p1, 0));
             }
         }
         0x50b => crate::frame::request_redraw(),
@@ -158,26 +144,9 @@ pub fn ee_gamecpp_gfx_handle_message(
         }
         _ => {
             #[cfg(not(test))]
-            crate::rts::graphics::handle_message_direct(g, message, p1, p2);
-            #[cfg(test)]
-            let _ = p2;
+            crate::rts::graphics::handle_message_direct(g, message, p1);
         }
     }
-}
-
-/// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the UI redrawn (two more redraws posted); the
-/// restore's result. (The renderer draws the pointer each frame: nothing of it to reload.)
-pub fn ee_gamecpp_gfx_restore_surfaces(g: GraphicsId) -> i32 {
-    #[cfg(not(test))]
-    let result = crate::rts::graphics::restore_surfaces_direct(g);
-    #[cfg(test)]
-    let result: i32 = 0;
-    if result == 0 {
-        crate::frame::request_redraw();
-        post(g, 0x50b);
-        post(g, 0x50b);
-    }
-    result
 }
 
 /// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
@@ -210,15 +179,15 @@ fn screenshot(
             break;
         }
     }
-    super::render_to::render_to(owner, &mut capture, session, || super::render_to::render_frame(g));
-    #[cfg(not(test))]
-    {
+    let frame = |interface| super::render_to::render_frame(g, interface);
+    if let Some(picture) = super::render_to::render_to(owner, &mut capture, session, frame) {
+        use ee_render::openformats::screenshot::{save_screenshot, ScreenshotFormat};
         let jpg = super::global_objects::with_settings(|p| p.mTakeJPGScreenshots) || capture.post_game;
-        file.handle().with(|file| {
-            owner.graphics().with_gx(|gx| crate::rts::ge_direct::save_capture(gx, &mut capture, file, jpg))
-        });
+        let format = if jpg { ScreenshotFormat::Jpeg } else { ScreenshotFormat::Bmp };
+        // a screenshot that cannot be written is skipped, as the original's
+        let _ = file.handle().with(|file| save_screenshot(&picture, file, format));
     }
-    capture.complete(id);
+    capture.complete();
 }
 
 #[cfg(test)]
@@ -241,7 +210,7 @@ mod tests {
         let other = session.clone();
         std::thread::spawn(move || {
             let _ready = ready_on_this_thread();
-            ee_gamecpp_gfx_handle_message(owner, &other, g, 0x504, 0, 0);
+            ee_gamecpp_gfx_handle_message(owner, &other, g, 0x504, 0);
             done.send(()).unwrap();
         });
         finished.recv_timeout(std::time::Duration::from_secs(20)).expect("the release waits for the World");
@@ -250,7 +219,7 @@ mod tests {
         // Another test can have the gate for a moment.
         let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
         while scene.started() && std::time::Instant::now() < end {
-            ee_gamecpp_gfx_handle_message(owner, &session, g, 0x504, 0, 0);
+            ee_gamecpp_gfx_handle_message(owner, &session, g, 0x504, 0);
         }
         assert!(!scene.started());
     }

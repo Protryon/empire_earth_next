@@ -117,7 +117,6 @@ pub(crate) fn register_hud(
     assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
     let hud = Box::new(crate::hud::main_form_fields::RustMainGameForm::new(owner, session));
     let key = FormKey::fresh();
-    crate::hud::main_form_fields::register_objects(key.get());
     register_form(key, spec, Some(hud), None);
     key
 }

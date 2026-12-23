@@ -18,17 +18,17 @@ use crate::text::{
 };
 use crate::{fail, generated::specs_gen::FORMAT_VERSION};
 use std::collections::{BTreeMap, HashMap};
-use std::rc::Rc;
+use std::sync::Arc;
 
 /// A table's or rules document's text, by name; None when there is no such text.
-pub type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>>>;
+pub type Reader = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
 /// A listed record: its position (the row's key, or its slot in an epoch block), its mapping (item `at` of the list
 /// `list`) and line.
 #[derive(Clone)]
 struct Placed {
     pos: i64,
-    list: Rc<Node>,
+    list: Arc<Node>,
     at: usize,
     line: i64,
 }
@@ -49,7 +49,7 @@ struct EpochBlock {
 
 /// epochs.yaml's records (a list, or empty) and the blocks placed from them.
 struct Layout {
-    epochs: Rc<Node>,
+    epochs: Arc<Node>,
     blocks: Vec<EpochBlock>,
 }
 
@@ -62,7 +62,7 @@ impl Layout {
 /// A table's text, parsed once: its records list and the records placed at their positions (dbtechtree and epochs:
 /// placed together).
 struct Doc {
-    records: Option<Rc<Node>>,
+    records: Option<Arc<Node>>,
     total: i64,
     rows: Vec<Placed>,
 }
@@ -323,7 +323,7 @@ fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: Vec<Vec<Bytes>>, lines
 /// The records `ats` of a list -> positions in file order: an explicit row must be after the previous explicit one, a
 /// record without one takes the next free position above every explicit row and the count (new rows go above).
 fn place_list<W: Part + ?Sized>(
-    list: &Rc<Node>,
+    list: &Arc<Node>,
     ats: &[usize],
     lines: &[i64],
     total: i64,
@@ -363,7 +363,7 @@ fn place_list<W: Part + ?Sized>(
     Ok(out)
 }
 
-fn place_records(records: Option<&Rc<Node>>, total: i64, where_: &[u8], lines: Option<&[i64]>) -> Res<Vec<Placed>> {
+fn place_records(records: Option<&Arc<Node>>, total: i64, where_: &[u8], lines: Option<&[i64]>) -> Res<Vec<Placed>> {
     let Some(records) = records else { return Ok(Vec::new()) };
     if records.kind != Kind::List {
         fail!(where_, ": must be a list");
@@ -467,7 +467,7 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
             fail!(name, ": unknown directive rows");
         }
     }
-    let records = if t.yaml { take_records(&mut doc).map(Rc::new) } else { Some(Rc::new(csv_list)) };
+    let records = if t.yaml { take_records(&mut doc).map(Arc::new) } else { Some(Arc::new(csv_list)) };
     if t.container == Container::Techtree || t.container == Container::Epochs {
         if let Some(r) = &records {
             if !r.is_missing() && r.kind != Kind::List {
@@ -487,10 +487,10 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
 /// Every table's parsed text, the ids of each and the references between them.
 pub struct Content {
     read: Reader,
-    docs: HashMap<&'static str, Rc<Doc>>,
-    indexes: HashMap<&'static str, Rc<Index>>,
-    layout: Option<Rc<Layout>>,
-    attributes: Option<Rc<HashMap<Vec<u8>, i64>>>,
+    docs: HashMap<&'static str, Arc<Doc>>,
+    indexes: HashMap<&'static str, Arc<Index>>,
+    layout: Option<Arc<Layout>>,
+    attributes: Option<Arc<HashMap<Vec<u8>, i64>>>,
     scratch: Scratch,
     /// The values put into the rules documents (EE-SIM's `--set`); each learns here what became of it.
     pub overrides: Overrides,
@@ -522,14 +522,14 @@ impl Content {
         (self.read)(name)
     }
 
-    fn get_doc(&mut self, t: &'static Table) -> Res<Rc<Doc>> {
+    fn get_doc(&mut self, t: &'static Table) -> Res<Arc<Doc>> {
         if let Some(d) = self.docs.get(t.name) {
             return Ok(d.clone());
         }
         let Some(text) = (self.read)(t.name) else {
             fail!(t.name, ": referenced, but the table has no text form here");
         };
-        let d = Rc::new(parse_doc(t, text)?);
+        let d = Arc::new(parse_doc(t, text)?);
         self.docs.insert(t.name, d.clone());
         Ok(d)
     }
@@ -544,7 +544,7 @@ impl Content {
     }
 
     /// epochs.yaml and dbtechtree.csv placed: every epoch (its position is its key) with its techs in its block.
-    fn get_layout(&mut self) -> Res<Rc<Layout>> {
+    fn get_layout(&mut self) -> Res<Arc<Layout>> {
         if let Some(l) = &self.layout {
             return Ok(l.clone());
         }
@@ -552,7 +552,7 @@ impl Content {
         let tt = table("dbtechtree");
         let de = self.get_doc(te)?;
         let dt = self.get_doc(tt)?;
-        let empty = || Rc::new(Node::collection(Kind::List, 0));
+        let empty = || Arc::new(Node::collection(Kind::List, 0));
         let eps = de.records.clone().filter(|e| e.kind == Kind::List).unwrap_or_else(empty);
         let nodes = dt.records.clone().filter(|n| n.kind == Kind::List).unwrap_or_else(empty);
         let mut index: HashMap<&[u8], usize> = HashMap::new();
@@ -588,7 +588,7 @@ impl Content {
             block.nodes = place_list(&nodes, group, lines, block.slots, &msg!("dbtechtree epoch ", k))?;
         }
         drop(index);
-        let rc = Rc::new(Layout { epochs: eps, blocks });
+        let rc = Arc::new(Layout { epochs: eps, blocks });
         self.layout = Some(rc.clone());
         Ok(rc)
     }
@@ -604,14 +604,14 @@ impl Content {
     }
 
     /// The ids of a table, indexed on first use (the id rules are checked here).
-    pub fn get_index(&mut self, t: &'static Table) -> Res<Rc<Index>> {
+    pub fn get_index(&mut self, t: &'static Table) -> Res<Arc<Index>> {
         if let Some(i) = self.indexes.get(t.name) {
             return Ok(i.clone());
         }
         let mut placed: Vec<Placed> = Vec::new();
         let mut keys: Vec<i64> = Vec::new();
         let mut files: Vec<&str> = Vec::new();
-        let doc: Rc<Doc>;
+        let doc: Arc<Doc>;
         let all: &[Placed] = if t.container == Container::Techtree || t.container == Container::Epochs {
             let layout = self.get_layout()?;
             for (k, block) in layout.blocks.iter().enumerate() {
@@ -669,7 +669,7 @@ impl Content {
             idx.keys.insert(id.clone(), key);
             idx.ids.insert(key, id.clone());
         }
-        let rc = Rc::new(idx);
+        let rc = Arc::new(idx);
         self.indexes.insert(t.name, rc.clone());
         Ok(rc)
     }
@@ -733,7 +733,7 @@ impl Content {
         Ok(out)
     }
 
-    fn attribute_levels(&mut self) -> Res<Rc<HashMap<Vec<u8>, i64>>> {
+    fn attribute_levels(&mut self) -> Res<Arc<HashMap<Vec<u8>, i64>>> {
         if let Some(a) = &self.attributes {
             return Ok(a.clone());
         }
@@ -761,7 +761,7 @@ impl Content {
                 map.insert(a.id.clone(), a.level as i64);
             }
         }
-        let rc = Rc::new(map);
+        let rc = Arc::new(map);
         self.attributes = Some(rc.clone());
         Ok(rc)
     }
@@ -1162,7 +1162,7 @@ impl Content {
     }
 
     /// The ids of a table's listed rows by key (`Index::ids`).
-    pub fn ids(&mut self, table_name: &str) -> Res<Rc<Index>> {
+    pub fn ids(&mut self, table_name: &str) -> Res<Arc<Index>> {
         let Some(t) = find_table(table_name.as_bytes()) else {
             fail!(table_name, ": not a db table with a text form");
         };

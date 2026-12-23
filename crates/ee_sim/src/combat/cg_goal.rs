@@ -33,7 +33,7 @@ pub(crate) mod game {
         store,
         world_views::stats_in,
     };
-    use crate::ids::GoalId;
+    use crate::ids::{GoalId, UnitHandle};
     use crate::units::{cu_body::game::Game, step::UnitStep};
     use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
@@ -41,7 +41,7 @@ pub(crate) mod game {
     #[derive(Clone, Copy)]
     pub(crate) struct GoalConditionCall {
         pub kind: CombatGoal,
-        pub unit: u64,
+        pub unit: Option<UnitHandle>,
         pub event: u32,
         pub goal: Option<GoalId>,
         pub class: Option<crate::ids::UnitClassHandle>,
@@ -50,17 +50,17 @@ pub(crate) mod game {
     #[derive(Clone, Copy)]
     pub(crate) struct GoalStepCall {
         pub kind: CombatGoal,
-        pub unit: u64,
+        pub unit: Option<UnitHandle>,
         pub goal: Option<GoalId>,
     }
 
     struct Context<'a> {
         owner: &'a dyn GameWorld,
         kind: CombatGoal,
-        unit: u64,
+        unit: Option<UnitHandle>,
         class: Option<crate::ids::UnitClassHandle>,
         event: u32,
-        target: u64,
+        target: Option<UnitHandle>,
         ground: Option<[f32; 2]>,
         location: Option<GeTransformation>,
     }
@@ -74,15 +74,15 @@ pub(crate) mod game {
         goal: Option<GoalId>,
         state: GoalRecord<'w>,
         class: Option<crate::ids::UnitClassHandle>,
-        unit: u64,
-        target: u64,
+        unit: Option<UnitHandle>,
+        target: Option<UnitHandle>,
         kind: CombatGoal,
     }
 
     impl LocalConditions for Borrowed<'_> {
         type Surface = crate::units::ucs_impact::PreparedImpact;
         fn surface(&mut self, water: bool) -> Self::Surface {
-            Self::Surface::read(self.state.world, self.class, self.unit, water)
+            Self::Surface::read(self.state.world, self.class, UnitHandle::opt_u64(self.unit), water)
         }
         type Aim = Option<Aim>;
         type Reach = PendingReach;
@@ -101,9 +101,9 @@ pub(crate) mod game {
                     let point = self.state.ground().point();
                     AimAt::Point([point.x, point.y])
                 }
-                FacingCheck::Moving => AimAt::Target(
-                    UnitView::from_world_handle(w, self.target).map_or(0, |u| u.complex_unit_handle_in(w)),
-                ),
+                FacingCheck::Moving => {
+                    AimAt::Target(UnitView::from_world_handle(w, self.target).and_then(|u| u.complex_key_in(w)))
+                }
                 _ => AimAt::Target(self.target),
             };
             let class = UnitView::from_world_handle(w, self.unit)?.class_in(w)?.handle();
@@ -115,8 +115,7 @@ pub(crate) mod game {
         }
         fn seen(&mut self) -> bool {
             let w = self.state.world;
-            let player =
-                UnitView::from_world_handle(w, self.unit).and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
+            let player = UnitView::from_world_handle(w, self.unit).and_then(|u| u.player_in(w)).map(|p| p.key());
             crate::combat::leaves::seen_by_in(w, self.target, Some(player), self.kind == CombatGoal::Heal)
         }
         fn distance_squared(&mut self) -> f32 {
@@ -163,7 +162,12 @@ pub(crate) mod game {
             }
         }
         fn line_blocked(&mut self, sim_world: &crate::World) -> bool {
-            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target, sim_world)
+            crate::units::uu_line::line_blocked_for(
+                self.owner,
+                UnitHandle::opt_u64(self.unit),
+                UnitHandle::opt_u64(self.target),
+                sim_world,
+            )
         }
         fn base(&mut self, sim_world: &mut crate::World) -> i32 {
             match self.kind {
@@ -184,7 +188,11 @@ pub(crate) mod game {
                     sim_world,
                 ),
                 CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::ee_units_cls_base_condition(
-                    self.owner, self.class, self.unit, self.event, sim_world,
+                    self.owner,
+                    self.class,
+                    UnitHandle::opt_u64(self.unit),
+                    self.event,
+                    sim_world,
                 ),
                 CombatGoal::AttackGround | CombatGoal::AttackUnit => {
                     unreachable!("attack goals have no class condition")
@@ -204,7 +212,7 @@ pub(crate) mod game {
 
     struct ActionContext<'a> {
         owner: &'a dyn GameWorld,
-        unit: u64,
+        unit: Option<UnitHandle>,
         goal: Option<GoalId>,
         turn: Option<i32>,
         frames: (i32, i32),
@@ -246,15 +254,11 @@ pub(crate) mod game {
     }
 
     impl GoalConditionCall {
-        fn sample(self, state: GoalRecord<'_>, record: &mut goals::EeCombatConditionIn) -> u64 {
+        fn sample(self, state: GoalRecord<'_>, record: &mut goals::EeCombatConditionIn) -> Option<UnitHandle> {
             let Self { kind, unit, event, .. } = self;
             let w = state.world;
             let target = state.target(kind, unit);
-            let complex = if target == 0 {
-                0
-            } else {
-                UnitView::from_world_handle(w, target).map_or(0, |u| u.complex_unit_handle_in(w))
-            };
+            let complex = UnitView::from_world_handle(w, target).and_then(|u| u.complex_key_in(w));
             store::fill_condition(w, record, kind as i32, unit, event, target, complex);
             record.human = i32::from(
                 w.units()
@@ -293,7 +297,7 @@ pub(crate) mod game {
             if recording.is_some() {
                 crate::combat::capture_units::game::capture_impact(w, w.units().id_of_handle(unit), found);
             }
-            let out = test.resolve(record, found != 0, || {
+            let out = test.resolve(record, found.is_some(), || {
                 w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
             });
             let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)

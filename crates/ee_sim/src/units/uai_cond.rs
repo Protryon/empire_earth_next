@@ -4,7 +4,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::units::cls_condition::{Member, Owner};
 use ee_base::math::um::{floor, lrintf};
 
@@ -19,13 +19,17 @@ impl super::step::UnitStep<'_> {
             )
         };
         let observer = player_for(self.handle);
-        let other = player_for(target);
+        let other = player_for(crate::ids::UnitHandle::from_u64(target));
         if self.world.player_by_handle(other).is_some_and(|p| p.raw_id() != 0) {
-            super::player::with_player_mut_in(self.world, super::player::PlayerLookup::SlotOf(observer), |player| {
-                if player.saved.mCombatState == 0 {
-                    player.saved.mCombatState = 1;
-                }
-            });
+            super::player::with_player_mut_in(
+                self.world,
+                super::player::PlayerLookup::SlotOf(PlayerHandle::from_u64(observer)),
+                |player| {
+                    if player.saved.mCombatState == 0 {
+                        player.saved.mCombatState = 1;
+                    }
+                },
+            );
         }
     }
 }
@@ -233,7 +237,7 @@ impl TargetInput for crate::World {
     }
     fn attack_of(&mut self, target: u64) -> f32 {
         use crate::units::cu_records::RecordQuery;
-        crate::units::cu_records::FloatField::Attack.resolve(self, target)
+        crate::units::cu_records::FloatField::Attack.resolve(self, crate::ids::UnitHandle::from_u64(target))
     }
     fn category(&mut self, unit: u64) -> u32 {
         crate::units::rec::unit_and_class_in(self, unit).and_then(|(_, c)| c).map_or(0, |c| c.fields.mCategory)
@@ -432,8 +436,8 @@ impl super::step::UnitStep<'_> {
             return Departure::Ready(false);
         }
         let id = exiting as u32;
-        let cargo = passenger(world.units(), airport, i64::from(id)).map_or(0, |(_, h)| h);
-        if cargo != 0 {
+        let cargo = passenger(world.units(), airport, i64::from(id)).and_then(|(_, handle)| handle);
+        if cargo.is_some() {
             return Departure::Ready(rec::unit_in(world, cargo).is_some_and(|u| u.complex.mIsClearanceGranted));
         }
         UnitEdit::ExitingUnit(-1).apply_in(world, unit);

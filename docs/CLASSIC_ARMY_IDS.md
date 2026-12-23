@@ -141,3 +141,37 @@ models an upgrade, a transfer to another owner, a dead unit, existing
 aims and the expiry of an alias. It compares membership after the
 old ID stops resolving. [Report tests](../tools/classic_ai/pilots/recovery/army_roster_tests.py)
 cover cutoffs, seat isolation and unrelated raid rosters.
+
+## When an ID changes sides
+
+The ID of a soldier converted by a Priest can resolve to a
+visible enemy. The army already skipped that ID when refreshing
+an upgrade. The shared group code still counted the enemy in
+its head count, center and strength every time it read the
+group. It now checks the owner on each read. A conversion costs
+the original group one member as soon as it observes the change.
+
+We put two stationary Clubmen next to a Priest. At 27,562 ms the
+first Clubman belonged to the Priest's player and the second
+could still see him. The [live test](../tests/ai_units/conversion_group.lua)
+reported two members and zero losses before the change.
+It now reports one member and one loss, and verifies that the
+remaining member alone determines position and strength.
+The [Lua test](../tools/classic_ai/upgrade_group_tests.lua)
+also checks the next read does not count the loss a second time.
+
+Use a release `ee-sim` with the local scripts. The test requires
+both computer seats and explicit fixture spawning. Check for
+the success marker because a script assertion can be logged
+without a failing simulator exit code.
+
+```bash
+EE_AI_TEST_SPAWN=1 EE_AI_NEXT_SCRIPT=conversion_group \
+    python3 -I tools/sim.py --slot conversion-group --exe "$exe" \
+    --ai-scripts tests/ai_units -- --seed 2 --difficulty Hard --engine next \
+    --game-seconds 80 --cheats none --report "$work/conversion.json" \
+    --ai-trace --trace "$work/conversion.trace"
+grep 'conversion.pass' "$work/conversion.trace"
+if grep -q 'next.error' "$work/conversion.trace"; then exit 1; fi
+lua tools/classic_ai/upgrade_group_tests.lua
+```

@@ -6,16 +6,16 @@
 //!
 //! On when `EE_SGVW` names a file (it is replaced). One line per read:
 //!
-//! - `V <op> <a> <b> -> <answer>`: a read view op (`game_view::op`);
-//! - `T <which> <arg> -> "<text>"`: a read view text (`game_view::text`; bytes outside printable ASCII as `\xNN`);
-//! - `C <op> <a> <b> <c> <d> -> <answer>`: a world query recorded by its controller;
+//! - `V <name> <arg> -> <answer>`: a value of `game_view.rs` ([`value`]);
+//! - `T <name> <arg> -> "<text>"`: a text of it ([`text`]; bytes outside printable ASCII as `\xNN`);
+//! - `C <name> <arg> -> <answer>`: a world query recorded by its controller;
 //! - `HK <aircraft> <records>`, `DP <index> <record>`, `PH <record>`, `PR <index> <record>`: the hot keys' unit
 //!   snapshot, the diplomacy form's player, the post-game summary's history and record (their record fills);
 //! - `E <op> <i> <f> -> <i> <f> <answer>`: an editor tab host op among [`EDITOR_WORLD_OPS`] (`ee_screenscpp_sepl`,
 //!   `ee_screenscpp_seun`): its integers and floats before and after, and its answer.
 //!
 //! Each line ends `|L<r><w> t<n>`: the world lock's read and write holds by the reading thread when the read began
-//! (`ee_base::ts::held`), and the thread's number (1 for the first thread that read, and so on). A line equal to the
+//! (`sim_world::held_depths`), and the thread's number (1 for the first thread that read, and so on). A line equal to the
 //! one before it is not repeated: `R <n>` counts its repeats, written before the next different line.
 
 use std::fmt::Write as _;
@@ -74,6 +74,51 @@ pub(crate) fn quote(text: &[u8]) -> String {
     }
     s.push('"');
     s
+}
+
+/// A value the trace writes: a flag as 0 or 1, a number, a float's bits.
+pub(crate) trait TraceValue {
+    fn traced(&self) -> String;
+}
+impl TraceValue for bool {
+    fn traced(&self) -> String {
+        u32::from(*self).to_string()
+    }
+}
+impl TraceValue for u32 {
+    fn traced(&self) -> String {
+        self.to_string()
+    }
+}
+impl TraceValue for i32 {
+    fn traced(&self) -> String {
+        self.cast_unsigned().to_string()
+    }
+}
+impl TraceValue for f32 {
+    fn traced(&self) -> String {
+        self.to_bits().to_string()
+    }
+}
+
+/// The value `read` gives, on the trace as `name` of `arg`.
+pub(crate) fn value<T: TraceValue>(name: &str, arg: u32, read: impl FnOnce() -> T) -> T {
+    let begun = begin();
+    let value = read();
+    if let Some(at) = begun {
+        record(at, &format!("V {name} {arg} -> {}", value.traced()));
+    }
+    value
+}
+
+/// The text `read` gives, on the trace as `name` of `arg`.
+pub(crate) fn text(name: &str, arg: u32, read: impl FnOnce() -> Vec<u8>) -> Vec<u8> {
+    let begun = begin();
+    let text = read();
+    if let Some(at) = begun {
+        record(at, &format!("T {name} {arg} -> {}", quote(&text)));
+    }
+    text
 }
 
 /// The lines so far and the repeat count of the last one.
@@ -215,7 +260,11 @@ mod tests {
 
     #[test]
     fn formats_lines() {
-        assert_eq!(line("V 1 2 3 -> 4", (1, 0), 2), "V 1 2 3 -> 4 |L10 t2");
+        assert_eq!(line("V players 3 -> 4", (1, 0), 2), "V players 3 -> 4 |L10 t2");
+        assert_eq!(
+            [true.traced(), 7u32.traced(), (-1i32).traced(), 1f32.traced()],
+            ["1", "7", "4294967295", "1065353216"]
+        );
         assert_eq!(
             editor_line(39, (&[1, 2, 0, 0], &[0.0, 1.0, 0.0, 0.0]), (&[1, 2, 7, 0], &[0.5, 1.0, 0.0, 0.0]), 7),
             "E 39 [1, 2, 0, 0] [0, 3f800000, 0, 0] -> [1, 2, 7, 0] [3f000000, 3f800000, 0, 0] 7"

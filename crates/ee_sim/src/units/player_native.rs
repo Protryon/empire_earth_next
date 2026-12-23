@@ -4,7 +4,11 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 /// `EEPlayer::RestartTowns` of player `p` in `owner`: every town's `UpdateNearWater`, the last first.
-pub fn restart_towns_in(owner: &dyn crate::world::game_hooks::GameWorld, p: u64, sim_world: &mut crate::World) {
+pub fn restart_towns_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    p: PlayerHandle,
+    sim_world: &mut crate::World,
+) {
     OwnedPlayerAreas { owner, player: p }.roster(
         |roster| {
             super::town_split::restart(roster.world, roster.player);
@@ -24,7 +28,7 @@ use super::player_areas::{
 use super::player_lists::PlayerList;
 use crate::astar::objects::AreaKey;
 use crate::cp::{herd_game, town_game};
-use crate::ids::{AreaRef, GoalId, HerdHandle, TownHandle};
+use crate::ids::{AreaRef, GoalId, HerdHandle, PlayerHandle, TownHandle};
 
 fn contains_tile(world: &crate::World, town: u64, (x, y): (i32, i32)) -> bool {
     crate::astar::cm_host::contains_in(world, town, crate::astar::continent_grid::TilePoint { x, y })
@@ -52,7 +56,7 @@ impl AreaKind {
 /// Player area operations bound to an explicit simulation [`GameWorld`](crate::world::game_hooks::GameWorld).
 pub struct OwnedPlayerAreas<'a> {
     pub owner: &'a dyn crate::world::game_hooks::GameWorld,
-    pub player: u64,
+    pub player: PlayerHandle,
 }
 
 use super::player::PlayerEdit;
@@ -262,7 +266,7 @@ impl Areas for OwnedPlayerAreas<'_> {
         }
     }
     fn create_herd(&mut self, animal: i32, id: u16, sim_world: &mut crate::World) -> u64 {
-        let player = crate::ids::PlayerHandle::from_u64(self.player).expect("registered player");
+        let player = self.player;
         herd_game::new_herd_in(self.owner, player, (animal, id), sim_world)
     }
     fn delete(&mut self, kind: AreaKind, area: u64, sim_world: &mut crate::World) {
@@ -278,7 +282,12 @@ impl Areas for OwnedPlayerAreas<'_> {
         route.apply(self.owner, sim_world);
     }
     fn unpatrol(&mut self, point: u64, sim_world: &mut crate::World) {
-        super::cu_world::set_patrol_group(&mut super::cu_body::game::Game::for_owner(self.owner), point, 0, sim_world);
+        super::cu_world::set_patrol_group(
+            &mut super::cu_body::game::Game::for_owner(self.owner),
+            crate::ids::UnitHandle::from_u64(point),
+            0,
+            sim_world,
+        );
     }
     fn kill(&mut self, point: u64, sim_world: &mut crate::World) {
         super::unit_calls::game::kill_for(self.owner, point, true, false, false, sim_world);

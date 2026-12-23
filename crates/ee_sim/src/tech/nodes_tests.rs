@@ -863,8 +863,8 @@ fn the_record_fills_the_node_and_the_epoch() {
 fn missing_player_cannot_receive_a_scenario_tree_effect() {
     use crate::units::player::PlayerQuery;
     let world = crate::World::new();
-    assert_eq!(PlayerTechnology(1001).read(&world, 0), None);
-    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, 0));
+    assert_eq!(PlayerTechnology(1001).read(&world, None), None);
+    assert!(!LatestEffect { id: 1000, unit_type: 50, kind: 6 }.read(&world, None));
 }
 
 #[test]
@@ -1120,10 +1120,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         let staged_handle = world.register_unplaced_player(staged_box);
         let tf = world.tech_mut().tree_fields_mut(staged_tree);
         tf.mPlayerIndex = 1;
-        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle as usize);
+        tf.mPlayer = HumanPlayerHandle::from_raw(staged_handle.raw());
 
         let key = |handle| crate::ids::PlayerHandle::from_u64(handle).unwrap();
-        (key(live_handle), live_tree, key(staged_handle), staged_tree)
+        (key(live_handle.raw_u64()), live_tree, key(staged_handle.raw_u64()), staged_tree)
     }
 
     let first = TestOwner::new();
@@ -1158,10 +1158,10 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).mIsResearched);
         assert_eq!(w.tech().epoch_title_id(0), 42000);
         // Live player scales reloaded food cost 100 by 1.5 (= 150) for class 1, and class-2 table 50 by 1.5 (= 75).
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 150);
-        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(2, 1.0), 75);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 150);
+        assert_eq!(PreparedCost::in_world(w, live_node, 2).resource(w, 2, 1.0), 75);
         // Staged player in the same slot index uses its own upgrade scale (2.0 -> 200), not the live player's.
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 200);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 200);
         assert_eq!(UpgradeBudget::snapshot_in(w, first_live).unwrap().quote(1, true), (true, 35));
         assert_eq!(UpgradeBudget::snapshot_in(w, first_staged).unwrap().quote(1, true), (true, 35));
         assert!(UpgradePlan::in_world(w, 1).targets.is_some());
@@ -1175,8 +1175,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         assert!(!w.tech().fields(staged_node).mIsResearched);
         assert_eq!(w.tech().epoch_title_id(0), 43000);
         // `second` uses its own catalog (240) and its own live (0.5 -> 120) vs staged (3.0 -> 720) scales.
-        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(2, 1.0), 120);
-        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(2, 1.0), 720);
+        assert_eq!(PreparedCost::in_world(w, live_node, 1).resource(w, 2, 1.0), 120);
+        assert_eq!(PreparedCost::in_world(w, staged_node, 1).resource(w, 2, 1.0), 720);
         assert_eq!(UpgradeBudget::snapshot_in(w, second_live).unwrap().quote(1, true), (true, 25));
         assert_eq!(UpgradeBudget::snapshot_in(w, second_staged).unwrap().quote(1, true), (true, 25));
     });
@@ -1346,7 +1346,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
 
         let n1074 = world.tech().tree_get(tree, 1074).unwrap();
         let n2080 = world.tech().tree_get(tree, 2080).unwrap();
-        (player_handle, unit_handle, tree, n1074, n2080)
+        (player_handle.raw_u64(), unit_handle, tree, n1074, n2080)
     }
 
     let first = TestOwner::new();

@@ -1,7 +1,7 @@
 //! Load class assets in dependency order. Snapshot object identifiers before
 //! I/O and resolve technology nodes and related classes only as needed.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::world::unit_class_fields::{
     ButtonHandle, EeUnitsUnitClassLinks, GraphicObjectHandle, SoundObjectHandle, EE_UNIT_CLASS_EFFECTS,
 };
@@ -183,10 +183,10 @@ pub(super) enum ClassAssets {
 
 impl super::player::PlayerQuery for ClassAssets {
     type Output = Option<ClassMedia>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<crate::ids::PlayerHandle>) -> Self::Output {
         match self {
             Self::Upgrade { handle, buttons } => {
-                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, player, buttons)
+                ClassMedia::resolve(world, world.upgrade(handle.raw_u64())?, PlayerHandle::opt_u64(player), buttons)
             }
             Self::AfterPriest { class } => {
                 Some(ClassMedia::Base(BaseMedia::of(world.unit_classes().by_handle(class)?)))
@@ -239,7 +239,7 @@ impl ClassMedia {
                 let fx = catalog
                     .graphic_effects
                     .get(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-                catalog.graphic_effects.load(owner, &catalog.graphics, fx, load, false, sim_world);
+                catalog.graphic_effects.load(owner, fx, load, false, sim_world);
             }
             Self::Base(base) => base_media(owner, catalog, base, player, load, sim_world),
             Self::Buttons(buttons) => return Some(buttons),
@@ -269,7 +269,7 @@ fn calamity_media(
         for asset in class.assets() {
             match asset {
                 ClassAsset::Effect(effect) => {
-                    catalog.graphic_effects.load(owner, &catalog.graphics, effect as usize, load, false, sim_world);
+                    catalog.graphic_effects.load(owner, effect as usize, load, false, sim_world);
                 }
                 ClassAsset::Sound(sound) => {
                     catalog.object_media(owner, sound as usize, load, sim_world);
@@ -348,7 +348,7 @@ fn base_media(
     use crate::units::upgrade_media::{EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_UNLOAD};
     let graphic = |id, sim_world: &mut crate::World| {
         let fx = catalog.graphic_effects.get(id);
-        catalog.graphic_effects.load(owner, &catalog.graphics, fx, load, false, sim_world);
+        catalog.graphic_effects.load(owner, fx, load, false, sim_world);
     };
     dependencies(base.unit_type, load, base.related, base.effects, |dep, load| match dep {
         Dependency::Unit(kind) => crate::units::host_fwd::player_class_media(
@@ -362,9 +362,7 @@ fn base_media(
             super::upgrade_media::UpgradeRequest::class(player, id, load, false).submit(owner, sim_world);
         }
         Dependency::Graphic(id) => graphic(id, sim_world),
-        Dependency::Effect(effect) => {
-            catalog.graphic_effects.load(owner, &catalog.graphics, effect, load, false, sim_world)
-        }
+        Dependency::Effect(effect) => catalog.graphic_effects.load(owner, effect, load, false, sim_world),
     });
 }
 

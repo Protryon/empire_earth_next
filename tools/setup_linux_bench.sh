@@ -20,8 +20,8 @@ sudo apt-get install -y --no-install-recommends git python3 clang lld llvm pkg-c
   libasound2-dev mesa-vulkan-drivers libvulkan1 gh
 python3 -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12 or newer (Ubuntu 24.04)"'
 
-# the benches bind 33334/33335 + 2000 + 64 k for slot k (sim_bench.py --port-base); Linux's ephemeral range starts
-# at 32768, so an outgoing connection could hold one of them
+# the benches bind 33334 + 2000 + 64 k for slot k (sim_bench.py --port-base); Linux's ephemeral range starts
+# at 32768, so an outgoing connection could hold it
 echo "net.ipv4.ip_local_port_range = 45000 65000" | sudo tee /etc/sysctl.d/60-ee-sim-ports.conf >/dev/null
 sudo sysctl -q -p /etc/sysctl.d/60-ee-sim-ports.conf
 

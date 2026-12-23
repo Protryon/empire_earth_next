@@ -402,7 +402,7 @@ mod tests {
         let clock = std::sync::Arc::downgrade(&world.shared.clock);
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: 41,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         assert_eq!(recording.unit_step.sample(), 0);
         world.publish_clock();
@@ -425,7 +425,7 @@ mod tests {
         source.set_standalone_rate(2, 1.);
         source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: u32::MAX,
-            ..source.shared.clock.saved()
+            ..source.saved_physics()
         });
         let bytes = source.checkpoint_clock().unwrap();
         let mut restored = crate::World::new();
@@ -475,7 +475,7 @@ mod tests {
     fn set_tick(world: &mut crate::World, tick: u32) {
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mNumTicksDone: tick,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         });
         world.publish_clock();
     }
@@ -489,12 +489,12 @@ mod tests {
         let mut world = crate::World::new();
         let player = world.register_unplaced_player(Box::default());
         assert!(noted_units(&world, &[0]).is_empty());
-        assert_eq!(noted_player(&world, player), -2);
+        assert_eq!(noted_player(&world, player.raw_u64()), -2);
         world.unit_diagnostics.utility_host.active = true;
         assert_eq!(noted_units(&world, &[0, 0]), [(-2_i32) as u32; 2]);
         assert_eq!(noted_unit(&world, 0), -2);
-        assert_eq!(noted_player(&world, player), i64::from(world.player_by_handle(player).unwrap().raw_id()));
-        assert_eq!(noted_player(&noted_world(0), player), -2);
+        assert_eq!(noted_player(&world, player.raw_u64()), i64::from(world.player_by_handle(player).unwrap().raw_id()));
+        assert_eq!(noted_player(&noted_world(0), player.raw_u64()), -2);
     }
 
     #[test]

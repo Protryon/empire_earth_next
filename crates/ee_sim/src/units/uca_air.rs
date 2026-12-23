@@ -1,6 +1,6 @@
 //! Aircraft and spaceship paths, landings, weapons and carrier loading.
 //! Flight operations use a typed host so no world borrow spans a goal or animation callback.
-use crate::ids::{AtcId, GoalId, UnitClassHandle};
+use crate::ids::{AtcId, GoalId, UnitClassHandle, UnitHandle};
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::cls_air::runway_direction;
 use crate::units::uc_body::*;
@@ -61,7 +61,7 @@ impl FlightOrder {
         let kind = record.map_or(0, |g| g.kind);
         let state = world.goals().kind_state(goal);
         let target = match state {
-            Some(crate::world::GoalKind::AttackUnit(attack)) => attack.target,
+            Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
             Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
             _ => 0,
         };
@@ -352,7 +352,7 @@ pub fn fly_to_goal<H: UcaRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     let order = h.flight_order((class, unit), None, sim_world);
-    follow_order(h, UnitQueries { unit, class }, from, order, sim_world);
+    follow_order(h, UnitQueries { unit: UnitHandle::from_u64(unit), class }, from, order, sim_world);
 }
 
 fn follow_order<H: UcaRust + ?Sized>(
@@ -373,18 +373,21 @@ fn follow_order<H: UcaRust + ?Sized>(
     } else if kind == K::kGoalExplore as u8 {
         target = h.explore_center(goal, sim_world);
         if target[0] <= 0.5 && target[1] <= 0.5 {
-            h.start_action(unit, ACTION_FIND_UNEXPLORED_AREA, sim_world);
-            h.step_goal(goal, unit, sim_world);
+            h.start_action(UnitHandle::opt_u64(unit), ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.step_goal(goal, UnitHandle::opt_u64(unit), sim_world);
             target = h.explore_center(goal, sim_world);
-            let action =
-                if matches!(h.traffic_type(unit, sim_world), 2 | 4) { ACTION_CONTINUE_TO_TAXI } else { ACTION_TAKEOFF };
-            h.start_action(unit, action, sim_world);
+            let action = if matches!(h.traffic_type(UnitHandle::opt_u64(unit), sim_world), 2 | 4) {
+                ACTION_CONTINUE_TO_TAXI
+            } else {
+                ACTION_TAKEOFF
+            };
+            h.start_action(UnitHandle::opt_u64(unit), action, sim_world);
         }
     } else if kind == K::kGoalUnloadTransport as u8 {
         target = h.goal_location(goal, sim_world);
     } else {
         if projectile {
-            h.drop_location(unit, &mut target, sim_world);
+            h.drop_location(UnitHandle::opt_u64(unit), &mut target, sim_world);
         } else if kind == K::kGoalAttackUnit as u8 {
             target = point;
         }
@@ -397,14 +400,14 @@ fn follow_order<H: UcaRust + ?Sized>(
         target,
         snap: true,
     }
-    .apply(h.action_owner(), unit, sim_world);
+    .apply(h.action_owner(), UnitHandle::opt_u64(unit), sim_world);
     #[cfg(test)]
     {
         target[2] = h.class_profile(class, sim_world).cruise;
-        h.landing_point(unit, &mut target);
+        h.landing_point(UnitHandle::opt_u64(unit), &mut target);
     }
     #[cfg(test)]
-    h.path_toward(unit, from, target, true, sim_world);
+    h.path_toward(UnitHandle::opt_u64(unit), from, target, true, sim_world);
 }
 
 #[cfg(not(test))]
@@ -856,7 +859,7 @@ pub fn air_animal_return<H: UcaRust + ?Sized>(
         return true;
     }
     if let Some((from, order)) = h.install_return(class, unit, sim_world) {
-        follow_order(h, UnitQueries { unit, class }, from, order, sim_world);
+        follow_order(h, UnitQueries { unit: UnitHandle::from_u64(unit), class }, from, order, sim_world);
     }
     true
 }
@@ -1007,8 +1010,8 @@ pub(crate) mod game {
         fn embark(&mut self, carrier: u64, aircraft: u64, sim_world: &mut crate::World) {
             crate::units::cu_cargo::load_fighter(
                 &mut crate::units::cu_body::game::Game::for_owner(self.records.owner),
-                carrier,
-                aircraft,
+                UnitHandle::from_u64(carrier),
+                UnitHandle::from_u64(aircraft),
                 sim_world,
             );
         }
@@ -1017,7 +1020,13 @@ pub(crate) mod game {
     /// Position and executable command come from the same live plane.
     pub(crate) fn depart(queries: crate::units::unit_queries::ActionQueries<'_>, sim_world: &mut crate::World) {
         if let Some(plan) = queries.inspect_link(|world, plane| DeparturePlan::read(world, plane?), sim_world) {
-            let plane = crate::units::uu_body::game::convert(queries.owner, queries.unit, 0, false, sim_world);
+            let plane = crate::units::uu_body::game::convert(
+                queries.owner,
+                UnitHandle::opt_u64(queries.unit),
+                0,
+                false,
+                sim_world,
+            );
             fly_off_map(&mut Game::for_owner(queries.owner), queries.class, plane, plan, sim_world);
         }
     }

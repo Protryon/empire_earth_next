@@ -17,7 +17,7 @@ pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<(u32, i32)>>, Vec<
 }
 
 /// Gameplay attachment points share tag arrays exactly like the renderer.
-pub fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
+fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
     let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
         frame_count: f.mFrameCounts[i],
         shares: f.mSharesFrames[i],
@@ -33,6 +33,13 @@ pub fn graphic_frames(f: &EeDataGraphicObjectFields, names: [&[u8]; PARTS]) -> (
 pub struct ModelKey {
     pub name: Vec<u8>,
     pub frames: Vec<(u32, i32)>,
+}
+
+impl ModelKey {
+    /// The model with every frame's own vertices.
+    pub fn unshared(name: &[u8]) -> Self {
+        Self { name: name.to_vec(), frames: Vec::new() }
+    }
 }
 
 /// The shared model of a graphic row, and the model of each animation that names one of its own (None: the shared

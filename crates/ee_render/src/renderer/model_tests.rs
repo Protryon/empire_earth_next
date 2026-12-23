@@ -10,7 +10,7 @@ use super::sky_tests::{clear_depth, pixel};
 use super::targets::FrameTargets;
 use super::terrain::{DirectionalLight, Fog, TerrainSampler};
 use super::test_gpu;
-use super::textures::{AnimatedTextures, MaterialTexture, TextureStage, Textures};
+use super::textures::{AnimatedTextures, MaterialTexture, TextureLibrary, TextureStage, Textures};
 
 const IDENTITY: [[f32; 4]; 4] =
     [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -314,7 +314,7 @@ fn the_depth_and_the_blending_are_the_classic_s() {
     assert_eq!(Compare::from_ge(6), Compare::Greater);
     assert_eq!(blend_factors(Blend::Add), (wgpu::BlendFactor::One, wgpu::BlendFactor::One));
     assert_eq!(blend_factors(Blend::Other(4, 5)), blend_factors(Blend::Alpha));
-    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "GE's clockwise culling: GX's back faces");
+    assert_eq!(cull_face(1), Some(wgpu::Face::Back), "clockwise culling: the back faces");
     assert_eq!(cull_face(0), None);
 }
 
@@ -353,7 +353,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     };
     let mut meshes = MeshTable::default();
     let mesh = meshes.id(MeshKey::default(), square);
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut pass = ModelPass::default();
     // the camera: world x, y over the target's -1..1 as 0..1, depth 0.5
     let mut d = ModelDraws {
@@ -393,7 +393,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]); // blue (BGRA)
     clear_depth(&gpu, &depth_view, 1.0);
     let sampler = TerrainSampler::default();
-    assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1);
+    assert_eq!(pass.draw(&d, sampler, &mut meshes, &textures, &targets), 1);
     assert!(pass.holds(mesh) && meshes.take_data(mesh).is_none(), "uploaded once");
     assert_eq!(pass.upload_stats().gpu_buffer_creations, 3);
     pass.begin_frame();
@@ -407,7 +407,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![ModelPiece { next_frame: 1, fraction: 0.5, ..piece.clone() }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 0, 4), [255, 0, 0, 255], "blended to the right: the left column uncovered");
     assert!(near(pixel(&pixels, size, 7, 4)[2], 191), "covered");
@@ -422,7 +422,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [0, 0, 64, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![ModelPiece { state: added, diffuse: [0.0; 4], ..piece.clone() }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [255, 255, 255, 255], "white added: saturated; the material ignored");
 
@@ -435,7 +435,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![ModelPiece { state: tested, diffuse: [1.0, 1.0, 1.0, 0.25], ..piece.clone() }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [255, 0, 0, 255], "discarded");
 
@@ -447,7 +447,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 0.1);
     d.pieces = vec![ModelPiece { state: front, ..piece.clone() }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [255, 255, 255, 255], "drawn in front");
 
@@ -459,7 +459,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
         ..piece.clone()
     };
     d.pieces = vec![half(0.0), half(0.5)];
-    assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1, "one draw call");
+    assert_eq!(pass.draw(&d, sampler, &mut meshes, &textures, &targets), 1, "one draw call");
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(near(pixel(&pixels, size, 1, 4)[2], 191) && near(pixel(&pixels, size, 6, 4)[2], 191));
 
@@ -467,18 +467,18 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     pass.begin_frame();
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
-    assert_eq!(pass.draw_range(&d, 1..2, sampler, &mut meshes, &mut textures, &targets), 1);
+    assert_eq!(pass.draw_range(&d, 1..2, sampler, &mut meshes, &textures, &targets), 1);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 1, 4), [255, 0, 0, 255]);
     assert!(near(pixel(&pixels, size, 6, 4)[2], 191));
     assert_eq!(pass.upload_stats().gpu_buffer_creations, 0, "shorter flush");
 
     pass.retain_meshes(&[mesh].into_iter().collect());
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     assert_eq!(pass.upload_stats().gpu_buffer_creations, 3, "new map");
 
     // colour key: a textured piece with alpha == 0 discards even when alpha testing is off
-    let tex_zero_alpha = textures.insert(
+    let tex_zero_alpha = textures.textures().insert(
         super::textures::Image { width: 1, height: 1, rgba: vec![255, 255, 255, 0] },
         super::textures::TextureLoad::default(),
     );
@@ -490,7 +490,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![ModelPiece { state: keyed, texture: Some(tex_zero_alpha), ..piece.clone() }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 4, 4), [255, 0, 0, 255], "colour-keyed texel discarded");
 
@@ -515,7 +515,7 @@ fn specular_highlight_matches_classic_blinn_phong_arithmetic() {
         logical: (size, size),
     };
     let mut meshes = MeshTable::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut pass = ModelPass::default();
     // Normal pointing straight towards GE camera viewer (0, -1, 0), so N = (0, -1, 0), L = (0, -1, 0),
     // H = normalize(L + V) = (0, -1, 0), dot(N, H) = 1.0 -> full specular highlight.
@@ -596,7 +596,7 @@ fn specular_highlight_matches_classic_blinn_phong_arithmetic() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![piece.clone()];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
     let p = pixel(&px, size, 4, 4);
     assert!(near(p[2], 51) && near(p[1], 128) && near(p[0], 128), "specular ON expected ~(128,128,51), got {p:?}");
@@ -605,7 +605,7 @@ fn specular_highlight_matches_classic_blinn_phong_arithmetic() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![ModelPiece { state: spec_off, ..piece }];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
     let p = pixel(&px, size, 4, 4);
     assert!(near(p[2], 51) && p[1] == 0 && p[0] == 0, "specular OFF expected ~(0,0,51), got {p:?}");
@@ -902,7 +902,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
     // Load glTF directly into MeshTable (no model cache meshes)
     let bytes = multi_material_hierarchy_gltf();
     let mut meshes = MeshTable::default();
-    let mut textures = Textures::default();
+    let textures = TextureLibrary::default();
     let mut pass = ModelPass::default();
     let loaded = meshes.load_gltf(&bytes, None, &[]).expect("direct glTF load");
     let root = &loaded.root;
@@ -949,7 +949,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![make_piece(mat0, [1.0, 0.0, 0.0], 0, 0, 0.0), make_piece(mat1, [0.0, 1.0, 0.0], 0, 0, 0.0)];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
     assert_eq!(pixel(&px, size, 3, 8), [0, 0, 255, 255], "mat0 red on left half (BGRA)");
     assert_eq!(pixel(&px, size, 12, 8), [0, 255, 0, 255], "mat1 green on right half (BGRA)");
@@ -958,7 +958,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![make_piece(mat0, [1.0, 0.0, 0.0], 1, 1, 0.0)];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
     assert_eq!(pixel(&px, size, 3, 8), [0, 0, 0, 255], "left half clear at frame 1");
     assert_eq!(pixel(&px, size, 12, 8), [0, 0, 255, 255], "right half red at frame 1");
@@ -967,7 +967,7 @@ fn gltf_loaded_directly_renders_on_gpu_with_frame_blending() {
     test_gpu::fill(&gpu, &color, [0, 0, 0, 255]);
     clear_depth(&gpu, &depth_view, 1.0);
     d.pieces = vec![make_piece(mat0, [1.0, 0.0, 0.0], 0, 1, 0.5)];
-    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    pass.draw(&d, sampler, &mut meshes, &textures, &targets);
     let px = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("read-back");
     assert_eq!(pixel(&px, size, 1, 8), [0, 0, 0, 255], "far left clear at fraction 0.5");
     assert_eq!(pixel(&px, size, 8, 8), [0, 0, 255, 255], "center red at fraction 0.5");
@@ -1390,7 +1390,7 @@ fn model_store_record_model_and_shadow_render_on_gpu() {
     let shadow_data = static_shadow_mesh();
     let shadow_key =
         MeshKey { name: b"shadow_quad".to_vec(), vertices: 4, frames: 1, polygons: 2, ..MeshKey::default() };
-    let (meshes, _, _) = ren.models_parts();
+    let meshes = ren.meshes();
     let shadow_mesh = meshes.id(shadow_key.clone(), || shadow_data);
     let shadow_model = LoadedModel {
         root: LoadedNode {
@@ -1580,7 +1580,7 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
     use super::model_store::{
         compose_graphics_transform, MaterialDrawOverride, ModelDrawState, ModelStore, ModelView, NodeOverride,
     };
-    use crate::ge::model_geom;
+    use crate::renderer::model_geom;
     use ee_base::math::types::GeTransformation;
 
     // 1. compose_graphics_transform matches GEModel::PrepareTransforms bit-for-bit
@@ -1904,7 +1904,7 @@ fn clear_dynamic_meshes_retains_static_models_and_drops_dynamic() {
     assert!(!ren.model_store().is_dynamic(dyn_id), "dynamic model must be cleared on map teardown");
     assert!(ren.model_store().get(dyn_id).is_none());
     {
-        let (meshes, _, _) = ren.models_parts();
+        let meshes = ren.meshes();
         assert!(meshes.get(static_root_mesh).is_some(), "static root mesh retained");
         assert!(meshes.get(static_sub_mesh).is_some(), "static sub-model mesh retained");
         assert!(meshes.contains_key(&static_root_key));
@@ -2042,14 +2042,14 @@ fn lazy_static_registration_and_unregister_lifecycle() {
     // Static model survives map teardown (`clear_dynamic_meshes`).
     ren.clear_dynamic_meshes();
     assert!(ren.model_store().is_static(id));
-    assert!(ren.models_parts().0.get(mesh).is_some());
+    assert!(ren.meshes().get(mesh).is_some());
 
     // Unregistering removes the ModelStore slot cleanly; next clear_dynamic_meshes reclaims its mesh.
     assert!(ren.unregister_model(id));
     assert!(!ren.unregister_model(id), "second unregister is a no-op");
     assert!(ren.model_store().get(id).is_none());
     ren.clear_dynamic_meshes();
-    assert!(ren.models_parts().0.get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
+    assert!(ren.meshes().get(mesh).is_none(), "unregistered mesh reclaimed on next teardown");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! The capture hook's read-back: a colour texture's texels, top row first, 4 bytes each in the texture's own
-//! channel order (BGRA for the frame's targets). The pass tests use it; the fixture's `frame.bmp` moves to it when GX
-//! goes (R4: GX's `test_read_frame` reads the same targets until then).
+//! channel order (BGRA for the frame's targets). The pass tests use it (the game's frame is read back by
+//! `renderer::display`, at the game's size).
 
 use std::sync::mpsc;
 

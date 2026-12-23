@@ -1,5 +1,6 @@
 //! Replay accepted input records without network queues. Selection IDs and
 //! removal notices belong to the session. Gameplay edits must land in its World.
+use ee_sim::ids::PlayerHandle;
 use ee_sim::ids::{ClassId, PlayerId, TileNodeHandle, UnitHandle, UnitId};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::netmsg::batch::{FastSelection, Framing, Removal, SelectionStep, Step, TickHeader};
@@ -204,7 +205,7 @@ fn interleaved_sessions_apply_commands_at_their_own_selection_and_tick() {
     }
     assert_eq!((first.wood(), second.wood(), replay.wood()), (15, 7, 15));
     for (session, ticks, ms) in [(&first, 2, 500.), (&second, 4, 250.), (&replay, 2, 500.)] {
-        let clock = session.store.shared().clock.saved();
+        let clock = session.store.inspect(|world| world.saved_physics());
         assert_eq!((clock.mCurrentTick, clock.mTicksToProcess, clock.mTickTime), (ticks, ticks, ms));
     }
     // Selection is logged after applying its ID, commands before their
@@ -342,10 +343,10 @@ fn saved_recall_restores_members_and_formation_before_the_next_command() {
         let key = groups.mGroups[3].map_or(0, ee_sim::ids::GroupId::to_raw);
         let saved = world.groups().get_raw(key).unwrap();
         assert_eq!(active.saved_group, key);
-        assert_ne!(active.formation, 0);
+        assert!(active.formation.is_some());
         assert_eq!(active.formation, saved.formation);
         assert_eq!(active.units, saved.units);
-        assert_eq!(active.units, [world.units().get(second).unwrap().as_handle()]);
+        assert_eq!(active.units, [world.units().get(second).unwrap().key().unwrap()]);
         assert!(!world.units().get(first).unwrap().complex.mIsLocked);
         assert!(world.units().get(second).unwrap().complex.mIsLocked);
         assert_eq!(world.units().holders(first), Some(1));
@@ -550,7 +551,7 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     ];
     assert_eq!(cursor.play(&session.store, rules, header(4), &mut first), Err(Error::Count));
     assert_eq!(cursor.processed, 0);
-    assert_eq!(session.store.shared().clock.saved().mCurrentTick, 0);
+    assert_eq!(session.store.inspect(|world| world.saved_physics()).mCurrentTick, 0);
     cursor.play(&session.store, rules, header(5), &mut first).unwrap();
     assert_eq!((cursor.processed, cursor.selection[1], session.wood(), session.collision_unit()), (4, 7, 15, 16));
     session.store.update(|world| world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 9);
@@ -564,7 +565,7 @@ fn server_batch_tracks_player_ids_through_slot_changes_and_skips_departed_sender
     ];
     cursor.play(&session.store, rules, header(4), &mut next).unwrap();
     assert_eq!((cursor.processed, session.collision_unit()), (8, 42));
-    let saved = session.store.shared().clock.saved();
+    let saved = session.store.inspect(|world| world.saved_physics());
     assert_eq!((saved.mCurrentTick, saved.mTicksToProcess, saved.mTickTimeMs), (4, 2, 500));
     let mut bad =
         [message(9, COLLISION, 7, collision(19)), message(9, 0xff, 7, empty), message(9, COLLISION, 7, collision(22))];
@@ -773,7 +774,7 @@ fn register_citizen(store: &WorldStore) -> u64 {
         world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
         (world.player(player_id).unwrap().as_handle(), worker)
     });
-    with_ref(&refs_of(store, player).unwrap(), |p| {
+    with_ref(&refs_of(store, PlayerHandle::from_u64(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store, worker, true, sim_world))
     });
     worker
@@ -808,6 +809,7 @@ fn server_replays_ground_attack_and_build_with_a_registered_citizen() {
         let p = world.player(player_id).unwrap();
         let pending = &p.group_lists.as_ref().unwrap().pending;
         let group = world.groups().get(*pending.last().expect("pending construction")).unwrap();
+        let worker = ee_sim::ids::UnitHandle::from_u64(worker).unwrap();
         assert_eq!(group.units, [worker]);
         assert_eq!(
             world.groups().get_raw(p.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw)).unwrap().units,
@@ -916,7 +918,7 @@ fn advance_land(store: &WorldStore, unit: u64) {
     store.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 8,
-            ..world.shared.clock.saved()
+            ..world.saved_physics()
         })
     });
     for n in 0..8 {
@@ -929,8 +931,9 @@ fn advance_land(store: &WorldStore, unit: u64) {
         let (units, capture) = store
             .update(|sim_world| paths.after_weather(sim_world).after_area(sim_world).update_units(None, sim_world));
         capture.unwrap();
-        let (completion, _) =
-            store.update(|sim_world| units.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
+        let (completion, _) = store.update(|sim_world| {
+            units.after_effects(sim_world).after_calamities(sim_world).after_log(false, &0, sim_world)
+        });
         store.update(|sim_world| completion.finish(n + 1, sim_world));
         if store.update(|sim_world| {
             call(store, PathCall::IsPathDone { unit: UnitHandle::from_u64(unit) }, sim_world).flag()
