@@ -1064,3 +1064,88 @@ and military, the adjusted deposit lead, army left and
 Bronze. Use all four offsets on a separate 16-map set
 only if there is evidence of actual extra working mines or
 metal income. Check both seats before a general rollout.
+
+## Train from excess income at idle producers
+
+On the four earlier launches on 1469, the passive probe
+recorded 236 production samples from game minute 90 to
+105. At 127 the army had nothing in training. At 53
+there was a request with a free producer and enough
+stock, but the budget held it. At 39, one purchase
+would have kept the slowest resource's estimated wait
+unchanged. These are observations, and the same unit
+can appear many times.
+
+On the same opening with the three-minute launch, from
+Bronze through Middle, permit one extra ordinary land
+soldier after the normal orders. Require a fully reserved
+advance, an idle military queue, a pending request, an
+idle producer and the ordinary job-based economy. Leave
+food for two citizens. If any required resource is short
+without measured income, keep the old budget. Require
+a positive projected wait at the old price. Protect that
+wait after the purchase on every resource. Try the rule
+with these two different limits.
+
+* `recruit` allows a purchase as often as the line
+  becomes idle.
+* `measured` also restricts any one purchase drawing on
+  the reserve to half the corresponding recent income.
+
+Begin on 1469 offsets 0 and 1, where the player had
+a long interruption and where it had little surplus,
+respectively. If payments occur, complete all four
+rolls including unaffected games. Verify purchases and
+check land soldiers, later defense, ordinary citizen
+training and timing of the next advance, the military
+exchange and all other outcomes. A delayed advance is
+possible because the forecast is a snapshot. Keep these
+tests separate from the launch experiment.
+
+## Test replacement training away from the selected dock
+
+On 1469 both rules ended with more land troops over four
+rolls and fewer observations under a stronger threat.
+Both spent more on fallen soldiers and sent fewer raiders.
+Try them without the earlier launch on 1545–1552, the first
+eight maps of the early guard screen. Reuse the frozen home
+controls. Play the same seat and all four offsets on each
+map from Prehistoric to minute 150. Follow one-sided
+timeouts to 300 minutes. Keep a shared scoring clock per map
+and a separate pair table where a third policy ends early.
+
+Check every payment against the published estimate. Count
+the effect on the closest fifteen-minute report after the
+first payment, and on later army strength and exposure.
+Check ordinary citizen orders, citizen deaths on both sides,
+raids, military exchange, age timing and the deposit lead.
+Watch especially for spending that prevents the next age or
+trains idle armies without protecting workers. Do not select
+on the count of extra orders. A stronger defense with costly
+delays calls for a narrower test. Use separate maps for
+confirmation.
+
+## Focus only on a working group at one mine
+
+In the four first changed attacks under the broad miner
+rule, Classic identified one likely miner twice, two
+once and six once. Only the last gave more soldiers to
+recent metal workers and killed more of the selected
+citizens within two minutes. This suggests prioritizing
+a working patch over one moving individual. It also
+creates considerable selection risk.
+
+Require a half crew of three busy workers together within
+two tiles of one visible nonempty mine. Give every exposed
+citizen within two tiles of that patch the same preference,
+including workers walking back and forth. Require at least
+one exposed alternative outside those patches. Retain the
+same preference weight, cover checks and ongoing pursuits.
+
+Check the four changed attacks first. Then play the remaining
+twelve games on those four maps regardless of who won, using
+the same openings and matched home controls. Follow the
+initial targets for two minutes, count recent metal workers
+and look at the effect on enemy deposits and army losses.
+Treat this as diagnosis on selected maps. Require evidence
+of broader use before any independent confirmation.
