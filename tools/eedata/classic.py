@@ -30,7 +30,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import textwrap
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -513,6 +512,31 @@ ROWS_LEFT = {
 }
 WORDS_AT = ROOT / 'crates' / 'ee_mods' / 'src' / 'kinds.rs'
 RENAMES = ('mName', 'label', 'rowName')
+WIDTH = 120
+# The mod's files after main.lua, in the order they run: the tables whose rows they change, and what they say first.
+# What is left out goes after the changes, which still name it, and the names go last: a row is found by its own.
+FILES = [
+    ('events.lua', ['dbevents'], """What the events (a technology researched, an epoch reached) no longer do.
+An effect has no name: "@..." is its id in data/db/dbeffects.csv."""),
+    ('technologies.lua', ['dbtechtree'], 'Technologies.'),
+    ('units.lua', ['dbobjects', 'dbanimals', 'dbunitset'], 'Units, animals and the sets of units.'),
+    ('looks.lua', ['dbbuttons', 'dbgraphics', 'dbgfxeffects', 'dbterrain'],
+     'Buttons, models, graphic effects and terrain.'),
+    ('left_out.lua', [], "What The Art of Conquest added."),
+    ('civilizations.lua', [], """The premade civilizations with the upgrades they had.
+The Art of Conquest gave each a special power."""),
+    ('names.lua', [], 'The names that The Art of Conquest changed.'),
+]
+# Numbers that name rows though the text tables do not say so: a unit's commands are buttons.
+MORE_REFS = {('dbobjects', f'mCommand{n}'): 'dbbuttons' for n in range(9)}
+# Said of the rows that one change is made to.
+SAID = {
+    ('dbobjects', 'mShellHoleEffect'): 'They leave no hole in the ground.',
+    ('dbobjects', 'mBloodStainEffect'): 'They leave no blood.',
+    ('dbobjects', 'mCommand0'): 'The first command button of these aircraft and guns.',
+}
+SHARED = 3   # a change made to this many rows is written once
+SETS = {'mUnitTypes': -1, 'mFamilies': 0}   # a unit set's lists, with what an empty place holds
 
 
 def lua(v):
@@ -521,7 +545,10 @@ def lua(v):
 
 
 def lua_float(bits):
-    return repr(float(format(number(bits), '.9g')))
+    """The shortest number that is these 32 bits."""
+    v = number(bits)
+    short = (float(f'{v:.{n}g}') for n in range(1, 10))
+    return repr(next(x for x in short if struct.unpack('<I', struct.pack('<f', x))[0] == bits))
 
 
 def mod_name(row):
@@ -529,8 +556,17 @@ def mod_name(row):
     return row.get('label') or row.get('mName') or ''
 
 
-def wrapped(entry):
-    return textwrap.wrap(entry + ',', 120, initial_indent='    ', subsequent_indent='        ', break_long_words=False)
+def packed(start, entries, end):
+    """`start entry, entry, ... end` in one line, or with the entries in as few lines as hold them."""
+    line = f'{start} {", ".join(entries)} {end}'
+    if len(line) <= WIDTH:
+        return [line]
+    lines = ['   ']
+    for e in entries:
+        if len(lines[-1]) + len(e) + 2 > WIDTH:
+            lines.append('   ')
+        lines[-1] += f' {e},'
+    return [start, *lines, end]
 
 
 def random_maps(data):
@@ -561,80 +597,176 @@ def civilizations(source, theirs):
     return out
 
 
-def write_mod(results, theirs, ours, spec, source, out):
-    """main.lua and mod.ini. -> the log's lines."""
-    words = dict(re.findall(r'word: "(\w+)", table: "(\w+)"', WORDS_AT.read_text(encoding='utf-8')))
-    words = {t: w for w, t in words.items()}
-    lines, removed, changed = [HEAD], 0, 0
-    for t, r in results.items():
-        if t in LEFT or t not in words:
-            continue
-        tspec, word = spec['tables'][t], words[t]
-        fields = {f['name']: f for f in spec['structs'][tspec['struct']]['fields']}
-        names = collections.Counter(mod_name(row).lower() for row in ours[t].values())
-        order = {k: n for n, k in enumerate(ours[t])}
+class Names:
+    """How the mod names the rows of data/db."""
 
-        def thing(k):
-            """A row's name, or the place of one whose name is not its own."""
-            name = mod_name(ours[t][k])
-            if name and names[name.lower()] == 1 and not name.startswith('#'):
-                return lua(name)
-            if t == TECHS:
-                raise ClassicError(f'the technology {name!r} ({k}) has no name of its own')
-            return lua(f'#{k}')
+    def __init__(self, ours, ids, words):
+        self.ours, self.ids, self.words, self.bare = ours, ids, words, []
+        self.count = {t: collections.Counter(mod_name(row).lower() for row in rows.values())
+                      for t, rows in ours.items()}
+
+    def row(self, t, k):
+        """By its name, or by its id where it has none of its own."""
+        name = mod_name(self.ours[t][k])
+        if name and self.count[t][name.lower()] == 1 and name[0] not in '#@':
+            return lua(name)
+        return lua(f'@{self.ids[t][k]}')
+
+    def number(self, t, v, declared=True):
+        """The row that a field holding v names."""
+        if v in (-1, 0xffffffff):
+            return 'none'
+        k = next((k for k in (v, ('epoch', v)) if k in self.ours[t]), None)
+        if k is None:
+            self.bare.append((t, v))
+            return f'{v} --[[ no such {self.words.get(t, "row")} ]]'
+        return self.row(t, k) if declared else f'{self.words[t]} {self.row(t, k)}'
+
+
+def set_loses(ours, field, changes):
+    """The values a unit set's list no longer holds, when the changes {place: value} do no more than empty the places
+    that hold them; else None."""
+    held = [ours[f'{field}[{i}]'] for i in range(len([f for f in ours if f.startswith(field + '[')]))]
+    gone = []
+    for i, v in sorted(changes.items()):
+        if v != SETS[field] or held.index(held[i]) != i:
+            return None
+        gone.append(held[i])
+        held[i] = v
+    return gone
+
+
+def table_changes(t, r, names, ours, spec):
+    """-> (the lines that change a table's rows, those that name them anew, how many rows)."""
+    tspec, word = spec['tables'][t], names.words[t]
+    types = {f['name']: f['type'] for f in spec['structs'][tspec['struct']]['fields']}
+    refs = {f.split('[')[0]: v['table'] for f, v in tspec.get('refs', {}).items() if v['table'] != 'epochs'}
+    mine = gather(t, ours[t])
+
+    def value(b, v):
+        table = refs.get('@list' if b == tspec.get('list', [None])[0] else b)
+        if table:
+            return names.number(table, v)
+        if (t, b) in MORE_REFS:
+            return names.number(MORE_REFS[t, b], v, declared=False)
+        kind = types.get(b)
+        return lua_float(v) if kind in ('f32', 'pair_f32') else str(bool(v)).lower() if kind == 'bool' else lua(v)
+
+    rows, renames = collections.defaultdict(dict), []
+    for k, f, v in r['raw']:
+        if f'{t}.{f.split("[")[0]}' in LEFT or isinstance(k, tuple):
+            continue
+        rows[k][f] = v
+    single, whole, offers, loses = {}, collections.defaultdict(list), collections.defaultdict(list), []
+    for k, values in rows.items():
+        arrays = collections.defaultdict(dict)
+        single[k] = {}
+        for f, v in values.items():
+            b = f.split('[')[0]
+            if f in RENAMES:
+                renames.append((k, f, v))
+            elif isinstance(v, list):
+                gone = only_in(mine[k][f], v)
+                rest_is_same = [x for x in mine[k][f] if x not in gone] == v
+                shown = [value(b, x) for x in (gone if rest_is_same else v)]
+                if (t, b) == ('dbobjects', LISTS['dbobjects'][0]):
+                    offers['offers_no_longer' if rest_is_same else 'offers', tuple(shown)].append(names.row(t, k))
+                elif t == 'dbevents' and rest_is_same:
+                    loses += packed(f'runs_no_longer({names.row(t, k)}, {{', shown, '})')
+                else:
+                    whole[k].append(f'{b} = {{ {", ".join(value(b, x) for x in v)} }}')
+            elif '[' in f:
+                arrays[b][int(f.split('[')[1][:-1])] = v
+            else:
+                single[k][b] = value(b, v)
+        for b, changes in arrays.items():
+            gone = set_loses(ours[t][k], b, changes) if t == 'dbunitset' and b in SETS else None
+            if gone:
+                loses += packed(f'holds_no_longer({names.row(t, k)}, "{b}", {{', [value(b, x) for x in gone], '})')
+            else:
+                whole[k].append(f'{b} = {{ {", ".join(f"[{i + 1}] = {value(b, v)}" for i, v in changes.items())} }}')
+    # a change that several rows share, and the changes that the same rows share
+    sharing, groups = collections.defaultdict(list), collections.defaultdict(list)
+    for k, fields in single.items():
+        for change in fields.items():
+            sharing[change].append(k)
+    for change, keys in sharing.items():
+        if len(keys) >= SHARED:
+            groups[tuple(keys)].append(change)
+            for k in keys:
+                del single[k][change[0]]
+    lines = []
+    for keys, changes in groups.items():
+        lines += ['', *(f'-- {SAID[t, f]}' for f, _ in changes if (t, f) in SAID)]
+        change = ', '.join(f'{f} = {v}' for f, v in changes)
+        lines += packed(f'each({word}, {{ {change} }}, {{', [names.row(t, k) for k in keys], '})')
+    lines += [''] if lines else []
+    for k in rows:
+        entries = whole[k] + [f'{f} = {v}' for f, v in single[k].items()]
+        if entries:
+            line = f'{word} {names.row(t, k)} {{ {", ".join(entries)} }}'
+            lines += [line] if len(line) <= WIDTH else \
+                [f'{word} {names.row(t, k)} {{', *(f'    {e},' for e in entries), '}']
+    lines += [''] if loses else []
+    lines += loses
+    for (call, technologies), units in offers.items():
+        start = [f'{call}({{ {", ".join(units)} }}, {{']
+        if len(start[0]) > WIDTH:
+            *start, last = packed(f'{call}({{', units, '}, {')
+            start.append(last)
+        lines += ['', *start[:-1], *packed(start[-1], technologies, '})')]
+    new_names = [f'{word}({names.row(t, k)}).{f} = {lua(v)}' for k, f, v in renames]
+    for k in {k: None for k, *_ in renames}:   # (the first new name would hide the row from the second)
+        own = [(f, v) for x, f, v in renames if x == k]
+        if len(own) > 1:
+            new_names = [n for n in new_names if not n.startswith(f'{word}({names.row(t, k)}).')]
+            new_names += [f'rename({word}({names.row(t, k)}), {{ {", ".join(f"{f} = {lua(v)}" for f, v in own)} }})']
+    return lines, new_names, len(rows)
+
+
+def write_mod(results, theirs, ours, ids, spec, source, out):
+    """main.lua, the files it includes and mod.ini. -> the log's lines."""
+    words = dict(re.findall(r'word: "(\w+)", table: "(\w+)"', WORDS_AT.read_text(encoding='utf-8')))
+    names = Names(ours, ids, {t: w for w, t in words.items()})
+    made, removed, changed = {}, 0, 0
+    left_out, renames = ['ee.epochs.space:remove()'], []
+    for t, r in results.items():
+        if t in LEFT or t not in names.words:
+            continue
+        order = {k: n for n, k in enumerate(ours[t])}
         gone = [k for k in r['ours'] if not isinstance(k, tuple)]
         if t == 'dbpremadecivs':
             gone = list(ours[t])   # (all are made anew, with the original's upgrades)
         if gone:
             removed += len(gone)
-            lines += ['', f'leave_out({word}, {{']
-            lines += [f'    {thing(k)},' for k in sorted(gone, key=order.get, reverse=True)] + ['})']
-        rows = collections.defaultdict(list)
-        for k, f, v in r['raw']:
-            if f'{t}.{f.split("[")[0]}' not in LEFT and not isinstance(k, tuple):
-                rows[k].append((f, v))
-        if rows:
-            lines.append('')
-        for k, values in rows.items():
-            entries, arrays, renames = [], collections.defaultdict(list), []
-            for f, v in values:
-                b = f.split('[')[0]
-                is_float = b in fields and fields[b]['type'] in ('f32', 'pair_f32')
-                if f in RENAMES:
-                    renames.append(f'{f} = {lua(v)}')
-                elif (t, b) == ('dbobjects', LISTS['dbobjects'][0]):
-                    count = fields[b]['count']
-                    entries += [f'{LISTS[t][1]} = {len(v)}', f'{b} = filled({{ {", ".join(map(str, v))} }}, {count})']
-                elif isinstance(v, list):
-                    entries.append(f'{b} = {{ {", ".join(map(str, v))} }}')
-                elif '[' in f:
-                    arrays[b].append(f'[{int(f.split("[")[1][:-1]) + 1}] = {lua_float(v) if is_float else lua(v)}')
-                else:
-                    entries.append(f'{b} = {lua_float(v) if is_float else lua(v)}')
-            entries = [f'{b} = {{ {", ".join(v)} }}' for b, v in arrays.items()] + entries
-            changed += 1
-            line = f'{word} {thing(k)} {{ {", ".join(entries)} }}'
-            if entries:
-                long = [f'{word} {thing(k)} {{', *(w for e in entries for w in wrapped(e)), '}']
-                lines += [line] if len(line) <= 120 else long
-            if renames:   # (a block does not set the name it is on)
-                own = 'row' if len(renames) > 1 else f'{word}({thing(k)})'
-                lines += [f'row = {word}({thing(k)})'] if len(renames) > 1 else []
-                lines += [f'{own}.{e}' for e in renames]
+            entries = [names.row(t, k) for k in sorted(gone, key=order.get, reverse=True)]
+            left_out += ['', *packed(f'leave_out({names.words[t]}, {{', entries, '})')]
+        lines, new_names, count = table_changes(t, r, names, ours, spec)
+        made[t] = lines
+        renames += new_names
+        changed += count
     maps = random_maps(ROOT / 'data') - random_maps(pathlib.Path(source).parent)
     if maps:
-        lines += ['', f'ee.leave_out_maps {{ {", ".join(map(lua, sorted(maps)))} }}']
-    powers = [f'    {lua(name_of(row))},' for row in ours['dbcivpowers'].values()]
-    lines += ['', 'leave_out(civ_power, {', *powers, '})', '',
-              '-- The premade civilizations with the upgrades they had: Art of Conquest gave each a special power.',
-              *civilizations(source, theirs)]
+        left_out += ['', f'ee.leave_out_maps {{ {", ".join(map(lua, sorted(maps)))} }}']
+    powers = [names.row('dbcivpowers', k) for k in ours['dbcivpowers']]
+    left_out += ['', *packed('leave_out(civ_power, {', powers, '})')]
+    parts = {'left_out.lua': left_out, 'civilizations.lua': civilizations(source, theirs), 'names.lua': renames}
     out.mkdir(parents=True, exist_ok=True)
-    (out / 'main.lua').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    for file, its_tables, said in FILES:
+        lines = [f'-- {line}' for line in said.split('\n')] + ['-- Made by tools/eedata/classic.py: do not edit.']
+        for part in [made.pop(t, []) for t in its_tables] + [parts.get(file, [])]:
+            lines += [''] * bool(part and part[0]) + part
+        (out / file).write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    if any(made.values()):
+        raise ClassicError(f'no file of FILES has the changes of {", ".join(t for t in made if made[t])}')
+    include = [f'ee.include("{file}")' for file, *_ in FILES]
+    (out / 'main.lua').write_text('\n'.join([HEAD, *include]) + '\n', encoding='utf-8')
     (out / 'mod.ini').write_text(INI, encoding='utf-8')
     (out / 'Strings').mkdir(exist_ok=True)
     for language, text in ERA_TEXTS.items():
         (out / 'Strings' / f'{language:04x}.txt').write_text(f'{ERA} = {text}\n', encoding='utf-8')
-    return [f'{removed} rows left out, {changed} changed']
+    bare = [f'{t} has no row {v}: the number is written' for t, v in names.bare]
+    return [f'{removed} rows left out, {changed} changed', *bare]
 
 
 def check(source, mod, spec, older):
@@ -690,20 +822,60 @@ Replaces=unearthed.aoc
 
 HEAD = """-- The original Empire Earth's content: what The Art of Conquest added is left out, and what it changed is changed
 -- back (docs/CLASSIC_MOD.md). Made by tools/eedata/classic.py: do not edit.
+--
+-- A thing goes by its name. "@..." is the id that a thing without a name of its own has in data/db.
 
-local function leave_out(kind, names)
+none = -1   -- in a field that names a thing: nothing
+
+-- Things that are not there.
+function leave_out(kind, names)
     for _, name in ipairs(names) do kind(name):remove() end
 end
 
--- A list of a fixed length: its entries, then empty places.
-local function filled(list, count)
-    for i = #list + 1, count do list[i] = 0xffffffff end
-    return list
+-- The same change to several things.
+function each(kind, change, names)
+    for _, name in ipairs(names) do kind(name)(change) end
 end
 
-ee.epochs.space:remove()
+-- Other names for a thing whose table keeps two.
+function rename(thing, names)
+    for field, name in pairs(names) do thing[field] = name end
+end
 
-local row"""
+-- Effects that an event no longer has.
+function runs_no_longer(name, effects)
+    for _, effect in ipairs(effects) do event(name).effects:remove(effect) end
+end
+
+-- What a set of units no longer holds. The other entries keep their places.
+function holds_no_longer(name, field, things)
+    local list, empty = unit_set(name)[field], field == "mFamilies" and "No Family" or none
+    for _, thing in ipairs(things) do list[list:find(thing)] = empty end
+end
+
+-- What a unit or a building trains, builds and researches: its mAttributes, a list of a fixed length of which the first
+-- mNumAttributes count. The rest are empty.
+function offers(units, technologies)
+    for _, name in ipairs(units) do
+        local list = unit(name).mAttributes
+        for i = 1, #list do list[i] = technologies[i] or none end
+        unit(name).mNumAttributes = #technologies
+    end
+end
+
+-- What it no longer does. The other entries move up.
+function offers_no_longer(units, technologies)
+    for _, name in ipairs(units) do
+        local list, count = unit(name).mAttributes, unit(name).mNumAttributes
+        for _, technology in ipairs(technologies) do
+            for i = list:find(technology), count - 1 do list[i] = list[i + 1] end
+            list[count] = none
+            count = count - 1
+        end
+        unit(name).mNumAttributes = count
+    end
+end
+"""
 
 
 # ---- the self test ----
@@ -802,7 +974,7 @@ def main():
     results = compare(theirs, ours, ids, spec, older)
     if a.cmd == 'mod':
         try:
-            print('\n'.join(write_mod(results, theirs, ours, spec, a.source[0], out)))
+            print('\n'.join(write_mod(results, theirs, ours, ids, spec, a.source[0], out)))
         except ClassicError as e:
             sys.exit(str(e))
         print(f'-> {out}')
