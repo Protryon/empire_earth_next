@@ -1446,8 +1446,8 @@ fn facts_at(
             f.int_param1 = r.mIntParam1 as i32;
             f.int_param2 = r.mIntParam2 as i32;
             f.int_param3 = r.mIntParam3 as i32;
-            f.has_linked1 = row.linked[0] != 0;
-            f.has_linked3 = row.linked[2] != 0;
+            f.has_linked1 = row.linked[0].is_some();
+            f.has_linked3 = row.linked[2].is_some();
             f.alpha = r.mAlpha;
             f.param9 = r.mParam9;
             f.param10 = r.mParam10;

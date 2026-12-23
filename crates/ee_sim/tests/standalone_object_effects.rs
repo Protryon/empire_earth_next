@@ -3240,8 +3240,6 @@ fn walk_patrol(
     reload: impl Fn(&[u8]) -> WorldStore,
 ) {
     use ee_sim::units::{
-        goal_obj::invoke_in,
-        rust_goal::GoalAction,
         script,
         tick_driver::offline::{advance, Inputs, Server, UnitArchive},
     };

@@ -209,7 +209,7 @@ pub fn sweep(m: &EeGfxEffectManager, world: &ee_sim::world::WorldRead, sim_world
     let mut armed = None;
     for (source, anim, weapon) in candidates {
         let model = graphic(m.units(), source.handle, sim_world);
-        if model.is_null() {
+        if model.is_none() {
             continue;
         }
         if let Some(list) = Gobj::of(session.graphics.active(), model).as_ref().and_then(|g| g.weapon_tags(anim)) {

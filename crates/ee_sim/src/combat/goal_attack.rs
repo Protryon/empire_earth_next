@@ -59,6 +59,7 @@ pub fn attack_of_for(
     super::goal_objects::read_goal(owner, goal, |r| r.attack(), sim_world)
 }
 
+#[cfg(test)]
 pub(crate) fn put(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,

@@ -535,7 +535,7 @@ pub fn unit_drawn_facts(
     };
     if let Some(c) = complex {
         let c_class = c.class_in(world).expect("a unit's class");
-        f.dead = c.command_handle() != 0 && c.command_type() == EE_GFX_FILL_ACTION_DEAD;
+        f.dead = c.command_key().is_some() && c.command_type() == EE_GFX_FILL_ACTION_DEAD;
         f.complex_gate = c_class.category() == EE_GFX_FILL_CATEGORY_GATE;
         f.complex_path_point = c_class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
         f.complex_flare = c_class.unit_class().fields.mIsFlare;

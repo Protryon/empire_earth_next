@@ -68,6 +68,7 @@ pub(crate) fn has_heal_state(
     super::goal_objects::read_goal(owner, goal, |r| matches!(r.kind, Some(GoalKind::Heal(_))), sim_world)
 }
 
+#[cfg(test)]
 fn put(
     owner: &dyn crate::world::game_hooks::GameWorld,
     goal: Option<GoalId>,

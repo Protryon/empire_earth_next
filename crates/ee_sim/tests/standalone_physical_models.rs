@@ -8,7 +8,7 @@ use ee_sim::{
         model_store::{CemFrame, CemModel, Counts},
         model_tree::ModelTree,
     },
-    ids::{PlayerId, SavedUnitId, UnitId},
+    ids::{GraphicObjectHandle, PlayerId, SavedUnitId, UnitId},
     units::{kinds::EE_OBJECT_UNIT, tick_driver::offline::UnitArchive},
     world::{Player, Unit},
     World,
