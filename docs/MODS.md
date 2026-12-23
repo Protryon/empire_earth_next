@@ -288,6 +288,9 @@ Mods/My AI/Data/ai/my_ai/main.lua
 - The scripts are not a mod's scripts: they run where the game's own computer players do, with the same functions, in
   the same closed state and under the same limits ([AI_LUA_PLAN.md](AI_LUA_PLAN.md)). They may `require` the game's
   modules (`lib.units`), and an entry may name a script of the game's.
+- They reach no file, no network, no clock and no native module: `io`, `os`, `package` and `debug` are not there,
+  `require` finds only the scripts that were read at the start, and `ai.llm` answers a mod's scripts that there is no
+  model.
 - A script that does not end or takes too much memory is stopped at the same step on every machine: work and memory are
   counted, not timed, inside a long `string.find` too. The step it was in gives no orders, and the game goes on.
 - They come after the game's own in every list. `lobby_difficulties` puts one into the lobby's menu; `random` lets

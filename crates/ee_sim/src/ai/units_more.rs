@@ -16,6 +16,7 @@ use crate::ids::{PlayerHandle, UnitHandle};
 use std::ffi::{c_int, CStr};
 
 use super::*;
+use crate::ai::next_state::LiveNext;
 use crate::cp::{placement::PlacementMode, Selection as _};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1000,12 +1001,25 @@ const LUA_TNONE: i32 = -1;
 
 /// `ai.llm()` / `ai.llm(seq)` -> this player's answer to that request or a later one (nil while none) and its
 /// sequence; `ai.llm{url, api_key, model, timeout, enabled, think}` configures; `ai.llm(prompt[, system])` starts one
-/// request and returns the sequence to poll with (nil when disabled or busy)
+/// request and returns the sequence to poll with (nil when disabled or busy). For a mod's computer player it is always
+/// disabled.
 pub(super) fn lua_llm(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let state = StateRef::charged(l, me_handle, COST_CALL);
     let player = input.actor(l).map_or(0, |me| me.id() as i32);
     let kind = l.type_of(1);
+    let offline = state.read(|world, _| {
+        let ai = LiveNext::existing_in(world, me_handle).map(|seat| seat.apply(|s| s.ai.clone()));
+        ai.is_some_and(|ai| world.ai_session().is_offline(&ai))
+    });
+    if offline && matches!(kind, LUA_TTABLE | LUA_TSTRING) {
+        if kind == LUA_TTABLE {
+            l.push_boolean(false);
+        } else {
+            l.push_nil();
+        }
+        return 1;
+    }
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
         let (reply, seq) = state.read(|world, _| world.llm.poll(player, since));
