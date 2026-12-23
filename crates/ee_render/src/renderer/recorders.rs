@@ -107,12 +107,6 @@ impl System {
         self.renderer().scene_state_mut().set_viewport(viewport.view_rectangle, near, far);
     }
 
-    /// The depths the frame's viewport draws between from now.
-    pub fn set_depth_range(&mut self, near: f32, far: f32) {
-        let viewport = self.renderer().media().camera.frame.set_depth_range(near, far);
-        self.set_scene_viewport(&viewport);
-    }
-
     // ---- the blocks
 
     /// A scene block's recording begins: into `target` from now, with the frame's viewport and settings.

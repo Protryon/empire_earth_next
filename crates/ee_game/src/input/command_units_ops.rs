@@ -7,13 +7,13 @@ use ee_render::renderer::models::ModelState;
 use ee_render::renderer::scene_state::SceneState;
 use ee_sim::geom::viewport::GeViewport;
 
-/// What the facing arrow is drawn in: the scene's states, with the depth tested against `viewport`'s range (the
-/// camera's frame at depth 0..0) but not written, and no lighting.
-pub(crate) fn arrow_state(scene: &SceneState, viewport: &GeViewport) -> ModelState {
+/// What the facing arrow is drawn in: the scene's states, in front of the world (at depth 0..0, tested but not
+/// written) and unlit.
+pub(crate) fn arrow_state(scene: &SceneState) -> ModelState {
     let mut scene = scene.clone();
     scene.lighting = false;
     (scene.z_buffer, scene.z_compare) = (ZBufferMode::TestOnly, CompareFunction::Less);
-    scene.depth_range = (viewport.near_depth, viewport.far_depth);
+    scene.depth_range = (0.0, 0.0);
     scene.model_state()
 }
 
@@ -51,8 +51,7 @@ mod tests {
         let mut scene = SceneState::default();
         (scene.fog_on, scene.z_buffer) = (true, ZBufferMode::WriteOnly);
         (scene.lighting, scene.z_compare, scene.depth_range) = (true, CompareFunction::Always, (0.25, 0.75));
-        let viewport = GeViewport { near_depth: 0.0, far_depth: 0.0, ..Default::default() };
-        let state = arrow_state(&scene, &viewport);
+        let state = arrow_state(&scene);
         assert_eq!(state.lighting, None);
         assert_eq!(state.depth, Depth { test: Some(CompareFunction::Less), write: false, range: (0.0, 0.0) });
         assert_eq!(

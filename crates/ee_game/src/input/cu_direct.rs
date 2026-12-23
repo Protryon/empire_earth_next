@@ -94,15 +94,13 @@ impl Arrow {
 
     /// The arrow drawn facing `angle` at `at`, over the world.
     pub fn draw(&self, g: &mut System, angle: f32, at: Ge3DPoint) {
-        let viewport = self.camera.frame.set_depth_range(0., 0.);
-        let state = command_units_ops::arrow_state(g.renderer().scene_state(), &viewport);
+        let state = command_units_ops::arrow_state(g.renderer().scene_state());
         let mut transform = GeTransformation::IDENTITY;
         transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, angle, 0.0, 0.0);
         (transform.m[0][3], transform.m[1][3], transform.m[2][3]) = (at.x, at.y, at.z);
         let scale = command_units_ops::arrow_scale(&self.camera);
         let pose = ModelDrawState { world_transform: Some(transform.m), scale, ..Default::default() };
         g.draw_model_with_state(self.model, pose, EeGfxTexture::loaded(self.texture), 1.0, state);
-        self.camera.frame.set_depth_range(0., 1.);
     }
 }
 

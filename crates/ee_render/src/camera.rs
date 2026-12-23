@@ -152,13 +152,6 @@ impl FrameViewport {
     pub fn publish(&self, viewport: GeViewport) {
         self.0.edit(|current| *current = viewport);
     }
-
-    pub fn set_depth_range(&self, near: f32, far: f32) -> GeViewport {
-        self.0.edit(|viewport| {
-            viewport.near_depth = near;
-            viewport.far_depth = far;
-        })
-    }
 }
 
 /// The camera's record, its path and what it shows. The simulation shares only the followed units and the modes
@@ -281,8 +274,7 @@ mod tests {
         camera.refresh(&mut copy);
         assert_eq!((copy.game, copy.zoom, copy.frame), ((game, true), 1.5, GeViewport::default()));
         camera.frame.publish(game);
-        assert_eq!(camera.frame.set_depth_range(0.25, 0.75).y_clipping_plane, 70.0);
         camera.refresh(&mut copy);
-        assert_eq!((copy.frame.near_depth, copy.frame.far_depth, copy.numbers), (0.25, 0.75, [2, 1]));
+        assert_eq!((copy.frame.y_clipping_plane, copy.numbers), (70.0, [1, 1]));
     }
 }

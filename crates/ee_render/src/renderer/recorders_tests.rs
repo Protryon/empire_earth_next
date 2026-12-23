@@ -210,16 +210,13 @@ fn labels_clip_against_the_view_strip_or_both() {
 }
 
 #[test]
-fn a_scene_text_is_clipped_to_the_scene_s_view_and_the_depth_range_is_the_frame_s() {
+fn a_scene_text_is_clipped_to_the_scene_s_view() {
     in_a_frame(|g| {
         let viewport = g.renderer().media().camera.frame.snapshot();
         g.set_scene_viewport(&viewport);
         g.record_scene_text(b"goal", (1.0, 2.0), RED);
         let l = &frame(g).world2d.labels[0];
         assert_eq!((l.font_height, l.clips.as_slice()), (10, &[rect(&VIEW)][..]));
-        g.set_depth_range(0.25, 0.5);
-        let frame = g.renderer().media().camera.frame.snapshot();
-        assert_eq!((frame.near_depth, frame.far_depth, frame.view_rectangle), (0.25, 0.5, VIEW));
     });
 }
 

@@ -259,7 +259,7 @@ pub fn render_scene<C>(
         l.lighting(EeGfxLighting::SceneFog);
     });
     (s.draw_terrain)(cx);
-    drawn(cx, false, &mut |l| {
+    drawn(cx, true, &mut |l| {
         l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
         l.set_zbuffer(ZBufferMode::Disabled);
         l.depth_range(0.0, 0.0);
@@ -269,7 +269,7 @@ pub fn render_scene<C>(
         l.set_zcompare(CompareFunction::LessEqual);
     });
     (s.draw_effects)(cx);
-    drawn(cx, false, &mut |l| {
+    drawn(cx, true, &mut |l| {
         l.depth_range(0.0, 1.0);
         l.set_alpha_testing(alpha_testing);
         l.set_alpha_ref(alpha_ref);

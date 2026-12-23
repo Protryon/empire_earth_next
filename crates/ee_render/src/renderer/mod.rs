@@ -213,7 +213,7 @@ impl Renderer {
     }
 
     /// The tables a draw list's model, material and texture operations act on (gfx's raster operations): the built
-    /// models, the animated textures, the 3D scene's draw state and the model store, borrowed together.
+    /// models, the animated textures and the model store, borrowed together.
     #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
     pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
         for model in self.media.built_counts.apply(&mut self.built) {
@@ -222,7 +222,6 @@ impl Renderer {
         crate::gfx::raster_direct::RasterTables {
             built: &mut self.built,
             animated: self.media.textures.animated(),
-            scene: &mut self.scene_state,
             model_store: Some(&mut self.model_store),
             media: &mut self.ro_media,
             models: &self.media.models,
