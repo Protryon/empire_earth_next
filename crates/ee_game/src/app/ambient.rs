@@ -646,8 +646,8 @@ fn update_terrain<H: AmbientHost + ?Sized>(m: &EeAppAmbientFields, c: &EeAppAmbi
     set_target_volume(h, 13, v);
 }
 
-/// `Update`: one ambient update (the phase, the terrain and animal sounds, the fades), then the world counts cleared.
-pub fn update<H: AmbientHost + ?Sized>(m: &mut EeAppAmbientFields, c: &mut EeAppAmbientCounts, h: &mut H) {
+/// `Update`: one ambient update from what this frame counted: the phase, the terrain and animal sounds, the fades.
+pub fn update<H: AmbientHost + ?Sized>(m: &mut EeAppAmbientFields, c: &EeAppAmbientCounts, h: &mut H) {
     let tod = h.time_of_day();
     let time = h.time() as i32;
     check_state(m, c, h, tod, time);
@@ -658,18 +658,10 @@ pub fn update<H: AmbientHost + ?Sized>(m: &mut EeAppAmbientFields, c: &mut EeApp
         update_fade(h, i as usize);
         i -= 1;
     }
-    clear(c);
-    c.mForestType = 0;
     if m.mState == 2 {
         m.mState = 0;
     }
     m.mNextUpdateFrame = m.mUpdateInterval.wrapping_add(m.mFrameCount);
-}
-
-/// `EEAmbientWorldAnalyzer::Clear`: the counts zeroed for the next update (the forest type kept).
-pub fn clear(c: &mut EeAppAmbientCounts) {
-    let forest = c.mForestType;
-    *c = EeAppAmbientCounts { mForestType: forest, ..Default::default() };
 }
 
 /// `SetEnabled`: every sound object loaded, or the sounds silenced and unloaded (slot 0 is skipped).

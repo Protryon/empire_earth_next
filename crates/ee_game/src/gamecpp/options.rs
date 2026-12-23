@@ -110,10 +110,8 @@ fn slot_copy(o: P, src: P, i: u32) {
     wstr::assign_from(gobj::opt_slot_name(o, i), gobj::opt_slot_name(src, i));
 }
 
-/// The lock and the defaults' plain members.
+/// The defaults' plain members.
 fn construct(epochs: i32, o: P) {
-    let previous = gobj::set_options_lock(o, super::new_lock());
-    super::LOCKS.remove(previous);
     let fields = constructed_fields(epochs);
     crate::gamecpp::records::edit_options(o, |r| *r = fields);
 }

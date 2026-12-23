@@ -1835,7 +1835,7 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_state_clear() = crate::ui_runtime::ui_game_ffi::state_clear;
     @world_cell: &crate::sim_world::WorldCell; @world: &mut crate::sim_world::ReleasedWorld<'_>; fn ug_wait_for_preload() = crate::ui_runtime::ui_game_ffi::wait_for_preload;
     @world_cell: &crate::sim_world::WorldCell; fn ug_unload_media() = crate::ui_runtime::ui_game_ffi::unload_media;
-    @sim_world: &mut ee_sim::World; fn ug_actions_clear(queue: u32) = crate::commands::runtime::clear;
+    @sim_world: &mut ee_sim::World; fn ug_actions_clear() = crate::commands::runtime::clear;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_edit_civilization() = crate::ui_runtime::ui_game_ffi::edit_civilization;
     @sim_world: &mut ee_sim::World; @world_cell: &'static crate::sim_world::WorldCell; fn ug_create_civilization(civ: usize, reload: bool) = crate::ui_runtime::ui_game_ffi::create_civilization;
     // the civilization capture (civ_capture.rs)

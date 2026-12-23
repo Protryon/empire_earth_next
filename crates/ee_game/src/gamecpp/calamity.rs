@@ -34,50 +34,10 @@ pub(super) mod cap {
     pub(crate) const CAL_W_DESTROY_EFFECT: i64 = 26;
 }
 
-fn capture(op: i64, a: i64, b: i64, c: f32, d: f32) {
-    crate::gamecpp::calamity_capture::ee_gamecpp_capture_calamity_event(op as i32, a as i32, b as i32, c, d);
-}
-
-pub(crate) fn capture_destroy(handle: u32) {
-    capture(cap::CAL_W_DESTROY_EFFECT, handle as i32 as i64, 0, 0.0, 0.0);
-}
-
-pub(super) fn capture_teleport_hold() {
-    capture(cap::CAL_W_HOLD, 0, 0, 0., 0.);
-}
-
-pub(super) fn capture_teleport_jump() {
-    capture(cap::CAL_W_TELEPORT, 0, 0, 0., 0.);
-}
-
-pub(crate) fn capture_bomb_mark() {
-    capture(cap::CAL_W_LOGIC_BOMB_MARK, 0, 0, 0., 0.);
-}
-
-pub(crate) fn capture_bomb_disable() {
-    capture(cap::CAL_W_LOGIC_BOMB_DISABLE, 0, 0, 0., 0.);
-}
-
-pub(crate) fn capture_morale() {
-    capture(cap::CAL_W_MORALE, 0, 0, 0., 0.);
-}
-
-pub(super) fn capture_order(order: ee_sim::tech::calamity_orders::Observation) {
-    use ee_sim::tech::calamity_orders::Observation;
-    match order {
-        Observation::SpecialAttack(id) => capture(cap::CAL_W_SPECIAL_ATTACK, i64::from(id), 0, 0., 0.),
-        Observation::SpecialLocation => capture(cap::CAL_W_SPECIAL_LOCATION, 0, 0, 0., 0.),
-    }
-}
-
-pub(super) fn start_point(p: &Ge3DPoint) {
-    crate::gamecpp::calamity_capture::ee_gamecpp_capture_start_point(1, p.x, p.y, p.z);
-}
-
 /// The sampled angle and shake timing are determined before presentation.
 /// Projection changes only the legacy camera fields used in saves and capture.
 pub(super) fn quake_camera(
-    _owner: &crate::sim_world::WorldCell,
+    owner: &crate::sim_world::WorldCell,
     handle: P,
     volume: f32,
     minimum: f32,
@@ -99,11 +59,11 @@ pub(super) fn quake_camera(
         return;
     }
     let amplitude = base * factor;
-    capture(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
-    let mut at = super::camera_io::location(_owner);
+    owner.order_capture.update_event(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
+    let mut at = super::camera_io::location(owner);
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;
-    super::camera_io::set_location(&at, true, true, sim_world, _owner);
+    super::camera_io::set_location(&at, true, true, sim_world, owner);
     sim_world.active_casts.head_mut(handle).links.mShakeLocation = at;
 }
 

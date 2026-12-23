@@ -137,20 +137,20 @@ fn fades_step_toward_the_target() {
     // over water the wind's target is its maximum
     s.water = 0.8;
     let mut m = EeAppAmbientFields { mIsEnabled: true, ..Default::default() };
-    let mut c = EeAppAmbientCounts::default();
+    let c = EeAppAmbientCounts::default();
     // the start volume first, then doubling up to the target
-    update(&mut m, &mut c, &mut s);
+    update(&mut m, &c, &mut s);
     assert_eq!(s.slots[3].mVolume, 0.1);
-    update(&mut m, &mut c, &mut s);
+    update(&mut m, &c, &mut s);
     assert_eq!(s.slots[3].mVolume, 0.2);
     for _ in 0..3 {
-        update(&mut m, &mut c, &mut s);
+        update(&mut m, &c, &mut s);
     }
     assert_eq!(s.slots[3].mVolume, 0.8);
     // out of view, the target falls to 0 and the sound fades out
     s.water = 0.0;
     for _ in 0..10 {
-        update(&mut m, &mut c, &mut s);
+        update(&mut m, &c, &mut s);
     }
     assert_eq!(s.slots[3].mVolume, 0.0);
     assert!(!s.instances[3]);
@@ -160,19 +160,17 @@ fn fades_step_toward_the_target() {
 fn the_day_plays_farm_calls_with_their_chance() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
-    let mut c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
-    update(&mut m, &mut c, &mut s);
+    let c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
+    update(&mut m, &c, &mut s);
     assert_eq!(m.mState, 3);
     assert!(s.log.iter().any(|l| l.starts_with("play 11 ")));
     assert_eq!(s.slots[11].mNextTime, 110_000);
-    // the counts are cleared after the update
-    assert_eq!(c.mNumFarms, 0);
     assert_eq!(m.mNextUpdateFrame, 10);
     // a draw above the chance plays nothing
     let mut s = Sounds::new();
     s.randoms = vec![0.9];
-    let mut c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
-    update(&mut m, &mut c, &mut s);
+    let c = EeAppAmbientCounts { mNumFarms: 2, ..Default::default() };
+    update(&mut m, &c, &mut s);
     assert!(!s.log.iter().any(|l| l.starts_with("play 11 ")));
 }
 
@@ -180,14 +178,14 @@ fn the_day_plays_farm_calls_with_their_chance() {
 fn forests_pick_their_sound_by_kind() {
     let mut s = Sounds::new();
     let mut m = EeAppAmbientFields::default();
-    let mut c = EeAppAmbientCounts { mNumTrees: 50, mForestType: 3, ..Default::default() };
-    update(&mut m, &mut c, &mut s);
+    let c = EeAppAmbientCounts { mNumTrees: 50, mForestType: 3, ..Default::default() };
+    update(&mut m, &c, &mut s);
     assert!(s.slots[22].mTargetVolume > 0.0);
     assert_eq!(s.slots[20].mTargetVolume, 0.0);
     // the quiet background is off while a forest sound plays
     assert_eq!(s.slots[13].mTargetVolume, 0.0);
-    let mut c = EeAppAmbientCounts::default();
-    update(&mut m, &mut c, &mut s);
+    let c = EeAppAmbientCounts::default();
+    update(&mut m, &c, &mut s);
     assert_eq!(s.slots[13].mTargetVolume, 0.8);
 }
 

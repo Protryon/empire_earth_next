@@ -884,9 +884,7 @@ pub(super) fn capture_five_minutes(
         combat_capture_sweep(owner, view, shared, sim_world);
     }
     tech_capture::capture_sweep(owner, token, sim_world); // the tech trees' sweep (ee/EETechCapture.h)
-    let environment = token
-        .view_in(sim_world)
-        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
+    let environment = token.view_in(sim_world).and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world));
     let sweep = {
         let world = &*sim_world;
         if environment.is_some() {

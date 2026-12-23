@@ -82,7 +82,7 @@ pub fn ee_gamecpp_client_timeout_warning(remaining: u32) {
 /// lifetime rules. Retain the original target until that scope ends.
 pub(super) enum SessionGuard {
     Section { _guard: Option<session_objs::SectionGuard> },
-    Options(std::sync::Arc<ee_base::ts::ReadWriteLock>),
+    Options(&'static crate::sim_world::WorldCell),
     World,
     Ping(net::Net),
 }
@@ -90,7 +90,7 @@ pub(super) enum SessionGuard {
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         match self {
-            Self::Options(lock) => lock.write_unlock(),
+            Self::Options(owner) => owner.lobby_lock.write_unlock(),
             Self::World => super::world_write_lock(false),
             Self::Ping(transport) => transport.sv_set(EeNetSvSet::Ping, 1),
             Self::Section { .. } => {}
@@ -116,11 +116,9 @@ impl SessHost for session_objs::Frame {
         let section = match lock {
             Lock::CommunicationsTick => n(self).server.and_then(|server| server.lock_send_communications_tick()),
             Lock::WriteOptions => {
-                let shared = self.owner().expect("live session owner").shared();
-                let options = super::records::lobby_options_ptr(&shared);
-                let lock = super::ts_lock(super::global_objects::options_lock(options));
-                lock.write_lock();
-                return SessionGuard::Options(lock);
+                let owner = self.owner().expect("live session owner");
+                owner.lobby_lock.write_lock();
+                return SessionGuard::Options(owner);
             }
             Lock::WriteWorld => {
                 super::world_write_lock(true);
@@ -286,12 +284,7 @@ impl SessHost for session_objs::Frame {
         super::mrecord::new_record(message_type, &fields) as u64
     }
     fn ping_stat(&mut self, slot: u8, quality: f32) {
-        session_objs::send_ping_stat(
-            self.comms,
-            i64::from(slot),
-            quality,
-            &self.owner().expect("live session owner").shared(),
-        );
+        session_objs::send_ping_stat(self.comms, i64::from(slot), quality, self.owner().expect("live session owner"));
     }
     fn slot_info(&mut self, player: u8, send_to: u8) {
         let address = if send_to == SS_SLOT_SERVER as u8 {

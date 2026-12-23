@@ -309,17 +309,6 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     register_shutdown(move |_| world_cell.command(|world| shutdown_graphics(&graphics, world)));
 }
 
-/// EERegisterPersistents: the saved game's persistent sections (checksum, map, scenario, players, world, effects,
-/// ...) in their order, and the list's shutdown.
-fn register_save_chunks() {
-    super::persistent::register_types();
-    register_shutdown(shutdown_persistents);
-}
-
-fn shutdown_persistents(_: bool) {
-    super::persistent::unregister_types();
-}
-
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
 pub(super) fn create_plane_models(graphics: &ee_render::renderer::system::Graphics) {
     super::ro_raster::media(graphics, |l| ee_render::gfx::effect_batch::create_planes(l, &graphics.media().scene));
@@ -551,8 +540,6 @@ pub(crate) fn clear_game(owner: &crate::sim_world::WorldCell, world: &mut Releas
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
 pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     start_workers(owner, sim_world);
-    fp::round_to_nearest();
-    register_save_chunks();
     fp::round_to_nearest();
 }
 
