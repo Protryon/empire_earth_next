@@ -3,6 +3,7 @@
 //! resolved in reverse order after the preceding step returns.
 
 use super::rec::UnitRef;
+use crate::unit_ids::EEUnitCategory;
 use crate::World;
 
 /// The collision budget is sampled once before the player sweep. Movement
@@ -142,6 +143,40 @@ fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
         None => UnitTurn::Class(None),
     };
     (id, unit, turn)
+}
+
+/// The whole turn of a fish that only swims in its circle: the turn of its orbitals and the time its idle command
+/// waits for. Its command checks nothing, so no other unit, draw or output is involved. Fish take a fifth of all unit
+/// turns.
+///
+/// Any other unit is left alone and takes the full turn, and the answer is false. That includes a fish that is
+/// attacked, dead or off the map, has a goal, or has given some of its food. `physics_replay.rs` compares both turns.
+pub(super) fn swim(world: &mut World, unit: UnitRef) -> bool {
+    let Some(row) = unit.get_in(world.units()) else { return false };
+    let Some(class) = row.unit.mUnitClass.and_then(|class| world.class(class)) else { return false };
+    let fish = class.fields.mCategory == EEUnitCategory::kUnitCategoryNaval as u32
+        && class.fields.mUnitType == ee_data::known::unit::RES_FISH as u32;
+    if !fish {
+        return false;
+    }
+    let state = &row.complex;
+    let undisturbed = row.unit.mHitPoints > 0
+        && row.unit.mResourceAmount == class.fields.mResourceAmount
+        && row.rts.mTileX != super::update::OFF_MAP
+        && !row.rts.mIsQueuedForDelete
+        && !state.mIsDisabled
+        && state.mNumAttackers == 0
+        && state.mGoalState.is_none();
+    if !undisturbed || !super::script::idles_without_checks(world, state.mCommand) {
+        return false;
+    }
+    let time = world.game_time_ms();
+    if state.mNextTriggerTime >= time {
+        let next = time.wrapping_add(super::ai::IDLE_TRIGGER_DELAY);
+        super::eu_more::record::UnitEdit::NextTriggerTime(next).apply_in(world, unit);
+    }
+    super::uc_body::UnitEdit::AdvanceOrbitals.apply_in(world, unit);
+    true
 }
 
 /// The player sweep supplies the first borrow after its last callback. Only
