@@ -229,6 +229,67 @@ fn facing_a_target() {
     assert!(!h.ops().contains(&Trace::ApplyOf));
 }
 
+/// A worker at (5.25, 7.75), 1.5 above the ground of its tile, and a target at tile (8, 9): no class, no complex part.
+fn worker_and_target() -> (crate::World, [(crate::ids::UnitId, Option<UnitHandle>); 2]) {
+    let mut world = crate::World::new();
+    let ids = [[5, 7], [8, 9]].map(|[x, y]| {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        [unit.rts.mTileX, unit.rts.mTileY] = [x, y];
+        let (id, handle) = world.units_mut().insert(unit, true);
+        (id, UnitHandle::from_u64(handle))
+    });
+    let m = &mut world.units_mut().get_mut(ids[0].0).unwrap().physical_model.location.m;
+    [m[0][3], m[1][3], m[2][3]] = [5.25, 7.75, 1.5];
+    (world, ids)
+}
+
+#[test]
+fn a_worker_turns_on_its_tile_towards_a_tree_a_mine_and_a_unit() {
+    let (mut world, [(worker, _), (target, handle)]) = worker_and_target();
+    let way = |world: &crate::World| turn_in_place(world, world.units().get(worker).unwrap(), handle);
+    // a tree: the middle of its tile
+    assert_eq!(way(&world), Some([3.25, 1.75]));
+    // a mine of 3 x 3 tiles: the middle of the tile at its centre
+    let class = crate::ids::ClassId::new(1);
+    let mut mine = crate::world::UnitClass::new();
+    mine.fields.mTileSize = 3;
+    world.unit_classes_mut().insert(class, mine);
+    world.units_mut().get_mut(target).unwrap().unit.mUnitClass = Some(class);
+    assert_eq!(way(&world), Some([4.25, 2.75]));
+    // an animal without a top point in its model: where its model stands
+    let animal = world.units_mut().get_mut(target).unwrap();
+    animal.unit.mUnitClass = None;
+    animal.unit.mComplexUnit = Some(target);
+    let m = &mut animal.physical_model.location.m;
+    [m[0][3], m[1][3]] = [6.25, 7.];
+    assert_eq!(way(&world), Some([1., -0.75]));
+}
+
+#[test]
+fn a_turn_on_the_spot_changes_only_the_rotation_without_a_placement() {
+    let (mut world, [(worker, unit), (_, target)]) = worker_and_target();
+    let mut h = Mock::default();
+    face_target(&mut h, unit, target, &mut world);
+    assert!(h.log.is_empty() && h.placed.is_none());
+    let mut full = GeTransformation::IDENTITY;
+    [full.m[0][3], full.m[1][3], full.m[2][3]] = [5.25, 7.75, 1.5];
+    full.set_orientation(RotationOrder::Ypr, um_arctan2(-3.25, 1.75), 0.0, 0.0);
+    assert_eq!(world.units().get(worker).unwrap().physical_model.location.m, full.m);
+}
+
+#[test]
+fn a_moved_walking_or_swimming_worker_takes_the_full_placement() {
+    let (mut world, [(worker, _), (_, target)]) = worker_and_target();
+    let mut way = |edit: fn(&mut crate::world::Unit)| {
+        edit(world.units_mut().get_mut(worker).unwrap());
+        turn_in_place(&world, world.units().get(worker).unwrap(), target)
+    };
+    assert_eq!(way(|u| u.complex.mAnimation = 2), None);
+    assert_eq!(way(|u| u.complex.mAnimation = 0xd), None);
+    assert!(way(|u| u.complex.mAnimation = 7).is_some());
+    assert_eq!(way(|u| u.rts.mTileX = 4), None);
+}
+
 #[test]
 fn placing_on_the_ground() {
     let sim_world = &mut crate::World::new();

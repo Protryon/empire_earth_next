@@ -13,7 +13,7 @@
 
 use super::store::{self, ScenarioLists, ScenarioManager};
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
-use crate::ids::{ScenarioElementId, ScenarioManagerId};
+use crate::ids::{ScenarioElementId, ScenarioManagerId, UnitHandle};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_base::fs::{spec::MemoryFile, MemoryBuffer};
 
@@ -571,11 +571,9 @@ pub(super) fn effect<W: CaptureWorld>(
 fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     let unit = crate::units::uu_cases::world_unit_in(world, id);
     r.u32(id);
-    r.u32(u32::from(unit.is_some()));
-    if unit.is_none() {
-        return;
-    }
-    let state = checked_unit(r, world, crate::ids::UnitHandle::opt_u64(unit));
+    r.u32(b(unit.is_some()));
+    let Some(unit) = unit else { return };
+    let state = checked_unit(r, world, Some(unit));
     let index = state
         .complex
         .as_ref()
@@ -609,8 +607,8 @@ fn effect_unit(r: &mut Record, world: &crate::World, id: u32) {
     }
 }
 
-fn checked_unit(r: &mut Record, world: &crate::World, unit: u64) -> super::world_views::CaptureUnit {
-    r.u32(crate::units::cu_life::tile_physics_checksum(world, crate::ids::UnitHandle::from_u64(unit)));
+fn checked_unit(r: &mut Record, world: &crate::World, unit: Option<UnitHandle>) -> super::world_views::CaptureUnit {
+    r.u32(crate::units::cu_life::tile_physics_checksum(world, unit));
     capture_unit(world, unit)
 }
 
@@ -628,10 +626,7 @@ fn effect_units(
     let cp = loop {
         match super::world_views::capture_placed_after(world, previous) {
             ControlFlow::Continue(unit) => {
-                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(
-                    world,
-                    crate::ids::UnitHandle::from_u64(unit),
-                ));
+                units = units.wrapping_add(crate::units::cu_life::tile_physics_checksum(world, Some(unit)));
                 count = count.wrapping_add(1);
                 previous = Some(unit);
             }
@@ -999,7 +994,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
                     let target = key.resolve(archive.world);
                     archive.record.u32(u32::from(target.is_some()));
                     if let Some((_, part)) = target {
-                        let identity = UnitIdentity { handle: part.as_handle(), id: part.rts.mUnitID as i32 };
+                        let identity = UnitIdentity { handle: part.key(), id: part.rts.mUnitID as i32 };
                         change_fields(archive.record, archive.world, identity);
                     }
                 }

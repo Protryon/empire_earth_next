@@ -559,7 +559,7 @@ pub(super) fn flight_target(world: &crate::World, unit: &crate::world::Unit) -> 
         k if k == K::kGoalPatrol as u8 => {
             let target = match &goal.state {
                 GoalKind::Patrol(p) => p.target_handle(),
-                _ => 0,
+                _ => None,
             };
             Some(UnitView::from_world_handle(world, target).map(|u| u.location_in(world)).unwrap_or_default())
         }

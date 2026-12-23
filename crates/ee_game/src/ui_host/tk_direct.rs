@@ -174,13 +174,13 @@ pub(crate) fn mf_add_hot_key(
     );
 }
 
-pub(crate) fn mg_hide(_group: usize, control: u32) {
+pub(crate) fn mg_hide(control: u32) {
     crate::iced_ui::hud_model::record_visible(control, false);
 }
-pub(crate) fn mg_show(_group: usize, control: u32) {
+pub(crate) fn mg_show(control: u32) {
     crate::iced_ui::hud_model::record_visible(control, true);
 }
-pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
+pub(crate) fn mg_cancel_hidden() -> bool {
     crate::iced_ui::hud_model::cancel_hidden()
 }
 

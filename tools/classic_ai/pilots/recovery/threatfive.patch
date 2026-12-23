@@ -1,0 +1,35 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -505,5 +505,5 @@
+ -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
+ -- never take a ship or boat. Returns the members fighting, and whether a land target exists
+-local function fight(g, recs, cands)
++local function fight(g, recs, cands, alert)
+     -- A target running into cover can still have a live attack order.
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+@@ -545,4 +545,14 @@
+                 if c.u.id == aim and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+                     keep = c
++                    if alert and c.kind ~= "soldier" and c.kind ~= "ship" then
++                        for _, attacker in ipairs(cands) do
++                            if attacker.kind == "soldier" and near(u.x, u.y, attacker.u.x, attacker.u.y, 5) then
++                                keep = nil
++                                print(string.format("classic_lua guard.switch id=%d unit=%d previous=%s",
++                                    g.id, u.id, c.kind))
++                                break
++                            end
++                        end
++                    end
+                 end
+             end
+@@ -951,5 +961,9 @@
+     end
+     local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
+-    local fighting, land = fight(g, recs, cands)
++    -- Retarget a guard attacking civilians or buildings when
++    -- a soldier reaches it, even if its old target is still visible.
++    local alert = g.task == "defend" and not g.sea and (g.role == "army" or g.role == "pool")
++        and view.era >= require("lib.era").copper
++    local fighting, land = fight(g, recs, cands, alert)
+     if fighting > 0 then
+         set_state(g, "fighting")

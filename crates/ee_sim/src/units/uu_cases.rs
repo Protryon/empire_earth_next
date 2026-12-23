@@ -938,7 +938,7 @@ mod tests {
         assert!(nature.enemy && nature.nature);
         assert!(candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, b)).enemy);
         assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, a)).enemy);
-        assert!(!candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, 0)).enemy);
+        assert!(!candidate(&w, unit_in(&w, a).unwrap(), unit_in(&w, None::<crate::ids::UnitHandle>)).enemy);
         assert!(!candidate(&w, unit_in(&w, b).unwrap(), unit_in(&w, b)).enemy);
     }
 

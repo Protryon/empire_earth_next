@@ -5,11 +5,11 @@
 
 use crate::editor::es_direct;
 use crate::gamecpp::records;
-use ee_sim::ids::UnitHandle;
+use ee_sim::ids::{PlayerHandle, UnitHandle};
 
 /// `gWorld.GetCurrentPlayer()`.
-pub(crate) fn mg_current_player(sim_world: &ee_sim::World) -> usize {
-    es_direct::current_player(sim_world)
+pub(crate) fn mg_current_player(sim_world: &ee_sim::World) -> Option<PlayerHandle> {
+    PlayerHandle::from_raw(es_direct::current_player(sim_world))
 }
 fn selected<R>(read: impl FnOnce(&[ee_sim::ids::UnitHandle]) -> R, sim_world: &ee_sim::World) -> R {
     crate::gamecpp::message::with_selected_members(es_direct::current_player(sim_world), read, sim_world)
@@ -20,15 +20,15 @@ pub(crate) fn selected_count(sim_world: &ee_sim::World) -> u32 {
 pub(crate) fn mf_selected_count(sim_world: &ee_sim::World) -> i64 {
     selected_count(sim_world) as i64
 }
-/// The selected group's unit `i` (its `EEComplexUnit*`).
-pub(crate) fn sbt_unit(i: i64, sim_world: &ee_sim::World) -> usize {
-    selected(|members| UnitHandle::opt_raw(members.get(i as i32 as usize).copied()), sim_world)
+/// The selected group's unit `i`.
+pub(crate) fn sbt_unit(i: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    selected(|members| members.get(i as usize).copied(), sim_world)
 }
 pub(crate) fn selected_first_unit(sim_world: &ee_sim::World) -> Option<UnitHandle> {
     selected(|members| members.first().copied(), sim_world)
 }
-pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> usize {
-    es_direct::world_unit(id as u64, sim_world)
+pub(crate) fn mg_world_unit(id: u32, sim_world: &ee_sim::World) -> Option<UnitHandle> {
+    UnitHandle::from_raw(es_direct::world_unit(id as u64, sim_world))
 }
 /// `gWorld.mPlayers[player] == NULL || gWorld.mPlayers[player] == gWorld.GetCurrentPlayer()`.
 pub(crate) fn uh_player_skipped(player: i32, sim_world: &ee_sim::World) -> bool {

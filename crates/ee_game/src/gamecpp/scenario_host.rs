@@ -1,6 +1,7 @@
 //! `EEScenarioManager.cpp` host functions answered directly in Rust (sim round 2).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::rts::mouse::PointerShape;
 use ee_base::math::types::Ge3DPoint;
 
 use super::fx_world::EffectSite;
@@ -178,7 +179,7 @@ pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World
                 sim_world,
             );
             crate::gamecpp::records::with_main_form(|r| r.mIsCursorLocked = entering);
-            crate::rts::mouse::with(|m| m.set_pointer(if entering { 6 } else { 0 }));
+            crate::rts::mouse::set_pointer(if entering { PointerShape::Hidden } else { PointerShape::Normal });
             if !entering {
                 let x = (window_size(false) / 2) as f32;
                 let y = (window_size(true) / 2) as f32;
@@ -252,7 +253,9 @@ fn present_dialog(
                     camera.clear_dialog_camera(sim_world)
                 }
             }
-            Move { unit, speed, facing } => message_move(owner, unit, speed, facing, sim_world),
+            Move { unit, speed, facing } => {
+                message_move(owner, ee_sim::ids::UnitHandle::opt_u64(unit), speed, facing, sim_world)
+            }
             Hide => {
                 present_cinematic(CinematicCue::HideMessages, sim_world);
                 present_cinematic(CinematicCue::StopOneShots, sim_world);
@@ -386,18 +389,14 @@ pub(crate) fn present_graphic(
     action: ee_sim::world::outputs::ScenarioGraphic,
     sim_world: &mut ee_sim::World,
 ) {
-    use ee_sim::ids::UnitHandle;
     use ee_sim::world::outputs::ScenarioGraphic::*;
     let (graphic, site) = match action {
         Load(id) => return crate::preload_media::effect_media(environment, id.handle(), true),
         Unload(id) => return crate::preload_media::effect_media(environment, id.handle(), false),
         Weather(id, ref tiles) => (id, EffectSite::Weather(tiles)),
         Placed(id, point) => (id, EffectSite::Placed(point)),
-        Between(id, units) => {
-            let [from, to] = units.map(UnitHandle::from_u64);
-            (id, EffectSite::BetweenUnits { from, to })
-        }
-        Unit(id, unit) => (id, EffectSite::Unit { unit: UnitHandle::from_u64(unit), keeps_unit: false, goal_index: 0 }),
+        Between(id, [from, to]) => (id, EffectSite::BetweenUnits { from: Some(from), to: Some(to) }),
+        Unit(id, unit) => (id, EffectSite::Unit { unit: Some(unit), keeps_unit: false, goal_index: 0 }),
     };
     super::fx_world::create(Some(graphic), site, sim_world);
 }

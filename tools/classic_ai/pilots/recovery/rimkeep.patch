@@ -1,0 +1,29 @@
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -951,4 +951,26 @@
+     end
+     local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    -- A guard on home duty can be drawn farther out on each
++    -- step by targets near the previous fight. Leave outposts alone.
++    local cap = view.claim_range or 0
++    if g.task == "defend" and not g.sea and (g.role == "army" or g.role == "pool")
++        and view.era >= require("lib.era").copper and tx >= 0 and cap > 0
++        and near(g.x, g.y, tx, ty, cap) then
++        local k, dropped = 1, 0
++        for j, c in ipairs(cands) do
++            if not near(c.u.x, c.u.y, tx, ty, cap) then
++                cands.protected = cands.protected or {}
++                cands.protected[c.u.id] = true
++                dropped = dropped + 1
++            else
++                cands[k] = c
++                k = k + 1
++            end
++        end
++        if dropped > 0 then
++            for j = k, #cands do cands[j] = nil end
++            print(string.format("classic_lua guard.range id=%d dropped=%d left=%d", g.id, dropped, #cands))
++        end
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then

@@ -50,6 +50,7 @@ mod calamity_disaster;
 mod calamity_disease;
 mod calamity_disease_fx;
 mod calamity_drop;
+pub mod calamity_helper;
 mod calamity_hurricane;
 mod calamity_infection;
 mod calamity_meteor;

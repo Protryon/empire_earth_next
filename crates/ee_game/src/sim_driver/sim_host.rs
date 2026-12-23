@@ -757,7 +757,14 @@ fn missile_sweep(
                 let point = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
                 let at = [point.x, point.y, point.z];
                 let goal = if ((i + k) & 1) == 0 {
-                    ee_sim::units::goal_calls::attack_in(arena, false, m as u64, target as u64, false, sim_world)
+                    ee_sim::units::goal_calls::attack_in(
+                        arena,
+                        false,
+                        ee_sim::ids::UnitHandle::from_raw(m),
+                        ee_sim::ids::UnitHandle::from_raw(target),
+                        false,
+                        sim_world,
+                    )
                 } else {
                     ee_sim::units::goal_calls::attack_ground_in(arena, false, at, sim_world)
                 };
@@ -884,9 +891,7 @@ pub(super) fn capture_five_minutes(
         combat_capture_sweep(owner, view, shared, sim_world);
     }
     tech_capture::capture_sweep(owner, token, sim_world); // the tech trees' sweep (ee/EETechCapture.h)
-    let environment = token
-        .view_in(sim_world)
-        .and_then(|view| crate::gamecpp::persist_parts::calamity_owner(view.fields().get().mCalamityHelper as usize));
+    let environment = token.view_in(sim_world).and_then(|_| crate::gamecpp::persist_parts::calamity_owner(sim_world));
     let sweep = {
         let world = &*sim_world;
         if environment.is_some() {
@@ -921,7 +926,7 @@ pub(super) fn capture_minute(
         crate::app::world_capture::ee_app_capture_minimap_snapshot(recording, map.layers());
     }
     let token = ee_sim::world::WorldRead::for_outputs(sim_world);
-    ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, 0, sim_world, |_| {});
+    ee_sim::app::sight_capture::whole(&token, Some(recording), SIGHT_SNAPSHOT, None, sim_world, |_| {});
 }
 
 /// One automatic dismissal per communications tick, using the same ordered

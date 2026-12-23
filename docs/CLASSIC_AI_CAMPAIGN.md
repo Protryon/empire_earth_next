@@ -1,14 +1,68 @@
 # Classic AI campaign
 
+## Guarding the full post
+
+From Copper, Classic's land guards now search their whole
+assigned radius when standing on the post. They could
+previously lose sight of a target on the last step home.
+In [32 paired starts](CLASSIC_GUARD_RANGE.md), citizen
+combat deaths fell from 1,612 to 1,335. Classic finished
+with 50 more workers, 160 more soldiers and 58,292 more
+deposits overall. The second set lost 59 workers from
+the final count despite fewer combat deaths. Outcomes
+were unchanged. Town attacks cost more troops and killed
+more enemy citizens. Limiting pursuits into [enemy tower
+range](CLASSIC_GUARD_COVER.md) saved 44 soldiers on one
+map but cost 33 more citizen deaths across six starts.
+The pursuit limits remain experimental.
+
+## Returning from town attacks
+
+In [nine matched withdrawals](CLASSIC_ARMY_RETURNS.md),
+giving each leg a heading toward home cut deaths on the
+way back from 47 to 19. With the new rule from Copper,
+the next 16 full games gave Classic one more win and four
+extra epoch advances. It also lost seven more citizens in
+combat and deposited 0.8% less. Two retreats still took
+more than six minutes. The army blocked other attacks
+while it was trying to get home.
+
+[Passing the rally point to the engine](CLASSIC_STALLED_RETURNS.md)
+after three minutes shortened a 39-minute walk to five.
+The next raid used 24 of the 26 survivors and Classic
+won nearly 23 minutes sooner. On a second map, rounding the
+group's position had kept 41 soldiers on the road. After
+three minutes we checked the exact mean position as well.
+They joined the home force three minutes earlier.
+
+## Sending crews to upgrade buildings
+
+[Tracing each crew](CLASSIC_CAPITOL_CREWS.md) found five
+workers ordered to two different buildings in one update.
+An occupied Town Center could also fill its last slot
+before the citizens arrived to complete the upgrade.
+Limiting a crew to one accepted dispatch per update
+removed 212 repetitions and five redirects in 16 full
+games. Classic added four more Town Centers and finished
+with ten more workers but lost 59 more citizens in combat
+and deposited 10,577 less. The change is experimental.
+A [narrower rule](CLASSIC_CAPITOL_CREWS.md#preserve-the-first-destination)
+prevented all five redirects. It left orders to the same
+building alone. Only four maps changed, with 17 fewer citizen
+deaths and 118 more soldiers at the end. All four belonged
+to the six games used to select the rule.
+
 ## Simulator timing
 
-On [four late saves](CLASSIC_REPLAY_TIMING.md), `1b1cb2f7f6`
-improved simulation throughput 1.47% over `6b139ebb8a`.
-Average peak memory fell from 189 to 165 MiB. The previous
-comparison with `340e483175` showed a 0.17% difference.
-Earlier simulator changes helped 31.7% on two longer games
-from minute 45. All 163,408 communication checks matched
-across the three studies.
+On [two games from minute 45 to 150](CLASSIC_REPLAY_TIMING.md),
+`e36e8e30d7` ran 54.6% faster than `f540575408`. Speed rose
+from 23.46× to 36.27× real time and mean peak memory fell
+from 300 to 182 MiB. The last step from `855379d01a` alone
+improved these games by 15.0% and four late battles by
+17.1%. It cost about 12 MiB more per game. The next batch
+through `2e1a94c3c9` ran 0.60% faster in long games and
+0.33% slower in late battles. All 983,472 communication
+checks matched across 280 timed replays in 12 comparisons.
 
 ## Attacking a working mine
 
@@ -20,6 +74,15 @@ crews reduced kills of current and recent miners from 28 to
 stalemate into an 85-minute win. It also delayed two wins.
 On eight further maps it changed no simulation checks through
 minute 105. Keep the ordinary targets.
+
+## Training with spare resources
+
+In one [town with idle Barracks](CLASSIC_ALTERNATIVE_TROOPS.md),
+all 181 requests needed gold. Asking for a different unit
+while protecting the next advance saved 29 citizens. The
+same policy turned another capped game into a loss. Waiting
+for four eligible observations still cost 17 citizens across
+six trials. Check the local matchup before changing orders.
 
 ## Defenders during an age advance
 

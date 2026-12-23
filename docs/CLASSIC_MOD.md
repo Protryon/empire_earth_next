@@ -89,7 +89,10 @@ only one is gone, a test hero. So Classic is mostly a list of what to leave out.
   Age. Side by side with the same games without the mod, they build up and advance at the same pace.
 - On screen: the lobby lists fourteen epochs and no maps of *The Art of Conquest*'s; the civilization builder has no
   powers; the civilizations are the original's 21 in its four ages; games from the Prehistoric and the Nano Age.
-- Not run: Windows, macOS, a LAN game with Classic on.
+- Over the LAN page: a game between two players with Classic on, and a join without it, which is refused
+  (`lan_game.py --mods DIR [--joiner-without-mods]`). The message says that the game's version does not match the host's,
+  not that the mods differ.
+- Not run: Windows and macOS.
 
 ## What Classic leaves as it is
 

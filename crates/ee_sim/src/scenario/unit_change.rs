@@ -1,6 +1,7 @@
 //! Apply a fixed, random or percentage change to a unit attribute.
 //! Reads, draws and writes are ordered so later changes see earlier results.
 
+use crate::ids::UnitHandle;
 use crate::scenario::aivar::lrintf;
 use crate::scenario::class_attribute::unit_amount;
 use crate::scenario::effect_types::AttributeChange;
@@ -13,14 +14,14 @@ use crate::units::uck_kinds::ActionChange;
 /// A missing handle and an unregistered handle have different wire values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnitIdentity {
-    pub(super) handle: u64,
+    pub(super) handle: Option<UnitHandle>,
     pub(super) id: i32,
 }
 
 impl UnitIdentity {
-    pub(super) const MISSING: Self = Self { handle: 0, id: -1 };
-    pub(super) fn read(world: &crate::World, handle: u64) -> Self {
-        if handle == 0 {
+    pub(super) const MISSING: Self = Self { handle: None, id: -1 };
+    pub(super) fn read(world: &crate::World, handle: Option<UnitHandle>) -> Self {
+        if handle.is_none() {
             return Self::MISSING;
         }
         let id = world.units().get_by_handle(handle).map_or(0, |unit| unit.rts.mUnitID as i32);
@@ -31,7 +32,7 @@ impl UnitIdentity {
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct ChangeState {
     pub complex: bool,
-    pub complex_handle: u64,
+    pub complex_handle: Option<UnitHandle>,
     pub animation: Animation,
     pub owner: Option<crate::ids::PlayerHandle>,
     pub population: i64,
@@ -64,16 +65,16 @@ pub(super) enum FollowUp {
     Depleted { owner: Option<crate::ids::PlayerHandle> },
     RandomResource,
     Garrison { change: GarrisonChange, capacity: i32 },
-    QueueLoad(u64),
-    WaitForCost(u64),
+    QueueLoad(Option<UnitHandle>),
+    WaitForCost(Option<UnitHandle>),
     Notify(ActionChange),
     Pause(Animation, bool),
-    Built { complex: u64, built: bool },
+    Built { complex: Option<UnitHandle>, built: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct GarrisonChange {
-    pub complex: u64,
+    pub complex: Option<UnitHandle>,
     pub delta: i32,
     pub population: i64,
 }
@@ -82,12 +83,12 @@ pub(super) struct GarrisonChange {
 /// passed in. A phase that needs a gameplay callback returns its arguments.
 pub(super) trait UnitMutation {
     type Output;
-    fn apply(self, world: &mut crate::World, part: u64) -> Self::Output;
+    fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Self::Output;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Animation {
-    pub complex: u64,
+    pub complex: Option<UnitHandle>,
     pub animation: i64,
     pub frame: i64,
 }
@@ -104,8 +105,8 @@ pub(super) enum ChangePhase {
 
 impl UnitMutation for ChangePhase {
     type Output = Option<FollowUp>;
-    fn apply(self, world: &mut crate::World, part: u64) -> Option<FollowUp> {
-        use crate::units::rec::complex_handle_in;
+    fn apply(self, world: &mut crate::World, part: Option<UnitHandle>) -> Option<FollowUp> {
+        use crate::units::rec::complex_of;
         match self {
             Self::Start(change) => {
                 let unit = super::world_views::change_state(world, part)?;
@@ -118,12 +119,12 @@ impl UnitMutation for ChangePhase {
                 None
             }
             Self::GarrisonAdded(capacity) => {
-                let complex = complex_handle_in(world, part);
+                let complex = complex_of(world, part);
                 let unit = world.units().get_by_handle(complex)?;
                 (unit.complex.mGarrisonCount == capacity).then_some(FollowUp::QueueLoad(complex))
             }
-            Self::LoadQueued => Some(FollowUp::WaitForCost(complex_handle_in(world, part))),
-            Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, part))),
+            Self::LoadQueued => Some(FollowUp::WaitForCost(complex_of(world, part))),
+            Self::CommandStarted => Some(FollowUp::Notify(ActionChange::for_part(world, UnitHandle::opt_u64(part)))),
         }
     }
 }
@@ -136,11 +137,11 @@ pub(super) trait ChangeHost {
     fn resource_taken(&mut self, owner: Option<crate::ids::PlayerHandle>, sim_world: &mut crate::World);
     fn kill_resource(&mut self, sim_world: &mut crate::World);
     fn add_garrison(&mut self, garrison: GarrisonChange, sim_world: &mut crate::World);
-    fn queue_load(&mut self, complex: u64, sim_world: &mut crate::World);
-    fn wait_for_cost(&mut self, complex: u64, sim_world: &mut crate::World);
+    fn queue_load(&mut self, complex: Option<UnitHandle>, sim_world: &mut crate::World);
+    fn wait_for_cost(&mut self, complex: Option<UnitHandle>, sim_world: &mut crate::World);
     fn action_changed(&mut self, notification: ActionChange, sim_world: &mut crate::World);
     fn pause(&mut self, animation: Animation, paused: bool, sim_world: &mut crate::World);
-    fn built(&mut self, complex: u64, built: bool, sim_world: &mut crate::World);
+    fn built(&mut self, complex: Option<UnitHandle>, built: bool, sim_world: &mut crate::World);
 }
 
 pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
@@ -381,10 +382,10 @@ mod tests {
             self.log.push(format!("garrison {delta}"));
             self.state.as_mut().unwrap().garrison += delta
         }
-        fn queue_load(&mut self, _: u64, _sim_world: &mut crate::World) {
+        fn queue_load(&mut self, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
             self.log.push("queue".into())
         }
-        fn wait_for_cost(&mut self, _: u64, _sim_world: &mut crate::World) {
+        fn wait_for_cost(&mut self, _: Option<UnitHandle>, _sim_world: &mut crate::World) {
             self.log.push("wait".into())
         }
         fn action_changed(&mut self, _: ActionChange, _sim_world: &mut crate::World) {
@@ -393,7 +394,7 @@ mod tests {
         fn pause(&mut self, _: Animation, paused: bool, _sim_world: &mut crate::World) {
             self.log.push(format!("pause {paused}"))
         }
-        fn built(&mut self, _: u64, built: bool, _sim_world: &mut crate::World) {
+        fn built(&mut self, _: Option<UnitHandle>, built: bool, _sim_world: &mut crate::World) {
             self.log.push(format!("built {built}"))
         }
     }
@@ -416,7 +417,10 @@ mod tests {
             unit.unit.mComplexUnit = Some(original);
             let (part, handle) = world.units_mut().insert(unit, false);
             let change = AttributeChange { attribute: 1, percent: false, amount: 8, mode: 2 };
-            assert_eq!(ChangePhase::Start(change).apply(world, handle), Some(FollowUp::RandomResource));
+            assert_eq!(
+                ChangePhase::Start(change).apply(world, UnitHandle::from_u64(handle)),
+                Some(FollowUp::RandomResource)
+            );
             (part, handle, original)
         });
         let replacement = owner.update(|world| {
@@ -428,17 +432,20 @@ mod tests {
             replacement
         });
         owner.update(|world| {
-            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, handle), None);
+            assert_eq!(ChangePhase::ResourceChosen(4).apply(world, UnitHandle::from_u64(handle)), None);
             assert_eq!(world.units().get(part).unwrap().unit.mResourceType, 4);
             let before = world.units().get(original).unwrap().physical_model.scale;
             let scale = AttributeChange { attribute: 13, percent: false, amount: 3, mode: 2 };
-            assert_eq!(ChangePhase::Start(scale).apply(world, handle), None);
+            assert_eq!(ChangePhase::Start(scale).apply(world, UnitHandle::from_u64(handle)), None);
             assert_eq!(world.units().get(original).unwrap().physical_model.scale, before);
             assert_eq!(world.units().get(replacement).unwrap().physical_model.scale, 3.);
             let built = AttributeChange { attribute: 16, ..scale };
             assert_eq!(
-                ChangePhase::Start(built).apply(world, handle),
-                Some(FollowUp::Built { complex: world.units().handle_of(replacement).unwrap(), built: true })
+                ChangePhase::Start(built).apply(world, UnitHandle::from_u64(handle)),
+                Some(FollowUp::Built {
+                    complex: UnitHandle::from_u64(world.units().handle_of(replacement).unwrap()),
+                    built: true
+                })
             );
         });
     }
@@ -460,11 +467,13 @@ mod tests {
                 crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             (part, handle, first, second)
         });
-        let step = |phase: ChangePhase| owner.update(|sim_world| owner.scene().edit_unit(handle, phase, sim_world));
+        let step = |phase: ChangePhase| {
+            owner.update(|sim_world| owner.scene().edit_unit(UnitHandle::from_u64(handle), phase, sim_world))
+        };
         assert_eq!(step(ChangePhase::GarrisonAdded(4)), None);
-        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(first)));
+        assert_eq!(step(ChangePhase::GarrisonAdded(3)), Some(FollowUp::QueueLoad(UnitHandle::from_u64(first))));
         owner.update(|world| world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second.0));
-        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(second.1)));
+        assert_eq!(step(ChangePhase::LoadQueued), Some(FollowUp::WaitForCost(UnitHandle::from_u64(second.1))));
         let expected = owner.update(|world| {
             let class = crate::ids::ClassId::new(2);
             world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
@@ -480,7 +489,7 @@ mod tests {
         let pause = AttributeChange { attribute: 11, percent: false, amount: 1, mode: 0 };
         assert_eq!(
             step(ChangePhase::Start(pause)),
-            Some(FollowUp::Pause(Animation { complex: second.1, animation: 5, frame: 6 }, true))
+            Some(FollowUp::Pause(Animation { complex: UnitHandle::from_u64(second.1), animation: 5, frame: 6 }, true))
         );
     }
 

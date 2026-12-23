@@ -201,7 +201,7 @@ fn load_game(
         if matches!(launch.start, crate::gamecpp::state::Start::New)
             && crate::gamecpp::records::options(options.0).mLoadType == 3
         {
-            crate::gamecpp::state::set_default_scenario(&owner.shared());
+            crate::gamecpp::state::set_default_scenario(owner);
         }
         if clear_world {
             // `gGraphics->PostReleaseScene()`
@@ -217,7 +217,7 @@ fn load_game(
         crate::ui_runtime::ui_objects::ui_resume_graphics();
     }
     let scope = crate::sim_world::WorldScope::write_guard();
-    crate::gamecpp::state::reset(state);
+    owner.command(|sim_world| crate::gamecpp::state::reset(state, sim_world));
     if saved {
         owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
     }

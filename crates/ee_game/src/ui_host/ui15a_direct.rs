@@ -329,7 +329,7 @@ pub(crate) fn world_move_player_to_editor(sim_world: &mut ee_sim::World) {
 /// The unit shown in the command panel.
 pub(crate) fn main_group_selected_unit(sim_world: &mut ee_sim::World) -> Option<UnitHandle> {
     let group = crate::hud::main_form_fields::main_group_key(crate::ui_runtime::ui_objects::main_game_word());
-    crate::hud::main_group_ffi::selected_unit(group, sim_world).and_then(|unit| UnitHandle::from_raw(unit.handle()))
+    crate::hud::main_group_ffi::selected_unit(group, sim_world).map(|unit| unit.0)
 }
 
 /// The group selected after posting takes the menu's initial reference.
@@ -917,7 +917,7 @@ pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32
         let Some(first) = call.o.mFirst.and_then(|id| w.units().get(id)) else { return 0 };
         w.units().handle_of_opt(first.unit.mComplexUnit)
     })(sim_world);
-    ee_sim::units::uc_rest::game::distance_3d(owner, cx, [x, y, z], sim_world)
+    ee_sim::units::uc_rest::game::distance_3d(owner, UnitHandle::from_u64(cx), [x, y, z], sim_world)
 }
 
 pub(crate) fn player_add_event(x: i64, y: i64, kind: i32, sim_world: &mut ee_sim::World) {
@@ -1034,10 +1034,6 @@ pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, righ
     if scroll != 0 {
         ga_set_edges(scroll, left, top, right, bottom);
     }
-}
-
-pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32, sim_world: &ee_sim::World) {
-    call.o.mUnit = crate::hud::hud_views::local_unit(call.scope, unit, sim_world).map(|(_, generation)| generation);
 }
 
 pub(crate) fn mf_ghost_of_node(call: &FormCallHead, sim_world: &mut ee_sim::World) {
@@ -1176,7 +1172,9 @@ pub(crate) fn mf_has_instructions(sim_world: &ee_sim::World) -> bool {
 }
 
 pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64, sim_world: &ee_sim::World) {
-    call.o.mCalamity = core::num::NonZeroUsize::new(sbt_calamity_class(calamity, sim_world));
+    let class =
+        crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32);
+    call.o.mCalamity = class.and_then(|class| core::num::NonZeroUsize::new(class.raw()));
 }
 
 pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) -> bool {
@@ -1277,8 +1275,8 @@ pub(crate) fn group_conversions(sim_world: &ee_sim::World) -> i32 {
 
 use crate::hud::main_form_fields::{with_group, StatusFields};
 
-pub(crate) fn mg_mode(group: usize) -> i64 {
-    with_group(group, |g| i64::from(g.fields.mMode)).unwrap_or_default()
+pub(crate) fn mg_mode(group: usize) -> crate::hud::command_panel::PanelMode {
+    with_group(group, |g| g.fields.mMode).unwrap_or_default()
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {
@@ -1287,8 +1285,12 @@ pub(crate) fn mg_remove_hot_keys(group: usize) {
     }
 }
 
-pub(crate) fn mg_research_queued(complex: usize, node: usize, sim_world: &ee_sim::World) -> bool {
-    let id = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mID;
+pub(crate) fn mg_research_queued(
+    complex: UnitHandle,
+    node: ee_sim::ids::TechNodeId,
+    sim_world: &ee_sim::World,
+) -> bool {
+    let id = crate::tech_tree::objects::nd(node, sim_world).mID;
     crate::gamecpp::records::with_unit(
         complex,
         |rec| rec.complex.mBuildQueue.iter().any(|e| e.mTechnology == id),
@@ -1308,29 +1310,29 @@ pub(crate) fn mg_saved_groups_reset(sim_world: &mut ee_sim::World) {
 
 fn with_box_call(
     box_: StatusFields,
-    unit: usize,
-    complex: usize,
+    unit: Option<UnitHandle>,
+    complex: Option<UnitHandle>,
     f: impl FnOnce(&mut BoxCallHead),
     sim_world: &ee_sim::World,
 ) {
     f(&mut BoxCallHead {
         o: crate::hud::hud_fields::EeScreensStatusBoxCallObjects {
             mBox: box_,
-            mUnit: r::arena_unit_id_in(unit as u64, sim_world),
-            mComplex: r::arena_unit_id_in(complex as u64, sim_world),
+            mUnit: unit.and_then(|unit| sim_world.units().id_of_handle(unit)),
+            mComplex: complex.and_then(|unit| sim_world.units().id_of_handle(unit)),
         },
         text: Default::default(),
     });
 }
 
-pub(crate) fn mg_box_fill(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_fill(group: usize, unit: Option<UnitHandle>, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
         unit,
-        0,
+        None,
         |c| {
-            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit != 0, sim_world);
+            crate::hud::status_box_ffi::ee_screens_status_box_fill(c, unit.is_some(), sim_world);
         },
         sim_world,
     );
@@ -1344,12 +1346,12 @@ pub(crate) fn mfb_group_delete(form: usize) {
     crate::hud::main_form_fields::replace_group(form, false);
 }
 
-pub(crate) fn mg_box_refresh(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_refresh(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
-        unit,
-        0,
+        Some(unit),
+        None,
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_refresh(c, sim_world);
         },
@@ -1361,8 +1363,8 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     with_box_call(
         box_,
-        0,
-        0,
+        None,
+        None,
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_hide_backgrounds(c);
         },
@@ -1370,13 +1372,13 @@ pub(crate) fn mg_box_hide(group: usize, sim_world: &ee_sim::World) {
     );
 }
 
-pub(crate) fn mg_box_queued(group: usize, unit: usize, sim_world: &ee_sim::World) {
+pub(crate) fn mg_box_queued(group: usize, unit: UnitHandle, sim_world: &ee_sim::World) {
     let Some(box_) = with_group(group, |g| g.status.clone()) else { return };
     let cx = r::complex_of(unit, sim_world);
     with_box_call(
         box_,
-        0,
-        cx,
+        None,
+        UnitHandle::from_raw(cx),
         |c| {
             crate::hud::status_box_ffi::ee_screens_status_box_update_queued(c, sim_world);
         },
@@ -1384,9 +1386,9 @@ pub(crate) fn mg_box_queued(group: usize, unit: usize, sim_world: &ee_sim::World
     );
 }
 
-pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64, sim_world: &ee_sim::World) -> bool {
+pub(crate) fn mg_unit_behavior_is(unit: UnitHandle, behavior: i64, sim_world: &ee_sim::World) -> bool {
     r::read_unit_in(
-        r::UnitKey::Handle(unit),
+        r::UnitKey::of(unit),
         |world, unit| {
             let cx = world.units().get(unit.unit.mComplexUnit?)?;
             Some(ee_sim::world::unit_fields::behavior_matches(world, cx.complex.mBehavior, behavior as usize))
@@ -1396,7 +1398,7 @@ pub(crate) fn mg_unit_behavior_is(unit: usize, behavior: i64, sim_world: &ee_sim
     .unwrap_or(false)
 }
 
-pub(crate) fn mg_timer_text(_group: usize, control: u32, text: EeScreensShimText) {
+pub(crate) fn mg_timer_text(control: u32, text: EeScreensShimText) {
     crate::iced_ui::hud_model::record_label(control, shim_bytes(text));
 }
 
@@ -1448,7 +1450,7 @@ pub(crate) fn sb_verify_count() {
     ee_base::error::verify("EEUserInterface.cpp", 708, "this->mAttributeCount <= keeuifmgsbMaxAttributes");
 }
 
-pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64 {
+pub(crate) fn sbt_conversion_cost(unit: UnitHandle, sim_world: &ee_sim::World) -> i64 {
     let cx = r::complex_of(unit, sim_world);
     let base = crate::gamecpp::database::data()
         .entry(ee_data::world_constants::EEWorldConstant::kWorldConversionFaithCost as u32)
@@ -1459,15 +1461,6 @@ pub(crate) fn sbt_conversion_cost(unit: usize, sim_world: &ee_sim::World) -> i64
         sim_world,
     ) as i32;
     ee_sim::combat::conversion_cost(&ee_sim::combat::EeCombatConversionCostIn { cost: base, power }) as i32 as i64
-}
-
-pub(crate) fn sbt_node_calamity_class(node: usize, sim_world: &ee_sim::World) -> usize {
-    let cal = crate::tech_tree::objects::nd(crate::tech_tree::objects::live(node), sim_world).mCalamity;
-    sbt_calamity_class(i64::from(cal), sim_world)
-}
-
-pub(crate) fn sbt_calamity_class(calamity: i64, sim_world: &ee_sim::World) -> usize {
-    crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(&sim_world.calamity_classes, calamity as u32)
 }
 
 fn class_upgrade_name(
@@ -1481,13 +1474,9 @@ fn class_upgrade_name(
     }
 }
 
-pub(crate) fn sbt_class_upgrade_named(class: usize, sim_world: &ee_sim::World) -> bool {
-    class_upgrade_name(
-        r::user_interface().owner,
-        ee_sim::units::rec::ClassRef::Handle(ee_sim::ids::UnitClassHandle::from_raw(class)),
-        sim_world,
-    )
-    .is_some_and(|name| !name.is_empty())
+pub(crate) fn sbt_class_upgrade_named(class: ee_sim::ids::UnitClassHandle, sim_world: &ee_sim::World) -> bool {
+    class_upgrade_name(r::user_interface().owner, ee_sim::units::rec::ClassRef::Handle(Some(class)), sim_world)
+        .is_some_and(|name| !name.is_empty())
 }
 
 pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64, sim_world: &ee_sim::World) {
@@ -1792,11 +1781,7 @@ pub(crate) fn tt_cs_completed(out: EeScreensShimOut, sim_world: &mut ee_sim::Wor
     put_names(out, &names);
 }
 
-pub(crate) fn mg_research_count(unit: usize, sim_world: &ee_sim::World) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies().len() as i64, sim_world).unwrap_or(0)
-}
-
-pub(crate) fn mg_research_tech(unit: usize, index: i64, sim_world: &ee_sim::World) -> i64 {
-    r::try_with_unit_class(unit, |class| class.research_technologies()[index as usize] as i64, sim_world)
-        .expect("live research unit class")
+/// The technologies the unit's class researches.
+pub(crate) fn mg_research(unit: UnitHandle, out: &mut Vec<i32>, sim_world: &ee_sim::World) {
+    *out = r::try_with_unit_class(unit, |class| class.research_technologies().to_vec(), sim_world).unwrap_or_default();
 }

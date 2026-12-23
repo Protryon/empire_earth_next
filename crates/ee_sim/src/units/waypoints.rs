@@ -1347,7 +1347,11 @@ mod game {
         sim_world: &mut crate::World,
     ) {
         if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
-            call.invoke_in(owner, (unit, 0), sim_world);
+            call.invoke_in(
+                owner,
+                crate::units::rust_goal::GoalArgs::Unit(crate::ids::UnitHandle::from_u64(unit)),
+                sim_world,
+            );
         }
     }
 }

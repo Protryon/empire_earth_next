@@ -207,7 +207,7 @@ pub(crate) fn sc_mg_set_camera_mode(mode: u32, sim_world: &mut ee_sim::World, ow
 
 /// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
 pub(crate) fn unit_class_command(unit: UnitHandle, index: u32, sim_world: &ee_sim::World) -> u32 {
-    crate::ui_runtime::uit_direct::mg_class_command(unit, index, sim_world) as u32
+    crate::ui_runtime::uit_direct::mg_class_command(unit, index, sim_world)
 }
 
 /// Every unit on the map that can hide (a complex one) is marked moved: its see-through flag.

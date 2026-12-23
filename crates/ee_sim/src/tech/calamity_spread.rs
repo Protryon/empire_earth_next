@@ -36,13 +36,18 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
 
 #[derive(Debug, PartialEq)]
 enum Action {
-    Infect(u64),
-    ShowImmunity { unit: u64, graphic: u64 },
+    Infect(UnitHandle),
+    ShowImmunity { unit: UnitHandle, graphic: u64 },
 }
 
-fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<u64>) -> Option<Action> {
+fn next(
+    world: &World,
+    class: &ClassSnapshot,
+    caster: Option<UnitHandle>,
+    candidates: &mut Vec<UnitHandle>,
+) -> Option<Action> {
     while let Some(unit) = candidates.pop() {
-        let membership = UnitMembership { unit: UnitHandle::from_u64(unit), index: class.unit_set as usize };
+        let membership = UnitMembership { unit: Some(unit), index: class.unit_set as usize };
         if !membership.resolve(world) {
             continue;
         }
@@ -58,10 +63,10 @@ fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<
             return Some(Action::Infect(unit));
         }
         // Mind control includes friendly units only when a caster exists.
-        if caster != 0 && class.kind == kind::AE_MIND_CONTROL {
+        if caster.is_some() && class.kind == kind::AE_MIND_CONTROL {
             return Some(Action::Infect(unit));
         }
-        let from = if caster == 0 { Roster::Slot(0) } else { Roster::OwnerOf(caster) }.resolve_key(world);
+        let from = caster.map_or(Roster::Slot(0), |caster| Roster::OwnerOf(caster.raw_u64())).resolve_key(world);
         let Some(to) = row.rts.mPlayer.map(|id| world.player_key(id)) else { continue };
         if from == to {
             continue;
@@ -76,15 +81,15 @@ fn next(world: &World, class: &ClassSnapshot, caster: u64, candidates: &mut Vec<
 
 pub(super) enum Spread {
     Immunity,
-    Infect { unit: u64, active: super::contagion_store::ActiveHelper },
+    Infect { unit: UnitHandle, active: super::contagion_store::ActiveHelper },
 }
 
-fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<u64>) -> Option<Spread> {
+fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<UnitHandle>) -> Option<Spread> {
     use crate::world::effects::{EffectPlace, EffectRequest};
-    while let Some(action) = next(world, &step.class, step.links.mCasterUnit as u64, units) {
+    while let Some(action) = next(world, &step.class, step.links.mCasterUnit, units) {
         match action {
             Action::ShowImmunity { unit, graphic } => {
-                let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
+                let place = EffectPlace::Unit { unit: unit.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 };
                 world.emit_effect(EffectRequest { graphic_effect: graphic, place });
                 return Some(Spread::Immunity);
             }
@@ -100,12 +105,17 @@ fn admit(world: &mut World, step: &UnitSpell<'_>, units: &mut Vec<u64>) -> Optio
 
 /// The first admission scans tiles before collecting units. Later admissions
 /// retain that snapshot and check current ownership and immunity afresh.
-pub(super) fn apply_in(world: &mut World, step: &UnitSpell<'_>, candidates: &mut Option<Vec<u64>>) -> Option<Spread> {
+pub(super) fn apply_in(
+    world: &mut World,
+    step: &UnitSpell<'_>,
+    candidates: &mut Option<Vec<UnitHandle>>,
+) -> Option<Spread> {
     #[cfg(not(test))]
     let units = candidates.get_or_insert_with(|| {
         drop(tiles(world, step));
         let at = step.links.mTargetLocation;
-        crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], step.class.radius_tiles as f32)
+        let radius = step.class.radius_tiles as f32;
+        UnitHandle::list(crate::units::uu_ffi::units_in_radius_in(world, [at.x, at.y], radius))
     });
     #[cfg(test)]
     let units = candidates.as_mut().expect("unit fixtures supply the radius snapshot");
@@ -122,7 +132,7 @@ mod tests {
         world::{game_hooks::GameSession, heads::AreaEffectHead, view_tests::FakeWorld, Player, Unit, WorldView},
     };
 
-    fn fixture() -> (World, [u64; 4]) {
+    fn fixture() -> (World, [UnitHandle; 4]) {
         let mut world = World::new();
         ReplaceSets(&[DbUnitSet { mID: 1, ..Default::default() }]).apply_in(&mut world);
         for slot in 0..=2 {
@@ -134,7 +144,7 @@ mod tests {
         let handles = [1, 2, 2, 1].map(|slot| {
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mPlayer = PlayerId::new(slot);
-            world.units_mut().insert(unit, false).1
+            world.units_mut().insert_unit(unit, false).1
         });
         (world, handles)
     }
@@ -174,7 +184,7 @@ mod tests {
         let owner = TestOwner::default();
         let class = ClassSnapshot { kind: kind::AREA_EFFECT, functor: Some(Default::default()), ..Default::default() };
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = caster as usize;
+        links.mCasterUnit = Some(caster);
         let mut step = UnitSpell::fixture(&owner, &class, links);
         let id = crate::tech::calamity_infection::install_empty(&mut world, &step);
         step.fields.mIntPlaceHolder1 = id;
@@ -199,9 +209,9 @@ mod tests {
             let mut targets = vec![first, second, ally];
             let first_unit = world.units_mut().get_by_handle_mut(first).unwrap();
             first_unit.rts.mPlayer = PlayerId::new(2);
-            assert_eq!(next(&world, &class, caster, &mut targets), Some(Action::Infect(second)));
+            assert_eq!(next(&world, &class, Some(caster), &mut targets), Some(Action::Infect(second)));
             world.units_mut().get_by_handle_mut(first).unwrap().rts.mPlayer = PlayerId::new(1);
-            assert_eq!(next(&world, &class, caster, &mut targets), None);
+            assert_eq!(next(&world, &class, Some(caster), &mut targets), None);
         }
     }
 
@@ -210,13 +220,13 @@ mod tests {
         let mut header = FakeWorld::default();
         let (mut world, [caster, enemy, _, ally]) = fixture();
         let mut class = ClassSnapshot { kind: kind::AE_MIND_CONTROL, ..Default::default() };
-        assert_eq!(next(&world, &class, caster, &mut vec![ally]), Some(Action::Infect(ally)));
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![ally]), Some(Action::Infect(ally)));
         header.rts.mNumPlayers = 3;
         header.rts.mPlayers[0] = world.player(PlayerId::new(0).unwrap()).unwrap().as_handle() as usize;
         GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
-        assert_eq!(next(&world, &class, 0, &mut vec![ally, enemy]), Some(Action::Infect(ally)));
+        assert_eq!(next(&world, &class, None, &mut vec![ally, enemy]), Some(Action::Infect(ally)));
         class.unit_set = 1;
-        assert_eq!(next(&world, &class, caster, &mut vec![ally]), None);
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![ally]), None);
     }
 
     #[test]
@@ -236,11 +246,14 @@ mod tests {
         world.units_mut().get_by_handle_mut(unit).unwrap().complex.mAffectingAreaEffects.items.push(effect);
         let mut class = ClassSnapshot { kind: kind::LEPROSY, ..Default::default() };
         class.cast.blocked_by_immunity = true;
-        assert_eq!(next(&world, &class, caster, &mut vec![unit]), None);
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), None);
         world.area_effects.replace_graphic(effect, AreaGraphicHandle::from_raw(91));
-        assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::ShowImmunity { unit, graphic: 91 }));
+        assert_eq!(
+            next(&world, &class, Some(caster), &mut vec![unit]),
+            Some(Action::ShowImmunity { unit, graphic: 91 })
+        );
         class.cast.blocked_by_immunity = false;
-        assert_eq!(next(&world, &class, caster, &mut vec![unit, caster]), Some(Action::Infect(caster)));
-        assert_eq!(next(&world, &class, caster, &mut vec![unit]), Some(Action::Infect(unit)));
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![unit, caster]), Some(Action::Infect(caster)));
+        assert_eq!(next(&world, &class, Some(caster), &mut vec![unit]), Some(Action::Infect(unit)));
     }
 }

@@ -62,7 +62,7 @@ impl FlightOrder {
         let state = world.goals().kind_state(goal);
         let target = match state {
             Some(crate::world::GoalKind::AttackUnit(attack)) => UnitHandle::opt_u64(attack.target),
-            Some(crate::world::GoalKind::Patrol(route)) => route.target_handle(),
+            Some(crate::world::GoalKind::Patrol(route)) => UnitHandle::opt_u64(route.target_handle()),
             _ => 0,
         };
         let destination = super::rec::unit_and_class_in(world, target);
@@ -659,7 +659,7 @@ pub(super) fn landable_created(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, unit, sim_world);
+    base_unit_created(&mut *h, class, UnitHandle::from_u64(unit), sim_world);
     use crate::units::eu_more::UnitRecords;
     h.records.records(
         |world| {
@@ -677,7 +677,7 @@ pub fn air_animal_created<H: UcHost + ?Sized>(
     unit: u64,
     sim_world: &mut crate::World,
 ) {
-    base_unit_created(&mut *h, class, unit, sim_world);
+    base_unit_created(&mut *h, class, UnitHandle::from_u64(unit), sim_world);
     h.edit_unit(unit, UnitEdit::FlightHeight(0.), sim_world);
 }
 
@@ -843,8 +843,8 @@ fn fly_off_map<H: UcaRust + ?Sized>(
         h.add_waypoint_at(plane, [fx, fy, cruise], true);
     }
     h.set_goal(plane, goal, sim_world);
-    h.start_unit_action(plane, ACTION_FLY, sim_world);
-    h.unit_action_changed(plane, sim_world);
+    h.start_unit_action(UnitHandle::from_u64(plane), ACTION_FLY, sim_world);
+    h.unit_action_changed(UnitHandle::from_u64(plane), sim_world);
 }
 
 /// `AirAnimalReturnToAirport(unit)`: lands the animal like a plane, two waypoints ahead (on the ground, then at 3/4
@@ -935,7 +935,7 @@ pub fn helicopter_path<H: UcaRust + ?Sized>(
     sim_world: &mut crate::World,
 ) {
     #[cfg(not(test))]
-    super::uc_rest::Helicopter::Gunship.approach(h, class, unit, sim_world);
+    super::uc_rest::Helicopter::Gunship.approach(h, class, UnitHandle::from_u64(unit), sim_world);
     #[cfg(test)]
     let (position, target) = {
         let mut target = [0.0f32; 3];

@@ -63,13 +63,18 @@ impl UcHost for Flight {
     fn class_profile(&mut self, _: Option<UnitClassHandle>, _sim_world: &crate::World) -> ClassProfile {
         ClassProfile { cruise: self.cruise, ..Default::default() }
     }
-    fn start_unit_action(&mut self, u: u64, a: u32, sim_world: &mut crate::World) {
+    fn start_unit_action(&mut self, u: Option<crate::ids::UnitHandle>, a: u32, sim_world: &mut crate::World) {
         self.base.start_unit_action(u, a, sim_world)
     }
-    fn unit_action_changed(&mut self, u: u64, sim_world: &mut crate::World) {
+    fn unit_action_changed(&mut self, u: Option<crate::ids::UnitHandle>, sim_world: &mut crate::World) {
         self.base.unit_action_changed(u, sim_world)
     }
-    fn class_action_changed(&mut self, c: Option<UnitClassHandle>, u: u64, sim_world: &mut crate::World) {
+    fn class_action_changed(
+        &mut self,
+        c: Option<UnitClassHandle>,
+        u: Option<crate::ids::UnitHandle>,
+        sim_world: &mut crate::World,
+    ) {
         self.base.class_action_changed(c, u, sim_world)
     }
 
@@ -813,7 +818,7 @@ fn patrol_order_reads_the_live_point_with_the_goal() {
     marker.rts.mTileX = -8;
     marker.rts.mTileY = 6;
     let (id, point) = world.units_mut().insert(marker, false);
-    crate::units::patrol::install_in(&mut world, goal, 0, point);
+    crate::units::patrol::install_in(&mut world, goal, None, crate::ids::UnitHandle::from_u64(point));
     let first = FlightOrder::read(&world, (None, 0), Some(Some(goal)));
     assert_eq!(first.target_tile, [-8, 6]);
     world.units_mut().get_mut(id).unwrap().rts.mTileX = 3;

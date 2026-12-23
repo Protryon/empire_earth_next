@@ -378,7 +378,7 @@ impl PlayerRecordIo for PlayerRecord {
                 super::uc_create::create_at_point(
                     &mut super::uc_body::game::Game::for_owner(owner),
                     class,
-                    player.raw_u64(),
+                    Some(player),
                     [off, off, 0.0],
                     -10000,
                     -10000,

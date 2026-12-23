@@ -13,14 +13,14 @@ use ee_base::math::types::Ge3DPoint;
 
 /// Test the casting part's health, then use its complex unit as the launcher.
 /// The target need only exist. The combat query may redirect the attack.
-fn launcher(world: &crate::World, links: &EeCalamityLinks) -> Option<u64> {
+fn launcher(world: &crate::World, links: &EeCalamityLinks) -> Option<UnitHandle> {
     let units = world.units();
-    units.get_by_handle(links.mTargetUnit as u64)?;
-    let caster = units.get_by_handle(links.mCasterUnit as u64)?;
+    units.get_by_handle(links.mTargetUnit)?;
+    let caster = units.get_by_handle(links.mCasterUnit)?;
     if caster.unit.mHitPoints <= 0 {
         return None;
     }
-    units.handle_of(caster.unit.mComplexUnit?)
+    units.key_of(caster.unit.mComplexUnit?)
 }
 
 impl EeCalamityLinks {
@@ -29,15 +29,12 @@ impl EeCalamityLinks {
     pub(crate) fn drop_site(&self, world: &crate::World, index: i32) -> Option<crate::units::uck_dispatch::DropSite> {
         use crate::units::{rec::ClassRef, uck_dispatch::DropSite};
         let creator = launcher(world, self)?;
-        let (target, at) = crate::combat::leaves::DropPlan::explicit_in(
-            world,
-            crate::ids::UnitHandle::from_u64(self.mTargetUnit as u64)?,
-        );
+        let (target, at) = crate::combat::leaves::DropPlan::explicit_in(world, self.mTargetUnit?);
         let class = ClassRef::at(usize::try_from(index).ok()?)?;
         let player = world.player(world.units().get_by_handle(creator)?.rts.mPlayer?)?;
         Some(DropSite {
-            creator,
-            target: crate::ids::UnitHandle::opt_u64(target),
+            creator: creator.raw_u64(),
+            target: UnitHandle::opt_u64(target),
             at,
             class,
             player: player.raw_id() as i32,
@@ -70,22 +67,22 @@ impl Dropped {
 /// the previous goal invoked a destructor.
 #[derive(Clone, Copy)]
 pub(super) enum ProjectileOrder {
-    Drop { part: crate::ids::UnitId, target: u64 },
-    Meteor { key: crate::ids::UnitId, actor: u64, point: Ge3DPoint },
+    Drop { part: crate::ids::UnitId, target: Option<UnitHandle> },
+    Meteor { key: crate::ids::UnitId, actor: UnitHandle, point: Ge3DPoint },
 }
 
 impl ProjectileOrder {
     fn begin(self, world: &mut crate::World) -> Option<crate::units::goals::PendingCombatOrder> {
         let (actor, order) = match self {
             Self::Drop { part, target } => {
-                let actor = world.units().handle_of(Dropped(part).complex(world)?)?;
-                (actor, CombatOrder::Attack { target: UnitHandle::from_u64(target), flag: false })
+                let actor = world.units().key_of(Dropped(part).complex(world)?)?;
+                (actor, CombatOrder::Attack { target, flag: false })
             }
             Self::Meteor { actor, point, .. } => {
                 (actor, CombatOrder::Ground { point: [point.x, point.y, point.z], flag: false })
             }
         };
-        Some(order.begin(world, UnitHandle::from_u64(actor)))
+        Some(order.begin(world, Some(actor)))
     }
 }
 
@@ -93,15 +90,15 @@ impl ProjectileOrder {
 /// all reenter gameplay. Carry keys and copied orders across those boundaries.
 pub(super) enum Launch {
     Meteor {
-        part: u64,
+        part: UnitHandle,
         class: Option<UnitClassHandle>,
         point: Ge3DPoint,
         retained: Option<crate::ids::UnitId>,
     },
     Drop {
-        unit: u64,
+        unit: UnitHandle,
         class: Option<UnitClassHandle>,
-        target: u64,
+        target: Option<UnitHandle>,
     },
     Install(ProjectileOrder),
     Fly(ProjectileOrder),
@@ -111,7 +108,7 @@ pub(super) enum Launch {
 
 enum Event {
     Creation(Launch),
-    Attached(ProjectileOrder, u64),
+    Attached(ProjectileOrder, UnitHandle),
     Replace(ProjectileOrder, Box<crate::units::goals::PendingCombatOrder>),
     Launched(ProjectileOrder),
     #[cfg(not(test))]
@@ -123,20 +120,15 @@ impl Launch {
         let order = match self {
             Self::Meteor { part, class, point, retained } => {
                 use crate::world::effects::{EffectPlace, EffectRequest};
-                let source =
-                    retained.map_or(StepUnit::ComplexOf(crate::ids::UnitHandle::from_u64(part)), StepUnit::Retained);
+                let source = retained.map_or(StepUnit::ComplexOf(Some(part)), StepUnit::Retained);
                 let step = UnitStep::resolve(world, source);
                 let key = step.key?;
-                let actor = step.handle;
+                let actor = step.handle?;
                 if retained.is_none() {
                     let graphic_effect = step.world.unit_classes().by_handle(class)?.links.mCreationEffect.raw() as u64;
                     if graphic_effect != 0 {
-                        let place = EffectPlace::Unit {
-                            unit: crate::ids::UnitHandle::opt_u64(actor),
-                            keeps_unit: false,
-                            tag_point: 0,
-                            goal_index: 0,
-                        };
+                        let place =
+                            EffectPlace::Unit { unit: actor.raw_u64(), keeps_unit: false, tag_point: 0, goal_index: 0 };
                         step.world.emit_effect(EffectRequest { graphic_effect, place });
                     }
                     if step.world.has_outputs() {
@@ -145,10 +137,7 @@ impl Launch {
                 }
                 let launcher = step.world.unit_classes().id_of_handle(class);
                 step.world.units_mut().get_mut(key)?.complex.mLauncherClass = launcher;
-                return Some(Event::Attached(
-                    ProjectileOrder::Meteor { key, actor: crate::ids::UnitHandle::opt_u64(actor), point },
-                    crate::ids::UnitHandle::opt_u64(actor),
-                ));
+                return Some(Event::Attached(ProjectileOrder::Meteor { key, actor, point }, actor));
             }
             Self::Drop { unit, class, target } => {
                 let part = UnitStep::for_tick(world, unit).key?;
@@ -156,7 +145,7 @@ impl Launch {
                 let launcher = world.unit_classes().id_of_handle(class);
                 let complex = world.units_mut().get_mut(id)?;
                 complex.complex.mLauncherClass = launcher;
-                return Some(Event::Attached(ProjectileOrder::Drop { part, target }, complex.as_handle()));
+                return Some(Event::Attached(ProjectileOrder::Drop { part, target }, complex.key()?));
             }
             Self::Install(order) => {
                 let pending = order.begin(world)?;
@@ -198,12 +187,12 @@ impl Launch {
                 Event::Attached(order, actor) => {
                     #[cfg(test)]
                     {
-                        assert_ne!(actor, 0);
+                        let _ = actor;
                         return Some(order);
                     }
                     #[cfg(not(test))]
                     {
-                        u12a_small::set_owner(&mut Game::for_owner(owner), actor, actor, sim_world);
+                        u12a_small::set_owner(&mut Game::for_owner(owner), actor.raw_u64(), actor.raw_u64(), sim_world);
                         Self::Install(order)
                     }
                 }
@@ -213,14 +202,20 @@ impl Launch {
                 }
                 #[cfg(not(test))]
                 Event::Launched(order @ ProjectileOrder::Meteor { actor, .. }) => {
-                    u12a_small::set_location(&mut Game::for_owner(owner), actor, [at.x, at.y, at.z], true, sim_world);
+                    u12a_small::set_location(
+                        &mut Game::for_owner(owner),
+                        actor.raw_u64(),
+                        [at.x, at.y, at.z],
+                        true,
+                        sim_world,
+                    );
                     Self::Orient(order)
                 }
                 Event::Launched(order) => return Some(order),
                 #[cfg(not(test))]
                 Event::Tile(order, pose) => {
                     let ProjectileOrder::Meteor { actor, .. } = order else { unreachable!() };
-                    uu_body::game::update_tile(owner, crate::ids::UnitHandle::from_u64(actor), &pose.m, sim_world);
+                    uu_body::game::update_tile(owner, Some(actor), &pose.m, sim_world);
                     return Some(order);
                 }
             };
@@ -240,8 +235,9 @@ pub(super) fn perform(
     let Some((created, drop)) = uck_dispatch::game::create_drop(owner, links, class.unit_class, sim_world) else {
         return;
     };
-    let _ =
-        Launch::Drop { unit: created.unit, class: created.class, target: drop.target }.run(owner, drop.at, sim_world);
+    let Some(unit) = UnitHandle::from_u64(created.unit) else { return };
+    let target = UnitHandle::from_u64(drop.target);
+    let _ = Launch::Drop { unit, class: created.class, target }.run(owner, drop.at, sim_world);
 }
 
 #[cfg(test)]
@@ -252,13 +248,13 @@ mod tests {
     #[test]
     fn a_living_part_can_drop_on_an_existing_zero_hp_target() {
         let mut world = crate::World::new();
-        let (part, caster) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        let (complex, dropper) = world.units_mut().insert(Box::new(Unit::new(true)), false);
-        let (target_id, target) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (part, caster) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (complex, dropper) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
+        let (target_id, target) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
         world.units_mut().get_mut(target_id).unwrap().unit.mHitPoints = 0;
         let mut links = CalamityHead::empty().links;
-        links.mCasterUnit = caster as usize;
-        links.mTargetUnit = target as usize;
+        links.mCasterUnit = Some(caster);
+        links.mTargetUnit = Some(target);
         let unit = world.units_mut().get_mut(part).unwrap();
         unit.unit.mComplexUnit = Some(complex);
         unit.unit.mHitPoints = 0;
@@ -270,10 +266,12 @@ mod tests {
         player.rts.mPlayerID = 2;
         world.set_player(seat, player);
         world.units_mut().get_mut(complex).unwrap().rts.mPlayer = Some(seat);
-        let (victim, at) =
-            crate::combat::leaves::DropPlan::explicit_in(&world, crate::ids::UnitHandle::from_u64(target).unwrap());
+        let (victim, at) = crate::combat::leaves::DropPlan::explicit_in(
+            &world,
+            crate::ids::UnitHandle::from_u64(target.raw_u64()).unwrap(),
+        );
         let drop = links.drop_site(&world, 1).unwrap();
-        assert_eq!((drop.creator, drop.player), (dropper, 2));
+        assert_eq!((drop.creator, drop.player), (dropper.raw_u64(), 2));
         assert_eq!((crate::ids::UnitHandle::from_u64(drop.target), drop.at), (victim, at));
         assert!(matches!(drop.class,crate::units::rec::ClassRef::Slot(id) if id == crate::ids::ClassId::new(1)));
         assert!(links.drop_site(&world, -1).is_none());
@@ -284,22 +282,23 @@ mod tests {
     #[test]
     fn a_retired_complex_link_skips_allocation_but_a_rebound_link_uses_the_current_actor() {
         let mut world = crate::World::new();
-        let (part, handle_part) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        let (first, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (part, handle_part) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (first, _) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(first);
         world.goals_mut().enable_fixture_orders();
-        let attack = ProjectileOrder::Drop { part, target: 0 };
+        let attack = ProjectileOrder::Drop { part, target: None };
         world.units_mut().remove(first);
         let before = world.goals().counter();
         assert!(attack.begin(&mut world).is_none());
         assert_eq!(world.goals().counter(), before);
-        let (second, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (second, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(second);
         crate::units::goals::grow_unit_goal_queues(world.units_mut().get_mut(second).unwrap(), 1);
         let owner: &dyn GameWorld = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
         let at = Ge3DPoint::new(1., 2., 3.);
-        let rebound = owner
-            .update(|sim_world| Launch::Drop { unit: handle_part, class: None, target: 0 }.run(owner, at, sim_world));
+        let rebound = owner.update(|sim_world| {
+            Launch::Drop { unit: handle_part, class: None, target: None }.run(owner, at, sim_world)
+        });
         assert!(matches!(rebound,Some(ProjectileOrder::Drop{part:key,..}) if key==part));
         owner.update(|sim_world| Launch::Install(attack).run(owner, at, sim_world)).unwrap();
         owner.inspect(|world| {
@@ -308,20 +307,20 @@ mod tests {
             let goal = row.complex.mGoalState.unwrap();
             assert!(!crate::units::goal_obj::goal_b1c_in(world, goal));
             let state = crate::units::goal_obj::GoalRecord::in_world(world, goal).attack();
-            assert_eq!(state.attacker, crate::ids::UnitHandle::from_u64(handle));
+            assert_eq!(state.attacker, crate::ids::UnitHandle::from_u64(handle.raw_u64()));
         });
     }
 
     #[test]
     fn launch_follows_the_complex_link_after_the_goal_starts() {
         let mut world = crate::World::new();
-        let (part, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
-        let (complex, handle) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let (part, _) = world.units_mut().insert_unit(Box::new(Unit::new(false)), false);
+        let (complex, handle) = world.units_mut().insert_unit(Box::new(Unit::new(true)), false);
         let dropped = Dropped(part);
         assert_eq!(dropped.complex(&world), None);
         world.units_mut().get_mut(part).unwrap().unit.mComplexUnit = Some(complex);
         world.units_mut().get_mut(complex).unwrap().complex.mVelocity = 3.;
-        assert_eq!(world.units().handle_of_opt(dropped.complex(&world)), handle);
+        assert_eq!(world.units().handle_of_opt(dropped.complex(&world)), handle.raw_u64());
         let at = Ge3DPoint::new(5.25, 6.75, 4.);
         dropped.launch(&mut world, at);
         let shot = &world.units().get(complex).unwrap().complex;

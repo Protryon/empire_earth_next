@@ -11,7 +11,7 @@
 
 use ee_sim::app::capture::AreaTick;
 
-use ee_sim::ids::AreaEffectHandle;
+use ee_sim::ids::{AreaEffectHandle, UnitHandle};
 use ee_sim::tech::area_effect::{self as ae, EE_AREA_EFFECT_MORALE_FROM_BUILDINGS};
 use ee_sim::world::WorldView;
 use ee_sim::World;
@@ -59,10 +59,9 @@ fn own(r: &mut Record, effect: AreaEffectHandle, w: &World) {
     let records = &w.area_effects;
     let snapshot = records.snapshot(effect);
     let e = snapshot.fields;
-    let cover = e.mUnit.map_or(2, |owner| {
-        records
-            .coverage_in(w, effect, owner.raw() as u64, Some((e.mPlayer, e.mLocation)))
-            .is_some_and(|check| check.covers_in(w)) as u32
+    let cover = e.mUnit.and_then(|owner| UnitHandle::from_raw(owner.raw())).map_or(2, |owner| {
+        records.coverage_in(w, effect, owner, Some((e.mPlayer, e.mLocation))).is_some_and(|check| check.covers_in(w))
+            as u32
     });
     let tf = snapshot.template;
     r.i32(tf.mKind as i64);
@@ -252,6 +251,7 @@ mod tests {
         let units = [30, 77].map(|id| {
             let mut unit = Box::new(ee_sim::world::Unit::new(true));
             unit.rts.mUnitID = id;
+            unit.rts.mObjectKind.mValue = ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT;
             unit.unit.mHitPoints = 9;
             unit.complex.mIsCloaked = true;
             w.units_mut().insert(unit, false)
@@ -271,6 +271,19 @@ mod tests {
         w.rts_record.mPlayers[1] = w.name_player(&mut player).raw();
         w.rts_record.mNumPlayers = 2;
         w.set_player(ee_sim::ids::PlayerId::new(1).unwrap(), player);
+        // the capture walks the players that the running game has published
+        let rts = ee_sim::records::EeRtsWorldFields {
+            mNumPlayers: w.rts_record.mNumPlayers,
+            mPlayers: w.rts_record.mPlayers,
+            ..Default::default()
+        };
+        let records = ee_sim::world::view::PublishedWorld::standalone(
+            rts,
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let _session = ee_sim::world::game_hooks::GameSession::publish(&mut w, records);
 
         let mut state = Record::default();
         own(&mut state, effect, &w);

@@ -8,7 +8,7 @@
 
 use super::camera_io::CameraIoHost;
 use crate::frame::FrameGuard;
-use crate::rts::graphics::GraphicsId;
+use crate::rts::graphics::{GraphicsId, GraphicsWorker};
 use crate::sim_world::{WorldCell, WorldScope};
 use ee_base::ts::Event;
 use std::collections::BTreeMap;
@@ -198,7 +198,7 @@ pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip, with or without the `interface`, tried
 /// again while another thread has the World or the frame's lock.
-pub(crate) fn render_frame(g: GraphicsId, interface: bool) {
+pub(crate) fn render_frame(g: &mut GraphicsWorker, interface: bool) {
     #[cfg(not(test))]
     while !crate::rts::graphics::render_direct(g, false, false, interface) {
         std::thread::sleep(std::time::Duration::from_millis(1));

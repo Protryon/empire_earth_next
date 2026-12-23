@@ -1,0 +1,41 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -434,4 +434,11 @@
+         return
+     end
++    -- A scheduled search and the regular routing pass can see the
++    -- same available citizens before either order reaches the field.
++    local dispatch
++    if view.era >= ERA.bronze and U.hire_for_jobs(memory) then
++        dispatch = R.memo("garrison_order", function() return {} end)
++        if dispatch.sent then return end
++    end
+     -- Let the last group reach its post before diverting more
+     -- workers. Drop an old reservation if travel failed.
+@@ -458,5 +465,6 @@
+     end
+     local ids = {}
+-    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}}) do
++    local radius = u.type == C.town_center and view.era >= ERA.bronze and U.hire_for_jobs(memory) and 12 or 60
++    for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}}) do
+         if #ids >= room then
+             break
+@@ -474,5 +482,5 @@
+     -- manager's free citizens), the port's seldom: it waited 5 more minutes for its second centre at late starts
+     if #ids == 0 and memory.t.fills_garrison and ai.garrison_fill ~= nil then
+-        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, 60}, limit = 8}) do
++        for _, cid in ipairs(ai.units{category = "citizen", near = {u.x, u.y, radius}, limit = 8}) do
+             local c = R.unit(cid)
+             if c ~= nil and c.action == "gather" and c.inside == nil and ai.reach(c.x, c.y, u.x, u.y) then
+@@ -491,4 +499,5 @@
+             civ.capitol_batch = batch
+         end
++        if dispatch and result == "ok" then dispatch.sent = true end
+         local rm = R.state(memory)
+         for _, cid in ipairs(ids) do
+@@ -794,4 +803,5 @@
+         if f == nil or f.type ~= C.town_center then
+             civ.fortress = nil
++            civ.capitol_batch = nil
+         end
+         local held = civ.garrison ~= nil and civ.fortress ~= nil and (ai.random(0, 1) == 0 and civ.fortress or civ.garrison)

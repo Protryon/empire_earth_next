@@ -1,7 +1,7 @@
 //! Pre-boarding orders. The carrier and each passenger can own separate
 //! copies. Each copy retains its own carrier and its ordered passengers.
 use crate::{
-    ids::SavedUnitId,
+    ids::{SavedUnitId, UnitHandle},
     units::{
         load::{Load, GOAL_LOAD_TRANSPORT},
         rust_goal::Held,
@@ -31,7 +31,7 @@ impl Manifest {
             return Err("unresolved load order");
         }
         let Held::Object(carrier) = load.container else { return Err("missing load carrier") };
-        let saved = |handle| ids.saved(world, handle).map_err(|_| "missing load participant");
+        let saved = |handle: UnitHandle| ids.saved(world, handle.raw_u64()).map_err(|_| "missing load participant");
         Ok(Self {
             container: saved(carrier)?,
             units: load.units.iter().copied().map(saved).collect::<Result<_, _>>()?,
@@ -66,7 +66,7 @@ impl Manifest {
             if fresh {
                 world.units_mut().add_holder(key).expect("retained load participant");
             }
-            world.units().handle_of(key).expect("installed unit")
+            world.units().key_of(key).expect("installed unit")
         };
         Load {
             kind,

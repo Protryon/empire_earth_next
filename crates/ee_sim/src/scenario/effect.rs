@@ -4,6 +4,7 @@
 
 #![allow(clippy::unnecessary_cast, clippy::collapsible_match)]
 
+use crate::ids::UnitHandle;
 use crate::scenario::aivar::ai_variable;
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
@@ -51,7 +52,7 @@ fn daylight_hour(e: &EeScenarioEffectFields) -> f32 {
 #[derive(Default, Clone, Copy)]
 pub struct EffectUnit {
     pub id: u32,
-    pub(super) complex_handle: u64,
+    pub(super) complex_handle: Option<UnitHandle>,
     pub(super) turns: bool,
     pub hit_points: i32,
     pub damaged: bool,
@@ -80,7 +81,7 @@ pub struct EffectUnit {
 
 impl EffectUnit {
     pub fn complex(&self) -> bool {
-        self.complex_handle != 0
+        self.complex_handle.is_some()
     }
     pub fn alive_complex(&self) -> bool {
         self.complex() && self.hit_points > 0
@@ -109,8 +110,8 @@ pub enum GraphicPlacement {
 pub(super) enum GraphicTarget {
     IconQueued,
     Point(ee_base::math::types::Ge3DPoint),
-    Unit(u64),
-    Between([u64; 2]),
+    Unit(UnitHandle),
+    Between([UnitHandle; 2]),
 }
 
 impl GraphicPlacement {

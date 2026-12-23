@@ -280,9 +280,7 @@ impl<R: Record> StartHost for R {
         self.ask(Op::ReleaseScene, &[]);
     }
     fn clear_actions(&mut self, _: &mut World) {
-        for queue in 0..3 {
-            self.ask(Op::ActionsClear, &[queue]);
-        }
+        self.ask(Op::ActionsClear, &[]);
     }
     fn restart_ambient_sounds(&mut self) {
         self.ask(Op::Ambient, &[]);
@@ -679,7 +677,12 @@ fn golden_ui_members() {
             "B" => {
                 let request = if args[2] != 0 {
                     BuilderRequest::Player
-                } else if let Some(form) = FormKey::from_word(args[0] as usize).filter(|_| args[1] != 0) {
+                } else if args[1] != 0 {
+                    // the editor always gives its form; where the record has none, form 1 stands in for it
+                    let form = FormKey::from_word(args[0].max(1) as usize).unwrap();
+                    for op in h.ops.iter_mut().filter(|op| op[0] == Op::CreateCiv as i64) {
+                        op[1] = form.get() as i64;
+                    }
                     BuilderRequest::Create(CivSource::Editor(form))
                 } else {
                     // without the editor the original was always given the menu's own civilization

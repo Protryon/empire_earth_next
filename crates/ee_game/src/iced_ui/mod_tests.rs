@@ -2491,3 +2491,31 @@ fn an_absent_world_form_equals_no_current_form() {
     // a model-backed screen is current only on the screen stack
     assert!(!current_form_is(FORM_PAUSE_MENU));
 }
+
+/// The HUD keeps its texts from showing through a dialog, so each dialog has to say where it lies: the place of its form
+/// in `dbuiforms`. Diplomacy and the other dialogs without such a form left the HUD's texts visible.
+#[test]
+fn every_dialog_over_the_hud_gives_it_the_place_of_its_form() {
+    let table = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiforms.csv"));
+    let place = |form: u32| {
+        let row = table.lines().find(|line| line.split(',').next() == Some(&form.to_string())).unwrap();
+        let [left, right, bottom, top] =
+            std::array::from_fn(|i| row.split(',').nth(7 + i).unwrap().parse::<f32>().unwrap());
+        [left, top, right, bottom]
+    };
+    let mut dialogs = Vec::new();
+    for form in (0..64).chain([FORM_MODAL_DIALOG]).filter(|&form| !nav::covers(form)) {
+        let Some(screen) = ScreenId::from_form(form).filter(|screen| !screen.covers_frame()) else { continue };
+        dialogs.push(screen);
+        let areas = areas_over_hud(&[ScreenId::SinglePlayer, ScreenId::Hud, screen]);
+        // The message boxes are built by the code.
+        let expected = if screen == ScreenId::ModalDialog { modal_dialog::RECT_PANEL } else { place(form) };
+        assert_eq!(areas, Some(vec![expected]), "{screen:?}");
+    }
+    assert_eq!(dialogs.len(), 7, "{dialogs:?}");
+    // The question to resign lies over the pause menu.
+    let both = areas_over_hud(&[ScreenId::Hud, ScreenId::PauseMenu, ScreenId::ModalDialog]);
+    assert_eq!(both, Some(vec![pause_menu::PANEL_RECT, modal_dialog::RECT_PANEL]));
+    assert_eq!(areas_over_hud(&[ScreenId::Hud]), Some(vec![]));
+    assert_eq!(areas_over_hud(&[ScreenId::MainMenu]), None);
+}

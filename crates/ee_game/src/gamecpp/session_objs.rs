@@ -696,14 +696,9 @@ pub(crate) fn refuse_slot(server: SessionId, slot: u8) {
 }
 
 /// A human slot's connection quality sent to everyone (under the options' read lock).
-pub(super) fn send_ping_stat(
-    server: SessionId,
-    player: i64,
-    ping: f32,
-    shared: &ee_sim::world::game_hooks::SharedWorld,
-) {
-    let options = super::records::lobby_options_ptr(shared);
-    let lock = super::ts_lock(super::global_objects::options_lock(options));
+pub(super) fn send_ping_stat(server: SessionId, player: i64, ping: f32, owner: &crate::sim_world::WorldCell) {
+    let options = super::records::lobby_options_ptr(&owner.shared());
+    let lock = &owner.lobby_lock;
     lock.read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
     let kind = crate::gamecpp::records::options_player(super::global_objects::opt_slot(options, player as u32)).mType;

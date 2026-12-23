@@ -234,9 +234,6 @@ pub fn update(u: &mut EeScreensMiniMapUpdate) {
     u.bounds[3] = apply(m, [s - 1.0 + 0.5, w - 1.0 + 0.5])[1];
 }
 
-/// The flare cursor (`gMouse->mPointer`).
-pub(crate) const FLARE_POINTER: i64 = 0x16;
-
 /// Flare targeting takes a point in mini-map units (`local`) and truncates the resulting tile coordinates toward zero.
 pub(crate) fn flare_tile(matrix: &[f32; 6], local: [f32; 2]) -> (i64, i64) {
     let world = apply(matrix, local);
@@ -250,6 +247,7 @@ use replay_input::*;
 #[cfg(test)]
 mod replay_input {
     use super::*;
+    pub(crate) use crate::rts::mouse::PointerShape;
     /// What the left release reads of the form's mouse: its location, the control's rectangle (left, top, right,
     /// bottom) and gMiniMap's pixel-to-map matrix (m00 m01 m03 m10 m11 m13).
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -263,8 +261,7 @@ mod replay_input {
     pub trait MouseHost {
         fn has_capture(&mut self) -> bool;
         fn left_button_down(&mut self) -> bool;
-        /// `gMouse->mPointer`.
-        fn pointer(&mut self) -> i64;
+        fn pointer(&mut self) -> PointerShape;
         fn center_camera(&mut self);
         /// The control drawn again.
         fn set_dirty(&mut self);
@@ -283,7 +280,7 @@ mod replay_input {
         if !h.has_capture() {
             return;
         }
-        if h.pointer() != FLARE_POINTER {
+        if h.pointer() != PointerShape::Flare {
             h.center_camera();
         } else {
             let m = h.read_mouse();
@@ -301,7 +298,7 @@ mod replay_input {
     /// `EEUIMiniMap::MouseMove` (0x6760af): a left drag with the mouse captured keeps centring the camera (not with
     /// the flare cursor).
     pub fn mouse_move(h: &mut impl MouseHost) {
-        if h.has_capture() && h.left_button_down() && h.pointer() != FLARE_POINTER {
+        if h.has_capture() && h.left_button_down() && h.pointer() != PointerShape::Flare {
             h.center_camera();
             h.set_dirty();
         }

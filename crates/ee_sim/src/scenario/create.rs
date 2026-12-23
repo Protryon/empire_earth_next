@@ -513,7 +513,9 @@ fn installed_building(
             return false;
         }
     }
-    if wonder && (c.mWonderBonus != 6 || crate::app::unit_sets::set_handle_in(world, c.mWonderUnitSet as usize) == 0) {
+    if wonder
+        && (c.mWonderBonus != 6 || crate::app::unit_sets::set_handle_in(world, c.mWonderUnitSet as usize).is_none())
+    {
         return false;
     }
     let Some(map) = world.map() else { return false };
@@ -658,7 +660,7 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
             || unit.rts.mUnitID != saved
             || crate::ids::SavedUnitId::new(saved).player() != Some(slot)
             || unit.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-            || world.units().handle_of_opt(unit.unit.mComplexUnit) != source.handle
+            || unit.unit.mComplexUnit.and_then(|id| world.units().key_of(id)) != source.handle
             || !unit.rts.mIsValid
             || unit.rts.mIsQueuedForDelete
             || unit.complex.mPreviousPart.is_some()
@@ -732,9 +734,9 @@ pub(super) fn installed_conversion(world: &crate::World, candidates: &[u32], sel
                     && map.tile(tx.into(), ty.into()).is_some_and(|t| {
                         // A second occupant could trigger displacement during completion.
                         if building {
-                            t.units() == [source.handle]
+                            t.units() == [unit.as_handle()]
                         } else {
-                            t.has_unit(source.handle)
+                            t.has_unit(unit.as_handle())
                         }
                     })
             })

@@ -20,14 +20,13 @@ pub(crate) fn class_name_id(form: &FormCallHead, class: i64, world: &World) -> i
 
 /// A land building, and not a naval one.
 pub(crate) fn class_is_land_building(c: &mut impl Cpp, form: &FormCallHead, class: i64, world: &World) -> bool {
-    let record = c.sbt_class(form, class, world);
-    c.sbt_class_is_land_building(record, world) && !c.sbt_class_naval_building(form, class, world)
+    c.sbt_class(form, class, world).is_some_and(|class| c.sbt_class_is_land_building(class, world))
+        && !c.sbt_class_naval_building(form, class, world)
 }
 
 /// Whether the selected group's unit exists and is a priest.
 pub(crate) fn is_priest(c: &mut impl Cpp, index: u32, world: &World) -> bool {
-    let unit = c.sbt_unit(index.into(), world);
-    unit != 0 && c.sbt_unit_is_priest(unit, world)
+    c.sbt_unit(index, world).is_some_and(|unit| c.sbt_unit_is_priest(unit, world))
 }
 
 pub(crate) fn chat_string(c: &mut impl Cpp, string: i64) {

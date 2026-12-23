@@ -251,26 +251,22 @@ fn discard<H: LoadHost>(h: &mut H, item: Command) {
     }
 }
 
-/// Run one job per iteration, rounding to the nearest. Between jobs the thread leaves the host alone: a host's call
-/// takes the world's write lock, and a sleep under it kept the graphics thread from drawing.
+/// Run the jobs as they come, rounding to the nearest. Between jobs the thread waits without the world: a host's call
+/// takes its write lock, and a sleep under it kept the graphics thread from drawing.
 pub(crate) fn main<H: LoadHost>(h: &mut H, inbox: Inbox) {
-    loop {
-        let item = inbox.receive();
+    while let Some(item) = inbox.wait() {
         fp::round_to_nearest();
-        let mut done = false;
         match item {
-            Some(Command::Job(job)) => {
-                done = matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame);
+            Command::Job(job) => {
+                let last = matches!(job, LoadJob::Quit | LoadJob::TestFromEditor | LoadJob::TestFromGame);
                 run_job(h, job);
+                if last {
+                    break;
+                }
             }
-            Some(Command::Barrier(reply)) => {
+            Command::Barrier(reply) => {
                 let _ = reply.send(());
             }
-            None => {}
-        }
-        ee_base::plat_core::time::sleep(1);
-        if done {
-            break;
         }
     }
     inbox.close();

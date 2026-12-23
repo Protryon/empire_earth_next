@@ -178,7 +178,7 @@ pub struct EeScreensMainFormFields {
     pub mCurrentGroup: u32,
     /// the poll's elapsed time
     pub mElapsed: u32,
-    pub mHotKeyMode: u32,
+    pub mHotKeyMode: crate::hud::main_form::HotKeyMode,
     pub mEntityGroupSet: bool,
     pub mIsCursorLocked: bool,
     pub mRefreshGroup: bool,
@@ -226,8 +226,7 @@ pub struct EeScreensStatusBoxFields {
 /// Only the reset flag is shared with simulation, through a weak registration.
 #[derive(Debug, Default)]
 pub struct EeScreensMainGroupFields {
-    /// the mode: 0, 3, 4 (the market's unit type 0x321); 1, 2 tested
-    pub mMode: i32,
+    pub mMode: crate::hud::command_panel::PanelMode,
     /// the shown unit's hit points, id and the previous id
     pub mHitPoints: i32,
     pub mUnitID: u32,
@@ -243,6 +242,7 @@ pub struct EeScreensMainGroupFields {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::command_panel::PanelMode;
     use crate::input::mouse_modes::MouseHost;
 
     #[test]
@@ -358,7 +358,7 @@ mod tests {
         old_reset.set(false);
         let status = with_group(first, |g| {
             assert_eq!(g.owner, address);
-            g.fields.mMode = 3;
+            g.fields.mMode = PanelMode::Market;
             g.status.clone()
         })
         .unwrap();
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(with_group(second, |g| g.fields.mReset.pending()), Some(true));
         assert!(!old_reset.pending());
         assert!(with_group(first, |_| ()).is_none());
-        assert_eq!(with_group(second, |g| g.fields.mMode), Some(0));
+        assert_eq!(with_group(second, |g| g.fields.mMode), Some(PanelMode::None));
         status.lock().unwrap().icon_count = 4;
         assert_eq!(with_group(second, |g| g.status.lock().unwrap().icon_count), Some(0));
         replace_group(address, false);

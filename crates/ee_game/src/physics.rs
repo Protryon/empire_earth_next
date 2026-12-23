@@ -1480,7 +1480,7 @@ pub(crate) fn swap_camera(
         pair.handles(world)
     })
     .expect("held swap units");
-    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old as usize, new as usize, sim_world);
+    crate::gamecpp::camera_io::swap_unit(owner, &owner.camera, old.raw(), new.raw(), sim_world);
 }
 
 /// Scenario references have changed, but the swap queue has yet to release its holders.
@@ -1495,7 +1495,6 @@ pub(crate) fn swap_effects(
     })
     .expect("held swap units");
     if let Some(m) = effect_manager(sim_world) {
-        let [old, new] = [old, new].map(|unit| ee_sim::ids::UnitHandle::from_u64(unit).expect("a held unit's handle"));
         m.replace_unit(old, new, sim_world);
     }
 }
@@ -1557,15 +1556,11 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
-    let fields = owner.inspect(std::panic::Location::caller(), |sim_world| sim_world.world_record);
-    let manager = fields.mEnvironmentManager as usize;
-    let input = if manager == 0 {
-        None
-    } else {
-        let schedule =
-            crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
-        Some(WeatherManager::Installed { manager, schedule })
-    };
+    let (fields, input) = owner.inspect(std::panic::Location::caller(), |sim_world| {
+        let manager = sim_world.world_record.mEnvironmentManager;
+        let schedule = sim_world.environments.get(manager).map(ee_sim::app::storm::StormSchedule::from);
+        (sim_world.world_record, schedule.map(|schedule| WeatherManager::Installed { manager, schedule }))
+    });
     let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
     let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {
         if let Some(next) = weather.daylight {

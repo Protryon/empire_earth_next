@@ -41,6 +41,11 @@ impl Inbox {
         self.id
     }
 
+    /// The next command, waited for. `None` once the inbox is closed and empty.
+    pub(crate) fn wait(&self) -> Option<Command> {
+        self.messages.recv().ok()
+    }
+
     pub(crate) fn receive(&self) -> Option<Command> {
         self.messages.try_recv().ok()
     }

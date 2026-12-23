@@ -210,7 +210,6 @@ Left:
   `TechNodeId`, a saved group a `GroupId`.
 - The accessors of `gamecpp/records.rs` take any `UnitHandleKey` (a handle, an `Option` of one, the integers still in
   use), so their callers can change one at a time.
-- Still integers: the main group and the status buttons (`sbt_*`, `mg_*`), which another lane is changing now.
 
 ## The area effects' capture reads the World
 
@@ -232,3 +231,11 @@ Left:
   player. It is `CivSource::{Menu, Editor(FormKey), Player(PlayerHandle)}` now; the form keys no longer have to stay odd,
   and "read the players' files again" follows from the source instead of a flag beside it.
 - The golden replays give the menu's civilization its name where the original passed the address of its global.
+
+## The main group and the status buttons
+
+- The command panel names units, players, classes and technologies by their handles, with `None` for a missing one. The
+  numbers that stood for a tech node are gone from the crate, with the three functions that converted them.
+- The panel asked for a button by its handle and then for the handle's position; it asks for the button's position. The
+  research list is one call, not a count and a call for each entry.
+- The group itself is still named by an integer (`main_group_key`).

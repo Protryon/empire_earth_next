@@ -8,9 +8,10 @@ use crate::hud::main_form::*;
 use crate::hud::main_form_fields::EeScreensMainFormFields;
 use crate::hud::main_game::MainGameEvent;
 use crate::hud::statistics::STATISTICS_PANEL;
+use crate::iced_ui::hud::{CTL_CONTROL_GROUP_FIRST, CTL_TITLE};
 use crate::iced_ui::hud_model;
 use crate::input::mouse_modes::*;
-use crate::sim_world::WorldScope;
+use crate::rts::mouse::PointerShape;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimLongOut as OutL, EeScreensShimULongOut as OutUL};
 use crate::ui_runtime::cpp_events::ScreenEvent;
 use crate::ui_runtime::{ui_objects, world_form, world_stack};
@@ -33,9 +34,6 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn write(&mut self, write: impl FnOnce(&mut EeScreensMainFormFields)) {
         self.rec.with_fields(write);
-    }
-    fn view<R>(&self, world: &mut World, view: impl FnOnce(&WorldScope) -> R) -> R {
-        view(&WorldScope::borrowed(world, self.rec.owner))
     }
     fn targets<'b>(&'b self, world: &'b World) -> Targets<'b, 'scope> {
         Targets { call: self.rec, world }
@@ -90,38 +88,38 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn hold_epoch_title(&mut self, world: &mut World) {
         self.c.mf_text_epoch_title(self.rec, world);
     }
-    fn label_number(&mut self, label: u32) -> i32 {
-        hud_model::resource_count(label)
+    fn label_number(&mut self, label: HudControl) -> i32 {
+        hud_model::resource_count(label.id())
     }
-    fn set_label_number(&mut self, label: u32, value: i32) {
-        hud_model::record_label(label, value.to_string().as_bytes());
+    fn set_label_number(&mut self, label: HudControl, value: i32) {
+        hud_model::record_label(label.id(), value.to_string().as_bytes());
     }
-    fn label_differs(&mut self, label: u32) -> bool {
-        hud_model::label_changed(label, self.rec.text.bytes())
+    fn label_differs(&mut self, label: HudControl) -> bool {
+        hud_model::label_changed(label.id(), self.rec.text.bytes())
     }
-    fn show_text(&mut self, label: u32) {
-        hud_model::record_label(label, self.rec.text.bytes());
+    fn show_text(&mut self, label: HudControl) {
+        hud_model::record_label(label.id(), self.rec.text.bytes());
     }
     fn show_title(&mut self) {
-        self.show_text(EE_SCREENS_MF_CTL_TITLE);
+        hud_model::record_label(CTL_TITLE, self.rec.text.bytes());
     }
-    fn color_label(&mut self, label: u32, player: i64, world: &mut World) {
-        self.c.mf_label_player_color(self.rec, label.into(), player, world);
+    fn color_label(&mut self, label: HudControl, player: i64, world: &mut World) {
+        self.c.mf_label_player_color(self.rec, label.id().into(), player, world);
     }
-    fn color_lag_icon(&mut self, icon: u32, index: i64, world: &mut World) {
-        self.c.mf_lag_color(self.rec, icon.into(), index, world);
+    fn color_lag_icon(&mut self, icon: HudControl, index: i64, world: &mut World) {
+        self.c.mf_lag_color(self.rec, icon.id().into(), index, world);
     }
-    fn set_shown(&mut self, control: u32, shown: bool) {
-        hud_model::record_visible(control, shown);
+    fn set_shown(&mut self, control: HudControl, shown: bool) {
+        hud_model::record_visible(control.id(), shown);
     }
 
     // ---- the local player and the selection
 
     fn has_player(&mut self, world: &mut World) -> bool {
-        self.view(world, hud_views::has_player)
+        hud_views::has_player(world)
     }
     fn resource(&mut self, resource: i64, world: &mut World) -> i32 {
-        self.view(world, |t| hud_views::resource(t, resource))
+        hud_views::resource(resource, world)
     }
     fn population(&mut self, world: &mut World) -> i32 {
         self.c.mf_population(world) as i32
@@ -130,7 +128,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_population_limit(self.rec, world) as i32
     }
     fn game_result(&mut self, world: &mut World) -> i32 {
-        self.view(world, hud_views::game_result)
+        hud_views::game_result(world)
     }
     fn has_technologies(&mut self, world: &mut World) -> bool {
         self.c.mf_has_techs(world)
@@ -162,10 +160,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_ui_state_field(&mut self, mode: MouseMode) {
         self.write(|r| r.mUIState = mode);
     }
-    fn clock_mode(&mut self) -> i32 {
-        hud_model::clock_mode(None) as i32
+    fn clock_mode(&mut self) -> ClockMode {
+        hud_model::clock_mode(None)
     }
-    fn set_clock_mode(&mut self, mode: u32) {
+    fn set_clock_mode(&mut self, mode: ClockMode) {
         hud_model::clock_mode(Some(mode));
     }
     fn cursor_locked(&mut self) -> bool {
@@ -213,10 +211,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn set_b5f0(&mut self, value: bool) {
         self.write(|r| r.mB5F0 = value);
     }
-    fn hot_key_mode(&mut self) -> u32 {
+    fn hot_key_mode(&mut self) -> HotKeyMode {
         self.read(|r| r.mHotKeyMode)
     }
-    fn set_hot_key_mode_field(&mut self, mode: u32) {
+    fn set_hot_key_mode_field(&mut self, mode: HotKeyMode) {
         self.write(|r| r.mHotKeyMode = mode);
     }
     fn set_build_technology(&mut self, technology: i64) {
@@ -370,7 +368,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the game's state
 
     fn victory_enabled(&mut self, world: &mut World) -> bool {
-        self.view(world, hud_views::victory_enabled)
+        hud_views::victory_enabled(world)
     }
     fn in_cinematic(&mut self, world: &mut World) -> bool {
         hud_views::in_cinematic(world)
@@ -440,14 +438,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     // ---- the dialog message
 
     fn has_message_text(&mut self) -> bool {
-        self.form() != 0 && hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE)
+        self.form() != 0 && hud_model::has_control(HudControl::DialogMessage.id())
     }
     fn show_message_text(&mut self) {
         self.c.mf_info_set_text(self.rec);
-        hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE, true);
+        hud_model::record_visible(HudControl::DialogMessage.id(), true);
     }
     fn has_message_portrait(&mut self) -> bool {
-        self.form() != 0 && hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT)
+        self.form() != 0 && hud_model::has_control(HudControl::DialogPortrait.id())
     }
     fn message_has_button(&mut self, world: &mut World) -> bool {
         self.c.mf_info_has_button(self.rec, world)
@@ -483,11 +481,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_chat_top(self.rec, top, world);
     }
     #[cfg(not(test))]
-    fn set_chat_offset(&mut self, _line: u32, offset: i64) {
+    fn set_chat_offset(&mut self, offset: i64) {
         hud_model::set_chat_offset(offset as i32);
     }
     #[cfg(test)]
-    fn set_chat_offset(&mut self, _line: u32, _offset: i64) {}
+    fn set_chat_offset(&mut self, _offset: i64) {}
     fn hide_messages(&mut self, world: &mut World) {
         self.c.mf_hide_messages(self.rec, world);
     }
@@ -548,8 +546,14 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     fn show_background(&mut self, id: u32, shown: bool) {
         hud_model::record_background(id, shown);
     }
-    fn refresh_saved_group(&mut self, control: u32, world: &mut World) {
-        crate::menu::shells_saved::refresh(self.c, control, false, hud_model::record_saved_group, world);
+    fn refresh_saved_group(&mut self, group: u32, world: &mut World) {
+        crate::menu::shells_saved::refresh(
+            self.c,
+            CTL_CONTROL_GROUP_FIRST + group,
+            false,
+            hud_model::record_saved_group,
+            world,
+        );
     }
     fn update_icon_bar(&mut self, world: &mut World) {
         self.c.hud_icon_bar_update(world);
@@ -651,7 +655,7 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
     }
     fn reset_mouse(&mut self, [left, top, right, bottom]: [f32; 4]) {
         self.c.mouse_shift_off();
-        self.c.mouse_set_pointer(0);
+        self.c.sc_mg_pointer(PointerShape::Normal);
         self.c.mouse_set_bounds(left, top, right, bottom);
     }
     fn place_mouse(&mut self, [x, y]: [f32; 2]) {
@@ -724,7 +728,7 @@ impl<C: Cpp> MouseHost for Host<'_, '_, C> {
             .key_exists(code)
             .then(|| KeyState { held: self.c.key_value(code), just_pressed: self.c.key_just_pressed(code) })
     }
-    fn set_pointer(&mut self, pointer: i32) {
+    fn set_pointer(&mut self, pointer: PointerShape) {
         self.c.sc_mg_pointer(pointer);
     }
     #[cfg(not(test))]
