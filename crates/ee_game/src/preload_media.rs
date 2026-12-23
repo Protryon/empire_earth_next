@@ -410,6 +410,7 @@ pub(crate) fn print(file: FileHandle, line: &[u8]) {
 pub(crate) struct Sound {
     filename: Box<[u8]>,
     record: Arc<SoundRecord>,
+    /// The sample's raw id (`u32::MAX`: none).
     sample: AtomicU32,
     usage: MediaUse,
 }
@@ -419,7 +420,7 @@ impl Sound {
         Self {
             filename,
             record: Arc::new(SoundRecord::new(fields)),
-            sample: AtomicU32::new(0),
+            sample: AtomicU32::new(u32::MAX),
             usage: MediaUse::default(),
         }
     }
@@ -432,8 +433,7 @@ impl Sound {
         SampleId::from_raw(self.sample.load(Ordering::Acquire))
     }
 
-    /// Loads the row's sample. The row keeps the C++ member's raw value: 0 before a load and after the
-    /// release, `u32::MAX` after a failed load.
+    /// Loads the row's sample. The row has none before a load, after a failed one and after the release.
     fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> Option<SampleId>) -> Option<SampleId> {
         if self.filename.is_empty() {
             return None;
@@ -458,7 +458,7 @@ impl Sound {
             if let Some(sample) = self.sample() {
                 unload(sample);
             }
-            self.sample.store(0, Ordering::Release);
+            self.sample.store(u32::MAX, Ordering::Release);
             true
         });
     }
@@ -1147,9 +1147,9 @@ pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&GraphicDefinitio
     graphic_row(handle).map(|row| read(&row.definition))
 }
 
-/// `((EESoundObject*)sound)->mSampleID`.
+/// The sound's sample (None: no such sound, or it is not loaded).
 pub(crate) fn sound_sample_id(sound: SoundObjectHandle) -> Option<SampleId> {
-    sound_obj(sound).map_or(SampleId::from_raw(0), |row| row.sample())
+    sound_obj(sound)?.sample()
 }
 
 /// Load or unload a graphic object, or every graphic of a graphic effect. The handle names its own catalog,
@@ -1270,20 +1270,23 @@ mod tests {
         assert_eq!((first, second), (Ok(()), Ok(())));
         assert_eq!((sample, remaining), (SampleId::from_raw(71), SampleId::from_raw(71)));
         assert_eq!(released, [71]);
-        assert_eq!(sound.sample(), SampleId::from_raw(0));
+        assert_eq!(sound.sample(), None);
         assert_eq!(sound.usage.count(), 0);
     }
 
     #[test]
-    fn failed_sound_load_still_needs_the_matching_release() {
-        for (name, expected) in [(&b""[..], SampleId::from_raw(0)), (&b"missing.wav"[..], None)] {
+    fn a_sound_that_is_not_loaded_has_no_sample_to_play_or_release() {
+        // (its sample was 0, which is the first sound loaded: it played that one, and its release took a load from it)
+        assert_eq!(sound_sample_id(SoundObjectHandle::NONE), None);
+        for name in [&b""[..], b"missing.wav"] {
             let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
+            assert_eq!(sound.sample(), None);
             let result = sound.load_with(|_, _| None);
             let count = sound.usage.count();
             let mut released = None;
             sound.unload_with(|id| released = Some(id));
-            assert_eq!((result, count, released), (Err(NoSample), 1, expected));
-            assert_eq!(sound.sample(), SampleId::from_raw(0));
+            assert_eq!((result, count, released), (Err(NoSample), 1, None));
+            assert_eq!(sound.sample(), None);
         }
     }
 
