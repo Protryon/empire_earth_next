@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## One hospital near the guard
+
+In regular games Classic now requests one hospital and tries to
+build it near town. Across 32 maps visits ending at 90% health
+rose from 40 to 113 with 183 fewer starts. Armies were smaller
+at the shared cutoffs. The [decision and follow-up games](CLASSIC_TOWN_DEFENDERS.md)
+cover the tradeoffs and why the extra emergency purchases remain
+experimental.
+
 ## Paid ships and an undefended town
 
 In [eight endangered towns](CLASSIC_EMERGENCY_QUEUES.md) a
