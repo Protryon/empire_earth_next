@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -333,5 +333,5 @@
+         nearest_first(eligible, x, y)
+         local covered = cover and cover[1] and (#raiders == 1 or cover[2])
+-        local limit = covered and math.max(0, #raiders * 2 - #soldiers) or #eligible
++        local limit = covered and 0 or #eligible
+         for _, c in ipairs(eligible) do
+             if nhp * nat * 1000 >= required or #mobilized >= limit then

@@ -1,11 +1,18 @@
 //! The menus' events. The fixture, the simulation driver and the recorded calls know them by number.
 
+use crate::civilization::civ_builder::CivBuilderEvent;
+use crate::civilization::civ_choice::CivChoiceEvent;
+use crate::menu::campaign_editor::CampaignEditorEvent;
 use crate::menu::chat::{ChatEvent, ChatLogEvent};
+use crate::menu::custom_campaign;
 use crate::menu::debug_sound;
 use crate::menu::diplomacy::DiplomacyEvent;
 use crate::menu::main_game_options::OptionsEvent;
 use crate::menu::menus::MenuCommand;
 use crate::menu::post_game::PostGameEvent;
+use crate::menu::save_load::SaveLoadEvent;
+use crate::menu::scenario_screens::{CampaignEvent, IntroEvent};
+use crate::menu::settings_form::SettingsEvent;
 
 /// A screen's events and their numbers.
 macro_rules! screen_events {
@@ -43,6 +50,14 @@ pub enum MenuEvent {
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
     DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent),
+    CustomCampaign(custom_campaign::Command),
+    CampaignScenarios(CampaignEvent),
+    ScenarioIntro(IntroEvent),
+    SaveLoad(SaveLoadEvent),
+    CampaignEditor(CampaignEditorEvent),
+    Settings(SettingsEvent),
     /// Of a screen that still numbers its events, or of the main game form. 0 is none.
     Numbered(u32),
 }
@@ -57,6 +72,14 @@ impl MenuEvent {
             Self::Diplomacy(event) => event.number(),
             Self::PostGame(event) => event.number(),
             Self::DebugSound(command) => command.number(),
+            Self::CivBuilder(event) => event.number(),
+            Self::CivChoice(event) => event.number(),
+            Self::CustomCampaign(command) => command.number(),
+            Self::CampaignScenarios(event) => event.number(),
+            Self::ScenarioIntro(event) => event.number(),
+            Self::SaveLoad(event) => event.number(),
+            Self::CampaignEditor(event) => event.number(),
+            Self::Settings(event) => event.number(),
             Self::Numbered(number) => number,
         }
     }
@@ -72,7 +95,23 @@ impl From<u32> for MenuEvent {
         let post_game = || PostGameEvent::from_number(number).map(Self::PostGame);
         let debug_sound = || debug_sound::Command::from_number(number).map(Self::DebugSound);
         let named = options.or_else(chat).or_else(chat_log).or_else(diplomacy).or_else(post_game).or_else(debug_sound);
-        named.or_else(menu).unwrap_or(Self::Numbered(number))
+        let civ_builder = || CivBuilderEvent::from_number(number).map(Self::CivBuilder);
+        // (before the others: its posted loads' codes carry a slot in bits 16..23)
+        let civ_choice = || CivChoiceEvent::from_number(number).map(Self::CivChoice);
+        let named = named.or_else(civ_builder).or_else(civ_choice);
+        let custom_campaign = || custom_campaign::Command::from_number(number).map(Self::CustomCampaign);
+        let scenarios = || CampaignEvent::from_number(number).map(Self::CampaignScenarios);
+        let intro = || IntroEvent::from_number(number).map(Self::ScenarioIntro);
+        let named = named.or_else(custom_campaign).or_else(scenarios).or_else(intro);
+        let save_load = || SaveLoadEvent::from_number(number).map(Self::SaveLoad);
+        let campaign_editor = || CampaignEditorEvent::from_number(number).map(Self::CampaignEditor);
+        let settings = || SettingsEvent::from_number(number).map(Self::Settings);
+        named
+            .or_else(menu)
+            .or_else(save_load)
+            .or_else(campaign_editor)
+            .or_else(settings)
+            .unwrap_or(Self::Numbered(number))
     }
 }
 
@@ -92,7 +131,15 @@ from_screen!(
     ChatLog(ChatLogEvent),
     Diplomacy(DiplomacyEvent),
     PostGame(PostGameEvent),
-    DebugSound(debug_sound::Command)
+    DebugSound(debug_sound::Command),
+    CivBuilder(CivBuilderEvent),
+    CivChoice(CivChoiceEvent),
+    CustomCampaign(custom_campaign::Command),
+    CampaignScenarios(CampaignEvent),
+    ScenarioIntro(IntroEvent),
+    SaveLoad(SaveLoadEvent),
+    CampaignEditor(CampaignEditorEvent),
+    Settings(SettingsEvent)
 );
 
 #[cfg(test)]
@@ -100,6 +147,7 @@ mod tests {
     use super::*;
     use crate::menu::debug_sound::Slider;
     use crate::menu::post_game::Tab;
+    use crate::menu::save_load::{FileKind, PickerEvent};
 
     #[test]
     fn the_numbers_scripts_send_name_the_screens_events() {
@@ -125,6 +173,23 @@ mod tests {
             (0x1932, PostGameEvent::NextGraph.into()),
             (0x1602, debug_sound::Command::Adjust { slider: Slider::AcknowledgeTwo, range: None }.into()),
             (0x160b, debug_sound::Command::Close.into()),
+            (0x0701, CivBuilderEvent::ShowChangeName.into()),
+            (0x0712, CivBuilderEvent::Delete.into()),
+            (0x2301, CivChoiceEvent::Open.into()),
+            (0x0003_2307, CivChoiceEvent::Load(3).into()),
+            (0x2201, custom_campaign::Command::Open.into()),
+            (0x2206, custom_campaign::Command::NoneFound.into()),
+            (0x2101, CampaignEvent::Open.into()),
+            (0x2108, CampaignEvent::MessageClosed.into()),
+            (0x1301, IntroEvent::Open.into()),
+            (0x130b, IntroEvent::Mouse.into()),
+            (0x0402, SaveLoadEvent::Load(FileKind::Scenario).into()),
+            (0x0d03, SaveLoadEvent::SavedGames(PickerEvent::Load).into()),
+            (0x0001_0001, SaveLoadEvent::CancelLoad.into()),
+            (0x1801, CampaignEditorEvent::Open.into()),
+            (0x1818, CampaignEditorEvent::DeleteYes.into()),
+            (0x0501, SettingsEvent::OpenInMenu.into()),
+            (0x0513, SettingsEvent::RestoreYes.into()),
             (0, MenuEvent::Numbered(0)),
             (0x1c00, MenuEvent::Numbered(0x1c00)),
             (0x1c15, MenuEvent::Numbered(0x1c15)),

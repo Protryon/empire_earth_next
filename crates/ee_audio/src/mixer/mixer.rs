@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use parking_lot::{Mutex, MutexGuard};
 
+use super::device::{s16_to_f32, u8_to_f32};
+
 /// A sample of a mixer: its slot, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample(pub usize);
@@ -102,10 +104,36 @@ impl OutputSettings {
     }
 }
 
+/// A wave's values in the narrowest form that gives every one of them back exactly. The sounds are nearly all 8 bit
+/// and all stay loaded, so floats would take four times their files.
+#[derive(Debug, PartialEq)]
+enum Wave {
+    Bytes(Vec<u8>),
+    Words(Vec<i16>),
+    Floats(Vec<f32>),
+}
+
+impl Wave {
+    fn new(pcm: Vec<f32>) -> Wave {
+        // The casts saturate; a value they change fails the comparison.
+        fn narrow<T: Copy>(pcm: &[f32], to: impl Fn(f32) -> T, back: impl Fn(T) -> f32) -> Option<Vec<T>> {
+            let exact = |&v: &f32| Some(to(v)).filter(|&n| back(n).to_bits() == v.to_bits());
+            pcm.iter().map(exact).collect()
+        }
+        if let Some(bytes) = narrow(&pcm, |v| ((v + 1.0) * 127.5).round() as u8, u8_to_f32) {
+            return Wave::Bytes(bytes);
+        }
+        match narrow(&pcm, |v| (v * 32768.0) as i16, s16_to_f32) {
+            Some(words) => Wave::Words(words),
+            None => Wave::Floats(pcm),
+        }
+    }
+}
+
 /// A loaded sample's decoded audio (reference counted across a sample and its duplicates).
 pub struct SampleData {
     /// Interleaved, `channels` (1 or 2) per frame.
-    pcm: Vec<f32>,
+    wave: Wave,
     pub frames: u32,
     pub channels: u32,
     pub rate: u32,
@@ -134,7 +162,7 @@ impl SampleData {
             channels,
             rate,
             frame_bytes: file_frame_bytes(file, file_channels),
-            pcm: kept,
+            wave: Wave::new(kept),
         }))
     }
 
@@ -146,13 +174,18 @@ impl SampleData {
 
     /// The sample without its audio, for a mixer that only advances: its length still ends its channel.
     pub fn unheard(&self) -> Arc<SampleData> {
-        Arc::new(SampleData { pcm: Vec::new(), ..*self })
+        Arc::new(SampleData { wave: Wave::Bytes(Vec::new()), ..*self })
+    }
+
+    #[cfg(test)]
+    fn tone_value(i: u32) -> f32 {
+        (i64::from(i) * 7 % 200 - 100) as f32 / 128.0
     }
 
     #[cfg(test)]
     pub(crate) fn tone(frames: u32, channels: u32, rate: u32) -> Arc<SampleData> {
-        let pcm = (0..frames * channels).map(|i| (i64::from(i) * 7 % 200 - 100) as f32 / 128.0).collect::<Vec<f32>>();
-        Arc::new(SampleData { pcm, frames, channels, rate, frame_bytes: channels * 2 })
+        let pcm = (0..frames * channels).map(SampleData::tone_value).collect();
+        Arc::new(SampleData { wave: Wave::new(pcm), frames, channels, rate, frame_bytes: channels * 2 })
     }
 }
 
@@ -730,6 +763,21 @@ impl Mixer {
 }
 
 fn render_channel(channel: &mut Channel, data: &SampleData, out: &mut [f32], frames: usize) {
+    match &data.wave {
+        Wave::Bytes(wave) => render_wave(channel, data, wave, u8_to_f32, out, frames),
+        Wave::Words(wave) => render_wave(channel, data, wave, s16_to_f32, out, frames),
+        Wave::Floats(wave) => render_wave(channel, data, wave, |v| v, out, frames),
+    }
+}
+
+fn render_wave<T: Copy>(
+    channel: &mut Channel,
+    data: &SampleData,
+    wave: &[T],
+    value: impl Fn(T) -> f32,
+    out: &mut [f32],
+    frames: usize,
+) {
     let width = data.channels as usize;
     let total = f64::from(data.frames);
     for i in 0..frames {
@@ -749,10 +797,11 @@ fn render_channel(channel: &mut Channel, data: &SampleData, out: &mut [f32], fra
         } else {
             index
         };
-        let a = &data.pcm[index * width..];
-        let b = &data.pcm[next * width..];
-        let left = a[0] + (b[0] - a[0]) * fraction;
-        let right = if width > 1 { a[1] + (b[1] - a[1]) * fraction } else { left };
+        let a = &wave[index * width..];
+        let b = &wave[next * width..];
+        let between = |side: usize| value(a[side]) + (value(b[side]) - value(a[side])) * fraction;
+        let left = between(0);
+        let right = if width > 1 { between(1) } else { left };
         out[2 * i] += left * channel.left;
         out[2 * i + 1] += right * channel.right;
         channel.position += channel.step;
@@ -1200,7 +1249,13 @@ mod tests {
 
     /// A constant full-scale sample (a worst case for summing: every voice in phase).
     fn loud(frames: u32) -> Arc<SampleData> {
-        Arc::new(SampleData { pcm: vec![0.9; frames as usize], frames, channels: 1, rate: 44100, frame_bytes: 2 })
+        Arc::new(SampleData {
+            wave: Wave::new(vec![0.9; frames as usize]),
+            frames,
+            channels: 1,
+            rate: 44100,
+            frame_bytes: 2,
+        })
     }
 
     #[test]
@@ -1235,7 +1290,7 @@ mod tests {
         let mut out = vec![0.0f32; 200];
         m.mix(&mut out);
         for (i, v) in out.as_chunks::<2>().0.iter().enumerate() {
-            assert_eq!(v[0], data.pcm[i] * 0.5);
+            assert_eq!(v[0], SampleData::tone_value(i as u32) * 0.5);
         }
         assert_eq!(m.take_stats().limited_frames, 0);
     }
@@ -1267,8 +1322,46 @@ mod tests {
         let frames: Vec<f32> = (0..9).map(|i| i as f32).collect();
         let data = SampleData::new(b"", &frames, 3, 8000).unwrap();
         assert_eq!((data.frames, data.channels, data.rate), (3, 2, 8000));
-        assert_eq!(data.pcm, vec![0.0, 1.0, 3.0, 4.0, 6.0, 7.0]);
+        assert_eq!(data.wave, Wave::Floats(vec![0.0, 1.0, 3.0, 4.0, 6.0, 7.0]));
         assert!(SampleData::new(b"", &[], 2, 8000).is_none());
         assert!(SampleData::new(b"", &frames, 0, 8000).is_none());
+    }
+
+    /// Every value of an 8 or 16 bit file comes back with its bits, from as many bytes as the file has.
+    #[test]
+    fn a_wave_keeps_the_width_of_its_file() {
+        let bytes: Vec<u8> = (0..=u8::MAX).collect();
+        assert_eq!(Wave::new(bytes.iter().map(|&b| u8_to_f32(b)).collect()), Wave::Bytes(bytes));
+        let words: Vec<i16> = (i16::MIN..=i16::MAX).collect();
+        assert_eq!(Wave::new(words.iter().map(|&w| s16_to_f32(w)).collect()), Wave::Words(words));
+        for odd in [0.1, 1.5, -0.0, f32::INFINITY] {
+            assert_eq!(Wave::new(vec![0.5, odd]), Wave::Floats(vec![0.5, odd]));
+        }
+    }
+
+    /// Overlapping sounds with volume, pan and pitch, ending and looping: the narrow waves mix to the bits that the
+    /// floats gave.
+    #[test]
+    fn every_width_mixes_to_the_same_bits() {
+        let bytes: Vec<f32> = (0..3000u32).map(|i| u8_to_f32((i * i / 7 + i * 31) as u8)).collect();
+        let words: Vec<f32> = (0..3000u32).map(|i| s16_to_f32((i * i * 13 + i * 977) as i16)).collect();
+        let mixed = |wave: fn(Vec<f32>) -> Wave| {
+            let m = mixer();
+            let data = |pcm: &Vec<f32>, channels, rate| {
+                let frames = pcm.len() as u32 / channels;
+                Arc::new(SampleData { wave: wave(pcm.clone()), frames, channels, rate, frame_bytes: channels })
+            };
+            bind(&m, 0, data(&bytes, 1, 22050), 0.37, -0.6, 1.0, false);
+            bind(&m, 1, data(&bytes, 2, 22050), 0.81, 0.25, 1.13, true);
+            bind(&m, 2, data(&words, 1, 44100), 0.55, 0.9, 0.71, true);
+            bind(&m, 3, data(&words, 2, 48000), 0.93, -0.1, 1.0, false);
+            let mut out = vec![0.0f32; 2 * 12000];
+            for block in out.chunks_mut(2 * 441) {
+                m.mix(block);
+            }
+            out.iter().map(|v| v.to_bits()).collect::<Vec<u32>>()
+        };
+        assert!(mixed(Wave::new) == mixed(Wave::Floats));
+        assert!(matches!((Wave::new(bytes), Wave::new(words)), (Wave::Bytes(_), Wave::Words(_))));
     }
 }

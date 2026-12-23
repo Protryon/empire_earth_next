@@ -254,8 +254,8 @@ impl<L: NumberedLog> SeHost for Captured<L> {
     fn in_editor(&mut self) -> bool {
         self.log.call(EE_SCREENS_SE_OP_IN_EDITOR, 0, 0) != 0
     }
-    fn post_load_event(&mut self, screen: u32, _: &mut ee_sim::World) {
-        self.log.call(EE_SCREENS_SE_OP_POST_LOAD_EVENT, screen, 0);
+    fn post_load_event(&mut self, event: SaveLoadEvent, _: &mut ee_sim::World) {
+        self.log.call(EE_SCREENS_SE_OP_POST_LOAD_EVENT, event.number(), 0);
     }
     fn post_action(&mut self, action: EditorAction, _: &mut ee_sim::World) {
         let action = match action {

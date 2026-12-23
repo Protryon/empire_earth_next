@@ -6,11 +6,12 @@
 //! stay from game to game: they hold what this machine shows, and nothing of a game follows from them.
 
 use crate::database::{Database, Snapshot, Source};
-use crate::game::Game;
-use crate::script::{self, Call, GameCall, Part, Session, Sources};
+use crate::game::{Game, PlayerNumber};
+use crate::script::{self, Call, Cause, GameCall, Part, Session, Sources};
 use crate::strings::Strings;
 use crate::things::Things;
 use crate::{civilizations::Declarations, manifest::Mod, Options};
+use ee_data::mod_commands::ModCommand;
 use ee_data::mod_events::{EventSet, Property, ScriptValue, SimEvent, ViewEvent, ViewSet};
 use ee_lua::Vm;
 use std::cell::{Cell, RefCell};
@@ -64,13 +65,21 @@ pub struct Handler {
     pub function: i32,
 }
 
+/// A function that a mod gave for a command of its own (`ee.command`).
+#[derive(Clone, Debug)]
+pub struct CommandHandler {
+    pub of: usize,
+    pub name: String,
+    pub function: i32,
+}
+
 /// The state of a mod that has handlers.
 pub struct Kept {
     pub(crate) of: usize,
     pub(crate) vm: RefCell<Vm<()>>,
 }
 
-/// The scripts of the mods that have handlers or properties, ready to be run again for each game.
+/// The scripts of the mods that have handlers, commands or properties, ready to be run again for each game.
 pub struct Scripts {
     pub(crate) base: Source,
     pub(crate) options: Options,
@@ -84,12 +93,15 @@ pub struct Scripts {
     pub(crate) events: EventSet,
     pub(crate) watched: EventSet,
     pub(crate) views: ViewSet,
+    /// The commands: the mod's id and the name.
+    pub(crate) commands: Vec<(String, String)>,
 }
 
 /// The handlers of one game. One thread calls them at a time; an event that a handler causes comes in again.
 pub struct Handlers {
     states: Vec<Kept>,
     handlers: Vec<Handler>,
+    commands: Vec<CommandHandler>,
     session: RefCell<Session>,
     depth: Cell<u32>,
     failures: RefCell<BTreeSet<String>>,
@@ -113,6 +125,16 @@ impl Scripts {
     /// Which events of what this machine shows the mods hear.
     pub fn views(&self) -> ViewSet {
         self.views
+    }
+
+    /// Whether a mod has a command.
+    pub fn has_commands(&self) -> bool {
+        !self.commands.is_empty()
+    }
+
+    /// Whether the mod `owner` (its id) has the command.
+    pub fn has_command(&self, owner: &str, name: &str) -> bool {
+        self.commands.iter().any(|(o, n)| o.eq_ignore_ascii_case(owner) && n == name)
     }
 
     /// The bytes that tell these scripts from others: the files that ran and what the settings say. Every player of a
@@ -165,8 +187,9 @@ impl Scripts {
         // (each event is heard in one part's states: a cosmetic mod's in the presentation's)
         let mods = &session.mods;
         handlers.retain(|h| matches!(h.event, Event::View(_)) == presents || mods[h.of].cosmetic);
+        let commands = std::mem::take(&mut session.commands);
         let (depth, failures) = (Cell::new(0), RefCell::default());
-        Ok(Handlers { states, handlers, session: RefCell::new(session), depth, failures })
+        Ok(Handlers { states, handlers, commands, session: RefCell::new(session), depth, failures })
     }
 }
 
@@ -182,19 +205,24 @@ impl Handlers {
         let presents = matches!(self.session.borrow().part, Some(Part::Presentation(_)));
         let changes = !event.interface_asks() && !presents;
         let event = Event::Game(event);
-        self.call_all(Some(GameCall { game, event, changes }), event, args, answer).0
+        self.call_all(Some(GameCall { game, cause: Cause::Event(event), changes }), event, args, answer).0
     }
 
     /// Tells the handlers of an event of what this machine shows. `game` is None when none runs.
     pub fn show(&self, game: Option<&dyn Game>, event: ViewEvent, args: &[ScriptValue]) {
         let event = Event::View(event);
-        self.call_all(game.map(|game| GameCall { game, event, changes: false }), event, args, None);
+        self.call_all(
+            game.map(|game| GameCall { game, cause: Cause::Event(event), changes: false }),
+            event,
+            args,
+            None,
+        );
     }
 
     /// Asks the handlers of a question about what this machine shows.
     pub fn ask(&self, game: &dyn Game, event: ViewEvent, args: &[ScriptValue], answer: ScriptValue) -> Answered {
         let event = Event::View(event);
-        let call = GameCall { game, event, changes: false };
+        let call = GameCall { game, cause: Cause::Event(event), changes: false };
         let (given, by) = self.call_all(Some(call), event, args, Some(answer));
         Answered { value: given.unwrap_or(answer), by }
     }
@@ -216,7 +244,7 @@ impl Handlers {
         self.depth.set(self.depth.get() + 1);
         for (at, handler) in self.handlers.iter().enumerate().filter(|(_, h)| h.event == event) {
             let Some(kept) = self.states.iter().find(|s| s.of == handler.of) else { continue };
-            let call = Call { function: handler.function, args, answer, event, game };
+            let call = Call { function: handler.function, args, values: &[], answer, cause: Cause::Event(event), game };
             match script::call(kept, &self.session, &call) {
                 Ok(given) if given == answer => {}
                 Ok(given) => (answer, by) = (given, Some(at)),
@@ -228,6 +256,37 @@ impl Handlers {
         }
         self.depth.set(self.depth.get() - 1);
         (answer, by)
+    }
+
+    /// Runs the command that a player's machine sent, as its bytes came. Nothing of them is to be trusted; what is no
+    /// command of a mod that runs is dropped, on every machine alike.
+    pub fn command(&self, game: &dyn Game, player: Option<PlayerNumber>, bytes: &[u8]) {
+        let Some(player) = player else {
+            return self.failed("a mod's command dropped: no player of the game sent it".to_string());
+        };
+        let Some(command) = ModCommand::decode(bytes) else {
+            return self.failed(format!("a mod's command of player {} dropped: it is not whole", player.0));
+        };
+        let handler = self.commands.iter().find(|h| {
+            h.name == command.name && self.session.borrow().mods[h.of].id.eq_ignore_ascii_case(&command.owner)
+        });
+        let kept = handler.and_then(|h| Some((h, self.states.iter().find(|s| s.of == h.of)?)));
+        let Some((handler, kept)) = kept else {
+            return self.failed(format!(
+                "player {}'s command {:?} of the mod {:?} dropped: no running simulation mod has it",
+                player.0, command.name, command.owner
+            ));
+        };
+        self.depth.set(self.depth.get() + 1);
+        let cause = Cause::Command;
+        let game = Some(GameCall { game, cause, changes: true });
+        let args = [ScriptValue::Whole(player.0.into())];
+        let call = Call { function: handler.function, args: &args, values: &command.values, answer: None, cause, game };
+        if let Err(why) = script::call(kept, &self.session, &call) {
+            let folder = self.session.borrow().mods[handler.of].folder.clone();
+            self.failed(format!("{folder}: its handler of the command {} failed: {why}", handler.name));
+        }
+        self.depth.set(self.depth.get() - 1);
     }
 
     /// Each failure is told once: the handler of a tick fails at every one.

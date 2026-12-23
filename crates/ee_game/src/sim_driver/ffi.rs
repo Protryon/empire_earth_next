@@ -63,7 +63,7 @@ pub fn sim_driver_main(owner: &crate::sim_world::WorldCell, args: &[String]) -> 
     };
     d.start_process(owner);
     // the game's debug strings to the driver; on Windows the fault report (POSIX: EESim.cpp's signal handler)
-    ee_base::plat_core::sim::set_debug_handler(Some(ee_sim_driver_debug));
+    ee_base::plat_core::sim::set_debug_handler(ee_sim_driver_debug);
     #[cfg(windows)]
     super::fault::install("EE-SIM");
     EE_SIM_DRIVER_CONTINUE

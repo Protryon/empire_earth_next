@@ -10,15 +10,17 @@
 
 use crate::civilizations::{Premade, TagTrait};
 use crate::game::{Game, PlayerNumber};
-use crate::handlers::{Event, Handler, Kept};
+use crate::handlers::{CommandHandler, Event, Handler, Kept};
 use crate::ini::Ini;
 use crate::kinds::{KindId, KINDS};
 use crate::machine::{self, Machine};
 use crate::manifest::{self, find_file, find_inside, Mod, OptionKind, AOC};
 use crate::ops;
+use crate::rules::{self, RulePath};
 use crate::table::{FieldId, Serial, Value};
 use crate::things::{Arg, Done, Got, Key, Method, RowRef, Things};
 use crate::Options;
+use ee_data::mod_commands::CommandValue;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue};
 use ee_lua::{
     lua_upvalueindex, Callback, Context, Function, Hook, JobType, Vm, LUA_MASKCOUNT, LUA_OK, LUA_REGISTRYINDEX,
@@ -43,8 +45,7 @@ const HANDLER_LIMIT: u64 = 20_000_000;
 const MAIN_SCRIPT: &str = "main.lua";
 
 /// What OpenEE64 has in `ee` and this game has not.
-const NOT_YET: &[&str] =
-    &["civ_builder", "command", "editor_actions", "machine", "map_size", "net", "texture_layer", "ui"];
+const NOT_YET: &[&str] = &["civ_builder", "editor_actions", "machine", "map_size", "net", "texture_layer", "ui"];
 
 /// What a run of the scripts is for, after the first one, which makes the tables. Each part has Lua states of its own.
 #[derive(Clone)]
@@ -81,13 +82,16 @@ pub struct Session {
     pub sources: Arc<Mutex<Sources>>,
     /// The handlers and the properties that the scripts asked for.
     pub handlers: Vec<Handler>,
+    pub commands: Vec<CommandHandler>,
     pub properties: Vec<Property>,
     files_ran: BTreeSet<String>,
     /// The names of things that were named and are not there.
     unmade: Vec<String>,
+    /// The places of the rules documents that scripts have a handle of; the first is `ee.rules`.
+    rule_paths: Vec<RulePath>,
     instructions: u64,
-    /// The event whose handler runs; None while the scripts first run.
-    pub(crate) event: Option<Event>,
+    /// Whose handler runs; None while the scripts first run.
+    pub(crate) cause: Option<Cause>,
 }
 
 /// A mod's Lua files, by its folder: the text by the name in lower case, and the names of those that run without a
@@ -118,11 +122,13 @@ impl Session {
             skip_unsupported: options.skip_unsupported,
             sources: Arc::default(),
             handlers: Vec::new(),
+            commands: Vec::new(),
             properties: Vec::new(),
             files_ran: BTreeSet::new(),
             unmade: Vec::new(),
+            rule_paths: vec![RulePath::default()],
             instructions: 0,
-            event: None,
+            cause: None,
         }
     }
 
@@ -137,12 +143,12 @@ impl Session {
 
     /// What only the scripts' first run does.
     pub(crate) fn first_run_only(&self) -> Done<()> {
-        match self.event {
+        match self.cause {
             None => Ok(()),
-            Some(event) => Err(format!(
+            Some(cause) => Err(format!(
                 "the handler of {} cannot do this: a mod changes the data and declares things while its scripts first \
                  run",
-                event.name()
+                cause.name()
             )),
         }
     }
@@ -173,11 +179,27 @@ pub(crate) struct Job<'a> {
     pub game: Option<GameCall<'a>>,
 }
 
+/// What a handler is called for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Event(Event),
+    Command,
+}
+
+impl Cause {
+    pub fn name(self) -> &'static str {
+        match self {
+            Cause::Event(event) => event.name(),
+            Cause::Command => "a command",
+        }
+    }
+}
+
 /// The game that a handler runs in.
 #[derive(Clone, Copy)]
 pub(crate) struct GameCall<'a> {
     pub game: &'a dyn Game,
-    pub event: Event,
+    pub cause: Cause,
     /// Whether the handler is the simulation's: only that one changes the game.
     pub changes: bool,
 }
@@ -205,6 +227,8 @@ pub(crate) enum Handle {
     Properties(PropertyOf),
     /// `ee.properties.unit[id]`
     PropertyOwner(PropertyOf, i64),
+    /// `ee.rules.combat`, by its place among the session's.
+    Rule(usize),
 }
 
 impl Handle {
@@ -220,6 +244,7 @@ impl Handle {
             Handle::Player(PlayerNumber(n)) => [6, u64::from(n)],
             Handle::Properties(of) => [7 | (of as u64) << 8, 0],
             Handle::PropertyOwner(of, owner) => [8 | (of as u64) << 8, owner as u64],
+            Handle::Rule(at) => [9, at as u64],
         }
     }
 
@@ -236,6 +261,7 @@ impl Handle {
             5 => Handle::CivilizationTag(TagTrait(b as usize)),
             6 => Handle::Player(PlayerNumber(b as u32)),
             7 => Handle::Properties(of),
+            9 => Handle::Rule(b as usize),
             _ => Handle::PropertyOwner(of, b as i64),
         }
     }
@@ -252,6 +278,7 @@ impl Handle {
             Handle::Player(_) => c"ee.player",
             Handle::Properties(_) => c"ee.properties",
             Handle::PropertyOwner(..) => c"ee.property_owner",
+            Handle::Rule(_) => c"ee.rule",
         }
     }
 }
@@ -369,6 +396,13 @@ impl Args {
         match self.handle(0) {
             Some(Handle::List(row, field)) => Ok((row, field)),
             _ => Err("a function of a list is called on it with a colon, as list:append(value)".to_string()),
+        }
+    }
+
+    fn rule(&self, s: &Session) -> Done<RulePath> {
+        match self.handle(0) {
+            Some(Handle::Rule(at)) => Ok(s.rule_paths[at].clone()),
+            _ => Err("a function of a rules' list is called on it with a colon, as list:append(value)".to_string()),
         }
     }
 
@@ -575,6 +609,25 @@ ops! {
         let (row, field) = a.list()?;
         s.things.list_len(row, field).map(|n| Out::Whole(n as i64))
     }
+    RuleGet(s, a) {
+        let path = a.rule(s)?;
+        Ok(match s.things.rule_get(&path, a.value(1))? {
+            rules::Got::Nil => Out::Nil,
+            rules::Got::Bool(b) => Out::Bool(b),
+            rules::Got::Value(v) => Out::Value(v),
+            rules::Got::Path(path) => {
+                let at = s.rule_paths.iter().position(|p| *p == path).unwrap_or_else(|| {
+                    s.rule_paths.push(path);
+                    s.rule_paths.len() - 1
+                });
+                Out::Handle(Handle::Rule(at))
+            }
+        })
+    }
+    RuleLen(s, a) {
+        let path = a.rule(s)?;
+        s.things.rule_len(&path).map(|n| Out::Whole(n as i64))
+    }
     EpochFind(s, a) {
         s.things.find_epoch(&a.text(1, "an epoch's name")?).map(|row| Out::Handle(Handle::Row(row)))
     }
@@ -582,7 +635,7 @@ ops! {
         let key = a.text(0, "a setting's key")?;
         let option = s.running().option(&key).filter(|o| !matches!(o.kind, OptionKind::Header { .. }));
         let option = option.ok_or_else(|| format!("the mod's config.ini has no setting \"{key}\""))?;
-        if !option.startup && s.event.is_none() {
+        if !option.startup && s.cause.is_none() {
             return Err(format!(
                 "the setting \"{key}\" is read while the data loads: give it Startup = 1 in config.ini, or read it in a \
                  handler"
@@ -651,6 +704,23 @@ ops! {
     ListRemove(s, a) {
         let (row, field) = a.list()?;
         s.things.list_change(row, field, a.number(1, "a list's value")?, false).map(|()| Out::Nil)
+    }
+    /// `ee.rules.combat.damage { minimum = 2 }`
+    RuleCall(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_change(&m, &path, a.value(1)).map(|()| Out::Nil)
+    }
+    RuleSet(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_set(&m, &path, a.value(1), a.value(2)).map(|()| Out::Nil)
+    }
+    RuleAppend(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_append(&m, &path, a.value(1)).map(|()| Out::Nil)
+    }
+    RuleRemove(s, a) {
+        let (path, m) = (a.rule(s)?, s.running().clone());
+        s.things.rule_remove(&m, &path, a.value(1)).map(|()| Out::Nil)
     }
     EpochAdd(s, a) {
         let (name, title) = (a.text(0, "an epoch's internal name")?, a.text(1, "an epoch's title")?);
@@ -840,16 +910,16 @@ impl Callback for KindGet {
     }
 }
 
-struct ListMember;
-impl Callback for ListMember {
+struct ListMember<Get, Append, Remove>(PhantomData<(Get, Append, Remove)>);
+impl<Get: Op, Append: Op, Remove: Op> Callback for ListMember<Get, Append, Remove> {
     fn invoke(l: Context<'_>) -> i32 {
-        for (name, f) in [(c"append", function::<ListAppend>()), (c"remove", function::<ListRemove>())] {
+        for (name, f) in [(c"append", function::<Append>()), (c"remove", function::<Remove>())] {
             if l.type_of(2) == LUA_TSTRING && l.str_eq(2, name) {
                 l.push_cfunction(f);
                 return 1;
             }
         }
-        Native::<ListGet>::invoke(l)
+        Native::<Get>::invoke(l)
     }
 }
 
@@ -914,7 +984,7 @@ impl Callback for Budget {
         let over = l.with_lent_job::<Lent, _>(|job| {
             let mut s = job.session.borrow_mut();
             s.instructions += HOOK_STEP as u64;
-            s.instructions > if s.event.is_some() { HANDLER_LIMIT } else { INSTRUCTION_LIMIT }
+            s.instructions > if s.cause.is_some() { HANDLER_LIMIT } else { INSTRUCTION_LIMIT }
         });
         if over {
             // (at every instruction from here on, so that no pcall of the script's goes on after it)
@@ -958,7 +1028,7 @@ fn set_up(l: Context<'_>) {
     }
     let call = c"__call";
     let (get, set) = (c"__index", c"__newindex");
-    let metatables: [(&CStr, &[(&CStr, Function)]); 9] = [
+    let metatables: [(&CStr, &[(&CStr, Function)]); 10] = [
         (c"ee.kind", &[(call, function::<KindCall>()), (get, Function::new::<KindGet>())]),
         (
             c"ee.unmade",
@@ -967,7 +1037,20 @@ fn set_up(l: Context<'_>) {
         (c"ee.row", &[(call, function::<RowCall>()), (get, function::<RowGet>()), (set, function::<RowSet>())]),
         (
             c"ee.list",
-            &[(get, Function::new::<ListMember>()), (set, function::<ListSet>()), (c"__len", function::<ListLen>())],
+            &[
+                (get, Function::new::<ListMember<ListGet, ListAppend, ListRemove>>()),
+                (set, function::<ListSet>()),
+                (c"__len", function::<ListLen>()),
+            ],
+        ),
+        (
+            c"ee.rule",
+            &[
+                (call, function::<RuleCall>()),
+                (get, Function::new::<ListMember<RuleGet, RuleAppend, RuleRemove>>()),
+                (set, function::<RuleSet>()),
+                (c"__len", function::<RuleLen>()),
+            ],
         ),
         (c"ee.civilization", &[(c"tag", function::<CivilizationTagged>())]),
         (
@@ -1028,11 +1111,14 @@ fn set_up(l: Context<'_>) {
     set_function(l, c"has_civilization", function::<HasCivilization>());
     set_function(l, c"add_civilization", function::<AddCivilization>());
     set_function(l, c"leave_out_maps", function::<LeaveOutMaps>());
+    push_handle(l, Handle::Rule(0));
+    l.set_field(-2, c"rules");
     set_function(l, c"civilization_tag", function::<CivilizationTag>());
     set_function(l, c"trait", function::<Trait>());
     set_function(l, c"retexture", function::<Retexture>());
     set_function(l, c"camera_shape", function::<CameraShape>());
     set_function(l, c"on", ops::ON);
+    set_function(l, c"command", ops::COMMAND);
     set_function(l, c"player", ops::PLAYER);
     l.new_table();
     for of in PropertyOf::ALL {
@@ -1182,7 +1268,8 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let mut session = session;
     session.files_ran.clear();
     session.instructions = 0;
-    let (of, handlers) = (session.current, session.handlers.len());
+    let asked = |s: &Session| s.handlers.len() + s.commands.len();
+    let (of, before) = (session.current, asked(&session));
     let session = RefCell::new(session);
     let mut vm = Vm::new((), MEMORY_LIMIT, HASH_SEED);
     if !vm.is_open() {
@@ -1195,7 +1282,7 @@ pub fn run(session: Session) -> (Session, Result<Option<Kept>, String>) {
     let done = protected(&vm, &Job { session: &session, game: None }, 0, 0);
     let session = session.into_inner();
     let result = match done {
-        Ok(()) if session.handlers.len() > handlers => {
+        Ok(()) if asked(&session) > before => {
             l.set_top(0);
             Ok(Some(Kept { of, vm: RefCell::new(vm) }))
         }
@@ -1223,6 +1310,15 @@ fn push_value(l: Context<'_>, value: ScriptValue) {
         ScriptValue::Whole(n) => l.push_integer(n),
         ScriptValue::Number(n) => l.push_number(n),
         ScriptValue::YesNo(b) => l.push_boolean(b),
+    }
+}
+
+fn push_command_value(l: Context<'_>, value: &CommandValue) {
+    match value {
+        CommandValue::Whole(n) => l.push_integer(i64::from(*n)),
+        CommandValue::Number(n) => l.push_number(*n),
+        CommandValue::YesNo(b) => l.push_boolean(*b),
+        CommandValue::Text(text) => l.push_bytes(text),
     }
 }
 
@@ -1260,9 +1356,11 @@ pub(crate) fn like(l: Context<'_>, at: i32, like: ScriptValue) -> Result<ScriptV
 pub(crate) struct Call<'a> {
     pub function: i32,
     pub args: &'a [ScriptValue],
+    /// What a command carries, after them.
+    pub values: &'a [CommandValue],
     /// A question's answer so far.
     pub answer: Option<ScriptValue>,
-    pub event: Event,
+    pub cause: Cause,
     /// None when no game runs.
     pub game: Option<GameCall<'a>>,
 }
@@ -1276,22 +1374,23 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
     let vm = kept.vm.borrow();
     let l = vm.context();
     let top = l.get_top();
-    if !l.check_stack(call.args.len() as i32 + 8) {
+    if !l.check_stack((call.args.len() + call.values.len()) as i32 + 8) {
         return Err("no room on its stack".to_string());
     }
     let outer = {
         let mut s = session.borrow_mut();
-        let instructions = if s.event.is_none() { 0 } else { s.instructions };
+        let instructions = if s.cause.is_none() { 0 } else { s.instructions };
         s.instructions = instructions;
-        (std::mem::replace(&mut s.current, kept.of), s.event.replace(call.event))
+        (std::mem::replace(&mut s.current, kept.of), s.cause.replace(call.cause))
     };
     l.set_hook(Some(Hook::new::<Budget>()), LUA_MASKCOUNT, HOOK_STEP);
     l.raw_geti(LUA_REGISTRYINDEX, i64::from(call.function));
     let given = call.args.iter().copied().chain(call.answer);
-    let count = given.clone().count() as i32;
+    let count = given.clone().count() + call.values.len();
     given.for_each(|value| push_value(l, value));
+    call.values.iter().for_each(|value| push_command_value(l, value));
     let job = Job { session, game: call.game };
-    let done = protected(&vm, &job, count, i32::from(call.answer.is_some()));
+    let done = protected(&vm, &job, count as i32, i32::from(call.answer.is_some()));
     let done = done.and_then(|()| match call.answer {
         Some(answer) if l.type_of(-1) != LUA_TNIL => {
             like(l, -1, answer).map(Some).map_err(|what| format!("it answered {what}"))
@@ -1300,6 +1399,6 @@ pub(crate) fn call(kept: &Kept, session: &RefCell<Session>, call: &Call<'_>) -> 
     });
     l.set_top(top);
     let mut s = session.borrow_mut();
-    (s.current, s.event) = outer;
+    (s.current, s.cause) = outer;
     done
 }

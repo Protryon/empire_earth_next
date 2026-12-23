@@ -5,17 +5,19 @@
 
 use crate::database::UNITS;
 use crate::game::{Change, PlayerNumber, Resource};
-use crate::handlers::{Event, Handler};
+use crate::handlers::{CommandHandler, Event, Handler};
 use crate::kinds::{KindId, KINDS};
-use crate::script::{answer, answer_job, give, like, Args, GameCall, Handle, Job, Out};
+use crate::script::{answer, answer_job, give, like, Args, Cause, GameCall, Handle, Job, Out, Session};
 use crate::table::Value;
 use crate::things::{Arg, Done, Key};
+use ee_data::mod_commands;
 use ee_data::mod_events::{Property, PropertyOf, ScriptValue, ViewEvent};
 use ee_lua::{
     Callback, Context, Function, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TNIL, LUA_TNUMBER, LUA_TSTRING, LUA_TTABLE,
 };
 
 pub const ON: Function = Function::new::<On>();
+pub const COMMAND: Function = Function::new::<Command>();
 pub const PLAYER: Function = Function::new::<InGame<Player>>();
 pub const PLAYER_GET: Function = Function::new::<InGame<PlayerGet>>();
 pub const GAME_GET: Function = Function::new::<InGame<GameGet>>();
@@ -100,6 +102,53 @@ impl Callback for On {
     }
 }
 
+/// `ee.command("name", function(player, ...) end)`
+struct Command;
+impl Callback for Command {
+    fn invoke(l: Context<'_>) -> i32 {
+        let is_function = l.get_top() >= 2 && l.type_of(2) == LUA_TFUNCTION;
+        let checked = answer(l, |s| {
+            s.first_run_only()?;
+            command_name(s, &Args::read(l), is_function).map(|_| Out::Nil)
+        });
+        give(l, checked);
+        l.push_value(2);
+        let function = l.ref_registry();
+        let kept = answer(l, |s| {
+            let name = command_name(s, &Args::read(l), is_function)?;
+            s.say(&format!("has the command {name}"));
+            s.commands.push(CommandHandler { of: s.current, name, function });
+            Ok(Out::Nil)
+        });
+        give(l, kept);
+        0
+    }
+}
+
+/// The name of the command that the script declares, if it may.
+fn command_name(s: &Session, a: &Args, is_function: bool) -> Done<String> {
+    let name = a.text(0, "ee.command: a command's name")?;
+    let what = format!("ee.command(\"{name}\")");
+    let m = s.running();
+    if !is_function {
+        return Err(format!("{what}: the handler is a function"));
+    }
+    if m.cosmetic {
+        return Err(format!(
+            "{what}: a cosmetic mod has no commands, as not every player of a game may run it (Kind = simulation in its \
+             mod.ini for a mod that does)"
+        ));
+    }
+    mod_commands::check_name(&name).map_err(|why| format!("{what}: {why}"))?;
+    if m.id.len() > mod_commands::LONGEST_NAME {
+        return Err(format!("{what}: a mod with commands has an Id of {} bytes at most", mod_commands::LONGEST_NAME));
+    }
+    if s.commands.iter().any(|c| c.of == s.current && c.name == name) {
+        return Err(format!("{what}: the mod has that command already"));
+    }
+    Ok(name)
+}
+
 /// An operation over the running game.
 trait GameOp {
     fn run(job: &Job<'_>, args: &Args) -> Done<Out>;
@@ -128,11 +177,11 @@ macro_rules! game_ops {
 
 impl<'a> Job<'a> {
     fn in_game(&self, what: &str) -> Done<GameCall<'a>> {
-        self.game.ok_or_else(|| match self.session.borrow().event {
+        self.game.ok_or_else(|| match self.session.borrow().cause {
             None => {
                 format!("{what} while the mod's scripts first run: it is a running game's, for the handler of an event")
             }
-            Some(event) => format!("{what} in the handler of {}: no game runs", event.name()),
+            Some(cause) => format!("{what} in the handler of {}: no game runs", cause.name()),
         })
     }
 
@@ -140,7 +189,7 @@ impl<'a> Job<'a> {
     fn change(&self, player: PlayerNumber, what: &str, change: Change) -> Done<bool> {
         let game = self.in_game(what)?;
         self.may_change(&game, what)?;
-        game.game.change(player, change).map_err(|why| format!("{what}: {why} (the handler of {})", game.event.name()))
+        game.game.change(player, change).map_err(|why| format!("{what}: {why} (the handler of {})", game.cause.name()))
     }
 
     fn may_change(&self, game: &GameCall<'_>, what: &str) -> Done<()> {
@@ -152,13 +201,13 @@ impl<'a> Job<'a> {
         if game.changes {
             return Ok(());
         }
-        let why = match game.event {
-            Event::Game(_) => "the interface asks that question too",
-            Event::View(_) => "that is of what this machine shows",
+        let why = match game.cause {
+            Cause::Event(Event::View(_)) => "that is of what this machine shows",
+            _ => "the interface asks that question too",
         };
         Err(format!(
             "{what} in the handler of {}: {why}, so its handlers change nothing (the players' games would differ)",
-            game.event.name()
+            game.cause.name()
         ))
     }
 

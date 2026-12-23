@@ -186,7 +186,7 @@ pub struct EeGfxGobjHost<'a> {
 /// (`gTexturePixelDepth`, `gTextureMipLevelsToDrop`, `gTrilinearFilter`) and the host.
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
-    pub data_path: Option<&'a std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
+    pub data_path: Option<&'a ee_base::fs::path_obj::FsPath>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,

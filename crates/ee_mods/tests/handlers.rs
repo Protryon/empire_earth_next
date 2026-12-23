@@ -1,5 +1,6 @@
 //! The handlers of events, the properties and `ee.player`, over a game made up for the tests.
 
+use ee_data::mod_commands::{CommandValue, ModCommand};
 use ee_data::mod_events::{PropertyOf, ScriptValue, SimEvent, ViewEvent};
 use ee_mods::{load, strings, Change, Game, GameKind, Handlers, Loaded, Options, PlayerFacts, PlayerNumber};
 use ee_mods::{Answered, Machine, Part, Resource, SoundCounts, Sounds, TechnologyFacts};
@@ -29,6 +30,7 @@ fn run(test: &str, mods: &[(&str, &str, &str)]) -> Loaded {
         language: strings::ENGLISH,
         game_text: Arc::new(|_| None),
         media: None,
+        game_ai: None,
         skip_unsupported: false,
     };
     load(&base, &options).unwrap()
@@ -329,9 +331,12 @@ fn a_handler_reads_the_data_and_changes_none_of_it() {
                 function() seen = 1 end,
                 function() other = 1 end,
             }
+            ee.rules.combat.damage.minimum = 4
             ee.on("tick_end", function()
                 calls = calls + 1
                 assert(unit "h1-4 Alexander the Great (heal)".mHitPoints == 777 and seen == 0 and unit:count() > 100)
+                assert(ee.rules.combat.damage.minimum == 4)
+                assert(not pcall(function() ee.rules.combat.damage.minimum = 1 end))
                 assert(ee.epochs.bronze:name() and pcall(function() return other end) == false)
                 for i, try in ipairs(tries) do
                     local done, why = pcall(try)
@@ -549,4 +554,81 @@ fn the_camera_and_the_textures_are_declared() {
     assert_eq!((camera.field_of_view, camera.view_distance, camera.fog_start), (Some(45.0), Some(60.0), Some(0.5)));
     let [painted] = &loaded.retextures[..] else { panic!("{:?}", loaded.retextures) };
     assert!(painted.texture == "textures\\red_phalanx" && painted.epochs.len() > 10, "{painted:?}");
+}
+
+fn command(owner: &str, name: &str, values: Vec<CommandValue>) -> Vec<u8> {
+    ModCommand { owner: owner.into(), name: name.into(), values }.encode().unwrap()
+}
+
+#[test]
+fn a_command_runs_for_the_player_that_sent_it() {
+    let lua = r#"
+        ee.properties.player { bought = 0 }
+        ee.command("buy", function(player, gold, share, sure, note, more)
+            local ok = ee.player(player):spend { gold = gold }
+            if ok then ee.properties.player[player].bought = gold end
+            ee.log(string.format("%d %s %s %s %s %s %s", player, ok, math.type(gold), share, sure, note, more))
+        end)
+        ee.command("break", function(player) error("broken") end)"#;
+    // (no event and no property: a command alone keeps a mod's scripts)
+    let loaded = run("commands", &[("one", "", lua), ("two", "", r#"ee.command("buy", function() end)"#)]);
+    assert!(loaded.log.iter().any(|l| l == "one: has the command buy"), "{:?}", loaded.log);
+    let scripts = loaded.scripts.as_ref().unwrap();
+    assert!(scripts.has_command("ONE", "buy") && scripts.has_command("two", "buy"));
+    assert!(!scripts.has_command("two", "break") && !scripts.has_command("one", "Buy"));
+    let handlers = start(&loaded);
+    let game = Fake::new(&loaded, Some(&handlers));
+    let values = |gold| {
+        vec![
+            CommandValue::Whole(gold),
+            CommandValue::Number(2.0),
+            CommandValue::YesNo(false),
+            CommandValue::Text("a \u{e9}".into()),
+        ]
+    };
+    handlers.command(&game, Some(PlayerNumber(1)), &command("one", "buy", values(60)));
+    handlers.command(&game, Some(PlayerNumber(0)), &command("One", "buy", values(60)));
+    assert_eq!(
+        handlers.take_log(),
+        ["one: 1 true integer 2.0 false a \u{e9} nil", "one: 0 false integer 2.0 false a \u{e9} nil"]
+    );
+    assert_eq!((game.gold.get(), game.value("bought", 1), game.value("bought", 0)), (40, Whole(60), Whole(0)));
+
+    // what comes from the network and is no command of a mod that runs does nothing, and is told once
+    let good = command("one", "buy", values(1));
+    for _ in 0..2 {
+        handlers.command(&game, None, &good);
+        handlers.command(&game, Some(PlayerNumber(1)), &good[..good.len() - 1]);
+        handlers.command(&game, Some(PlayerNumber(1)), &command("one", "sell\n", vec![]));
+        handlers.command(&game, Some(PlayerNumber(1)), &command("one", "break", vec![]));
+    }
+    let log = handlers.take_log();
+    assert_eq!(log.len(), 4, "{log:?}");
+    assert_eq!(log[0], "a mod's command dropped: no player of the game sent it");
+    assert_eq!(log[1], "a mod's command of player 1 dropped: it is not whole");
+    assert!(log[2].starts_with(r#"player 1's command "sell\n" of the mod "one" dropped"#), "{log:?}");
+    assert!(log[3].starts_with("one: its handler of the command break failed:"), "{log:?}");
+    assert_eq!(game.gold.get(), 40);
+}
+
+#[test]
+fn a_command_that_cannot_be_is_refused() {
+    let long = format!(r#"ee.command("{}", function() end)"#, "n".repeat(65));
+    let late = r#"ee.on("tick_end", function() ee.command("x", function() end) end)"#;
+    let twice = r#"ee.command("x", function() end) ee.command("x", function() end)"#;
+    for (ini, lua, why) in [
+        ("Kind=cosmetic", r#"ee.command("x", function() end)"#, "a cosmetic mod has no commands"),
+        ("", r#"ee.command("x")"#, "the handler is a function"),
+        ("", r#"ee.command("", function() end)"#, "1 to 64 bytes"),
+        ("", &long, "1 to 64 bytes"),
+        ("", twice, "the mod has that command already"),
+    ] {
+        let loaded = run("commands_refused", &[("one", ini, lua)]);
+        assert!(loaded.left_out[0].1.contains(why), "{lua}: {:?}", loaded.left_out);
+        assert!(loaded.scripts.is_none());
+    }
+    let loaded = run("commands_late", &[("one", "", late)]);
+    let handlers = start(&loaded);
+    Fake::new(&loaded, Some(&handlers)).call(SimEvent::TickEnd, &[], None);
+    assert!(handlers.take_log()[0].contains("while its scripts first run"));
 }

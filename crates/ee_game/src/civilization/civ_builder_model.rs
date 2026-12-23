@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::civilization::civ_builder::OpenButtons;
 use crate::civilization::civ_list_state::CivListBox;
 use crate::civilization::civ_whole::*;
 
@@ -85,8 +86,8 @@ pub struct CivBuilderForms {
     pub edits: BTreeMap<(i64, i64), Vec<u8>>,
     /// The hidden controls (display mode hidden), by (form, control id).
     pub hidden: BTreeSet<(i64, i64)>,
-    /// The forms' open and close events (`EEScreenEvent` codes), set by the builder before its push.
-    pub events: BTreeMap<i64, (i64, i64)>,
+    /// What the builder shows when it opens, set before its push.
+    pub open_buttons: Option<OpenButtons>,
     /// The edit box last selected for typing (`SelectText` and the form's tab stop).
     pub focus: Option<(i64, i64)>,
     /// The builder form's music (its row's; the game clears it while the builder opens in game).
@@ -105,7 +106,7 @@ impl Default for CivBuilderForms {
             labels: BTreeMap::new(),
             edits: BTreeMap::new(),
             hidden: HIDDEN_AT_FIRST.into_iter().collect(),
-            events: BTreeMap::new(),
+            open_buttons: None,
             focus: None,
             music: BUILDER_MUSIC.to_vec(),
             state: CbState::default(),

@@ -4,11 +4,7 @@
 
 use super::*;
 use crate::iced_ui::nav::GameState;
-use crate::menu::save_load::{
-    save_load_event_for, scenario_load_event_for, sp_load_event_for, EE_SCREENS_SL_LOAD_GAME,
-    EE_SCREENS_SL_LOAD_SCENARIO,
-};
-use crate::ui_runtime::factories::EE_SCREENS_CPP_CANCEL_LOAD;
+use crate::menu::save_load::FileKind;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -57,13 +53,13 @@ fn the_buttons_events_are_their_factorys() {
     let events = |kind: FilePickerKind, game| kind.buttons().map(|c| kind.control_event(c, game));
     assert_eq!(
         events(FilePickerKind::LoadGame, game),
-        [41, 43, 44].map(|id| Some(sp_load_event_for(id))),
+        [41, 43, 44].map(SaveLoadEvent::of_saved_games_control),
         "form 13's Load, Cancel, Delete"
     );
     assert_eq!(FilePickerKind::LoadGame.buttons(), [1, 2, 3]);
     assert_eq!(
         events(FilePickerKind::Scenario, game),
-        [101, 103, 104].map(|id| Some(scenario_load_event_for(id))),
+        [101, 103, 104].map(SaveLoadEvent::of_scenarios_control),
         "form 20's"
     );
     assert_eq!(FilePickerKind::Scenario.buttons(), [0, 1, 2]);
@@ -72,14 +68,14 @@ fn the_buttons_events_are_their_factorys() {
     assert_eq!(
         events(FilePickerKind::InGameLoad, game),
         [
-            Some(save_load_event_for(13, true, false)),
-            Some(EE_SCREENS_CPP_CANCEL_LOAD),
-            Some(save_load_event_for(11, true, false))
+            SaveLoadEvent::of_control(13, true, false),
+            Some(SaveLoadEvent::CancelLoad),
+            SaveLoadEvent::of_control(11, true, false)
         ]
     );
-    assert_eq!(FilePickerKind::InGameLoad.control_event(1, game), Some(EE_SCREENS_SL_LOAD_GAME));
+    assert_eq!(FilePickerKind::InGameLoad.control_event(1, game), Some(SaveLoadEvent::Load(FileKind::SavedGame)));
     let editor = GameState { screen_active: false, in_editor: true };
-    assert_eq!(FilePickerKind::InGameLoad.control_event(1, editor), Some(EE_SCREENS_SL_LOAD_SCENARIO));
+    assert_eq!(FilePickerKind::InGameLoad.control_event(1, editor), Some(SaveLoadEvent::Load(FileKind::Scenario)));
     // no event: the list, the labels
     for control in [4, 5, 6] {
         assert_eq!(FilePickerKind::InGameLoad.control_event(control, game), None);

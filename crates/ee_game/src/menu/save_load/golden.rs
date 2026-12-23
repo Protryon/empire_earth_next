@@ -68,29 +68,31 @@ fn hash(salt: u32, text: &[u8]) -> u32 {
     text.iter().fold(salt, |h, &b| h.wrapping_mul(31).wrapping_add(b as u32))
 }
 
-fn event_name(event: u32) -> &'static str {
+fn event_name(event: SaveLoadEvent) -> &'static str {
     match event {
-        EE_SCREENS_SL_ACTIVATE => "class EEUIESLEActivateForm",
-        EE_SCREENS_SL_DELETE | EE_SCREENS_SPL_DELETE | EE_SCREENS_SCL_DELETE => "class EEUIESLEDeleteFile",
-        EE_SCREENS_SL_LOAD_GAME => "class EEUIESLELoadFile '.ees' 'Saved Games\\'",
-        EE_SCREENS_SL_LOAD_SCENARIO => "class EEUIESLELoadFile '.scn' 'Scenarios\\'",
-        EE_SCREENS_SL_SAVE_GAME => "class EEUIESLESaveFile '.ees' ''",
-        EE_SCREENS_SL_SAVE_SCENARIO => "class EEUIESLESaveFile '.scn' 'data\\Scenarios\\'",
-        EE_SCREENS_SL_SAVE_SCREEN_GAME => "class EEUIESLSaveScreen '.ees' 'data\\Saved Games\\'",
-        EE_SCREENS_SL_SAVE_SCREEN_SCENARIO => "class EEUIESLSaveScreen '.scn' 'data\\Scenarios\\'",
-        EE_SCREENS_SL_LOAD_SCREEN_GAME => "class EEUIESLLoadScreen '.ees' 'data\\Saved Games\\'",
-        EE_SCREENS_SL_LOAD_SCREEN_SCENARIO => "class EEUIESLLoadScreen '.scn' 'data\\Scenarios\\'",
-        EE_SCREENS_SL_DISPLAY_NEW_FILE => "class EEUIESLDisplayNewFile",
-        EE_SCREENS_SL_CANCEL_SAVE => "class EEUIESLECancelSave",
-        EE_SCREENS_SPL_OPEN => "class EEUIESPLEOpen",
-        EE_SCREENS_SPL_LOAD_SCREEN => "class EEUIESPLLoadScreen '.ees' 'data\\Saved Games\\'",
-        EE_SCREENS_SPL_LOAD => "class EEUIESPLELoadFile '.ees' 'Saved Games\\'",
-        EE_SCREENS_SPL_CANCEL => "class EEUIESPLECancel",
-        EE_SCREENS_SCL_OPEN => "class EEUIESCLEOpen",
-        EE_SCREENS_SCL_LOAD_SCREEN => "class EEUIESCLLoadScreen '.scn' 'data\\Scenarios\\'",
-        EE_SCREENS_SCL_LOAD => "class EEUIESCLELoadFile '.scn' 'Scenarios\\'",
-        EE_SCREENS_SCL_CANCEL => "class EEUIESCLECancel",
-        _ => panic!("event {event:#x}"),
+        SaveLoadEvent::Activate => "class EEUIESLEActivateForm",
+        SaveLoadEvent::Delete
+        | SaveLoadEvent::SavedGames(PickerEvent::Delete)
+        | SaveLoadEvent::Scenarios(PickerEvent::Delete) => "class EEUIESLEDeleteFile",
+        SaveLoadEvent::Load(FileKind::SavedGame) => "class EEUIESLELoadFile '.ees' 'Saved Games\\'",
+        SaveLoadEvent::Load(FileKind::Scenario) => "class EEUIESLELoadFile '.scn' 'Scenarios\\'",
+        SaveLoadEvent::Save(FileKind::SavedGame) => "class EEUIESLESaveFile '.ees' ''",
+        SaveLoadEvent::Save(FileKind::Scenario) => "class EEUIESLESaveFile '.scn' 'data\\Scenarios\\'",
+        SaveLoadEvent::OpenSave(FileKind::SavedGame) => "class EEUIESLSaveScreen '.ees' 'data\\Saved Games\\'",
+        SaveLoadEvent::OpenSave(FileKind::Scenario) => "class EEUIESLSaveScreen '.scn' 'data\\Scenarios\\'",
+        SaveLoadEvent::OpenLoad(FileKind::SavedGame) => "class EEUIESLLoadScreen '.ees' 'data\\Saved Games\\'",
+        SaveLoadEvent::OpenLoad(FileKind::Scenario) => "class EEUIESLLoadScreen '.scn' 'data\\Scenarios\\'",
+        SaveLoadEvent::ShowSelected => "class EEUIESLDisplayNewFile",
+        SaveLoadEvent::CancelSave => "class EEUIESLECancelSave",
+        SaveLoadEvent::SavedGames(PickerEvent::Open) => "class EEUIESPLEOpen",
+        SaveLoadEvent::SavedGames(PickerEvent::Fill) => "class EEUIESPLLoadScreen '.ees' 'data\\Saved Games\\'",
+        SaveLoadEvent::SavedGames(PickerEvent::Load) => "class EEUIESPLELoadFile '.ees' 'Saved Games\\'",
+        SaveLoadEvent::SavedGames(PickerEvent::Cancel) => "class EEUIESPLECancel",
+        SaveLoadEvent::Scenarios(PickerEvent::Open) => "class EEUIESCLEOpen",
+        SaveLoadEvent::Scenarios(PickerEvent::Fill) => "class EEUIESCLLoadScreen '.scn' 'data\\Scenarios\\'",
+        SaveLoadEvent::Scenarios(PickerEvent::Load) => "class EEUIESCLELoadFile '.scn' 'Scenarios\\'",
+        SaveLoadEvent::Scenarios(PickerEvent::Cancel) => "class EEUIESCLECancel",
+        SaveLoadEvent::Saved | SaveLoadEvent::CancelLoad => panic!("event {event:?}"),
     }
 }
 
@@ -128,14 +130,14 @@ impl Driver {
     fn send(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("sendall #{} 15000 12", self.pending.0));
         let state = self.state.clone();
-        assert!(dispatch(self, &state, EE_SCREENS_SL_SAVED, sim_world));
+        dispatch(self, &state, SaveLoadEvent::Saved, sim_world);
     }
     fn post(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("postaction #{}", self.pending.0));
         self.pending.1 += 1;
         self.release_pending();
         let state = self.state.clone();
-        assert!(dispatch(self, &state, EE_SCREENS_SL_SAVED, sim_world));
+        dispatch(self, &state, SaveLoadEvent::Saved, sim_world);
     }
 }
 
@@ -162,12 +164,15 @@ impl SaveLoadHost for Driver {
     fn open_saved_main_form(&mut self, _world: &mut ee_sim::World) {
         self.line("openform 11");
     }
-    fn post_event(&mut self, event: u32, world: &mut ee_sim::World) {
+    fn post_event(&mut self, event: SaveLoadEvent, world: &mut ee_sim::World) {
         self.line(&format!("postevent {} 999", event_name(event)));
         let state = self.state.clone();
-        assert!(dispatch(self, &state, event, world));
+        dispatch(self, &state, event, world);
     }
 
+    fn cancel_load(&mut self, _: &World) {
+        unreachable!("the recording has no in-game load cancelled");
+    }
     fn open_screen(&mut self, id: u32, _: &mut World) {
         self.line(&format!("openform {id}"));
     }
@@ -426,38 +431,26 @@ fn replays_the_cpp_golden() {
         d.scenario_name = names[2].clone();
         d.lists = [parse_list(&head[l3 + 7..l4]), parse_list(&head[l4 + 7..])];
         d.out = vec![head.to_vec()];
-        let code = match kind {
-            0 => EE_SCREENS_SL_ACTIVATE,
-            1 => save_load_event_for(if scenario { 11 } else { 12 }, d.active, d.editor),
-            2 => save_load_event_for(if scenario { 13 } else { 17 }, d.active, d.editor),
-            3 => save_load_event_for(14, d.active, d.editor),
-            4 => {
-                if scenario {
-                    EE_SCREENS_SL_SAVE_SCREEN_SCENARIO
-                } else {
-                    EE_SCREENS_SL_SAVE_SCREEN_GAME
-                }
-            }
-            5 => {
-                if scenario {
-                    EE_SCREENS_SL_LOAD_SCREEN_SCENARIO
-                } else {
-                    EE_SCREENS_SL_LOAD_SCREEN_GAME
-                }
-            }
-            6 => save_load_event_for(20, d.active, d.editor),
-            7 => save_load_event_for(16, d.active, d.editor),
-            8 => EE_SCREENS_SPL_OPEN,
-            9 => EE_SCREENS_SPL_LOAD_SCREEN,
-            10 => sp_load_event_for(if scenario { 41 } else { 42 }),
-            11 => sp_load_event_for(43),
-            12 => sp_load_event_for(44),
-            13 => EE_SCREENS_SCL_OPEN,
-            14 => EE_SCREENS_SCL_LOAD_SCREEN,
-            15 => scenario_load_event_for(if scenario { 101 } else { 102 }),
-            16 => scenario_load_event_for(103),
-            17 => scenario_load_event_for(104),
-            _ => 0,
+        let event = match kind {
+            0 => Some(SaveLoadEvent::Activate),
+            1 => SaveLoadEvent::of_control(if scenario { 11 } else { 12 }, d.active, d.editor),
+            2 => SaveLoadEvent::of_control(if scenario { 13 } else { 17 }, d.active, d.editor),
+            3 => SaveLoadEvent::of_control(14, d.active, d.editor),
+            4 => Some(SaveLoadEvent::OpenSave(FileKind::of(scenario))),
+            5 => Some(SaveLoadEvent::OpenLoad(FileKind::of(scenario))),
+            6 => SaveLoadEvent::of_control(20, d.active, d.editor),
+            7 => SaveLoadEvent::of_control(16, d.active, d.editor),
+            8 => Some(SaveLoadEvent::SavedGames(PickerEvent::Open)),
+            9 => Some(SaveLoadEvent::SavedGames(PickerEvent::Fill)),
+            10 => SaveLoadEvent::of_saved_games_control(if scenario { 41 } else { 42 }),
+            11 => SaveLoadEvent::of_saved_games_control(43),
+            12 => SaveLoadEvent::of_saved_games_control(44),
+            13 => Some(SaveLoadEvent::Scenarios(PickerEvent::Open)),
+            14 => Some(SaveLoadEvent::Scenarios(PickerEvent::Fill)),
+            15 => SaveLoadEvent::of_scenarios_control(if scenario { 101 } else { 102 }),
+            16 => SaveLoadEvent::of_scenarios_control(103),
+            17 => SaveLoadEvent::of_scenarios_control(104),
+            _ => None,
         };
         if kind == 18 {
             for id in 0..112u32 {
@@ -465,12 +458,10 @@ fn replays_the_cpp_golden() {
                     if id == 15 {
                         Some(format!("class EEUIECancel {}", if d.active { 11 } else { 40 }))
                     } else {
-                        Some(save_load_event_for(id, d.active, d.editor))
-                            .filter(|&c| c != 0)
-                            .map(|c| event_name(c).to_string())
+                        SaveLoadEvent::of_control(id, d.active, d.editor).map(|e| event_name(e).to_string())
                     },
-                    Some(scenario_load_event_for(id)).filter(|&c| c != 0).map(|c| event_name(c).to_string()),
-                    Some(sp_load_event_for(id)).filter(|&c| c != 0).map(|c| event_name(c).to_string()),
+                    SaveLoadEvent::of_scenarios_control(id).map(|e| event_name(e).to_string()),
+                    SaveLoadEvent::of_saved_games_control(id).map(|e| event_name(e).to_string()),
                 ];
                 for (k, name) in made.iter().enumerate() {
                     if let Some(name) = name {
@@ -478,15 +469,20 @@ fn replays_the_cpp_golden() {
                     }
                 }
                 match id {
-                    11 => d.line(&format!("formfactory 11 {}", event_name(EE_SCREENS_SPL_OPEN))),
-                    12 => d.line(&format!("formfactory 12 {}", event_name(EE_SCREENS_SCL_OPEN))),
+                    11 => {
+                        d.line(&format!("formfactory 11 {}", event_name(SaveLoadEvent::SavedGames(PickerEvent::Open))))
+                    }
+                    12 => {
+                        d.line(&format!("formfactory 12 {}", event_name(SaveLoadEvent::Scenarios(PickerEvent::Open))))
+                    }
                     _ => {}
                 }
             }
         } else {
-            d.line(&format!("event {}", event_name(code)));
+            let event = event.unwrap();
+            d.line(&format!("event {}", event_name(event)));
             let state = d.state.clone();
-            assert!(dispatch(&mut d, &state, code, sim_world));
+            dispatch(&mut d, &state, event, sim_world);
         }
         for i in 0..2 {
             for e in std::mem::take(&mut d.extensions[i]) {

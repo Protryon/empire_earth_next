@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Clone, Default)]
 struct Unit {
-    kind: u32,
+    kind: UnitKinds,
     attack: bool,
     built: bool,
     on_map: bool,
@@ -28,13 +28,13 @@ struct World {
     seen: bool,
     targetable: bool,
     heal: bool,
-    flags: u32,
+    flags: UnitKinds,
     first: i32,
     gather: [u32; 2],
     /// A mod does not let them gather.
     refused: bool,
     medic: bool,
-    t_kind: u32,
+    t_kind: UnitKinds,
     t_disabled: bool,
     t_owner: i32,
     t_hp: i32,
@@ -85,14 +85,14 @@ impl CursorHost for Host<'_> {
             other => panic!("first {other}"),
         }
     }
-    fn flags(&mut self, _: &ee_sim::World) -> u32 {
+    fn flags(&mut self, _: &ee_sim::World) -> UnitKinds {
         self.w.flags
     }
     fn in_view(&mut self) -> bool {
         self.w.in_view
     }
-    fn pick(&mut self, citizen: u32, _: &mut ee_sim::World) -> bool {
-        self.tr(format!("pick {citizen}"));
+    fn pick(&mut self, citizens: bool, _: &mut ee_sim::World) -> bool {
+        self.tr(format!("pick {}", u8::from(citizens)));
         self.w.pick
     }
     fn release(&mut self, _: &mut ee_sim::World) {
@@ -102,11 +102,11 @@ impl CursorHost for Host<'_> {
         self.tr("seen".into());
         self.w.seen
     }
-    fn can_gather(&mut self, kind: u32, _: &ee_sim::World) -> bool {
+    fn can_gather(&mut self, kind: UnitKinds, _: &ee_sim::World) -> bool {
         // the group's FindUnitWithFlags: the first selected unit with one of the flags
-        let k = self.w.units.iter().position(|u| u.0.kind & kind != 0).expect("a unit with the flags");
-        self.tr(format!("gather {kind} {k}"));
-        (if kind == 1 { self.w.gather[0] } else { self.w.gather[1] }) != 0
+        let k = self.w.units.iter().position(|u| u.0.kind.has_any(kind)).expect("a unit with the flags");
+        self.tr(format!("gather {} {k}", kind.0));
+        (if kind == UnitKinds::CITIZEN { self.w.gather[0] } else { self.w.gather[1] }) != 0
     }
     fn may_gather(&mut self, _: &ee_sim::World) -> bool {
         !self.w.refused
@@ -130,7 +130,7 @@ impl CursorHost for Host<'_> {
             other => panic!("owner {other}"),
         }
     }
-    fn target_kind(&mut self, _: &ee_sim::World) -> u32 {
+    fn target_kind(&mut self, _: &ee_sim::World) -> UnitKinds {
         self.w.t_kind
     }
     fn target_disabled(&mut self, _: &ee_sim::World) -> bool {
@@ -166,7 +166,7 @@ impl CursorHost for Host<'_> {
     fn unit_count(&mut self, _: &ee_sim::World) -> u32 {
         self.w.units.len() as u32
     }
-    fn unit_kind(&mut self, unit: u32, _: &ee_sim::World) -> u32 {
+    fn unit_kind(&mut self, unit: u32, _: &ee_sim::World) -> UnitKinds {
         self.unit(unit).kind
     }
     fn unit_attacks(&mut self, unit: u32, _: &ee_sim::World) -> bool {
@@ -259,12 +259,12 @@ fn parse(line: &str) -> World {
     w.seen = b(t.n());
     w.targetable = b(t.n());
     w.heal = b(t.n());
-    w.flags = hex(t.n());
+    w.flags = UnitKinds(hex(t.n()));
     w.first = int(t.n());
     w.gather = [int(t.n()) as u32, int(t.n()) as u32];
     w.medic = b(t.n());
     assert_eq!(t.n(), "T");
-    w.t_kind = hex(t.n());
+    w.t_kind = UnitKinds(hex(t.n()));
     w.t_disabled = b(t.n());
     w.t_owner = int(t.n());
     w.t_hp = int(t.n());
@@ -280,7 +280,7 @@ fn parse(line: &str) -> World {
     let n = int(t.n());
     while let Some(tag) = t.0.next() {
         let u = Unit {
-            kind: hex(t.n()),
+            kind: UnitKinds(hex(t.n())),
             attack: b(t.n()),
             built: b(t.n()),
             on_map: b(t.n()),
@@ -343,19 +343,19 @@ fn golden_reaches_every_kind() {
 
 #[test]
 fn can_enter_unit_pairs() {
-    assert!(can_enter_unit(0x400, 0x80));
-    assert!(can_enter_unit(0x800, 0x100));
-    assert!(can_enter_unit(0x1000, 0x200));
-    assert!(can_enter_unit(0x20000, 0x10000));
-    assert!(can_enter_unit(0x2000, 0x4000));
-    assert!(!can_enter_unit(0x400, 0x100));
-    assert!(!can_enter_unit(0, 0x4000 | 0x80));
-    assert!(!can_enter_unit(0x3fc00, 0));
+    assert!(can_enter_unit(UnitKinds(0x400), UnitKinds(0x80)));
+    assert!(can_enter_unit(UnitKinds(0x800), UnitKinds(0x100)));
+    assert!(can_enter_unit(UnitKinds(0x1000), UnitKinds(0x200)));
+    assert!(can_enter_unit(UnitKinds(0x20000), UnitKinds(0x10000)));
+    assert!(can_enter_unit(UnitKinds(0x2000), UnitKinds(0x4000)));
+    assert!(!can_enter_unit(UnitKinds(0x400), UnitKinds(0x100)));
+    assert!(!can_enter_unit(UnitKinds(0), UnitKinds(0x4000 | 0x80)));
+    assert!(!can_enter_unit(UnitKinds(0x3fc00), UnitKinds(0)));
 }
 
 fn soldier_world() -> World {
     let unit = Unit {
-        kind: 2,
+        kind: UnitKinds(2),
         attack: true,
         on_map: true,
         complex: true,
@@ -368,9 +368,9 @@ fn soldier_world() -> World {
         in_view: true,
         pick: true,
         targetable: true,
-        flags: 2,
+        flags: UnitKinds(2),
         first: 1,
-        t_kind: 2,
+        t_kind: UnitKinds(2),
         t_owner: 1,
         t_hp: 10,
         t_max_hp: 10,
@@ -391,7 +391,7 @@ fn military_over_an_enemy_by_range() {
     assert_eq!(run(&w, sim_world).0, 3);
     // unseen (allowed dead) with long range: 7
     w.aim = [3.0, 0.0, 0.0];
-    w.flags = 0x8002;
+    w.flags = UnitKinds(0x8002);
     w.seen = false;
     assert_eq!(run(&w, sim_world).0, 7);
     w.seen = true;
@@ -418,10 +418,16 @@ fn a_mod_that_refuses_a_gather_shows_the_red_x() {
     let worker = |kind| vec![(Unit { kind, ..Default::default() }, Vec::new())];
     for refused in [false, true] {
         let want = if refused { PointerShape::InvalidCalamity } else { PointerShape::Gather };
-        let w = World { targetable: true, gather: [1, 1], refused, units: worker(KIND_CITIZEN), ..Default::default() };
+        let w = World {
+            targetable: true,
+            gather: [1, 1],
+            refused,
+            units: worker(UnitKinds::CITIZEN),
+            ..Default::default()
+        };
         let mut host = Host { w: &w, trace: String::new() };
-        assert_eq!(command_on_unit(&mut host, 0, KIND_CITIZEN, false, sim_world), want);
-        let w = World { units: worker(KIND_NAVAL_CITIZEN), ..w };
+        assert_eq!(command_on_unit(&mut host, UnitKinds::default(), UnitKinds::CITIZEN, false, sim_world), want);
+        let w = World { units: worker(UnitKinds::NAVAL_CITIZEN), ..w };
         let mut host = Host { w: &w, trace: String::new() };
         assert_eq!(repair_command(&mut host, sim_world), want);
     }

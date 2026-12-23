@@ -7,6 +7,7 @@ mod requests;
 use super::archive::{load_footprint, save_footprint, StormRecord, WeatherArchive};
 use super::{is_rain, is_snow, StormSchedule, StormState};
 use crate::astar::{pm, request, world_view::search_terrain};
+use crate::ids::EnvironmentHandle;
 #[cfg(not(test))]
 use crate::units::tick_driver::offline::GroupRoutes;
 use crate::world::game_hooks::WorldStore;
@@ -67,7 +68,7 @@ impl StormSchedule {
 
     /// Save between ticks after the path phase. The caller checkpoints
     /// map inputs, RNG, clock and queued commands separately.
-    pub fn checkpoint(&self, store: &WorldStore, manager: usize) -> Result<Vec<u8>> {
+    pub fn checkpoint(&self, store: &WorldStore, manager: EnvironmentHandle) -> Result<Vec<u8>> {
         self.checkpoint_with_requests(store, manager, &[])
     }
 
@@ -77,7 +78,7 @@ impl StormSchedule {
     pub fn checkpoint_with_requests(
         &self,
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         requests: &[(u32, u64)],
     ) -> Result<Vec<u8>> {
         self.save_routes(store, manager, requests, false)
@@ -88,7 +89,7 @@ impl StormSchedule {
     pub fn checkpoint_with_routes(
         &self,
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         requests: &[(u32, u64)],
     ) -> Result<Vec<u8>> {
         self.save_routes(store, manager, requests, true)
@@ -97,7 +98,7 @@ impl StormSchedule {
     fn save_routes(
         &self,
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         requests: &[(u32, u64)],
         include_land: bool,
     ) -> Result<Vec<u8>> {
@@ -116,7 +117,7 @@ impl StormSchedule {
     pub(crate) fn save_routes_in(
         &self,
         world: &crate::World,
-        manager: usize,
+        manager: EnvironmentHandle,
         requests: &[(u32, u64)],
         include_land: bool,
         pending: Option<&BTreeSet<crate::ids::SavedUnitId>>,
@@ -163,7 +164,7 @@ impl StormSchedule {
     /// Only a complete, validated list can become active.
     pub fn restore_checkpoint(
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         max_storms: i32,
         bytes: &[u8],
         sim_world: &mut crate::World,
@@ -176,7 +177,7 @@ impl StormSchedule {
     /// [request::cancel_and_release].
     pub fn restore_checkpoint_with_requests(
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         max_storms: i32,
         bytes: &[u8],
         sim_world: &mut crate::World,
@@ -202,7 +203,7 @@ impl StormSchedule {
     /// becomes a deferred request as on game load. No graphics are needed.
     pub fn restore_native(
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         enabled: bool,
         max_storms: i32,
         bytes: &[u8],
@@ -221,15 +222,12 @@ impl StormSchedule {
     }
 
     pub(crate) fn read_native(
-        manager: usize,
+        manager: EnvironmentHandle,
         enabled: bool,
         max_storms: i32,
         bytes: &[u8],
         footprints: &[super::archive::NativeFootprint<'_>],
     ) -> Result<NativeWeather> {
-        if manager == 0 {
-            return Err(Error::Failed);
-        }
         let mut file = MemoryBuffer::over(bytes.into(), 2048, true);
         let (schedule, mut records) = Self::read_manager(max_storms, &mut file, bytes.len() / 8)?;
         if file.position() as usize != bytes.len() {
@@ -252,15 +250,12 @@ impl StormSchedule {
 
     fn restore(
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         max_storms: i32,
         bytes: &[u8],
         owners: RequestOwners,
         sim_world: &mut crate::World,
     ) -> Result<(Self, BTreeMap<u32, u64>)> {
-        if manager == 0 {
-            return Err(Error::Failed);
-        }
         let (sequence, bytes) = if let Some(data) = bytes.strip_prefix(b"SH01") {
             let (last, data) = data.split_first_chunk::<4>().ok_or(Error::Failed)?;
             (Some(u32::from_le_bytes(*last)), data)
@@ -310,7 +305,7 @@ impl StormSchedule {
 
 struct WeatherRestore {
     schedule: StormSchedule,
-    manager: usize,
+    manager: EnvironmentHandle,
     enabled: bool,
     last: u32,
 }
@@ -677,7 +672,7 @@ impl StormSchedule {
 
     pub(crate) fn restore_with_groups(
         store: &WorldStore,
-        manager: usize,
+        manager: EnvironmentHandle,
         limit: i32,
         bytes: &[u8],
         groups: GroupRoutes,
@@ -727,7 +722,9 @@ fn native_manager_matches_its_snow_without_admitting_scenario_rain() {
         NativeFootprint { effect: 12, center: [0, 3], tiles: &[[0, 3]] },
         NativeFootprint { effect: 23, center: [6, 7], tiles: &[[6, 7], [6, 8]] },
     ];
-    let read = |geometry: &[NativeFootprint<'_>]| StormSchedule::read_native(1, true, 7, file.contents(), geometry);
+    let read = |geometry: &[NativeFootprint<'_>]| {
+        StormSchedule::read_native(crate::world::environment::weather_key(1), true, 7, file.contents(), geometry)
+    };
     assert!(read(&footprints[..1]).is_err());
     let pending = read(&footprints).unwrap();
     assert_eq!(pending.weather.schedule.max_storms, 7);

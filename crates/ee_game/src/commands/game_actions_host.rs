@@ -11,7 +11,7 @@ use ee_base::math::types::{Ge3DPlane, GeRectangle};
 use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
 use ee_net::msgid::NESlot;
 use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
-use ee_sim::ids::{DoppelgangerId, PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::ids::{DoppelgangerId, PlayerHandle, PlayerId, UnitClassHandle, UnitHandle};
 use ee_sim::message_ids::EEMessageID;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
 use ee_sim::World;
@@ -351,8 +351,8 @@ pub trait EditorHost {
     fn button_sound(&mut self, sound: EESoundID);
 
     /// The player's civilization file applied.
-    fn apply_civilization(&mut self, player: u32, world: &mut World);
-    fn reload_technologies(&mut self, player: u32, world: &mut World);
+    fn apply_civilization(&mut self, player: PlayerId, world: &mut World);
+    fn reload_technologies(&mut self, player: PlayerId, world: &mut World);
 
     /// The message of a selecting click or lasso applied to the editor's selection and released.
     fn editor_click(&mut self, message: MessageRef, world: &mut World);

@@ -50,10 +50,10 @@ impl Session {
     /// set what its handlers read.
     fn has_machine(&self, what: &str) -> Done<bool> {
         let presents = matches!(self.part, Some(Part::Presentation(_)));
-        match self.event {
-            Some(event) if !presents => Err(format!(
+        match self.cause {
+            Some(cause) if !presents => Err(format!(
                 "{what} in the handler of {}: it is this machine's own, and the players' games would differ by it",
-                event.name()
+                cause.name()
             )),
             _ => Ok(presents || self.running().cosmetic),
         }
