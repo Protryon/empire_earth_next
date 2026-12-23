@@ -1,13 +1,13 @@
 //! One live account per operation. Price inputs are immutable while stock,
 //! income and statistics can change between resource debits.
 use super::*;
-use crate::ids::PlayerHandle;
+use crate::ids::{PlayerHandle, TechNodeId};
 use crate::tech::pricing::PreparedCost;
 use ee_data::mod_events::{ScriptValue, SimEvent};
 
 #[derive(Clone, Copy)]
 pub struct Price {
-    pub node: u64,
+    pub node: Option<TechNodeId>,
     pub unit_class: i32,
 }
 
@@ -16,7 +16,7 @@ pub struct Price {
 impl Price {
     /// The player, the technology and the producing unit type, as the mods have them.
     fn for_mods(self, world: &crate::World, player: Option<PlayerHandle>) -> [ScriptValue; 3] {
-        let data = crate::ids::TechNodeId::from_raw(self.node).and_then(|node| world.tech().node_data(node));
+        let data = self.node.and_then(|node| world.tech().node_data(node));
         let technology = data.map_or(0, |data| data.fields.mID);
         let whole = |n: i32| ScriptValue::Whole(n.into());
         [world.script_player(player), whole(technology), whole(self.unit_class)]
@@ -33,7 +33,7 @@ impl Price {
     }
 
     fn check(self, world: &crate::World, player: Option<PlayerHandle>, count: i32, check: Afford) -> bool {
-        self.node != 0 && PriceCheck { price: self, check, count }.read(world, player)
+        self.node.is_some() && PriceCheck { price: self, check, count }.read(world, player)
     }
     pub fn can_afford_scaled(self, world: &crate::World, player: Option<PlayerHandle>, scale: f32, count: i32) -> bool {
         self.check(world, player, count, Afford::Scaled(scale))
@@ -310,7 +310,7 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
         // A single-resource check may reject the node without ever pricing
         // it. Prepare lazily and record each actual GetCost in the original order.
         let price = self.prepared.get_or_insert_with(|| {
-            let id = crate::ids::TechNodeId::from_raw(self.price.node).expect("live node");
+            let id = self.price.node.expect("live node");
             PreparedCost::in_world(self.world.borrow(), id, self.price.unit_class)
         });
         price.resource(self.world.borrow(), resource, 1.)
@@ -328,9 +328,7 @@ impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
         crate::units::player_civ::has_power_in(self.world.borrow(), self.player, METALLURGY)
     }
     fn node_info(&mut self) -> Node {
-        crate::ids::TechNodeId::from_raw(self.price.node)
-            .and_then(|id| NodeInfo(id).read(self.world.borrow(), self.player))
-            .unwrap_or_default()
+        self.price.node.and_then(|id| NodeInfo(id).read(self.world.borrow(), self.player)).unwrap_or_default()
     }
     fn stats_last(&self, series: usize) -> u32 {
         self.player().stats_store.last(series)

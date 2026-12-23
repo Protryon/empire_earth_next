@@ -10,14 +10,14 @@ pub trait TownSplitHost {
     fn player(&self, index: u32) -> Option<PlayerHandle>;
     fn counter(&self) -> i32;
     fn players(&self) -> u32;
-    fn area(&self, town: u64) -> Vec<u8>;
+    fn area(&self, town: TownHandle) -> Vec<u8>;
     fn debug(&mut self, text: &str);
     fn snapshot(&self, owner: PlayerHandle, index: usize) -> SavedTown;
-    fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields));
-    fn create(&mut self, player: PlayerHandle, id: i32) -> u64;
-    fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool;
-    fn delete(&mut self, town: u64);
-    fn register_area(&mut self, town: u64);
+    fn edit_fields(&mut self, town: TownHandle, edit: impl FnOnce(&mut EeTownFields));
+    fn create(&mut self, player: PlayerHandle, id: i32) -> TownHandle;
+    fn restore_area(&mut self, town: TownHandle, bytes: &[u8]) -> bool;
+    fn delete(&mut self, town: TownHandle);
+    fn register_area(&mut self, town: TownHandle);
     fn file(&mut self) -> impl FilePrims + SaveIo;
     fn read_towns<R>(&self, player: PlayerHandle, read: impl FnOnce(&[Option<TownHandle>]) -> R) -> R;
     fn edit_towns(&mut self, player: PlayerHandle, edit: impl FnOnce(&mut Vec<Option<TownHandle>>));
@@ -27,7 +27,7 @@ pub trait TownSplitHost {
 #[cfg(test)]
 pub struct TownSplit<H: TownSplitHost> {
     pub h: H,
-    pub made: Vec<u64>,
+    pub made: Vec<TownHandle>,
 }
 
 pub(super) fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
@@ -76,9 +76,9 @@ impl<H: TownSplitHost> TownSplit<H> {
         TownSplit { h, made: Vec::new() }
     }
 
-    fn handle(&mut self, player: u32, index: usize) -> u64 {
+    fn handle(&mut self, player: u32, index: usize) -> Option<TownHandle> {
         let p = self.h.player(player).expect("a town's player");
-        self.h.read_towns(p, |towns| towns.get(index).copied().flatten().map_or(0, TownHandle::raw_u64))
+        self.h.read_towns(p, |towns| towns.get(index).copied().flatten())
     }
 }
 #[cfg(test)]
@@ -127,11 +127,11 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         let p = self.h.player(player).expect("a town's player");
         for t in self.made.drain(..) {
             self.h.register_area(t);
-            self.h.edit_towns(p, |towns| towns.push(TownHandle::from_u64(t)));
+            self.h.edit_towns(p, |towns| towns.push(Some(t)));
         }
     }
     fn restore(&mut self, player: u32, index: usize, saved: &SavedTown) {
-        let town = self.handle(player, index);
+        let town = self.handle(player, index).expect("live town");
         self.h.edit_fields(town, |f| {
             f.mTownID = saved.id;
             restore_fields(f, saved);

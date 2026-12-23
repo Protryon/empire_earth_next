@@ -165,7 +165,7 @@ pub(super) fn run(
         }
         Op::Camera => {
             // The scroll check compares polls a second apart.
-            if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0 == 0 {
+            if crate::sim_driver::sim_host::world_map_and_lock(sim_world).0.is_none() {
                 0
             } else {
                 let Some(cam) = fixture_owner.camera.snapshot() else { return Some(0) };

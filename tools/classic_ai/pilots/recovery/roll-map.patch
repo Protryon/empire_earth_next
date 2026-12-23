@@ -1,0 +1,28 @@
+--- a/classic_lua/explore.lua
++++ b/classic_lua/explore.lua
+@@ -127,6 +127,25 @@
+         memory.ex = ex
+     end
+     local opening = memory.spears and view.era == ERA.prehistoric
++    -- A passive sample from this player's view. Check the entire
++    -- recorded prefix against an ordinary run before using it.
++    if view.time % 30000 < 1000 and view.time < 2700000 then
++        local dog = ai.units{type = "domestic_wolf", limit = 1}[1]
++        local u = dog and ai.unit(dog)
++        local assigned = ai.gatherers()
++        local function patches(kind)
++            local points = {}
++            for _, id in ipairs(ai.resources{kind = kind}) do
++                local r = ai.unit(id)
++                if r then
++                    points[#points+1] = string.format("%d:%d,%d:%d", id, r.x, r.y, assigned[id] or 0)
++                end
++            end
++            return table.concat(points, "/")
++        end
++        print(string.format("classic_lua scout.map id=%d x=%d y=%d action=%s iron=%s gold=%s",
++            dog or -1, u and u.x or -1, u and u.y or -1, u and u.action or "none", patches("iron"), patches("gold")))
++    end
+     if view.time < ex.next or not (cp.explore_enabled or opening) then
+         return
+     end

@@ -27,7 +27,7 @@ impl ag::AgRecords for crate::World {
     fn live_handle(&self, id: u32) -> Option<UnitHandle> {
         super::ffi::UnitLookup::Live.resolve_in(self, id)
     }
-    fn cast_target(&self, order: ag::CastOrder) -> (u64, Option<UnitHandle>) {
+    fn cast_target(&self, order: ag::CastOrder) -> (Option<crate::ids::TechNodeId>, Option<UnitHandle>) {
         super::player::PlayerQuery::read(
             super::commands::SplitTarget { technology: order.technology, target: order.target },
             self,
@@ -95,14 +95,17 @@ impl ag::AgRecords for crate::World {
     fn passable_by(&self, obj: UnitHandle, by: UnitHandle) -> bool {
         super::unit_calls::game::is_passable_by_in(self, obj, Some(by))
     }
-    fn can_cast(&self, u: UnitHandle, (calamity, node): (Option<CalamityClassHandle>, u64)) -> bool {
+    fn can_cast(
+        &self,
+        u: UnitHandle,
+        (calamity, node): (Option<CalamityClassHandle>, Option<crate::ids::TechNodeId>),
+    ) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u.raw_u64()) else { return false };
         let calamity = crate::tech::calamity_class::ClassKey::Handle(calamity);
         let cost = self.calamity_classes.class(calamity).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
-                crate::ids::TechNodeId::from_raw(node)
-                    .and_then(|id| self.tech().node_data(id))
+                node.and_then(|id| self.tech().node_data(id))
                     .is_some_and(|d| d.contains_class(ty.fields.mUnitType as i32))
             })
     }

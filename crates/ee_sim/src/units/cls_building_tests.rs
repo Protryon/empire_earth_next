@@ -99,7 +99,7 @@ fn grid(size: i32) -> (Box<crate::world::view_tests::FakeWorld>, World) {
         }
     }
     let mut header = Box::new(FakeWorld::default());
-    header.rts.mMap = world.install_map(map).raw();
+    header.rts.mMap = Some(world.install_map(map));
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     (header, world)
 }

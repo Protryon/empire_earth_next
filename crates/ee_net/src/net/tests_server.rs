@@ -12,15 +12,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use ee_base::fs;
 use ee_net_tcp::plugin::{status_code, ProtocolError};
 
 use crate::net::handles::NetError;
 use crate::net::qhost::*;
 use crate::net::server::*;
-
-/// A file: the record's number.
-type File = usize;
 
 const GOLDEN: &str = include_str!("golden_server.txt");
 
@@ -122,7 +118,6 @@ impl Replay {
 impl QHost for Replay {
     type Event = usize;
     type Thread = usize;
-    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -186,42 +181,9 @@ impl QHost for Replay {
     fn msg_export_size(&self, m: Msg) -> u32 {
         self.num(format!("14 m{m}")) as u32
     }
-    fn msg_export(&self, _m: Msg, _buf: &mut [u8]) -> u32 {
-        self.fail("the server's recorder only passes".into())
-    }
     fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
         let Some(data) = data else { self.fail("no bytes".into()) };
         id(&self.op(format!("16 {}", hex(&data[..4]))))
-    }
-    fn deliver(&self, _from: Delivery, _m: Msg) {
-        self.fail("the recorder delivers to the server".into())
-    }
-    fn send(&self, _m: Msg) -> Result<(), NetError> {
-        self.fail("the recorder delivers to the server".into())
-    }
-    fn file_create(&self, _f: File) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_delete(&self, _f: File) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_open(&self, _f: File, _access: FileAccess) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_close(&self, _f: File) {
-        self.fail("no record file".into())
-    }
-    fn file_write(&self, _f: File, _data: &[u8]) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
-        self.fail("no record file".into())
-    }
-    fn file_read_u32(&self, _f: File) -> fs::Result<u32> {
-        self.fail("no record file".into())
-    }
-    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
-        self.fail("no record file".into())
     }
 }
 

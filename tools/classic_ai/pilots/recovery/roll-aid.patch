@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -734,4 +734,5 @@
+ local function relief(view, memory, um)
+-    if view.era < ERA.copper or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
++    local stone = view.era == ERA.stone and memory.spears
++    if (view.era < ERA.copper and not stone) or not memory.civ or not memory.civ.advancing or not M.hire_for_jobs(memory)
+         or view.army_count >= 8 or view.threat_strength <= view.army_strength
+         or M.workers(view, memory) < RECOVERY then return end

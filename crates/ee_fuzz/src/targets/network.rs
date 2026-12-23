@@ -1,10 +1,6 @@
-//! What arrives from another machine: the lockstep's messages, the TCP plug-in's datagrams, the LAN discovery, and a
-//! recorded session (messages from a file).
+//! What arrives from another machine: the lockstep's messages, the TCP plug-in's datagrams and the LAN discovery.
 
 use ee_net::lobby::discovery::wire::Message;
-use ee_net::net::qhost::{Delivery, FileAccess, Msg, QHost, ThreadBody, Wait};
-use ee_net::net::recplay::RecPlay;
-use ee_net::net::NetError;
 use ee_net_tcp::cipher::Cipher;
 use ee_net_tcp::host::{Adapter, Event, Host, Sock, SocketError, SocketResult};
 use ee_net_tcp::{Connection, Server, Tcp};
@@ -16,7 +12,7 @@ use ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use ee_sim::netmsg::schema::{Kind, MsgClass};
 use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 /// The class ids and layouts of all messages, the game's then the engine's.
 pub fn classes() -> impl Iterator<Item = (u32, &'static MsgClass)> {
@@ -251,87 +247,4 @@ pub fn discovery(data: &[u8]) {
     if let Ok(bytes) = message.encode() {
         assert_eq!(Message::decode(&bytes).as_ref(), Ok(&message), "a second trip");
     }
-}
-
-/// The engine around the recorder's playback, over a file's bytes. Every message is 2; nothing keeps them.
-struct Engine(Mutex<VecDeque<u8>>);
-
-impl QHost for Engine {
-    type Event = ();
-    type Thread = ();
-    type File = ();
-    fn time(&self) -> u32 {
-        // never behind a recording's times: no delays
-        u32::MAX / 2
-    }
-    fn verify(&self, unit: u32, line: u32) {
-        // the game's `error_verify` ends the process here
-        panic!("verify {unit}:{line} (the game ends the process)");
-    }
-    fn round_to_nearest(&self) {}
-    fn event_new(&self) {}
-    fn event_free(&self, (): &()) {}
-    fn event_set(&self, (): &()) {}
-    fn event_clear(&self, (): &()) {}
-    fn event_wait(&self, (): &(), _: u32) -> Wait {
-        Wait::Set
-    }
-    fn thread_new(&self, _: u32, _: ThreadBody) -> Option<()> {
-        None
-    }
-    fn thread_name(&self, (): &(), _: &str) {}
-    fn thread_free(&self, (): ()) {}
-    fn msg_reference(&self, _: Msg) {}
-    fn msg_dereference(&self, _: Msg) {}
-    fn msg_export_size(&self, _: Msg) -> u32 {
-        0
-    }
-    fn msg_export(&self, _: Msg, _: &mut [u8]) -> u32 {
-        0
-    }
-    fn msg_from_bytes(&self, data: Option<&[u8]>) -> Msg {
-        data.map_or(0, |d| usize::from(d.len() > 3) * 2)
-    }
-    fn deliver(&self, _: Delivery, _: Msg) {}
-    fn send(&self, _: Msg) -> Result<(), NetError> {
-        Ok(())
-    }
-    fn file_create(&self, (): ()) -> ee_base::fs::Result<()> {
-        Ok(())
-    }
-    fn file_delete(&self, (): ()) -> ee_base::fs::Result<()> {
-        Ok(())
-    }
-    fn file_open(&self, (): (), _: FileAccess) -> ee_base::fs::Result<()> {
-        Ok(())
-    }
-    fn file_close(&self, (): ()) {}
-    fn file_write(&self, (): (), _: &[u8]) -> ee_base::fs::Result<()> {
-        Ok(())
-    }
-    fn file_write_u32(&self, (): (), _: u32) -> ee_base::fs::Result<()> {
-        Ok(())
-    }
-    fn file_read_u32(&self, (): ()) -> ee_base::fs::Result<u32> {
-        let mut bytes = [0; 4];
-        if self.file_read((), &mut bytes)? < bytes.len() {
-            return Err(ee_base::fs::Error::EndOfFile);
-        }
-        Ok(u32::from_le_bytes(bytes))
-    }
-    fn file_read(&self, (): (), out: &mut [u8]) -> ee_base::fs::Result<usize> {
-        let mut file = self.0.lock().unwrap();
-        let read = out.len().min(file.len());
-        for (byte, value) in out.iter_mut().zip(file.drain(..read)) {
-            *byte = value;
-        }
-        Ok(read)
-    }
-}
-
-/// A recorded session's file: a start time, then `[time][size][message]` until its end.
-pub fn recording(data: &[u8]) {
-    let recorder = Arc::new(RecPlay::new(Engine(Mutex::new(data.iter().copied().collect()))));
-    recorder.playback_mode_file(());
-    recorder.playback_thread();
 }
