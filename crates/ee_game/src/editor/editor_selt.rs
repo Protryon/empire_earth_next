@@ -1,4 +1,4 @@
-//! Scenario editor load thread, media updates and scenario text import and export.
+//! Scenario editor load thread and scenario text import and export.
 //! Localization requests carry the filename captured from the instructions model.
 //! Each probe and queued action opens a separate file in the scenario directory.
 
@@ -98,15 +98,6 @@ pub(crate) enum LoadJob {
         player: u32,
         full: bool,
     },
-    /// The player's unit media and the first `count` epochs' technology media.
-    LoadEpochs {
-        player: u32,
-        count: u32,
-    },
-    UnloadEpochs {
-        player: u32,
-        count: u32,
-    },
     LoadTerrain(u32),
     UnloadTerrain(u32),
     PostEvent(UiEvent),
@@ -123,13 +114,8 @@ pub(crate) trait LoadHost {
     fn class(&mut self, index: u32) -> Option<PlacementClass>;
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia>;
     fn has_map(&mut self) -> bool;
-    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles;
 
-    /// Load the media, or unload them.
-    fn all_media(&mut self, player: usize, load: bool);
-    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool);
-    fn class_media(&mut self, player: usize, class: i32, load: bool);
-    fn class_buttons(&mut self, player: usize, class: i32, load: bool);
+    /// Load the terrain's meshes, or unload them.
     fn terrain_mesh(&mut self, terrain: usize, load: bool);
 
     /// Make the ghost at the mouse, turned as the Units tab's when `turned`.
@@ -152,7 +138,6 @@ pub(crate) trait LoadHost {
 
 // ---- the numbers
 /// The strings (ee/EEStringIDs.h; EESELoadThread.cpp asserts them).
-pub const EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER: i64 = 30297;
 pub const EE_SCREENS_SELTX_IDS_LOADING_FOR_PLAYER: i64 = 30298;
 pub const EE_SCREENS_SELTX_IDS_LOADING_TERRAIN: i64 = 31527;
 pub const EE_SCREENS_SELTX_IDS_YOU_MUST_ENTER_FILE_NAME_BEFORE: i64 = 10015;
@@ -167,12 +152,11 @@ pub const EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING: i64 = 
 pub const EE_SCREENS_SELTX_IDS_LCL_FILE_HAS_INVALID_VERSION: i64 = 10057;
 /// The instructions screen's localization edit box (`kSEInstructionsLocalizationEditBox`).
 pub const EE_SCREENS_SELTX_LOCALIZATION_EDIT: i64 = 0x45b;
-/// A terrain type, the string of its name and the unit classes it needs.
-#[derive(Clone, Debug)]
+/// A terrain type and the string of its name.
+#[derive(Clone, Copy, Debug)]
 pub struct TerrainMedia {
     pub terrain: usize,
     pub name_id: i32,
-    pub classes: Box<[i32]>,
 }
 
 /// Values copied while holding the world read lock. No class borrow survives the unlock.
@@ -283,8 +267,6 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
         LoadJob::TestFromGame => h.test_from_game(),
         LoadJob::Ghost { class, player } => make_ghost(h, class, player),
         LoadJob::ReloadTech { player, full } => reload_tech(h, player, full),
-        LoadJob::LoadEpochs { player, count } => load_epochs(h, player, count),
-        LoadJob::UnloadEpochs { player, count } => unload_epochs(h, player, count),
         LoadJob::LoadTerrain(index) => load_terrain(h, index),
         LoadJob::UnloadTerrain(index) => unload_terrain(h, index),
         LoadJob::PostEvent(event) => h.post_event(event),
@@ -295,61 +277,26 @@ fn run_job<H: LoadHost>(h: &mut H, job: LoadJob) {
     }
 }
 
-/// `Handle406`: "Loading <epoch>" is shown for each epoch.
-fn load_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
-    let (mut format, mut text, mut name) = (Vec::new(), Vec::new(), Vec::new());
-    let player = h.reading(|h| h.player(slot));
-    get_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER, &mut format);
-    let line = |name: &[u8]| c_format(&format, &[EeScreensSeltArg::Text(name), EeScreensSeltArg::Number(slot as i64)]);
-    let titles = (!format.is_empty()).then(|| h.epoch_titles());
-    if let Some(titles) = &titles {
-        get_string(i64::from(titles.title_id(0)), &mut name);
-        text = line(&name);
-    }
-    h.show_progress(&text);
-    h.all_media(player, true);
-    for epoch in 0..count {
-        if let Some(titles) = &titles {
-            get_string(i64::from(titles.title_id(epoch as i32)), &mut name);
-            text = line(&name);
-        }
-        h.show_progress(&text);
-        h.epoch_media(player, epoch, true);
-    }
-    h.show_progress(b"");
-}
-
 /// The terrain type, when there is one and a map to load it for.
 fn terrain<H: LoadHost>(h: &mut H, index: u32) -> Option<TerrainMedia> {
     let media = h.terrain(index)?;
     h.has_map().then_some(media)
 }
 
-/// `Handle408`: a terrain type and its unit classes' media and buttons loaded for player 0, "Loading <terrain>" shown.
+/// `Handle408`: a terrain type loaded, "Loading <terrain>" shown.
 fn load_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(0);
     let Some(media) = terrain(h, index) else { return };
     let format = string(EE_SCREENS_SELTX_IDS_LOADING_TERRAIN);
     let name = string(i64::from(media.name_id));
     h.show_progress(&c_format(&format, &[EeScreensSeltArg::Text(&name)]));
-    terrain_media(h, player, &media, true);
+    h.terrain_mesh(media.terrain, true);
     h.show_progress(b"");
 }
 
 /// `Handle409`: the same unloaded.
 fn unload_terrain<H: LoadHost>(h: &mut H, index: u32) {
-    let player = h.player(0);
-    let Some(media) = terrain(h, index) else { return };
-    terrain_media(h, player, &media, false);
-}
-
-fn terrain_media<H: LoadHost>(h: &mut H, player: usize, media: &TerrainMedia, load: bool) {
-    h.terrain_mesh(media.terrain, load);
-    for &class in media.classes.iter() {
-        if h.class(class as u32).is_some() {
-            h.class_media(player, class, load);
-            h.class_buttons(player, class, load);
-        }
+    if let Some(media) = terrain(h, index) {
+        h.terrain_mesh(media.terrain, false);
     }
 }
 
@@ -358,8 +305,8 @@ pub fn is_land_building(category: u32) -> bool {
     ee_sim::units::cls_dispatch::is_land_building(category as usize)
 }
 
-/// `Handle402`: a unit class's media loaded for a player, its placement ghost made at the mouse (turned as the unit
-/// tab's unless it is a land building), the media unloaded again.
+/// `Handle402`: a unit class's placement ghost made for a player at the mouse, turned as the unit tab's unless it is
+/// a land building.
 fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
     let (mut format, mut name, mut text) = (Vec::new(), Vec::new(), Vec::new());
     let (class, player) = h.reading(|h| (h.class(class), h.player(slot)));
@@ -373,9 +320,7 @@ fn make_ghost<H: LoadHost>(h: &mut H, class: u32, slot: u32) {
         text = c_format(&format, &[EeScreensSeltArg::Text(&name), EeScreensSeltArg::Number(slot as i64)]);
     }
     h.show_progress(&text);
-    h.class_media(player, class.unit_type, true);
     h.make_ghost(player, class.unit_type, !class.land_building);
-    h.class_media(player, class.unit_type, false);
     h.show_progress(b"");
 }
 
@@ -389,15 +334,6 @@ fn reload_tech<H: LoadHost>(h: &mut H, slot: u32, full: bool) {
         h.remove_killed_units(player);
         h.release_pending_units(player);
     });
-}
-
-/// `Handle407`: the player's unit media and the first `count` epochs' tech media unloaded.
-fn unload_epochs<H: LoadHost>(h: &mut H, slot: u32, count: u32) {
-    let player = h.reading(|h| h.player(slot));
-    h.all_media(player, false);
-    for epoch in 0..count {
-        h.epoch_media(player, epoch, false);
-    }
 }
 
 // ------------------------------------------------------------------------------------------- the text actions

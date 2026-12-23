@@ -77,7 +77,6 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     let (_, other, _) = player(&mut dest, 3);
     let (local, second, node) = player(&mut dest, 1);
     assert_ne!(tech, node);
-    dest.tech_mut().fields_mut(node).mIsUnitMediaLoaded = true;
     let data = dest.tech().fields(node).mData;
     let session = dest.shared.clone();
     assert!(dest.install_gameplay_seed(&session, 721));
@@ -95,7 +94,6 @@ fn research_binds_new_handles_without_replaying_research_or_reseeding() {
     let fields = dest.tech().fields(node);
     assert_eq!((fields.mData, fields.mTree), (data, Some(local)));
     assert!(fields.mIsAvailable && !fields.mIsAllowed && !fields.mIsObsolete && fields.mScenEditorObsoleted);
-    assert!(fields.mIsUnitMediaLoaded);
     assert_eq!((fields.mPrerequisiteFlags, fields.mResearchDelay), (0x13, 7));
     let again = save(dest);
     assert_eq!(&again[research(&again)], &bytes[research(&bytes)]);

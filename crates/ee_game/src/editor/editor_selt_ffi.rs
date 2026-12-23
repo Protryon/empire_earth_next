@@ -8,18 +8,6 @@ use crate::ui_runtime::game_event::UiEvent;
 use crate::ui_runtime::ui_objects::{self, UiSignal};
 use crate::ui_runtime::world_form::FormKey;
 use ee_base::fs::FileHandle;
-use ee_sim::units::player_objects::HumanPlayerHandle;
-use ee_sim::units::player_rest::EditorClassMedia;
-use ee_sim::units::upgrade_media::{Request, EE_UNITS_UPGRADE_MEDIA_LOAD};
-
-fn sync_class_media(owner: &crate::sim_world::WorldCell, mut media: EditorClassMedia, sim_world: &mut ee_sim::World) {
-    while let Some(work) = {
-        let world = &mut *sim_world;
-        media.advance(world)
-    } {
-        work.apply(owner, sim_world);
-    }
-}
 
 /// Acquires [`crate::gamecpp::world_write_lock`] when the calling thread holds no [`crate::sim_world`] guard yet.
 pub(crate) struct WorldWriteIfUnlocked {
@@ -212,43 +200,13 @@ impl LoadHost for Worker<'_> {
 
     fn terrain(&mut self, index: u32) -> Option<TerrainMedia> {
         self.owner.command(|_| {
-            let (terrain, name_id, classes) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
-            (terrain != 0).then_some(TerrainMedia { terrain, name_id, classes })
+            let (terrain, name_id) = crate::gamecpp::db_media::editor_terrain_media(index as i32)?;
+            (terrain != 0).then_some(TerrainMedia { terrain, name_id })
         })
     }
 
     fn has_map(&mut self) -> bool {
         self.owner.command(|world| world.rts_record.mMap != 0)
-    }
-
-    fn epoch_titles(&mut self) -> ee_sim::tech::tech_ids::EpochTitles {
-        let _world = crate::gamecpp::WorldReadGuard::acquire();
-        self.owner.inspect(std::panic::Location::caller(), |world| world.tech().epoch_titles())
-    }
-
-    fn all_media(&mut self, player: usize, load: bool) {
-        let media = if load { EditorClassMedia::load } else { EditorClassMedia::unload };
-        if let Some(player) = ee_sim::ids::PlayerHandle::from_raw(player) {
-            self.owner.command(|world| sync_class_media(self.owner, media(player), world));
-        }
-    }
-
-    fn epoch_media(&mut self, player: usize, epoch: u32, load: bool) {
-        use crate::tech_tree::objects::{ee_gamecpp_tech_obj_media, get, player_tree};
-        self.owner.command(|world| {
-            let node = get(player_tree(player, world), epoch as i32, world).expect("the tree's tech node");
-            ee_gamecpp_tech_obj_media(self.owner, node, HumanPlayerHandle::from_raw(player), load, world);
-        });
-    }
-
-    fn class_media(&mut self, player: usize, class: i32, load: bool) {
-        let request = if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { Request::Unload };
-        self.owner.command(|world| crate::gamecpp::player_class_media(self.owner, player, class, request, world));
-    }
-
-    fn class_buttons(&mut self, player: usize, class: i32, load: bool) {
-        let request = if load { Request::LoadButtons } else { Request::UnloadButtons };
-        self.owner.command(|world| crate::gamecpp::player_class_media(self.owner, player, class, request, world));
     }
 
     fn terrain_mesh(&mut self, terrain: usize, load: bool) {

@@ -1738,6 +1738,7 @@ fn citizen_fixture(
     let (store, player) = session_with_micro(None, micro, test_spawn);
     let me = PlayerId::new(1).unwrap();
     let worker = store.update(|world| {
+        install_test_graphics(world, [b"foundation", b"wall"]);
         let mut map = Box::new(Map::new(1.));
         map.rts.mSize = width as i32;
         map.terrain.create_flat_mesh(map.rts.mSize / 2, map.rts.mSize / 2);
@@ -3116,6 +3117,95 @@ fn check_wall_order(funded: bool) {
         }
         assert!(pieces.next().is_none());
     });
+    retire(&store, player);
+}
+
+/// Install one graphic per name, each with its own model. A world with a map refuses them.
+fn install_test_graphics<const N: usize>(world: &mut World, names: [&[u8]; N]) {
+    use ee_sim::geom::{
+        catalog::CatalogBuilder,
+        graphic::row_models,
+        graphic_store::{GraphicDefinition, GraphicTable},
+        model_store::{CemFrame, CemModel, Counts},
+        model_tree::ModelTree,
+    };
+    let mesh = CemModel {
+        counts: Some(Counts { vertex: 1, frame: 1, ..Default::default() }),
+        frames: vec![CemFrame { points: vec![Default::default()], ..Default::default() }],
+        ..Default::default()
+    };
+    let mut models = CatalogBuilder::default();
+    let mut table = GraphicTable::default();
+    let handles: [usize; N] = std::array::from_fn(|index| {
+        let mut graphic = GraphicDefinition::default();
+        graphic.fields.mMediaIndex = index as i32 + 1;
+        let parts = [b"".as_slice(); ee_data::tables::EE_DATA_GRAPHIC_STATES];
+        models.add_model(row_models(names[index], parts, &graphic.fields).0, ModelTree::from_cem(&mesh, &[]));
+        models.add_row(index, names[index], parts, &graphic.fields);
+        table.push(graphic)
+    });
+    table.install_models(models.finish().into());
+    world.install_graphics(table);
+    let mut data = (**world.data()).clone();
+    data.media = handles.to_vec();
+    world.install_data(data.into());
+}
+
+#[test]
+fn a_foundation_gets_the_model_of_its_class_with_the_first_work() {
+    use ee_sim::{
+        ids::ClassId,
+        units::{
+            goal_calls, goal_obj,
+            rust_goal::{GoalAction, GoalArgs},
+        },
+        world::unit_class_fields::GraphicObjectHandle,
+    };
+    const FOUNDATION_1: usize = 0x136;
+    let (store, player, worker) = citizen_session(10, true);
+    let me = PlayerId::new(1).unwrap();
+    let [(_, foundation), (_, wall)] = store.update(|world| {
+        // Twenty steps of work build the wall.
+        let stats = world.player(me).unwrap().objects.upgrades.clone();
+        world.upgrade_mut(stats[17]).unwrap().fields.mWorkRate = 100;
+        world.upgrade_mut(stats[32]).unwrap().fields.mBuildTimeScale = 1.;
+        let tree = world.player(me).unwrap().objects.mTechnologies.unwrap();
+        let node = world.tech().tree_get(tree, 1130).unwrap();
+        world.tech_mut().node_data_mut(node).unwrap().fields.mBuildTime = 2000;
+        let graphics = [0, 1].map(|index| {
+            let graphic = world.data().media_handle(index) as u64;
+            (graphic, world.graphics().model(graphic, 0).expect("a model"))
+        });
+        let base = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(None));
+        let objects = &mut world.player_mut(me).unwrap().objects;
+        objects.upgrades.resize(FOUNDATION_1 + 1, 0);
+        objects.upgrades[FOUNDATION_1] = base.raw_u64();
+        let pair = [base.raw_u64(), objects.upgrades[32]];
+        for (upgrade, (graphic, _)) in pair.into_iter().zip(graphics) {
+            world.upgrade_mut(upgrade).unwrap().links.mModel = GraphicObjectHandle::from_raw(graphic as usize);
+        }
+        graphics
+    });
+    assert_ne!(foundation, wall);
+    let piece = || {
+        store.inspect(|world| {
+            let unit = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32)))?.1;
+            Some((unit.unit.mHitPoints, unit.physical_model.model))
+        })
+    };
+    play(&store, 1, &mut ReplyReplay::default());
+    assert_eq!(piece(), Some((1, Some(foundation))));
+    // The fixture's citizen has no unit script, so nothing moves it to the site. Its work is asked for directly.
+    let worker = UnitHandle::from_u64(worker);
+    store.update(|world| {
+        let site = world.units().iter().find(|(_, unit)| unit.unit.mUnitClass == Some(ClassId::new(32))).unwrap().1;
+        let site = UnitHandle::from_u64(site.as_handle());
+        let goal = goal_calls::build_in(store.as_ref(), true, Some(player), site, world);
+        goal_obj::invoke_in(store.as_ref(), goal, GoalAction::Work, GoalArgs::Unit(worker), world);
+    });
+    let (points, model) = piece().unwrap();
+    assert!((2..100).contains(&points), "{points}");
+    assert_eq!(model, Some(wall));
     retire(&store, player);
 }
 

@@ -26,31 +26,26 @@ fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
 
-/// The object's model and texture for an animation, and its bar.
-fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<AnimatedTextureId>, Ge3DPoint) {
-    g.read(|o| (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten(), o.mBar))
+/// The object's model and texture for an animation.
+fn loaded_part(g: &Gobj, animation: usize) -> (Option<ModelHandle>, Option<AnimatedTextureId>) {
+    g.read(|o| (o.mModels.get(animation).copied().flatten(), o.mTextures.get(animation).copied().flatten()))
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record<'a>(
-    models: &crate::model_cache::ModelCache,
-    graphics: Option<&GraphicTable>,
-    unit: &'a EeGfxListUnit,
-) -> EeGfxRenderUnit<'a> {
+fn unit_record<'a>(graphics: Option<&GraphicTable>, unit: &'a EeGfxListUnit) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
     let object = graphics.and_then(|g| Gobj::of(g, u.source));
     let animation = u.animation as usize;
     // the object's model and texture for the animation, its bar and record
-    let (model, texture, bar, drawn, alpha_ref, object_opacity) = object
+    let (model, texture, bar, center, drawn, alpha_ref, object_opacity) = object
         .as_ref()
         .map(|g| {
             let f = g.fields();
-            let (model, texture, bar) = loaded_part(g, animation);
-            (model, texture, bar, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
+            let (model, texture) = loaded_part(g, animation);
+            let center = g.model_info(animation).filter(|_| model.is_some()).map(|m| m.center).unwrap_or_default();
+            (model, texture, g.bar(), center, f.mIsDrawn, f.mAlphaReference, f.mOpacity)
         })
         .unwrap_or_default();
-    let center =
-        if model.is_some() { crate::gfx::effect_reads::model_center(models, model) } else { Ge3DPoint::default() };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
@@ -110,7 +105,8 @@ fn unit_record<'a>(
 /// One placed map object as its passes read it (`ObjectRecord`).
 fn object_record(graphics: Option<&GraphicTable>, s: &EeGfxFillObject) -> EeGfxRenderObject {
     let object = graphics.and_then(|g| Gobj::of(g, s.object));
-    let (model, texture, bar) = object.as_ref().map(|g| loaded_part(g, s.model_index as usize)).unwrap_or_default();
+    let (model, texture) = object.as_ref().map(|g| loaded_part(g, s.model_index as usize)).unwrap_or_default();
+    let bar = object.as_ref().map(Gobj::bar).unwrap_or_default();
     let fields = object.as_ref().map_or_else(ee_data::tables::graphic_object_default, |g| *g.fields());
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
@@ -153,15 +149,14 @@ pub fn draw_lists(
     s: EeGfxUnitsScene<'_>,
     labels: bool,
 ) {
-    let models = &system.renderer().media().models;
-    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(models, f.graphics, u)).collect();
+    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(f.graphics, u)).collect();
     let ghosts: Vec<EeGfxGhostRecord<'_>> = f
         .ghosts
         .iter()
         .map(|record| {
             let u = record.unit.head;
             EeGfxGhostRecord {
-                unit: unit_record(models, f.graphics, &record.unit),
+                unit: unit_record(f.graphics, &record.unit),
                 heights: record.heights,
                 cells: record.cells,
                 tile_x: record.tile_x as i32,

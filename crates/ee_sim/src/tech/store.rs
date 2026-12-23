@@ -14,18 +14,17 @@ use crate::ids::{TechDataId, TechNodeId, TechTreeId};
 use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use crate::tech::tech_ids;
 
-/// An epoch's containers: its nodes by id (in the map's order) and the unit classes whose media LoadMedia loaded.
+/// An epoch's containers: its nodes by id (in the map's order).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EpochLists {
     pub nodes: BTreeMap<i32, TechNodeId>,
-    pub loaded: Vec<i32>,
 }
 
 /// A node or an epoch: its plain members and, for an epoch, its lists.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TechNode {
     pub fields: EeTechNodeFields,
-    /// an epoch's nodes and loaded unit classes (None: a node)
+    /// an epoch's nodes (None: a node)
     pub lists: Option<EpochLists>,
 }
 
